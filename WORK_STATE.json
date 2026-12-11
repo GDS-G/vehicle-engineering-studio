@@ -1,0 +1,18 @@
+{
+  "schema_version": "1.0",
+  "purpose": "Coordination pointer, not source authority or a lock",
+  "task_id": "VES-0001",
+  "milestones": ["M00", "M01", "M02", "M03-smoke-only"],
+  "issue_url": "https://github.com/GDS-G/vehicle-engineering-studio/issues/1",
+  "repo_url": "https://github.com/GDS-G/vehicle-engineering-studio",
+  "branch": "codex/tooling/ves-0001-production-foundation",
+  "base_sha": "c0cad12ff13e66a2d2a64591412d3dcc50af6577",
+  "source_head": null,
+  "source_head_reason": "Resolve the actual enclosing Git checkout; publication record follows implementation commit.",
+  "implementer": "Codex through ChatGPT",
+  "reviewer": null,
+  "status": "review_pending",
+  "next_action": "Independent Claude/human review, actual CI and clean-checkout reproduction; full milestone gates remain partial.",
+  "production_vehicle_generation": "not_implemented",
+  "provider_takeover": "not_tested"
+}

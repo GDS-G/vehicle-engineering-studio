@@ -1,0 +1,999 @@
+{
+  "contracts": {
+    "Artifact": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_id": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Artifact Id",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "size_bytes": {
+          "title": "Size Bytes",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "artifact_id",
+        "sha256",
+        "size_bytes"
+      ],
+      "title": "Artifact",
+      "type": "object"
+    },
+    "Command": {
+      "$defs": {
+        "CheckpointArgs": {
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "maxLength": 160,
+              "minLength": 1,
+              "title": "Label",
+              "type": "string"
+            }
+          },
+          "required": [
+            "label"
+          ],
+          "title": "CheckpointArgs",
+          "type": "object"
+        },
+        "VehicleSpec": {
+          "additionalProperties": false,
+          "properties": {
+            "front_overhang_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Front Overhang Mm"
+            },
+            "height_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Height Mm"
+            },
+            "length_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Length Mm"
+            },
+            "name": {
+              "maxLength": 160,
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            },
+            "provenance": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Provenance",
+              "type": "string"
+            },
+            "rear_overhang_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Rear Overhang Mm"
+            },
+            "rim_diameter_in": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 40,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Rim Diameter In"
+            },
+            "track_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Track Mm"
+            },
+            "unknown_reasons": {
+              "additionalProperties": {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              "title": "Unknown Reasons",
+              "type": "object"
+            },
+            "vehicle_class": {
+              "const": "passenger_car",
+              "default": "passenger_car",
+              "title": "Vehicle Class",
+              "type": "string"
+            },
+            "vehicle_id": {
+              "format": "uuid",
+              "title": "Vehicle Id",
+              "type": "string"
+            },
+            "wheelbase_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Wheelbase Mm"
+            },
+            "width_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Width Mm"
+            }
+          },
+          "required": [
+            "vehicle_id",
+            "name",
+            "unknown_reasons",
+            "provenance"
+          ],
+          "title": "VehicleSpec",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "args": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VehicleSpec"
+            },
+            {
+              "$ref": "#/$defs/CheckpointArgs"
+            }
+          ],
+          "title": "Args"
+        },
+        "base_revision": {
+          "minimum": 0,
+          "title": "Base Revision",
+          "type": "integer"
+        },
+        "dry_run": {
+          "default": false,
+          "title": "Dry Run",
+          "type": "boolean"
+        },
+        "idempotency_key": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Idempotency Key",
+          "type": "string"
+        },
+        "operation": {
+          "enum": [
+            "set_vehicle_spec",
+            "create_checkpoint"
+          ],
+          "title": "Operation",
+          "type": "string"
+        },
+        "project_id": {
+          "format": "uuid",
+          "title": "Project Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "base_revision",
+        "idempotency_key",
+        "operation",
+        "args"
+      ],
+      "title": "Command",
+      "type": "object"
+    },
+    "CommandResult": {
+      "$defs": {
+        "Checkpoint": {
+          "additionalProperties": false,
+          "properties": {
+            "checkpoint_id": {
+              "format": "uuid",
+              "title": "Checkpoint Id",
+              "type": "string"
+            },
+            "label": {
+              "maxLength": 160,
+              "minLength": 1,
+              "title": "Label",
+              "type": "string"
+            },
+            "source_revision": {
+              "title": "Source Revision",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "checkpoint_id",
+            "label",
+            "source_revision"
+          ],
+          "title": "Checkpoint",
+          "type": "object"
+        },
+        "Snapshot": {
+          "additionalProperties": false,
+          "properties": {
+            "authoring_units": {
+              "const": "mm",
+              "default": "mm",
+              "title": "Authoring Units",
+              "type": "string"
+            },
+            "checkpoints": {
+              "items": {
+                "$ref": "#/$defs/Checkpoint"
+              },
+              "title": "Checkpoints",
+              "type": "array"
+            },
+            "frame": {
+              "const": "right-handed:X-forward,Y-left,Z-up",
+              "default": "right-handed:X-forward,Y-left,Z-up",
+              "title": "Frame",
+              "type": "string"
+            },
+            "name": {
+              "maxLength": 160,
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            },
+            "project_id": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            },
+            "revision": {
+              "title": "Revision",
+              "type": "integer"
+            },
+            "schema_version": {
+              "const": "1.0",
+              "default": "1.0",
+              "title": "Schema Version",
+              "type": "string"
+            },
+            "status": {
+              "const": "draft",
+              "default": "draft",
+              "title": "Status",
+              "type": "string"
+            },
+            "vehicle_spec": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/VehicleSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            }
+          },
+          "required": [
+            "project_id",
+            "name",
+            "revision"
+          ],
+          "title": "Snapshot",
+          "type": "object"
+        },
+        "VehicleSpec": {
+          "additionalProperties": false,
+          "properties": {
+            "front_overhang_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Front Overhang Mm"
+            },
+            "height_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Height Mm"
+            },
+            "length_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Length Mm"
+            },
+            "name": {
+              "maxLength": 160,
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            },
+            "provenance": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Provenance",
+              "type": "string"
+            },
+            "rear_overhang_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Rear Overhang Mm"
+            },
+            "rim_diameter_in": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 40,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Rim Diameter In"
+            },
+            "track_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Track Mm"
+            },
+            "unknown_reasons": {
+              "additionalProperties": {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              "title": "Unknown Reasons",
+              "type": "object"
+            },
+            "vehicle_class": {
+              "const": "passenger_car",
+              "default": "passenger_car",
+              "title": "Vehicle Class",
+              "type": "string"
+            },
+            "vehicle_id": {
+              "format": "uuid",
+              "title": "Vehicle Id",
+              "type": "string"
+            },
+            "wheelbase_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Wheelbase Mm"
+            },
+            "width_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Width Mm"
+            }
+          },
+          "required": [
+            "vehicle_id",
+            "name",
+            "unknown_reasons",
+            "provenance"
+          ],
+          "title": "VehicleSpec",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "approval_required": {
+          "default": false,
+          "title": "Approval Required",
+          "type": "boolean"
+        },
+        "new_revision": {
+          "title": "New Revision",
+          "type": "integer"
+        },
+        "project_id": {
+          "format": "uuid",
+          "title": "Project Id",
+          "type": "string"
+        },
+        "replayed": {
+          "default": false,
+          "title": "Replayed",
+          "type": "boolean"
+        },
+        "snapshot": {
+          "$ref": "#/$defs/Snapshot"
+        },
+        "status": {
+          "enum": [
+            "applied",
+            "dry_run"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "project_id",
+        "new_revision",
+        "snapshot"
+      ],
+      "title": "CommandResult",
+      "type": "object"
+    },
+    "CreateProject": {
+      "additionalProperties": false,
+      "properties": {
+        "creation_key": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Creation Key",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "creation_key"
+      ],
+      "title": "CreateProject",
+      "type": "object"
+    },
+    "Snapshot": {
+      "$defs": {
+        "Checkpoint": {
+          "additionalProperties": false,
+          "properties": {
+            "checkpoint_id": {
+              "format": "uuid",
+              "title": "Checkpoint Id",
+              "type": "string"
+            },
+            "label": {
+              "maxLength": 160,
+              "minLength": 1,
+              "title": "Label",
+              "type": "string"
+            },
+            "source_revision": {
+              "title": "Source Revision",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "checkpoint_id",
+            "label",
+            "source_revision"
+          ],
+          "title": "Checkpoint",
+          "type": "object"
+        },
+        "VehicleSpec": {
+          "additionalProperties": false,
+          "properties": {
+            "front_overhang_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Front Overhang Mm"
+            },
+            "height_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Height Mm"
+            },
+            "length_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Length Mm"
+            },
+            "name": {
+              "maxLength": 160,
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            },
+            "provenance": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Provenance",
+              "type": "string"
+            },
+            "rear_overhang_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Rear Overhang Mm"
+            },
+            "rim_diameter_in": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 40,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Rim Diameter In"
+            },
+            "track_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Track Mm"
+            },
+            "unknown_reasons": {
+              "additionalProperties": {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              "title": "Unknown Reasons",
+              "type": "object"
+            },
+            "vehicle_class": {
+              "const": "passenger_car",
+              "default": "passenger_car",
+              "title": "Vehicle Class",
+              "type": "string"
+            },
+            "vehicle_id": {
+              "format": "uuid",
+              "title": "Vehicle Id",
+              "type": "string"
+            },
+            "wheelbase_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Wheelbase Mm"
+            },
+            "width_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Width Mm"
+            }
+          },
+          "required": [
+            "vehicle_id",
+            "name",
+            "unknown_reasons",
+            "provenance"
+          ],
+          "title": "VehicleSpec",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "authoring_units": {
+          "const": "mm",
+          "default": "mm",
+          "title": "Authoring Units",
+          "type": "string"
+        },
+        "checkpoints": {
+          "items": {
+            "$ref": "#/$defs/Checkpoint"
+          },
+          "title": "Checkpoints",
+          "type": "array"
+        },
+        "frame": {
+          "const": "right-handed:X-forward,Y-left,Z-up",
+          "default": "right-handed:X-forward,Y-left,Z-up",
+          "title": "Frame",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "project_id": {
+          "format": "uuid",
+          "title": "Project Id",
+          "type": "string"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "default": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "status": {
+          "const": "draft",
+          "default": "draft",
+          "title": "Status",
+          "type": "string"
+        },
+        "vehicle_spec": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VehicleSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "project_id",
+        "name",
+        "revision"
+      ],
+      "title": "Snapshot",
+      "type": "object"
+    },
+    "VehicleSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "front_overhang_mm": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 100000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Front Overhang Mm"
+        },
+        "height_mm": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 100000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Height Mm"
+        },
+        "length_mm": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 100000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Length Mm"
+        },
+        "name": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "provenance": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Provenance",
+          "type": "string"
+        },
+        "rear_overhang_mm": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 100000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rear Overhang Mm"
+        },
+        "rim_diameter_in": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 40,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rim Diameter In"
+        },
+        "track_mm": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 100000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Track Mm"
+        },
+        "unknown_reasons": {
+          "additionalProperties": {
+            "maxLength": 500,
+            "minLength": 1,
+            "type": "string"
+          },
+          "title": "Unknown Reasons",
+          "type": "object"
+        },
+        "vehicle_class": {
+          "const": "passenger_car",
+          "default": "passenger_car",
+          "title": "Vehicle Class",
+          "type": "string"
+        },
+        "vehicle_id": {
+          "format": "uuid",
+          "title": "Vehicle Id",
+          "type": "string"
+        },
+        "wheelbase_mm": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 100000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wheelbase Mm"
+        },
+        "width_mm": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 100000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Width Mm"
+        }
+      },
+      "required": [
+        "vehicle_id",
+        "name",
+        "unknown_reasons",
+        "provenance"
+      ],
+      "title": "VehicleSpec",
+      "type": "object"
+    }
+  },
+  "schema_version": "1.0"
+}
