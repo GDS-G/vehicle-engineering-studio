@@ -1,0 +1,26 @@
+{
+  "schema_version": "1.0",
+  "scope": "Implemented foundation modules; future milestones are not runtime agents or dependencies",
+  "task": "VES-0001",
+  "current_writer": "Codex through ChatGPT",
+  "reviewer": null,
+  "modules": [
+    {"owner": "ProjectService", "source": "src/ves/service.py", "state": "implemented-local-prototype", "writes": ["projects", "revisions", "receipts"], "readers": ["CLI", "REST", "MCP"], "rules": "BEGIN IMMEDIATE, immutable snapshots, base revision and full request receipt", "troubleshooting": "On stale_revision read current snapshot and replan; never overwrite history"},
+    {"owner": "ArtifactStore", "source": "src/ves/service.py", "state": "implemented-internal-interface", "writes": ["digest blobs"], "rules": "16 MiB bound, SHA-256 verified on read, atomic same-filesystem hard link publication", "troubleshooting": "Preserve corrupt blob; do not replace approved content under its digest"},
+    {"owner": "contracts", "source": "src/ves/contracts.py", "state": "implemented-planning-only", "readers": ["all adapters", "contracts/foundation-v1.json"], "troubleshooting": "Regenerate snapshot only after reviewing contract changes"},
+    {"owner": "operator adapters", "source": ["src/ves/cli.py", "src/ves/api.py", "src/ves/mcp.py"], "state": "implemented-local", "rules": "One shared ProjectService; REST bearer, MCP local OS account", "troubleshooting": "Use the same absolute data root in every client; MCP stdout is protocol-only"},
+    {"owner": "CAD smoke worker", "source": "src/ves/cad_worker.py", "state": "verified-synthetic-STEP-BREP-only", "dependencies": ["build123d", "matching OCP wheels"], "troubleshooting": "Run doctor, then fresh output directory; no arbitrary project code"}
+  ],
+  "fields": [
+    {"name": "schema_version", "type": "string", "range": "1.0", "writer": "contracts", "lifecycle": "request/snapshot", "compatibility": "Unknown versions rejected"},
+    {"name": "project_id / vehicle_id / checkpoint_id", "type": "UUID", "writer": "service or supplied vehicle spec", "lifecycle": "stable", "compatibility": "Existing vehicle ID cannot be replaced"},
+    {"name": "base_revision", "type": "strict integer", "units": "revision counter", "range": ">=0", "writer": "operator", "validator": "ProjectService.submit", "compatibility": "Stale write 409; identical receipt replay precedes stale check"},
+    {"name": "idempotency_key / creation_key", "type": "string", "range": "1..128 characters", "writer": "operator", "lifecycle": "persisted receipt", "compatibility": "Different request under same key rejected"},
+    {"name": "dimensions and wheelbase/track/overhang", "type": "finite positive number or null", "units": "mm", "writer": "set_vehicle_spec", "validator": "VehicleSpec", "lifecycle": "draft planning", "compatibility": "Null requires reason; overhang sum checked when fully known"},
+    {"name": "rim_diameter_in", "type": "finite positive number or null", "units": "inches", "writer": "set_vehicle_spec", "range": "0..40 exclusive lower bound", "compatibility": "Nominal rim diameter; does not imply tire radius"},
+    {"name": "status", "type": "literal draft", "writer": "service", "compatibility": "No generated/validated/approved/published transition implemented"},
+    {"name": "artifact_id / sha256", "type": "digest identifier / 64 lowercase hex", "writer": "ArtifactStore", "lifecycle": "immutable bytes", "compatibility": "Digest verification mandatory on read"}
+  ],
+  "origins_and_credits": "THIRD_PARTY.md; uv.lock pins actual distributions; P17/P17.1 mirrors identify requirement sources",
+  "future": "docs/roadmap.md; no job scheduler, desktop, source intake, full generators or engine adapters implemented"
+}

@@ -1,0 +1,14 @@
+.venv/
+Build/
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.pytest_cache/
+.env
+*.sqlite*
+*.step
+*.brep
+*.glb
+*.blend
+node_modules/
+dist/
