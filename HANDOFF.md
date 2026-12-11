@@ -18,3 +18,16 @@ gates are outstanding. Do not approve a vehicle or merge on the basis of a smoke
 server remains. Artifact bytes are local ignored Build data; other machines must reproduce them or
 receive an explicitly authorized artifact transfer. Source mirrors preserve pre-implementation design;
 live P17/P17.1 production notes and the December log record later evidence.
+
+Publication record: verified implementation source `90f989fd15b72e5dce64b18725fc1f93a7c7698d`. Draft PR2:
+https://github.com/GDS-G/vehicle-engineering-studio/pull/2
+Both Windows and Linux CI passed for that source:
+https://github.com/GDS-G/vehicle-engineering-studio/actions/runs/48867144676
+Main protection was independently read back with strict checks/PR/admin/conversation enforcement,
+no force pushes/deletions and zero GitHub approval-count reviews. Independent Claude/human review
+and owner acceptance remain required. Main stays at the bootstrap commit; nothing merged/deployed.
+
+Immutable transfer: `handoffs/VES-0001/2026-12-11-source-90f989f.json`. WORK_STATE.json points to the same source/evidence.
+This documentation follow-up fixes the two retained trailing-blank-line findings in the requirement
+mirrors. It changes no application/test/dependency code. Full source and artifact access must be
+verified by the incoming service; no Claude session or actual provider takeover has been executed.

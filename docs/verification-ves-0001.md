@@ -42,3 +42,9 @@ Remaining gates: independent review/CI, both real clients and takeover, clean-ma
 Blender, source-input admission, complete M02 contracts/jobs, desktop, vehicle surfaces/components,
 export/engine profiles, license/redistribution audit, installers and human production acceptance.
 No Common World files, saves, player process or ports were changed.
+
+Publication: source `90f989fd15b72e5dce64b18725fc1f93a7c7698d`, draft PR2; both Linux and Windows CI passed in
+https://github.com/GDS-G/vehicle-engineering-studio/actions/runs/48867144676 . Main protection was read back after setup. The initial staged diff check found
+two trailing blank lines in the requirement mirrors; the first shell sequence continued to commit.
+This docs-only follow-up removes those lines and requires a successful staged check before commit.
+The earlier working-tree diff check did not include those untracked files. Failures remain evidence.

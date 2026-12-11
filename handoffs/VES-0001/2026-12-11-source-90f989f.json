@@ -1,0 +1,145 @@
+{
+  "schema_version": "1.0",
+  "handoff_id": "VES-0001-source-90f989f",
+  "task_id": "VES-0001",
+  "milestone_id": [
+    "M00-partial",
+    "M01-partial",
+    "M02-partial",
+    "M03-box-proof"
+  ],
+  "timestamp_utc": "2026-12-11T21:34:29.057352+00:00",
+  "outgoing_service": "Codex through ChatGPT",
+  "incoming_service_or_unassigned": null,
+  "role": "implementer awaiting independent Claude/human review",
+  "repo_url": "https://github.com/GDS-G/vehicle-engineering-studio",
+  "base_sha": "c0cad12ff13e66a2d2a64591412d3dcc50af6577",
+  "head_sha": "90f989fd15b72e5dce64b18725fc1f93a7c7698d",
+  "branch": "codex/tooling/ves-0001-production-foundation",
+  "pr_url": "https://github.com/GDS-G/vehicle-engineering-studio/pull/2",
+  "working_tree_clean": false,
+  "dirty_state_reason": "Documentation/handoff follow-up in progress; verified implementation is head_sha.",
+  "project_id": null,
+  "project_revision": null,
+  "approved_revision": null,
+  "project_reason": "Disposable test stores only; no production vehicle project admitted.",
+  "active_job_ids": [],
+  "active_server_processes": [],
+  "input_artifacts": [],
+  "input_artifact_reason": "Approved references/CAD not admitted; no vehicle generation.",
+  "output_artifacts": [
+    {
+      "id": "cad-smoke-step",
+      "sha256": "1da99ef4c95d9f6a4268fde3c128c809ed26ade832940225dbe915858a0d1d41",
+      "uri": "local:Build/ves-0001-cad-evidence/box.step",
+      "verification": "valid roundtrip, volume and bounds",
+      "access": "Local ignored data; reproduce on other hosts or request authorized transfer"
+    },
+    {
+      "id": "cad-smoke-brep",
+      "sha256": "8968ae41a567b4314346a895cf3d7de7d09ecdab0ee9d342fe32cea99d5deac8",
+      "uri": "local:Build/ves-0001-cad-evidence/box.brep",
+      "verification": "valid roundtrip, volume and bounds",
+      "access": "Local ignored data; reproduce on other hosts or request authorized transfer"
+    }
+  ],
+  "environment": {
+    "os": "Windows 11 10.0.22631 x86_64",
+    "python": "3.12.16",
+    "uv": "0.13.10",
+    "build123d": "0.14.0",
+    "ocp": "cadquery-ocp-novtk 8.0.1.1.0",
+    "mcp": "1.30.0",
+    "blender": null,
+    "node": null,
+    "rust": null,
+    "unqualified_reason": "Blender/frontend/native shell not part of this slice",
+    "lockfile_sha256": "6d3ca444b9bfee4b2ff746a197b052f4cee58d258ec54be904bc01fbb451a5e9"
+  },
+  "tests": [
+    {
+      "command": "uv run --locked pytest --basetemp=Build/test-tmp-final --tb=short",
+      "exit_code": 0,
+      "result": "32 passed; one retained Starlette/HTTPX deprecation warning"
+    },
+    {
+      "command": "uv run --locked pytest tests/test_adapters.py -k real_local_mcp --basetemp=Build/mcp-schema-final --tb=short -q",
+      "exit_code": 0,
+      "result": "1 passed, 5 deselected; explicit output schemas checked"
+    },
+    {
+      "command": "uv run --locked ruff check .",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run --locked ruff format --check .",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run --locked python tools/check_contracts.py",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run --locked ves cad-smoke --output Build/ves-0001-cad-evidence",
+      "exit_code": 0
+    },
+    {
+      "command": "GitHub Foundation workflow at source head",
+      "exit_code": 0,
+      "log_uri": "https://github.com/GDS-G/vehicle-engineering-studio/actions/runs/48867144676",
+      "result": "Linux and Windows all steps pass"
+    }
+  ],
+  "decisions": [
+    {
+      "adr_id": "ADR-001",
+      "status": "documented prototype baseline"
+    },
+    {
+      "adr_id": "ADR-002",
+      "status": "documented prototype baseline"
+    },
+    {
+      "adr_id": "ADR-003",
+      "status": "documented prototype baseline"
+    },
+    {
+      "adr_id": "ADR-004",
+      "status": "documented prototype baseline"
+    },
+    {
+      "adr_id": "ADR-005",
+      "status": "documented prototype baseline"
+    }
+  ],
+  "completed": [
+    "private repository",
+    "typed local revision service/adapters",
+    "CAD box proof",
+    "lockfile",
+    "Windows/Linux CI",
+    "main PR/check protections",
+    "live design/log update"
+  ],
+  "unfinished": [
+    "independent review",
+    "remaining M00/M01/M02 gates",
+    "Blender/GLB",
+    "source intake",
+    "vehicle surfaces/components",
+    "actual provider clients/takeover",
+    "engine adapters",
+    "release"
+  ],
+  "blockers": [
+    "Full vehicle generation requires approved images or qualifying AI-authored CAD and unresolved hardpoints."
+  ],
+  "next_action": "Independent Claude/human reviewer verifies actual checkout and reproduces README checks, then reviews PR2; no automatic merge.",
+  "acceptance_remaining": "Full milestone gates in docs/roadmap.md and P17/P17.1.",
+  "risk_notes": "Earlier failures retained in docs/verification-ves-0001.md; source unmerged, no deployment.",
+  "required_capabilities": [
+    "GitHub read",
+    "Python/uv runtime",
+    "CAD extra for geometry reproduction"
+  ]
+}
