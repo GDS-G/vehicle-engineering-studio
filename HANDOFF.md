@@ -1,3 +1,17 @@
+# VES-0002 coordination continuation
+
+Task issue3; branch codex/tooling/ves-0002-development-coordination. Current source dependency is
+55ee30325b1e921ae8231fa02a6177303c92307e, unmerged foundation PR2. Resolve actual HEAD/dirty state.
+Codex through ChatGPT is the sole current writer; independent Claude/human review is unassigned.
+
+Read AGENTS and docs/runbooks/development-coordination.md. Log changes and results immediately,
+before the next action. The shared live tracker/log and versioned register distinguish milestones,
+branches, contributor roles and evidence. No actual two-provider connection/takeover is claimed.
+The coordination helper/tests are locally verified: 48 tests pass with lint/format/record/schema checks.
+See docs/development/verification-VES-0002.md. Source publication/CI and independent review are separate.
+A transient Docs429 checkpoint is preserved in the owned pending note; reconcile before shared work.
+The foundation handoff below is preserved; its source is not this task's accepted main or release.
+
 # VES-0001 continuation
 
 Current work: first bounded production foundation on codex/tooling/ves-0001-production-foundation.

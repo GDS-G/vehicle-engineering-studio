@@ -1,0 +1,96 @@
+# Development coordination: record work as it happens
+
+Both ChatGPT/Codex and Claude follow this procedure. Logs are written after every meaningful
+completed or halted action, before the next action. Record starts and results of long operations.
+Record source edits, environment changes, branch switches, design decisions, builds/tests, failures,
+pushes, reviews and merges immediately. Never postpone records to session end, day end or month end.
+
+`YYYY-MM` folders and `DevLog_YYYY_MM_NNNN` parts partition storage and capacity only.
+The active log is a continuously updated work history, with Monday-based weeks and dated task
+sections, newest checkpoints first. Contributor names are entry metadata in the same task history.
+Do not create competing ChatGPT-only and Claude-only logs for a shared task.
+
+## Shared records
+
+- [Live status and claims](https://docs.google.com/document/d/1YjSy60aFNs8r-zTcb84ORXoNkUYKxmAJ_kuB820xUbM/edit): current work, editing claims, milestone gates, branches and next actions.
+- [Active development log](https://docs.google.com/document/d/1ijW1q-Aem_y93p4rUjbQBDxuasdUtDMEt53NnKT00ek/edit): timestamped work evidence, including failures and halts, under Tooling.
+- [VES log directory](https://drive.google.com/drive/folders/11fTxp8A6_decwD0Oz6q966fGxfBdDNBW): project-specific month/numbered parts. Part0000 indexes exact names, links, dates and scope; later parts link back.
+- `docs/development/register.json`: versioned snapshot of all M00–M12 gates and task/branch ownership. It identifies capture time and live records. It is not a source lock or live notification.
+- GitHub issues coordinate task lifecycle; PRs/Git identify source, review and integration. Reconcile a discrepancy with the live board before editing; never silently choose the more convenient status.
+- `docs/development/checkpoints/`: immutable curated source-side receipts. `handoffs/<task-id>/` holds immutable transfers; WORK_STATE/HANDOFF point to current records.
+
+The former Common World December log retains VES-0001's complete early history at its stable URL.
+New VES entries go here. Continuing task IDs link back; do not move/delete or rewrite old evidence.
+
+## Start or resume
+
+1. Fetch Git; read AGENTS, live P17/P17.1, the live board, Read first, relevant task history,
+   issue/PR and handoff. Resolve actual full SHA, branch and dirty state. Compare recorded and actual
+   heads; reconcile advances, pending visibility or another writer before mutations.
+2. Record the task, contributor, role/reviewer, requirements/revisions, baseline/dependencies,
+   allowed/protected paths, interfaces, checks, rollback and exact next action.
+3. Acquire the task's scoped claim by a fresh native board read and a requiredRevisionId update
+   of only the owned claim/status section, then native readback. On conflict reread/reconcile.
+   This guarded agreement is not a filesystem lock. Do not claim another session has read it.
+4. Use an isolated task worktree and output root. Branch from current main; explicitly bring in
+   an unmerged prerequisite only when recorded. A dependent PR may target that prerequisite and
+   must be retargeted/revalidated before main. One writer owns shared contracts and indexes.
+
+## Each action/checkpoint
+
+Write a small request JSON in ignored Build/ containing task_id, contributor (`codex` or `claude`),
+local_date (America/Chicago), status, stage, summary, design_refs, tests, risks and next_action.
+Tests use result `not_run`, `pass`, `fail` or `blocked`, actual exit_code or null, and command/evidence.
+Run from the claimed branch:
+
+```powershell
+uv run --locked python tools/coordination.py checkpoint --input Build/checkpoint-request.json
+uv run --locked python tools/coordination.py check
+uv run --locked python tools/coordination.py status
+```
+
+The helper captures actual full source SHA, branch, dirty state, changed paths, UTC timestamp,
+explicit Chicago local date/Monday context, and an append-only UUID receipt. It rejects protected
+path changes. It writes `drive_sync: pending`; it does not upload, notify either model or assert a
+live readback. Append the same curated result to the active live log immediately, guarded-update
+your board/task/branch/milestone state, read it back, then move on. A later checkpoint may cite
+the supplied verified revision; it does not mutate an older receipt. Publish authorized source
+checkpoints promptly so other environments can fetch them.
+
+Include actual functions/files/interfaces, compatibility/migrations, environment/tool versions,
+tests and failures, source versus artifact/deployment identities, active jobs and next owner/action.
+Unknown values remain null with reason. A halt records cause, preserved state, risks and exact
+recovery step. Preserve rejected candidates and unfavorable results. No raw chat/tool dumps, private
+reasoning, credentials or private vehicle/world data in Drive or source records.
+
+If Drive is unavailable, immediately retain a task-owned dated `docs/design/pending-devlog-...md`
+and local checkpoint. Mark live visibility unavailable; preserve/reuse the owned file and sync/read
+back when access returns. Do not overwrite another pending entry, silently acquire a conflicting
+claim, or pretend elapsed time grants access. Safe isolated work may continue within existing scope.
+
+## Branch and milestone status
+
+Branches use `<contributor>/<system>/<task>` from the registered vocabulary. Branch records state
+base, prerequisite, actual published head, dirty/candidate state, PR target/status, CI evidence,
+current writer/reviewer and next action. No Claude branch/session is presumed to exist.
+Incoming contributors use their own dated branch or their existing branch for that task, preserving
+the outgoing branch and commit. Reconcile/release claims explicitly; old age never grants takeover.
+
+Milestones separately record not_started/partial/ready_for_review/accepted, existing evidence,
+remaining gates, next owner, dependencies and acceptance/integration/deployment. No invented
+percentages. A passing subtest or source commit never accepts the entire milestone. Owner approval,
+independent review, source integration and deployment remain separate facts.
+
+## Enforcement and limits
+
+`coordination.py check` validates records, branch vocabulary, dates, declared claim overlap and gate
+evidence. CI compares the PR base and requires a new branch-attributed checkpoint; changing or
+deleting old receipts fails. These checks verify structure/presence, not that every action was logged,
+that a human approved a gate, or that a real second client can read the records. Review verifies that.
+No background watcher, monthly automation or automatic cross-provider awareness is installed.
+Both systems must read/sync at kickoff and record work immediately at each action boundary.
+
+On a contributor handoff keep the same task ID and add its outgoing branch/contributor/full source
+and immutable handoff reference to `branch_history` before setting the incoming branch/contributor.
+Historical checkpoints retain their original attribution and remain valid. Reconcile the live claim
+and use the incoming contributor's own branch; changing a JSON binding does not grant write access.
