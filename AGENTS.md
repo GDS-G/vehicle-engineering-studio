@@ -34,14 +34,38 @@ Use `uv sync --locked --extra cad`, `uv run ruff check .`, `uv run ruff format -
 Run meaningful affected tests; qualify geometry independently from transport tests. Store outputs
 under ignored Build/, keep source in Git, and never commit credentials or private/generated assets.
 
-After every meaningful completed or halted step update the active development log and status
-index. Record actual timestamps/timezone, branch/full SHA/dirty state, interfaces, tests/failures,
-artifact hashes, unresolved risks, exact next owner/action and evidence stage. Preserve failures.
-December log: https://docs.google.com/document/d/1la1u2iZ5Ukqm0HShbnZi2m_RDPjhLlUNKnL4yO3KN_g/edit
-Use Tooling / VES-0001 and week of Monday 7 December for the initial task. Later months use the
-existing monthly index convention in the owner's Development Logs directory. If unavailable,
-retain a task-owned dated pending note under docs/design. Update live specifications by guarded
-revision writes and native readback. Never store private reasoning or raw chat dumps in Drive.
+Development logging is immediate. After each meaningful source edit, environment change,
+branch switch, design decision, build/test, failure, halt, publication, review or merge, update
+the shared task log and status board BEFORE beginning the next action. Record starts and results
+of long operations. Do not batch logs at session/day/month end. Month folders and numbered parts
+organize storage and capacity only; they never define a logging frequency. This applies identically
+to ChatGPT/Codex, Claude and human contributors.
+
+Read docs/runbooks/development-coordination.md and docs/development/register.json. At kickoff/resume,
+fetch Git and read the live board, Read first, relevant task history and handoff; reconcile actual
+branch/full SHA/dirty state and other writers before changes. Acquire/update your scoped live claim
+using a fresh required-revision write and native readback. A snapshot or branch file is not a lock,
+automatic notification or evidence that another system has read it. Never take over a claim by age.
+
+Live board: https://docs.google.com/document/d/1YjSy60aFNs8r-zTcb84ORXoNkUYKxmAJ_kuB820xUbM/edit
+Active VES log: https://docs.google.com/document/d/1ijW1q-Aem_y93p4rUjbQBDxuasdUtDMEt53NnKT00ek/edit
+VES log directory: https://drive.google.com/drive/folders/11fTxp8A6_decwD0Oz6q966fGxfBdDNBW
+The old Common World December log preserves initial VES-0001 history at its existing stable link;
+new VES task checkpoints go to the dedicated VES log. Keep contributor names as entry metadata
+inside the same task history, not separate model-specific diaries. Preserve failures and earlier parts.
+
+Use `uv run python tools/coordination.py checkpoint --input Build/checkpoint-request.json` for an
+immutable curated source receipt, then append the live log, update own task/branch/milestone/claim
+status and read it back immediately. Capture actual source/dirty state, requirements, changed
+interfaces, tests/failures, artifacts/environment, compatibility, risks and exact next owner/action.
+The helper reports Drive sync pending; it does not upload or prove the other client's access.
+Run `uv run python tools/coordination.py check` before publication. CI enforces record structure,
+registered branches and an added checkpoint, not complete action coverage or human approval.
+
+If Drive is unavailable, immediately retain a task-owned dated pending note under docs/design and
+the same local checkpoint. Declare live visibility pending, avoid conflicting claims and sync/read
+back when access returns. Do not invent updates or erase another pending entry. Update live design
+with required revisions/readback; keep private reasoning, credentials and raw chat/tool dumps out.
 
 At handoff stop mutations, reconcile jobs, commit scoped work, record actual head/base and dirty
 state, tests, artifact IDs/hashes, remaining gates and next command. Keep immutable JSON under

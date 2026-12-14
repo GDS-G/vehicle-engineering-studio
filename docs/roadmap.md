@@ -6,7 +6,7 @@ full milestone completion. Michael owns acceptance; independent review is pendin
 | Gate | First slice | Remaining acceptance |
 | --- | --- | --- |
 | M00 governance | Private repo, task/branch, instructions, source mirrors, ADRs, Kaito planning record | Reference inventory, unresolved measurements, both services read shared state, baseline review |
-| M01 environment | Python 3.12 lock, doctor, Windows/Linux CI definition, optional CAD fixture | Executed CI, second-service reproduction, Blender cube/GLB, frontend/Rust/Tauri locks when implemented |
+| M01 environment | Python 3.12 lock, doctor, Windows/Linux CI passed, optional CAD fixture | Second-service reproduction, Blender cube/GLB, frontend/Rust/Tauri locks when implemented |
 | M02 core | UUID/schema/spec/checkpoint contracts, local revisions/receipts, blobs, CLI/REST/MCP | Full component/socket/joint/assembly/material contracts, DAG/jobs/cancel/resume/rollback, project authorization, minimal viewport |
 | M03 CAD/mesh | Synthetic box STEP/BREP proof only | Wheel/rim/loft, mesh bridge, Blender GLB, hierarchy/scale/validator evidence |
 | M04 intake/platform | Kaito dimensions recorded as planning data | Approved image/CAD bytes, provenance/calibration/conflicts, full hardpoints, rolling chassis |
@@ -22,3 +22,8 @@ full milestone completion. Michael owns acceptance; independent review is pendin
 Next bounded task: review VES-0001 and finish its defects; then qualify Blender and the M03 mesh
 bridge as a new task, while source admission and remaining M02 contracts receive explicit scope.
 Do not mass-generate the 98-entry vehicle library before the first accepted fixture.
+
+Current shared milestone/branch status: docs/development/register.json and the live status board
+linked from AGENTS.md. The table above summarizes the first foundation slice; consult the live board
+before claiming work. Status is updated with each meaningful action, not monthly. No whole milestone
+is accepted by a partial implementation or a passing subtest.

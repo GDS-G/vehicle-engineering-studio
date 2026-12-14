@@ -1,0 +1,325 @@
+{
+  "schema_version": "ves.development.v1",
+  "captured_at_utc": "2026-12-14T02:27:14.909911+00:00",
+  "reporting_timezone": "America/Chicago",
+  "cadence": "after_every_meaningful_action_or_halt_before_next_action",
+  "storage_partition": "YYYY-MM / DevLog_YYYY_MM_NNNN; not a logging schedule",
+  "scope": "Versioned snapshot and process contract; read live tracker and GitHub at kickoff; not a distributed lock",
+  "documents": {
+    "live_tracker": "https://docs.google.com/document/d/1YjSy60aFNs8r-zTcb84ORXoNkUYKxmAJ_kuB820xUbM",
+    "active_log": "https://docs.google.com/document/d/1ijW1q-Aem_y93p4rUjbQBDxuasdUtDMEt53NnKT00ek",
+    "log_directory": "https://drive.google.com/drive/folders/11fTxp8A6_decwD0Oz6q966fGxfBdDNBW",
+    "historical_foundation_log": "https://docs.google.com/document/d/1la1u2iZ5Ukqm0HShbnZi2m_RDPjhLlUNKnL4yO3KN_g/edit"
+  },
+  "repository": "GDS-G/vehicle-engineering-studio",
+  "accepted_main": "c0cad12ff13e66a2d2a64591412d3dcc50af6577",
+  "contributors": [
+    "codex",
+    "claude"
+  ],
+  "systems": [
+    "tooling",
+    "core",
+    "references",
+    "cad",
+    "surfaces",
+    "generators",
+    "assembly",
+    "mesh",
+    "materials",
+    "export",
+    "desktop",
+    "operators",
+    "adapters",
+    "qa",
+    "release",
+    "docs"
+  ],
+  "milestones": [
+    {
+      "id": "M00",
+      "title": "Product baseline and governance",
+      "status": "partial",
+      "completed": "Repository/ADRs plus dedicated live board/log, structured register, per-action checkpoints and CI are implemented/verified; independent acceptance pending.",
+      "remaining": "Baseline/reference inventory, both services' shared access, independent review and owner acceptance.",
+      "next_owner": "ChatGPT lead / Claude review; no reviewer assigned",
+      "dependencies": [],
+      "accepted": false,
+      "integrated": false,
+      "deployed": false,
+      "evidence": [
+        "https://github.com/GDS-G/vehicle-engineering-studio/pull/2",
+        "https://github.com/GDS-G/vehicle-engineering-studio/actions/runs/48880591666"
+      ]
+    },
+    {
+      "id": "M01",
+      "title": "Reproducible environment",
+      "status": "partial",
+      "completed": "Locked Python/CAD stack; doctor; Windows and Linux CI pass at 55ee303.",
+      "remaining": "Blender/GLB, frontend/native packaging and second-service reproduction.",
+      "next_owner": "Claude default / ChatGPT review; implementer unassigned",
+      "dependencies": [
+        "M00"
+      ],
+      "accepted": false,
+      "integrated": false,
+      "deployed": false,
+      "evidence": [
+        "https://github.com/GDS-G/vehicle-engineering-studio/pull/2",
+        "https://github.com/GDS-G/vehicle-engineering-studio/actions/runs/48880591666"
+      ]
+    },
+    {
+      "id": "M02",
+      "title": "Core state and control API",
+      "status": "partial",
+      "completed": "Typed planning commands; local revisions/receipts/blobs; CLI/REST/MCP verified.",
+      "remaining": "Full component/socket/joint/assembly contracts, DAG/jobs/cancel/resume/rollback, ACL and viewport.",
+      "next_owner": "Claude default / ChatGPT review; implementer unassigned",
+      "dependencies": [
+        "M01"
+      ],
+      "accepted": false,
+      "integrated": false,
+      "deployed": false,
+      "evidence": [
+        "https://github.com/GDS-G/vehicle-engineering-studio/pull/2",
+        "https://github.com/GDS-G/vehicle-engineering-studio/actions/runs/48880591666"
+      ]
+    },
+    {
+      "id": "M03",
+      "title": "CAD and mesh bridge",
+      "status": "partial",
+      "completed": "Synthetic box STEP/BREP validity/bounds/volume proof.",
+      "remaining": "Wheel/rim/loft, Blender bridge, GLB hierarchy/scale/validator.",
+      "next_owner": "Claude default / ChatGPT geometry review; unassigned",
+      "dependencies": [
+        "M02"
+      ],
+      "accepted": false,
+      "integrated": false,
+      "deployed": false,
+      "evidence": [
+        "https://github.com/GDS-G/vehicle-engineering-studio/pull/2",
+        "https://github.com/GDS-G/vehicle-engineering-studio/actions/runs/48880591666"
+      ]
+    },
+    {
+      "id": "M04",
+      "title": "Reference intake and platform",
+      "status": "not_started",
+      "completed": "Kaito planning dimensions cataloged; no approved source admitted.",
+      "remaining": "Approved images/AI CAD, calibration/provenance, hardpoints and rolling chassis.",
+      "next_owner": "ChatGPT default / Claude review; unassigned",
+      "dependencies": [
+        "M03"
+      ],
+      "accepted": false,
+      "integrated": false,
+      "deployed": false,
+      "evidence": []
+    },
+    {
+      "id": "M05",
+      "title": "Master body and panels",
+      "status": "not_started",
+      "completed": "Designed only.",
+      "remaining": "Master surfaces, continuity, split panels, silhouette/visual approval.",
+      "next_owner": "ChatGPT default / Claude review; unassigned",
+      "dependencies": [
+        "M04"
+      ],
+      "accepted": false,
+      "integrated": false,
+      "deployed": false,
+      "evidence": []
+    },
+    {
+      "id": "M06",
+      "title": "Mechanical/interior/assembly packs",
+      "status": "not_started",
+      "completed": "Designed only.",
+      "remaining": "Complete BOM, independent parts, joints/swept fit and shared dependency locks.",
+      "next_owner": "Pack allocation; unassigned",
+      "dependencies": [
+        "M05"
+      ],
+      "accepted": false,
+      "integrated": false,
+      "deployed": false,
+      "evidence": []
+    },
+    {
+      "id": "M07",
+      "title": "Desktop editor",
+      "status": "not_started",
+      "completed": "Designed only.",
+      "remaining": "Manual Tauri/viewport workflow; integrate real geometry after M05.",
+      "next_owner": "Claude default / ChatGPT review; unassigned",
+      "dependencies": [
+        "M02"
+      ],
+      "accepted": false,
+      "integrated": false,
+      "deployed": false,
+      "evidence": [],
+      "integrate_after": [
+        "M05"
+      ]
+    },
+    {
+      "id": "M08",
+      "title": "Materials, optimization and export",
+      "status": "not_started",
+      "completed": "Designed only.",
+      "remaining": "UV/PBR, LOD/collision, neutral packages and validation.",
+      "next_owner": "Claude default / ChatGPT visual review; unassigned",
+      "dependencies": [
+        "M06"
+      ],
+      "accepted": false,
+      "integrated": false,
+      "deployed": false,
+      "evidence": []
+    },
+    {
+      "id": "M09",
+      "title": "Provider clients and takeover",
+      "status": "not_started",
+      "completed": "Local SDK protocol fixture exists; actual provider acceptance not run.",
+      "remaining": "ChatGPT and Claude access/image/write tests, bidirectional takeover and interruption recovery.",
+      "next_owner": "Joint; both real-client roles unassigned",
+      "dependencies": [
+        "M08"
+      ],
+      "accepted": false,
+      "integrated": false,
+      "deployed": false,
+      "evidence": []
+    },
+    {
+      "id": "M10",
+      "title": "Engine adapters",
+      "status": "not_started",
+      "completed": "Designed only.",
+      "remaining": "Independent imports in each claimed engine/version.",
+      "next_owner": "Claude default / ChatGPT review; unassigned",
+      "dependencies": [
+        "M09"
+      ],
+      "accepted": false,
+      "integrated": false,
+      "deployed": false,
+      "evidence": []
+    },
+    {
+      "id": "M11",
+      "title": "Common World adapter",
+      "status": "not_started",
+      "completed": "Designed only; no game-side edits.",
+      "remaining": "Pinned actual consumer schema, approved identity/reference intake and one admitted vehicle.",
+      "next_owner": "ChatGPT default / Claude review; unassigned",
+      "dependencies": [
+        "M09"
+      ],
+      "accepted": false,
+      "integrated": false,
+      "deployed": false,
+      "evidence": []
+    },
+    {
+      "id": "M12",
+      "title": "Packaging and release",
+      "status": "not_started",
+      "completed": "Designed only.",
+      "remaining": "Install/security/SBOM/license/restore matrix, release and human sign-off.",
+      "next_owner": "Claude default / ChatGPT review; unassigned",
+      "dependencies": [
+        "M10"
+      ],
+      "accepted": false,
+      "integrated": false,
+      "deployed": false,
+      "evidence": []
+    }
+  ],
+  "tasks": [
+    {
+      "id": "VES-0001",
+      "title": "Production foundation",
+      "system": "tooling",
+      "milestones": [
+        "M00",
+        "M01",
+        "M02",
+        "M03"
+      ],
+      "status": "review_pending",
+      "contributor": "codex",
+      "reviewer": null,
+      "branch": "codex/tooling/ves-0001-production-foundation",
+      "base_sha": "c0cad12ff13e66a2d2a64591412d3dcc50af6577",
+      "source_sha": "55ee30325b1e921ae8231fa02a6177303c92307e",
+      "issue": "https://github.com/GDS-G/vehicle-engineering-studio/issues/1",
+      "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/2",
+      "dependencies": [],
+      "active_claim": false,
+      "permitted_paths": [
+        "src/",
+        "tests/",
+        "contracts/",
+        "docs/",
+        "tools/"
+      ],
+      "next_action": "Independent Claude/human review; actual two-client access remains unverified."
+    },
+    {
+      "id": "VES-0002",
+      "title": "Immediate development logging and coordination",
+      "system": "tooling",
+      "milestones": [
+        "M00"
+      ],
+      "status": "review_pending",
+      "contributor": "codex",
+      "reviewer": null,
+      "branch": "codex/tooling/ves-0002-development-coordination",
+      "base_sha": "c0cad12ff13e66a2d2a64591412d3dcc50af6577",
+      "source_sha": "95e7292f260fe811288cbf91298515d98b21d059",
+      "source_state": "Verified implementation source; enclosing handoff commit may differ. Read live board/Git for current branch tip.",
+      "issue": "https://github.com/GDS-G/vehicle-engineering-studio/issues/3",
+      "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/4",
+      "dependencies": [
+        "VES-0001"
+      ],
+      "active_claim": false,
+      "claim_id": "CLAIM-VES-0002-CODEX-2026-12-11",
+      "permitted_paths": [
+        "docs/",
+        "tools/coordination.py",
+        "tests/test_coordination.py",
+        "AGENTS.md",
+        "CLAUDE.md",
+        "README.md",
+        "WORK_STATE.json",
+        "HANDOFF.md",
+        ".github/",
+        "handoffs/VES-0002/"
+      ],
+      "protected_paths": [
+        "src/",
+        "contracts/",
+        "uv.lock",
+        "pyproject.toml",
+        "fixtures/",
+        "tests/test_core.py",
+        "tests/test_adapters.py",
+        "tests/test_cad.py"
+      ],
+      "next_action": "Independent Claude/human review; reconcile live claim before editing.",
+      "ci": "https://github.com/GDS-G/vehicle-engineering-studio/actions/runs/49196492806"
+    }
+  ]
+}

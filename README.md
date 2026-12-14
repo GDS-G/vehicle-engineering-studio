@@ -58,3 +58,14 @@ and [P17.1](https://docs.google.com/document/d/1a7eg9qtDpIK1ZLxwOom5GemIDy9nm-aT
 govern the product and its milestone gates. See [design authority](docs/design/authority.md) for
 revisioned local mirrors and related documents. M00–M02 remain partial; independent review,
 Blender, viewport, intake, jobs and two-provider qualification are outstanding.
+
+## Shared development state
+
+Both ChatGPT/Codex and Claude log work immediately after meaningful actions or halts, before
+continuing. [Live status/branches/milestones](https://docs.google.com/document/d/1YjSy60aFNs8r-zTcb84ORXoNkUYKxmAJ_kuB820xUbM/edit)
+and the [incremental log](https://docs.google.com/document/d/1ijW1q-Aem_y93p4rUjbQBDxuasdUtDMEt53NnKT00ek/edit)
+are shared. Month folders organize storage; they are not a logging schedule.
+Read [the coordination runbook](docs/runbooks/development-coordination.md), then use
+`uv run python tools/coordination.py status --live` for the captured milestone snapshot plus observed
+remote branch heads. This does not mutate Drive or notify another model. Follow the runbook's
+guarded claim/checkpoint/readback procedure and preserve earlier source receipts and handoffs.
