@@ -18,3 +18,10 @@ this pending item synchronized with the actual revision/time instead of deleting
 Current source is isolated and claimed; no other writer, Claude session, merge, release or game
 change is asserted. Next Codex: capture the verified local receipt, publish a scoped dependent draft,
 then reconcile live visibility and actual source/CI before handing off. No conflicting claim acquired.
+
+## Synchronization confirmed; outage history retained
+
+Native live log synchronization/readback was verified at 2026-12-14 02:02:25 UTC
+(13 December America/Chicago), revision `AHj4eMRaOsFqDCIC8LAeENjhzChF01esvxqPZZ6v689TD-PL_QpClUoroBCP5V1gZ1jLgQ2kMnxmQLkDwM7lQGyQjbRLL7s7dVPHIrOeuw`. The later source publication and CI
+checkpoints were also written/read back. This note update is recorded at 2026-12-14T02:27:14.909911+00:00; the original
+429 failure above is retained. This item is synchronized, not a pending live write now.

@@ -1,3 +1,12 @@
+# VES-0002 review handoff
+
+Verified implementation: `95e7292f260fe811288cbf91298515d98b21d059`. Draft PR4: https://github.com/GDS-G/vehicle-engineering-studio/pull/4
+Windows and Linux CI passed: https://github.com/GDS-G/vehicle-engineering-studio/actions/runs/49196492806
+Immutable transfer: `handoffs/VES-0002/2026-12-13-source-95e7292.json`.
+No full milestone accepted or source merged/deployed. Reviewer/next contributor is unassigned.
+Current task state is review_pending; reconcile the live claim and actual source before further edits.
+Every meaningful action/result/halt is logged immediately before the next action, not monthly.
+
 # VES-0002 coordination continuation
 
 Task issue3; branch codex/tooling/ves-0002-development-coordination. Current source dependency is
@@ -9,7 +18,7 @@ before the next action. The shared live tracker/log and versioned register disti
 branches, contributor roles and evidence. No actual two-provider connection/takeover is claimed.
 The coordination helper/tests are locally verified: 48 tests pass with lint/format/record/schema checks.
 See docs/development/verification-VES-0002.md. Source publication/CI and independent review are separate.
-A transient Docs429 checkpoint is preserved in the owned pending note; reconcile before shared work.
+The transient Docs429 checkpoint is preserved and synchronized/read back; its note retains the failure history.
 The foundation handoff below is preserved; its source is not this task's accepted main or release.
 
 # VES-0001 continuation
