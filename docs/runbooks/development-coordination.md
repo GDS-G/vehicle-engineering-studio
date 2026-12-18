@@ -1,6 +1,6 @@
 # Development coordination: record work as it happens
 
-Both ChatGPT/Codex and Claude follow this procedure. Logs are written after every meaningful
+ChatGPT/Codex, Claude and local builders follow this procedure. Logs are written after every meaningful
 completed or halted action, before the next action. Record starts and results of long operations.
 Record source edits, environment changes, branch switches, design decisions, builds/tests, failures,
 pushes, reviews and merges immediately. Never postpone records to session end, day end or month end.
@@ -36,6 +36,21 @@ New VES entries go here. Continuing task IDs link back; do not move/delete or re
    an unmerged prerequisite only when recorded. A dependent PR may target that prerequisite and
    must be retargeted/revalidated before main. One writer owns shared contracts and indexes.
 
+## Live Drive access for every AI session
+
+Local inference can operate without a cloud model. Production requires a live, authorized
+Google Drive connection directly or through a connected host. Confirm live Docs and Sheets
+reads and the scoped write and readback test for this operator in Access. Follow guides 03
+and 04 in the [build index route](../../codex.md). Attribute the actual model and writer.
+Never share credentials. Keep the registered Git contributor identity and authorization.
+
+For each result or halt use the same checkpoint ID across the live task record, board and
+log. For a vehicle, update the order-specific Build Steps, Side Tasks, applicable Art Review
+and Vehicle Orders timestamp. Preserve TEMPLATE and formulas. Read the calculated return
+point and compare it with the actual child, evidence and next test. For software, verify
+Work, dependencies and branch as applicable. Confirm the live board and log by native
+readback. The host must return that confirmation to the model before any further operation.
+
 ## Each action/checkpoint
 
 Write a small request JSON in ignored Build/ containing task_id, contributor (`codex` or `claude`),
@@ -63,10 +78,13 @@ Unknown values remain null with reason. A halt records cause, preserved state, r
 recovery step. Preserve rejected candidates and unfavorable results. No raw chat/tool dumps, private
 reasoning, credentials or private vehicle/world data in Drive or source records.
 
-If Drive is unavailable, immediately retain a task-owned dated `docs/design/pending-devlog-...md`
-and local checkpoint. Mark live visibility unavailable; preserve/reuse the owned file and sync/read
-back when access returns. Do not overwrite another pending entry, silently acquire a conflicting
-claim, or pretend elapsed time grants access. Safe isolated work may continue within existing scope.
+If a live read, write or verification fails, pause AI production. Preserve safe job state,
+the checkpoint ID, prior and intended values, evidence and already completed writes locally.
+For source work retain a task-owned dated `docs/design/pending-devlog-...md` and checkpoint.
+Mark pending. On reconnect verify ownership, inputs and revision, then compare each keyed
+record. Reconcile stale changes with the owner. Replay only missing writes and read back
+the whole checkpoint before proceeding. A proposed edit, local file or exported sheet
+cannot count as a saved checkpoint. A receiver must verify the live records independently.
 
 ## Branch and milestone status
 

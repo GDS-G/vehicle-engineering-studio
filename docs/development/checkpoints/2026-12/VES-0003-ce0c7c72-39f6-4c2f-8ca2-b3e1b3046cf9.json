@@ -1,0 +1,61 @@
+{
+  "task_id": "VES-0003",
+  "contributor": "codex",
+  "local_date": "2026-12-18",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "All 48 tests passed, including parallel-claim rejection and the valid non-overlap case. One Starlette TestClient deprecation warning. Four repository entry paths, seven guides and destinations, local links, contracts and the PR 4 base check passed."
+  ],
+  "design_refs": [
+    "P17 and P17.1 \u2022 M00 / owner request for repository startup and process discovery"
+  ],
+  "tests": [
+    {
+      "command": "uv run --locked --no-sync ruff check .",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run --locked --no-sync ruff format --check .",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run --locked --no-sync pytest --basetemp=Build/test-after -q",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run --locked --no-sync python tools/check_contracts.py",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run --locked --no-sync python tools/coordination.py check --base d43e91746113d3f4b54b79d3dc3f69ee7b52a552",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Review pending. GitHub access and Drive access are independent."
+  ],
+  "next_action": "Commit the scoped source and prepare the immutable handoff.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "ce0c7c72-39f6-4c2f-8ca2-b3e1b3046cf9",
+  "timestamp_utc": "2026-12-18T10:17:47.949733+00:00",
+  "branch": "codex/docs/ves-0003-build-entrypoints",
+  "source_sha": "d0363376f2dcaa395aaa38a5497d8075adcbaafb",
+  "base_sha": "c0cad12ff13e66a2d2a64591412d3dcc50af6577",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "codex.md",
+    "docs/development/checkpoints/2026-12/VES-0003-2bb61d33-c661-48fc-bc3f-422e91d2bba8.json",
+    "docs/development/checkpoints/2026-12/VES-0003-a4785433-40c4-4878-a06a-c8de1f1dcdd7.json",
+    "docs/development/register.json",
+    "tests/test_coordination.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-14"
+}

@@ -15,7 +15,9 @@ SPEC.loader.exec_module(coord)
 @pytest.fixture
 def register():
     value = json.loads((ROOT / "docs/development/register.json").read_text("utf-8"))
-    # Synthetic active-writer fixture; do not assert that the real task stays active forever.
+    # Isolate synthetic writers from any live claims in this checkout.
+    for existing in value["tasks"]:
+        existing["active_claim"] = False
     task = next(t for t in value["tasks"] if t["id"] == "VES-0002")
     task.update(status="in_progress", active_claim=True)
     return value
@@ -70,7 +72,7 @@ def test_declared_acceptance_requires_approval_and_evidence(register):
 def test_parallel_claim_overlap_is_rejected(register):
     other = copy.deepcopy(register["tasks"][0])
     other.update(
-        id="VES-0003",
+        id="fixture-parallel-claim",
         contributor="claude",
         branch="claude/tooling/review-fixture",
         status="in_progress",

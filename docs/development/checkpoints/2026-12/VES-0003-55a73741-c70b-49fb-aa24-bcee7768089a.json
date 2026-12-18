@@ -1,0 +1,55 @@
+{
+  "task_id": "VES-0003",
+  "contributor": "codex",
+  "local_date": "2026-12-18",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": [
+    "Verified the repository instructions and test fixture on the scoped development branch. Handoff points to this clean source. Independent review is pending."
+  ],
+  "design_refs": [
+    "P17 and P17.1 \u2022 M00 / owner request for repository startup and process discovery"
+  ],
+  "tests": [
+    {
+      "command": "uv run --locked --no-sync ruff check .",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run --locked --no-sync ruff format --check .",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run --locked --no-sync pytest --basetemp=Build/test-after -q",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run --locked --no-sync python tools/check_contracts.py",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run --locked --no-sync python tools/coordination.py check --base d43e91746113d3f4b54b79d3dc3f69ee7b52a552",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Review pending. GitHub access and Drive access are independent."
+  ],
+  "next_action": "Independent reviewer to open codex.md from a clean checkout, trace one paused vehicle and one software task, and verify the checks against PR 4.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "55a73741-c70b-49fb-aa24-bcee7768089a",
+  "timestamp_utc": "2026-12-18T10:18:13.102451+00:00",
+  "branch": "codex/docs/ves-0003-build-entrypoints",
+  "source_sha": "4b540edeb2ca17ae6c6dc205c5ea89bcf0ffabef",
+  "base_sha": "c0cad12ff13e66a2d2a64591412d3dcc50af6577",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-14"
+}

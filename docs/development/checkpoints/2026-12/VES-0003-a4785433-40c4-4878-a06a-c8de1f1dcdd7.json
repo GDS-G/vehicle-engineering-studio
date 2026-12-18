@@ -1,0 +1,35 @@
+{
+  "task_id": "VES-0003",
+  "contributor": "codex",
+  "local_date": "2026-12-18",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": [
+    "Reproduced duplicate task ID in the synthetic parallel-claim test after adding the real VES-0003. Locked CAD environment synchronized."
+  ],
+  "design_refs": [
+    "P17 and P17.1 \u2022 M00 / owner request for repository startup and process discovery"
+  ],
+  "tests": [
+    {
+      "command": "uv run --locked --no-sync pytest -q tests/test_coordination.py::test_parallel_claim_overlap_is_rejected --basetemp=Build/test-before --tb=short",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Review pending. GitHub access and Drive access are independent."
+  ],
+  "next_action": "Isolate the test data and rerun with the real register intact.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a4785433-40c4-4878-a06a-c8de1f1dcdd7",
+  "timestamp_utc": "2026-12-18T10:16:52.317897+00:00",
+  "branch": "codex/docs/ves-0003-build-entrypoints",
+  "source_sha": "d0363376f2dcaa395aaa38a5497d8075adcbaafb",
+  "base_sha": "c0cad12ff13e66a2d2a64591412d3dcc50af6577",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-14"
+}

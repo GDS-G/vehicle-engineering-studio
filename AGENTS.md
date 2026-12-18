@@ -1,10 +1,16 @@
 # Vehicle Engineering Studio contributor instructions
 
+At the start of every session read [codex.md](codex.md) for the live build index,
+the vehicle process list and the software task queue. Confirm the assigned ID,
+owner, checkpoint, blocker and return test before resuming work.
+
 This is the independent VES repository. Do not edit Common World or other game repositories as
 part of a VES task. Adapters target explicit pinned consumer schemas and have their own gates.
 
-Before substantive work read live P17/P17.1 and relevant linked design contracts. Use the dated
-mirrors in docs/design if Drive is unavailable; record pending live edits and never claim a sync.
+Before substantive work read live P17/P17.1 and relevant linked design contracts. Every AI
+builder, including a local or offline LLM, requires live Google Drive access directly or via
+an authorized connected host. Verify scoped Docs and Sheets writes and native readback on
+that route. Use dated mirrors for orientation and recovery only.
 Read HANDOFF.md, WORK_STATE.json, the task issue and relevant ADRs. Resolve actual full Git SHA,
 branch and dirty state. A coordination file is a pointer, never a lock or proof of ownership.
 
@@ -62,9 +68,12 @@ The helper reports Drive sync pending; it does not upload or prove the other cli
 Run `uv run python tools/coordination.py check` before publication. CI enforces record structure,
 registered branches and an added checkpoint, not complete action coverage or human approval.
 
-If Drive is unavailable, immediately retain a task-owned dated pending note under docs/design and
-the same local checkpoint. Declare live visibility pending, avoid conflicting claims and sync/read
-back when access returns. Do not invent updates or erase another pending entry. Update live design
+Save the order's own production rows or software work record, board and log with a shared
+checkpoint ID. Verify readback before advancing. If access, writing or verification fails,
+pause AI production. Preserve pending evidence locally, including any partially saved changes.
+For source work use a task-owned dated pending note under docs/design and a local checkpoint.
+Reconcile current claims and conflicting edits before replaying missing changes. Verify the
+complete live record before resuming. Never erase another pending entry. Update live design
 with required revisions/readback; keep private reasoning, credentials and raw chat/tool dumps out.
 
 At handoff stop mutations, reconcile jobs, commit scoped work, record actual head/base and dirty

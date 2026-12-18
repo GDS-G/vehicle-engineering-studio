@@ -1,0 +1,53 @@
+{
+  "task_id": "VES-0003",
+  "contributor": "codex",
+  "local_date": "2026-12-18",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Checked four entry files, guide links, board routing, seven authorized guide identities and 12 referenced tab names. Register checks passed in the active task scope. This checks discoverability only."
+  ],
+  "design_refs": [
+    "P17 and P17.1 \u2022 M00 / owner request for repository startup and process discovery"
+  ],
+  "tests": [
+    {
+      "command": "Verify case-sensitive Markdown links in four entry files and codex.md, inherited board and log URLs, and guide numbers 01\u201307",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "git diff --check",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run --locked --no-sync python tools/coordination.py check",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Review pending. GitHub access and Drive access are independent."
+  ],
+  "next_action": "Prepare the documentation commit and verify the committed branch against its base.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "7b08da57-0902-4eb6-9a9e-70dc0f879ff6",
+  "timestamp_utc": "2026-12-18T10:14:33.466937+00:00",
+  "branch": "codex/docs/ves-0003-build-entrypoints",
+  "source_sha": "d43e91746113d3f4b54b79d3dc3f69ee7b52a552",
+  "base_sha": "c0cad12ff13e66a2d2a64591412d3dcc50af6577",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "README.md",
+    "codex.md",
+    "docs/design/authority.md",
+    "docs/development/checkpoints/2026-12/VES-0003-25c4d865-b26a-482a-adac-7ca23a55729b.json",
+    "docs/development/register.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-14"
+}

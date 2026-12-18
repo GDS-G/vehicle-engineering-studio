@@ -1,5 +1,8 @@
 # Design authority and evidence
 
+For the live build index, guides 01–07 and the current vehicle or software queue,
+follow the [shared startup instructions](../../codex.md).
+
 Reviewed 11 December 2026 through native Google Drive tools before implementation.
 Local P17/P17.1 text mirrors preserve paragraph/table text and source revision, not Google formatting.
 

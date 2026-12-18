@@ -1,0 +1,69 @@
+{
+  "schema_version": "1.0",
+  "handoff_id": "VES-0003-source-d4a1715",
+  "task_id": "VES-0003",
+  "timestamp_utc": "2026-12-18T10:47:10+00:00",
+  "reporting_timezone": "America/Chicago",
+  "outgoing_service": "Codex through ChatGPT",
+  "incoming_service_or_unassigned": null,
+  "reviewer": null,
+  "repo_url": "https://github.com/GDS-G/vehicle-engineering-studio",
+  "branch": "codex/docs/ves-0003-build-entrypoints",
+  "base_sha": "c0cad12ff13e66a2d2a64591412d3dcc50af6577",
+  "dependency_sha": "d43e91746113d3f4b54b79d3dc3f69ee7b52a552",
+  "head_sha": "d4a1715a933e9ad39c27eeae12d6fae361cfa4b9",
+  "source_identity_note": "Clean verified source immediately before this handoff. Resolve the enclosing review commit from Git and the live board.",
+  "working_tree_clean": true,
+  "pr_base": "codex/tooling/ves-0002-development-coordination",
+  "status": "review_pending",
+  "milestone": "M00 partial",
+  "tests": [
+    {
+      "command": "uv run --locked --no-sync ruff check .",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run --locked --no-sync ruff format --check .",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run --locked --no-sync pytest --basetemp=Build/test-drive-continuity -q",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run --locked --no-sync python tools/check_contracts.py",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run --locked --no-sync python tools/coordination.py check --base d43e91746113d3f4b54b79d3dc3f69ee7b52a552",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "retained_failures": [
+    "Prior duplicate test identity retained in the previous handoff. One Starlette TestClient deprecation warning remains."
+  ],
+  "live_tracker": "https://docs.google.com/document/d/1YjSy60aFNs8r-zTcb84ORXoNkUYKxmAJ_kuB820xUbM/edit",
+  "active_log": "https://docs.google.com/document/d/1ijW1q-Aem_y93p4rUjbQBDxuasdUtDMEt53NnKT00ek/edit",
+  "completed": [
+    "All AI builders must use a live Drive connection, directly or via a connected host.",
+    "Verify the saved production rows, board and log before advancing. Pause on incomplete writes and reconcile conflicts using the same checkpoint ID.",
+    "Updated startup and recovery guidance. Manual offline use is unchanged."
+  ],
+  "unfinished": [
+    "Independent review and owner acceptance",
+    "Live qualification in a separate local model and host environment, including lost access, stale writes and independent receiver readback",
+    "Prerequisites and integration"
+  ],
+  "next_action": "Independent reviewer to verify the live Drive requirement and interrupted-save procedure. Local provider qualification needs an actual scoped write and receiver readback.",
+  "next_command": "uv run --locked python tools/coordination.py check --base d43e91746113d3f4b54b79d3dc3f69ee7b52a552",
+  "active_jobs": [],
+  "active_servers": [],
+  "artifact_access_note": "No assets or private task data copied to Git. Drive access must be verified separately.",
+  "previous_handoff": "handoffs/VES-0003/2026-12-18-source-4b540ed.json",
+  "pr_url": "https://github.com/GDS-G/vehicle-engineering-studio/pull/5"
+}
