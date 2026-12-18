@@ -328,19 +328,19 @@
       "milestones": [
         "M00"
       ],
-      "status": "in_progress",
+      "status": "review_pending",
       "contributor": "codex",
       "reviewer": null,
       "branch": "codex/docs/ves-0003-build-entrypoints",
       "base_sha": "c0cad12ff13e66a2d2a64591412d3dcc50af6577",
-      "source_sha": "4b540edeb2ca17ae6c6dc205c5ea89bcf0ffabef",
+      "source_sha": "d4a1715a933e9ad39c27eeae12d6fae361cfa4b9",
       "source_state": "Verified source before the handoff commit. Resolve the current head in Git and the live board.",
-      "handoff": "handoffs/VES-0003/2026-12-18-source-4b540ed.json",
+      "handoff": "handoffs/VES-0003/2026-12-18-source-d4a1715.json",
       "issue": "https://github.com/GDS-G/vehicle-engineering-studio/issues/3",
       "dependencies": [
         "VES-0002"
       ],
-      "active_claim": true,
+      "active_claim": false,
       "claim_id": "CLAIM-VES-0003-CODEX-2026-12-18",
       "permitted_paths": [
         "codex.md",
@@ -363,7 +363,7 @@
         "pyproject.toml",
         "uv.lock"
       ],
-      "next_action": "Independent reviewer to open codex.md from a clean checkout, trace one paused vehicle and one software task, and verify the checks against PR 4."
+      "next_action": "Independent reviewer to verify the live Drive requirement and interrupted-save procedure. Local provider qualification needs an actual scoped write and receiver readback."
     }
   ]
 }
