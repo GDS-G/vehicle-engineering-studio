@@ -1,5 +1,7 @@
 @AGENTS.md
 
+Open [codex.md](codex.md) for the shared build documents, ordered steps and subtask return procedure.
+
 Read AGENTS.md, HANDOFF.md and the current task issue before writing. All contributor rules and
 commands live in AGENTS.md; this file intentionally adds no alternate policy.
 

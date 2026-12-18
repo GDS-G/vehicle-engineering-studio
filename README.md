@@ -1,5 +1,8 @@
 # Vehicle Engineering Studio
 
+**Building a vehicle or resuming a task?** Start with the [build documents and task guide](codex.md).
+It maps the vehicle process, software milestones, corrections and handoffs to the shared records.
+
 Standalone vehicle authoring for human operators, ChatGPT, Claude and other compatible clients.
 Common World is an optional future consumer. The application runs locally without an AI account.
 

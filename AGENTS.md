@@ -1,5 +1,9 @@
 # Vehicle Engineering Studio contributor instructions
 
+At the start of every session read [codex.md](codex.md) for the live build index,
+the vehicle process list and the software task queue. Confirm the assigned ID,
+owner, checkpoint, blocker and return test before resuming work.
+
 This is the independent VES repository. Do not edit Common World or other game repositories as
 part of a VES task. Adapters target explicit pinned consumer schemas and have their own gates.
 
