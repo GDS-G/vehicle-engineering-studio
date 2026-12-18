@@ -1,0 +1,34 @@
+{
+  "task_id": "VES-0003",
+  "contributor": "codex",
+  "local_date": "2026-12-18",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": [
+    "Use a synthetic claim ID and isolate live claim flags in the in-memory coordination test. Direct builders to the matching task handoff when root files describe a prerequisite."
+  ],
+  "design_refs": [
+    "P17 and P17.1 \u2022 M00 / owner request for repository startup and process discovery"
+  ],
+  "tests": [],
+  "risks": [
+    "Review pending. GitHub access and Drive access are independent."
+  ],
+  "next_action": "Run lint, format, full tests, contracts, document and register checks.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "2bb61d33-c661-48fc-bc3f-422e91d2bba8",
+  "timestamp_utc": "2026-12-18T10:17:05.288211+00:00",
+  "branch": "codex/docs/ves-0003-build-entrypoints",
+  "source_sha": "d0363376f2dcaa395aaa38a5497d8075adcbaafb",
+  "base_sha": "c0cad12ff13e66a2d2a64591412d3dcc50af6577",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "codex.md",
+    "docs/development/checkpoints/2026-12/VES-0003-a4785433-40c4-4878-a06a-c8de1f1dcdd7.json",
+    "docs/development/register.json",
+    "tests/test_coordination.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-14"
+}

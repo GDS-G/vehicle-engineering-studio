@@ -347,13 +347,13 @@
         "CLAUDE.md",
         "README.md",
         "docs/design/authority.md",
+        "tests/test_coordination.py",
         "docs/development/register.json",
         "docs/development/checkpoints/2026-12/",
         "handoffs/VES-0003/"
       ],
       "protected_paths": [
         "src/",
-        "tests/",
         "tools/",
         "contracts/",
         "fixtures/",

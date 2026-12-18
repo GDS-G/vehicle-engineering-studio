@@ -53,8 +53,10 @@ instructions, current task and return point.
 Read [design authority](docs/design/authority.md) for P17 and P17.1. Match the **Work ID**
 to its milestone, parent, GitHub issue and branch. Use a **Resolution** row under a
 **Roadmap** item for software follow-up. Check [HANDOFF.md](HANDOFF.md),
-[WORK_STATE.json](WORK_STATE.json), the actual checkout, base, full commit, dirty state
-and outstanding jobs. Follow the [coordination runbook](docs/runbooks/development-coordination.md)
+[WORK_STATE.json](WORK_STATE.json) and the matching record in `handoffs/<task ID>/`.
+If the root files describe a prerequisite, use that task's history only as background.
+Verify the actual checkout, base, full commit, dirty state and outstanding jobs.
+Follow the [coordination runbook](docs/runbooks/development-coordination.md)
 for scope, verified claim, checks, checkpoints and review before changing source.
 
 ## Checkpoint or hand off
