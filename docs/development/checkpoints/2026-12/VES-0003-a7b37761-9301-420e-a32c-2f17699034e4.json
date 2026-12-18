@@ -1,0 +1,36 @@
+{
+  "task_id": "VES-0003",
+  "contributor": "codex",
+  "local_date": "2026-12-18",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": [
+    "Require every AI builder, including a local model using a connected host, to verify live Drive read and scoped write access and each saved production checkpoint. Pause on failures and reconcile partial writes. Manual use remains offline-capable."
+  ],
+  "design_refs": [
+    "P17 and P17.1 \u2022 M00 / owner request for repository startup and process discovery"
+  ],
+  "tests": [],
+  "risks": [
+    "Review pending. GitHub access and Drive access are independent."
+  ],
+  "next_action": "Check all entry paths and the updated live records.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a7b37761-9301-420e-a32c-2f17699034e4",
+  "timestamp_utc": "2026-12-18T10:45:59.646986+00:00",
+  "branch": "codex/docs/ves-0003-build-entrypoints",
+  "source_sha": "a7cc6f99f2422479a12222fc00d81aa1d8418011",
+  "base_sha": "c0cad12ff13e66a2d2a64591412d3dcc50af6577",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "AGENTS.md",
+    "CLAUDE.md",
+    "README.md",
+    "codex.md",
+    "docs/development/register.json",
+    "docs/runbooks/development-coordination.md"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-14"
+}

@@ -328,7 +328,7 @@
       "milestones": [
         "M00"
       ],
-      "status": "review_pending",
+      "status": "in_progress",
       "contributor": "codex",
       "reviewer": null,
       "branch": "codex/docs/ves-0003-build-entrypoints",
@@ -340,7 +340,7 @@
       "dependencies": [
         "VES-0002"
       ],
-      "active_claim": false,
+      "active_claim": true,
       "claim_id": "CLAIM-VES-0003-CODEX-2026-12-18",
       "permitted_paths": [
         "codex.md",
@@ -348,6 +348,7 @@
         "CLAUDE.md",
         "README.md",
         "docs/design/authority.md",
+        "docs/runbooks/development-coordination.md",
         "tests/test_coordination.py",
         "docs/development/register.json",
         "docs/development/checkpoints/2026-12/",

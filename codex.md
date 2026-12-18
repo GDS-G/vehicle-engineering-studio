@@ -1,6 +1,9 @@
 # Start here for Vehicle Engineering Studio
 
 Use this guide for a fresh session in Codex, ChatGPT, Claude or an authorized local model.
+**Every AI builder needs a live Google Drive connection for production.** A local model
+can keep inference offline if its authorized host stays connected to Docs and Sheets.
+Use the live records to resume even if someone supplied a local copy.
 [AGENTS.md](AGENTS.md) defines repository rules. This file maps an assignment to its live
 instructions, current task and return point.
 
@@ -23,8 +26,16 @@ instructions, current task and return point.
 | Follow the nine stages and verify installed parts | **05** Vehicle Production Order and Fitment Quality Control | Build Steps and the order's own part ledger |
 | Choose variants and check engineering coverage | **06** Vehicle Platforms, Parts and CAD Readiness | Platform Map, Component Rules and Art Review |
 | Verify ownership or transfer work | **03** Model Assignments and Handoffs | Access, Handoffs and the live board |
-| Update tasks or submit an offline proposal | **04** Tracker Operations and Local Access | Work, Dependencies and Branches |
+| Verify Drive access, save a checkpoint or recover after an outage | **04** Tracker Operations and Local Access | Access, Work, Dependencies and Branches |
 | Develop Studio itself | **01** Architecture and Feature Build, **02** Development Roadmap and Acceptance | Progress → Work → Dependencies |
+
+## Verify access before production
+
+Check the actual model and host in **Access**. Confirm live reads of the current guides,
+claim, log and tracker. Qualify scoped writing and native readback on an authorized test
+record for that route before first use or when it changes. A different provider's success
+cannot qualify this session. Without a verified path, pause production and preserve pending
+work. The read-only kit can still be used for training.
 
 ## Resume one vehicle
 
@@ -66,8 +77,17 @@ decision owner, next action and return test. On every meaningful result or halt,
 the scoped tracker row, status and development log immediately and verify by readback.
 Reread keyed rows before editing. Reconcile stale or conflicting records first.
 
-Drive access is separate from repository access. If unavailable, ask the authorized host
-for the index's read-only starter, fresh scoped rows, current claim and log, and permitted
-inputs. Open `START-HERE.md` in the extracted kit. Follow 04 for a reviewed proposal.
-Preserve pending checkpoints per AGENTS.md. Never treat the example as live authority,
-claim an unverified write, or publish private work records in this repository.
+1. Update the **live production template for this order**. Save the active Build Steps row,
+   any Side Tasks and Art Review changes, and the Vehicle Orders update time. Protect the
+   master TEMPLATE and formulas. For software, update Work and applicable dependencies
+   and branch records. Record the same checkpoint ID on the board and in the log.
+2. Before the next operation, read back the saved rows, board and log. Confirm the calculated
+   return step, child, saved point, blocker and next action against the underlying records.
+   A connected host must return this evidence to the local model, naming model and writer.
+3. If access, a write or readback fails, **pause production**. Preserve pending evidence
+   per AGENTS.md, including partial saves. On reconnect, refresh claims and compare keyed
+   rows and expected values. Reconcile conflicts. Retry only missing writes and verify
+   the entire checkpoint. See 04 and `START-HERE.md` in the index's recovery kit.
+4. For a necessary transfer, follow 03. The receiver must recover the checkpoint, inputs,
+   dependency, action and return test independently from Drive, verify the artifacts and
+   record their readback and claim before acting. Keep private work records out of Git.
