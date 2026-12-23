@@ -202,6 +202,9 @@ tool recognise a wrong one. The side view itself has to be checked by marks in `
 - `checked` false: fewer than three details, or they do not agree. No height is changed then. A height that
   only the rear view shows is in `concerns` with the reason `unchecked`. **Its `error_mm` does not know of
   a shift that no detail shows.**
+- **Perspective is not covered.** If far things are drawn smaller, details spread over the whole length can
+  agree by chance, and heights are then off by several times the stated error. In such a picture use only
+  details at about the same place along the vehicle, within 0.6 m, and only for heights at that place.
 - For a line in `rear`, give `depth_mm`, the place along the vehicle, if no other line of the mark shows it.
 
 The written sizes set the scale of each picture, so the ends of the vehicle have to be clear in it.

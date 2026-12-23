@@ -15,6 +15,8 @@ from ves.depth.guided import Mark, MarkLine  # noqa: E402
 from ves.depth.marked import find_all  # noqa: E402
 from ves.depth.rear import find_shift  # noqa: E402
 from ves.depth.result import DepthPoints  # noqa: E402
+from ves.depth.ridges import RidgeMark  # noqa: E402
+from ves.depth.steps import StepMark  # noqa: E402
 from ves.depth.tilt import Seen  # noqa: E402
 from ves.depth.views import FRAMES  # noqa: E402
 
@@ -30,30 +32,31 @@ EDGES = {
 
 
 @cache
-def pictures():
-    return scene(BOXES, {"rear": DOWN}, names=("top", "left", "front", "rear"))
+def pictures(down=DOWN):
+    return scene(BOXES, {"rear": down}, names=("top", "left", "front", "rear"))
 
 
-def line(name, view, height=None):
-    x, y, z, _, along = EDGES[name]
-    z = height or z
+def spot(view, across, z, along, down=DOWN):
+    """Where a point shows, marked a little beside it. `along` is its X, for the rear view."""
     if view == "rear":
-        z = z * np.cos(np.radians(DOWN)) + along * np.sin(np.radians(DOWN))
-    picture = next(v for v in pictures() if v.name == view)
+        z = z * np.cos(np.radians(down)) + along * np.sin(np.radians(down))
+    picture = next(v for v in pictures(down) if v.name == view)
     rows, columns = picture.picture.shape
     sign = FRAMES[view][0][1] / picture.mm_per_pixel
-    points = [
-        (
-            (v - picture.centre_mm[0]) * sign + (columns - 1) / 2 + 1.5,
-            (rows - 1) / 2 - (z - picture.centre_mm[1]) / picture.mm_per_pixel - 1.5,
-        )
-        for v in (x if view == "left" else y)
-    ]
+    return (
+        (across - picture.centre_mm[0]) * sign + (columns - 1) / 2 + 1.5,
+        (rows - 1) / 2 - (z - picture.centre_mm[1]) / picture.mm_per_pixel - 1.5,
+    )
+
+
+def line(name, view, down=DOWN):
+    x, y, z, _, along = EDGES[name]
+    points = [spot(view, v, z, along, down) for v in (x if view == "left" else y)]
     return MarkLine(view=view, points=points, depth_mm=(along, along) if view == "rear" else None)
 
 
-def mark(name, *views, called=None):
-    lines = [line(name, view) for view in views]
+def mark(name, *views, called=None, down=DOWN):
+    lines = [line(name, view, down) for view in views]
     return Mark(name=called or name, means="upper edge", source="test", lines=lines)
 
 
@@ -139,3 +142,31 @@ def test_a_wrong_detail_is_left_out_or_shows_in_the_error():
             z = random.uniform(400, 1200)
             value, error = shift.settle(z - 180 * (1400 - z) / 1250, 2000, 2000)
             assert abs(value - z) < 6 * np.hypot(error, 5)
+
+
+@pytest.mark.parametrize("down", [0.0, DOWN])
+@pytest.mark.parametrize("count", [0, 1, 2, 4])
+def test_steps_and_ridges_in_a_rear_view(count, down):
+    """The top of the trunk as a step, and the end of a fender as an upright ridge."""
+    marks = [
+        mark(n, "left", "front", called=f"{n}-front", down=down)
+        for n in ("cabin", "floor", "fender")
+    ]
+    marks += [mark(n, "left", "rear", down=down) for n in list(EDGES)[:count]]
+    data = {"means": "test", "source": "test", "view": "rear"}
+    top = [spot("rear", y, 560, -1100, down) for y in (-440, 440)]
+    step = StepMark(name="trunk-top", outline=top, closed=False, depth_mm=(-1100, -1100), **data)
+    middle = [spot("rear", 720, z, 300, down) for z in (260, 600)]
+    ridge = RidgeMark(name="fender-end", points=middle, width_px=30, depth_mm=(300, 300), **data)
+    points, _, _ = find_all(pictures(down), marks, [step], SIZES, 3.0, ridges=[ridge])
+    (shift,), (step,), (ridge,) = points.shifts, points.steps, points.ridges
+    assert (step.open, ridge.open, shift.checked) == (None, None, count == 4)
+    off = max(abs(z - 560) for _, z in step.outline)
+    listed = {c.name for c in points.concerns if c.reason == "unchecked"}
+    if count == 4:
+        assert off < 2 * step.tilt_error_mm and off < 12
+        assert ridge.tilt_error_mm > 0 and not listed & {"trunk-top", "fender-end"}
+    else:
+        assert {"trunk-top", "fender-end"} <= listed
+        if not down or count == 0:  # Nothing tells of a shift.
+            assert (step.tilt_error_mm, ridge.tilt_error_mm) == (None, None)
