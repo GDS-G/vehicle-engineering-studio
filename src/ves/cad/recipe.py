@@ -13,9 +13,9 @@ import math
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, StrictBool, StrictInt, StrictStr, model_validator
+from pydantic import Field, StrictBool, StrictInt, model_validator
 
-from ves.assembly import Contract, Finite, Revision, Slug, Socket, Text, Transform
+from ves.assembly import Contract, Finite, ParameterText, Revision, Slug, Socket, Transform
 
 RECIPE_VERSION = "ves.cad.recipe.v1"
 MAX_COORDINATE_MM = 50_000.0
@@ -26,7 +26,8 @@ MAX_TOTAL_POINTS = 4096
 MAX_SECTIONS = 32
 MAX_TOOLS = 64
 MAX_COPIES = 64
-MAX_RECIPE_BYTES = 1024 * 1024
+MAX_RECIPE_BYTES = 1024 * 1024  # Input files only.
+MAX_PROVENANCE = 1900  # The part contract allows 2,000 and also needs room for the recipe digest.
 
 StepId = Annotated[str, Field(pattern=r"^[a-z0-9]+(?:[-_][a-z0-9]+)*$", max_length=64)]
 Position = Annotated[float, Field(ge=-MAX_COORDINATE_MM, le=MAX_COORDINATE_MM, allow_inf_nan=False)]
@@ -333,9 +334,9 @@ class Recipe(Contract):
     revision: Revision = 1
     slug: Slug
     family: Slug
-    provenance: Text
+    provenance: Annotated[str, Field(min_length=1, max_length=MAX_PROVENANCE)]
     parameters: Annotated[
-        dict[Slug, StrictBool | StrictInt | Finite | StrictStr], Field(max_length=256)
+        dict[Slug, StrictBool | StrictInt | Finite | ParameterText], Field(max_length=256)
     ] = Field(default_factory=dict)
     steps: Annotated[list[Step], Field(min_length=1, max_length=MAX_STEPS)]
     expected_solids: Annotated[int, Field(ge=1, le=64, strict=True)] = 1

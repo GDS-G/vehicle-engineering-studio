@@ -133,6 +133,12 @@ def test_total_point_limit():
     rejects(recipe({"op": "loft", "id": "l", "sections": sections}), "4352 points")
 
 
+def test_text_that_would_not_fit_the_part_contract_is_refused_before_building():
+    load_recipe(recipe(provenance="x" * 1900, parameters={"note": "x" * 500}))
+    rejects(recipe(provenance="x" * 1901), "provenance")
+    rejects(recipe(parameters={"note": "x" * 501}), "at most 500")
+
+
 def test_recipe_file_errors(tmp_path):
     rejects(tmp_path / "absent.json", "Cannot read")
     path = tmp_path / "recipe.json"

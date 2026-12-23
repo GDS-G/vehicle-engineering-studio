@@ -41,7 +41,9 @@ Every failure raises `CadError` with `code`, `message`, `step_id` and `evidence`
 | `no_effect`, `empty_result`, `solid_count` | A step ran but gave the wrong kind of result |
 | `invalid_solid`, `self_intersection`, `too_complex`, `kernel_error` | The kernel failed or its result was rejected |
 | `export_failed`, `roundtrip_mismatch`, `invalid_report` | Files or measurements could not be trusted |
-| `timeout`, `cancelled`, `worker_crashed`, `kernel_missing` | The process did not finish |
+| `timeout`, `cancelled`, `cancel_check_failed`, `worker_crashed` | The process did not finish |
+| `kernel_missing`, `kernel_load_failed` | The CAD extra is absent, or it is present but did not load |
+| `file_error`, `internal_error` | A folder or file could not be used, or VES has a fault |
 
 `output_exists` can also be raised at the end if another run created the folder meanwhile.
 
@@ -92,7 +94,8 @@ Profiles: rectangle, circle, ellipse, polygon, or a closed chain of lines, arcs 
 | Steps, Boolean tools, result solids | 128, 64, 64 |
 | Points per profile or path / per recipe | 256 / 4,096 |
 | Faces after any step | 5,000 |
-| Recipe file | 1 MiB |
+| Recipe input file | 1 MiB |
+| Provenance / each text parameter | 1,900 / 500 characters |
 | Time | 120 s default, 3,600 s maximum |
 | Memory and file size | 4 GiB and 512 MiB on Linux; **not limited on Windows** |
 
@@ -125,6 +128,9 @@ other platforms or versions; compare geometry within tolerance instead.
 
 ## Not covered
 
+- STEP files carry the slug only. Part ID and revision are in `part.json`.
+- A union tool lying wholly inside its target has no effect and gives no warning.
+- Nothing here stops two different recipes using one part ID and revision. The job service must.
 - No import of outside STEP or BREP files. The worker reads back only what it wrote.
 - No curvature continuity, offsets, shells, trimmed surfaces, open surfaces, drafts or threads.
 - No mass, because no material density is assigned.

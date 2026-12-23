@@ -61,6 +61,15 @@ def load_recipe(source: Recipe | Mapping | Path) -> Recipe:
         raise CadError("invalid_recipe", "; ".join(issues[:5]) + more) from error
 
 
+def _ask(cancelled: Callable[[], bool]) -> bool:
+    try:
+        return cancelled()
+    except Exception as error:
+        raise CadError(
+            "cancel_check_failed", f"The cancelled function raised {type(error).__name__}"
+        ) from error
+
+
 def _wait(process: subprocess.Popen, timeout_s: float, cancelled: Callable[[], bool] | None):
     deadline = time.monotonic() + timeout_s
     try:
@@ -68,7 +77,7 @@ def _wait(process: subprocess.Popen, timeout_s: float, cancelled: Callable[[], b
             try:
                 return process.wait(timeout=0.1)
             except subprocess.TimeoutExpired:
-                if cancelled and cancelled():
+                if cancelled and _ask(cancelled):
                     raise CadError("cancelled", "The caller cancelled the run") from None
                 if time.monotonic() >= deadline:
                     raise CadError(
@@ -111,6 +120,16 @@ def _verify(recipe: Recipe, stage: Path) -> CadResult:
     return CadResult(stage, recipe, report, part_definition(recipe, report))
 
 
+def _as_cad_error(error: Exception) -> CadError:
+    if isinstance(error, CadError):
+        return error
+    if isinstance(error, OSError):
+        return CadError("file_error", f"A file operation failed: {error}")
+    if isinstance(error, ValidationError):
+        return CadError("invalid_report", f"The result does not fit the part contract: {error}")
+    return CadError("internal_error", f"{type(error).__name__}: {error}")
+
+
 def run_recipe(
     recipe: Recipe | Mapping | Path,
     output: Path,
@@ -128,14 +147,17 @@ def run_recipe(
         raise CadError(
             "invalid_request", f"timeout_s must be above 0 and at most {MAX_TIMEOUT_S:g}"
         )
-    output = Path(output).resolve()
-    if output.exists():
-        raise CadError("output_exists", f"{output.name} already exists; use a new folder")
     run_id = uuid4().hex[:12]
-    stage = output.with_name(f".{output.name}.{run_id}.partial")
-    stage.mkdir(parents=True)
     try:
-        text = json.dumps(recipe.model_dump(mode="json"), indent=2) + "\n"
+        output = Path(output).resolve()
+        if output.exists():
+            raise CadError("output_exists", f"{output.name} already exists; use a new folder")
+        stage = output.with_name(f".{output.name}.{run_id}.partial")
+        stage.mkdir(parents=True)
+    except (OSError, ValueError) as error:
+        raise CadError("file_error", f"Cannot create the output folder: {error}") from error
+    try:
+        text = json.dumps(recipe.model_dump(mode="json"), indent=2, ensure_ascii=False) + "\n"
         (stage / "recipe.json").write_text(text, encoding="utf-8", newline="\n")
         with (stage / "worker.log").open("wb") as log:
             process = subprocess.Popen(
@@ -155,13 +177,14 @@ def run_recipe(
         if output.exists():
             raise CadError("output_exists", f"{output.name} was created during the run")
         stage.rename(output)
-    except CadError as error:
+    except Exception as caught:
+        error = _as_cad_error(caught)
         evidence = output.with_name(f"{output.name}.failed-{run_id}")
         try:
             stage.rename(evidence)
         except OSError:  # Windows can hold the folder briefly after a kill.
             evidence = stage
-        raise CadError(error.code, error.message, error.step_id, evidence) from error
+        raise CadError(error.code, error.message, error.step_id, evidence) from caught
     return CadResult(output, recipe, result.report, result.part)
 
 
@@ -180,12 +203,19 @@ def main() -> int:
     """Child process. Reads recipe.json from its working folder and writes beside it."""
     stage, memory = Path.cwd(), _limit_resources()
     try:
-        recipe = load_recipe(stage / "recipe.json")
+        # The parent validated this file, so the input size limit does not apply to its rewrite.
+        recipe = Recipe.model_validate_json((stage / "recipe.json").read_bytes())
         try:
             from ves.cad import kernel
-        except ImportError as error:
+        except Exception as error:
+            if isinstance(error, ModuleNotFoundError) and error.name in ("build123d", "OCP"):
+                raise CadError(
+                    "kernel_missing",
+                    "The CAD extra is not installed; run uv sync --locked --extra cad",
+                ) from error
             raise CadError(
-                "kernel_missing", "The CAD extra is not installed; run uv sync --locked --extra cad"
+                "kernel_load_failed",
+                f"The CAD kernel did not load: {type(error).__name__}: {error}",
             ) from error
         built = kernel.build(recipe, stage)
         report = CadReport(memory_limit_bytes=memory, tolerances=TOLERANCES, **built)

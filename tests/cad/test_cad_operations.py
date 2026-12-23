@@ -5,6 +5,8 @@ import importlib.util
 import json
 import math
 import os
+import subprocess
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -392,3 +394,167 @@ def test_parent_rejects_tampered_artifacts(tmp_path, monkeypatch, built):
     monkeypatch.setattr(worker.subprocess, "Popen", fake)
     with pytest.raises(CadError, match="part.brep does not match its digest"):
         run_recipe(FOLDER / "box.json", tmp_path / "tampered")
+
+
+def only_evidence(folder, error):
+    """The folder named by the error is the only thing the failed run left behind."""
+    assert error.evidence.is_dir() and list(folder.iterdir()) == [error.evidence]
+    assert ".failed-" in error.evidence.name
+
+
+def replace_worker(monkeypatch, code, prepare=None):
+    from ves.cad import worker
+
+    real = subprocess.Popen
+
+    def fake(command, **options):
+        if prepare:
+            prepare(Path(options["cwd"]))
+        return real([command[0], "-c", code], **options)
+
+    monkeypatch.setattr(worker.subprocess, "Popen", fake)
+
+
+@pytest.mark.parametrize(
+    ("change", "text"),
+    [
+        ({"volume_mm3": 1000 * (1 + 2e-6)}, "volume_relative"),
+        ({"area_mm2": 600 * (1 - 2e-6)}, "area_relative"),
+        ({"centroid_mm": [0, 2e-4, 0]}, "centroid_mm"),
+        ({"bounds": {"minimum_mm": (-5, -5, -5), "maximum_mm": (5, 5, 5.0002)}}, "bounds_mm"),
+        ({"volume_mm3": math.nan}, "volume_relative"),
+        ({"solids": 2}, "solids changed from 1 to 2"),
+        ({"faces": 7}, "faces changed from 6 to 7"),
+        ({"valid": False}, "invalid solid"),
+    ],
+)
+def test_read_back_comparison_rejects_each_kind_of_change(change, text):
+    from ves.cad.kernel import compare
+
+    source = {
+        "valid": True,
+        "solids": 1,
+        "faces": 6,
+        "volume_mm3": 1000.0,
+        "area_mm2": 600.0,
+        "centroid_mm": [0, 0, 0],
+        "bounds": {"minimum_mm": (-5, -5, -5), "maximum_mm": (5, 5, 5)},
+    }
+    assert set(compare(source, source)) == set(TOLERANCES)
+    with pytest.raises(CadError, match=text) as caught:
+        compare(source, {**source, **change})
+    assert caught.value.code == "roundtrip_mismatch"
+
+
+def test_build_compares_the_file_it_wrote(tmp_path, monkeypatch):
+    from ves.cad import kernel
+
+    def shrunk(shape, path, **options):
+        return write(shape.scale(0.999), path, **options)
+
+    write = kernel.export_step
+    monkeypatch.setattr(kernel, "export_step", shrunk)
+    with pytest.raises(CadError, match="roundtrip_mismatch"):
+        kernel.build(load_recipe(recipe(box())), tmp_path)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Memory is limited on Linux only")
+def test_memory_limit_is_applied_and_enforced(tmp_path, monkeypatch, built):
+    from ves.cad.worker import MEMORY_LIMIT_BYTES
+
+    assert built["box"].report.memory_limit_bytes == MEMORY_LIMIT_BYTES == 4 * 1024**3
+    code = (
+        "import resource; from ves.cad import worker; worker._limit_resources(); "
+        "print(resource.getrlimit(resource.RLIMIT_AS)[0]); bytearray(5 * 1024**3)"
+    )
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert done.stdout.strip() == str(MEMORY_LIMIT_BYTES) and "MemoryError" in done.stderr
+    low = "from ves.cad import worker; worker.MEMORY_LIMIT_BYTES = 300 * 1024**2; "
+    replace_worker(monkeypatch, low + "raise SystemExit(worker.main())")
+    with pytest.raises(CadError) as caught:
+        run_recipe(FOLDER / "box.json", tmp_path / "small")
+    assert caught.value.code == "kernel_load_failed", str(caught.value)
+    only_evidence(tmp_path, caught.value)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="File size is limited on Linux only")
+def test_file_size_limit_reports_an_export_failure(tmp_path, monkeypatch):
+    low = "from ves.cad import worker; worker.FILE_LIMIT_BYTES = 8192; "
+    replace_worker(monkeypatch, low + "raise SystemExit(worker.main())")
+    with pytest.raises(CadError) as caught:
+        run_recipe(FOLDER / "box.json", tmp_path / "small")
+    assert caught.value.code == "export_failed", str(caught.value)
+
+
+def test_missing_artifact_is_a_cad_error_with_evidence(tmp_path, monkeypatch, built):
+    source = built["box"].output
+
+    def prepare(stage):
+        for name in ("part.brep", "report.json"):
+            (stage / name).write_bytes((source / name).read_bytes())
+
+    replace_worker(monkeypatch, "pass", prepare)
+    with pytest.raises(CadError) as caught:
+        run_recipe(FOLDER / "box.json", tmp_path / "missing")
+    assert caught.value.code == "file_error"
+    only_evidence(tmp_path, caught.value)
+
+
+def test_part_contract_mismatch_is_a_cad_error_with_evidence(tmp_path, monkeypatch, built):
+    from ves.cad import worker
+
+    def refuse(recipe, report):
+        return PartDefinition.model_validate({})
+
+    source = built["box"].output
+
+    def prepare(stage):
+        for name in ("part.step", "part.brep", "report.json"):
+            (stage / name).write_bytes((source / name).read_bytes())
+
+    replace_worker(monkeypatch, "pass", prepare)
+    monkeypatch.setattr(worker, "part_definition", refuse)
+    with pytest.raises(CadError) as caught:
+        run_recipe(FOLDER / "box.json", tmp_path / "unfit")
+    assert caught.value.code == "invalid_report"
+    only_evidence(tmp_path, caught.value)
+
+
+def test_failing_cancel_function_is_a_cad_error_with_evidence(tmp_path):
+    def broken():
+        raise RuntimeError("caller fault")
+
+    with pytest.raises(CadError) as caught:
+        run_recipe(FOLDER / "box.json", tmp_path / "broken", cancelled=broken)
+    assert caught.value.code == "cancel_check_failed"
+    only_evidence(tmp_path, caught.value)
+
+
+def test_unusable_output_path_is_a_cad_error(tmp_path):
+    (tmp_path / "file").write_text("x", "utf-8")
+    for output in (tmp_path / "file" / "out", tmp_path / ("n" * 300)):
+        with pytest.raises(CadError) as caught:
+            run_recipe(FOLDER / "box.json", output)
+        assert caught.value.code == "file_error" and caught.value.evidence is None
+    assert [p.name for p in tmp_path.iterdir()] == ["file"]
+
+
+def test_long_text_survives_whole_and_input_limit_ignores_the_rewrite(tmp_path):
+    text = "\u00e9" * 1890 + " LICENCE-X"
+    parameters = {f"p{i}": "\u00e9" * 500 for i in range(256)}
+    data = recipe(box(), provenance=text, parameters=parameters)
+    path = tmp_path / "recipe.json"
+    sockets = json.loads(fixture_text("box"))["sockets"]
+    data["sockets"] = [
+        {
+            **sockets[0],
+            "socket_id": f"00000000-0000-4000-8000-{i:012d}",
+            "name": f"s{i}",
+            "mates_with": [f"{'m' * 90}{j}" for j in range(16)],
+        }
+        for i in range(256)
+    ]
+    path.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), "utf-8")
+    assert path.stat().st_size < 1024 * 1024
+    result = run_recipe(path, tmp_path / "out")
+    assert text in result.part.provenance and result.part.parameters == parameters

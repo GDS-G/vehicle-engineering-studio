@@ -306,7 +306,13 @@ def build(recipe: Recipe, output: Path) -> dict:
         ("brep", lambda s, p: export_brep(s, p, triangulation=False), import_brep),
     ):
         path = output / f"part.{role}"
-        if not writer(shape, path):
+        try:
+            written = writer(shape, path)
+        except Exception as error:  # OCP raises many unrelated exception types.
+            raise CadError(
+                "export_failed", f"Writing {path.name} failed: {type(error).__name__}"
+            ) from error
+        if not written:
             raise CadError("export_failed", f"The kernel did not write {path.name}")
         restored = measure(reader(path))
         artifacts.append(
