@@ -28,6 +28,8 @@ export interface Contracts {
   NodeRef: NodeRef;
   PartDefinition: PartDefinition;
   PartInstance: PartInstance;
+  ProjectSummary: ProjectSummary;
+  RevisionSummary: RevisionSummary;
   RollbackArgs: RollbackArgs;
   Snapshot: Snapshot;
   Socket: Socket;
@@ -429,4 +431,24 @@ export interface JobRequest {
   project_id: string;
   schema_version?: "1.2";
   timeout_s?: number;
+}
+/**
+ * revision is the current one. Read the snapshot for the design.
+ *
+ * A null name means that the stored creation request is damaged. The project may still open.
+ */
+export interface ProjectSummary {
+  name: string | null;
+  project_id: string;
+  revision: number;
+}
+/**
+ * operation is the command that made this revision, or create_project for revision 0.
+ *
+ * A null operation or time was not recorded. Revisions made by older builds have no time.
+ */
+export interface RevisionSummary {
+  created_at: string | null;
+  operation: string | null;
+  revision: number;
 }

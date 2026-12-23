@@ -20,11 +20,11 @@ from ves.jobs import (
     JobFailure,
     JobRunner,
     JobService,
-    kill_tree,
     register,
     work,
     worker_environment,
 )
+from ves.process import MEMORY_LIMITED
 from ves.service import DomainError, ProjectService
 
 
@@ -190,7 +190,10 @@ def test_cancel_during_a_run_kills_the_worker(live):
     job = live.submit(seconds=60, checkpoint_label="Never")
     live.wait(job.job_id, "running")
     if sys.platform == "linux":
-        assert worker_pids(job.job_id)
+        deadline = time.monotonic() + 10
+        while not worker_pids(job.job_id):  # A job is running just before its worker starts.
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
     assert live.jobs.cancel(job.job_id).cancel_requested
     done = live.wait(job.job_id, "cancelled", seconds=10)
     assert done.artifacts == [] and done.new_revision is None and live.revision == 0
@@ -403,29 +406,41 @@ def test_worker_refuses_a_job_from_another_version(bench, tmp_path):
     assert not (tmp_path / "output").exists()
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Windows cannot find the children of a dead worker")
-def test_crashed_worker_leaves_no_children():
-    script = (
-        "import os, subprocess, sys; "
-        "print(subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'],"
-        " stdout=subprocess.DEVNULL).pid, flush=True); os._exit(70)"
+@pytest.mark.skipif(not MEMORY_LIMITED, reason="No memory limit on this system")
+def test_job_type_memory_limit_reaches_the_worker(bench, monkeypatch):
+    low = replace(JOB_TYPES["mock"], memory_bytes=8 * 1024**2)  # Too little to start.
+    monkeypatch.setitem(JOB_TYPES, "mock", low)
+    job = bench.submit(checkpoint_label="Never", limits={"max_attempts": 1})
+    bench.runner.run_until_idle()
+    done = bench.jobs.get(job.job_id)
+    assert (done.status, done.error.code) == ("failed", "worker_crashed")
+    assert bench.revision == 0
+
+
+def test_memory_error_in_a_worker_is_final(tmp_path, monkeypatch):
+    def exhaust(_context):
+        raise MemoryError
+
+    monkeypatch.setattr("ves.jobs.mock_worker", exhaust)
+    request = {"job_type": "mock", "job_version": "1", "params": {}, "attempt": 1}
+    (tmp_path / "request.json").write_text(
+        json.dumps({**request, "artifact_root": str(tmp_path)}), encoding="utf-8"
     )
-    process = subprocess.Popen(
-        [sys.executable, "-c", script], stdout=subprocess.PIPE, start_new_session=True
-    )
-    with process.stdout:
-        child = int(process.stdout.readline())
-    process.wait()
-    kill_tree(process)
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
-        status = subprocess.run(
-            ["ps", "-o", "stat=", "-p", str(child)], capture_output=True, text=True
-        ).stdout.strip()
-        if not status or status.startswith("Z"):
-            return
-        time.sleep(0.05)
-    raise AssertionError("The child process is still running")
+    code, _message, retryable = work(tmp_path)["error"]
+    assert (code, retryable) == ("memory_limit", False)
+
+
+def test_worker_that_cannot_start_fails_the_job_at_once(bench, monkeypatch):
+    def refuse(*_args, **_options):
+        raise OSError("No memory limit could be set")
+
+    monkeypatch.setattr("ves.jobs.Worker", refuse)
+    job = bench.submit(checkpoint_label="Never")
+    bench.runner.run_until_idle()
+    done = bench.jobs.get(job.job_id)
+    assert (done.status, done.attempts, done.error.code) == ("failed", 1, "worker_start_failed")
+    assert "No memory limit could be set" in done.error.message
+    assert bench.revision == 0
 
 
 def test_unsafe_output_is_rejected(bench, tmp_path):

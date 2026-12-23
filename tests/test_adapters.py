@@ -109,6 +109,16 @@ def test_rest_jobs_graph_and_rollback(client):
         "args": {"revision": 0},
     }
     assert client.post(f"/v1/projects/{pid}/commands", json=rollback).json()["new_revision"] == 2
+    revisions = client.get(f"/v1/projects/{pid}/revisions?limit=2").json()
+    assert [(r["revision"], r["operation"]) for r in revisions] == [
+        (2, "rollback"),
+        (1, "create_checkpoint"),
+    ]
+    assert all(r["created_at"] for r in revisions)
+    older = client.get(f"/v1/projects/{pid}/revisions?before=1").json()
+    assert [r["operation"] for r in older] == ["create_project"]
+    assert client.get("/v1/projects").json() == [{"project_id": pid, "name": "Jobs", "revision": 2}]
+    assert client.get(f"/v1/projects?after={pid}").json() == []
     graph = client.get(f"/v1/projects/{pid}/graph").json()
     assert graph == {"revision": 2, "order": [], "dirty": [], "missing_outputs": []}
     assert client.get(f"/v1/jobs/{pid}").status_code == 404
@@ -119,6 +129,8 @@ def test_api_typed_schema_and_no_unimplemented_generation(client):
     assert client.get("/v1/projects/not-a-uuid/snapshot").status_code == 422
     assert "vehicle_generation" in client.get("/v1/capabilities").json()["unavailable"]
     assert "run_python" not in capabilities()["operations"]
+    commands = " ".join(c["command"] for c in capabilities()["separate_commands"])
+    assert "ves.cad " in commands and "ves.mesh " in commands
     assert "Command" in contract_schema()["contracts"]
 
 
@@ -147,6 +159,10 @@ def test_invalid_numbers_and_text_are_422(client):
         response = client.post(url, content=json.dumps(body))
         assert response.status_code == 422, response.text
         assert response.json()["detail"][0]["msg"]
+    for query in ("projects?limit=0", "projects?limit=501", "projects?after=x"):
+        assert client.get(f"/v1/{query}").status_code == 422
+    for query in ("limit=501", "before=-1", "before=99999999999999999999"):
+        assert client.get(f"/v1/projects/{pid}/revisions?{query}").status_code == 422
     for route in ("snapshot", "findings", "graph"):
         url = f"/v1/projects/{pid}/{route}?revision=99999999999999999999"
         assert client.get(url).status_code == 422
@@ -181,6 +197,11 @@ def test_cli_create_read_and_json_errors(tmp_path):
     assert json.loads(run("get-job", job["job_id"]).stdout)["new_revision"] == 1
     assert json.loads(run("cancel-job", job["job_id"]).stdout)["status"] == "succeeded"
     assert len(json.loads(run("list-jobs", pid).stdout)["jobs"]) == 1
+    listed = {"project_id": pid, "name": "CLI fixture", "revision": 1}
+    assert json.loads(run("list-projects").stdout) == {"projects": [listed]}
+    assert json.loads(run("list-projects", "--after", pid).stdout) == {"projects": []}
+    revisions = json.loads(run("list-revisions", pid, "--before", "1").stdout)["revisions"]
+    assert [r["operation"] for r in revisions] == ["create_project"]
     huge = run("get-project", pid, "--revision", "99999999999999999999")
     assert json.loads(huge.stderr)["error"]["code"] == "out_of_range"
     failure = run("get-project", "00000000-0000-0000-0000-000000000000")
@@ -203,6 +224,8 @@ def test_real_local_mcp_stdio_uses_same_store(tmp_path):
                     "list_capabilities",
                     "create_project",
                     "get_project",
+                    "list_projects",
+                    "list_revisions",
                     "submit_command",
                     "inspect_assembly",
                     "get_graph_status",
@@ -229,6 +252,12 @@ def test_real_local_mcp_stdio_uses_same_store(tmp_path):
                 assert not result.isError and result.structuredContent["new_revision"] == 1
                 repeated = await session.call_tool("submit_command", {"command": command})
                 assert repeated.structuredContent["replayed"]
+                projects = await session.call_tool("list_projects", {})
+                assert projects.structuredContent["result"] == [
+                    {"project_id": pid, "name": "MCP fixture", "revision": 1}
+                ]
+                revisions = await session.call_tool("list_revisions", {"project_id": pid})
+                assert [r["revision"] for r in revisions.structuredContent["result"]] == [1, 0]
                 findings = await session.call_tool("inspect_assembly", {"project_id": pid})
                 assert not findings.isError and findings.structuredContent == {"result": []}
                 graph = await session.call_tool("get_graph_status", {"project_id": pid})

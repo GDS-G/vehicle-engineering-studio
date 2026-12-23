@@ -22,6 +22,7 @@ from pydantic import ValidationError
 from ves.assembly import PartDefinition
 from ves.cad.recipe import MAX_RECIPE_BYTES, Recipe, recipe_digest
 from ves.cad.report import TOLERANCES, CadError, CadReport, part_definition
+from ves.process import Worker, applied_memory_limit
 
 DEFAULT_TIMEOUT_S = 120.0
 MAX_TIMEOUT_S = 3600.0
@@ -71,23 +72,16 @@ def _ask(cancelled: Callable[[], bool]) -> bool:
         ) from error
 
 
-def _wait(process: subprocess.Popen, timeout_s: float, cancelled: Callable[[], bool] | None):
+def _wait(worker: Worker, timeout_s: float, cancelled: Callable[[], bool] | None):
     deadline = time.monotonic() + timeout_s
-    try:
-        while True:
-            try:
-                return process.wait(timeout=0.1)
-            except subprocess.TimeoutExpired:
-                if cancelled and _ask(cancelled):
-                    raise CadError("cancelled", "The caller cancelled the run") from None
-                if time.monotonic() >= deadline:
-                    raise CadError(
-                        "timeout", f"The worker exceeded {timeout_s:g} seconds"
-                    ) from None
-    finally:
-        if process.poll() is None:
-            process.kill()
-            process.wait()
+    while True:
+        try:
+            return worker.wait(0.1)
+        except subprocess.TimeoutExpired:
+            if cancelled and _ask(cancelled):
+                raise CadError("cancelled", "The caller cancelled the run") from None
+            if time.monotonic() >= deadline:
+                raise CadError("timeout", f"The worker exceeded {timeout_s:g} seconds") from None
 
 
 def _failure(stage: Path, returncode: int) -> CadError:
@@ -174,15 +168,15 @@ def run_recipe(
         text = json.dumps(recipe.model_dump(mode="json"), indent=2, ensure_ascii=False) + "\n"
         (stage / "recipe.json").write_text(text, encoding="utf-8", newline="\n")
         with (stage / "worker.log").open("wb") as log:
-            process = subprocess.Popen(
+            worker = Worker(
                 [sys.executable, "-I", "-m", "ves.cad.worker"],
                 cwd=stage,
                 env={k: v for k, v in os.environ.items() if k.upper() in PASSED_ENVIRONMENT},
-                stdin=subprocess.DEVNULL,
-                stdout=log,
-                stderr=subprocess.STDOUT,
+                log=log,
+                memory_bytes=MEMORY_LIMIT_BYTES,
             )
-            returncode = _wait(process, timeout_s, cancelled)
+            with worker:
+                returncode = _wait(worker, timeout_s, cancelled)
         if returncode != 0:
             raise _failure(stage, returncode)
         result = _verify(recipe, stage)
@@ -202,20 +196,19 @@ def run_recipe(
     return CadResult(output, recipe, result.report, result.part)
 
 
-def _limit_resources() -> int | None:
+def _limit_file_size():
     try:
         import resource
 
         resource.setrlimit(resource.RLIMIT_FSIZE, (FILE_LIMIT_BYTES, FILE_LIMIT_BYTES))
-        resource.setrlimit(resource.RLIMIT_AS, (MEMORY_LIMIT_BYTES, MEMORY_LIMIT_BYTES))
-        return MEMORY_LIMIT_BYTES
     except (ImportError, ValueError, OSError):  # Windows has no equivalent; macOS may refuse.
-        return None
+        pass
 
 
 def main() -> int:
     """Child process. Reads recipe.json from its working folder and writes beside it."""
-    stage, memory = Path.cwd(), _limit_resources()
+    stage = Path.cwd()
+    _limit_file_size()
     try:
         # The parent validated this file, so the input size limit does not apply to its rewrite.
         recipe = Recipe.model_validate_json((stage / "recipe.json").read_bytes())
@@ -232,6 +225,7 @@ def main() -> int:
                 f"The CAD kernel did not load: {type(error).__name__}: {error}",
             ) from error
         built = kernel.build(recipe, stage)
+        memory = applied_memory_limit(MEMORY_LIMIT_BYTES)
         report = CadReport(memory_limit_bytes=memory, tolerances=TOLERANCES, **built)
         text = report.model_dump_json(indent=2) + "\n"
         (stage / "report.json").write_text(text, encoding="utf-8", newline="\n")

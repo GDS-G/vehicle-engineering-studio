@@ -2923,6 +2923,80 @@
       "title": "JobRequest",
       "type": "object"
     },
+    "ProjectSummary": {
+      "additionalProperties": false,
+      "description": "revision is the current one. Read the snapshot for the design.\n\nA null name means that the stored creation request is damaged. The project may still open.",
+      "properties": {
+        "name": {
+          "anyOf": [
+            {
+              "maxLength": 160,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Name"
+        },
+        "project_id": {
+          "format": "uuid",
+          "title": "Project Id",
+          "type": "string"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_id",
+        "name",
+        "revision"
+      ],
+      "title": "ProjectSummary",
+      "type": "object"
+    },
+    "RevisionSummary": {
+      "additionalProperties": false,
+      "description": "operation is the command that made this revision, or create_project for revision 0.\n\nA null operation or time was not recorded. Revisions made by older builds have no time.",
+      "properties": {
+        "created_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Created At"
+        },
+        "operation": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Operation"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "revision",
+        "operation",
+        "created_at"
+      ],
+      "title": "RevisionSummary",
+      "type": "object"
+    },
     "Snapshot": {
       "$defs": {
         "Assembly": {
@@ -4279,6 +4353,1351 @@
     }
   },
   "job_types": {
+    "cad-recipe": {
+      "params": {
+        "$defs": {
+          "ArcTo": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "const": "arc",
+                "title": "Kind",
+                "type": "string"
+              },
+              "through": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  },
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  }
+                ],
+                "title": "Through",
+                "type": "array"
+              },
+              "to": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  },
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  }
+                ],
+                "title": "To",
+                "type": "array"
+              }
+            },
+            "required": [
+              "kind",
+              "through",
+              "to"
+            ],
+            "title": "ArcTo",
+            "type": "object"
+          },
+          "Axis": {
+            "additionalProperties": false,
+            "properties": {
+              "direction": {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "title": "Direction",
+                "type": "array"
+              },
+              "origin": {
+                "default": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  },
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  },
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  }
+                ],
+                "title": "Origin",
+                "type": "array"
+              }
+            },
+            "required": [
+              "direction"
+            ],
+            "title": "Axis",
+            "type": "object"
+          },
+          "Boolean": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                "title": "Id",
+                "type": "string"
+              },
+              "op": {
+                "enum": [
+                  "union",
+                  "cut",
+                  "intersect"
+                ],
+                "title": "Op",
+                "type": "string"
+              },
+              "target": {
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                "title": "Target",
+                "type": "string"
+              },
+              "tools": {
+                "items": {
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "minItems": 1,
+                "title": "Tools",
+                "type": "array"
+              }
+            },
+            "required": [
+              "op",
+              "id",
+              "target",
+              "tools"
+            ],
+            "title": "Boolean",
+            "type": "object"
+          },
+          "Circle": {
+            "additionalProperties": false,
+            "properties": {
+              "center": {
+                "default": [
+                  0.0,
+                  0.0
+                ],
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  },
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  }
+                ],
+                "title": "Center",
+                "type": "array"
+              },
+              "kind": {
+                "const": "circle",
+                "title": "Kind",
+                "type": "string"
+              },
+              "radius": {
+                "maximum": 50000.0,
+                "minimum": 0.01,
+                "title": "Radius",
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "radius"
+            ],
+            "title": "Circle",
+            "type": "object"
+          },
+          "CurveProfile": {
+            "additionalProperties": false,
+            "description": "Open chain of segments that must return exactly to `start`.",
+            "properties": {
+              "kind": {
+                "const": "curve",
+                "title": "Kind",
+                "type": "string"
+              },
+              "segments": {
+                "items": {
+                  "discriminator": {
+                    "mapping": {
+                      "arc": "#/$defs/ArcTo",
+                      "line": "#/$defs/LineTo",
+                      "spline": "#/$defs/SplineTo"
+                    },
+                    "propertyName": "kind"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/LineTo"
+                    },
+                    {
+                      "$ref": "#/$defs/ArcTo"
+                    },
+                    {
+                      "$ref": "#/$defs/SplineTo"
+                    }
+                  ]
+                },
+                "maxItems": 256,
+                "minItems": 2,
+                "title": "Segments",
+                "type": "array"
+              },
+              "start": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  },
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  }
+                ],
+                "title": "Start",
+                "type": "array"
+              }
+            },
+            "required": [
+              "kind",
+              "start",
+              "segments"
+            ],
+            "title": "CurveProfile",
+            "type": "object"
+          },
+          "EdgeSelector": {
+            "additionalProperties": false,
+            "description": "Edges lying wholly inside a part-frame box. Kernel edge indices are never used.\n\nexpected_count makes a changed topology fail instead of silently selecting other edges.",
+            "properties": {
+              "curve": {
+                "default": "any",
+                "enum": [
+                  "any",
+                  "line",
+                  "circle"
+                ],
+                "title": "Curve",
+                "type": "string"
+              },
+              "expected_count": {
+                "maximum": 512,
+                "minimum": 1,
+                "title": "Expected Count",
+                "type": "integer"
+              },
+              "maximum_mm": {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  },
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  },
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  }
+                ],
+                "title": "Maximum Mm",
+                "type": "array"
+              },
+              "minimum_mm": {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  },
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  },
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  }
+                ],
+                "title": "Minimum Mm",
+                "type": "array"
+              }
+            },
+            "required": [
+              "minimum_mm",
+              "maximum_mm",
+              "expected_count"
+            ],
+            "title": "EdgeSelector",
+            "type": "object"
+          },
+          "EdgeTreatment": {
+            "additionalProperties": false,
+            "description": "size is the fillet radius or the equal chamfer setback.",
+            "properties": {
+              "edges": {
+                "$ref": "#/$defs/EdgeSelector"
+              },
+              "id": {
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                "title": "Id",
+                "type": "string"
+              },
+              "op": {
+                "enum": [
+                  "fillet",
+                  "chamfer"
+                ],
+                "title": "Op",
+                "type": "string"
+              },
+              "size": {
+                "maximum": 50000.0,
+                "minimum": 0.01,
+                "title": "Size",
+                "type": "number"
+              },
+              "target": {
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                "title": "Target",
+                "type": "string"
+              }
+            },
+            "required": [
+              "op",
+              "id",
+              "target",
+              "edges",
+              "size"
+            ],
+            "title": "EdgeTreatment",
+            "type": "object"
+          },
+          "Ellipse": {
+            "additionalProperties": false,
+            "properties": {
+              "center": {
+                "default": [
+                  0.0,
+                  0.0
+                ],
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  },
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  }
+                ],
+                "title": "Center",
+                "type": "array"
+              },
+              "kind": {
+                "const": "ellipse",
+                "title": "Kind",
+                "type": "string"
+              },
+              "x_radius": {
+                "maximum": 50000.0,
+                "minimum": 0.01,
+                "title": "X Radius",
+                "type": "number"
+              },
+              "y_radius": {
+                "maximum": 50000.0,
+                "minimum": 0.01,
+                "title": "Y Radius",
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "x_radius",
+              "y_radius"
+            ],
+            "title": "Ellipse",
+            "type": "object"
+          },
+          "Extrude": {
+            "additionalProperties": false,
+            "description": "Extrude along the placement's local +Z.",
+            "properties": {
+              "distance": {
+                "maximum": 50000.0,
+                "minimum": 0.01,
+                "title": "Distance",
+                "type": "number"
+              },
+              "id": {
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                "title": "Id",
+                "type": "string"
+              },
+              "op": {
+                "const": "extrude",
+                "title": "Op",
+                "type": "string"
+              },
+              "placement": {
+                "$ref": "#/$defs/Transform",
+                "default": {
+                  "rotation_xyzw": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ],
+                  "translation_mm": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ]
+                }
+              },
+              "profile": {
+                "discriminator": {
+                  "mapping": {
+                    "circle": "#/$defs/Circle",
+                    "curve": "#/$defs/CurveProfile",
+                    "ellipse": "#/$defs/Ellipse",
+                    "polygon": "#/$defs/Polygon",
+                    "rectangle": "#/$defs/Rectangle"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Rectangle"
+                  },
+                  {
+                    "$ref": "#/$defs/Circle"
+                  },
+                  {
+                    "$ref": "#/$defs/Ellipse"
+                  },
+                  {
+                    "$ref": "#/$defs/Polygon"
+                  },
+                  {
+                    "$ref": "#/$defs/CurveProfile"
+                  }
+                ],
+                "title": "Profile"
+              }
+            },
+            "required": [
+              "op",
+              "id",
+              "profile",
+              "distance"
+            ],
+            "title": "Extrude",
+            "type": "object"
+          },
+          "LineTo": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "const": "line",
+                "title": "Kind",
+                "type": "string"
+              },
+              "to": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  },
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  }
+                ],
+                "title": "To",
+                "type": "array"
+              }
+            },
+            "required": [
+              "kind",
+              "to"
+            ],
+            "title": "LineTo",
+            "type": "object"
+          },
+          "Loft": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                "title": "Id",
+                "type": "string"
+              },
+              "op": {
+                "const": "loft",
+                "title": "Op",
+                "type": "string"
+              },
+              "ruled": {
+                "default": false,
+                "title": "Ruled",
+                "type": "boolean"
+              },
+              "sections": {
+                "items": {
+                  "$ref": "#/$defs/Section"
+                },
+                "maxItems": 32,
+                "minItems": 2,
+                "title": "Sections",
+                "type": "array"
+              }
+            },
+            "required": [
+              "op",
+              "id",
+              "sections"
+            ],
+            "title": "Loft",
+            "type": "object"
+          },
+          "Path3": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "polyline",
+                  "spline"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "points": {
+                "items": {
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "prefixItems": [
+                    {
+                      "maximum": 50000.0,
+                      "minimum": -50000.0,
+                      "type": "number"
+                    },
+                    {
+                      "maximum": 50000.0,
+                      "minimum": -50000.0,
+                      "type": "number"
+                    },
+                    {
+                      "maximum": 50000.0,
+                      "minimum": -50000.0,
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                "maxItems": 256,
+                "minItems": 2,
+                "title": "Points",
+                "type": "array"
+              }
+            },
+            "required": [
+              "kind",
+              "points"
+            ],
+            "title": "Path3",
+            "type": "object"
+          },
+          "Place": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                "title": "Id",
+                "type": "string"
+              },
+              "op": {
+                "const": "place",
+                "title": "Op",
+                "type": "string"
+              },
+              "target": {
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                "title": "Target",
+                "type": "string"
+              },
+              "transform": {
+                "$ref": "#/$defs/Transform"
+              }
+            },
+            "required": [
+              "op",
+              "id",
+              "target",
+              "transform"
+            ],
+            "title": "Place",
+            "type": "object"
+          },
+          "PolarArray": {
+            "additionalProperties": false,
+            "description": "Evenly spaced copies over a full turn, joined into one step. Copy 0 is the target.",
+            "properties": {
+              "axis": {
+                "$ref": "#/$defs/Axis"
+              },
+              "count": {
+                "maximum": 64,
+                "minimum": 2,
+                "title": "Count",
+                "type": "integer"
+              },
+              "id": {
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                "title": "Id",
+                "type": "string"
+              },
+              "op": {
+                "const": "polar_array",
+                "title": "Op",
+                "type": "string"
+              },
+              "target": {
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                "title": "Target",
+                "type": "string"
+              }
+            },
+            "required": [
+              "op",
+              "id",
+              "target",
+              "axis",
+              "count"
+            ],
+            "title": "PolarArray",
+            "type": "object"
+          },
+          "Polygon": {
+            "additionalProperties": false,
+            "description": "Closed automatically from the last point to the first.",
+            "properties": {
+              "kind": {
+                "const": "polygon",
+                "title": "Kind",
+                "type": "string"
+              },
+              "points": {
+                "items": {
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "maximum": 50000.0,
+                      "minimum": -50000.0,
+                      "type": "number"
+                    },
+                    {
+                      "maximum": 50000.0,
+                      "minimum": -50000.0,
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                "maxItems": 256,
+                "minItems": 3,
+                "title": "Points",
+                "type": "array"
+              }
+            },
+            "required": [
+              "kind",
+              "points"
+            ],
+            "title": "Polygon",
+            "type": "object"
+          },
+          "Recipe": {
+            "additionalProperties": false,
+            "description": "One part. The last step is the result.\n\npurpose admits synthetic tests only. Vehicle geometry stays blocked until the owner approves\nsource references, and that gate must be added here deliberately with its evidence.\nparameters record what a generator was given. They do not drive the steps.",
+            "properties": {
+              "expected_solids": {
+                "default": 1,
+                "maximum": 64,
+                "minimum": 1,
+                "title": "Expected Solids",
+                "type": "integer"
+              },
+              "family": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "title": "Family",
+                "type": "string"
+              },
+              "parameters": {
+                "maxProperties": 256,
+                "patternProperties": {
+                  "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$": {
+                    "anyOf": [
+                      {
+                        "type": "boolean"
+                      },
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "number"
+                      },
+                      {
+                        "maxLength": 500,
+                        "type": "string"
+                      }
+                    ]
+                  }
+                },
+                "propertyNames": {
+                  "maxLength": 96
+                },
+                "title": "Parameters",
+                "type": "object"
+              },
+              "part_id": {
+                "format": "uuid",
+                "title": "Part Id",
+                "type": "string"
+              },
+              "provenance": {
+                "maxLength": 1900,
+                "minLength": 1,
+                "title": "Provenance",
+                "type": "string"
+              },
+              "purpose": {
+                "const": "synthetic_test",
+                "title": "Purpose",
+                "type": "string"
+              },
+              "revision": {
+                "default": 1,
+                "minimum": 1,
+                "title": "Revision",
+                "type": "integer"
+              },
+              "schema_version": {
+                "const": "ves.cad.recipe.v1",
+                "default": "ves.cad.recipe.v1",
+                "title": "Schema Version",
+                "type": "string"
+              },
+              "slug": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "title": "Slug",
+                "type": "string"
+              },
+              "sockets": {
+                "items": {
+                  "$ref": "#/$defs/Socket"
+                },
+                "maxItems": 256,
+                "title": "Sockets",
+                "type": "array"
+              },
+              "steps": {
+                "items": {
+                  "discriminator": {
+                    "mapping": {
+                      "chamfer": "#/$defs/EdgeTreatment",
+                      "cut": "#/$defs/Boolean",
+                      "extrude": "#/$defs/Extrude",
+                      "fillet": "#/$defs/EdgeTreatment",
+                      "intersect": "#/$defs/Boolean",
+                      "loft": "#/$defs/Loft",
+                      "place": "#/$defs/Place",
+                      "polar_array": "#/$defs/PolarArray",
+                      "revolve": "#/$defs/Revolve",
+                      "sweep": "#/$defs/Sweep",
+                      "union": "#/$defs/Boolean"
+                    },
+                    "propertyName": "op"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/Extrude"
+                    },
+                    {
+                      "$ref": "#/$defs/Revolve"
+                    },
+                    {
+                      "$ref": "#/$defs/Loft"
+                    },
+                    {
+                      "$ref": "#/$defs/Sweep"
+                    },
+                    {
+                      "$ref": "#/$defs/Boolean"
+                    },
+                    {
+                      "$ref": "#/$defs/EdgeTreatment"
+                    },
+                    {
+                      "$ref": "#/$defs/Place"
+                    },
+                    {
+                      "$ref": "#/$defs/PolarArray"
+                    }
+                  ]
+                },
+                "maxItems": 128,
+                "minItems": 1,
+                "title": "Steps",
+                "type": "array"
+              }
+            },
+            "required": [
+              "purpose",
+              "part_id",
+              "slug",
+              "family",
+              "provenance",
+              "steps"
+            ],
+            "title": "Recipe",
+            "type": "object"
+          },
+          "Rectangle": {
+            "additionalProperties": false,
+            "properties": {
+              "center": {
+                "default": [
+                  0.0,
+                  0.0
+                ],
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  },
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  }
+                ],
+                "title": "Center",
+                "type": "array"
+              },
+              "height": {
+                "maximum": 50000.0,
+                "minimum": 0.01,
+                "title": "Height",
+                "type": "number"
+              },
+              "kind": {
+                "const": "rectangle",
+                "title": "Kind",
+                "type": "string"
+              },
+              "width": {
+                "maximum": 50000.0,
+                "minimum": 0.01,
+                "title": "Width",
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "width",
+              "height"
+            ],
+            "title": "Rectangle",
+            "type": "object"
+          },
+          "Revolve": {
+            "additionalProperties": false,
+            "description": "The axis is in the part frame, must lie in the profile plane and must not cross it.",
+            "properties": {
+              "angle_rad": {
+                "default": 6.283185307179586,
+                "exclusiveMinimum": 0.001,
+                "maximum": 6.283185307179586,
+                "title": "Angle Rad",
+                "type": "number"
+              },
+              "axis": {
+                "$ref": "#/$defs/Axis"
+              },
+              "id": {
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                "title": "Id",
+                "type": "string"
+              },
+              "op": {
+                "const": "revolve",
+                "title": "Op",
+                "type": "string"
+              },
+              "placement": {
+                "$ref": "#/$defs/Transform",
+                "default": {
+                  "rotation_xyzw": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ],
+                  "translation_mm": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ]
+                }
+              },
+              "profile": {
+                "discriminator": {
+                  "mapping": {
+                    "circle": "#/$defs/Circle",
+                    "curve": "#/$defs/CurveProfile",
+                    "ellipse": "#/$defs/Ellipse",
+                    "polygon": "#/$defs/Polygon",
+                    "rectangle": "#/$defs/Rectangle"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Rectangle"
+                  },
+                  {
+                    "$ref": "#/$defs/Circle"
+                  },
+                  {
+                    "$ref": "#/$defs/Ellipse"
+                  },
+                  {
+                    "$ref": "#/$defs/Polygon"
+                  },
+                  {
+                    "$ref": "#/$defs/CurveProfile"
+                  }
+                ],
+                "title": "Profile"
+              }
+            },
+            "required": [
+              "op",
+              "id",
+              "profile",
+              "axis"
+            ],
+            "title": "Revolve",
+            "type": "object"
+          },
+          "Section": {
+            "additionalProperties": false,
+            "properties": {
+              "placement": {
+                "$ref": "#/$defs/Transform"
+              },
+              "profile": {
+                "discriminator": {
+                  "mapping": {
+                    "circle": "#/$defs/Circle",
+                    "curve": "#/$defs/CurveProfile",
+                    "ellipse": "#/$defs/Ellipse",
+                    "polygon": "#/$defs/Polygon",
+                    "rectangle": "#/$defs/Rectangle"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Rectangle"
+                  },
+                  {
+                    "$ref": "#/$defs/Circle"
+                  },
+                  {
+                    "$ref": "#/$defs/Ellipse"
+                  },
+                  {
+                    "$ref": "#/$defs/Polygon"
+                  },
+                  {
+                    "$ref": "#/$defs/CurveProfile"
+                  }
+                ],
+                "title": "Profile"
+              }
+            },
+            "required": [
+              "profile",
+              "placement"
+            ],
+            "title": "Section",
+            "type": "object"
+          },
+          "Socket": {
+            "additionalProperties": false,
+            "description": "Part-local mounting datum. A mated pair is coincident with identical orientation.",
+            "properties": {
+              "angle_tolerance_rad": {
+                "exclusiveMinimum": 0,
+                "maximum": 3.141592653589793,
+                "title": "Angle Tolerance Rad",
+                "type": "number"
+              },
+              "interface_type": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "title": "Interface Type",
+                "type": "string"
+              },
+              "mates_with": {
+                "items": {
+                  "maxLength": 96,
+                  "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                  "type": "string"
+                },
+                "maxItems": 16,
+                "minItems": 1,
+                "title": "Mates With",
+                "type": "array"
+              },
+              "name": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "title": "Name",
+                "type": "string"
+              },
+              "position_tolerance_mm": {
+                "exclusiveMinimum": 0,
+                "maximum": 100,
+                "title": "Position Tolerance Mm",
+                "type": "number"
+              },
+              "role": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "title": "Role",
+                "type": "string"
+              },
+              "socket_id": {
+                "format": "uuid",
+                "title": "Socket Id",
+                "type": "string"
+              },
+              "transform": {
+                "$ref": "#/$defs/Transform"
+              }
+            },
+            "required": [
+              "socket_id",
+              "name",
+              "role",
+              "interface_type",
+              "mates_with",
+              "transform",
+              "position_tolerance_mm",
+              "angle_tolerance_rad"
+            ],
+            "title": "Socket",
+            "type": "object"
+          },
+          "SplineTo": {
+            "additionalProperties": false,
+            "description": "Interpolating curve through each point in order, ending at `to`.",
+            "properties": {
+              "kind": {
+                "const": "spline",
+                "title": "Kind",
+                "type": "string"
+              },
+              "through": {
+                "items": {
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "maximum": 50000.0,
+                      "minimum": -50000.0,
+                      "type": "number"
+                    },
+                    {
+                      "maximum": 50000.0,
+                      "minimum": -50000.0,
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                "maxItems": 256,
+                "minItems": 1,
+                "title": "Through",
+                "type": "array"
+              },
+              "to": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  },
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  }
+                ],
+                "title": "To",
+                "type": "array"
+              }
+            },
+            "required": [
+              "kind",
+              "through",
+              "to"
+            ],
+            "title": "SplineTo",
+            "type": "object"
+          },
+          "Sweep": {
+            "additionalProperties": false,
+            "description": "The profile origin sits on the path start, facing along it. x_axis fixes its roll.",
+            "properties": {
+              "id": {
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                "title": "Id",
+                "type": "string"
+              },
+              "op": {
+                "const": "sweep",
+                "title": "Op",
+                "type": "string"
+              },
+              "path": {
+                "$ref": "#/$defs/Path3"
+              },
+              "profile": {
+                "discriminator": {
+                  "mapping": {
+                    "circle": "#/$defs/Circle",
+                    "curve": "#/$defs/CurveProfile",
+                    "ellipse": "#/$defs/Ellipse",
+                    "polygon": "#/$defs/Polygon",
+                    "rectangle": "#/$defs/Rectangle"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Rectangle"
+                  },
+                  {
+                    "$ref": "#/$defs/Circle"
+                  },
+                  {
+                    "$ref": "#/$defs/Ellipse"
+                  },
+                  {
+                    "$ref": "#/$defs/Polygon"
+                  },
+                  {
+                    "$ref": "#/$defs/CurveProfile"
+                  }
+                ],
+                "title": "Profile"
+              },
+              "x_axis": {
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "title": "X Axis",
+                "type": "array"
+              }
+            },
+            "required": [
+              "op",
+              "id",
+              "profile",
+              "path",
+              "x_axis"
+            ],
+            "title": "Sweep",
+            "type": "object"
+          },
+          "Transform": {
+            "additionalProperties": false,
+            "properties": {
+              "rotation_xyzw": {
+                "default": [
+                  0.0,
+                  0.0,
+                  0.0,
+                  1.0
+                ],
+                "maxItems": 4,
+                "minItems": 4,
+                "prefixItems": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "number"
+                  }
+                ],
+                "title": "Rotation Xyzw",
+                "type": "array"
+              },
+              "translation_mm": {
+                "default": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "maxItems": 3,
+                "minItems": 3,
+                "prefixItems": [
+                  {
+                    "maximum": 1000000,
+                    "minimum": -1000000,
+                    "type": "number"
+                  },
+                  {
+                    "maximum": 1000000,
+                    "minimum": -1000000,
+                    "type": "number"
+                  },
+                  {
+                    "maximum": 1000000,
+                    "minimum": -1000000,
+                    "type": "number"
+                  }
+                ],
+                "title": "Translation Mm",
+                "type": "array"
+              }
+            },
+            "title": "Transform",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "One ves.cad recipe. Only its synthetic_test purpose is accepted.",
+        "properties": {
+          "recipe": {
+            "$ref": "#/$defs/Recipe"
+          }
+        },
+        "required": [
+          "recipe"
+        ],
+        "title": "CadRecipeParams",
+        "type": "object"
+      },
+      "version": "1"
+    },
     "cad-smoke": {
       "params": {
         "additionalProperties": false,

@@ -47,6 +47,35 @@ Every failure raises `CadError` with `code`, `message`, `step_id` and `evidence`
 
 `output_exists` can also be raised at the end if another run created the folder meanwhile.
 
+## As a job
+
+The `cad-recipe` job type builds a recipe and defines the part in the project. It needs the `cad`
+extra where the jobs run. Save a request as JSON and queue it with `ves submit-job`:
+
+```json
+{
+  "project_id": "PROJECT_ID",
+  "base_revision": 0,
+  "idempotency_key": "rim-1",
+  "job_type": "cad-recipe",
+  "params": {"recipe": "PUT THE RECIPE OBJECT HERE"}
+}
+```
+
+- Success stores the files as project artifacts and adds one revision with `define_part`.
+- One part ID and revision can mean only one recipe. Another recipe under a used number is refused
+  with `recipe_conflict` or `part_revision`, before anything is built. This is checked again when the
+  job finishes, because another job can define the part meanwhile.
+- Queue the next recipe after the previous job has finished, and use the new project revision. Recipes
+  queued together from one revision cannot all succeed, even for different parts: the first one moves
+  the project, and the others are built and then fail with `stale_revision`.
+- `ves list-revisions` shows no command for a revision written by an early version 3 build after the
+  store already had its revision log. See ADR-007.
+- The same recipe again builds and succeeds without a new revision, while its part is in the project.
+- Failures keep the codes in the table above. `file_error` and `worker_crashed` are retried, and the
+  rest are final. `memory_limit` can also come from the job itself.
+- A recipe cannot be a generation graph node yet, because node parameters hold only single values.
+
 ## Output folder
 
 The folder appears under its final name only after every check passes.
@@ -97,9 +126,13 @@ Profiles: rectangle, circle, ellipse, polygon, or a closed chain of lines, arcs 
 | Recipe input file | 1 MiB |
 | Provenance / each text parameter | 1,900 / 500 characters |
 | Time | 120 s default, 3,600 s maximum |
-| Memory and file size | 4 GiB and 512 MiB on Linux; **not limited on Windows** |
+| Memory | 4 GiB on Windows and Linux; not limited on macOS |
+| File size | 512 MiB on Linux; **not limited on Windows** |
 
-`memory_limit_bytes` in the report is null when no memory limit was applied.
+`memory_limit_bytes` in the report is the limit that applied, which can be lower than 4 GiB if one was
+set outside VES. It is null when there was none, and an outside limit on Windows is not visible. A
+worker that reaches the limit fails with `kernel_error`, `kernel_load_failed` or `worker_crashed`, depending on where it was.
+If the caller is killed, the worker is stopped too. See ADR-007.
 
 ## Checks and tolerances
 
@@ -130,11 +163,10 @@ other platforms or versions; compare geometry within tolerance instead.
 
 - STEP files carry the slug only. Part ID and revision are in `part.json`.
 - A union tool lying wholly inside its target has no effect and gives no warning.
-- Nothing here stops two different recipes using one part ID and revision. The job service must.
+- `python -m ves.cad` does not stop two recipes using one part ID and revision. Only jobs do.
 - No import of outside STEP or BREP files. The worker reads back only what it wrote.
 - No curvature continuity, offsets, shells, trimmed surfaces, open surfaces, drafts or threads.
 - No mass, because no material density is assigned.
 - The process boundary contains crashes and hangs. It is not a security sandbox, and it needs none for
   recipes because they carry no code or paths.
-- The artifacts are not added to the VES artifact store, and no CLI, REST or MCP command calls the
-  worker yet. VES-0008 owns job integration.
+- `python -m ves.cad` does not add its files to the VES artifact store. Only jobs do.
