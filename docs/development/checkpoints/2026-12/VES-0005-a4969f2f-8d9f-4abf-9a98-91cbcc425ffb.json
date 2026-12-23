@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0005",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Retested PR 9 at 2a86936844f0295fa3401e9f0b34dfa6d1fd05ca. Shared checkpoint VES-0005-Retest-PR9-20261223.",
+    "Pass: R4-1 to R4-7 and R5-1 are fixed. New: A9-1 medium, integration branches are refused when a merged task has its own receipt; A9-2 to A9-4 low.",
+    "Report: docs/reviews/VES-0005-addendum-pr9-retest.md. PR 9 was not edited."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest at the PR 9 head: 95 pass",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "check --base on an integration branch carrying another task's receipt",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Same-model review; owner acceptance is open.",
+    "The guard trusts the register in the branch under test."
+  ],
+  "next_action": "Lead to fix A9-1 before using integrates. Retest PR 6 when its fixes are ready.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a4969f2f-8d9f-4abf-9a98-91cbcc425ffb",
+  "timestamp_utc": "2026-12-23T02:19:29.443288+00:00",
+  "branch": "claude/qa/ves-0005-foundation-review",
+  "source_sha": "66d8b0f85e2f16e8b51f5ddb191ea31279069a82",
+  "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
