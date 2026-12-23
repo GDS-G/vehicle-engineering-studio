@@ -1,0 +1,65 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "A cut with several tools proves each tool with a confirmed point instead of repeating the whole cut, and fails if the result still holds that point. The gap search between large nested round faces is bounded (K42-1). One shared spacing for the splines of a loft was tried and left out: it breaks the joint between neighbouring lofts.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad (Linux)",
+      "evidence": "193 passed; 4 are new."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests --ignore=tests/cad (Linux)",
+      "evidence": "355 passed, 51 skipped (no Blender)."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local: invented body of two crossed spline lofts, complete run",
+      "evidence": "240 s, before 449 s, identical volume."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local: invented sedan, van, pickup and wagon through the generator",
+      "evidence": "All checks pass; times about as before (62 to 100 s)."
+    },
+    {
+      "result": "fail",
+      "exit_code": 1,
+      "command": "Local: shared spline spacing with the same four vehicles",
+      "evidence": "All four bodies refused at the union of neighbouring lofts. Not in this branch."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "A tool whose overlap no sample point finds still costs a full extra cut.",
+    "Balls of 800 mm radius nested with a 3 mm gap take 57 s."
+  ],
+  "next_action": "CI, independent review and merge. The lead decides on shared spacing as a choice in the recipe.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "ea58bff3-a771-41c8-914e-c0bc5b53ed03",
+  "timestamp_utc": "2026-12-23T10:41:54.212868+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "6c24ddbddc176443e52900354c00a12828de2297",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

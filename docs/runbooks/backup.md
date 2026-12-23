@@ -35,7 +35,8 @@ starts again after its lease ends. If the old store is still in use, both stores
 
 ## Damaged stores
 
-`backup` stops with `store_damaged` if a revision cannot be read or a file is lost, and lists each item.
+`backup` stops with `store_damaged` if a revision or a job cannot be read or a file is lost, and lists
+each item.
 Restore an older backup if you have one. If not, `--allow-damaged` saves the rest. The backup keeps the
 list, and:
 
@@ -43,6 +44,9 @@ list, and:
 - `restore` refuses the backup unless it also gets `--allow-damaged`.
 
 If the database itself cannot be read, no backup can be made.
+
+A newer build may notice damage that the build which made a backup did not. It then treats that backup
+as damaged in the same way.
 
 ## What a backup holds
 
@@ -58,7 +62,13 @@ Not included: files that nothing refers to, work folders of running jobs, and up
 `projects.v<version>.backup.sqlite`.
 
 `verify-backup` and `restore` compare names and sizes before they write, then check every digest, the
-database, and that every revision can be read. Paths inside the zip are never used.
+database, and that every revision and job can be read. Paths inside the zip are never used.
+
+For some records only SQLite's own check is made, so a wrong value in them is not noticed:
+
+- receipts and creation requests, which answer a repeated request;
+- the original request and the frozen inputs of a job;
+- part revision numbers that were already used, graph builds, and the revision log.
 
 ## Limits
 

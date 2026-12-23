@@ -1,0 +1,81 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Extra feature lines (blueprint field accent_lines) become ridges and grooves that may start and end part-way along the car. New size side_width for bodies with flares. New checks: waves between stations with a failing control, left and right mirroring, sizes measured on a 0.2 mm mesh. body_shape.py split out of body.py. invented-recipe.json added as a case for the CAD point check. Parent 88e0e21 merged.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests -m 'not cad' without test_build.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "346 passed, 1 skipped on Linux"
+    },
+    {
+      "command": "pytest tests/generators/test_build.py with the kernel on this branch",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Pickup passed. Sedan with extra lines: body refused with boolean_mismatch at 1 sample point, a false refusal by the point check"
+    },
+    {
+      "command": "python -m ves.generators build, sedan, scratch kernel copy that confirms suspect points with the exact classifier",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Every check passed. Local diagnosis only, not committed"
+    },
+    {
+      "command": "New checks on finished parts of wagon, pickup and van, PR 27 kernel",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Largest wave 2.0 mm of 3 allowed, mirror error 0.0 mm"
+    },
+    {
+      "command": "ruff check, ruff format --check, check_contracts, coordination check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    }
+  ],
+  "risks": [
+    "The CAD point check can refuse a correct body by chance; the sedan build test fails until VES-0022 changes it",
+    "Most of the body shape is assumed until drawings are traced",
+    "Waves are not checked next to an extra line, and the ends of extra lines are not checked"
+  ],
+  "next_action": "VES_CAD_Kernel changes the point check; merge it through the parent, run test_build.py, then VES_Foundation_Review reviews.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "5128fb44-528f-41f8-86b0-b7f227084fd8",
+  "timestamp_utc": "2026-12-23T08:21:13.650280+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "a96f28c7af4a3c49682394a4ef9057cd2bd93fa4",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/generators.md",
+    "fixtures/generators/README.md",
+    "fixtures/generators/invented-ladder-pickup.json",
+    "fixtures/generators/invented-ladder-wagon.json",
+    "fixtures/generators/invented-recipe.json",
+    "fixtures/generators/invented-unibody-sedan.json",
+    "fixtures/generators/invented-unibody-van.json",
+    "src/ves/generators/accents.py",
+    "src/ves/generators/blueprint.py",
+    "src/ves/generators/body.py",
+    "src/ves/generators/body_shape.py",
+    "src/ves/generators/build.py",
+    "src/ves/generators/curves.py",
+    "src/ves/generators/measure.py",
+    "src/ves/generators/steps.py",
+    "tests/generators/test_blueprint.py",
+    "tests/generators/test_build.py",
+    "tests/generators/test_plan.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

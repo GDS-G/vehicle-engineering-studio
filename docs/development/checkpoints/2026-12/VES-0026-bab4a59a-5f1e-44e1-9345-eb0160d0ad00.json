@@ -1,0 +1,53 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "New module src/ves/outline.py: the outline that a project stores (2 to 500 points, marked corners, ADR-002 frame), its checks, and the smooth line between the points. A closed line has no kink at its start. The crossing check follows the smooth line. The blueprint's dense outline shares the checks. invented-curves.json lets the desktop test its copy of the curve.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/generators.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests -m 'not cad'",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "473 passed, 5 skipped on Linux"
+    },
+    {
+      "command": "ruff check, ruff format --check, check_contracts, coordination check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    }
+  ],
+  "risks": [
+    "CAD build tests were not run locally for this change; it only moves the curve and the checks",
+    "The desktop's copy of the curve does not exist yet",
+    "No step turns project outlines into a blueprint yet"
+  ],
+  "next_action": "Review by VES_Foundation_Review. Then the origin fix and the traced body.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "bab4a59a-5f1e-44e1-9345-eb0160d0ad00",
+  "timestamp_utc": "2026-12-23T13:04:15.474639+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "5fa81b3ccdad7bb4d746a73f8bb329c2f35de4eb",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/generators.md",
+    "fixtures/generators/invented-curves.json",
+    "src/ves/generators/blueprint.py",
+    "src/ves/generators/body_shape.py",
+    "src/ves/generators/curves.py",
+    "src/ves/outline.py",
+    "tests/generators/test_blueprint.py",
+    "tests/test_outline.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

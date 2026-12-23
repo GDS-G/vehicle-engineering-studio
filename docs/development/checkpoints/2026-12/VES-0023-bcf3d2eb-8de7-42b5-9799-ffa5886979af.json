@@ -1,0 +1,46 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Shared checkpoint VES-0023-PR16-Core-20261223. PR 16 passes at 5cfaccc96e1ccc3f7a41235bc1451d56f3842b69.",
+    "D15-1, medium: the desktop build fails on claude/core/parent, because contracts.gen.ts was not regenerated after PR 14. Regenerating that one file fixes it."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr16-review.md"
+  ],
+  "tests": [
+    {
+      "command": "Python tests on PR 16 plus the core parent: 394 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "npm run build on PR 16 plus the core parent",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "npm run types, build and e2e on the same code: 6 passed",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Combination tested on Linux only; the native window was not tested."
+  ],
+  "next_action": "Lead lets VES-0015 change contracts.gen.ts and releases the VES-0021 claim until the core parent is merged.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "bcf3d2eb-8de7-42b5-9799-ffa5886979af",
+  "timestamp_utc": "2026-12-23T05:58:55.873822+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "a4e4cc2db1276e3933d2672bc360c93c0fbde4c5",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

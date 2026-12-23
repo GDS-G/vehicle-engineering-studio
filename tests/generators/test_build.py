@@ -1,0 +1,80 @@
+"""Real frames and bodies through the CAD kernel. All data is invented."""
+
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+from ves.cad.worker import run_recipe
+from ves.generators.blueprint import load_blueprint
+from ves.generators.build import _frame_checks, _request, build, plan
+from ves.generators.measure import measure
+
+FIXTURES = Path(__file__).resolve().parents[2] / "fixtures/generators"
+pytestmark = [
+    pytest.mark.cad,
+    pytest.mark.skipif(
+        importlib.util.find_spec("build123d") is None, reason="Optional CAD extra absent"
+    ),
+]
+
+
+# One of each construction; the body types share their code and are planned in test_plan.py.
+@pytest.mark.parametrize("name", ["unibody-sedan", "ladder-pickup"])
+def test_frame_and_body_match_the_blueprint_and_clear_each_other(name, tmp_path):
+    report = build(load_blueprint(FIXTURES / f"invented-{name}.json"), tmp_path / "out")
+    assert {k: v["result"] for k, v in report["build"].items()} == {"frame": "pass", "body": "pass"}
+    assert [c for c in report["checks"] if c["result"] != "pass"] == []
+    names = {c["check"] for c in report["checks"]}
+    assert {"body: length", "body: height", "no overlap: frame/body"} <= names
+    assert sum(n.startswith("no overlap") for n in names) == 9
+    assert sum(n.startswith("control") for n in names) == 3
+    assert {"frame: left and right mirror", "body: left and right mirror"} <= names
+    assert any(n.startswith("body: no waves") for n in names)
+    assert sum(n.endswith("is open") for n in names) >= 4
+    assert report["result"] == "pass"
+
+    # Damaged frames, measured with the same request, must not pass.
+    from build123d import Box, Pos, export_brep, import_brep
+
+    made = plan(load_blueprint(FIXTURES / f"invented-{name}.json"))
+    made.recipes.pop("body")
+    whole = import_brep(tmp_path / "out/frame/part.brep").solids()[0]
+    middle = whole.bounding_box().center().X
+    half = (whole & Pos(middle + 5000, 0, 0) * Box(10000, 9000, 9000)).solids()[0]
+    cases = {"whole": whole, "half": half, "solid": _without_bores(made, tmp_path / "uncut")}
+    if name == "unibody-sedan":
+        x, y, z = max(
+            (p for k, p in made.frame.marks.items() if k.startswith("rear-floor-edge")),
+            key=lambda p: -p[0],
+        )
+        cut = whole
+        for side in (1, -1):
+            cut -= Pos(x + 190, side * y, z) * Box(400, 400, 400)
+        cases["corners"] = max(cut.solids(), key=lambda s: s.volume)
+    expected = {
+        "whole": set(),
+        "half": {"frame: rear end"},
+        "solid": {"frame: rail-hollow" if name == "ladder-pickup" else "frame: sill-hollow"},
+        "corners": {"frame: rear-floor-edge"},
+    }
+    for case, solid in cases.items():
+        (tmp_path / case / "frame").mkdir(parents=True)
+        export_brep(solid, tmp_path / case / "frame/part.brep")
+        request, _ = _request(made, tmp_path / case)
+        checks = _frame_checks(made, measure(request, tmp_path / case, 300))
+        failed = {c["check"].partition(",")[0] for c in checks if c["result"] == "fail"}
+        assert expected[case] <= failed and bool(expected[case]) == bool(failed), case
+
+
+def _without_bores(made, output):
+    """The frame before its tubes are hollowed out."""
+    from build123d import import_brep
+
+    recipe = made.recipes["frame"]
+    ids = [s["id"] for s in recipe["steps"]]
+    last = next(i for i, name in enumerate(ids) if name in ("solid-frame", "solid-floor"))
+    kept = [s for s in recipe["steps"][:last] if "bore" not in s["id"]]
+    final = recipe["steps"][last] | {"id": ids[-1]}
+    run_recipe(recipe | {"steps": [*kept, final]}, output, timeout_s=300)
+    return import_brep(output / "part.brep").solids()[0]

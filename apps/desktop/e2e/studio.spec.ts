@@ -1,4 +1,8 @@
-import { expect, test, type Page } from '@playwright/test';
+import { createHash, randomUUID } from 'node:crypto';
+import { rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import type { Instance, Part } from '../src/api';
+import { expect, QUEUE, test, type Page } from './test';
 
 const row = (page: Page, name: string) =>
   page.getByRole('treeitem', { name: new RegExp(`^${name}(,|$)`) });
@@ -107,6 +111,41 @@ test('a lost answer never applies a move twice', async ({ page }) => {
   expect((await snapshot(page, id)).revision).toBe(start + 1);
 });
 
+test('sample loading continues after a lost answer without repeating a command', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('New project').fill('Interrupted sample');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('revision')).toHaveText('Revision 0');
+  let commands = 0;
+  await page.route('**/commands', async (route) => {
+    // The service saves this command, but its answer never arrives.
+    if (++commands !== 50) return route.fallback();
+    await route.fetch();
+    await route.abort('connectionreset');
+  });
+  await page.getByRole('button', { name: 'Load synthetic sample' }).click();
+  await expect(notice(page)).toHaveText('Sample loading stopped. The VES API did not answer.');
+  await expect(page.getByText(/The sample is incomplete: 49 of \d+ commands were saved/)).toBeVisible();
+  await page.getByRole('button', { name: 'Continue loading' }).click();
+  await expect(notice(page)).toContainText('Loaded the synthetic sample', { timeout: 30_000 });
+  // One more request than commands, and still one revision for each command.
+  await expect(page.getByTestId('revision')).toHaveText(`Revision ${commands - 1}`);
+  await expect(counts(page)).toHaveText(/1 error\s+2 warnings/);
+});
+
+test('the window reuses its connections', async ({ page }) => {
+  // On Windows a new connection can fail with ERR_NO_BUFFER_SPACE, so one for each request is a risk.
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send('Network.enable');
+  const connections: number[] = [];
+  devtools.on('Network.responseReceived', ({ response }) => {
+    if (response.url.includes('/v1/')) connections.push(response.connectionId);
+  });
+  await openSample(page, 'Connections');
+  expect(connections.length).toBeGreaterThan(50);
+  expect(new Set(connections).size).toBeLessThanOrEqual(6); // The most Chromium opens to one server.
+});
+
 test('tree, visibility, picking and measuring', async ({ page }) => {
   await openSample(page, 'View tools');
 
@@ -169,6 +208,7 @@ test('the whole edit works from the keyboard', async ({ page }) => {
 });
 
 test('generation steps, jobs and rollback from another client', async ({ page }) => {
+  test.setTimeout(240_000);
   const id = await openSample(page, 'Generation');
   const start = (await snapshot(page, id)).revision;
   const post = async (route: string, data: object) => {
@@ -192,12 +232,12 @@ test('generation steps, jobs and rollback from another client', async ({ page })
   await expect(page.getByText('No jobs.')).toBeVisible();
   // This job saves nothing. It goes first, because the next one saves a revision when it finishes.
   await post('jobs', { base_revision: start + 2, job_type: 'mock', params: { fail: true } });
-  await expect(page.getByRole('row', { name: /mock Failed.*The mock job was asked to fail/ })).toBeVisible();
+  await expect(page.getByRole('row', { name: /mock Failed.*The mock job was asked to fail/ })).toBeVisible(QUEUE);
   // The first refresh after the job fails. The next poll must try again.
   await page.route('**/snapshot', (route) => route.fulfill({ status: 503, body: '{"detail":"busy"}' }), { times: 1 });
   await post('jobs', { base_revision: start + 2, node_id: 'hull' });
   // The finished job saved a checkpoint, and the window follows it without a manual refresh.
-  await expect(page.getByRole('row', { name: new RegExp(`mock Succeeded hull.*Saved revision ${start + 3}\\. 1 file`) })).toBeVisible();
+  await expect(page.getByRole('row', { name: new RegExp(`mock Succeeded hull.*Saved revision ${start + 3}\\. 1 file`) })).toBeVisible(QUEUE);
   await expect(page.getByTestId('revision')).toHaveText(`Revision ${start + 3}`);
 
   await page.keyboard.press('ArrowRight'); // Wraps round to the first tab.
@@ -332,6 +372,47 @@ test('revision history follows other clients and survives a project that disappe
   await expect(page.getByRole('heading', { name: 'This project could not be opened' })).toBeVisible();
   await page.getByRole('button', { name: 'All projects' }).click();
   await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible();
+});
+
+test('a missing file marks only the parts that use its revision', async ({ page }) => {
+  const id = await openSample(page, 'Missing file');
+  const { assembly, revision } = await snapshot(page, id);
+  const wheel = (assembly.parts as Part[]).find((part) => part.slug === 'wheel')!;
+  const wheels = (assembly.instances as Instance[]).filter((each) => each.part_id === wheel.part_id);
+  expect(wheels.length).toBe(4);
+
+  // Two of the four wheels get a new part revision that needs a stored file. Then the file is lost.
+  const bytes = randomUUID();
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  const file = path.join(process.env.VES_E2E_DATA!, 'artifacts', digest);
+  writeFileSync(file, bytes);
+  const source = { role: 'report', artifact_id: `sha256:${digest}` };
+  const edits = [
+    ['define_part', { ...wheel, revision: 2, artifacts: [source] }],
+    ...wheels.slice(0, 2).map((each) => ['attach_component', { ...each, part_revision: 2 }]),
+  ];
+  for (const [i, [operation, args]] of edits.entries()) {
+    const base = { schema_version: '1.1', project_id: id, base_revision: revision + i, idempotency_key: randomUUID() };
+    const answer = await page.request.post(`/v1/projects/${id}/commands`, { data: { ...base, operation, args } });
+    expect(answer.ok(), await answer.text()).toBe(true);
+  }
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByTestId('revision')).toHaveText(`Revision ${revision + 3}`);
+  await expect(counts(page)).toHaveText(/1 error\s+2 warnings/);
+  // The sample already has an error on one of the other wheels.
+  const errors = async () => {
+    const marked = await Promise.all(wheels.map(({ slug }) => row(page, slug).locator('.mark.error').count()));
+    return wheels.flatMap(({ slug }, i) => (marked[i] ? [slug] : []));
+  };
+  const [first, second, , last] = wheels.map((each) => each.slug);
+  expect(await errors()).toEqual([last]);
+  rmSync(file);
+
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(counts(page)).toHaveText(/2 errors\s+2 warnings/);
+  const finding = page.getByRole('row', { name: /Missing file wheel revision 2 needs/ });
+  await expect(finding.getByRole('button')).toHaveText([first, second]);
+  expect(await errors()).toEqual([first, second, last]);
 });
 
 test('the proxy refuses other websites and the page never sees the token', async ({ page }) => {

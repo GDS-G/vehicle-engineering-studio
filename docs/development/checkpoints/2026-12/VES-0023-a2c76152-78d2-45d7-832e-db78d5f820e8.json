@@ -1,0 +1,42 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 72 at b428050 and PR 74 at ed9b68e pass after their fixes. O72-1 to O72-3 and D74-1 to D74-3 are closed."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr72-review.md",
+    "docs/reviews/VES-0023-pr74-review.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/test_outline.py tests/generators/test_blueprint.py (PR 72 head): 94 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "npm run e2e -- --trace off (PR 74 head): 36 passed",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "The limits of the outline rules were not measured on real drawings.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the next VES-0026 pull request, with the vehicle origin and G50-1 to G50-3",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a2c76152-78d2-45d7-832e-db78d5f820e8",
+  "timestamp_utc": "2026-12-23T13:27:36.506081+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "03796d609fecd1fa20733f20cab8763a0de38328",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

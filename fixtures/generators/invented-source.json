@@ -1,0 +1,200 @@
+{
+ "schema": "commonworlds.vehicle-blueprints.v1",
+ "datum": {
+  "units": "mm",
+  "origin": "front-axle centre on the vehicle centreline at ground",
+  "x": "rearward",
+  "y": "vehicle left",
+  "z": "up"
+ },
+ "platforms": {
+  "LAD": {
+   "architecture": "ladder frame"
+  },
+  "UNI": {
+   "architecture": "unibody"
+  },
+  "BARE": {
+   "architecture": "unibody"
+  }
+ },
+ "vehicles": [
+  {
+   "name": "Invented Wagon",
+   "platform": "LAD",
+   "supplied": {
+    "length": 5000,
+    "body_width": 1900,
+    "height": 1800,
+    "wheelbase": 2900,
+    "front_track": 1600,
+    "rear_track": 1610
+   },
+   "stations": {
+    "body_overhang_front": 900,
+    "body_overhang_rear": 1200,
+    "ground_clearance": 220,
+    "tyre_outside_diameter": 760,
+    "belt_line_height": 1200,
+    "hood_front_edge_height": 1080,
+    "floor_heel_point_z": 450,
+    "windshield_base_x": 550,
+    "windshield_base_z": 1150,
+    "a_pillar_roof_x": 930,
+    "a_pillar_roof_z": 1710,
+    "roof_peak_x": 1600,
+    "roof_peak_z": 1800,
+    "front_door_front_edge_x": 480,
+    "front_door_rear_edge_x": 1390,
+    "rear_door_rear_edge_x": null,
+    "firewall_x": 440
+   },
+   "wheel": {
+    "section_width": 245
+   },
+   "body_parts": {
+    "HOD": {
+     "exists": true,
+     "a": 1400
+    },
+    "ROF": {
+     "exists": true,
+     "a": 1450,
+     "b": 2300
+    }
+   },
+   "markers": {
+    "A-pillar base": {
+     "x": 560,
+     "y": 820,
+     "z": 1150
+    },
+    "rear closure hinge": {
+     "x": 3980,
+     "y": 600,
+     "z": 1640
+    }
+   },
+   "style": "invented",
+   "class": "SUV"
+  },
+  {
+   "name": "Invented Hatch",
+   "platform": "UNI",
+   "supplied": {
+    "length": 5000,
+    "body_width": 1900,
+    "height": 1800,
+    "wheelbase": 2900,
+    "front_track": 1600,
+    "rear_track": 1610
+   },
+   "stations": {
+    "body_overhang_front": 900,
+    "body_overhang_rear": 1200,
+    "ground_clearance": 220,
+    "tyre_outside_diameter": 760,
+    "belt_line_height": 1200,
+    "hood_front_edge_height": 1080,
+    "floor_heel_point_z": 450,
+    "windshield_base_x": 550,
+    "windshield_base_z": 1150,
+    "a_pillar_roof_x": 930,
+    "a_pillar_roof_z": 1710,
+    "roof_peak_x": 1600,
+    "roof_peak_z": 1800,
+    "front_door_front_edge_x": 480,
+    "front_door_rear_edge_x": 1390,
+    "rear_door_rear_edge_x": null,
+    "firewall_x": 440
+   },
+   "wheel": {
+    "section_width": 245
+   },
+   "body_parts": {
+    "HOD": {
+     "exists": true,
+     "a": 1400
+    },
+    "ROF": {
+     "exists": true,
+     "a": 1450,
+     "b": 2300
+    }
+   },
+   "markers": {
+    "A-pillar base": {
+     "x": 560,
+     "y": 820,
+     "z": 1150
+    },
+    "rear closure hinge": {
+     "x": 3980,
+     "y": 600,
+     "z": 1640
+    }
+   },
+   "style": "invented",
+   "class": "hatchback"
+  },
+  {
+   "name": "Invented Sketch",
+   "platform": "BARE",
+   "supplied": {
+    "length": 5000,
+    "body_width": 1900,
+    "height": 1800,
+    "wheelbase": 2900,
+    "front_track": 1600,
+    "rear_track": 1610
+   },
+   "stations": {
+    "body_overhang_front": 900,
+    "body_overhang_rear": 1200,
+    "ground_clearance": 220,
+    "tyre_outside_diameter": 760,
+    "belt_line_height": 1200,
+    "hood_front_edge_height": 1080,
+    "floor_heel_point_z": 450,
+    "windshield_base_x": 550,
+    "windshield_base_z": 1150,
+    "a_pillar_roof_x": 930,
+    "a_pillar_roof_z": 1710,
+    "roof_peak_x": 1600,
+    "roof_peak_z": 1800,
+    "front_door_front_edge_x": 480,
+    "front_door_rear_edge_x": 1390,
+    "rear_door_rear_edge_x": null,
+    "firewall_x": 440
+   },
+   "wheel": {
+    "section_width": 245
+   },
+   "body_parts": {
+    "HOD": {
+     "exists": true,
+     "a": 1400
+    },
+    "ROF": {
+     "exists": true,
+     "a": 1450,
+     "b": 2300
+    }
+   },
+   "markers": {
+    "A-pillar base": {
+     "x": 560,
+     "y": 820,
+     "z": 1150
+    },
+    "rear closure hinge": {
+     "x": 3980,
+     "y": 600,
+     "z": 1640
+    }
+   },
+   "style": "invented",
+   "class": "concept"
+  }
+ ]
+}

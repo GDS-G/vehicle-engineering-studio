@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import {
   axisOf,
   pixelsApart,
@@ -14,15 +14,18 @@ import {
 } from './drawing';
 import { number, parseMm } from './model';
 
-export type DrawingTask = 'mark' | 'place' | null;
+export type DrawingTask = 'mark' | 'place' | 'outline' | null;
 type Props = {
   view: FixedView | null;
   drawings: Partial<Record<FixedView, Drawing>>;
+  /** A new picture for this view is on its way, so changes to the old one would be lost. */
+  reading: boolean;
   task: DrawingTask;
   onTask: (task: DrawingTask) => void;
   onLoad: (view: FixedView, file: File) => Promise<void>;
   onChange: (view: FixedView, drawing: Drawing) => void;
   onRemove: (view: FixedView) => void;
+  children?: ReactNode;
 };
 const NAMES: Record<FixedView, string> = {
   front: 'Front',
@@ -42,7 +45,7 @@ const NOSE: Record<FixedView, string> = {
 };
 
 /** Keeps half-typed text, and follows the value when it changes elsewhere. */
-function NumberField({
+export function NumberField({
   label,
   name,
   value,
@@ -81,7 +84,7 @@ function NumberField({
   );
 }
 
-export function DrawingPanel({ view, drawings, task, onTask, onLoad, onChange, onRemove }: Props) {
+export function DrawingPanel({ view, drawings, reading, task, onTask, onLoad, onChange, onRemove, children }: Props) {
   const drawing = view && drawings[view];
   return (
     <aside className="drawing panel" aria-label="Drawing">
@@ -90,22 +93,30 @@ export function DrawingPanel({ view, drawings, task, onTask, onLoad, onChange, o
       </header>
       <div className="scroll">
         {view ? (
-          <Load key={view} view={view} name={drawing?.name} onLoad={onLoad} onRemove={() => onRemove(view)} />
+          <Load key={view} view={view} name={drawing?.name} brief={task === 'outline'} onLoad={onLoad} onRemove={() => onRemove(view)} />
         ) : (
           <div className="group">
             <p>Choose Front, Rear, Left, Right, Top or Under. Each view has its own drawing.</p>
           </div>
         )}
-        {view && drawing && (
-          <Adjust
-            key={`${view} ${drawing.name}`}
-            view={view}
-            drawing={drawing}
-            task={task}
-            onTask={onTask}
-            onChange={(next) => onChange(view, next)}
-          />
+        {reading && (
+          <p className="group" role="status">
+            Reading the drawing…
+          </p>
         )}
+        <fieldset className="plain" disabled={reading}>
+          {view && drawing && (
+            <Adjust
+              key={`${view} ${drawing.name}`}
+              view={view}
+              drawing={drawing}
+              task={task}
+              onTask={onTask}
+              onChange={(next) => onChange(view, next)}
+            />
+          )}
+          {children}
+        </fieldset>
         <p className="hint">
           Drawings stay on this computer. The studio does not upload or save them, so load them again each
           time you open the project.
@@ -118,11 +129,13 @@ export function DrawingPanel({ view, drawings, task, onTask, onLoad, onChange, o
 function Load({
   view,
   name,
+  brief,
   onLoad,
   onRemove,
 }: {
   view: FixedView;
   name?: string;
+  brief: boolean;
   onLoad: Props['onLoad'];
   onRemove: () => void;
 }) {
@@ -139,7 +152,7 @@ function Load({
   return (
     <div className="group">
       {name && <p className="file">{name}</p>}
-      <p className="hint">{NOSE[view]}</p>
+      {!brief && <p className="hint">{NOSE[view]}</p>}
       <input
         ref={input}
         type="file"
@@ -181,6 +194,7 @@ function Adjust({
   onChange: (next: Drawing) => void;
 }) {
   const [distance, setDistance] = useState('');
+  const tracing = task === 'outline'; // Keep the outline tools within reach.
   const apart = pixelsApart(d);
   const millimetres = parseMm(distance);
   const ready = apart >= 2 && millimetres !== null && millimetres > 0;
@@ -224,10 +238,10 @@ function Adjust({
             onChange={(e) => onChange({ ...d, opacity: Number(e.target.value) })}
           />
         </label>
-        <button onClick={() => onChange(turn(d))}>Turn 90° left</button>
+        {!tracing && <button onClick={() => onChange(turn(d))}>Turn 90° left</button>}
       </div>
 
-      <form className="group" onSubmit={scale}>
+      <form className="group" onSubmit={scale} hidden={tracing}>
         <h3>Scale</h3>
         <p className="hint">
           {task === 'mark'
@@ -289,7 +303,7 @@ function Adjust({
         </div>
       </form>
 
-      {a && (
+      {a && !tracing && (
         <div className="group">
           <h3>Position of A</h3>
           <p className="hint">

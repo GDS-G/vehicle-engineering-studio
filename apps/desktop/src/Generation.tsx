@@ -1,6 +1,5 @@
-import { useEffect } from 'react';
-import { api, type JobData } from './api';
-import { when } from './model';
+import { api } from './api';
+import { Mark } from './Jobs';
 import { usePolled } from './usePolled';
 import type { ProjectState } from './useProject';
 
@@ -56,83 +55,6 @@ export function Generation({ state }: { state: ProjectState }) {
           })}
         </tbody>
       </table>
-    </>
-  );
-}
-
-const Mark = ({ kind, children }: { kind: 'error' | 'warning'; children: string }) => (
-  <>
-    <span className={`mark ${kind}`} aria-hidden="true" />
-    {children}
-  </>
-);
-
-function jobStatus(job: JobData) {
-  if (job.status === 'failed') return <Mark kind="error">Failed</Mark>;
-  if (job.cancel_requested && job.status === 'running') return 'Cancelling';
-  return { queued: 'Queued', running: 'Running', succeeded: 'Succeeded', cancelled: 'Cancelled' }[job.status];
-}
-function jobResult(job: JobData) {
-  const files = job.artifacts.length;
-  return [
-    // A queued job keeps the error of the attempt before it.
-    job.error && `${job.status === 'queued' ? 'Will try again. ' : ''}${job.error.message}`,
-    job.new_revision !== null && `Saved revision ${job.new_revision}`,
-    files > 0 && `${files} ${files === 1 ? 'file' : 'files'}`,
-  ]
-    .filter(Boolean)
-    .join('. ');
-}
-
-export function Jobs({ state }: { state: ProjectState }) {
-  const { project } = state.latest!;
-  const { refresh } = state;
-  const { data, error } = usePolled(() => api.jobs(project.project_id), project.project_id);
-  // A finished job can commit to the project, so follow it to the new revision. Each poll brings new
-  // data, so a refresh that failed is tried again.
-  const newest = Math.max(0, ...(data ?? []).map((j) => j.new_revision ?? 0));
-  useEffect(() => {
-    if (newest > project.revision) void refresh();
-  }, [data, newest, project.revision, refresh]);
-
-  return (
-    <>
-      {error && <p className="form-error">Jobs could not be loaded. {error}</p>}
-      {!data && !error && <p className="empty">Loading jobs</p>}
-      {data?.length === 0 && (
-        <p className="empty">No jobs. They are started through the command line or API.</p>
-      )}
-      {data && data.length > 0 && (
-        <table className="grid">
-          <thead>
-            <tr>
-              <th>Job</th>
-              <th>Status</th>
-              <th>Step</th>
-              <th>Created</th>
-              <th className="num">Based on</th>
-              <th className="num">Attempts</th>
-              <th>Result</th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.map((job) => (
-              <tr key={job.job_id}>
-                <td>{job.job_type}</td>
-                <td className="severity">{jobStatus(job)}</td>
-                <td>{job.node_id ?? <span className="muted">None</span>}</td>
-                <td className="tab-num">{when(job.created_at)}</td>
-                <td className="num">Revision {job.base_revision}</td>
-                <td className="num">
-                  {job.attempts} of {job.max_attempts}
-                </td>
-                <td className="result">{jobResult(job)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      {data?.length === 100 && <p className="empty">Showing the newest 100 jobs.</p>}
     </>
   );
 }

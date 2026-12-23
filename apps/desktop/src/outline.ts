@@ -1,0 +1,305 @@
+// A vehicle outline as a person traces it: a few points and which of them are corners. Everything
+// here is plain arithmetic. The curve follows src/ves/generators/curves.py, which decides.
+import { flatten, raise, type Drawing, type FixedView, type Point } from './drawing';
+
+/** Millimetres in the project's own frame: X and Z from the side, X and Y in the plan. */
+export type Outline = { points: Point[]; corners: number[]; closed: boolean };
+/**
+ * The side outline is one closed line. The plan outline is the left half of the body from nose to
+ * tail: one half width for each X. The right half is its mirror image.
+ */
+export type Kind = 'side' | 'plan';
+/** The views that show an outline. Both views of a kind edit the same one. */
+export type OutlineView = 'left' | 'right' | 'top' | 'under';
+export const outlineView = (view: FixedView | null): OutlineView | null =>
+  view === 'front' || view === 'rear' ? null : view;
+export const kindOf = (view: OutlineView): Kind => (view === 'left' || view === 'right' ? 'side' : 'plan');
+
+export const EMPTY_OUTLINE: Outline = { points: [], corners: [], closed: false };
+export const MOST_POINTS = 500;
+/** Straight pieces between two points of a smooth line. A few far points need more of them. */
+const fineness = (points: Point[]) => Math.min(Math.max(Math.ceil(800 / points.length), 8), 32);
+/** Closer neighbours are refused, as in the generator. */
+const APART = 0.01;
+
+/** Millimetres right and up in the view to the outline's own X and Z or Y, and back. */
+export function toFlat(view: OutlineView, at: Point): Point {
+  const [x, y, z] = raise(view, at);
+  return [x, kindOf(view) === 'side' ? z : y];
+}
+export const fromFlat = (view: OutlineView, [x, v]: Point): Point =>
+  flatten(view, kindOf(view) === 'side' ? [x, 0, v] : [x, v, 0]);
+
+const apart = (a: Point, b: Point) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+
+/** The first point whose next neighbour is in the same place. */
+function samePlace(points: Point[], closed: boolean): number | null {
+  const n = points.length;
+  const i = points.findIndex((p, k) => n > 1 && (closed || k < n - 1) && apart(p, points[(k + 1) % n]) < APART);
+  return i < 0 ? null : i;
+}
+
+/** Close-set points on a smooth curve through the given points. */
+export function chords(points: Point[], parts = 8): Point[] {
+  if (points.length < 3) return points;
+  const at = [0];
+  for (let k = 1; k < points.length; k++) at.push(at[k - 1] + apart(points[k - 1], points[k]));
+  const last = points.length - 1;
+  const [xs, ys] = [0, 1].map((axis) => {
+    const v = points.map((p) => p[axis]);
+    const rise = v.slice(1).map((next, k) => (next - v[k]) / (at[k + 1] - at[k]));
+    const slopes = v.map((_, k) => {
+      if (k === 0 || k === last) return 0;
+      const [h0, h1] = [at[k] - at[k - 1], at[k + 1] - at[k]];
+      return (rise[k - 1] * h1 + rise[k] * h0) / (h0 + h1);
+    });
+    const [second, before] = [slopes[1], slopes[last - 1]];
+    slopes[0] = 2 * rise[0] - second;
+    slopes[last] = 2 * rise[last - 1] - before;
+    const column: number[] = [];
+    for (let k = 0; k < last; k++) {
+      const h = at[k + 1] - at[k];
+      for (let part = 0; part < parts; part++) {
+        const t = part / parts;
+        column.push(
+          (1 + 2 * t) * (1 - t) ** 2 * v[k] +
+            t * (1 - t) ** 2 * h * slopes[k] +
+            t * t * (3 - 2 * t) * v[k + 1] +
+            t * t * (t - 1) * h * slopes[k + 1],
+        );
+      }
+    }
+    return [...column, v[last]];
+  });
+  return xs.map((x, i) => [x, ys[i]]);
+}
+
+const straight = (a: Point, b: Point, parts: number) =>
+  Array.from({ length: parts + 1 }, (_, i): Point => {
+    const t = i / parts;
+    return i === parts ? b : [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  });
+
+/** The line from each point to the next one: smooth between corners, with a break at each corner. */
+export function pieces({ points, corners, closed }: Outline, parts = fineness(points)): Point[][] {
+  const n = points.length;
+  if (n < 2) return [];
+  if (samePlace(points, closed) !== null) {
+    // A smooth curve needs a distance between its points.
+    return points.slice(closed ? 0 : 1).map((p, i) => (closed ? [p, points[(i + 1) % n]] : [points[i], p]));
+  }
+  const found: Point[][] = [];
+  const run = (indexes: number[], from = 0, to = indexes.length - 1) => {
+    const line = chords(indexes.map((i) => points[i]), parts);
+    for (let k = from; k < to; k++) {
+      found[indexes[k]] = line.length < 3 ? straight(line[0], line[1], parts) : line.slice(k * parts, (k + 1) * parts + 1);
+    }
+  };
+  const count = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, k) => (from + k) % n);
+  if (!closed) {
+    const breaks = [0, ...corners.filter((c) => c > 0 && c < n - 1), n - 1];
+    breaks.slice(1).forEach((end, k) => run(count(breaks[k], end)));
+  } else if (corners.length) {
+    corners.forEach((c, k) => run(count(c, corners[k + 1] ?? corners[0] + n)));
+  } else {
+    // Two neighbours are repeated on each side, so the line has no kink where it starts.
+    run(Array.from({ length: n + 5 }, (_, i) => (i - 2 + 2 * n) % n), 2, 2 + n);
+  }
+  return found;
+}
+
+/** The whole line. A closed one ends where it starts. */
+export function curve(outline: Outline, parts?: number): Point[] {
+  const all = pieces(outline, parts);
+  return all.length ? [all[0][0], ...all.flatMap((piece) => piece.slice(1))] : outline.points;
+}
+
+/** Where a line first crosses or touches itself. A closed line repeats its first point at the end. */
+export function crossing(line: Point[], closed: boolean): Point | null {
+  const edges = line.slice(1).map((b, i) => {
+    const a = line[i];
+    return { i, a, b, x0: Math.min(a[0], b[0]), x1: Math.max(a[0], b[0]), y0: Math.min(a[1], b[1]), y1: Math.max(a[1], b[1]) };
+  });
+  const side = (a: Point, b: Point, c: Point) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  let active: typeof edges = [];
+  for (const e of [...edges].sort((p, q) => p.x0 - q.x0)) {
+    active = active.filter((o) => o.x1 >= e.x0);
+    for (const o of active) {
+      if (o.y0 > e.y1 || o.y1 < e.y0) continue;
+      const gap = Math.abs(e.i - o.i);
+      if (gap === 1 || (closed && gap === edges.length - 1)) continue;
+      if (side(e.a, e.b, o.a) * side(e.a, e.b, o.b) <= 0 && side(o.a, o.b, e.a) * side(o.a, o.b, e.b) <= 0) return e.a;
+    }
+    active.push(e);
+  }
+  return null;
+}
+
+export type Problem = { text: string; at?: Point };
+
+/** Why the outline cannot be used yet, or null. */
+export function problem(outline: Outline, line: Point[]): Problem | null {
+  const { points, closed } = outline;
+  const same = samePlace(points, closed);
+  if (same !== null) {
+    const next = (same + 1) % points.length;
+    return { text: `Points ${same + 1} and ${next + 1} are in the same place.`, at: points[same] };
+  }
+  const at = crossing(line, closed);
+  if (at) return { text: `The line crosses itself near X ${Math.round(at[0])}, Z ${Math.round(at[1])}.`, at };
+  return closed ? null : { text: 'The line is not closed yet.' };
+}
+
+/** Limits of the generator for a plan outline, in millimetres. */
+const [PAST_POINTS, ACROSS] = [100, 10];
+/** 1 if the plan outline runs from nose to tail, -1 if from tail to nose. */
+const rearward = (points: Point[]) => (points[0][0] >= points[points.length - 1][0] ? 1 : -1);
+
+/** The smooth line of a plan outline, cut so that each X has one half width, as in the generator. */
+export function halfWidths(outline: Outline, parts?: number): Point[] {
+  const { points } = outline;
+  if (points.length < 2) return points;
+  if (rearward(points) < 0) {
+    // What is cut depends on the direction, and the generator always goes from nose to tail.
+    const last = points.length - 1;
+    const corners = outline.corners.map((c) => last - c).reverse();
+    return halfWidths({ ...outline, points: [...points].reverse(), corners }, parts).reverse();
+  }
+  const kept = [points[0]];
+  pieces(outline, parts).forEach((piece, i) => {
+    const end = points[i + 1];
+    for (const [x, y] of piece.slice(1, -1)) {
+      if (end[0] < x && x < kept[kept.length - 1][0]) kept.push([x, Math.max(y, 0)]);
+    }
+    kept.push(end);
+  });
+  return kept;
+}
+
+/** Why the plan outline cannot be used yet, or null. */
+export function planProblem(outline: Outline, done: boolean): Problem | null {
+  const { points } = outline;
+  const same = samePlace(points, false);
+  if (same !== null) return { text: `Points ${same + 1} and ${same + 2} are in the same place.`, at: points[same] };
+  const right = points.findIndex(([, y]) => y < 0);
+  if (right >= 0) {
+    return { text: `Point ${right + 1} is on the right half. Trace the left half only.`, at: points[right] };
+  }
+  if (points.length > 1) {
+    const way = rearward(points);
+    const back = points.findIndex(([x], i) => i > 0 && x * way >= points[i - 1][0] * way);
+    if (back > 0) {
+      return {
+        text: `The line turns back at point ${back + 1}. Each place along the vehicle has one width.`,
+        at: points[back],
+      };
+    }
+    const all = pieces(outline, 8); // The generator checks these places.
+    for (const [i, piece] of all.entries()) {
+      const [front, rear] = [points[i][0], points[i + 1][0]].sort((a, b) => b - a);
+      const past = piece.find(([x]) => Math.max(x - front, rear - x) > PAST_POINTS);
+      const across = piece.find(([, y]) => y < -ACROSS);
+      const at = past ?? across;
+      if (at) {
+        const what = past ? 'swings far past its points' : 'crosses the middle of the vehicle';
+        return { text: `The smooth line ${what} after point ${i + 1}. Add a point there or mark a corner.`, at };
+      }
+    }
+  }
+  return done ? null : { text: 'The line is not finished yet.' };
+}
+
+/** A place on the line about halfway from a point to the next one. */
+export function halfway(outline: Outline, after: number): Point {
+  const piece = pieces(outline)[after];
+  if (piece.length > 2) return piece[piece.length >> 1];
+  return [(piece[0][0] + piece[1][0]) / 2, (piece[0][1] + piece[1][1]) / 2];
+}
+
+/** The nearest place on the line, and the point that its piece starts from. */
+export function nearest(outline: Outline, to: Point): { after: number; at: Point; gap: number } | null {
+  let best: { after: number; at: Point; gap: number } | null = null;
+  pieces(outline).forEach((piece, after) => {
+    for (let k = 1; k < piece.length; k++) {
+      const [a, b] = [piece[k - 1], piece[k]];
+      const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+      const size = dx * dx + dy * dy;
+      const t = size ? Math.min(Math.max(((to[0] - a[0]) * dx + (to[1] - a[1]) * dy) / size, 0), 1) : 0;
+      const at: Point = [a[0] + t * dx, a[1] + t * dy];
+      const gap = apart(to, at);
+      if (!best || gap < best.gap) best = { after, at, gap };
+    }
+  });
+  return best;
+}
+
+export type Bulge = { side: 'nose' | 'tail' | 'top' | 'bottom' | 'widest place'; by: number; after: number; at: Point };
+/** Less than this past the outermost point is not worth a remark, in millimetres. */
+const SLIGHT = 2;
+
+/** Where the smooth line goes past the outermost point, so nobody has said how far the body really goes. */
+export function bulges(outline: Outline, kind: Kind = 'side'): Bulge[] {
+  if (kind === 'side' && !outline.closed) return [];
+  const all = pieces(outline);
+  const sides = [['nose', 0, 1], ['tail', 0, -1], ['top', 1, 1], ['bottom', 1, -1]] as const;
+  // The line of a plan outline is cut at its ends, so only its width can be too large.
+  return (kind === 'side' ? sides : ([['widest place', 1, 1]] as const)).flatMap(([side, axis, sign]) => {
+    const edge = Math.max(...outline.points.map((p) => p[axis] * sign));
+    let far: Bulge | null = null;
+    all.forEach((piece, after) => {
+      for (const at of piece) {
+        const by = at[axis] * sign - edge;
+        if (by > (far?.by ?? SLIGHT)) far = { side, by, after, at };
+      }
+    });
+    return far ? [far] : [];
+  });
+}
+
+export function insertPoint(outline: Outline, index: number, at: Point): Outline {
+  const points = [...outline.points];
+  points.splice(index, 0, at);
+  return { ...outline, points, corners: outline.corners.map((c) => (c >= index ? c + 1 : c)) };
+}
+export function removePoint(outline: Outline, index: number): Outline {
+  const points = outline.points.filter((_, i) => i !== index);
+  const corners = outline.corners.filter((c) => c !== index).map((c) => (c > index ? c - 1 : c));
+  return { points, corners, closed: outline.closed && points.length > 2 };
+}
+export const movePoint = (outline: Outline, index: number, at: Point): Outline => ({
+  ...outline,
+  points: outline.points.map((p, i) => (i === index ? at : p)),
+});
+export function toggleCorner(outline: Outline, index: number): Outline {
+  const { corners } = outline;
+  const next = corners.includes(index) ? corners.filter((c) => c !== index) : [...corners, index];
+  return { ...outline, corners: next.sort((a, b) => a - b) };
+}
+
+/** How a picture lay when a point was placed on it. */
+export type Basis = { view: OutlineView } & Pick<Drawing, 'image' | 'width' | 'height' | 'turns' | 'scale' | 'at'>;
+export const basisOf = (view: OutlineView, d: Drawing): Basis => ({
+  view,
+  image: d.image,
+  width: d.width,
+  height: d.height,
+  turns: d.turns,
+  scale: d.scale,
+  at: d.at,
+});
+/** The same picture, but scaled, turned or moved since. */
+export const outdated = (was: Basis | null, now: Basis) =>
+  was !== null &&
+  was.view === now.view &&
+  was.image === now.image &&
+  (was.turns !== now.turns || was.scale !== now.scale || was.at[0] !== now.at[0] || was.at[1] !== now.at[1]);
+
+/** Keep a point on the same spot of the picture after the picture was scaled, turned or moved. */
+export function follow(point: Point, from: Basis, to: Basis): Point {
+  const quarter = (to.turns - from.turns + 4) % 4;
+  const [c, s] = [[1, 0, -1, 0][quarter], [0, 1, 0, -1][quarter]];
+  const k = to.scale / from.scale;
+  const [r, u] = fromFlat(from.view, point);
+  const [a, b] = [(r - from.at[0]) * k, (u - from.at[1]) * k];
+  return toFlat(to.view, [to.at[0] + a * c - b * s, to.at[1] + a * s + b * c]);
+}

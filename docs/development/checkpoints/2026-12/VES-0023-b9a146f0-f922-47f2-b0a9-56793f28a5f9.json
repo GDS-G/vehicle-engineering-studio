@@ -1,0 +1,44 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Shared checkpoint VES-0023-Kickoff-20261223. PR 14 passes its retest at dba51d5e37eb1d1841b69074ab3d1e5c07c721c2, with no open finding.",
+    "The merge to main and the branch rules in 9b628bb pass, with follow-up B13-1 (medium): a parent branch cannot pass the coordination check into main until its task has an active claim. B13-2 to B13-4 are low.",
+    "The owner approved the merges and the branch rules in the lead session on 23 December 2026, 04:18 UTC."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr14-retest.md",
+    "docs/reviews/VES-0023-main-merge-review.md"
+  ],
+  "tests": [
+    {
+      "command": "PR 14 full suite with Blender 4.5.9 required: 394 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Coordination check of a simulated qa parent into main",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Service kills rest on the author's tests.",
+    "The Blender job type is not reviewed yet."
+  ],
+  "next_action": "Lead fixes B13-1 before the first parent merges to main. Reviewer waits for VES-0013 and the next children.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "b9a146f0-f922-47f2-b0a9-56793f28a5f9",
+  "timestamp_utc": "2026-12-23T04:32:59.808374+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "d3d321389a940ec547d3a8db0d84e8a5c543ba66",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

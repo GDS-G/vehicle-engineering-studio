@@ -1,0 +1,37 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "VES-0030 is closed: PR 54 is merged. VES-0033 (send job files in checked blocks, J44-1) is claimed.",
+    "VES-0022 records that PR 58 waits for the K53-1 fix. VES-0032 records its next points."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 326d778c91f37c0ba4820d776998dd2e8edb0acf",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "VES-0033 must not start before PR 63 and this change are in main."
+  ],
+  "next_action": "Review this register change, then merge it to main after PR 63.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "57673dca-cb58-41f9-bdcc-e970102fbf7a",
+  "timestamp_utc": "2026-12-23T11:56:28.419928+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "326d778c91f37c0ba4820d776998dd2e8edb0acf",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/development/register.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

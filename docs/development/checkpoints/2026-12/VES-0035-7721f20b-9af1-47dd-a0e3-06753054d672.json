@@ -1,0 +1,66 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "Outline editor, first part: the closed side outline is traced on a calibrated Left or Right drawing, with corners, live smooth line, dragging, typing, undo and keyboard use. It is marked as not saved, and leaving asks first. The number format no longer turns 3000 into 3 when no decimals are asked for. No contract change.",
+  "design_refs": [
+    "Outline editor plan and decisions, messages between VES_Desktop_Studio, VES_Vehicle_Generator and the lead, 2026-12-23",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/desktop.md"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "32 unit tests. The curve equals numbers written by chords() in Python, open and wrapped, to 1e-6 mm."
+    },
+    {
+      "command": "npm run build && npx playwright test --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "33 browser tests on Linux, one with a real Blender export. An invented arch of known formula, traced at 3.07 mm per screen pixel on a drawing with 4 mm per pixel, was within 2.4 mm in the Left, Right and turned cases; 1.4 mm of it is the curve between 17 points. One point that is 40 mm wrong exceeds the limit. Two checks were added to two outline tests after the full run, and both tests passed again."
+    },
+    {
+      "command": "drag test without the camera lock",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Expected failure: the point ends 279 mm from its goal. The lock was put back."
+    }
+  ],
+  "risks": [
+    "Outlines are lost on close until VES-0034 is merged. The browser's Back button does not ask, and the desktop app's own window was not tested.",
+    "CI has not run on this change yet.",
+    "The curve numbers in the test are inline until fixtures/generators/invented-curves.json exists.",
+    "Not tried with a real drawing or by a person."
+  ],
+  "next_action": "Independent review. Then connect saving when VES-0034 is merged, and read the shared curve numbers.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "7721f20b-9af1-47dd-a0e3-06753054d672",
+  "timestamp_utc": "2026-12-23T13:11:43.860379+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "161af337d990216d9b1ad648757e3e8543ef993c",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "apps/desktop/e2e/outline.spec.ts",
+    "apps/desktop/e2e/sheet.ts",
+    "apps/desktop/src/DrawingPanel.tsx",
+    "apps/desktop/src/OutlinePanel.tsx",
+    "apps/desktop/src/Studio.tsx",
+    "apps/desktop/src/Viewport.tsx",
+    "apps/desktop/src/model.test.ts",
+    "apps/desktop/src/model.ts",
+    "apps/desktop/src/outline.test.ts",
+    "apps/desktop/src/outline.ts",
+    "apps/desktop/src/scene.ts",
+    "apps/desktop/src/styles.css",
+    "apps/desktop/src/useOutlines.ts",
+    "docs/runbooks/desktop.md"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

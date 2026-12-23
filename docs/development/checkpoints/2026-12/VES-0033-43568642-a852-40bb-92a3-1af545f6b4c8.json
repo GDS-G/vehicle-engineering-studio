@@ -1,0 +1,60 @@
+{
+  "task_id": "VES-0033",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "J44-1: job files are checked first and then sent in blocks of 64 KiB, each compared again before it is sent. The route, headers, error codes and contracts are unchanged.",
+  "design_refs": [
+    "docs/adr/007-durable-jobs.md"
+  ],
+  "tests": [
+    {
+      "command": "40 clients that never read a 16 MiB job file, real server on Linux",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Server memory: 54 to 704 MB before the change, 55 to 73 MB after it. No file open after the clients left"
+    },
+    {
+      "command": "file changed on disk during a real download",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "The client received only the unchanged 10,485,760 bytes before the change, then the connection was cut"
+    },
+    {
+      "command": "pytest, all test files, with Blender 4.5.9",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "646 passed on Linux"
+    },
+    {
+      "command": "desktop browser tests with real Blender",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "exit 0 on Linux"
+    },
+    {
+      "command": "ruff, format, contract check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    }
+  ],
+  "risks": [
+    "Not yet verified on Windows",
+    "A stalled download keeps one connection and one open file until the client leaves",
+    "A file that changes during a download leaves a traceback in the server output"
+  ],
+  "next_action": "Read CI on Windows and Linux, then VES_Foundation_Review reviews.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "43568642-a852-40bb-92a3-1af545f6b4c8",
+  "timestamp_utc": "2026-12-23T12:32:36.999016+00:00",
+  "branch": "claude/core/ves-0033-stream-job-files",
+  "source_sha": "721947b3f25c002775fe134c48fda63a411de793",
+  "base_sha": "333a96f738b3d2ce46c27b947b1f00efd892b573",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

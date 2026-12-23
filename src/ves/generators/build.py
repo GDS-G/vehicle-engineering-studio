@@ -1,0 +1,486 @@
+"""Blueprint to recipes, and recipes to checked solids."""
+
+from __future__ import annotations
+
+import json
+import math
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import get_args
+from uuid import UUID, uuid5
+
+from ves.cad.recipe import Recipe
+from ves.cad.report import CadError
+from ves.cad.worker import load_recipe, run_recipe
+from ves.generators import body as body_generator
+from ves.generators import body_shape
+from ves.generators import frame as frame_generator
+from ves.generators.accents import outward
+from ves.generators.blueprint import Blueprint, blueprint_text, find_conflicts
+from ves.generators.inputs import Inputs, MissingInput
+from ves.generators.measure import MESH_MM, measure
+
+REPORT_VERSION = "ves.generators.report.v1"
+GENERATOR_VERSION = "1"
+NAMESPACE = UUID("5a3f3f0e-0f0b-5b0c-9a53-6f6d1c0a7e26")
+DEFAULT_TIMEOUT_S = 600.0
+SIZE_TOLERANCE_MM = 3.0
+SURFACE_TOLERANCE_MM = 5.0  # Between sections, a loft may leave the feature lines this far.
+WAVE_MM = 3.0  # Highest wave between stations that the blueprint does not have.
+MIRROR_MM = 0.05
+CHANGE_LIMIT_MM = 100.0  # A blueprint value changed by more is no longer that blueprint's vehicle.
+OPENING_MM = 40.0  # The middle of a window must be at least this far from the body.
+MINIMUM_OVERLAP_MM3 = 1000.0  # A control must find at least this much.
+
+
+class GeneratorError(RuntimeError):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code, self.message = code, message
+
+
+@dataclass
+class Plan:
+    """What one blueprint gives, before any geometry is built."""
+
+    blueprint: Blueprint
+    recipes: dict[str, dict] = field(default_factory=dict)
+    inputs: dict[str, Inputs] = field(default_factory=dict)
+    failed: dict[str, list[str]] = field(default_factory=dict)  # Part to its missing inputs.
+    body: body_shape.BodyShape | None = None
+    frame: frame_generator.FrameShape | None = None
+
+    def left_out(self) -> dict[str, list[str]]:
+        """Parts and steps that a complete vehicle needs, with what is missing for each."""
+        found = dict(self.failed)
+        for part, inputs in self.inputs.items():
+            if part not in self.failed:
+                found |= {f"{part}: {s.step}": s.missing for s in inputs.skipped if s.needed}
+        return found
+
+    def record(self) -> dict:
+        parts = {}
+        for name, inputs in self.inputs.items():
+            parts[name] = {
+                "generated": name in self.recipes,
+                "missing": self.failed.get(name, []),
+                "used": dict(sorted(inputs.used.items())),
+                "changed": [c.model_dump() for c in inputs.changed],
+                "assumptions": [a.model_dump() for a in inputs.assumptions],
+                "skipped": [s.model_dump() for s in inputs.skipped],
+            }
+        if self.body is not None:
+            parts["body"]["feature_lines"] = {
+                name: {
+                    "origin": self.blueprint.feature_lines[name].basis
+                    if line.traced
+                    else "assumed",
+                    "crease": line.crease,
+                }
+                for name, line in self.body.lines.items()
+            }
+            parts["body"]["regions"] = {k: list(v) for k, v in body_shape.REGIONS.items()}
+        return {
+            "schema_version": REPORT_VERSION,
+            "generator_version": GENERATOR_VERSION,
+            "purpose": self.blueprint.purpose,
+            "vehicle": self.blueprint.slug,
+            "conflicts": [c.model_dump() for c in find_conflicts(self.blueprint)],
+            "not_imported": self.blueprint.not_imported,
+            "left_out": self.left_out(),
+            "parts": parts,
+        }
+
+
+def _recipe(blueprint: Blueprint, part: str, inputs: Inputs, steps: list[dict]) -> dict:
+    parameters = {k: round(v, 4) for k, v in sorted(inputs.used.items())}
+    parameters |= {f"changed.{c.name}": c.used for c in inputs.changed}
+    parameters |= {f"assumed.{a.name}": a.value for a in inputs.assumptions}
+    note = (
+        "SYNTHETIC blueprint with invented sizes."
+        if blueprint.purpose == "synthetic_test"
+        else "PRELIMINARY blueprint. Not approved for production."
+    )
+    return {
+        "schema_version": "ves.cad.recipe.v1",
+        "purpose": blueprint.purpose,
+        "part_id": str(uuid5(NAMESPACE, f"{blueprint.slug}/{part}")),
+        "slug": f"{blueprint.slug[:80]}-{part}",
+        "family": f"{blueprint.construction}-frame" if part == "frame" else "master-body",
+        "provenance": f"{note} ves.generators {GENERATOR_VERSION}; see the generator report.",
+        "parameters": parameters,
+        "steps": steps,
+    }
+
+
+def plan(blueprint: Blueprint) -> Plan:
+    """Pure Python. A part whose inputs are missing is left out and says what it needs."""
+    result = Plan(blueprint)
+    for part in ("frame", "body"):
+        inputs = result.inputs[part] = Inputs(blueprint)
+        try:
+            if part == "frame":
+                result.frame, steps = frame_generator.recipe_steps(inputs)
+            else:
+                result.body, steps = body_generator.recipe_steps(inputs)
+        except MissingInput as error:
+            result.failed[part] = error.missing
+            inputs.skip(error.step, error.missing)
+            continue
+        result.recipes[part] = _recipe(blueprint, part, inputs, steps)
+    return result
+
+
+def check_purpose(blueprint: Blueprint):
+    allowed = get_args(Recipe.model_fields["purpose"].annotation)
+    if blueprint.purpose not in allowed:
+        raise GeneratorError(
+            "purpose_refused",
+            f"The CAD kernel accepts only {', '.join(allowed)} recipes, not {blueprint.purpose}",
+        )
+
+
+def check_output(blueprint: Blueprint, output: Path):
+    """Drawings and sizes of real vehicles must never reach a repository by accident."""
+    if output.exists():
+        raise GeneratorError("output_exists", f"{output.name} already exists; use a new path")
+    if blueprint.purpose == "synthetic_test":
+        return
+    for folder in output.resolve().parents:
+        if (folder / ".git").exists():
+            raise GeneratorError(
+                "private_output", "Output from a real blueprint must stay outside any Git checkout"
+            )
+
+
+def _write(path: Path, data) -> None:
+    path.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", "utf-8", newline="\n")
+
+
+def write_plan(made: Plan, output: Path) -> dict:
+    check_output(made.blueprint, output)
+    output.mkdir(parents=True)
+    (output / "blueprint.json").write_text(blueprint_text(made.blueprint), "utf-8", newline="\n")
+    for name, recipe in made.recipes.items():
+        _write(output / f"{name}-recipe.json", recipe)
+    record = made.record()
+    _write(output / "plan.json", record)
+    return record
+
+
+def _tyres(made: Plan) -> dict[str, dict]:
+    try:
+        found = body_generator.wheels(Inputs(made.blueprint))
+    except MissingInput:
+        return {}
+    return {
+        f"tyre-{w.name}": {
+            "centre": [w.x, w.centre_y, w.radius],
+            "radius": w.radius,
+            "width": w.width,
+        }
+        for w in found
+    }
+
+
+END_MM = 250.0  # The rounded nose and tail cut the lines off here.
+
+
+def _clear(made: Plan, point) -> bool:
+    """Whether no wheel arch, rounded end or extra line changes the skin at a point."""
+    body, (x, _, z) = made.body, point
+    if not body.tail + END_MM < x < body.nose - END_MM:
+        return False
+    for t in _tyres(made).values():
+        room = t["radius"] + 60
+        if abs(x - t["centre"][0]) < room and z < t["radius"] + room:
+            return False
+    lines = made.blueprint.accent_lines
+    return all(
+        math.dist(point, crest) > lines[name].reach + 80
+        for name, crests in body.accents.items()
+        for crest in crests
+    )
+
+
+def _on_roof(body: body_shape.BodyShape, x: float) -> bool:
+    end = body.backlight[1][0] if body.backlight else body.tail + END_MM
+    return end + 40 < x < body.windshield[1][0] - 40
+
+
+def _surface_points(made: Plan) -> dict[str, dict]:
+    """Places halfway between sections where the skin must meet the feature lines."""
+    body, points = made.body, {}
+    for x in [(a + b) / 2 for s in body.spans for a, b in zip(s, s[1:], strict=False)]:
+        for line in ("lower_crease", "shoulder", "glass_base"):
+            at = (x, *body.at(line, x))
+            if _clear(made, at):
+                points[f"{line}@{x:.0f}"] = {"part": "body", "at": list(at)}
+        if _on_roof(body, x):
+            points[f"roof@{x:.0f}"] = {"part": "body", "at": [x, 0.0, body.at("centre", x)[1]]}
+    for name, line in body.panels.items():
+        for i, at in enumerate(line):
+            if _clear(made, at):
+                points[f"{name}@{i}"] = {"part": "body", "at": list(at)}
+    for name, crests in body.accents.items():
+        # The ends sink into the skin, so only the middle of an extra line is a fixed place.
+        for i in (8, 12, 16):
+            if body.tail + END_MM < crests[i][0] < body.nose - END_MM:
+                points[f"{name}@{i}"] = {"part": "body", "at": list(crests[i])}
+    return points
+
+
+def _surface_lines(made: Plan) -> dict[str, list]:
+    """Rays through the skin, five for each gap between stations, along lines and panels."""
+    body, lines = made.body, {}
+    for number, span in enumerate(body.spans, 1):
+        xs = [a + (b - a) * i / 5 for a, b in zip(span, span[1:], strict=False) for i in range(5)]
+        for name in ("side_panel", "shoulder", "top"):
+            samples = []
+            for x in xs:
+                line = name in body.lines
+                at = body.at(name, x) if line else body_shape.region_points(body, x)[name]
+                point = (x, *at)
+                if _clear(made, point) and (name != "top" or _on_roof(body, x)):
+                    samples.append([list(point), list(outward(body, point))])
+            if len(samples) >= 3:
+                lines[f"{name}-{number}"] = samples
+    return lines
+
+
+def _stated_points(made: Plan) -> dict[str, dict]:
+    bp, points = made.blueprint, {}
+    for name in ("windshield_base", "roof_peak"):
+        x, z = bp.coordinate(name, "x"), bp.coordinate(name, "z")
+        if None not in (x, z) and "centre" not in bp.feature_lines:
+            points[name] = {"part": "body", "at": [x, 0.0, z]}
+    foot = [bp.coordinate("a_pillar_base", a) for a in "xyz"]
+    if None not in foot and "glass_base" not in bp.feature_lines:
+        points["a_pillar_base"] = {"part": "body", "at": foot}
+    return points
+
+
+def _check(name: str, good: bool, **values) -> dict:
+    return {"check": name, "result": "pass" if good else "fail", **values}
+
+
+def _near(name: str, measured: float, expected: float, limit: float) -> dict:
+    return _check(
+        name,
+        abs(measured - expected) <= limit,
+        measured=round(measured, 3),
+        expected=round(expected, 3),
+        tolerance=limit,
+    )
+
+
+def _change_checks(made: Plan) -> list[dict]:
+    """Whether the vehicle still has the values of its blueprint, apart from small corrections."""
+    changed = {c.name: c for inputs in made.inputs.values() for c in inputs.changed}
+    return [
+        _near(f"blueprint: {name} used as given", c.used, c.given, CHANGE_LIMIT_MM)
+        | {"cause": c.cause}
+        for name, c in sorted(changed.items())
+    ]
+
+
+def _size_checks(blueprint: Blueprint, parts: dict[str, dict]) -> list[dict]:
+    """parts holds what was measured on the mesh of each part that was built."""
+    size, checks = blueprint.size, []
+    bounds = {n: (p["minimum_mm"], p["maximum_mm"]) for n, p in parts.items()}
+    if "body" in bounds:
+        low, high = bounds["body"]
+        for name, measured in (
+            ("length", high[0] - low[0]),
+            ("body_width", high[1] - low[1]),
+            ("height", high[2]),
+            ("ground_clearance", low[2]),
+            ("front_overhang", high[0]),
+        ):
+            if size(name) is not None:
+                found = _near(f"body: {name}", measured, size(name), SIZE_TOLERANCE_MM)
+                checks.append({**found, "mesh_tolerance": MESH_MM})
+    if "frame" in bounds and size("ground_clearance") is not None:
+        low = bounds["frame"][0][2]
+        limit = size("ground_clearance") - SIZE_TOLERANCE_MM
+        name = "frame: not below the ground clearance"
+        found = _check(name, low >= limit, measured=round(low, 3), at_least=limit)
+        checks.append({**found, "mesh_tolerance": MESH_MM})
+    for name, part in parts.items():
+        error = part["mirror_mm"]
+        checks.append(_near(f"{name}: left and right mirror", error, 0.0, MIRROR_MM))
+    return checks
+
+
+def _frame_checks(made: Plan, found: dict) -> list[dict]:
+    """Compares the finished frame with its ends and with every place it must have a surface."""
+    low, high = (found["parts"]["frame"][k][0] for k in ("minimum_mm", "maximum_mm"))
+    checks = [
+        _near("frame: front end", high, made.frame.front, SIZE_TOLERANCE_MM),
+        _near("frame: rear end", low, made.frame.rear, SIZE_TOLERANCE_MM),
+    ]
+    groups = {}
+    for name in made.frame.marks:
+        group = groups.setdefault(name.partition("@")[0], {})
+        group[name] = found["points"][f"frame {name}"]
+    for group, gaps in groups.items():
+        worst = max(gaps, key=gaps.get)
+        name = f"frame: {group}" + (f", worst at {worst.partition('@')[2]}" if "@" in worst else "")
+        checks.append(_near(name, gaps[worst], 0.0, SIZE_TOLERANCE_MM))
+    return checks
+
+
+def wave_height(heights: list[float]) -> float:
+    """Largest rise that is followed by an equal fall, or the reverse."""
+    worst = 0.0
+    for sign in (1, -1):
+        values = [sign * h for h in heights]
+        for i in range(1, len(values) - 1):
+            before, after = min(values[:i]), min(values[i + 1 :])
+            worst = max(worst, min(values[i] - before, values[i] - after))
+    return worst
+
+
+def _wave_checks(heights: dict[str, list[float | None]]) -> list[dict]:
+    checks, waves = [], {}
+    for name, found in heights.items():
+        if None in found:
+            checks.append(_check(f"body: the surface is found along {name}", False))
+        else:
+            waves[name] = wave_height(found)
+    if waves:
+        worst = max(waves, key=waves.get)
+        name = f"body: no waves between stations, worst at {worst}"
+        checks.append(_near(name, waves[worst], 0.0, WAVE_MM))
+        # The same measurement must see a bump of twice the limit in the middle of the samples.
+        bent = list(heights[worst])
+        bent[len(bent) // 2] += 2 * WAVE_MM + waves[worst]
+        name = "control: a wave of twice the limit must be reported"
+        height = wave_height(bent)
+        checks.append(_check(name, height > WAVE_MM, measured=round(height, 3)))
+    return checks
+
+
+def _fit_checks(made: Plan, found: dict, controls: dict[str, str]) -> list[dict]:
+    checks, points = _wave_checks(found["heights"]), found["points"]
+    stated = _stated_points(made) if made.body else {}
+    openings = made.body.openings if made.body else {}
+    for name in sorted(stated.keys() & points.keys()):
+        checks.append(_near(f"body: distance to {name}", points[name], 0.0, SIZE_TOLERANCE_MM))
+    for name in sorted(openings.keys() & points.keys()):
+        clear = points[name]
+        checks.append(
+            _check(
+                f"body: {name} is open",
+                clear >= OPENING_MM,
+                measured=round(clear, 3),
+                at_least=OPENING_MM,
+            )
+        )
+    surface = {
+        k: v for k, v in points.items() if k not in stated | openings and not k.startswith("frame ")
+    }
+    if surface:
+        worst = max(surface, key=surface.get)
+        name = f"body: feature lines, worst at {worst}"
+        checks.append(_near(name, surface[worst], 0.0, SURFACE_TOLERANCE_MM))
+    for pair, value in found["pairs"].items():
+        gap, overlap = value["gap_mm"], value["overlap_mm3"]
+        if pair in controls:
+            name, good = f"control: {controls[pair]}", overlap > MINIMUM_OVERLAP_MM3
+        else:
+            name, good = f"no overlap: {pair}", gap > 0 and overlap == 0
+        checks.append(_check(name, good, gap_mm=round(gap, 3), overlap_mm3=round(overlap, 1)))
+    return checks
+
+
+def _request(made: Plan, output: Path) -> tuple[dict, dict[str, str]]:
+    parts = {n: str((output / n / "part.brep").resolve()) for n in made.recipes}
+    tyres = _tyres(made)
+    pairs = [["frame", "body"]] if len(parts) == 2 else []
+    pairs += [[part, tyre] for part in parts for tyre in tyres]
+    # Prove in every run that an overlap would be found: put one tyre where it cannot fit.
+    controls, cylinders = {}, dict(tyres)
+    if tyres:
+        first = tyres["tyre-front-left"]
+        x, y, z = first["centre"]
+        moved = {
+            "body": (x, y, z + 150.0),
+            "frame": (x, 0.0, z + 150.0),
+        }
+        for part in parts:
+            name = f"misplaced-tyre-{part}"
+            cylinders[name] = {**first, "centre": list(moved[part])}
+            if part == "frame":
+                cylinders[name]["width"] = 2 * y
+            pairs.append([part, name])
+            controls[f"{part}/{name}"] = f"a misplaced tyre must overlap the {part}"
+    points = {}
+    if "body" in parts:
+        openings = {k: {"part": "body", "at": list(v)} for k, v in made.body.openings.items()}
+        points = {**_surface_points(made), **_stated_points(made), **openings}
+    if "frame" in parts:
+        points |= {
+            f"frame {name}": {"part": "frame", "at": list(at)}
+            for name, at in made.frame.marks.items()
+        }
+    request = {
+        "parts": parts,
+        "cylinders": cylinders,
+        "points": points,
+        "pairs": pairs,
+        "lines": _surface_lines(made) if "body" in parts else {},
+    }
+    return request, controls
+
+
+def build(blueprint: Blueprint, output: Path, timeout_s: float = DEFAULT_TIMEOUT_S) -> dict:
+    """Build every part that has its inputs, then measure them together."""
+    check_purpose(blueprint)
+    made = plan(blueprint)
+    recipes = {name: load_recipe(data) for name, data in made.recipes.items()}
+    record = write_plan(made, output)
+    if not recipes:
+        raise GeneratorError("nothing_to_build", "No part has the inputs it needs; see plan.json")
+
+    def run(name: str):
+        try:
+            return run_recipe(recipes[name], output / name, timeout_s=timeout_s)
+        except CadError as error:
+            return error
+
+    with ThreadPoolExecutor(len(recipes)) as pool:
+        results = dict(zip(recipes, pool.map(run, recipes), strict=True))
+    record["build"] = {
+        name: (
+            {"result": "fail", "code": r.code, "step": r.step_id, "message": r.message}
+            if isinstance(r, CadError)
+            else {"result": "pass", "artifacts": {a.role: a.sha256 for a in r.report.artifacts}}
+        )
+        for name, r in results.items()
+    }
+    built = {n for n, r in results.items() if not isinstance(r, CadError)}
+    made.recipes = {n: r for n, r in made.recipes.items() if n in built}
+    record["checks"] = _change_checks(made)
+    if built:
+        request, controls = _request(made, output)
+        try:
+            found = measure(request, output, timeout_s)
+        except CadError as error:
+            record["measuring_failed"] = error.message
+        else:
+            record["measured"] = found
+            record["checks"] += _size_checks(blueprint, found["parts"])
+            if "frame" in built:
+                record["checks"] += _frame_checks(made, found)
+            record["checks"] += _fit_checks(made, found, controls)
+    good = (
+        "measured" in record
+        and all(b["result"] == "pass" for b in record["build"].values())
+        and all(c["result"] == "pass" for c in record["checks"])
+    )
+    # Every check can pass on what was built while something is still missing from the vehicle.
+    record["result"] = ("incomplete" if record["left_out"] else "pass") if good else "fail"
+    _write(output / "report.json", record)
+    return record

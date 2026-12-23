@@ -1,0 +1,49 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Shared checkpoint VES-0023-PR32-PR38-PR39-20261223. PR 32 at 8adf5bf28053c22866c957ef0d54755324136649 passes on retest.",
+    "PR 38 at 7f25555269c3a639b16ca858586f6892f00ac96f passes; K38-1 is low, one sentence in cad.md. K27-2 is closed.",
+    "PR 39 at 2cc0a3fcde48b23dcab19476c2b9fe9860319e74 passes with no findings."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr32-retest.md",
+    "docs/reviews/VES-0023-pr38-review.md",
+    "docs/reviews/VES-0023-pr39-review.md"
+  ],
+  "tests": [
+    {
+      "command": "PR 32: 25 export job tests and the part that failed before, real Blender",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "PR 38: 165 CAD tests, 460 good and 451 planted loft results",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "PR 39: coordination check and path overlap",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Some correct curved parts are refused by the Blender export until VES-0028 fixes B32-2."
+  ],
+  "next_action": "The lead merges PR 39, PR 32 and PR 38. The reviewer retests PR 35, then reviews PR 37 when it is ready.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "d3398309-eb74-4a9c-afb0-8c8aafece8a7",
+  "timestamp_utc": "2026-12-23T09:05:29.779576+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "c5b320e8bc684fb23f495047a1bad67f3a00336b",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -1,0 +1,67 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "The Boolean point check no longer refuses good lofted bodies: rays start 1 mm behind the point, because the kernel can miss a crossing at the very start of a ray. Between steps, the self-intersection check covers only the changed faces and their neighbours; the last step keeps the full check. Booleans and checks use all cores, and measuring skips level edges.",
+  "design_refs": [
+    "docs/runbooks/cad.md",
+    "docs/reviews/VES-0023-pr27-bounds-review.md on PR 15"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad (Linux, two parts)",
+      "evidence": "97 and 67 passed, with a failed union in a middle step, a thin curved panel and good cuts in a ruled loft."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests --ignore=tests/cad (Linux)",
+      "evidence": "287 passed, 47 skipped (no Blender)."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "VES-0026 invented sedan body and invented-recipe.json at ff8a9b7",
+      "evidence": "Both build; before the change both were refused at one point. The body takes 76 to 87 s on 4 cores."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local sweep of 400 good cuts and intersections of invented lofts",
+      "evidence": "None refused; before, 94 of 248 were."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local controls: missing balls, stray pieces, wrong holes and the known wrong ring Booleans",
+      "evidence": "All still found, with the same counts for the rings."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "A fault that the shorter check misses in a middle step, and that a later step cuts away, would pass. No such case is known.",
+    "A face out of place by less than about 0.014 mm is not found by the point check.",
+    "The sedan body still uses about two thirds of the 120 s job limit on 4 cores; a slower machine may reach it."
+  ],
+  "next_action": "Review and merge, then fit.py.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "80047108-c15b-4cec-92c1-2e06f1b53394",
+  "timestamp_utc": "2026-12-23T08:38:08.759062+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "442071bfda61e16eb9d6f345a271526ba144e857",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

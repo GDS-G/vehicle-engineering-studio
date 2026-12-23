@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The studio window can call only this app's own command. No Tauri core command is granted.",
+  "description": "The studio window can call only this app's own commands. No Tauri core command is granted.",
   "windows": ["main"],
   "permissions": []
 }

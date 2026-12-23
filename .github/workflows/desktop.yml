@@ -4,6 +4,7 @@ on:
     paths:
       - apps/desktop/**
       - contracts/**
+      - fixtures/cad/**
       - src/ves/**
       - uv.lock
       - .github/workflows/desktop.yml
@@ -32,11 +33,33 @@ jobs:
         with:
           node-version: '22'
       - run: python -m pip install uv==${{ env.UV_VERSION }}
-      - run: uv sync --locked
+      - run: uv sync --locked --extra cad # The browser tests build real CAD parts.
       - run: npm ci
       - run: npm test
       - run: npm run build
       - run: npx playwright install --with-deps chromium
+      - name: Install system libraries for Blender
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libice6 libsm6 \
+            libxfixes3 libxi6 libxkbcommon0 libxrender1 libxxf86vm1
+      - name: Install pinned Blender and glTF Validator
+        if: runner.os == 'Linux'
+        working-directory: .
+        # One browser test runs a real export. The last setting fails it, instead of skipping it, without the
+        # tools. The download server sometimes refuses a request. The last failure still fails the job.
+        run: |
+          for pause in 15 45 90 0; do
+            if settings=$(uv run --locked --extra cad python -m ves.mesh install --dest Build/toolchain); then
+              echo "$settings" >> "$GITHUB_ENV"
+              echo "VES_REQUIRE_BLENDER=1" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            echo "::warning::Tool installation failed. Pause before another attempt: ${pause} s"
+            sleep "$pause"
+          done
+          exit 1
       - run: npm run e2e
   native:
     name: Tauri shell (${{ matrix.os }})

@@ -1,0 +1,37 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "VES-0030 is claimed and also covers docs/adr/007-durable-jobs.md.",
+    "VES-0032 now lists its files one by one, without apps/desktop/src/contracts.gen.ts, which VES-0030 regenerates."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base b5b1c504dc4a3b89868dceb5f9a645be20cc8ef8",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "VES-0032 needs a register change for any further new file under apps/desktop/src/"
+  ],
+  "next_action": "Merge into main after claude/core/parent.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "57b43e6c-b7a0-410e-88ff-210afdc18bf3",
+  "timestamp_utc": "2026-12-23T10:07:12.738877+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "84ee86a0fa9dd5d396e7a76ebf9bc4ce4f068491",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/development/register.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
