@@ -104,7 +104,7 @@ export function Tree({ assembly, findings, selectedId, shown, hidden, onSelect, 
     <section className="panel tree" aria-label="Assembly">
       <header>
         <h2>Assembly</h2>
-        <span className="muted">{assembly.instances.length} instances</span>
+        <span className="muted">{assembly.instances.length} {assembly.instances.length === 1 ? 'instance' : 'instances'}</span>
       </header>
       <input
         type="search"
