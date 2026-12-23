@@ -145,16 +145,19 @@ glass is cut only where the side outline slopes, so a lower edge that reaches be
 does not cut a groove into them. The report states both under the assumptions, as well as places
 where the smooth side line leaves the straight one by more than 20 mm between two distant points.
 
-**Openings from above** show the engine bay and the trunk open. Trace the opening in the plan view as
-one closed line across the centre, or as its left half ending on the centre plane. `depth` says how
-far the cut goes down from the lowest place of its edge; without it only the skin is cut, 60 mm. The
-skin is cut before floor and wheel housings are added, so no such opening can damage them. The same
-holds for openings in the front and rear view below the hood and trunk, such as grille and lamps.
+**Openings from above** show the engine bay and the trunk open. Trace the opening in the plan view
+as one closed line across the centre, or as its left half ending on the centre plane. `depth` says
+how far the cut goes down from the lowest place of its edge; without it only the skin is cut, 60 mm.
+The cut stops where less than the wall of 30 mm would stay beside it, for example above a nose that
+draws in below the bumper; the report then lists the depth as changed. The skin is cut before floor
+and wheel housings are added, so no such opening can damage them. The same holds for openings in the
+front and rear view below the hood and trunk, such as grille and lamps.
 
 One opening may run from the rear edge of the roof to the tail when the rear window and the trunk
 have no panel between them. It takes the place of a rear window traced in the rear view, and the
-report gives the largest sideways distance between the two edges. `closed_over` in the report names
-hood or trunk when no opening shows at least a quarter of it.
+report has a line saying that the two are one opening, with the largest sideways distance between
+their edges. `closed_over` in the report names hood or trunk when no opening shows at least a
+quarter of it.
 
 The body is one closed solid with a 30 mm wall, wheel arches, housings and window openings. In
 ladder vehicles it carries its own floor. In unibody vehicles the floor is part of the frame.
@@ -179,7 +182,7 @@ beside each size.
 | Length, width, height, ground clearance and front overhang of the body | 3 mm |
 | Frame: both ends, rails or sills along their length, every crossmember and mount, firewall, floor, its rear edges and tunnel are in place, and tubes are hollow | 3 mm |
 | Blueprint values are used as given, or changed only a little | 100 mm |
-| Left and right mirror each other, at about 200 points on each part | 0.05 mm |
+| Left and right mirror each other, at about 200 points spread over each part and 200 where a mirrored point is furthest from any other | 0.05 mm |
 | No waves between sections, at five places in each gap along the side, shoulder and roof | 3 mm |
 | Control: a wave of twice the limit is reported | 3 mm |
 | The middle of each extra line lies on the body | 5 mm |
@@ -217,7 +220,13 @@ too small there.
 Where openings in nose or tail remove its foremost place, the body is shorter by that much. The length
 check then expects the shorter body and states the difference as `taken_by_openings`.
 
-Each of these checks gives `places` and `places_measured`. `not_measured` in the report counts the
+Each of these checks gives `places` and `places_measured`. `places_beside_openings` counts the measured
+places whose drawn line is itself cut away: the widest place beside doors and wheel arches, the roof
+line above the glass and the hood line above the engine bay. There the skin beside the opening is
+compared with the surface before cutting, further in or lower than the line. The finished body can
+be smaller than the drawing at these places, and the check does not show by how much.
+
+`not_measured` in the report counts the
 places that were left out and why: an opening, a wheel arch, an extra line, or a section that lies
 above the side outline. With fewer than half of the places of the side or plan outline there is no
 result for it, and the vehicle is `incomplete`. A section needs a quarter of its places; with fewer

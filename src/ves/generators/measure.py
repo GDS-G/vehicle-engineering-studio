@@ -83,12 +83,21 @@ def _mesh_points(shape) -> list[tuple[float, float, float]]:
 
 
 def _mirror_error(shape, points) -> float:
-    """Largest distance from the part to the mirror image of points spread over it."""
-    from build123d import Vertex
+    """Largest distance from the part to the mirror image of its own mesh points.
 
+    Measured at points spread over the part and at those whose mirror image has no mesh point near
+    it, so that a small part on one side only is found.
+    """
+    import numpy
+    from build123d import Vertex
+    from scipy.spatial import KDTree
+
+    found = numpy.unique(numpy.round(points, 4), axis=0)
+    mirrored = found * [1, -1, 1]
+    lonely = numpy.argsort(-KDTree(found).query(mirrored)[0])[:MIRROR_POINTS]
+    spread = range(0, len(found), max(1, len(found) // MIRROR_POINTS))
     shell = shape.shell()
-    chosen = points[:: max(1, len(points) // MIRROR_POINTS)]
-    return max(_gap(shell, Vertex(x, -y, z)) for x, y, z in chosen)
+    return max(_gap(shell, Vertex(*mirrored[i].tolist())) for i in {*spread, *lonely.tolist()})
 
 
 def _heights(shape, lines: dict) -> dict:

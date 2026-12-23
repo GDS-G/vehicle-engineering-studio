@@ -415,6 +415,8 @@ def _change_checks(made: Plan) -> list[dict]:
         _near(f"blueprint: {name} used as given", c.used, c.given, CHANGE_LIMIT_MM)
         | {"cause": c.cause}
         for name, c in sorted(changed.items())
+        # How far down an opening is cut is no measure of the vehicle; it is listed as changed.
+        if not (name.startswith("opening-") and name.endswith("_depth"))
     ]
 
 
@@ -541,6 +543,10 @@ def _strip_checks(made: Plan) -> list[dict]:
         name = f"body: material between {bay} and {other}, least at y = {y:.0f}"
         values = {"measured": round(left, 1), "at_least": LEAST_WALL_MM, "joined": joined}
         checks.append(_check(name, joined or left >= LEAST_WALL_MM, **values))
+    for (bay, window), apart in sorted(made.body.joined.items()):
+        # The window is not cut on its own, so no skin is left between the two to be measured.
+        name = f"body: {bay} and {window} are one opening"
+        checks.append(_check(name, True, joined=True, largest_sideways_distance=round(apart, 1)))
     for bay, (left, (x, y)) in sorted(outlines.rims(made.body).items()):
         name = f"body: rim around {bay}, least at {x:.0f}, {y:.0f}"
         good = left >= LEAST_WALL_MM
@@ -597,6 +603,9 @@ def _fit_checks(made: Plan, found: dict, request: dict, controls: dict[str, str]
         name = f"body: distance to the {outline} outline"
         _, total, enough = _measured_share(counts, outline)
         share = {"places": total or len(values), "places_measured": len(values)}
+        if reduced := sum(spots[name].reduced for name in values):
+            # Compared with the skin that stays beside an opening, not with the outline itself.
+            share["places_beside_openings"] = reduced
         if not enough or not values:
             checks.append({"check": name, "result": "not_measured", **share})
             continue

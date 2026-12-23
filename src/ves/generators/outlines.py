@@ -861,6 +861,30 @@ def _both_halves(ring: list[Flat]) -> list[Flat] | None:
     return left + [(-y, x) for y, x in reversed(left[1:-1])]
 
 
+def _beside(traced: Traced, p: Flat, z: float) -> float:
+    """Material between a place of an opening from above and the outside, at one height."""
+    x, y = p[0], abs(p[1])
+    front_back, rear_back = traced.setbacks
+    return min(
+        traced.width(min(max(x, traced.tail + 20), traced.nose - 20), z) - y,
+        traced.front(z) - front_back(y) - x,
+        x - traced.rear(z) - rear_back(y),
+    )
+
+
+def _still_inside(traced: Traced, ring: list[Flat], start: float, wanted: float) -> float:
+    """How far down a cut can go before it leaves less than a wall beside it.
+
+    One that is too close to the outside already at the start is not raised; the check reports it.
+    """
+    last = start
+    for z in spread(start, max(wanted, traced.floor_line), 10, 2, 200):
+        if min(_beside(traced, p, z) for p in ring) < WALL:
+            return wanted if z == start else last
+        last = z
+    return wanted
+
+
 def _from_above(inputs: Inputs, body: BodyShape, step: str, line, points: list[Flat]) -> list[dict]:
     """Cuts the skin inside an outline of the plan view, down to its depth."""
     traced = body.traced
@@ -893,7 +917,11 @@ def _from_above(inputs: Inputs, body: BodyShape, step: str, line, points: list[F
         depth = inputs.fit(
             f"{step}_depth", max(line.depth, least), "It must pass the skin", "generator_limit"
         )
-    low, made = min(rim) - depth, []
+    low, made = _still_inside(traced, ring, min(rim) - least, min(rim) - depth), []
+    if low > min(rim) - depth:
+        depth = min(rim) - low
+        reason = "Deeper down it would cut through nose, tail or sides, which draw in there"
+        inputs.fit(f"{step}_depth", depth, reason, "generator_limit")
     for outline, suffix in zip(rings, ("", "-right"), strict=False):
         profile = steps.polygon(outline)
         made.append(steps.along_z(step + suffix, profile, low, traced.high + 100))
@@ -950,6 +978,7 @@ def _confirm(inputs: Inputs, body: BodyShape, step: str, points: list[Flat], cut
         )
         if cut.rear < x < cut.front and abs(traced.upper(x, abs(y)) - z) < 20:
             apart = max(apart, abs(_reach(cut.ring, x) - abs(y)))
+    body.joined[cut.name, step] = apart
     inputs.assume(
         f"{step}_part_of",
         round(apart, 1),
@@ -1078,6 +1107,19 @@ def closed_over(body: BodyShape, body_type: str) -> list[str]:
     return closed
 
 
+def _close_set(traced: Traced, step: float) -> list[Flat]:
+    """Places on the side outline with at most this distance between them."""
+    line = []
+    for run in traced.fine:
+        for a, b in zip(run, run[1:], strict=False):
+            count = max(1, math.ceil(math.dist(a, b) / step))
+            line += [
+                (a[0] + (b[0] - a[0]) * i / count, a[1] + (b[1] - a[1]) * i / count)
+                for i in range(count)
+            ]
+    return line
+
+
 def strips(body: BodyShape) -> dict[tuple[str, str], tuple[float, float]]:
     """Least skin between an opening from above and the next one in nose, tail or glass.
 
@@ -1087,14 +1129,7 @@ def strips(body: BodyShape) -> dict[tuple[str, str], tuple[float, float]]:
     traced, found = body.traced, {}
     if not any(c.view == "plan" for c in body.cuts):
         return found
-    line = []
-    for run in traced.fine:
-        for a, b in zip(run, run[1:], strict=False):
-            count = max(1, math.ceil(math.dist(a, b) / 5))
-            line += [
-                (a[0] + (b[0] - a[0]) * i / count, a[1] + (b[1] - a[1]) * i / count)
-                for i in range(count)
-            ]
+    line = _close_set(traced, 5)
     lowest = min(range(len(line)), key=lambda i: line[i][1])
     line = line[lowest:] + line[:lowest]
     cuts = [c for c in body.cuts if c.view != "side"]
@@ -1124,7 +1159,6 @@ def rims(body: BodyShape) -> dict[str, tuple[float, Flat]]:
     traced, found = body.traced, {}
     if traced is None:  # Only traced bodies have openings from above.
         return found
-    front_back, rear_back = traced.setbacks
     for cut in body.cuts:
         if cut.view != "plan":
             continue
@@ -1132,11 +1166,7 @@ def rims(body: BodyShape) -> dict[str, tuple[float, Flat]]:
             inside = min(max(x, traced.tail + 20), traced.nose - 20)
             high = traced.upper(inside, min(abs(y), traced.plan(inside))) - 2 * WALL
             for z in spread(max(cut.low, traced.floor_line), high, 40, 2, 40):
-                left = min(
-                    traced.width(inside, z) - abs(y),
-                    traced.front(z) - front_back(y) - x,
-                    x - traced.rear(z) - rear_back(y),
-                )
+                left = _beside(traced, (x, y), z)
                 if left < found.get(cut.name, (math.inf, (0.0, 0.0)))[0]:
                     found[cut.name] = (left, (x, y))
     return found
@@ -1145,18 +1175,20 @@ def rims(body: BodyShape) -> dict[str, tuple[float, Flat]]:
 def ends_left(body: BodyShape) -> Flat:
     """How much the openings in nose and tail take off the length of the body at each end."""
     traced, taken = body.traced, []
+    line = _close_set(traced, 1)
     for tip, sign in ((traced.nose, 1), (traced.tail, -1)):
         best = -math.inf
-        for run in traced.fine:
-            for p in run:
-                if abs(p[0] - tip) > 200:
-                    continue
-                for y in spread(0, traced.half, 4, 2, 400):
-                    x, z = traced.moved(*p, y)
-                    if y > traced.width(min(max(x, traced.tail + 5), traced.nose - 5), z):
-                        break
-                    if sign * x > best and not any(c.near((x, y, z), 0) for c in body.cuts):
-                        best = sign * x
+        for p in line:
+            if abs(p[0] - tip) > 200:
+                continue
+            for y in spread(0, traced.half, 4, 2, 400):
+                x, z = traced.moved(*p, y)
+                if sign * x <= best and y:
+                    break  # The ends fall back towards the sides.
+                if y > traced.width(min(max(x, traced.tail + 5), traced.nose - 5), z):
+                    break
+                if sign * x > best and not any(c.near((x, y, z), 0) for c in body.cuts):
+                    best = sign * x
         taken.append(max(sign * tip - best, 0.0) if math.isfinite(best) else 0.0)
     return taken[0], taken[1]
 
@@ -1166,13 +1198,15 @@ class Spot:
     """A place on a traced outline and the direction in which it faces outward.
 
     With `along`, the outline of the whole body is compared, seen along that axis. Without it, the
-    skin at that place. `why` says what stands in the way when it cannot be measured.
+    skin at that place. `why` says what stands in the way when it cannot be measured. `reduced`:
+    an opening takes the outline itself away, and the place lies beside it, further in or lower.
     """
 
     at: Place
     out: Place
     along: str = ""
     why: str = ""
+    reduced: bool = False
 
 
 def _gone(body: BodyShape, point: Place) -> str:
@@ -1225,7 +1259,7 @@ def comparison(
         at = traced.moved(x, z, y)
         place = (at[0], y, at[1])
         why = blocked(place) if y else _gone(body, place)
-        found["side"][str(i)] = Spot(place, (nx, 0.0, nz), "" if y else "y", why)
+        found["side"][str(i)] = Spot(place, (nx, 0.0, nz), "" if y else "y", why, y > 0)
     doors = [
         (min(p[0] for p in c.ring) - CUT_EDGE, max(p[0] for p in c.ring) + CUT_EDGE)
         for c in body.cuts
@@ -1256,7 +1290,8 @@ def comparison(
             ]
             free = next((p for p in places if not blocked(p)), None)
             why = "" if free else blocked(places[0])
-            found["plan"][str(i)] = Spot(free or places[0], out, "", why)
+            place = free or places[0]
+            found["plan"][str(i)] = Spot(place, out, "", why, place[1] < y - 1)
     for name, line in bp.traced("section").items():
         x, shown = line.x, wall(list(line.points), line.x)
         share, highest = traced.plan(x) / shown.widest, max(z for _, z in line.points)

@@ -74,6 +74,7 @@ class BodyShape:
     )  # On the skin.
     accents: dict[str, list[tuple[float, float, float]]] = field(default_factory=dict)  # Crests.
     cuts: list[Cut] = field(default_factory=list)  # Traced openings.
+    joined: dict[tuple[str, str], float] = field(default_factory=dict)
     room: dict[str, float] = field(default_factory=dict)  # From their middle to their edge.
     uneven: dict[str, float] = field(default_factory=dict)  # Openings traced across the centre.
     inside: dict[str, tuple[float, float, float]] = field(

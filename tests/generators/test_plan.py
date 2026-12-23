@@ -659,8 +659,11 @@ def test_outline_without_places_does_not_read_as_passed(monkeypatch, car_with_do
     assert "body: distance to the cabin outline, largest" not in checks
     plan = checks["body: distance to the plan outline, largest"]
     assert plan["places"] == plan["places_measured"] == 92
+    # Beside doors and arches the drawn width itself is cut away. The line says how often.
+    assert 20 < plan["places_beside_openings"] < 92
     side = checks["body: distance to the side outline, largest"]
     assert 0.8 * side["places"] < side["places_measured"] < side["places"]
+    assert 0 < side["places_beside_openings"] < side["places_measured"]
     assert checks["body: distance to the plan outline, average"]["result"] == "pass"
     assert {c["result"] for c in checks.values()} == {"pass", "not_measured"}
 
@@ -846,6 +849,24 @@ def test_bodies_without_outlines_have_their_pillars_checked(name):
     checks = build._strip_checks(build.plan(Blueprint.model_validate(read(name))))
     assert any("pillar beside the windshield" in c["check"] for c in checks)
     assert {c["result"] for c in checks} == {"pass"}
+
+
+def test_deep_opening_does_not_cut_through_a_nose_that_draws_in_below(open_car):
+    open_car["outlines"]["engine-bay"]["depth"] = 550
+    side = open_car["outlines"]["side"]
+    side["points"] = [
+        [min(x, 560 + 1.25 * (z - 145)) if x > 500 and z < 440 else x, z] for x, z in side["points"]
+    ]
+    made = build.plan(Blueprint.model_validate(open_car))
+    [changed] = [c for c in made.inputs["body"].changed if c.name == "opening-engine-bay_depth"]
+    assert changed.given == 550 and 350 < changed.used < 440
+    checks = {c["check"]: c for c in build._strip_checks(made)}
+    [rim] = [c for n, c in checks.items() if n.startswith("body: rim around opening-engine-bay")]
+    assert rim["result"] == "pass" and rim["measured"] >= 30
+    assert not [c for c in build._change_checks(made) if "engine-bay" in c["check"]]
+    # The rear window lies in the opening from above, which has a line of its own.
+    joined = checks["body: opening-rear-bay and opening-backlight are one opening"]
+    assert joined["joined"] and 0 < joined["largest_sideways_distance"] < 100
 
 
 def test_opening_from_above_stops_at_its_depth(open_car):
