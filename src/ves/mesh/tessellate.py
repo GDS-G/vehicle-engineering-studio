@@ -49,14 +49,14 @@ def load_brep(
     return PartShape(import_brep(BytesIO(data)), face_slots, digest)
 
 
-def _bounds(part: PartDefinition, shape) -> Bounds:
+def exact_bounds(shape) -> Bounds:
     """Bounds of the CAD surfaces themselves, measured like the CAD worker's own report."""
     from ves.cad import CadError, kernel
 
     try:
         low, high = kernel.exact_bounds(shape)
     except CadError as error:
-        raise ValueError(f"{part.slug}: {error}") from error
+        raise ValueError(str(error)) from error
     return Bounds(minimum_mm=low, maximum_mm=high)
 
 
@@ -123,12 +123,16 @@ def tessellate(part: PartDefinition, source: PartShape, tolerance: Tolerance) ->
                 b, c = c, b
             triangles.extend((base + a, base + b, base + c))
             triangle_slots.append(slot)
+    try:
+        bounds = exact_bounds(source.shape)
+    except ValueError as error:
+        raise ValueError(f"{part.slug}: {error}") from error
     return JobPart(
         part_id=part.part_id,
         revision=part.revision,
         slug=part.slug,
         material_slots=part.material_slots,
-        bounds=_bounds(part, source.shape),
+        bounds=bounds,
         source_brep=source.brep_sha256,
         positions_mm=positions,
         normals=normals,
