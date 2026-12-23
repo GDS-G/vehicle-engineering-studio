@@ -7,10 +7,12 @@ type Props = {
   onPick: StudioScene['onPick'];
   onMark: StudioScene['onMark'];
   onView: StudioScene['onView'];
+  /** The exported shapes in the state could not be drawn. */
+  onBroken: () => void;
   nameOf: (id: string) => string;
 };
 
-export function Viewport({ state, sceneRef, onPick, onMark, onView, nameOf }: Props) {
+export function Viewport({ state, sceneRef, onPick, onMark, onView, onBroken, nameOf }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -29,7 +31,15 @@ export function Viewport({ state, sceneRef, onPick, onMark, onView, nameOf }: Pr
       setFailed(true);
     }
   }, [sceneRef, onView]);
-  useEffect(() => sceneRef.current?.update(state), [state, sceneRef]);
+  useEffect(() => {
+    try {
+      sceneRef.current?.update(state);
+    } catch (error) {
+      // An error in an effect would blank the whole window.
+      if (!state.shapes) throw error;
+      onBroken();
+    }
+  }, [state, sceneRef, onBroken]);
   useEffect(() => {
     if (sceneRef.current) Object.assign(sceneRef.current, { onPick, onMark });
   }, [onPick, onMark, sceneRef]);

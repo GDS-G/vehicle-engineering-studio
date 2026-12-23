@@ -70,6 +70,21 @@ test('files that are not plain exports of the revision are refused', async () =>
   const read = (data: ArrayBuffer) => readExport(data, assembly);
   await expect(read(new ArrayBuffer(4))).rejects.toThrow('It is not a GLB file.');
   await expect(read(new TextEncoder().encode('<html>not a model</html>').buffer)).rejects.toThrow('not a GLB');
+  const cut = glb();
+  await expect(read(cut.slice(0, cut.byteLength - 100))).rejects.toThrow('The file is damaged or incomplete.');
+  const primitive = { attributes: { POSITION: 0 } };
+  const mixed = [{ primitives: [primitive, { attributes: { POSITION: 0, NORMAL: 0 } }] }, { primitives: [primitive] }];
+  await expect(read(glb({ json: { meshes: mixed } }))).rejects.toThrow('The pieces of one part do not fit together.');
+  const missing = [{ primitives: [{ attributes: { POSITION: 99 } }] }, { primitives: [primitive] }];
+  await expect(read(glb({ json: { meshes: missing } }))).rejects.toThrow('The file is damaged or incomplete.');
+  // An unknown chunk before the JSON would hide a link from the check, but not from the loader.
+  const linked = new Uint8Array(glb({ json: { buffers: [{ byteLength: 72, uri: 'http://example.com/a.bin' }] } }));
+  const hidden = new Uint8Array(linked.length + 12);
+  hidden.set(linked.subarray(0, 12));
+  hidden.set(linked.subarray(12), 24);
+  new DataView(hidden.buffer).setUint32(8, hidden.length, true);
+  new DataView(hidden.buffer).setUint32(12, 4, true);
+  await expect(read(hidden.buffer)).rejects.toThrow('The file is damaged or incomplete.');
   await expect(read(glb({ id: 'other' }))).rejects.toThrow('not in the exported revision');
   await expect(read(glb({ json: { buffers: [{ byteLength: 72, uri: 'http://example.com/a.bin' }] } }))).rejects.toThrow('links');
   await expect(read(glb({ json: { images: [{ uri: 'a.png' }] } }))).rejects.toThrow('links');
