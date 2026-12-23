@@ -1203,6 +1203,35 @@ def test_right_cuts_that_were_refused_are_accepted():
     assert parts and all(part.is_valid for part in parts)
 
 
+@pytest.mark.parametrize("shape", ["corner", "ridge"])
+@pytest.mark.parametrize("holes", [0, 6])
+def test_a_corner_or_ridge_that_the_kernel_lost_is_found(shape, holes, monkeypatch):
+    """The lost tool is simulated: the result of the union is the two bodies left as they were."""
+    import math
+
+    from build123d import Box, Cylinder, Pos, Rot
+
+    from ves.cad import kernel
+
+    size = 300
+    block = Box(size, size, size)
+    for i in range(holes):
+        for j in range(holes):
+            block -= Pos(-125 + 50 * i, -125 + 50 * j, -size / 2) * Cylinder(8, 40)
+    if shape == "corner":
+        tool = Rot(45, math.degrees(math.atan(1 / math.sqrt(2))), 0) * Box(size, size, size)
+    else:
+        tool = Rot(0, 45, 0) * Box(40, 200, 40)
+    low = tool.bounding_box().min.Z
+    for depth in (0.1, 0.75, 3):
+        bodies = [block.solid()], [(Pos(39, 21, size / 2 - low - depth) * tool).solid()]
+        for seed in range(5):
+            monkeypatch.setattr(kernel, "CHECK_SEED", seed)
+            with pytest.raises(CadError) as error:
+                kernel._check_boolean("union", *bodies, [*bodies[0], *bodies[1]])
+            assert error.value.code == "boolean_mismatch"
+
+
 def turned_shapes(rng):
     """One of each kind of face, whole and trimmed, turned at random."""
     import math
