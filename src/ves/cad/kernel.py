@@ -232,7 +232,10 @@ def _bounds_points(solids: list[Solid], rng: random.Random):
 
 def _face_points(solids: list[Solid], rng: random.Random):
     """Pairs of points just inside and just outside each face."""
-    faces = [f for s in solids for f in s.faces()]
+    return _points_beside([f for s in solids for f in s.faces()], rng)
+
+
+def _points_beside(faces: list[Face], rng: random.Random):
     wanted = max(CHECK_MIN_FACE_POINTS, CHECK_FACE_POINTS // max(1, len(faces)))
     for face in faces:
         u0, u1, v0, v1 = BRepTools.UVBounds_s(face.wrapped)
@@ -283,8 +286,8 @@ def _check_boolean(op: str, target: list[Solid], tools: list[Solid], result: lis
         # One ray can graze an edge, so a difference counts only if a vote of fresh rays repeats it.
         if not agrees(point, 1) and not agrees(point, CHECK_CONFIRM_RAYS):
             wrong.append(point)
-        elif not overlap and both:
-            agrees(point, CHECK_CONFIRM_RAYS)
+        elif not overlap and both and not agrees(point, CHECK_CONFIRM_RAYS):
+            wrong.append(point)
     if wrong:
         where = ", ".join(f"{v:.3f}" for v in wrong[0])
         raise CadError(
@@ -370,9 +373,54 @@ def _union(solids: list[Solid]) -> list[Solid]:
     return result
 
 
-def _removes_material(target: list[Solid], tools: list[Solid]) -> bool:
-    left = [part for body in target for part in _combine("cut", [body], tools)]
-    overlap = _check_boolean("cut", target, tools, left)
+def _shared_point(target: list[Solid], tool: list[Solid], others: list[Solid]):
+    """A confirmed point inside the target and this tool but no other tool, or None."""
+    rng = random.Random(CHECK_SEED)
+    body, own, rest = _Probe(target), _Probe(tool), _Probe(others)
+    boxes = [solid.bounding_box() for solid in tool]
+
+    def near(face) -> bool:
+        box = face.bounding_box()
+        return any(
+            all(a <= b for a, b in zip(box.min, other.max, strict=True))
+            and all(a <= b for a, b in zip(other.min, box.max, strict=True))
+            for other in boxes
+        )
+
+    def shared(point, rays: int) -> bool:
+        return bool(
+            own.holders(point, rng, rays)
+            and body.holders(point, rng, rays)
+            and not rest.holders(point, rng, rays)
+        )
+
+    faces = [face for solid in target for face in solid.faces() if near(face)]
+    points = (
+        _points_beside(faces, rng),
+        _face_points(tool, rng),
+        _bounds_points(tool, rng),
+    )
+    for point in chain(*points):
+        if shared(point, 1) and shared(point, CHECK_CONFIRM_RAYS):
+            return point
+    return None
+
+
+def _removes_material(
+    target: list[Solid], tool: list[Solid], others: list[Solid], result: list[Solid]
+) -> bool:
+    """Whether this tool of a cut took material away. Fail if the cut left some that it should have.
+
+    A point that only this tool covers, and that the result lacks, proves it without a Boolean.
+    """
+    point = _shared_point(target, tool, others)
+    if point:
+        if _Probe(result).holders(point, random.Random(CHECK_SEED), CHECK_CONFIRM_RAYS):
+            where = ", ".join(f"{v:.3f}" for v in point)
+            raise CadError("boolean_mismatch", f"The cut left material at ({where}) mm")
+        return True
+    left = [part for body in target for part in _combine("cut", [body], tool)]
+    overlap = _check_boolean("cut", target, tool, left)
     return overlap or _volume(target) - _volume(left) > MIN_VOLUME_MM3
 
 
@@ -395,15 +443,10 @@ def _boolean(step, bodies) -> list[Solid]:
             ]
             _check_boolean("intersect", before, bodies[name], result)
     if step.op == "cut":
-        overlap = _check_boolean("cut", target, tools, result)
-        removed = _volume(target) - _volume(result)
+        _check_boolean("cut", target, tools, result)
         for name in step.tools:
-            touches = (
-                overlap or removed > MIN_VOLUME_MM3
-                if len(step.tools) == 1
-                else _removes_material(target, bodies[name])
-            )
-            if not touches:
+            others = [s for other in step.tools if other != name for s in bodies[other]]
+            if not _removes_material(target, bodies[name], others, result):
                 raise CadError("no_effect", f"Cut tool {name} does not touch {step.target}")
     if not result:
         raise CadError("empty_result", f"The {step.op} left no solid")

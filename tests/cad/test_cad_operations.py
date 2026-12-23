@@ -764,6 +764,51 @@ def test_kernel_failures_name_the_step_and_reason():
     assert volume(a, far, joined, expected_solids=2) == pytest.approx(2000)
 
 
+def test_cut_tool_that_the_kernel_ignores_is_refused():
+    """The kernel's cut misses this shallow contact of a ball and a ring, whatever else it cuts."""
+    circle = {"kind": "circle", "radius": 3, "center": [10, 0]}
+    upright = {"rotation_xyzw": [math.sqrt(0.5), 0, 0, math.sqrt(0.5)]}
+    axis = {"direction": [0, 0, 1]}
+    ring = {"op": "revolve", "id": "ring", "profile": circle, "placement": upright, "axis": axis}
+    half = {
+        "kind": "curve",
+        "start": [0, -4],
+        "segments": [
+            {"kind": "arc", "through": [4, 0], "to": [0, 4]},
+            {"kind": "line", "to": [0, -4]},
+        ],
+    }
+    ball = {"op": "revolve", "id": "ball", "profile": half, "placement": upright, "axis": axis}
+    at = {"translation_mm": [10.04, 0, 6.98]}
+    placed = {"op": "place", "id": "placed", "target": "ball", "transform": at}
+    block = box("block", (4, 4, 20), (-10, 0, -10))
+    cut = {"op": "cut", "id": "c", "target": "ring", "tools": ["block", "placed"]}
+    fails("boolean_mismatch", ring, ball, placed, block, cut, step_id="c")
+
+
+def test_each_cut_tool_must_take_material_away(monkeypatch):
+    """A Boolean that drops one tool is caught even where the sample points miss it."""
+    from ves.cad import kernel
+
+    steps = [
+        box("a", (100, 100, 10)),
+        box("b", (5, 5, 20), (-20, 0, -5)),
+        box("c", (5, 5, 20), (20, 0, -5)),
+        {"op": "cut", "id": "d", "target": "a", "tools": ["b", "c"]},
+    ]
+    assert volume(*steps) == pytest.approx(100_000 - 500)
+    combine = kernel._combine
+    monkeypatch.setattr(kernel, "_combine", lambda op, a, b: combine(op, a, b[:1]))
+    monkeypatch.setattr(kernel, "_check_boolean", lambda *_: True)
+    assert "left material" in fails("boolean_mismatch", *steps, step_id="d")
+
+
+def test_tool_covered_by_the_other_tools_still_counts():
+    small, large = box("small", (4, 4, 30), (0, 0, -5)), box("large", (6, 6, 30), (0, 0, -5))
+    cut = {"op": "cut", "id": "c", "target": "a", "tools": ["small", "large"]}
+    assert volume(box("a", (20, 20, 10)), small, large, cut) == pytest.approx(4000 - 360)
+
+
 def test_self_intersections_are_rejected():
     hairpin = {"kind": "spline", "points": [(0, 0, 0), (20, 0, 0), (20, 10, 0), (0, 10, 0)]}
     step = {
