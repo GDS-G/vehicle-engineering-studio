@@ -152,7 +152,9 @@ Every step must give valid solids with positive volume that pass the kernel's va
 Boolean argument check. The second is needed because the first accepts some self-intersecting sweeps.
 After a step with a target, the argument check covers only the faces that the step changed and the faces beside them. The
 last step always gets the full check. **Limit:** if a middle step made a fault that this shorter check missed, and a later
-step cut the fault away, the part would pass. No such case is known.
+step cut the fault away, the part would pass. The review found two planted faults that the shorter check misses: an old
+copy of the target left beside the result, and one solid wholly inside another. The point check on every union, cut and
+intersection refused all 170 of these.
 
 Times on a 4-core cloud machine; others differ, one by a factor of three:
 
@@ -225,6 +227,36 @@ Fixture volumes on Linux against values calculated without the kernel:
 
 Repeat runs on the same Linux machine gave identical STEP and BREP digests. This is not promised on
 other platforms or versions; compare geometry within tolerance instead.
+
+## Gap and overlap between two parts
+
+```python
+from ves.assembly import Transform
+from ves.cad.fit import measure_fit
+
+report = measure_fit(folder_a, folder_b, placement_b=Transform(translation_mm=(0, 0, 120)))
+```
+
+Both folders are finished CAD outputs. A `part.brep` that does not match its `report.json` is refused. The files are not
+changed, and nothing is stored. The work runs in its own process with the time and memory limits of a build. There is no
+job or command for it yet.
+
+| Field of `report.result` | Meaning |
+| --- | --- |
+| `state` | `apart`, `touching`, `overlapping`, `a_inside_b` or `b_inside_a`. Two equal parts in one place give `a_inside_b` |
+| `gap_mm` | Least distance between the skins; 0 if they cross. For a part inside another, the room around it |
+| `closest_mm` | A point on each skin at that distance |
+| `overlap_mm3`, `overlap_bounds` | Shared volume and where it is |
+
+**No pass or fail:** no fit tolerance is approved, so the report only measures. Skins closer than 0.0001 mm count as `touching`.
+
+**Checks:** the kernel's distance search can miss the closest point of smooth faces. On 1 of 184 random pairs of lofts its gap was
+1.1 mm too large. So VES also finds the closest places on two meshes and moves them to the exact faces. If the results still
+differ by more than the meshes allow (0.2 mm or more, depending on size), the run stops with `kernel_error`. Overlaps pass the
+same point check as recipe steps.
+
+**Limits:** a missed gap error smaller than that allowance is possible. A gap says nothing about direction, or about how deep an
+overlap goes. An invented 186-face car body and its frame took 12 s.
 
 ## Not covered
 
