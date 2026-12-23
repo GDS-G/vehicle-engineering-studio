@@ -46,3 +46,13 @@ size of each picture is from the written one.
 - Noise of 0.045: boxes are within 1.1 pixels. Very light ellipses are 3.7 pixels too small at worst, and very light pointed ends 7.7.
 
 **G117-2 stays open, low.**
+
+## Retest at `b60b07f`
+
+Head `b60b07f94e143a4831d8a866fb9ac82d6f8dee88`. **PASS when CI is green.** The measuring is unchanged since `e85ab6a`. New are warnings for grainy
+paper and for a part that reaches the edge of its picture.
+
+- 384 own drawings with four paper tones and grain up to 3 pixels wide: 77 sizes were more than 3 pixels wrong, and each had a warning.
+- Clean paper of all four tones gives no false warning. Evenly falling light of 2 percent gives the warning for grain although the size is right.
+- 12 more invented cars give right results.
+- **G117-2 is closed** as a limit written down in ADR-010. The author tried three other ways, and each made painted rims worse.
