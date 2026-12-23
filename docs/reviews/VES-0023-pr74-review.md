@@ -29,3 +29,15 @@ The next point then follows the mouse. Undo repairs it.
 
 Between two neighbouring corners the editor gives one piece and Python eight. The shape is the same, but a test against
 `fixtures/generators/invented-curves.json` fails in its two-point case.
+
+## Retest at `ed9b68ec148c0ecdee68bbea22b3eb9c49d00f6a`
+
+**Verdict: pass, no open findings.** D74-1, D74-2 and D74-3 are closed.
+
+- An outline was traced half on the left and half on the right drawing. After the left drawing was rescaled, only the left points
+  moved. A typed point and the right points stayed. Undo brought everything back.
+- The same scale again, another scale and back, and four turns give no false notice.
+- The new marks at nose, tail, top and bottom are right on 3,990 random outlines. Adding the suggested points always ends.
+- 33 unit and 36 browser tests pass.
+
+Note: a point nudged with the arrow keys after a correction still counts as an old point and moves with the drawing.
