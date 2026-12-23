@@ -726,7 +726,11 @@ def test_elliptical_volume_is_exact(a, b, h):
 
     profile = {"kind": "ellipse", "x_radius": a, "y_radius": b}
     step = {"op": "extrude", "id": "e", "profile": profile, "distance": h}
-    assert measure(solids(step)[0])["volume_mm3"] == pytest.approx(PI * a * b * h, rel=1e-9)
+    found = measure(solids(step)[0])
+    assert found["volume_mm3"] == pytest.approx(PI * a * b * h, rel=1e-9)
+    turns = [2 * PI * i / 10_000 for i in range(10_000)]  # the way round, by the trapezoidal rule
+    around = sum(math.hypot(a * math.sin(t), b * math.cos(t)) for t in turns) * 2 * PI / 10_000
+    assert found["area_mm2"] == pytest.approx(2 * PI * a * b + around * h, rel=1e-9)
 
 
 def moved_box(size, by):
@@ -2348,3 +2352,51 @@ def test_outlines_that_cross_themselves_are_refused():
     repeated = {"kind": "closed_spline", "points": [*oval()["points"], oval()["points"][0]]}
     with pytest.raises(CadError):
         load_recipe(recipe({"op": "extrude", "id": "p", "profile": repeated, "distance": 1}))
+
+
+def test_volume_is_right_for_an_outline_with_strong_waves():
+    turns = [2 * PI * i / 60 for i in range(60)]
+    points = [
+        ((90 + 25 * math.sin(9 * t)) * math.cos(t), (90 + 25 * math.sin(9 * t)) * math.sin(t))
+        for t in turns
+    ]
+    profile = {"kind": "closed_spline", "points": points}
+    from ves.cad import kernel
+
+    result = solids({"op": "extrude", "id": "star", "profile": profile, "distance": 10})
+    assert kernel._volume(result) == pytest.approx(10 * area_inside(profile), rel=1e-6)
+
+
+def test_a_measurement_that_loses_a_piece_of_a_face_is_refused(monkeypatch):
+    from ves.cad import kernel
+
+    whole = solids(box(size=(40, 30, 10)))[0]
+    small = solids(box(size=(4, 3, 1)))[0].faces()[0].wrapped
+    real, calls = kernel._cut_at_knots, []
+
+    def lossy(face):
+        calls.append(face)
+        return small if len(calls) == 1 else real(face)
+
+    monkeypatch.setattr(kernel, "_KNOWN_PROPERTIES", [])
+    monkeypatch.setattr(kernel, "_cut_at_knots", lossy)
+    with pytest.raises(CadError, match="uncertain"):
+        kernel._properties(whole)
+
+
+def test_bead_with_a_right_angle_and_long_legs():
+    line = {
+        "start": (-150, -120),
+        "segments": [
+            {"kind": "line", "to": (120, -120)},
+            {"kind": "arc", "through": (141.213, -111.213), "to": (150, -90)},
+            {"kind": "line", "to": (150, 160)},
+        ],
+    }
+    top = {"at": (0, 0, 30), "turn": (1, 0, 0, 0)}
+    from ves.cad import kernel
+
+    notes = {}
+    step = {**bead(**top), "line": line}
+    kernel.evaluate(load_recipe(recipe(box("skin", (400, 400, 30)), step)), notes)
+    assert notes["beads"][0]["steepest_slant_rad"] == pytest.approx(0, abs=1e-6)

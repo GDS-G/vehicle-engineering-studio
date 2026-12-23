@@ -33,7 +33,7 @@ from build123d import (
 )
 from OCP.Bnd import Bnd_Box
 from OCP.BOPAlgo import BOPAlgo_ArgumentAnalyzer
-from OCP.BRep import BRep_Tool
+from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Curve2d, BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import (
     BRepAlgoAPI_Check,
@@ -74,6 +74,7 @@ from OCP.GeomAbs import (
     GeomAbs_Plane,
     GeomAbs_Sphere,
     GeomAbs_SurfaceOfExtrusion,
+    GeomAbs_SurfaceOfRevolution,
     GeomAbs_Torus,
 )
 from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
@@ -83,10 +84,15 @@ from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
 from OCP.IntTools import IntTools_FClass2d
 from OCP.ShapeExtend import ShapeExtend_FAIL
 from OCP.ShapeFix import ShapeFix_Face
-from OCP.ShapeUpgrade import ShapeUpgrade_ShapeDivideContinuity, ShapeUpgrade_UnifySameDomain
+from OCP.ShapeUpgrade import (
+    ShapeUpgrade_ShapeDivideArea,
+    ShapeUpgrade_ShapeDivideContinuity,
+    ShapeUpgrade_UnifySameDomain,
+)
 from OCP.Standard import Standard_NullObject
 from OCP.TopAbs import TopAbs_FACE, TopAbs_IN, TopAbs_OUT, TopAbs_REVERSED
 from OCP.TopLoc import TopLoc_Location
+from OCP.TopoDS import TopoDS_Compound
 from scipy.interpolate import PchipInterpolator
 
 from ves.cad.recipe import Recipe, has_corner, recipe_digest
@@ -97,8 +103,11 @@ ROUND_TOLERANCE = 0.05  # of the radius
 MAX_FACES = 5000
 MIN_VOLUME_MM3 = 1e-6
 STEP_TIMESTAMP = "1970-01-01T00:00:00"  # Fixed so that it never adds digest noise.
-INTEGRATION_PRECISION = 1e-12
+INTEGRATION_PRECISION = 1e-12  # 1e-7 was 2e-5 off for an ellipse
 DIVIDE_MM = 1e-7
+SWEPT_PARTS = 8
+MESH_DEVIATION = 1e-3  # of the size of the part
+MESH_AREA_RELATIVE = 0.01
 CROSSING_PIECES = 16  # between two knots
 CLOSED_MM = 1e-6
 BOUNDS_STARTS = 12
@@ -118,7 +127,8 @@ CHECK_OFFSET_MM = 0.0137
 CHECK_RAY_START_MM = 1.0
 CHECK_CONFIRM_RAYS = 15
 BEAD_POINTS = (33, 65, 129, 257)  # along each side; the first that is close enough
-BEAD_DEVIATION_MM = 0.0002  # between the skin and the edge of a bead
+BEAD_DEVIATION_MM = 0.0002  # between the skin and the edge of a bead, tried first
+BEAD_LARGEST_DEVIATION_MM = 0.001  # still accepted, on a skin that bends sharply
 BEAD_REACH_MM = 1.0  # how far the tool passes through the skin at most
 BEAD_VOLUME_RELATIVE = 2e-3
 BEAD_MIN_TOP_MM = 0.1
@@ -219,11 +229,12 @@ def profile_face(profile) -> Face:
     wire = _profile_wire(profile)
     if not wire.is_closed:
         raise CadError("invalid_profile", "Profile is not closed")
-    crosses = _crosses_itself(wire)  # before the kernel changes the wire for the face
+    if _crosses_itself(wire):  # the kernel can fail on such a wire, or change it
+        raise CadError("invalid_profile", "Profile crosses itself")
     face = Face(wire)
     if not face.is_valid or face.area < MIN_VOLUME_MM3:
         raise CadError("invalid_profile", "Profile crosses itself or encloses no area")
-    if not BRepAlgoAPI_Check(face.wrapped, False, True).IsValid() or crosses:
+    if not BRepAlgoAPI_Check(face.wrapped, False, True).IsValid():
         raise CadError("invalid_profile", "Profile crosses itself")
     return face
 
@@ -506,31 +517,63 @@ def _sweep(step) -> Solid:
     return Solid.sweep(face, path, transition=Transition.RIGHT)
 
 
-def _properties(solid: Solid) -> tuple[GProp_GProps, GProp_GProps]:
-    """Volume and area. Integrate a copy whose curves and faces are cut at every knot.
+def _properties(solid: Solid) -> tuple[GProp_GProps, float]:
+    """Volume and area. Integrate copies of the faces that are cut at every knot.
 
     The kernel's integration, the adaptive one too, takes too few points on a curve with many
-    knots: the volume of a plate with one wavy side was 1.4% off, that of a plate inside one closed
-    spline 2.6%. Between two knots everything is one polynomial, and the result is exact.
+    knots: the volume of a plate inside one closed spline was 2.6% off, one with strong waves 62%.
+    Between two knots everything is one polynomial, and the result is exact. Each face is cut on
+    its own: cutting a whole car body at once gave broken faces without any error.
     """
     for shape, *known in _KNOWN_PROPERTIES:
         if shape.IsEqual(solid.wrapped):
             return tuple(known)
-    divide = ShapeUpgrade_ShapeDivideContinuity(solid.wrapped)
+    # A mesh shows whether a piece of a face was lost. It stays on its shape, so it needs a copy.
+    copy, size = Shape.cast(BRepBuilderAPI_Copy(solid.wrapped).Shape()), solid.bounding_box()
+    BRepMesh_IncrementalMesh(copy.wrapped, size.diagonal * MESH_DEVIATION, False, 0.3, True)
+    builder, pieces, area, off = BRep_Builder(), TopoDS_Compound(), 0.0, 0.0
+    builder.MakeCompound(pieces)
+    for face, meshed in zip(solid.faces(), copy.faces(), strict=True):
+        divided = _cut_at_knots(face)
+        builder.Add(pieces, divided)
+        exact, rough = GProp_GProps(), GProp_GProps()
+        BRepGProp.SurfaceProperties_s(divided, exact, False)
+        BRepGProp.SurfaceProperties_s(meshed.wrapped, rough, False, True)
+        area += abs(exact.Mass())
+        off += abs(abs(exact.Mass()) - abs(rough.Mass()))
+    volume = GProp_GProps()
+    BRepGProp.VolumeProperties_s(pieces, volume, INTEGRATION_PRECISION, False, False)
+    if off > MESH_AREA_RELATIVE * area:
+        raise CadError(
+            "kernel_error",
+            f"The measurement is uncertain: {off:.1f} of {area:.1f} mm2 differ from a mesh",
+        )
+    _KNOWN_PROPERTIES.append((solid.wrapped, volume, area))
+    return volume, area
+
+
+def _cut_at_knots(face: Face):
+    shape = face.wrapped
+    if BRepAdaptor_Surface(shape).GetType() in (
+        GeomAbs_SurfaceOfExtrusion,
+        GeomAbs_SurfaceOfRevolution,
+    ):
+        # No knots, but the area of the side of a flat ellipse was 0.8% off in one piece.
+        parts = ShapeUpgrade_ShapeDivideArea(shape)
+        parts.SetSplittingByNumber(True)
+        parts.NbParts = SWEPT_PARTS
+        if parts.Perform():
+            shape = parts.Result()
+    divide = ShapeUpgrade_ShapeDivideContinuity(shape)
     divide.SetBoundaryCriterion(GeomAbs_CN)
     divide.SetSurfaceCriterion(GeomAbs_CN)
-    # Lines in the parameters of a face stay whole: cutting them can fail and changed no result.
+    # Lines in the parameters of a face stay whole: cutting them can fail, and changed nothing.
     divide.SetPCurveCriterion(GeomAbs_C0)
     divide.SetTolerance(DIVIDE_MM)
     divide.Perform()
     if divide.Status(ShapeExtend_FAIL):
-        raise CadError("kernel_error", "The kernel could not divide the solid to measure it")
-    volume, area = GProp_GProps(), GProp_GProps()
-    shape = divide.Result()
-    BRepGProp.VolumeProperties_s(shape, volume, INTEGRATION_PRECISION, False, False)
-    BRepGProp.SurfaceProperties_s(shape, area, INTEGRATION_PRECISION, False)
-    _KNOWN_PROPERTIES.append((solid.wrapped, volume, area))
-    return volume, area
+        raise CadError("kernel_error", "The kernel could not divide a face to measure it")
+    return divide.Result()
 
 
 def _volume_properties(solid: Solid) -> GProp_GProps:
@@ -542,7 +585,7 @@ def _solid_volume(solid: Solid) -> float:
 
 
 def _solid_area(solid: Solid) -> float:
-    return _properties(solid)[1].Mass()
+    return _properties(solid)[1]
 
 
 def _volume(solids: list[Solid]) -> float:
@@ -562,6 +605,10 @@ def _merge_faces(solid: Solid) -> Solid:
         merged = Compound([Shape.cast(merge.Shape())]).solids()
         if len(merged) != 1 or not merged[0].is_valid:
             return solid
+        if len(merged[0].faces()) == len(solid.faces()) and len(merged[0].edges()) == len(
+            solid.edges()
+        ):
+            return solid  # nothing was joined, and measuring both takes seconds
         old, new = solid.bounding_box(), merged[0].bounding_box()
         shift = max(
             abs(a - b) for a, b in zip((*old.min, *old.max), (*new.min, *new.max), strict=True)
@@ -975,11 +1022,19 @@ def _boolean(step, bodies) -> list[Solid]:
     return result
 
 
-def _round_places(face):
+def _round_places(face) -> list:
     """Places on a grid inside the face, with the two main curvatures and the normal."""
+    for finer in (1, 4, 16):  # a narrow face can lie between the lines of the first grid
+        places = list(_grid_places(face, finer * ROUND_GRID))
+        if places:
+            break
+    return places
+
+
+def _grid_places(face, count: int):
     surface, trim = BRepAdaptor_Surface(face.wrapped), IntTools_FClass2d(face.wrapped, 1e-7)
     u0, u1, v0, v1 = BRepTools.UVBounds_s(face.wrapped)
-    shares = [(i + 0.5) / ROUND_GRID for i in range(ROUND_GRID)]
+    shares = [(i + 0.5) / count for i in range(count)]
     for u, v in ((u0 + a * (u1 - u0), v0 + b * (v1 - v0)) for a in shares for b in shares):
         if trim.Perform(gp_Pnt2d(u, v)) != TopAbs_IN:
             continue
@@ -989,6 +1044,15 @@ def _round_places(face):
             if local.IsCurvatureDefined():
                 bends = abs(local.MaxCurvature()), abs(local.MinCurvature())
             yield Vector(*_xyz(local.Value())), bends, Vector(*_xyz(local.Normal()))
+
+
+def _slant(faces: list[Face], direction: Vector) -> float:
+    """The largest angle between the direction and the normals of the faces, edges included."""
+    normals = [normal for face in faces for _, _, normal in _round_places(face)]
+    for face in faces:
+        for edge in face.edges():
+            normals += [face.normal_at(edge.position_at(i / 24)) for i in range(25)]
+    return max(math.acos(min(1.0, abs(normal.dot(direction)))) for normal in normals)
 
 
 def _round_miss(radius: float, place, pairs) -> float:
@@ -1192,6 +1256,12 @@ def _check_depth(
                 raise CadError(code, f"The {name} goes through the part at {place}")
             deep = after[0] - before[0] if before else 0.0
             wanted = expected[0] - before[0] if before else 0.0
+            if after and expected and abs(after[0] - expected[0]) <= DEPTH_ERROR_MM:
+                raise CadError(
+                    "boolean_mismatch",
+                    f"The {name} moved the far side of the part at {place} by "
+                    f"{after[1] - expected[1]:.3f} mm",
+                )
             raise CadError(
                 "boolean_mismatch",
                 f"The {name} is {deep:.3f} mm deep at {place}; expected {wanted:.3f} mm",
@@ -1284,11 +1354,7 @@ def _recess(step, solids: list[Solid], notes: dict) -> list[Solid]:
     if gaps:
         at = ", ".join(f"{v:.2f}" for v in gaps[0].position_at(0.5))
         raise CadError("invalid_recess", f"The floor opens into a hole of the part at ({at}) mm")
-    slant = max(
-        math.acos(min(1.0, abs(normal.dot(inward))))
-        for face in ground
-        for _, _, normal in _round_places(face)
-    )
+    slant = _slant(ground, inward)
     notes["recesses"].append(
         {
             "step": step.id,
@@ -1443,7 +1509,7 @@ def _bead_cap(skin: Face, plane: Plane, outline: list, shift: float) -> tuple[Fa
             worst = max((Vector(*_xyz(curve.Value(s))) - drop(at(s))).length for s in middles)
             if worst <= BEAD_DEVIATION_MM:
                 break
-        else:
+        if worst > BEAD_LARGEST_DEVIATION_MM:
             raise CadError("too_complex", f"An edge of the bead is off the skin by {worst:.4f} mm")
         edges.append(edge)
     builder, joined = BRepBuilderAPI_MakeWire(), []
@@ -1537,9 +1603,7 @@ def _bead(step, solids: list[Solid], notes: dict) -> list[Solid]:
 
     if not (_closed_line(lines(result[0], ground)) and _closed_line(lines(result[0], top[0]))):
         raise CadError("invalid_bead", "The bead has no closed line at the skin and at its top")
-    slant = max(
-        math.acos(min(1.0, abs(normal.dot(plane.z_dir)))) for _, _, normal in _round_places(top[0])
-    )
+    slant = _slant([top[0]], plane.z_dir)
     notes["beads"].append(
         {
             "step": step.id,
@@ -1652,7 +1716,8 @@ def check_solids(solids: list[Solid], checked: list[Solid] = ()):
         raise CadError("too_complex", f"The step has {faces} faces; the limit is {MAX_FACES}")
     if any(not s.is_valid for s in solids):
         raise CadError("invalid_solid", "The kernel reports an invalid solid")
-    if any(_solid_volume(s) < MIN_VOLUME_MM3 for s in solids):
+    # Only the sign matters here, so the quick volume is enough.
+    if any(s.volume < MIN_VOLUME_MM3 for s in solids):
         raise CadError("invalid_solid", "The step has a solid with no positive volume")
     # is_valid accepts some self-intersecting sweeps, so run the Boolean argument checker too.
     if not _is_clean(solids, checked):
