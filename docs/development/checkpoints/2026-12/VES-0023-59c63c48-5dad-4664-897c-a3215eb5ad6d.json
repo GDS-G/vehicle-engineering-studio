@@ -1,0 +1,42 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Shared checkpoint VES-0023-PR27-BOUNDS-20261223. PR 27 at b3fa39284101ab7ddde8bf1a60cead153e4045b7: changes requested for the exact bounds.",
+    "K27-1, medium: bounds of smooth lofts can be too small without an error, by at least 4.8 mm in one 1,370 mm part.",
+    "K27-2, low: measuring is slow on parts with many faces."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr27-bounds-review.md"
+  ],
+  "tests": [
+    {
+      "command": "PR 27: all Python tests with Blender, 459 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "PR 27: bounds of 131 random smooth loft recipes contain every sampled surface point",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Reported sizes of smooth lofts cannot be trusted for fit checks until K27-1 is fixed."
+  ],
+  "next_action": "VES_CAD_Kernel fixes K27-1 in PR 27. The reviewer then retests it.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "59c63c48-5dad-4664-897c-a3215eb5ad6d",
+  "timestamp_utc": "2026-12-23T07:26:09.400396+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "0bb67a6f488e4e08519d9fc3bc14d8e626759874",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

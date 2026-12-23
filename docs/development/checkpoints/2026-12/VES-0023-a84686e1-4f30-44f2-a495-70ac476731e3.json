@@ -1,0 +1,47 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Shared checkpoint VES-0023-PR35-20261223. PR 35 at ff8a9b78ddc042fe9d36b3cbc221bd70983df55a: changes requested.",
+    "G35-1, medium: a wrong or missing frame still gives a pass. G35-2, medium: some blueprint values are changed without a note. G35-3 to G35-5 are low.",
+    "The author's sedan test still fails and must pass before the merge."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr35-review.md"
+  ],
+  "tests": [
+    {
+      "command": "PR 35: van and pickup built with real CAD; 11,262 planted overlaps",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "PR 35: half a frame must not pass",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "PR 35: sedan test",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "A frame that does not match its blueprint is not noticed until G35-1 is fixed."
+  ],
+  "next_action": "VES_Vehicle_Generator fixes G35-1 and G35-2. The reviewer retests PR 32 and PR 35.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a84686e1-4f30-44f2-a495-70ac476731e3",
+  "timestamp_utc": "2026-12-23T08:37:56.179843+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "c7b63b5a1720c228b6f5c393c278a42ccf53ee2e",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

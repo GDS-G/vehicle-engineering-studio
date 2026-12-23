@@ -1,0 +1,47 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Shared checkpoint VES-0023-PR29-PR31-20261223. PR 29 at e1a051e814dcc4808d9e6fad55dec7357b6fb366: changes requested. D29-1, medium: drawings about 20 m or larger disappear. D29-2, low: an older picture can replace a newer one.",
+    "PR 31 at cf23872889783b712487681faca336d44cc2287a passes, to merge after PR 30."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr29-review.md",
+    "docs/reviews/VES-0023-pr31-review.md"
+  ],
+  "tests": [
+    {
+      "command": "PR 29: build, 20 unit and 13 browser tests",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "PR 29: a 20 m wide drawing stays visible after Fit",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "PR 31: coordination check, 37 tests, no overlapping files between active claims",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "K27-1 stays open in PR 27."
+  ],
+  "next_action": "VES_Desktop_Studio fixes D29-1 and D29-2. The reviewer retests PR 29 and PR 27.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "6169ca8a-9751-43ff-a9c5-4d729874bfbb",
+  "timestamp_utc": "2026-12-23T07:41:24.204831+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "a463eeaa4f99db4162300f32f6239dfb311d67da",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
