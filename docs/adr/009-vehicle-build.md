@@ -20,6 +20,10 @@ the store, and nothing else may repeat its rules. The module `ves.generators.veh
 | `build_vehicle(blueprint, output, timeout_s, progress)` | The report, also when a part or a check fails |
 | `summary(report)` | At most 256 KB, with `result`, `parts` and `files` |
 
+These functions refuse with `GeneratorError(code, message)` from `ves.generators.build` and with nothing
+else. The code and message then reach the person: as a 422 answer of the check or the submission, or as the
+error of the job. Any other exception is a defect: a 500 answer, or `worker_crashed`.
+
 Without that module, `ves capabilities` shows the job type as not available and says why.
 
 ## A failed check is not a failed job
@@ -40,7 +44,7 @@ A summary with another result, or one that names a file that is not there, fails
 what a build would lack or assume, without a job. The quick answer has `complete: false`, because planning
 finds more. `plan=true` plans as well and can take several seconds.
 
-Submitting asks the same quick question and refuses a job that can only fail: `nothing_to_build`, or
+Submitting asks the same quick question, before it takes the write lock of the store, and refuses a job that can only fail: `nothing_to_build`, or
 `unsuitable_folder` when drawings of a real vehicle would end up inside a Git checkout.
 
 ## Limits

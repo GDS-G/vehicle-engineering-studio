@@ -88,8 +88,12 @@ class JobContext:
         return ArtifactStore(self.artifact_root).get(artifact_id)
 
     def progress(self, step: str, done: int, total: int):
-        """Say what the job does now. Never worth a failed job, so a lost update is fine."""
-        shown = JobProgress(step=step[:200], done=done, total=total)
+        """Say what the job does now. Never worth a failed job, so a bad or lost update is fine."""
+        try:
+            shown = JobProgress(step=step[:200], done=done, total=total)
+        except (TypeError, ValidationError) as error:
+            print(f"progress ignored: {error}", file=sys.stderr)  # Goes to worker.log.
+            return
         staging = self.output.with_name("progress.staging")
         try:
             staging.write_text(shown.model_dump_json(), encoding="utf-8")
@@ -393,47 +397,22 @@ class JobService:
     def submit(self, request: JobRequest) -> Job:
         encoded = canonical(request.model_dump(mode="json"))
         project_id = str(request.project_id)
+        early = JOB_TYPES.get(request.job_type)
+        if early and early.check_project:
+            # This check can take a while, so it runs before the lock that keeps others from saving.
+            # A revision never changes. The lock below still finds a newer one.
+            with self.projects._connect() as db:
+                db.execute("BEGIN")
+                prior, found = self._admit(db, request, encoded)
+            if prior:
+                return prior
+            early.check_project(found[0], self.projects.root)
         with self.projects._connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            prior = db.execute(
-                "SELECT id,request FROM jobs WHERE project_id=? AND key=?",
-                (project_id, request.idempotency_key),
-            ).fetchone()
+            prior, found = self._admit(db, request, encoded)
             if prior:
-                if prior[1] != encoded:
-                    raise DomainError("idempotency_conflict", "Key reused with different job", 409)
-                return self._get(db, prior[0], replayed=True)
-            current = self.projects._snapshot(db, project_id)
-            if current.revision != request.base_revision:
-                raise DomainError("stale_revision", f"Current revision is {current.revision}", 409)
-            job_type, params, fingerprint, inputs = request.job_type, request.params, None, {}
-            if request.node_id is not None:
-                node, fingerprint, inputs = self._node_inputs(db, current, request.node_id)
-                job_type, params = node.generator, node.parameters
-            kind = JOB_TYPES.get(job_type)
-            if kind is None:
-                raise DomainError("unsupported_job", f"{job_type} is not an allowed job type")
-            if request.node_id is not None and (kind.uses_assembly or kind.uses_project):
-                # A node's fingerprint does not cover the project, so it would stay clean too long.
-                raise DomainError("unsupported_job", f"{job_type} cannot build a graph node")
-            if request.node_id is not None and node.generator_version != kind.version:
-                raise DomainError(
-                    "generator_version", f"{job_type} is at version {kind.version}", 409
-                )
-            try:
-                typed = kind.params.model_validate(params)
-            except ValidationError as error:
-                raise DomainError("invalid_params", validation_reasons(error)) from error
-            params = typed.model_dump(mode="json")
-            if kind.needs_commit:
-                kind.needs_commit(typed, db, current)
-            if kind.check_assembly:
-                kind.check_assembly(current.assembly)
-            missing = kind.missing()
-            if missing:
-                raise DomainError("adapter_unavailable", missing, 503)
-            if kind.check_project:
-                kind.check_project(current, self.projects.root)
+                return prior
+            _current, kind, job_type, params, fingerprint, inputs = found
             chosen = "timeout_s" in request.model_fields_set
             timeout_s = request.timeout_s if chosen else kind.timeout_s
             job_id = str(uuid4())
@@ -459,6 +438,46 @@ class JobService:
                 ),
             )
             return self._get(db, job_id)
+
+    def _admit(self, db, request: JobRequest, encoded: str) -> tuple[Job | None, tuple | None]:
+        """The job that this request already has, or what a new one needs. Refuses bad requests."""
+        project_id = str(request.project_id)
+        prior = db.execute(
+            "SELECT id,request FROM jobs WHERE project_id=? AND key=?",
+            (project_id, request.idempotency_key),
+        ).fetchone()
+        if prior:
+            if prior[1] != encoded:
+                raise DomainError("idempotency_conflict", "Key reused with different job", 409)
+            return self._get(db, prior[0], replayed=True), None
+        current = self.projects._snapshot(db, project_id)
+        if current.revision != request.base_revision:
+            raise DomainError("stale_revision", f"Current revision is {current.revision}", 409)
+        job_type, params, fingerprint, inputs = request.job_type, request.params, None, {}
+        if request.node_id is not None:
+            node, fingerprint, inputs = self._node_inputs(db, current, request.node_id)
+            job_type, params = node.generator, node.parameters
+        kind = JOB_TYPES.get(job_type)
+        if kind is None:
+            raise DomainError("unsupported_job", f"{job_type} is not an allowed job type")
+        if request.node_id is not None and (kind.uses_assembly or kind.uses_project):
+            # A node's fingerprint does not cover the project, so it would stay clean too long.
+            raise DomainError("unsupported_job", f"{job_type} cannot build a graph node")
+        if request.node_id is not None and node.generator_version != kind.version:
+            raise DomainError("generator_version", f"{job_type} is at version {kind.version}", 409)
+        try:
+            typed = kind.params.model_validate(params)
+        except ValidationError as error:
+            raise DomainError("invalid_params", validation_reasons(error)) from error
+        params = typed.model_dump(mode="json")
+        if kind.needs_commit:
+            kind.needs_commit(typed, db, current)
+        if kind.check_assembly:
+            kind.check_assembly(current.assembly)
+        missing = kind.missing()
+        if missing:
+            raise DomainError("adapter_unavailable", missing, 503)
+        return None, (current, kind, job_type, params, fingerprint, inputs)
 
     def _node_inputs(self, db, snapshot, node_id: str) -> tuple[GraphNode, str, dict]:
         """Freeze everything the node reads, so later edits cannot change a queued job."""
