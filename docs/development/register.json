@@ -852,7 +852,8 @@
         "VES-0030",
         "VES-0031",
         "VES-0033",
-        "VES-0034"
+        "VES-0034",
+        "VES-0036"
       ],
       "active_claim": true,
       "claim_id": "CLAIM-VES-0015-CLAUDE-2026-12-23",
@@ -1190,7 +1191,8 @@
       ],
       "integrates": [
         "VES-0026",
-        "VES-0027"
+        "VES-0027",
+        "VES-0037"
       ],
       "active_claim": true,
       "claim_id": "CLAIM-VES-0025-CLAUDE-2026-12-23",
@@ -1739,7 +1741,9 @@
       "issue": null,
       "pr": null,
       "dependencies": [
-        "VES-0025"
+        "VES-0025",
+        "VES-0027",
+        "VES-0028"
       ],
       "active_claim": true,
       "claim_id": "CLAIM-VES-0037-CLAUDE-2026-12-23",
