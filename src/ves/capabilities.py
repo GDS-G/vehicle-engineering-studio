@@ -77,7 +77,7 @@ def capabilities() -> dict:
             "desktop_viewport": "M07 not implemented",
             "blender": "GLB export of the rest pose only. No renders, textures or LODs",
             "job_limits": "No CPU cap on workers. Memory caps on Windows and Linux only",
-            "artifact_transfer": "Artifact upload and download are not exposed",
+            "artifact_transfer": "REST downloads the files of a job. Upload is not exposed",
             "publication": "Human approval and G0-G6 validation not implemented",
             "engine_adapters": "Neutral/engine/Common World export qualification pending",
             "remote_mcp": "HTTPS/OAuth/project ACL deployment not implemented",

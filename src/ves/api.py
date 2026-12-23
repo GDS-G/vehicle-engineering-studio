@@ -6,6 +6,7 @@ import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
@@ -160,6 +161,24 @@ def create_app(
     @app.get("/v1/jobs/{job_id}", response_model=Job)
     def get_job(job_id: UUID):
         return jobs.get(job_id)
+
+    @app.get(
+        "/v1/jobs/{job_id}/artifacts/{name}",
+        response_class=Response,
+        responses={200: {"content": {"application/octet-stream": {}}}},
+    )
+    def get_job_artifact(job_id: UUID, name: str):
+        """One checked output file. It is always a download, so a browser never opens it here."""
+        data = jobs.artifact(job_id, name)
+        filename = quote(name, safe="", errors="replace")
+        return Response(
+            data,
+            media_type="application/octet-stream",
+            headers={
+                "Content-Disposition": f"attachment; filename*=UTF-8''{filename}",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
 
     @app.post("/v1/jobs/{job_id}/cancel", response_model=Job)
     def cancel_job(job_id: UUID):
