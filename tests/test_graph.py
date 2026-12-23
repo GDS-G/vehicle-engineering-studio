@@ -8,7 +8,14 @@ import pytest
 from pydantic import ValidationError
 
 from ves.contracts import Command, CreateProject, JobRequest, VehicleSpec
-from ves.graph import SPEC_FIELDS_1_4, GenerationGraph, GraphNode, SpecField, topological_order
+from ves.graph import (
+    SPEC_FIELDS_1_4,
+    SPEC_FIELDS_1_5,
+    GenerationGraph,
+    GraphNode,
+    SpecField,
+    topological_order,
+)
 from ves.jobs import JOB_TYPES, JobRunner, JobService
 from ves.service import DomainError, ProjectService
 
@@ -193,6 +200,22 @@ def test_nodes_that_read_the_new_details_need_schema_1_4(studio):
     assert studio.dirty() == ["axle"]
     studio.do("set_vehicle_spec", old)
     assert studio.do("remove_node", {"node_id": "axle"}).schema_version == "1.2"
+
+
+def test_nodes_that_read_the_tyre_sizes_need_schema_1_5(studio):
+    old = spec(str(uuid4()), wheelbase_mm=2700)
+    for name in sorted(SPEC_FIELDS_1_5):
+        with pytest.raises(ValidationError, match="need schema_version 1.5"):
+            studio.do("define_node", node("wheel", spec_fields=[name]), version="1.4")
+    wheel = node("wheel", spec_fields=list(DIMENSIONS))  # Every field fits in one node.
+    assert studio.do("define_node", wheel, version="1.5").schema_version == "1.5"
+    studio.do("set_vehicle_spec", {**old, "tyre_diameter_mm": 640}, version="1.5")
+    studio.mark_built()
+    assert studio.dirty() == []
+    studio.do("set_vehicle_spec", {**old, "tyre_diameter_mm": 650}, version="1.5")
+    assert studio.dirty() == ["wheel"]
+    studio.do("set_vehicle_spec", old)
+    assert studio.do("remove_node", {"node_id": "wheel"}).schema_version == "1.2"
 
 
 def test_node_jobs_build_in_order_with_frozen_inputs(studio):

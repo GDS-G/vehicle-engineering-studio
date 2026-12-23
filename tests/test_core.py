@@ -248,9 +248,35 @@ def test_new_vehicle_details_need_schema_1_4(service, change):
     assert restored.schema_version == "1.4" and restored.vehicle_spec == saved.vehicle_spec
 
 
+@pytest.mark.parametrize(
+    "change", [{"tyre_diameter_mm": 640}, {"tyre_width_mm": 205, "construction": "unibody"}]
+)
+def test_tyre_sizes_need_schema_1_5(service, change):
+    initial = project(service)
+
+    def save(version, base, key, args):
+        fields = {"operation": "set_vehicle_spec", "schema_version": version, "args": args}
+        return service.submit(checkpoint(initial.project_id, base, key, **fields)).snapshot
+
+    detailed = spec(**change).model_dump(mode="json")
+    with pytest.raises(ValidationError, match="need schema_version 1.5"):
+        save("1.4", 0, "old", detailed)
+    saved = save("1.5", 0, "new", detailed)
+    assert saved.schema_version == "1.5"
+    assert service.get_project(initial.project_id) == saved
+    assert saved.vehicle_spec.model_dump(mode="json") == detailed
+    # Without the tyre sizes, a build that knows only 1.4 can read the project again.
+    left = {name: value for name, value in detailed.items() if not name.startswith("tyre_")}
+    without = save("1.5", 1, "without", left)
+    assert without.schema_version == ("1.4" if "construction" in change else "1.0")
+    assert without.vehicle_spec.model_dump(mode="json") == left
+
+
 def test_older_specs_keep_their_exact_content(service):
     old = spec(**sizes(4600.005), track_mm=1500).model_dump(mode="json")
-    assert not {"construction", "body_type", *TRACKS} & set(old)
+    assert not {"construction", "body_type", "tyre_diameter_mm", "tyre_width_mm", *TRACKS} & set(
+        old
+    )
     initial = project(service)
     fields = {"operation": "set_vehicle_spec", "args": old}
     command = checkpoint(initial.project_id, **fields)
@@ -267,6 +293,8 @@ def test_older_specs_keep_their_exact_content(service):
         {"track_mm": 1500, "front_track_mm": 1500},
         {"width_mm": 1510, **TRACKS},
         {"front_track_mm": 0},
+        {"tyre_width_mm": 0},
+        {"tyre_diameter_mm": 406.4, "rim_diameter_in": 16},
         sizes(4601.1),
         sizes(4598.9),
     ],
