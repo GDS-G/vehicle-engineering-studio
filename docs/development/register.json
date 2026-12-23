@@ -551,7 +551,7 @@
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "VES-0005 retest of the upgrade change after 0cf1133. Next: worker limits, CAD and Blender job types and project lists on VES-0011.",
+      "next_action": "Owner acceptance. Review passed at 0b6ea4f. J11-7 goes to VES-0012.",
       "base_branch": "claude/core/ves-0004-assembly-contracts"
     },
     {
@@ -646,7 +646,7 @@
       "branch": "claude/tooling/ves-0011-integration",
       "base_branch": "claude/tooling/ves-0010-coordination-guard",
       "base_sha": "42199a8339a7ceedf94d2ac9820a06a6847efca6",
-      "source_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
+      "source_sha": "412d965b038a0b73410437f761dafd5bd129be19",
       "issue": null,
       "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/13",
       "dependencies": [
@@ -668,14 +668,16 @@
         "docs/system-register.json",
         "docs/development/register.json",
         "HANDOFF.md",
-        "WORK_STATE.json"
+        "WORK_STATE.json",
+        "README.md",
+        "docs/roadmap.md"
       ],
       "protected_paths": [
         "uv.lock",
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Independent review of the combined tree."
+      "next_action": "Owner acceptance. Review passed at 412d965; follow-ups I13-3 to I13-5 fixed."
     },
     {
       "id": "VES-0012",
@@ -725,7 +727,7 @@
         "workers/",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Worker limits and child process cleanup first, then project lists and job types."
+      "next_action": "Waiting for permission to use the branch. Then worker limits, project lists, job types, J11-7 and I13-2."
     },
     {
       "id": "VES-0013",

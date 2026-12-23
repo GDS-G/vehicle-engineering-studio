@@ -9,8 +9,8 @@ Standalone vehicle authoring for human operators, ChatGPT, Claude and other comp
 Common World is an optional future consumer. The application runs locally without an AI account.
 
 Production has started with a bounded foundation prototype. This is not a finished vehicle editor.
-The first slice supplies a revisioned project store, typed planning commands, local REST and MCP
-adapters, artifact hashing, dependency locks and an isolated synthetic CAD test.
+It supplies a revisioned project store, typed planning and assembly commands, durable jobs, local REST
+and MCP adapters, CAD recipes and a Blender GLB export. CAD and Blender work on synthetic test parts only.
 
 ## Start
 
@@ -19,7 +19,7 @@ Install Git and [uv](https://docs.astral.sh/uv/getting-started/installation/), t
 ```powershell
 git clone https://github.com/GDS-G/vehicle-engineering-studio.git
 cd vehicle-engineering-studio
-git switch codex/docs/ves-0003-build-entrypoints
+git switch claude/tooling/ves-0011-integration   # until this work is merged to main
 uv sync --locked --extra cad
 uv run --locked ves doctor
 uv run --locked pytest --basetemp=Build/test-tmp
@@ -30,6 +30,7 @@ Python 3.12 and all resolved packages are pinned by `.python-version` and `uv.lo
 The optional CAD extra is needed for STEP/BREP smoke tests, not for project editing.
 Use a fresh output directory for each CAD run; previous evidence is never overwritten.
 Local CAD smoke qualification does not prove Blender, GLB, vehicle surfaces or engine imports.
+See the [CAD](docs/runbooks/cad.md) and [Blender](docs/runbooks/blender.md) runbooks for those tools.
 
 ```powershell
 uv run ves create-project --name "First vehicle" --key first-vehicle-create
@@ -40,7 +41,7 @@ uv run ves command path/to/command.json
 Commands use millimetres and the canonical right-handed X-forward, Y-left, Z-up frame.
 `set_vehicle_spec` records a draft specification; `create_checkpoint` preserves a revision pointer.
 The [contracts](contracts/foundation-v1.json) and [operator runbook](docs/runbooks/operators.md)
-describe the actual request format. All other generation operations are unavailable.
+describe the actual request format, jobs and rollback. No vehicle generation is available.
 
 ## Connect an operator
 
@@ -61,8 +62,8 @@ Read [AGENTS.md](AGENTS.md), [HANDOFF.md](HANDOFF.md), [architecture](docs/archi
 tracks this first slice. The live [P17](https://docs.google.com/document/d/1svbUWnXSPcOREguSeMYMYNiiv-Vg2HloP8FCyrNjRjo/edit)
 and [P17.1](https://docs.google.com/document/d/1a7eg9qtDpIK1ZLxwOom5GemIDy9nm-aTOx58_V8Pqds/edit)
 govern the product and its milestone gates. See [design authority](docs/design/authority.md) for
-revisioned local mirrors and related documents. M00–M02 remain partial; independent review,
-Blender, viewport, intake, jobs and two-provider qualification are outstanding.
+revisioned local mirrors and related documents. M00–M03 remain partial. The desktop
+studio is on a separate branch. Source intake, two-provider qualification and owner acceptance are outstanding.
 
 ## Shared development state
 
