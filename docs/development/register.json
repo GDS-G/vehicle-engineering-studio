@@ -1407,7 +1407,7 @@
         "M02",
         "M07"
       ],
-      "status": "claimed",
+      "status": "merged",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/core/ves-0031-job-files",
@@ -1415,11 +1415,11 @@
       "base_sha": "6ea511f239ab0d22b28137b2230251539f5e3a31",
       "source_sha": "6ea511f239ab0d22b28137b2230251539f5e3a31",
       "issue": null,
-      "pr": null,
+      "pr": 44,
       "dependencies": [
         "VES-0020"
       ],
-      "active_claim": true,
+      "active_claim": false,
       "claim_id": "CLAIM-VES-0031-CLAUDE-2026-12-23",
       "permitted_paths": [
         "src/ves/api.py",
@@ -1437,7 +1437,7 @@
         "apps/desktop/",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Start when VES-0020 is merged. Read-only GET /v1/jobs/{job_id}/artifacts/{name}, limited to files listed on that job."
+      "next_action": "PR 44 is merged into claude/core/parent, which brings it into main."
     },
     {
       "id": "VES-0032",
