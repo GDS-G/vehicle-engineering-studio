@@ -13,3 +13,10 @@ The reviewer shares a model with the author. Owner acceptance is open.
 - Not proven before the merge: that a pull request job finds the copy.
 
 **T114-1, low, optional.** `toolchain.yml` tries the download only once. The pull request jobs try four times.
+
+## Retest at `0162e6cc51af3044e323ccf42e34fd5751313314`
+
+**Verdict: PASS when CI is green.** T114-1 is closed: four attempts, and the last failure still fails the job.
+
+- In the register, VES-0022 is now the only open task that may change `contracts/foundation-v1.json`, the only file in that folder.
+- The desktop types can stay with VES-0036: an operation added to the CAD recipes as a trial does not change them.
