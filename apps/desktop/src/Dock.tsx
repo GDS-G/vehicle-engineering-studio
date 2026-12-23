@@ -1,8 +1,10 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import { api, type ApiError, type FindingData } from './api';
 import type { RevisionSummary } from './contracts.gen';
-import { Generation, Jobs } from './Generation';
+import { Generation } from './Generation';
+import { Jobs } from './Jobs';
 import { concerns, describeChange, EMPTY, findingKey, measured, when } from './model';
+import { useJobs } from './useJobs';
 import { usePolled } from './usePolled';
 import type { ProjectState } from './useProject';
 
@@ -42,6 +44,7 @@ export function Dock({ state, selectedId, onSelect }: {
   onSelect: (id: string) => void;
 }) {
   const [tab, setTab] = useState<(typeof TABS)[number][0]>('findings');
+  const form = useJobs(state);
   const { findings } = state.shown!;
   const errors = findings.filter((f) => f.severity === 'error').length;
   const warnings = findings.length - errors;
@@ -80,7 +83,7 @@ export function Dock({ state, selectedId, onSelect }: {
         {tab === 'findings' && <Findings state={state} selectedId={selectedId} onSelect={onSelect} />}
         {tab === 'revisions' && <Revisions state={state} />}
         {tab === 'generation' && <Generation state={state} />}
-        {tab === 'jobs' && <Jobs state={state} />}
+        {tab === 'jobs' && <Jobs state={state} form={form} />}
       </div>
     </section>
   );

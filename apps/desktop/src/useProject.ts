@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, ApiError, toCommand, type FindingData, type Instance, type Project } from './api';
+import { api, ApiError, toCommand, type FindingData, type Instance, type Part, type Project } from './api';
 import type { Command } from './contracts.gen';
 import { findingKey, parseMm, type Vec3 } from './model';
 import { sampleEdits } from './sample';
@@ -163,6 +163,48 @@ export function useProject(projectId: string) {
     }
   }
 
+  // A placement that got no answer. Asking again for the same part resends it unchanged.
+  const unplaced = useRef<{ part: string; command: Command } | null>(null);
+  /** Put a new part at the vehicle origin, so it can be seen. It is not a fitted position. */
+  async function place(part: Part) {
+    if (!latest || busy) return;
+    const { project } = latest;
+    const key = `${part.part_id}@${part.revision}`;
+    const taken = new Set(project.assembly?.instances.map((i) => i.slug));
+    let slug = part.slug;
+    for (let n = 2; taken.has(slug); n++) slug = `${part.slug.slice(0, 90).replace(/[-_.]$/, '')}-${n}`;
+    const command =
+      unplaced.current?.part === key
+        ? unplaced.current.command
+        : toCommand(projectId, project.revision, {
+            operation: 'attach_component',
+            args: {
+              instance_id: crypto.randomUUID(),
+              slug,
+              part_id: part.part_id,
+              part_revision: part.revision,
+              transform: { translation_mm: [0, 0, 0], rotation_xyzw: [0, 0, 0, 1] },
+            },
+          });
+    unplaced.current = null;
+    setBusy(true);
+    try {
+      const result = await api.submit(command);
+      await refresh();
+      setNotice({
+        text: `Placed ${part.slug} at the origin in revision ${result.new_revision}. This is for viewing, not a fitted position.`,
+      });
+    } catch (e) {
+      const { status, code, message } = e as ApiError;
+      if (code === 'stale_revision') await refresh();
+      else if (status === 0 || status >= 500) unplaced.current = { part: key, command };
+      const reason = code === 'stale_revision' ? 'The project has changed. Try again.' : message;
+      setNotice({ text: `${part.slug} was not placed. ${reason}`, bad: true });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   // Commands still to send. A failed one stays first with its key, so Continue is safe.
   const queue = useRef<{ edits: ReturnType<typeof sampleEdits>; base: number; sent?: Command } | null>(null);
   async function loadSample() {
@@ -217,6 +259,8 @@ export function useProject(projectId: string) {
       setDraft(null);
     },
     loadSample,
+    place,
+    setNotice,
   };
 }
 export type ProjectState = ReturnType<typeof useProject>;

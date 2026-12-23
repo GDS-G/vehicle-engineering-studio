@@ -4,6 +4,7 @@ on:
     paths:
       - apps/desktop/**
       - contracts/**
+      - fixtures/cad/**
       - src/ves/**
       - uv.lock
       - .github/workflows/desktop.yml
@@ -32,7 +33,7 @@ jobs:
         with:
           node-version: '22'
       - run: python -m pip install uv==${{ env.UV_VERSION }}
-      - run: uv sync --locked
+      - run: uv sync --locked --extra cad # The browser tests build real CAD parts.
       - run: npm ci
       - run: npm test
       - run: npm run build
