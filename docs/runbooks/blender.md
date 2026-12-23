@@ -1,7 +1,7 @@
-# Blender bridge: CAD parts to GLB
+# Blender bridge: CAD parts to GLB and orthographic views
 
-Covers Work M01-02 and M03-03. The bridge turns a VES assembly and its CAD shapes into one GLB in
-which every part instance is still a separate node with its own ID, pivot and materials.
+Covers Work M01-02, M03-03 and, for the views, M05-01-b. The bridge turns a VES assembly and its CAD
+shapes into one GLB in which every part instance is still a separate node with its own ID, pivot and materials.
 
 ## Install the pinned tools
 
@@ -68,6 +68,49 @@ nothing proves that the right shape was supplied.
 `BridgeError.code`, also in a failed `report.json`, is `timeout`, `cancelled`, `blender_failed` (a crash
 or bad exit code), `version_unconfirmed`, `worker_missing` or `validator_failed`.
 
+## Orthographic views
+
+`ves.mesh.render.render_views(assembly, shapes, output, mm_per_pixel=1.0)` renders an assembly from
+fixed directions so that the images can be laid over a drawing. It takes the same assembly and shapes as
+the export, and the same `timeout`, `cancelled` and `memory_mb`. It needs no graphics card.
+
+`views` selects from `left`, `right`, `front`, `rear`, `top` and `underside`. All but `right` are
+rendered by default. The front of the vehicle is on the left of the image in `left`, `top` and
+`underside`, and on the right in `right`. Each view gives four files:
+
+| File | Content |
+| --- | --- |
+| `<view>.shaded.png` | RGB image to look at. Glass and metal are drawn as solid, plain colours |
+| `<view>.mask.png` | 255 where the vehicle covers the pixel centre, otherwise 0 |
+| `<view>.edges.png` | 255 on a line, otherwise 0. Lines are about one pixel wide |
+| `<view>.json` | Scale, origin and axes for the three images. Present only after every view has passed |
+
+A point P in the VES frame, in millimetres, is at this place, counted from the top left corner of the
+image. The centre of the first pixel is (0.5, 0.5).
+
+```
+column = origin_px[0] + dot(P, right) / mm_per_pixel
+row    = origin_px[1] + dot(P, down) / mm_per_pixel
+```
+
+The scale is an input and is never fitted. The frame is the rendered mesh plus at least 8 pixels, moved
+so that the vehicle origin lies on a pixel corner. The same input gives the same frame, and images at
+the same scale line up by `origin_px`. **The image size is not the size of the vehicle.**
+
+The edge image shows outlines, boundaries between part instances, steps and creases:
+
+- A crease is a place where the surface normal turns by more than `crease_deg` between two neighbouring
+  pixels. It is 20 degrees by default and is an input. A smaller angle shows softer creases. A curve
+  with a radius of only a few pixels can also count as one.
+- A step is a jump of at least `step_mm`, one pixel by default.
+- Normals come from the CAD surfaces, so the facets of the mesh are not drawn.
+
+`report.json` compares the surface point under every covered pixel with the stated scale and origin.
+More than 0.05 pixels of difference fails as `scale`. The other findings are `outside-mesh` and
+`empty`. A failed run keeps its images but has no `<view>.json`.
+
+A view is limited to 16 million pixels and 16,384 pixels a side. Hidden instances are not drawn.
+
 ## How it works
 
 1. `tessellate.py` meshes each part revision once, in its own part frame. Defaults are 0.5 mm chordal
@@ -111,6 +154,11 @@ unknown extensions or unused meshes, is a finding.
 
 ## Limits
 
+- Views show the tessellated mesh, so they carry its chordal tolerance. An outline is right to about half
+  a pixel plus that tolerance. Details thinner than a pixel can vanish.
+- Where two instances share the same visible surface, the edge image can show speckles.
+- Measured once on 4 cores with synthetic parts, five views each: 1.1 million triangles took 46 s and
+  about 2.1 GB, and views of up to 15.7 million pixels took 54 s. A full vehicle is not measured.
 - Only the rest pose is exported. Joints, sockets and collision shapes are not in the GLB. An instance
   pivot is its own origin, so a joint with an offset origin needs the later manifest (M08-02).
 - The kernel treats chordal tolerance as a target. Tests measure it on a cylinder, and exports check
