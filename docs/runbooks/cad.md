@@ -47,6 +47,30 @@ Every failure raises `CadError` with `code`, `message`, `step_id` and `evidence`
 
 `output_exists` can also be raised at the end if another run created the folder meanwhile.
 
+## As a job
+
+The `cad-recipe` job type builds a recipe and defines the part in the project. It needs the `cad`
+extra where the jobs run. Save a request as JSON and queue it with `ves submit-job`:
+
+```json
+{
+  "project_id": "PROJECT_ID",
+  "base_revision": 0,
+  "idempotency_key": "rim-1",
+  "job_type": "cad-recipe",
+  "params": {"recipe": "PUT THE RECIPE OBJECT HERE"}
+}
+```
+
+- Success stores the files as project artifacts and adds one revision with `define_part`.
+- One part ID and revision can mean only one recipe. Another recipe under a used number is refused
+  with `recipe_conflict` or `part_revision`, before anything is built. This is checked again when the
+  job finishes, because another job can define the part meanwhile.
+- The same recipe again builds and succeeds without a new revision, while its part is in the project.
+- Failures keep the codes in the table above. `file_error` and `worker_crashed` are retried, and the
+  rest are final. `memory_limit` can also come from the job itself.
+- A recipe cannot be a generation graph node yet, because node parameters hold only single values.
+
 ## Output folder
 
 The folder appears under its final name only after every check passes.
@@ -133,11 +157,10 @@ other platforms or versions; compare geometry within tolerance instead.
 
 - STEP files carry the slug only. Part ID and revision are in `part.json`.
 - A union tool lying wholly inside its target has no effect and gives no warning.
-- Nothing here stops two different recipes using one part ID and revision. The job service must.
+- `python -m ves.cad` does not stop two recipes using one part ID and revision. Only jobs do.
 - No import of outside STEP or BREP files. The worker reads back only what it wrote.
 - No curvature continuity, offsets, shells, trimmed surfaces, open surfaces, drafts or threads.
 - No mass, because no material density is assigned.
 - The process boundary contains crashes and hangs. It is not a security sandbox, and it needs none for
   recipes because they carry no code or paths.
-- The artifacts are not added to the VES artifact store, and no CLI, REST or MCP command calls the
-  worker yet. VES-0008 owns job integration.
+- `python -m ves.cad` does not add its files to the VES artifact store. Only jobs do.

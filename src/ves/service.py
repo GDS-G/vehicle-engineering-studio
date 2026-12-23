@@ -524,15 +524,7 @@ class ProjectService:
             changes["graph"] = {"nodes": [n.model_dump() for n in nodes]}
         else:
             if command.operation == "define_part":
-                used = db.execute(
-                    "SELECT latest FROM identities WHERE project_id=? AND kind='part' AND id=?",
-                    (project_id, str(args.part_id)),
-                ).fetchone()
-                latest = used[0] if used else 0
-                if args.revision != latest + 1:
-                    raise DomainError(
-                        "part_revision", f"Part revisions are immutable; next is {latest + 1}", 409
-                    )
+                self._require_next_revision(db, project_id, args.part_id, args.revision)
                 self._require_artifacts(args)
             changes["assembly"] = edit_assembly(current.assembly or Assembly(), command)
         if command.operation != "rollback":
@@ -545,6 +537,18 @@ class ProjectService:
             )
         except ValidationError as error:
             raise DomainError("invalid_graph", validation_reasons(error)) from error
+
+    @staticmethod
+    def _require_next_revision(db, project_id: str, part_id: UUID, revision: int):
+        used = db.execute(
+            "SELECT latest FROM identities WHERE project_id=? AND kind='part' AND id=?",
+            (project_id, str(part_id)),
+        ).fetchone()
+        latest = used[0] if used else 0
+        if revision != latest + 1:
+            raise DomainError(
+                "part_revision", f"Part revisions are immutable; next is {latest + 1}", 409
+            )
 
     def _require_artifacts(self, part):
         """New part revisions need every artifact present and intact. Old revisions never do."""

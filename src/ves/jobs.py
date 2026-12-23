@@ -28,7 +28,8 @@ from uuid import UUID, uuid4
 from pydantic import Field, StrictBool, ValidationError
 
 from ves.assembly import Contract
-from ves.contracts import Command, GraphNode, Job, JobArtifact, JobRequest, Label
+from ves.cad import CadReport, Recipe, part_definition, part_provenance
+from ves.contracts import Command, GraphNode, Job, JobArtifact, JobRequest, Label, Snapshot
 from ves.process import Worker
 from ves.service import (
     ArtifactStore,
@@ -77,6 +78,8 @@ class JobType:
     It is imported only in the worker process, so heavy packages never load in the service.
     memory_bytes covers the worker and its children on Windows, and each process alone on Linux.
     commit may turn a finished job into one project command: (operation, args) or None.
+    needs_commit is asked at submission and again in the success transaction. It returns False when
+    the project already holds the result, and raises DomainError when the job can never commit.
     """
 
     name: str
@@ -87,6 +90,7 @@ class JobType:
     requires: str | None = None
     memory_bytes: int = 4 * GIB
     commit: Callable[[Any, dict, list[JobArtifact]], tuple[str, dict] | None] | None = None
+    needs_commit: Callable[[Any, Any, Snapshot], bool] | None = None
 
     def available(self) -> bool:
         if self.requires is None:
@@ -171,6 +175,48 @@ register(
         "ves.jobs:cad_smoke_worker",
         "Synthetic box STEP/BREP round trip",
         requires="build123d",
+    )
+)
+
+
+class CadRecipeParams(Contract):
+    """One ves.cad recipe. Only its synthetic_test purpose is accepted."""
+
+    recipe: Recipe
+
+
+def cad_recipe_commit(params: CadRecipeParams, report: dict, _artifacts: list[JobArtifact]):
+    part = part_definition(params.recipe, CadReport.model_validate(report))
+    return "define_part", part.model_dump(mode="json")
+
+
+def cad_recipe_needs_commit(params: CadRecipeParams, db, current: Snapshot) -> bool:
+    """One part ID and revision can only ever mean one recipe."""
+    recipe = params.recipe
+    for part in current.assembly.parts if current.assembly else []:
+        if (part.part_id, part.revision) == (recipe.part_id, recipe.revision):
+            if part.provenance == part_provenance(recipe):
+                return False
+            raise DomainError(
+                "recipe_conflict", f"{part.slug} revision {part.revision} has another source", 409
+            )
+    ProjectService._require_next_revision(
+        db, str(current.project_id), recipe.part_id, recipe.revision
+    )
+    return True
+
+
+register(
+    JobType(
+        "cad-recipe",
+        "1",
+        CadRecipeParams,
+        "ves.cad.job:build",
+        "Build one synthetic CAD recipe and define it as a part",
+        requires="build123d",
+        memory_bytes=5 * GIB,  # The CAD process alone may use 4 GiB.
+        commit=cad_recipe_commit,
+        needs_commit=cad_recipe_needs_commit,
     )
 )
 
@@ -268,9 +314,12 @@ class JobService:
                     "generator_version", f"{job_type} is at version {kind.version}", 409
                 )
             try:
-                params = kind.params.model_validate(params).model_dump(mode="json")
+                typed = kind.params.model_validate(params)
             except ValidationError as error:
                 raise DomainError("invalid_params", validation_reasons(error)) from error
+            params = typed.model_dump(mode="json")
+            if kind.needs_commit:
+                kind.needs_commit(typed, db, current)
             if not kind.available():
                 raise DomainError("adapter_unavailable", f"Install {kind.requires}", 503)
             job_id = str(uuid4())
@@ -633,9 +682,8 @@ class JobRunner:
 
     def _succeed(self, job: Claimed, report: dict, artifacts: list[JobArtifact]):
         kind = JOB_TYPES[job.job_type]
-        edit = None
+        edit, params = None, kind.params.model_validate_json(job.params)
         if kind.commit:
-            params = kind.params.model_validate_json(job.params)
             try:
                 edit = kind.commit(params, report, artifacts)
             except Exception as error:
@@ -653,6 +701,10 @@ class JobRunner:
                     self._finish(db, job.job_id, job.lease, "cancelled")
                     return
                 revision = None
+                if edit and kind.needs_commit:
+                    current = self.projects._snapshot(db, job.project_id)
+                    if not kind.needs_commit(params, db, current):
+                        edit = None
                 if edit:
                     command = Command(
                         schema_version="1.2",

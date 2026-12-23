@@ -119,6 +119,10 @@ To go back to an older build, use the backup. All work done after the upgrade is
 - Artifacts live in `artifacts/` below the data directory and are shared by all its projects. Only
   jobs and local Python code can add them; upload and download are not exposed yet.
 
+A type that can clash with the project sets `needs_commit`. It is asked at submission, so a job that can
+never succeed is refused before it runs, and again inside the success transaction. `cad-recipe` uses it
+so that one part ID and revision can mean only one recipe. See docs/runbooks/cad.md.
+
 ## Worker processes
 
 `ves.process.Worker` starts every worker. Jobs and CAD recipes use it.
