@@ -115,11 +115,31 @@ The panel names a line that crosses itself, or two points in the same place.
 If you scale, turn or move the drawing later, the points that were placed on it before keep their millimetres. The
 panel says how many there are. **Move them with the drawing** puts them back on the same spots of the picture.
 **Keep the millimetres** leaves them. Points placed since then, points from the other view's drawing and points
-whose X or Z was typed stay where they are.
+whose X or Z was typed stay where they are. A point that you only nudged with the arrow keys still counts as
+placed before, so it moves too.
+
+### Plan outline
+
+The Top and Under views edit a second outline, the shape of the body from above. It works like the side outline,
+with these differences:
+
+- Trace the **left half** only, from the middle of the nose to the middle of the tail. The panel says on which side
+  of the view it is. The other half is drawn as a thin mirrored line, so you can see whether the drawing sits in the
+  middle.
+- Click the last point again, or press **Finish line**, to finish. **Continue line** goes on after the last point.
+- A click within 20 mm of the centre plane counts as on it.
+- Each place along the vehicle has one width, so the line may not turn back. For a flat nose, start at its left end.
+- You can also trace from tail to nose. The studio will turn the line round when it saves it, because the project
+  keeps it from nose to tail.
+- The smooth line is cut at the X of its points, as in the generator. The panel names a line that swings more than
+  100 mm past two points, or more than 10 mm across the centre plane.
+- The panel compares length and width with the vehicle specification.
+
+### Not saved yet
 
 **Outlines cannot be saved yet.** Saving follows with VES-0034. Until then an outline is lost when you close the
-project or the window. **All projects** asks first, and so does a browser when you close the tab. The Back button
-of the browser and the desktop app's own window do not ask.
+project or the window. **All projects** and the Back button ask first, and so does a browser when you close the tab.
+The desktop app's own window does not ask.
 
 The curve is the one the generator uses, `chords()` between corners. The points decide how well it fits: on an
 invented arch 4.2 m long and 1.15 m high, 17 evenly spread points leave 1.4 mm between the points. Traced by a

@@ -33,8 +33,11 @@ export type TracedLine = {
   view: FixedView;
   points: Point[];
   corners: number[];
-  closed: boolean;
+  /** The line is finished, so a press beside it adds nothing. */
+  done: boolean;
   line: Point[];
+  /** The other half of a plan outline. It is only shown. */
+  mirror: Point[];
   /** Where the line crosses itself, or two points coincide. */
   wrong?: Point;
   /** Places where a point is missing. */
@@ -242,7 +245,7 @@ export class StudioScene {
 
   private cursor() {
     const { aiming, drawing, outline } = this.state!;
-    return aiming || drawing?.marking || (outline?.editing && !outline.closed) ? 'crosshair' : 'default';
+    return aiming || drawing?.marking || (outline?.editing && !outline.done) ? 'crosshair' : 'default';
   }
 
   invalidate = () => {
@@ -670,10 +673,12 @@ export class StudioScene {
   }
 
   /** The traced outline. Corners are square, smooth points are round. */
-  private trace({ view, points, corners, line, wrong, doubts, selected }: TracedLine) {
+  private trace({ view, points, corners, line, mirror, wrong, doubts, selected }: TracedLine) {
     const place = (p: Point) => new THREE.Vector3(...raise(view, p));
-    const path = line.map((p) => raise(view, p));
-    if (path.length > 1) this.overlay.add(this.fat(path.slice(1).flatMap((p, i) => [...path[i], ...p]), TRACE, 2));
+    for (const [flat, width] of [[mirror, 1], [line, 2]] as const) {
+      const path = flat.map((p) => raise(view, p));
+      if (path.length > 1) this.overlay.add(this.fat(path.slice(1).flatMap((p, i) => [...path[i], ...p]), TRACE, width));
+    }
     const dots = (at: Point[], color: number, size: number, square: boolean) => {
       if (!at.length) return;
       const material = new THREE.PointsMaterial({
