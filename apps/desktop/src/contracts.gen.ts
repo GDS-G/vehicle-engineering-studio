@@ -13,7 +13,9 @@ export interface Contracts {
   Finding: Finding;
   InstanceRef: InstanceRef;
   Joint: Joint;
+  JointRef: JointRef;
   Mate: Mate;
+  MateRef: MateRef;
   Material: Material;
   MaterialSlot: MaterialSlot;
   PartDefinition: PartDefinition;
@@ -205,7 +207,17 @@ export interface CheckpointArgs {
   label: string;
 }
 export interface Command {
-  args: VehicleSpec | CheckpointArgs | Material | PartDefinition | PartInstance | InstanceRef | Joint | Mate;
+  args:
+    | VehicleSpec
+    | CheckpointArgs
+    | Material
+    | PartDefinition
+    | PartInstance
+    | InstanceRef
+    | Joint
+    | Mate
+    | MateRef
+    | JointRef;
   base_revision: number;
   dry_run?: boolean;
   idempotency_key: string;
@@ -217,7 +229,9 @@ export interface Command {
     | "attach_component"
     | "detach_component"
     | "define_joint"
-    | "connect_sockets";
+    | "connect_sockets"
+    | "disconnect_sockets"
+    | "remove_joint";
   project_id: string;
   schema_version?: "1.0" | "1.1";
 }
@@ -240,6 +254,12 @@ export interface VehicleSpec {
 }
 export interface InstanceRef {
   instance_id: string;
+}
+export interface MateRef {
+  mate_id: string;
+}
+export interface JointRef {
+  joint_id: string;
 }
 export interface CommandResult {
   approval_required?: boolean;

@@ -13,7 +13,8 @@ export function localMatrix(t: { translation_mm: Vec3; rotation_xyzw: Vec3 | num
   const [x, y, z, w] = t.rotation_xyzw;
   return new Matrix4().compose(
     new Vector3(...t.translation_mm),
-    new Quaternion(x, y, z, w),
+    // Stored quaternions may be slightly off unit length. The API normalises them on use too.
+    new Quaternion(x, y, z, w).normalize(),
     new Vector3(1, 1, 1),
   );
 }
@@ -136,6 +137,19 @@ export function describeChange(before: Project | null, after: Project): string {
     const old = a.mates.find((m) => m.mate_id === item.mate_id);
     if (!same(old, item)) {
       notes.push(`Connected ${name(item.a.instance_id)} to ${name(item.b.instance_id)}`);
+    }
+  }
+  // Detaching an instance also removes its links, so only report links between surviving instances.
+  const kept = (id: string) => b.instances.some((i) => i.instance_id === id);
+  for (const item of a.joints) {
+    if (kept(item.child_instance_id) && !b.joints.some((j) => j.joint_id === item.joint_id)) {
+      notes.push(`Removed joint ${item.slug}`);
+    }
+  }
+  for (const item of a.mates) {
+    const [from, to] = [item.a.instance_id, item.b.instance_id];
+    if (kept(from) && kept(to) && !b.mates.some((m) => m.mate_id === item.mate_id)) {
+      notes.push(`Disconnected ${name(from)} from ${name(to)}`);
     }
   }
   for (const item of after.checkpoints.slice(before.checkpoints.length)) {

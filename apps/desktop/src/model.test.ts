@@ -54,11 +54,15 @@ it('formats without trailing zeros or a negative zero', () => {
 });
 
 it('describes a move between revisions', () => {
-  const snapshot = (instances: Instance[]) =>
-    ({ checkpoints: [], vehicle_spec: null, assembly: { parts: [], materials: [], joints: [], mates: [], instances } }) as unknown as Project;
+  const snapshot = (instances: Instance[], mates: unknown[] = []) =>
+    ({ checkpoints: [], vehicle_spec: null, assembly: { parts: [], materials: [], joints: [], mates, instances } }) as unknown as Project;
   const moved = item('root', null, [100, 5, 0], [0, 0, h, h]);
   expect(describeChange(snapshot(pair), snapshot([pair[0], moved]))).toBe('Moved root by 0, 5, 0 mm');
   expect(describeChange(null, snapshot([]))).toBe('Project created');
+  const mate = { mate_id: 'm', a: { instance_id: 'root' }, b: { instance_id: 'child' } };
+  expect(describeChange(snapshot(pair, [mate]), snapshot(pair))).toBe('Disconnected root from child');
+  // Detaching removes the mate as well, which is not a separate change.
+  expect(describeChange(snapshot(pair, [mate]), snapshot([pair[1]]))).toBe('Detached child');
 });
 
 it('gives every sample instance a unique name', () => {

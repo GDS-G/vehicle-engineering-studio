@@ -2,12 +2,15 @@
 // Rust side makes the request, so the token never reaches the page in either case.
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import type {
+  Assembly,
   Command,
   CommandResult,
   Finding,
   InstanceRef,
   Joint,
+  JointRef,
   Mate,
+  MateRef,
   Material,
   PartDefinition,
   PartInstance,
@@ -16,8 +19,9 @@ import type {
 
 /** Responses always carry defaulted fields, which the schema marks optional for requests. */
 export type Full<T> = T extends object ? { [K in keyof T]-?: Full<T[K]> } : T;
-export type Project = Full<Snapshot>;
-export type AssemblyData = NonNullable<Project['assembly']>;
+export type AssemblyData = Full<Assembly>;
+/** The API leaves assembly out until the first assembly edit. */
+export type Project = Full<Omit<Snapshot, 'assembly'>> & { assembly?: AssemblyData };
 export type Instance = Full<PartInstance>;
 export type Part = Full<PartDefinition>;
 export type FindingData = Full<Finding>;
@@ -28,7 +32,9 @@ export type Edit =
   | { operation: 'attach_component'; args: PartInstance }
   | { operation: 'detach_component'; args: InstanceRef }
   | { operation: 'define_joint'; args: Joint }
-  | { operation: 'connect_sockets'; args: Mate };
+  | { operation: 'connect_sockets'; args: Mate }
+  | { operation: 'disconnect_sockets'; args: MateRef }
+  | { operation: 'remove_joint'; args: JointRef };
 
 /** status 0 means no answer arrived, so the outcome of a write is unknown. */
 export class ApiError extends Error {
@@ -89,7 +95,7 @@ export const api = {
   findings: (id: string, revision?: number) =>
     request<FindingData[]>('GET', `/v1/projects/${id}/findings${at(revision)}`),
   submit: (command: Command) =>
-    request<Full<CommandResult>>('POST', `/v1/projects/${command.project_id}/commands`, command),
+    request<{ new_revision: CommandResult['new_revision'] }>('POST', `/v1/projects/${command.project_id}/commands`, command),
 };
 
 /** Build one command. Keep the object and resend it unchanged if the outcome is unknown. */
