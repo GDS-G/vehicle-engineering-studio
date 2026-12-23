@@ -88,11 +88,10 @@ reach thousands of parts or tens of thousands of commands.
   writing. A new store or an older one needs the lock once, to create or migrate its tables.
 - Old revisions are kept byte for byte, and old retries replay. A receipt that disagrees with its
   revision keeps its own copy.
-- A damaged old revision does not stop the upgrade. It is copied as it is and gives `revision_corrupt`
-  when read. If the damaged or missing revision is a project's latest, that project cannot be read or
-  edited at its current revision, but its earlier revisions and all other projects work. The upgrade
-  stops, with an error that names the project and revision, only when a project's last intact JSON is
-  not a valid snapshot.
+- Damaged history stops the upgrade of the whole store: a revision that is missing, is not JSON or
+  belongs to another row, a damaged receipt, or a latest revision that is not a valid snapshot. The
+  `revision_corrupt` error names the project and the revision or receipt. The old store is unchanged,
+  so an older build can still open it. Nothing is skipped or repaired automatically.
 - The backup is never deleted automatically and needs as much disk space as the old store.
 - Older builds refuse a version 3 store. Stop older servers before the upgrade, because they check the
   version only at start.
