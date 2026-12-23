@@ -27,6 +27,8 @@ const COMMANDS: Record<string, string> = {
   connect_sockets: 'Connect sockets',
   disconnect_sockets: 'Disconnect sockets',
   remove_joint: 'Remove joint',
+  define_outline: 'Save outline',
+  remove_outline: 'Remove outline',
   define_node: 'Define step',
   remove_node: 'Remove step',
   rollback: 'Roll back',

@@ -1,5 +1,6 @@
 // Transport to the VES API. In a browser the dev proxy adds the token. In the desktop shell the
 // Rust side makes the request, so the token never reaches the page in either case.
+import { specVersion } from './model';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import type {
   Assembly,
@@ -16,18 +17,23 @@ import type {
   Mate,
   MateRef,
   Material,
+  Outline,
+  OutlineRef,
   PartDefinition,
   PartInstance,
   ProjectSummary,
   RevisionSummary,
   Snapshot,
+  VehicleSpec,
 } from './contracts.gen';
 
 /** Responses always carry defaulted fields, which the schema marks optional for requests. */
 export type Full<T> = T extends object ? { [K in keyof T]-?: Full<T[K]> } : T;
 export type AssemblyData = Full<Assembly>;
-/** The API leaves assembly and graph out until the first edit to them. */
-export type Project = Full<Omit<Snapshot, 'assembly' | 'graph'>> & {
+export type OutlineData = Full<Outline>;
+/** The API leaves assembly, graph and outlines out until the first edit to them. */
+export type Project = Full<Omit<Snapshot, 'assembly' | 'graph' | 'outlines'>> & {
+  outlines?: OutlineData[];
   assembly?: AssemblyData;
   graph?: Full<GenerationGraph>;
 };
@@ -39,6 +45,7 @@ export type JobData = Full<Job>;
 export type JobType = { name: string; available: boolean };
 
 export type Edit =
+  | { operation: 'set_vehicle_spec'; args: VehicleSpec }
   | { operation: 'define_material'; args: Material }
   | { operation: 'define_part'; args: PartDefinition }
   | { operation: 'attach_component'; args: PartInstance }
@@ -46,7 +53,9 @@ export type Edit =
   | { operation: 'define_joint'; args: Joint }
   | { operation: 'connect_sockets'; args: Mate }
   | { operation: 'disconnect_sockets'; args: MateRef }
-  | { operation: 'remove_joint'; args: JointRef };
+  | { operation: 'remove_joint'; args: JointRef }
+  | { operation: 'define_outline'; args: Outline }
+  | { operation: 'remove_outline'; args: OutlineRef };
 
 /** status 0 means no answer arrived, so the outcome of a write is unknown. */
 export class ApiError extends Error {
@@ -102,8 +111,11 @@ async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown):
 // eslint-disable-next-line -- any JSON
 function refusal(status: number, data: any) {
   if (data?.error?.code) return new ApiError(status, data.error.code, data.error.message);
-  const detail = Array.isArray(data?.detail)
-    ? data.detail.map((d: { msg: string }) => d.msg.replace(/^Value error, /, '')).join('; ')
+  // The service tries a command against every kind it knows, and lists what each of them refused.
+  const all = Array.isArray(data?.detail) ? data.detail : null;
+  const own = all?.filter((d: { loc: unknown[] }) => /\bOutline\]$/.test(String(d.loc[2])) && d.loc.length === 3);
+  const detail = all
+    ? (own.length ? own : all).map((d: { msg: string }) => d.msg.replace(/^Value error, /, '')).join('; ')
     : (data?.detail ?? data?.error ?? `Request failed with status ${status}`);
   return new ApiError(status, 'rejected', String(detail));
 }
@@ -173,7 +185,7 @@ export const api = {
 /** Build one command. Keep the object and resend it unchanged if the outcome is unknown. */
 export function toCommand(projectId: string, baseRevision: number, edit: Edit): Command {
   return {
-    schema_version: '1.1',
+    schema_version: edit.operation === 'set_vehicle_spec' ? specVersion(edit.args) : edit.operation.endsWith('_outline') ? '1.3' : '1.1',
     project_id: projectId,
     base_revision: baseRevision,
     idempotency_key: crypto.randomUUID(),
