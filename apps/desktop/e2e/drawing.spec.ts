@@ -178,3 +178,116 @@ test('every fixed view shows its drawing upright and unmirrored', async ({ page 
     expect(left[1], view).toBeGreaterThan(height / 2); // The squares are in the lower half.
   }
 });
+
+/** Left, right, top and bottom of what differs between two canvas pictures. */
+async function difference(page: Page, a: Buffer, b: Buffer) {
+  return page.evaluate(
+    async (files) => {
+      const [one, two] = await Promise.all(
+        files.map(async (data) => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${data}`;
+          await image.decode();
+          const canvas = document.createElement('canvas');
+          canvas.width = image.width;
+          canvas.height = image.height;
+          const ink = canvas.getContext('2d')!;
+          ink.drawImage(image, 0, 0);
+          return ink.getImageData(0, 0, image.width, image.height);
+        }),
+      );
+      const [xs, ys]: number[][] = [[], []];
+      for (let i = 0; i < one.data.length; i += 4) {
+        const gap = [0, 1, 2].reduce((sum, k) => sum + Math.abs(one.data[i + k] - two.data[i + k]), 0);
+        if (gap < 60) continue;
+        xs.push((i / 4) % one.width);
+        ys.push(Math.floor(i / 4 / one.width));
+      }
+      const ends = (v: number[]) => [v.reduce((m, n) => Math.min(m, n)), v.reduce((m, n) => Math.max(m, n)) + 1];
+      return { x: ends(xs), y: ends(ys) };
+    },
+    [a.toString('base64'), b.toString('base64')],
+  );
+}
+
+test('a scaled drawing lines up with a part of known size in every fixed view', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.goto('/');
+  await page.getByLabel('New project').fill('Known size');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Load synthetic sample' }).click();
+  await expect(page.getByTestId('notice')).toContainText('Loaded the synthetic sample', { timeout: 30_000 });
+
+  // Work out the part's corners from the saved project, not from the window.
+  const { assembly } = await (
+    await page.request.get(`/v1/projects/${page.url().split('/').pop()}/snapshot`)
+  ).json();
+  const slug = 'battery-tray';
+  const start = assembly.instances.find((i: { slug: string }) => i.slug === slug);
+  const { bounds } = assembly.parts.find((p: { part_id: string }) => p.part_id === start.part_id);
+  let at = [0, 0, 0];
+  for (let i = start; i; i = assembly.instances.find((p: { instance_id: string }) => p.instance_id === i.parent_id)) {
+    expect(i.transform.rotation_xyzw, 'the sums below ignore rotation').toEqual([0, 0, 0, 1]);
+    at = at.map((v, k) => v + i.transform.translation_mm[k]);
+  }
+  const low = at.map((v, k) => v + bounds.minimum_mm[k]);
+  const high = at.map((v, k) => v + bounds.maximum_mm[k]);
+  const [X, Y, Z] = [0, 1, 2];
+
+  const item = page.getByRole('treeitem', { name: new RegExp(`^${slug}(,|$)`) });
+  await item.click();
+  await page.getByRole('button', { name: 'Isolate' }).click();
+  await page.keyboard.press('Escape'); // The selection outline is wider than the part.
+  await page.getByRole('button', { name: 'Drawing' }).click();
+  const panel = page.getByRole('complementary', { name: 'Drawing' });
+  const buffer = await picture(page);
+  const canvas = page.locator('canvas');
+  const type = (name: string, value: number) => panel.getByLabel(name).fill(String(value));
+
+  // For each view: the part's left end, right end and bottom, seen from that side.
+  for (const [view, across, left, right, up, bottom] of [
+    ['Front', 'Y', low[Y], high[Y], 'Z', low[Z]],
+    ['Rear', 'Y', high[Y], low[Y], 'Z', low[Z]],
+    ['Left', 'X', high[X], low[X], 'Z', low[Z]],
+    ['Right', 'X', low[X], high[X], 'Z', low[Z]],
+    ['Top', 'Y', high[Y], low[Y], 'X', low[X]],
+  ] as const) {
+    await page.getByRole('button', { name: view, exact: true }).click();
+    await expect(panel.getByRole('heading', { name: `Drawing, ${view.toLowerCase()} view` })).toBeVisible();
+    await panel.locator('input[type=file]').setInputFiles({ name: `${view}.png`, mimeType: 'image/png', buffer });
+    // The squares become the part's two bottom corners.
+    await type('Point A X in pixels', 100);
+    await type('Point A Y in pixels', 150);
+    await type('Point B X in pixels', 300);
+    await type('Point B Y in pixels', 150);
+    await type('Distance from A to B in millimetres', Math.abs(right - left));
+    await panel.getByRole('button', { name: 'Set scale' }).click();
+    await type(`Point A ${across} in millimetres`, left);
+    await type(`Point A ${up} in millimetres`, bottom);
+    await panel.getByRole('button', { name: 'Over' }).click();
+    await panel.getByRole('slider', { name: 'Opacity' }).fill('1');
+    await page.getByRole('button', { name: 'Fit', exact: true }).click();
+    const [a, b] = await squares(page);
+
+    // Find the part on the screen by hiding it, with the drawing off and the camera untouched.
+    await panel.getByRole('checkbox', { name: 'Show drawing' }).uncheck();
+    const eye = item.locator('.eye');
+    await page.mouse.move(0, 0);
+    const shown = await canvas.screenshot();
+    await eye.click();
+    await page.mouse.move(0, 0);
+    const part = await difference(page, shown, await canvas.screenshot());
+    await eye.click();
+    await panel.getByRole('checkbox', { name: 'Show drawing' }).check();
+
+    for (const [got, want] of [
+      [a[0], part.x[0]],
+      [b[0], part.x[1]],
+      [a[1], part.y[1]],
+      [b[1], part.y[1]],
+    ]) {
+      expect(Math.abs(got - want), `${view}: ${got} and ${want}`).toBeLessThan(2);
+    }
+    expect(part.x[1] - part.x[0], view).toBeGreaterThan(80); // Large enough for the check to mean something.
+  }
+});
