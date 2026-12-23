@@ -170,13 +170,6 @@ def test_vehicle_id_preserved_and_no_construction_status(service):
         {"width_mm": float("inf")},
         {"height_mm": -1},
         {"length_mm": 100, "wheelbase_mm": 101},
-        {
-            "length_mm": 4600,
-            "wheelbase_mm": 2700,
-            "front_overhang_mm": 900,
-            "rear_overhang_mm": 900,
-        },
-        {"width_mm": 1800, "track_mm": 1900},
         {"unknown_reasons": {}},
         {"made_up": 1},
     ],
@@ -249,9 +242,18 @@ def test_new_vehicle_details_need_schema_1_4(service, change):
 
 
 @pytest.mark.parametrize(
-    "change", [{"tyre_diameter_mm": 640}, {"tyre_width_mm": 205, "construction": "unibody"}]
+    "change",
+    [
+        {"tyre_diameter_mm": 640},
+        {"tyre_width_mm": 205, "construction": "unibody"},
+        # Sizes that do not fit together are saved. The check of the vehicle reports them.
+        sizes(4601.1),
+        sizes(4598.9),
+        {"width_mm": 1510, **TRACKS},
+        {"width_mm": 1510, "track_mm": 1520},
+    ],
 )
-def test_tyre_sizes_need_schema_1_5(service, change):
+def test_tyres_and_sizes_that_disagree_need_schema_1_5(service, change):
     initial = project(service)
 
     def save(version, base, key, args):
@@ -265,11 +267,9 @@ def test_tyre_sizes_need_schema_1_5(service, change):
     assert saved.schema_version == "1.5"
     assert service.get_project(initial.project_id) == saved
     assert saved.vehicle_spec.model_dump(mode="json") == detailed
-    # Without the tyre sizes, a build that knows only 1.4 can read the project again.
-    left = {name: value for name, value in detailed.items() if not name.startswith("tyre_")}
-    without = save("1.5", 1, "without", left)
-    assert without.schema_version == ("1.4" if "construction" in change else "1.0")
-    assert without.vehicle_spec.model_dump(mode="json") == left
+    # Without them, older builds can read the project again.
+    plain = spec(vehicle_id=detailed["vehicle_id"]).model_dump(mode="json")
+    assert save("1.5", 1, "plain", plain).schema_version == "1.0"
 
 
 def test_older_specs_keep_their_exact_content(service):
@@ -291,12 +291,10 @@ def test_older_specs_keep_their_exact_content(service):
         {"body_type": "sedan"},
         {"track_mm": 1500, **TRACKS},
         {"track_mm": 1500, "front_track_mm": 1500},
-        {"width_mm": 1510, **TRACKS},
         {"front_track_mm": 0},
         {"tyre_width_mm": 0},
         {"tyre_diameter_mm": 406.4, "rim_diameter_in": 16},
-        sizes(4601.1),
-        sizes(4598.9),
+        {"length_mm": 2700, "wheelbase_mm": 2700},
     ],
 )
 def test_wrong_vehicle_details_are_refused(change):

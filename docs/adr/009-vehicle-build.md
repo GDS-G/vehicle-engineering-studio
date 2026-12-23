@@ -48,6 +48,12 @@ Something `missing` does not always stop a build. Without the tyre sizes of sche
 what needs them, such as the wheel openings, and the result is `incomplete`. It never assumes them. Only
 `buildable` says whether a build can start.
 
+The app reports flaws of a design and does not reject it. Only input from which nothing can be built is
+refused. Since schema 1.5 a project can therefore hold a length that is not wheelbase plus overhangs, or a
+track wider than the vehicle. The generator reports each as a conflict that names both numbers. Length and
+wheelbase stay, and the overhangs give way, in the ratio of the side outline if there is one. A wheelbase that
+is not shorter than the length, or a tyre that is not larger than its rim, is still refused.
+
 Submitting asks the same quick question, before it takes the write lock of the store, and refuses a job that can only fail: `nothing_to_build`, or
 `unsuitable_folder` when drawings of a real vehicle would end up inside a Git checkout.
 

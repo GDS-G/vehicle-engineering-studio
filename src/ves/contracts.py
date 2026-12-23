@@ -81,9 +81,16 @@ class VehicleSpec(Contract):
             return 0.0
         return abs(self.length_mm - sum(parts))
 
+    def disagrees(self) -> bool:
+        """Sizes that do not fit together but can still be built. Before schema 1.5 they were
+        refused. The generator reports them as conflicts."""
+        tracks = (self.track_mm, self.front_track_mm, self.rear_track_mm)
+        wide = self.width_mm is not None and max(t or 0 for t in tracks) > self.width_mm
+        return wide or round(self.length_gap(), 6) > LENGTH_GAP_MM  # 4500.1 - 4499.1 is not 1.
+
     def version(self) -> SchemaVersion:
         """The first schema version that can hold this specification."""
-        if (self.tyre_diameter_mm, self.tyre_width_mm) != (None, None):
+        if (self.tyre_diameter_mm, self.tyre_width_mm) != (None, None) or self.disagrees():
             return "1.5"
         new = (self.construction, self.body_type, self.front_track_mm, self.rear_track_mm)
         return "1.0" if new == (None,) * 4 and self.length_gap() <= 0.01 else "1.4"
@@ -106,16 +113,11 @@ class VehicleSpec(Contract):
                 continue
             if getattr(self, name) is None and not self.unknown_reasons.get(name):
                 raise ValueError(f"{name} needs an explicit unknown reason")
-        if round(self.length_gap(), 6) > LENGTH_GAP_MM:  # 4500.1 - 4499.1 is not exactly 1.
-            raise ValueError("length must equal wheelbase plus both overhangs within 1 mm")
         if self.length_mm is not None and self.wheelbase_mm is not None:
             if self.wheelbase_mm >= self.length_mm:
                 raise ValueError("wheelbase must be shorter than length")
         if self.track_mm is not None and tracks != (None, None):
             raise ValueError("Give track_mm for both axles, or front_track_mm and rear_track_mm")
-        for track in (self.track_mm, *tracks):
-            if None not in (track, self.width_mm) and track > self.width_mm:
-                raise ValueError("track cannot exceed overall width")
         if None not in (self.tyre_diameter_mm, self.rim_diameter_in):
             if self.tyre_diameter_mm <= self.rim_diameter_in * 25.4:
                 raise ValueError("tyre diameter must be larger than the rim diameter")
@@ -216,7 +218,10 @@ class Command(Contract):
         if isinstance(self.args, VehicleSpec | GraphNode):
             needed = self.args.version()
             if self.schema_version < needed == "1.5":
-                raise ValueError("tyre_diameter_mm and tyre_width_mm need schema_version 1.5")
+                raise ValueError(
+                    "tyre sizes, a length more than 1 mm off wheelbase plus overhangs, and a track "
+                    "wider than the vehicle need schema_version 1.5"
+                )
             if self.schema_version < needed:
                 raise ValueError(
                     "construction, body_type, separate tracks and a length that differs by more "
