@@ -8,7 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from ves.contracts import Command, CreateProject, JobRequest, VehicleSpec
-from ves.graph import GenerationGraph, GraphNode, SpecField, topological_order
+from ves.graph import SPEC_FIELDS_1_4, GenerationGraph, GraphNode, SpecField, topological_order
 from ves.jobs import JOB_TYPES, JobRunner, JobService
 from ves.service import DomainError, ProjectService
 
@@ -173,7 +173,26 @@ def test_invalid_graph_edits_leave_revision_unchanged(studio, vehicle):
 def test_spec_fields_match_vehicle_dimensions():
     assert set(DIMENSIONS) == {
         n for n in VehicleSpec.model_fields if n.endswith("_mm") or n.endswith("_in")
-    }
+    } | {"construction", "body_type"}
+
+
+def test_nodes_that_read_the_new_details_need_schema_1_4(studio):
+    identity = str(uuid4())
+    old = spec(identity, wheelbase_mm=2700)
+    assert studio.do("define_node", node("rim", spec_fields=["track_mm"])).schema_version == "1.2"
+    for name in sorted(SPEC_FIELDS_1_4):
+        with pytest.raises(ValidationError, match="need schema_version 1.4"):
+            studio.do("define_node", node("axle", spec_fields=[name]), version="1.3")
+    axle = node("axle", spec_fields=["front_track_mm"])
+    assert studio.do("define_node", axle, version="1.4").schema_version == "1.4"
+
+    studio.do("set_vehicle_spec", {**old, "front_track_mm": 1500}, version="1.4")
+    studio.mark_built()
+    assert studio.dirty() == []
+    studio.do("set_vehicle_spec", {**old, "front_track_mm": 1510}, version="1.4")
+    assert studio.dirty() == ["axle"]
+    studio.do("set_vehicle_spec", old)
+    assert studio.do("remove_node", {"node_id": "axle"}).schema_version == "1.2"
 
 
 def test_node_jobs_build_in_order_with_frozen_inputs(studio):

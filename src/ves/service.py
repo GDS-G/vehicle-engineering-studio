@@ -22,7 +22,6 @@ from pydantic import ValidationError
 
 from ves.assembly import Assembly, Finding, inspect_assembly
 from ves.contracts import (
-    OPERATIONS,
     Artifact,
     Checkpoint,
     Command,
@@ -31,6 +30,7 @@ from ves.contracts import (
     ProjectSummary,
     RevisionSummary,
     Snapshot,
+    content_version,
 )
 from ves.graph import GenerationGraph, GraphStatus, dirty_nodes, fingerprints
 
@@ -49,6 +49,8 @@ def canonical(value) -> str:
 
 
 STORE_VERSION = 3
+# What a rollback restores, in the order of content_version.
+CONTENT = ("vehicle_spec", "assembly", "graph", "outlines")
 LOCK_TIMEOUT_S = 10
 
 TABLES = """
@@ -605,7 +607,7 @@ class ProjectService:
             if args.revision >= current.revision:
                 raise DomainError("rollback_target", "Roll back to an earlier revision")
             target = self._snapshot(db, project_id, args.revision)
-            for name in ("schema_version", "vehicle_spec", "assembly", "graph", "outlines"):
+            for name in CONTENT:
                 changes[name] = getattr(target, name)
         elif command.operation in ("define_node", "remove_node"):
             nodes = current.graph.nodes if current.graph else []
@@ -613,7 +615,10 @@ class ProjectService:
                 nodes = upsert(nodes, args, "node_id")
             else:
                 nodes = remove(nodes, args.node_id, "node_id", "Graph node")
-            changes["graph"] = {"nodes": [n.model_dump() for n in nodes]}
+            try:
+                changes["graph"] = GenerationGraph(nodes=nodes)
+            except ValidationError as error:
+                raise DomainError("invalid_graph", validation_reasons(error)) from error
         elif command.operation == "define_outline":
             changes["outlines"] = upsert(current.outlines or [], args, "outline_id")
         elif command.operation == "remove_outline":
@@ -625,14 +630,12 @@ class ProjectService:
                 self._require_next_revision(db, project_id, args.part_id, args.revision)
                 self._require_artifacts(args)
             changes["assembly"] = edit_assembly(current.assembly or Assembly(), command)
-        if command.operation != "rollback":
-            changes["schema_version"] = max(
-                current.schema_version, OPERATIONS[command.operation][1]
-            )
-        # Outlines go in as they are: checking the lines of a stored outline again takes long.
-        fields = {**current.model_dump(exclude={"outlines"}), "outlines": current.outlines}
+        # Content goes in as it is: checking the lines of a stored outline again takes long.
+        content = {name: changes.pop(name, getattr(current, name)) for name in CONTENT}
+        fields = {**current.model_dump(exclude=set(CONTENT)), **changes, **content}
+        fields["schema_version"] = content_version(*content.values())
         try:
-            return Snapshot.model_validate({**fields, **changes, "revision": current.revision + 1})
+            return Snapshot.model_validate({**fields, "revision": current.revision + 1})
         except ValidationError as error:
             code = "invalid_outline" if command.operation == "define_outline" else "invalid_graph"
             raise DomainError(code, validation_reasons(error)) from error
