@@ -7,16 +7,18 @@ import {
   crossing,
   curve,
   follow,
-  fromSide,
+  fromFlat,
+  halfWidths,
   halfway,
   insertPoint,
   nearest,
   outdated,
   pieces,
+  planProblem,
   problem,
   removePoint,
   toggleCorner,
-  toSide,
+  toFlat,
   type Outline,
 } from './outline';
 
@@ -122,14 +124,14 @@ it('keeps corners on their points when points come and go', () => {
 });
 
 it('reads both side views into one frame, and follows a corrected drawing', () => {
-  expect(toSide('left', [1300, 320])).toEqual([-1300, 320]);
-  expect(toSide('right', [1300, 320])).toEqual([1300, 320]);
-  expect(fromSide('left', toSide('left', [12, 34]))).toEqual([12, 34]);
+  expect(toFlat('left', [1300, 320])).toEqual([-1300, 320]);
+  expect(toFlat('right', [1300, 320])).toEqual([1300, 320]);
+  expect(fromFlat('left', toFlat('left', [12, 34]))).toEqual([12, 34]);
   const sheet = { width: 400, height: 200, turns: 0, scale: 2, at: [100, 50] } as Drawing;
   const from = basisOf('left', sheet);
-  const pixel = toSide('left', [100 + 2 * 30, 50 + 2 * 10]); // 30 right and 10 up of the middle.
+  const pixel = toFlat('left', [100 + 2 * 30, 50 + 2 * 10]); // 30 right and 10 up of the middle.
   const to = basisOf('left', { ...sheet, turns: 1, scale: 3, at: [0, 0] });
-  const [x, z] = fromSide('left', follow(pixel, from, to));
+  const [x, z] = fromFlat('left', follow(pixel, from, to));
   expect([x, z]).toEqual([-30, 90]); // Turned left, up points left and right points up.
   expect(outdated(from, to)).toBe(true);
   expect(outdated(from, { ...from })).toBe(false);
@@ -156,4 +158,56 @@ it('says where the smooth line goes past the outermost point', () => {
   const square: Point[] = [[0, 0], [1000, 0], [1000, 400], [0, 400]];
   expect(bulges(outline(square, [0, 1, 2, 3]))).toEqual([]);
   expect(bulges(outline(box(12, 0.5), [], false))).toEqual([]);
+});
+
+const plan: Point[] = [[2100, 0], [2060, 420], [1500, 820], [0, 900], [-1700, 780], [-2080, 300], [-2100, 0]];
+
+it('draws the same plan line as the generator', () => {
+  // Written by half_widths(points, [1]) in src/ves/outline.py. Without the corner the nose is cut.
+  const line = halfWidths(outline(plan, [1], false), 8);
+  expect(line.length).toBe(44);
+  same(line.slice(7, 13), [
+    [2065, 367.5], [2060, 420], [1994.371554, 482.486495], [1927.494092, 541.40542], [1859.367615, 596.756775],
+    [1789.992123, 648.54056],
+  ]);
+  same(line.slice(-4), [[-2080, 300], [-2088.502458, 264.815046], [-2095.289927, 228.96865], [-2100, 0]]);
+  const smooth = halfWidths(outline(plan, [], false), 8);
+  expect(smooth.length).toBe(39);
+  same(smooth.slice(0, 3), [[2100, 0], [2091.614623, 327.454738], [2077.60853, 374.765264]]);
+  // Traced from tail to nose it is the same line.
+  const turned = halfWidths(outline([...plan].reverse(), [], false), 8).reverse();
+  expect(worst(smooth, turned)).toBeLessThan(1e-6);
+  // So is a line with a square bumper, where the smooth piece goes back and forth in X (D80-1).
+  const bumper: Point[] = [
+    [2305, 0], [2300, 791], [2297, 940], [1078, 989], [341, 960], [-961, 975], [-975, 1029], [-2224, 950],
+    [-2281, 791], [-2306, 0],
+  ];
+  for (const corners of [[], [2, 5]]) {
+    const back = outline([...bumper].reverse(), corners.map((c) => 9 - c).reverse(), false);
+    same(halfWidths(back, 8).reverse(), halfWidths(outline(bumper, corners, false), 8));
+  }
+});
+
+it('names what is wrong with a plan outline', () => {
+  const check = (points: Point[], corners: number[] = [], done = true) =>
+    planProblem(outline(points, corners, false), done)?.text ?? null;
+  expect(check(plan)).toBeNull();
+  expect(check([...plan].reverse())).toBeNull();
+  expect(check(plan, [], false)).toBe('The line is not finished yet.');
+  expect(check([[2000, 0], [1000, -400], [0, 0]])).toBe('Point 2 is on the right half. Trace the left half only.');
+  expect(check([[2000, 0], [1000, 400], [1000, 500], [0, 0]])).toMatch(/^The line turns back at point 3\./);
+  expect(check([[2000, 0], [1000, 400], [1000, 400]])).toBe('Points 2 and 3 are in the same place.');
+  const dip: Point[] = [[1000, 600], [700, 5], [300, 5], [0, 600]];
+  expect(check(dip)).toMatch(/^The smooth line crosses the middle of the vehicle after point 2\./);
+  expect(check(dip, [1, 2])).toBeNull();
+  const swing: Point[] = [[79, 594], [-583, 194], [-1340, 800], [-1954, 120], [-2016, 144], [-2016.3, 735]];
+  expect(check(swing, [2, 5])).toMatch(/^The smooth line swings far past its points after point 5\./);
+  // The widest place is the only one where the line can go past the outermost point.
+  expect(bulges(outline(plan, [], false), 'plan').map((b) => [b.side, b.after])).toEqual([['widest place', 3]]);
+});
+
+it('reads both plan views into one frame', () => {
+  expect(toFlat('top', [-800, 1900])).toEqual([1900, 800]); // The left half is on the left, the nose is up.
+  expect(toFlat('under', [800, 1900])).toEqual([1900, 800]);
+  expect(fromFlat('top', [1900, 800])).toEqual([-800, 1900]);
 });

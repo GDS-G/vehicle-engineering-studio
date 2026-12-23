@@ -18,6 +18,8 @@ export type DrawingTask = 'mark' | 'place' | 'outline' | null;
 type Props = {
   view: FixedView | null;
   drawings: Partial<Record<FixedView, Drawing>>;
+  /** A new picture for this view is on its way, so changes to the old one would be lost. */
+  reading: boolean;
   task: DrawingTask;
   onTask: (task: DrawingTask) => void;
   onLoad: (view: FixedView, file: File) => Promise<void>;
@@ -82,7 +84,7 @@ export function NumberField({
   );
 }
 
-export function DrawingPanel({ view, drawings, task, onTask, onLoad, onChange, onRemove, children }: Props) {
+export function DrawingPanel({ view, drawings, reading, task, onTask, onLoad, onChange, onRemove, children }: Props) {
   const drawing = view && drawings[view];
   return (
     <aside className="drawing panel" aria-label="Drawing">
@@ -97,17 +99,24 @@ export function DrawingPanel({ view, drawings, task, onTask, onLoad, onChange, o
             <p>Choose Front, Rear, Left, Right, Top or Under. Each view has its own drawing.</p>
           </div>
         )}
-        {view && drawing && (
-          <Adjust
-            key={`${view} ${drawing.name}`}
-            view={view}
-            drawing={drawing}
-            task={task}
-            onTask={onTask}
-            onChange={(next) => onChange(view, next)}
-          />
+        {reading && (
+          <p className="group" role="status">
+            Reading the drawing…
+          </p>
         )}
-        {children}
+        <fieldset className="plain" disabled={reading}>
+          {view && drawing && (
+            <Adjust
+              key={`${view} ${drawing.name}`}
+              view={view}
+              drawing={drawing}
+              task={task}
+              onTask={onTask}
+              onChange={(next) => onChange(view, next)}
+            />
+          )}
+          {children}
+        </fieldset>
         <p className="hint">
           Drawings stay on this computer. The studio does not upload or save them, so load them again each
           time you open the project.

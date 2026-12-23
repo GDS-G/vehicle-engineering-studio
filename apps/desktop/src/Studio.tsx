@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import type { Hold } from './App';
 import { Dock } from './Dock';
 import {
   flatten,
@@ -15,7 +16,7 @@ import { shapeOf } from './exported';
 import { Inspector } from './Inspector';
 import { EMPTY, number, subtree, vector, worldMatrices, type Vec3 } from './model';
 import { OutlinePanel, outlineKey } from './OutlinePanel';
-import { basisOf, fromSide, sideView, toSide } from './outline';
+import { basisOf, fromFlat, kindOf, outlineView, toFlat } from './outline';
 import { remember } from './recent';
 import type { OutlineEvent, Pick, SceneState, StudioScene, View } from './scene';
 import { Tree } from './Tree';
@@ -34,7 +35,12 @@ const VIEWS: [View, string, string][] = [
   ['under', 'Under', '6'],
 ];
 
-export function Studio({ projectId, onClose }: { projectId: string; onClose: () => void }) {
+/** A press this near the centre plane means the centre plane, in millimetres. */
+const CENTRE = 20;
+
+type Props = { projectId: string; hold: RefObject<Hold>; onClose: () => void };
+
+export function Studio({ projectId, hold, onClose }: Props) {
   const state = useProject(projectId);
   const { latest, past, shown: data, draft } = state;
   const exports = useExport(projectId, state.setNotice);
@@ -50,16 +56,21 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
   // The fixed view the camera is in. The scene reports it, so a rotated view has none.
   const [view, setView] = useState<FixedView | null>(null);
   const [drawings, setDrawings] = useState<Partial<Record<FixedView, Drawing>>>({});
+  /** Views whose next picture is still being read. */
+  const [reading, setReading] = useState<Partial<Record<FixedView, boolean>>>({});
   const [drawingOpen, setDrawingOpen] = useState(false);
   const [drawingTask, setDrawingTask] = useState<DrawingTask>(null);
   const sheet = view ? drawings[view] : undefined;
   const drawn = sheet?.visible ? sheet : undefined;
-  const editor = useOutline();
-  const { outline, act } = editor;
-  const side = sideView(view);
+  const [sideOutline, planOutline] = [useOutline('side'), useOutline('plan')];
+  const flatView = outlineView(view);
+  const editor = flatView && kindOf(flatView) === 'plan' ? planOutline : sideOutline;
+  const { outline, done, act } = editor;
   const editing = drawingTask === 'outline';
-  const [leaving, setLeaving] = useState(false);
+  /** What to do if the person leaves without saving. */
+  const [leaving, setLeaving] = useState<{ leave: () => void } | null>(null);
   const traced = outline.points.length > 0;
+  const unsaved = [sideOutline, planOutline].filter((e) => e.outline.points.length > 0).length;
   const scene = useRef<StudioScene | null>(null);
   const asked = useRef<Partial<Record<FixedView, number>>>({});
 
@@ -87,11 +98,15 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
   }, [placed]);
 
   useEffect(() => {
-    if (!traced) return setLeaving(false);
+    if (!unsaved) return setLeaving(null);
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [traced]);
+    hold.current = (leave) => setLeaving({ leave });
+    return () => {
+      window.removeEventListener('beforeunload', warn);
+      hold.current = null;
+    };
+  }, [unsaved > 0, hold]);
 
   useEffect(() => setDrawingTask(null), [view, drawn?.visible, drawn?.image]);
 
@@ -109,21 +124,22 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
   const preview = !past && draft ? draftValue(draft) : null;
   const previewKey = preview?.join();
   const tracedLine = useMemo<SceneState['outline']>(() => {
-    if (!side || (!traced && !editing)) return undefined;
-    const flat = (p: Point) => fromSide(side, p);
+    if (!flatView || (!traced && !editing)) return undefined;
+    const flat = (p: Point) => fromFlat(flatView, p);
     const at = editor.wrong?.at;
     return {
-      view: side,
+      view: flatView,
       points: outline.points.map(flat),
       corners: outline.corners,
-      closed: outline.closed,
+      done,
       line: editor.line.map(flat),
+      mirror: editor.kind === 'plan' ? editor.line.map(([x, y]) => flat([x, -y])) : [],
       wrong: at && flat(at),
       doubts: editing ? editor.bulges.map((b) => flat(b.at)) : [],
       selected: editing ? editor.selected : null,
       editing,
     };
-  }, [side, traced, editing, outline, editor.line, editor.wrong, editor.bulges, editor.selected]);
+  }, [flatView, traced, editing, outline, done, editor.kind, editor.line, editor.wrong, editor.bulges, editor.selected]);
   const sceneState = useMemo<SceneState>(
     () => ({
       assembly,
@@ -164,27 +180,32 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
   );
   const onOutline = useCallback(
     (event: OutlineEvent) => {
-      if (!side) return;
+      if (!flatView) return;
+      const plan = kindOf(flatView) === 'plan';
+      const spotOf = (at: Point): Point => {
+        const [x, v] = toFlat(flatView, at);
+        return [x, plan && Math.abs(v) <= CENTRE ? 0 : v];
+      };
       if (event.type === 'point') {
         const last = outline.points.length - 1;
-        if (!outline.closed && event.index === 0 && last >= 2) act({ type: 'close' });
+        if (!done && (plan ? last >= 1 && event.index === last : last >= 2 && event.index === 0)) act({ type: 'close' });
         else act({ type: 'select', index: event.index });
       } else if (event.type === 'drag') {
         act({
           type: 'move',
           index: event.index,
-          at: toSide(side, event.at),
+          at: spotOf(event.at),
           tag: `drag ${event.index}`,
-          on: drawn ? basisOf(side, drawn) : null,
+          on: drawn ? basisOf(flatView, drawn) : null,
         });
         if (event.done) act({ type: 'settle' });
       } else if (event.type === 'double') {
-        const spot = outline.closed ? editor.nearest(toSide(side, event.at)) : null;
+        const spot = done ? editor.nearest(toFlat(flatView, event.at)) : null;
         if (spot && spot.gap <= event.reach) act({ type: 'insert', index: spot.after + 1, at: spot.at });
-      } else if (outline.closed) act({ type: 'select', index: null });
-      else if (drawn) act({ type: 'add', at: toSide(side, event.at), on: basisOf(side, drawn) });
+      } else if (done) act({ type: 'select', index: null });
+      else if (drawn) act({ type: 'add', at: spotOf(event.at), on: basisOf(flatView, drawn) });
     },
-    [side, drawn, outline, act, editor.nearest],
+    [flatView, drawn, outline, done, act, editor.nearest],
   );
   function changeDrawing(of: FixedView, next: Drawing | null) {
     setDrawings((old) => ({ ...old, [of]: next ?? undefined }));
@@ -192,11 +213,14 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
   async function loadDrawing(of: FixedView, file: File) {
     // A large file can take longer than the next one, so only the latest request for a view counts.
     const request = askDrawing(of);
+    setReading((old) => ({ ...old, [of]: true }));
     try {
       const next = await readDrawing(file, scene.current?.extent(of) ?? null);
       if (request === asked.current[of]) changeDrawing(of, next);
     } catch (error) {
       if (request === asked.current[of]) throw error;
+    } finally {
+      if (request === asked.current[of]) setReading((old) => ({ ...old, [of]: false }));
     }
   }
   function askDrawing(of: FixedView) {
@@ -204,6 +228,7 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
   }
   function removeDrawing(of: FixedView) {
     askDrawing(of);
+    setReading((old) => ({ ...old, [of]: false }));
     changeDrawing(of, null);
   }
   function startDrawingTask(task: DrawingTask) {
@@ -311,12 +336,12 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
   return (
     <div className="studio">
       <header className="topbar">
-        <button onClick={() => (traced ? setLeaving(true) : onClose())}>All projects</button>
+        <button onClick={() => (unsaved ? setLeaving({ leave: onClose }) : onClose())}>All projects</button>
         {leaving && (
           <span className="past" role="alert">
-            The outline is not saved and will be lost.
-            <button onClick={onClose}>Leave anyway</button>
-            <button autoFocus onClick={() => setLeaving(false)}>
+            {unsaved > 1 ? 'The outlines are' : 'The outline is'} not saved and will be lost.
+            <button onClick={leaving.leave}>Leave anyway</button>
+            <button autoFocus onClick={() => setLeaving(null)}>
               Stay
             </button>
           </span>
@@ -399,7 +424,7 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
               onPick={onPick}
               onMark={onMark}
               onOutline={onOutline}
-              onKey={(event) => Boolean(side && editing && outlineKey(event, side, editor))}
+              onKey={(event) => Boolean(flatView && editing && outlineKey(event, flatView, editor))}
               onView={setView}
               onBroken={exports.fail}
               nameOf={nameOf}
@@ -467,15 +492,17 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
             <DrawingPanel
               view={view}
               drawings={drawings}
+              reading={Boolean(view && reading[view])}
               task={drawingTask}
               onTask={startDrawingTask}
               onLoad={loadDrawing}
               onChange={changeDrawing}
               onRemove={removeDrawing}
             >
-              {side && (sheet || traced) && (
+              {flatView && (sheet || traced) && (
                 <OutlinePanel
-                  view={side}
+                  key={editor.kind}
+                  view={flatView}
                   drawing={sheet}
                   spec={project.vehicle_spec}
                   editor={editor}

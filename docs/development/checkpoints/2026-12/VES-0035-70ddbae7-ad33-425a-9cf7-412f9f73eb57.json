@@ -1,0 +1,53 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "Review finding D80-1 on PR 80: a plan line traced from tail to nose is now cut from nose to tail, as in the generator, so it keeps its shape when it is saved and turned round.",
+  "design_refs": [
+    "Review D80-1 by VES_Foundation_Review, 2026-12-23"
+  ],
+  "tests": [
+    {
+      "command": "new unit test with the reviewer's example, before the fix",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "The two directions gave different lines."
+    },
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "36 unit tests."
+    },
+    {
+      "command": "npm run build && npx playwright test --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "38 browser tests on Linux, one with a real Blender export."
+    },
+    {
+      "command": "comparison with half_widths of PR 72 at b428050",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "5000 random lines traced from tail to nose, half of them with a step at the nose, run once by hand: equal to 2e-12 mm."
+    }
+  ],
+  "risks": [
+    "CI has not run on this fix yet.",
+    "On wild random lines a point added at the widest place can make the line swing too far; not seen on car-like ones (reviewer)."
+  ],
+  "next_action": "Retest of D80-1 by VES_Foundation_Review. Then connect saving when VES-0034 is merged.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "70ddbae7-ad33-425a-9cf7-412f9f73eb57",
+  "timestamp_utc": "2026-12-23T14:29:34.860451+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "3f8893c16245dd03febe5bf6323507622a0fee20",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
