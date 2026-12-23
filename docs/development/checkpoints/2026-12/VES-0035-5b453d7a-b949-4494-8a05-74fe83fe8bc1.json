@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "Rest of D98-3 from the review of PR 98: if the project holds the source text that this window sent, the person's present text applies as it stands. If somebody else only added to a text, the addition is kept behind it.",
+  "design_refs": [
+    "Owner's decision through the lead, 2026-12-23: the written sizes apply, and drawings are fitted to them"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "47 unit tests, one new; it fails without the fix."
+    },
+    {
+      "command": "npm run build && npx playwright test --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "54 browser tests on Linux, one extended with the source text, one with a real Blender export."
+    }
+  ],
+  "risks": [
+    "CI has not run on this change yet.",
+    "The service still allows only 0.01 mm between the length and its parts; 1 mm follows with schema 1.4.",
+    "Construction, body type and two tracks are not in the contract yet.",
+    "Not tried with a real vehicle or in the real desktop window."
+  ],
+  "next_action": "Retest of PR 98 by the reviewer. Then the Build button on top of VES-0036.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "5b453d7a-b949-4494-8a05-74fe83fe8bc1",
+  "timestamp_utc": "2026-12-23T16:33:08.834043+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "c5bb7048af4323576ea2ce7ec49818181cb1a0a3",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

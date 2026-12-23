@@ -44,6 +44,13 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libegl1 libgl1 libice6 libsm6 \
             libxfixes3 libxi6 libxkbcommon0 libxrender1 libxxf86vm1
+      - name: Get the stored copy of the tools
+        if: runner.os == 'Linux'
+        # Without a copy the next step downloads them.
+        uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae
+        with:
+          path: Build/toolchain
+          key: toolchain-${{ runner.os }}-${{ hashFiles('src/ves/mesh/toolchain.py') }}
       - name: Install pinned Blender and glTF Validator
         if: runner.os == 'Linux'
         working-directory: .
