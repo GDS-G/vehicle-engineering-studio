@@ -1,0 +1,134 @@
+{
+  "schema_version": "ves.cad.recipe.v1",
+  "purpose": "synthetic_test",
+  "part_id": "8a40554b-e981-5b5e-a535-8acda778feaf",
+  "revision": 1,
+  "slug": "synthetic-loft",
+  "family": "test-loft",
+  "provenance": "SYNTHETIC TEST VALUES. Invented for CAD kernel tests; not vehicle data or a reference.",
+  "parameters": {
+    "section-0-x-mm": 0.0,
+    "section-0-center-y-mm": 0.0,
+    "section-0-center-z-mm": 40.0,
+    "section-0-y-radius-mm": 60.0,
+    "section-0-z-radius-mm": 25.0,
+    "section-1-x-mm": 150.0,
+    "section-1-center-y-mm": 20.0,
+    "section-1-center-z-mm": 70.0,
+    "section-1-y-radius-mm": 90.0,
+    "section-1-z-radius-mm": 45.0,
+    "section-2-x-mm": 300.0,
+    "section-2-center-y-mm": 0.0,
+    "section-2-center-z-mm": 50.0,
+    "section-2-y-radius-mm": 50.0,
+    "section-2-z-radius-mm": 30.0
+  },
+  "steps": [
+    {
+      "op": "loft",
+      "id": "pod",
+      "sections": [
+        {
+          "profile": {
+            "kind": "ellipse",
+            "x_radius": 60.0,
+            "y_radius": 25.0,
+            "center": [
+              0.0,
+              40.0
+            ]
+          },
+          "placement": {
+            "translation_mm": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation_xyzw": [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "profile": {
+            "kind": "ellipse",
+            "x_radius": 90.0,
+            "y_radius": 45.0,
+            "center": [
+              20.0,
+              70.0
+            ]
+          },
+          "placement": {
+            "translation_mm": [
+              150.0,
+              0.0,
+              0.0
+            ],
+            "rotation_xyzw": [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ]
+          }
+        },
+        {
+          "profile": {
+            "kind": "ellipse",
+            "x_radius": 50.0,
+            "y_radius": 30.0,
+            "center": [
+              0.0,
+              50.0
+            ]
+          },
+          "placement": {
+            "translation_mm": [
+              300.0,
+              0.0,
+              0.0
+            ],
+            "rotation_xyzw": [
+              0.5,
+              0.5,
+              0.5,
+              0.5
+            ]
+          }
+        }
+      ],
+      "ruled": false
+    }
+  ],
+  "expected_solids": 1,
+  "sockets": [
+    {
+      "socket_id": "fc62d274-26d1-5476-8495-1d59c586622b",
+      "name": "base",
+      "role": "pod-base",
+      "interface_type": "synthetic-face",
+      "mates_with": [
+        "pod-mount"
+      ],
+      "transform": {
+        "translation_mm": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation_xyzw": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "position_tolerance_mm": 0.1,
+      "angle_tolerance_rad": 0.01
+    }
+  ]
+}
