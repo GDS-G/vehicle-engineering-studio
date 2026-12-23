@@ -496,3 +496,27 @@ test('the left half traced in the plan measures right', async ({ page }) => {
   await page.getByRole('button', { name: 'Left', exact: true }).click();
   await expect(panel).not.toContainText('17 points');
 });
+
+test('nothing typed is lost while a replaced drawing is still being read', async ({ page }) => {
+  // The second picture takes a while, as a large file does.
+  await page.addInitScript(() => {
+    const read = window.createImageBitmap.bind(window) as (file: Blob) => Promise<ImageBitmap>;
+    let count = 0;
+    window.createImageBitmap = (async (file: Blob) => {
+      if (++count === 2) await new Promise((done) => setTimeout(done, 1500));
+      return read(file);
+    }) as typeof window.createImageBitmap;
+  });
+  const panel = await open(page, 'Replace');
+  await page.getByRole('button', { name: 'Left', exact: true }).click();
+  const file = { name: 'invented.png', mimeType: 'image/png', buffer: await sheet(page, 'left') };
+  await panel.locator('input[type=file]').setInputFiles(file);
+  await panel.getByLabel('Point A X in pixels').fill('10');
+  await panel.locator('input[type=file]').setInputFiles(file);
+  await expect(panel).toContainText('Reading the drawing…');
+  await expect(panel.getByLabel('Point A X in pixels')).toBeDisabled();
+  await panel.getByLabel('Point A X in pixels').fill('300'); // Waits until it can be typed in.
+  await expect(panel).not.toContainText('Reading the drawing…');
+  await panel.getByLabel('Point A Y in pixels').fill('470');
+  await expect(panel.getByLabel('Point A X in pixels')).toHaveValue('300');
+});

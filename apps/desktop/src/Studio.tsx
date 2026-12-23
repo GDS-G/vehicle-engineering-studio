@@ -56,6 +56,8 @@ export function Studio({ projectId, hold, onClose }: Props) {
   // The fixed view the camera is in. The scene reports it, so a rotated view has none.
   const [view, setView] = useState<FixedView | null>(null);
   const [drawings, setDrawings] = useState<Partial<Record<FixedView, Drawing>>>({});
+  /** Views whose next picture is still being read. */
+  const [reading, setReading] = useState<Partial<Record<FixedView, boolean>>>({});
   const [drawingOpen, setDrawingOpen] = useState(false);
   const [drawingTask, setDrawingTask] = useState<DrawingTask>(null);
   const sheet = view ? drawings[view] : undefined;
@@ -211,11 +213,14 @@ export function Studio({ projectId, hold, onClose }: Props) {
   async function loadDrawing(of: FixedView, file: File) {
     // A large file can take longer than the next one, so only the latest request for a view counts.
     const request = askDrawing(of);
+    setReading((old) => ({ ...old, [of]: true }));
     try {
       const next = await readDrawing(file, scene.current?.extent(of) ?? null);
       if (request === asked.current[of]) changeDrawing(of, next);
     } catch (error) {
       if (request === asked.current[of]) throw error;
+    } finally {
+      if (request === asked.current[of]) setReading((old) => ({ ...old, [of]: false }));
     }
   }
   function askDrawing(of: FixedView) {
@@ -223,6 +228,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
   }
   function removeDrawing(of: FixedView) {
     askDrawing(of);
+    setReading((old) => ({ ...old, [of]: false }));
     changeDrawing(of, null);
   }
   function startDrawingTask(task: DrawingTask) {
@@ -486,6 +492,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
             <DrawingPanel
               view={view}
               drawings={drawings}
+              reading={Boolean(view && reading[view])}
               task={drawingTask}
               onTask={startDrawingTask}
               onLoad={loadDrawing}
