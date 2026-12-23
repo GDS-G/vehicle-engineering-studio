@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './test';
 import { difference } from './pixels';
 
 /** An invented picture: white, with two dark squares 200 pixels apart. */
