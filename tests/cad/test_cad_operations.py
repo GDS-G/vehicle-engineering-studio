@@ -10,6 +10,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -282,6 +283,344 @@ def test_booleans_and_placement():
     assert tuple(bounds.max) == pytest.approx((7, 4, 4), abs=1e-5)
 
 
+def ring(name) -> dict:
+    """A ring about the part Y axis: center circle radius 6, tube radius 2."""
+    profile = {"kind": "circle", "center": (6, 0), "radius": 2}
+    return {"op": "revolve", "id": name, "profile": profile, "axis": {"direction": (0, 1, 0)}}
+
+
+def two_rings(op, move, turn=(0, 0, 0, 1)) -> list[dict]:
+    transform = {"translation_mm": move, "rotation_xyzw": turn}
+    return [
+        ring("a"),
+        ring("b"),
+        {"op": "place", "id": "moved", "target": "b", "transform": transform},
+        {"op": op, "id": "x", "target": "a", "tools": ["moved"]},
+    ]
+
+
+def circles_overlap(r, s, d) -> float:
+    if d >= r + s:
+        return 0.0
+    if d <= abs(r - s):
+        return PI * min(r, s) ** 2
+    a, b = (d * d + r * r - s * s) / (2 * d * r), (d * d + s * s - r * r) / (2 * d * s)
+    kite = math.sqrt((r + s - d) * (d + r - s) * (d - r + s) * (d + r + s)) / 2
+    return r * r * math.acos(a) + s * s * math.acos(b) - kite
+
+
+def side_by_side_overlap(d) -> float:
+    """Two test rings with parallel axes a distance d apart, sliced across the axis."""
+
+    def area(y):
+        w = math.sqrt(max(0.0, 4 - y * y))
+        out, hole = 6 + w, 6 - w
+        both = circles_overlap(out, out, d) + circles_overlap(hole, hole, d)
+        return both - 2 * circles_overlap(out, hole, d)
+
+    return simpson(area, -2, 2, 4000)
+
+
+def crossed_overlap(shift, count=600) -> float:
+    """The second ring turned to the X axis and moved along Y: exact in y, summed over x and z."""
+    total, dx, dz = 0.0, 4 / count, 16 / count
+    for i in range(count):
+        x = -2 + (i + 0.5) * dx
+        g = math.sqrt(4 - x * x)
+        for k in range(count):
+            z = -8 + (k + 0.5) * dz
+            gap = 4 - (math.hypot(x, z) - 6) ** 2
+            far = (6 + g) ** 2 - z * z
+            if gap <= 0 or far <= 0:
+                continue
+            half, far = math.sqrt(gap), math.sqrt(far)
+            near = math.sqrt(max(0.0, (6 - g) ** 2 - z * z))
+            for low, high in ((shift - far, shift - near), (shift + near, shift + far)):
+                total += max(0.0, min(half, high) - max(-half, low))
+    return total * dx * dz
+
+
+RING = 2 * PI**2 * 6 * 4
+REFUSED = {"boolean_mismatch", "self_intersection", "invalid_solid"}
+
+
+def right_or_refused(expected, steps, slack=0.02):
+    """The kernel may fail on a hard case, but a wrong shape must never be accepted."""
+    for count in range(1, 6):
+        try:
+            found = volume(*steps, expected_solids=count)
+        except CadError as error:
+            if error.code == "solid_count":
+                continue
+            assert error.code in REFUSED, str(error)
+            return
+        assert found == pytest.approx(expected, abs=slack)
+        return
+    pytest.fail("No solid count was accepted")
+
+
+@pytest.mark.parametrize(
+    ("op", "move", "turn", "expected"),
+    [
+        ("union", (8, 0, 0), (0, 0, H, H), lambda: 2 * RING),  # The tubes only touch.
+        ("union", (0, 0, 2), (0, 0, 0, 1), lambda: 2 * RING - side_by_side_overlap(2)),
+        ("intersect", (0, 0, -2), (0, 0, 0, 1), lambda: side_by_side_overlap(2)),
+        ("cut", (-1, 0, 0), (0, H, 0, H), lambda: RING - side_by_side_overlap(1)),
+        ("cut", (0, 0, -1), (0, 0, 0, 1), lambda: RING - side_by_side_overlap(1)),
+    ],
+)
+def test_wrong_ring_results_are_never_accepted(op, move, turn, expected):
+    right_or_refused(expected(), two_rings(op, move, turn))
+
+
+def test_overlapping_rings_left_unjoined_are_never_accepted():
+    turn = (0, 0, math.sin(PI / 8), math.cos(PI / 8))
+    # 929.08 is a two-million-point estimate from the ring formula, good to 0.41 mm3.
+    right_or_refused(929.08, two_rings("union", (-3.06, 5.75, 4.71), turn), slack=0.5)
+
+
+@pytest.mark.parametrize("shift", [6, -3])
+def test_overlapping_cut_is_not_reported_as_no_effect(shift):
+    steps = two_rings("cut", (0, shift, 0), (0, 0, H, H))
+    assert volume(*steps) == pytest.approx(RING - crossed_overlap(shift), abs=0.1)
+
+
+HALF_DISC = {
+    "kind": "curve",
+    "start": (0, -5),
+    "segments": [{"kind": "arc", "through": (5, 0), "to": (0, 5)}, {"kind": "line", "to": (0, -5)}],
+}
+TOOLS = {
+    "ring": ring("b"),
+    "ball": {"op": "revolve", "id": "b", "profile": HALF_DISC, "axis": {"direction": (0, 1, 0)}},
+    "rod": {
+        "op": "extrude",
+        "id": "b",
+        "profile": {"kind": "circle", "radius": 4},
+        "distance": 10,
+    },
+}
+
+
+# The six cuts in docs/reviews/VES-0023-cad-boolean-fault.md. Overlaps come from 20 million sample
+# points each, with a standard error of 0.06 mm3 or less.
+@pytest.mark.parametrize(
+    ("tool", "move", "turn", "overlap"),
+    [
+        (
+            "rod",
+            (-2.3046204325783726, 0.37646831521328394, 1.9909516961312512),
+            (0.2672432486324466, -0.7794495842722629, 0.5090532444243, 0.24880551838588075),
+            44.57,
+        ),
+        (
+            "ball",
+            (-0.7995652709600627, -3.2405583277380696, 0.49633300611778886),
+            (0.16711836300796587, 0.13827697604964972, 0.9210139929234448, 0.32354930919307334),
+            18.16,
+        ),
+        (
+            "ball",
+            (-2.058605170806407, -5.348501183553466, -5.680461976777908),
+            (-0.08390428774557566, -0.01757317332010917, -0.02370442873916318, 0.9960368236845056),
+            20.48,
+        ),
+        ("ring", (0, -2, 0), (0, 0, 0.7071067811865475, 0.7071067811865476), 83.33),
+        (
+            "ring",
+            (2.989616319908592, -2.455395828122944, 5.375476470962127),
+            (-0.4905334303844377, 0.4823067839481656, -0.7152409891906095, 0.12323736127689577),
+            74.82,
+        ),
+        (
+            "ring",
+            (4.252571979281306, -5.866408937476099, -4.725052370536899),
+            (0.21047264566534826, -0.006632395871245551, -0.21767291056865948, 0.9530350364788297),
+            9.93,
+        ),
+    ],
+)
+def test_reviewed_cuts_are_right_or_named_as_mismatch(tool, move, turn, overlap):
+    steps = two_rings("cut", move, turn)
+    steps[1] = TOOLS[tool]
+    if overlap == 74.82:  # The kernel gets this one wrong, so a refusal is the safe result.
+        right_or_refused(RING - overlap, steps, slack=0.3)
+    else:
+        assert volume(*steps) == pytest.approx(RING - overlap, abs=0.3)
+
+
+def primitive(name):
+    from build123d import Box, Cone, Cylinder, Sphere, Torus
+
+    shape = {
+        "S": lambda: Sphere(5),
+        "C": lambda: Cylinder(5, 20),
+        "B": lambda: Box(10, 10, 10),
+        "T": lambda: Torus(8, 3),
+        "K": lambda: Cone(6, 2, 12),
+    }[name]
+    return shape().solid()
+
+
+PRIMITIVE_VOLUME = {
+    "S": 500 * PI / 3,
+    "C": 500 * PI,
+    "B": 1000.0,
+    "T": 144 * PI**2,
+    "K": 208 * PI,
+}
+# Steps that the kernel wrapper got wrong or that damaged its input shapes before VES-0022.
+KNOWN_FAILURES = """
+unionST3 unionCT2 unionBT4 unionTS3 unionTC2 unionTB4 unionTK1 unionTK4 unionKT3 unionKT4
+cutSB0 cutTS1 cutTS3 cutTC1 cutTC2 cutTC3 cutTB4 cutTT2 cutTK1 cutTK2 cutTK3 cutTK4
+intersectSS0 intersectSS1 intersectSB0
+""".split()
+ALL_PAIRS = [
+    f"{op}{a}{b}{place}"
+    for op in ("union", "cut", "intersect")
+    for a in PRIMITIVE_VOLUME
+    for b in PRIMITIVE_VOLUME
+    for place in range(5)
+]
+SWEEP = ALL_PAIRS if os.environ.get("VES_CAD_FULL_SWEEP") == "1" else KNOWN_FAILURES
+
+
+def combine(op, first, second):
+    from ves.cad import kernel
+
+    step = SimpleNamespace(op=op, target="a", tools=["b"])
+    try:
+        result = kernel._boolean(step, {"a": [first], "b": [second]})
+        kernel.check_solids(result)
+    except CadError as error:
+        return error.code
+    return sum(adaptive_volume(s) for s in result)
+
+
+def adaptive_volume(solid) -> float:
+    from OCP.BRepGProp import BRepGProp
+    from OCP.GProp import GProp_GProps
+
+    props = GProp_GProps()
+    BRepGProp.VolumeProperties_s(solid.wrapped, props, 1e-9, False, False)
+    return props.Mass()
+
+
+@pytest.mark.parametrize("case", SWEEP)
+def test_primitive_pairs_agree_and_leave_inputs_unchanged(case):
+    from build123d import Pos, Rot
+
+    op, a, b, place = case[:-3], case[-3], case[-2], int(case[-1])
+    places = [
+        Pos(8, 0, 0),
+        Pos(3, 4, 0),
+        Pos(0, 0, 7) * Rot(30, 0, 0),
+        Pos(1, 2, 3) * Rot(10, 50, 20),
+        Rot(90, 0, 0),
+    ]
+    first, second = primitive(a), (places[place] * primitive(b)).solid()
+    found = combine(op, first, second)
+    for solid, name in ((first, a), (second, b)):
+        assert solid.is_valid
+        assert adaptive_volume(solid) == pytest.approx(PRIMITIVE_VOLUME[name], rel=1e-9)
+    if case not in KNOWN_FAILURES and found in ("no_effect", "empty_result", "self_intersection"):
+        pytest.skip(f"Refused safely with {found}")
+    assert not isinstance(found, str), found
+    # Compare with a different operation on fresh shapes, so that one fault cannot hide itself.
+    first, second = primitive(a), (places[place] * primitive(b)).solid()
+    if op == "union":
+        rest, total = combine("cut", second, first), PRIMITIVE_VOLUME[a]
+        rest = rest if isinstance(rest, str) else -rest
+    else:
+        other = "cut" if op == "intersect" else "intersect"
+        rest, total = combine(other, first, second), PRIMITIVE_VOLUME[a]
+    rest = 0.0 if rest == "empty_result" else rest
+    if case not in KNOWN_FAILURES and rest in ("no_effect", "self_intersection"):
+        pytest.skip(f"Nothing to compare with: the second operation gave {rest}")
+    assert not isinstance(rest, str), rest
+    assert found + rest == pytest.approx(total, rel=1e-5)
+
+
+def test_sphere_pair_and_ring_cuts_match_formulas():
+    assert combine("intersect", primitive("S"), moved("S", (8, 0, 0))) == pytest.approx(
+        PI * 4 * (64 + 160) / 96, rel=1e-6
+    )
+
+    def area(z):
+        w, r = math.sqrt(max(0.0, 9 - z * z)), math.sqrt(25 - z * z)
+        return circles_overlap(8 + w, r, 5) - circles_overlap(8 - w, r, 5)
+
+    shared, both = simpson(area, -3, 3, 4000), PRIMITIVE_VOLUME["T"] + PRIMITIVE_VOLUME["S"]
+    for op, expected in (("cut", PRIMITIVE_VOLUME["T"] - shared), ("union", both - shared)):
+        found = combine(op, primitive("T"), moved("S", (3, 4, 0)))
+        assert found == pytest.approx(expected, abs=0.01)
+
+
+def moved(name, by):
+    from build123d import Pos
+
+    return (Pos(*by) * primitive(name)).solid()
+
+
+def test_boolean_check_catches_planted_faults():
+    from ves.cad.kernel import _check_boolean
+
+    a, b = primitive("B"), moved("B", (5, 0, 0))
+    joined = moved_box((15, 10, 10), (2.5, 0, 0))
+    left, shared = moved_box((5, 10, 10), (-2.5, 0, 0)), moved_box((5, 10, 10), (2.5, 0, 0))
+    assert _check_boolean("union", [a], [b], [joined])
+    assert _check_boolean("cut", [a], [b], [left])
+    assert _check_boolean("intersect", [a], [b], [shared])
+    faults = [
+        ("union", [a]),
+        ("union", [a, b]),  # Overlapping solids that were never joined.
+        ("cut", [shared]),
+        ("cut", [a]),
+        ("intersect", [left]),
+        ("intersect", []),
+        ("intersect", [moved_box((4.9, 10, 10), (2.45, 0, 0))]),  # A thin slab is missing.
+    ]
+    stray = moved_box((8, 8, 8), (40, 0, 0))
+    faults += [("union", [joined, stray]), ("cut", [left, stray]), ("intersect", [shared, stray])]
+    # Stray pieces within the bounds, too small for the spread points to find.
+    crumb = moved_box((0.5, 0.5, 0.5), (4, 4, 4))
+    faults += [("cut", [left, crumb]), ("intersect", [moved_box((1, 1, 1), (1, 1, 1))])]
+    for op, wrong in faults:
+        with pytest.raises(CadError) as caught:
+            _check_boolean(op, [a], [b], wrong)
+        assert caught.value.code == "boolean_mismatch"
+
+
+def test_small_wrong_hole_in_a_large_plate_is_found():
+    from build123d import Box, Pos
+
+    from ves.cad.kernel import _check_boolean, _combine
+
+    plate, tool = Box(2000, 1000, 100).solid(), moved_box((50, 50, 200), (700, 200, 0))
+    right = _combine("cut", [plate], [tool])
+    _check_boolean("cut", [plate], [tool], right)
+    for size, x in ((20, -900), (40, 0), (80, 500)):
+        wrong = _combine("cut", right, [(Pos(x, -300, 10) * Box(size, size, size)).solid()])
+        with pytest.raises(CadError) as caught:
+            _check_boolean("cut", [plate], [tool], wrong)
+        assert caught.value.code == "boolean_mismatch"
+
+
+@pytest.mark.parametrize(("a", "b", "h"), [(3, 1, 5), (40, 25, 7), (9, 8, 2)])
+def test_elliptical_volume_is_exact(a, b, h):
+    from ves.cad.kernel import measure
+
+    profile = {"kind": "ellipse", "x_radius": a, "y_radius": b}
+    step = {"op": "extrude", "id": "e", "profile": profile, "distance": h}
+    assert measure(solids(step)[0])["volume_mm3"] == pytest.approx(PI * a * b * h, rel=1e-9)
+
+
+def moved_box(size, by):
+    from build123d import Box, Pos
+
+    return (Pos(*by) * Box(*size)).solid()
+
+
 def test_fillet_and_chamfer_on_selected_edges():
     region = {"minimum_mm": (-20, -20, 0), "maximum_mm": (20, 20, 30), "curve": "line"}
     base = box(size=(20, 20, 30))
@@ -417,6 +756,197 @@ def replace_worker(monkeypatch, code, prepare=None):
     monkeypatch.setattr(worker, "Worker", fake)
 
 
+def exact_extent(shape):
+    from ves.cad.kernel import exact_bounds
+
+    minimum, maximum = exact_bounds(shape)
+    return pytest.approx([*minimum, *maximum], abs=1e-6)
+
+
+def test_bounds_of_trimmed_curved_parts_are_exact():
+    """In every case but the last the kernel's own box is too large on one side."""
+    from build123d import Cylinder, Pos, Rot, Sphere
+
+    from ves.cad.kernel import _combine
+
+    ball, turned = Sphere(5), Rot(90, 0, 0) * Sphere(5)
+    cases = [
+        (ball, Pos(0, 0, 7) * Rot(30, 0, 0) * ball, (-5, -5, -5, 5, 5, 3.5)),
+        (turned, Pos(0, 0, 7) * turned, (-5, -5, -5, 5, 5, 3.5)),
+        (Cylinder(5, 20), Pos(3, 4, 0) * ball, (-5, -5, -10, 5, 5, 10)),
+        (turned, Pos(7, 0, 0) * turned, (-5, -5, -5, 3.5, 5, 5)),
+    ]
+    for target, tool, expected in cases:
+        (result,) = _combine("cut", [target.solid()], [tool.solid()])
+        assert exact_extent(result) == list(expected)
+
+
+def test_bounds_of_tilted_curved_parts_are_exact():
+    from build123d import Cylinder, Rot, Torus
+
+    a, b = math.radians(20), math.radians(30)
+    axis = (math.sin(b), -math.sin(a) * math.cos(b), math.cos(a) * math.cos(b))
+    ring = [8 * math.sqrt(1 - c * c) + 3 for c in axis]
+    rod = [10 * abs(c) + 5 * math.sqrt(1 - c * c) for c in axis]
+    for shape, half in ((Torus(8, 3), ring), (Cylinder(5, 20), rod)):
+        assert exact_extent((Rot(20, 30, 0) * shape).solid()) == [*(-h for h in half), *half]
+
+
+def smooth_loft(*sections):
+    """Sections as (profile, y, z, turn about x). A reviewer found both bodies below too small."""
+    placed = [
+        {
+            "profile": profile,
+            "placement": {
+                "translation_mm": (0, y, z),
+                "rotation_xyzw": (turn, 0, 0, math.sqrt(1 - turn * turn)),
+            },
+        }
+        for profile, y, z, turn in sections
+    ]
+    return solids({"op": "loft", "id": "body", "ruled": False, "sections": placed})[0]
+
+
+def arcs(*points):
+    pairs = zip(points[1::2], [*points[2::2], points[0]], strict=True)
+    segments = [{"kind": "arc", "through": a, "to": b} for a, b in pairs]
+    return {"kind": "curve", "start": points[0], "segments": segments}
+
+
+def ellipse(x, y):
+    return {"kind": "ellipse", "x_radius": x, "y_radius": y}
+
+
+def reviewed_lofts():
+    turns = (-0.011009522, 0.005831593, -0.066953018, -0.054689568, -0.015889794)
+    rings = (
+        ((239, 0), (110, 128), (-100, 125), (-244, 0), (-101, -136), (115, -139)),
+        ((283, 0), (145, 175), (-159, 156), (-246, 0), (-144, -167), (132, -146)),
+        ((293, 0), (133, 188), (-162, 175), (-308, 0), (-169, -170), (138, -157)),
+        ((280, 0), (158, 157), (-129, 178), (-317, 0), (-133, -150), (154, -162)),
+        ((241, 0), (96, 150), (-119, 123), (-226, 0), (-123, -129), (101, -124)),
+    )
+    sides, heights = (-10, 24, -30, 22, -10), (0, 342, 685, 1027, 1370)
+    sections = zip([arcs(*ring) for ring in rings], sides, heights, turns, strict=True)
+    first = smooth_loft(*sections)
+    second = smooth_loft(
+        (ellipse(36, 30), 4, 0, -0.050358999),
+        (ellipse(46, 33), 0, 27, 0.064877281),
+        (ellipse(50, 30), 1, 55, 0.023037487),
+        (ellipse(46, 34), 1, 82, 0.011176749),
+        (ellipse(36, 21), -2, 109, -0.069042158),
+    )
+    return first, second
+
+
+def test_bounds_of_smooth_lofts_are_not_too_small():
+    """The kernel's distance search missed the farthest point by 5.6 mm and by 0.22 mm."""
+    from build123d import Box, Pos
+
+    from ves.cad.kernel import _combine, exact_bounds
+
+    for body, old in zip(reviewed_lofts(), (235.97, 35.14), strict=True):
+        top = exact_bounds(body)[1][1]
+        assert top > old + 0.2
+        # Cutting the part proves it: material just below the top, none just above.
+        size = 2000
+        for shift, found in ((-0.01, True), (0.001, False)):
+            slab = (Pos(0, top + shift + size / 2, 0) * Box(size, size, 2 * size)).solid()
+            assert bool(_combine("intersect", [body], [slab])) == found
+
+
+def test_bounds_find_the_top_of_an_edge_wherever_it_is_sampled():
+    """The same slanted cut through a cylinder, turned so that its top moves along the edge."""
+    from build123d import Box, Cylinder, Pos, Rot
+
+    from ves.cad.kernel import _combine, exact_bounds
+
+    for turn in range(0, 180, 9):
+        keep = (Rot(20, 0, 0) * Pos(0, 0, -20) * Box(60, 60, 40)).solid()
+        rod = (Rot(0, 0, turn) * Cylinder(5, 24)).solid()
+        low, high = exact_bounds(_combine("intersect", [rod], [keep])[0])
+        assert high[2] == pytest.approx(5 * math.tan(math.radians(20)), abs=1e-6)
+        assert [*low, *high[:2]] == pytest.approx([-5, -5, -12, 5, 5], abs=1e-6)
+
+
+def test_bounds_do_not_change_the_part():
+    """A mesh stored on the part would end up in part.brep."""
+    from OCP.BRep import BRep_Tool
+    from OCP.TopLoc import TopLoc_Location
+
+    from ves.cad.kernel import exact_bounds
+
+    body = solids(box())[0]
+    ball = smooth_loft(
+        (ellipse(9, 5), 0, 0, 0), (ellipse(7, 6), 0, 9, 0), (ellipse(5, 5), 1, 20, 0)
+    )
+    for shape in (body, ball):
+        exact_bounds(shape)
+        assert all(
+            BRep_Tool.Triangulation_s(f.wrapped, TopLoc_Location()) is None for f in shape.faces()
+        )
+
+
+def test_bounds_are_refused_when_a_climb_does_not_settle():
+    from OCP.gp import gp_Pnt
+
+    from ves.cad.kernel import _climb_face
+
+    class Endless:
+        """A plane that rises for ever, so no highest point exists."""
+
+        def Value(self, u, v):
+            return gp_Pnt(u, v, u)
+
+        def D2(self, u, v, point, du, dv, duu, dvv, duv):
+            du.SetCoord(1, 0, 1)
+            dv.SetCoord(0, 1, 0)
+
+    with pytest.raises(CadError, match="could not be measured"):
+        _climb_face(Endless(), lambda u, v: True, 3, 1, (0.0, 0.0))
+
+
+def long_ruled_body():
+    """An invented 5.3 m ruled body with three round holes, about the size of a vehicle."""
+    turn = {"rotation_xyzw": (0.5, 0.5, 0.5, 0.5)}
+    sections = []
+    for i in range(5):
+        u = i / 4
+        size = 0.55 + 0.45 * math.sin(PI * (0.1 + 0.8 * u))
+        angles = [2 * PI * k / 8 + 0.1 * u for k in range(8)]
+        points = [(700 * size * math.cos(t), 500 * size * math.sin(t)) for t in angles]
+        placement = {"translation_mm": (5300 * u, 0, 600), **turn}
+        sections.append({"profile": {"kind": "polygon", "points": points}, "placement": placement})
+    steps, last = [{"op": "loft", "id": "body", "ruled": True, "sections": sections}], "body"
+    across = {"rotation_xyzw": (-math.sqrt(0.5), 0, 0, math.sqrt(0.5))}
+    for i in range(3):
+        placement = {"translation_mm": (700 + 900 * i, -1500, 400), **across}
+        circle = {"kind": "circle", "radius": 150 + 7 * i}
+        rod = {"op": "extrude", "id": f"rod{i}", "profile": circle, "distance": 3000}
+        steps.append({**rod, "placement": placement})
+        steps.append({"op": "cut", "id": f"hole{i}", "target": last, "tools": [f"rod{i}"]})
+        last = f"hole{i}"
+    return solids(*steps)[0]
+
+
+def test_read_back_of_a_long_ruled_body(tmp_path):
+    """Default integration was 1.8e-4 mm off on such a body, so a good file was refused."""
+    from build123d import Box, Pos, export_step, import_step
+
+    from ves.cad.kernel import _combine, compare, measure
+
+    body = long_ruled_body()
+    export_step(body, tmp_path / "body.step")
+    source = measure(body)
+    found = compare(source, measure(import_step(tmp_path / "body.step")))
+    assert found["centroid_mm"] < 1e-6 and found["area_relative"] < 1e-10
+    for size in (5, 20):
+        hollow = _combine("cut", [body], [(Pos(3000, 0, 600) * Box(size, size, size)).solid()])[0]
+        changed = {**measure(hollow), "faces": source["faces"]}
+        with pytest.raises(CadError, match="roundtrip_mismatch"):
+            compare(source, changed)
+
+
 @pytest.mark.parametrize(
     ("change", "text"),
     [
@@ -505,6 +1035,23 @@ def test_missing_artifact_is_a_cad_error_with_evidence(tmp_path, monkeypatch, bu
     with pytest.raises(CadError) as caught:
         run_recipe(FOLDER / "box.json", tmp_path / "missing")
     assert caught.value.code == "file_error"
+    only_evidence(tmp_path, caught.value)
+
+
+def test_report_with_another_purpose_is_refused(tmp_path, monkeypatch, built):
+    source = built["box"].output
+
+    def prepare(stage):
+        for name in ("part.step", "part.brep"):
+            (stage / name).write_bytes((source / name).read_bytes())
+        report = json.loads((source / "report.json").read_text("utf-8"))
+        report["purpose"] = "preliminary_test"
+        (stage / "report.json").write_text(json.dumps(report), "utf-8")
+
+    replace_worker(monkeypatch, "pass", prepare)
+    with pytest.raises(CadError) as caught:
+        run_recipe(FOLDER / "box.json", tmp_path / "relabelled")
+    assert caught.value.code == "invalid_report"
     only_evidence(tmp_path, caught.value)
 
 

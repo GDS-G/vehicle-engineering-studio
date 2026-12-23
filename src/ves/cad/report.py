@@ -8,8 +8,9 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from ves.assembly import Bounds, Contract, Digest, Finite, PartDefinition, SourceArtifact, Vec3
-from ves.cad.recipe import RECIPE_VERSION, Recipe, recipe_digest
+from ves.cad.recipe import RECIPE_VERSION, Purpose, Recipe, recipe_digest
 
+PRELIMINARY_LABEL = "PRELIMINARY TEST. "
 REPORT_VERSION = "ves.cad.report.v1"
 # Largest accepted change between the solid in memory and the file read back from disk.
 TOLERANCES = {
@@ -63,7 +64,7 @@ class CadReport(Contract):
     schema_version: Literal["ves.cad.report.v1"] = REPORT_VERSION
     status: Literal["pass"] = "pass"
     recipe_digest: Digest
-    purpose: Literal["synthetic_test"]
+    purpose: Purpose
     build123d: str
     kernel: str
     memory_limit_bytes: int | None
@@ -73,8 +74,12 @@ class CadReport(Contract):
 
 
 def part_provenance(recipe: Recipe) -> str:
-    """Names the exact recipe, so equal text means that a part was built from the same one."""
-    return f"{recipe.provenance} Recipe {recipe_digest(recipe)}."
+    """Names the exact recipe, so equal text means that a part was built from the same one.
+
+    Synthetic parts get no label, because that would change the text of parts already stored.
+    """
+    label = PRELIMINARY_LABEL if recipe.purpose == "preliminary_test" else ""
+    return f"{label}{recipe.provenance} Recipe {recipe_digest(recipe)}."
 
 
 def part_definition(recipe: Recipe, report: CadReport) -> PartDefinition:

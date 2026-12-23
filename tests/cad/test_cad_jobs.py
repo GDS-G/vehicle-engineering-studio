@@ -120,7 +120,25 @@ def test_rolled_back_part_number_stays_used(bench):
     assert bench.refused(box()) == "part_revision"
 
 
-def test_only_synthetic_recipes_are_accepted(bench):
+def test_preliminary_purpose_is_recorded_everywhere(bench):
+    recipe = box(purpose="preliminary_test")
+    done = bench.run(recipe, "preliminary")
+    assert (done.status, done.new_revision) == ("succeeded", 1), done.error
+    assert done.report["purpose"] == "preliminary_test"
+    stored = {a.name: a.artifact_id for a in done.artifacts}
+    for name in ("recipe.json", "report.json"):
+        data = json.loads(bench.service.artifacts.get(stored[name]))
+        assert data["purpose"] == "preliminary_test", name
+    (part,) = bench.head.assembly.parts
+    saved = json.loads(bench.service.artifacts.get(stored["part.json"]))
+    assert part.provenance == saved["provenance"]
+    assert part.provenance.startswith("PRELIMINARY TEST. ")
+    # The same shape cannot swap its purpose under one part revision.
+    assert bench.refused(box()) == "recipe_conflict"
+    assert bench.run(recipe, "again").new_revision is None
+
+
+def test_only_test_purposes_are_accepted(bench):
     assert bench.refused(box(purpose="vehicle")) == "invalid_params"
     assert bench.refused({"path": "recipe.json"}) == "invalid_params"
 

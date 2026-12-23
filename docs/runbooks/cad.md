@@ -3,8 +3,18 @@
 Work M03-02 / VES-0006. A recipe is typed JSON describing one part. The worker builds it with
 build123d/OCP in a separate process, writes STEP and BREP, reads both back and compares them.
 
-Only `"purpose": "synthetic_test"` is accepted. Vehicle geometry stays blocked until the owner
-approves source references. The box, rim and loft use invented dimensions, not Kaito Lumi data.
+Every recipe states its `purpose`. Two are accepted:
+
+| Purpose | Use |
+| --- | --- |
+| `synthetic_test` | Invented dimensions, such as the box, rim and loft fixtures |
+| `preliminary_test` | Dimensions from drawings that are not final. For local tests only |
+
+Neither is approved vehicle geometry. That stays blocked until the owner approves source references.
+The purpose is in `recipe.json`, `report.json` and the job report. In `part.json`, and so in the
+project, the `provenance` of a preliminary part starts with `PRELIMINARY TEST.` A synthetic part has no
+such label. The same recipe under another purpose is another recipe, so it needs a new part revision.
+Do not commit preliminary recipes or parts: the repository is public.
 
 ## Commands
 
@@ -12,6 +22,7 @@ approves source references. The box, rim and loft use invented dimensions, not K
 uv sync --locked --extra cad
 uv run python -m ves.cad --recipe fixtures/cad/rim.json --output Build/rim-01
 uv run pytest --basetemp=Build/test-tmp tests/cad
+$env:VES_CAD_FULL_SWEEP = "1"; uv run pytest --basetemp=Build/test-sweep tests/cad -k primitive_pairs   # all 375 pairs
 uv run python -m ves.cad.fixtures fixtures/cad   # rewrite the committed fixture recipes
 ```
 
@@ -39,6 +50,7 @@ Every failure raises `CadError` with `code`, `message`, `step_id` and `evidence`
 | `invalid_recipe`, `invalid_request`, `output_exists` | Rejected before the worker started |
 | `invalid_profile`, `invalid_axis`, `edge_selection`, `invalid_target` | A step's input does not fit its geometry |
 | `no_effect`, `empty_result`, `solid_count` | A step ran but gave the wrong kind of result |
+| `boolean_mismatch` | A Boolean gave a valid solid of the wrong shape, so the step was refused |
 | `invalid_solid`, `self_intersection`, `too_complex`, `kernel_error` | The kernel failed or its result was rejected |
 | `export_failed`, `roundtrip_mismatch`, `invalid_report` | Files or measurements could not be trusted |
 | `timeout`, `cancelled`, `cancel_check_failed`, `worker_crashed` | The process did not finish |
@@ -146,7 +158,51 @@ Each file is read back and must keep the same solid and face counts, within thes
 | Volume and area | 1e-6 relative |
 | Centroid and bounds | 1e-4 mm |
 
-The parent process then checks both file digests again. Bounds carry about 1e-7 mm of kernel padding.
+**Measurements:** volume, area and centroid are integrated adaptively. In tests against exact formulas, volumes
+of elliptical, spherical, conical and ring solids were within 1e-8 relative; the kernel's default was up to 0.05%
+off on trimmed curved solids. On an invented 5.3 m ruled body with three holes, the default centroid differed by
+1.8e-4 mm after read-back, so a good file was refused. It is now below 1e-6 mm, and the read-back limits are unchanged. A
+5 mm cavity in that body is still refused.
+
+**Bounds** come from points on the part. A mesh with 0.05 mm deviation (0.01% of the size of a part over
+500 mm, 0.1% below 50 mm) finds the candidates, and each is moved uphill to its peak on the exact edge or face. The kernel's own
+answers were not good enough: its box was up to 4.8 mm too large on trimmed curved parts, and its distance
+search was 5.6 mm too small on a smooth loft. Limits:
+
+- Known answers are met within 1e-6 mm. On 179 random curved parts no sampled point lay more than 1e-5 mm outside.
+- A bump lower than the mesh deviation can be missed.
+- Where two curved faces meet, the kernel's edge is approximate, so the bounds there are too.
+- A run stops with `kernel_error` if a search does not settle, or a mesh point on a face lies over 0.01 mm outside.
+- Time: 0.1 to 0.8 s for the test parts, up to 1.8 s for random lofts, 3.4 s for a panel with 1,800 holes.
+
+### Unions, cuts and intersections
+
+The kernel can return a valid solid of the wrong shape, for example from two equal rings. So after
+each of these steps VES compares the result with the inputs, without using another Boolean:
+
+- About 1,000 points spread through the bounds of the inputs, and pairs of points 0.0137 mm to either
+  side of each face of the inputs and of the result, at least four pairs per face. The seed is fixed, so a run repeats exactly.
+- Each point is inside or outside by counting surface crossings along a ray. A difference counts
+  only if a vote of 15 new rays repeats it. Points inside two result solids at once also count.
+- Any difference refuses the step with `boolean_mismatch`. Change the shapes slightly or build the
+  part another way; the check makes a hard case safe, it does not solve it.
+
+**What it can miss:** a face that is out of place by less than about 0.014 mm, or an error that covers only a
+small part of one large face. Planted holes and stray pieces have faces of their own, so they are found at any
+size tried: 150 of 150 balls down to 0.007% of a part, 60 of 60 cubes of 2 to 80 mm in a 2,000 mm plate, and
+180 of 180 stray pieces from 0.1 mm outside the inputs. A hole side moved by 0.005 mm passed 12 of 12 times;
+moved by 0.02 mm it was found 12 of 12 times.
+
+**Build time:** the check adds time to every such step. On a 4-core Linux machine a full rim run took
+about 13 s instead of 6 s, and up to 15 s with four running at once. The default limit is 120 s.
+
+**Face merging:** the kernel splits faces, and VES then merges them on a copy. The merged solid is kept
+only if it is one valid solid with volume within 1e-8 relative and bounds within 1e-5 mm of the
+unmerged one, and if several result solids still pass the argument check together. Otherwise
+the split faces stay. That changes face and edge counts, so an edge rule for a later fillet or
+chamfer may then select a different number and stop with `edge_selection`.
+
+The parent process then checks both file digests again. Exact bounds carry no kernel padding.
 
 Fixture volumes on Linux against values calculated without the kernel:
 
@@ -161,9 +217,13 @@ other platforms or versions; compare geometry within tolerance instead.
 
 ## Not covered
 
-- STEP files carry the slug only. Part ID and revision are in `part.json`.
+- STEP, BREP and GLB files do not carry the purpose, part ID or revision; STEP has the slug only. Keep
+  `part.json` with them, because a preliminary file alone looks like any other. VES cannot detect a wrong
+  purpose, so a generator that uses drawings must always set `preliminary_test` itself.
 - A union tool lying wholly inside its target has no effect and gives no warning.
 - `python -m ves.cad` does not stop two recipes using one part ID and revision. Only jobs do.
+- Some valid Booleans on tangent or equal curved shapes are refused, most often as `boolean_mismatch`
+  or `self_intersection`. In 175 random steps on two equal rings, 18 were refused and none was wrong.
 - No import of outside STEP or BREP files. The worker reads back only what it wrote.
 - No curvature continuity, offsets, shells, trimmed surfaces, open surfaces, drafts or threads.
 - No mass, because no material density is assigned.

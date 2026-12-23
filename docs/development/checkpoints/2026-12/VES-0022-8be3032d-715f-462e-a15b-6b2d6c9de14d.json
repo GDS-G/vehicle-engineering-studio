@@ -1,0 +1,54 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "Part bounds are now exact: they come from the distance to six planes outside the part, because the kernel's own box, its optimal one included, can be too large on trimmed curved solids. Area and centroid now use the same adaptive integration as volume, so a valid 5.3 m ruled body is no longer refused after read-back. The read-back limits are unchanged.",
+  "design_refs": [
+    "docs/runbooks/cad.md",
+    "docs/reviews/VES-0023-pr27-review.md on PR 15"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad (Linux, 157 tests in two parallel parts)",
+      "evidence": "46 and 111 passed, with the three known wrong bounds, tilted shapes and a 5.3 m ruled body."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests --ignore=tests/cad (Linux)",
+      "evidence": "255 passed, 47 skipped (no Blender)."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local sweep of 232 random curved solids against sampled surface points",
+      "evidence": "No sampled point more than 1e-5 mm outside the measured bounds; the kernel's box was over 0.05 mm too large on 16 of them."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "Measuring takes up to about 0.6 s per solid.",
+    "The lead's volume difference of 2.59e-6 was not reproduced; the lead reruns that body."
+  ],
+  "next_action": "Push after PR 27 is merged, open a pull request, then the faster check between steps.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "8be3032d-715f-462e-a15b-6b2d6c9de14d",
+  "timestamp_utc": "2026-12-23T07:13:21.619006+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "bfa26357cc9ebcbe86e5e5f844f1a8502189fd66",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

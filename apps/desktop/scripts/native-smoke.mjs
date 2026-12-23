@@ -140,6 +140,27 @@ try {
   await window.click(wheel);
   await until('the saved position', async () => (await window.value(y)) === '51.5');
   console.log('Opened the saved project again.');
+  await window.click('//button[.="Drawing"]');
+  await window.click('//button[.="Left"]');
+  await until('the drawing panel', () => window.text('//button[.="Load drawing"]'));
+  // An invented picture. The system file dialog itself cannot be driven from here.
+  await window.script(`
+    const canvas = document.createElement('canvas');
+    canvas.width = 400;
+    canvas.height = 200;
+    canvas.getContext('2d').fillRect(50, 50, 300, 100);
+    const bytes = Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), (c) => c.charCodeAt(0));
+    const list = new DataTransfer();
+    list.items.add(new File([bytes], 'invented.png', { type: 'image/png' }));
+    const input = document.querySelector('input[type=file]');
+    input.files = list.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  `);
+  await until('the drawing', async () =>
+    (await window.text('//*[@aria-label="Drawing accuracy"]')).includes('Not to scale yet'),
+  );
+  writeFileSync(path.join(out, 'drawing.png'), await window.screenshot());
+  console.log('Showed a local drawing.');
   await stops('killed', () => processes(application).forEach((pid) => process.kill(pid, 'SIGKILL')));
 } finally {
   driver?.kill();

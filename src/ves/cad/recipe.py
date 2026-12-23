@@ -27,7 +27,7 @@ MAX_SECTIONS = 32
 MAX_TOOLS = 64
 MAX_COPIES = 64
 MAX_RECIPE_BYTES = 1024 * 1024  # Input files only.
-MAX_PROVENANCE = 1900  # The part contract allows 2,000 and also needs room for the recipe digest.
+MAX_PROVENANCE = 1900  # The part contract allows 2,000 and adds the digest and PRELIMINARY_LABEL.
 
 StepId = Annotated[str, Field(pattern=r"^[a-z0-9]+(?:[-_][a-z0-9]+)*$", max_length=64)]
 Position = Annotated[float, Field(ge=-MAX_COORDINATE_MM, le=MAX_COORDINATE_MM, allow_inf_nan=False)]
@@ -320,16 +320,20 @@ def _points(profile: Profile) -> int:
     return 1
 
 
+Purpose = Literal["synthetic_test", "preliminary_test"]
+
+
 class Recipe(Contract):
     """One part. The last step is the result.
 
-    purpose admits synthetic tests only. Vehicle geometry stays blocked until the owner approves
-    source references, and that gate must be added here deliberately with its evidence.
+    synthetic_test means invented values. preliminary_test means values from drawings that are not
+    final, for local tests only. Approved vehicle geometry has no purpose here until the owner
+    approves source references; that gate must be added deliberately with its evidence.
     parameters record what a generator was given. They do not drive the steps.
     """
 
     schema_version: Literal["ves.cad.recipe.v1"] = RECIPE_VERSION
-    purpose: Literal["synthetic_test"]
+    purpose: Purpose
     part_id: UUID
     revision: Revision = 1
     slug: Slug

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from ves.cad import CadError, Recipe, recipe_digest
+from ves.cad import CadError, Recipe, part_provenance, recipe_digest
 from ves.cad.fixtures import FIXTURES, NOTE, fixture_text
 from ves.cad.worker import load_recipe
 
@@ -56,8 +56,27 @@ def test_digest_ignores_formatting_but_not_content():
     assert recipe_digest(Recipe.model_validate(data)) != recipe_digest(FIXTURES["rim"]())
 
 
-def test_vehicle_geometry_is_not_accepted():
-    rejects(recipe(purpose="vehicle_part"), "purpose")
+@pytest.mark.parametrize("purpose", ["vehicle_part", "approved", "Preliminary_test", "", None])
+def test_vehicle_geometry_is_not_accepted(purpose):
+    rejects(recipe(purpose=purpose), "purpose")
+
+
+def test_purpose_must_be_stated():
+    data = recipe()
+    del data["purpose"]
+    rejects(data, "purpose")
+
+
+def test_preliminary_parts_are_labelled():
+    synthetic = load_recipe(recipe())
+    preliminary = load_recipe(recipe(purpose="preliminary_test"))
+    digest = recipe_digest(preliminary)
+    assert digest != recipe_digest(synthetic)
+    assert part_provenance(preliminary) == f"PRELIMINARY TEST. {NOTE} Recipe {digest}."
+    # Stored synthetic parts are matched by this exact text, so it must not change.
+    assert part_provenance(synthetic) == f"{NOTE} Recipe {recipe_digest(synthetic)}."
+    longest = load_recipe(recipe(purpose="preliminary_test", provenance="x" * 1900))
+    assert len(part_provenance(longest)) <= 2000
 
 
 @pytest.mark.parametrize(

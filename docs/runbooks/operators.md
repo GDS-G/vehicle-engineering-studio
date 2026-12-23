@@ -55,8 +55,9 @@ same job. `ves capabilities` lists the job types and their parameters. Example f
 }
 ```
 
-The `cad-recipe` job type builds a synthetic recipe and defines its part; see [cad.md](cad.md). Do not
-rely on parts that combine curved shapes until fault C23-1 is fixed (VES-0022).
+The `cad-recipe` job type builds a synthetic or preliminary test recipe and defines its part; see
+[cad.md](cad.md). Exported STEP, BREP and GLB files carry no "preliminary test" label, so keep `part.json`
+with them.
 
 To build a graph node, give `node_id` instead of `job_type`.
 
@@ -122,8 +123,10 @@ cause. A kernel timeout kills the fixture process and reports failure; it never 
 Use read-only historical revisions to inspect a prior state. Use `rollback` to return a
 project to an earlier design. Do not copy a live database by copying only projects.sqlite.
 
-To back up, stop every VES process and copy the whole data directory. Do this regularly: in a version 3
-store each revision is kept once, so a damaged one can only come back from a backup.
+To back up, run `uv run ves --data-dir <data directory> backup <new file>`. VES can keep running. Do this
+regularly, on another disk: in a version 3 store each revision is kept once, so a damaged one can only come
+back from a backup. Check the file with `ves verify-backup` and bring it back with `ves restore`; see
+[backup.md](backup.md).
 
 ## Upgrade and restore a store
 

@@ -1,0 +1,49 @@
+{
+  "task_id": "VES-0029",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "A local PNG, JPEG or WebP drawing can be shown behind or over the model in the fixed Front, Rear, Left, Right, Top and Under views, with opacity and 90 degree turns. Two marked points and a typed distance set the scale; point A is placed by coordinates or by a click on the model. The view cannot rotate while a drawing is shown. The picture is read in the window, never sent and never saved. D21-2 is fixed: only the latest project list answer is used. No backend change. The panel and the runbook say which way the nose points in each view. Review findings D29-1 (large drawings vanished after Fit) and D29-2 (a slower, older picture could replace a newer or removed one) are fixed.",
+  "design_refs": [
+    "VES-0029 task message from the lead"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "20 unit tests"
+    },
+    {
+      "command": "npm run e2e -- --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "15 browser tests. A scaled drawing matches a part of known size within 2 screen pixels in all six fixed views, and a 5 percent wrong scale does not. New tests for D29-1 (40 m and 200 m pictures, Behind and Over) and D29-2 fail on the previous code and pass now. The D21-2 test fails on the code before that fix."
+    },
+    {
+      "command": "npm run native:build && npm run native:smoke",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "The Linux window decodes and shows an invented picture"
+    }
+  ],
+  "risks": [
+    "Windows is checked by CI only and macOS is untested.",
+    "The system file dialog is not covered by an automated test.",
+    "Drawings must be loaded again after leaving the project.",
+    "The model is still placeholder solids, so only part bounds can be compared."
+  ],
+  "next_action": "CI, then independent review by VES_Foundation_Review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "74a18b99-f6b8-46cb-a694-05326739289f",
+  "timestamp_utc": "2026-12-23T07:43:46.342411+00:00",
+  "branch": "claude/desktop/ves-0029-drawing-overlay",
+  "source_sha": "900238c7b05cd2bb488474ee4b066ffb0b6318c2",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
