@@ -56,6 +56,39 @@ def test_digest_ignores_formatting_but_not_content():
     assert recipe_digest(Recipe.model_validate(data)) != recipe_digest(FIXTURES["rim"]())
 
 
+def test_new_fields_leave_stored_digests_alone():
+    """This digest was made before edges could be chosen by the skin they lie on."""
+    old = "sha256:0239e34aae71fb65e2bb7458be79b71d6ddae8626a1e8324ef5156e5053b98ba"
+    assert recipe_digest(FIXTURES["rim"]()) == old
+    data = json.loads(fixture_text("rim"))
+    step = next(s for s in data["steps"] if "edges" in s)
+    step["edges"]["on"] = [step["target"]]
+    assert recipe_digest(Recipe.model_validate(data)) != old
+
+
+def test_edges_are_looked_for_only_on_earlier_steps():
+    def chosen(on):
+        edges = {"minimum_mm": (-9,) * 3, "maximum_mm": (9,) * 3, "expected_count": 4, "on": on}
+        return {"op": "fillet", "id": "f", "target": "box", "size": 1, "edges": edges}
+
+    assert load_recipe(recipe(box(), chosen(["box"]))).steps[1].edges.on == ["box"]
+    rejects(recipe(box(), chosen(["later"])), "no earlier step")
+    rejects(recipe(box(), chosen(["f"])), "no earlier step")
+    rejects(recipe(box(), chosen(["box", "box"])), "twice")
+    rejects(recipe(box(), chosen([])), "at least 1")
+    # Being looked at is not enough: every step must still add to the result.
+    rejects(recipe(box(), box("spare"), chosen(["box", "spare"])), "never reach the result")
+
+
+@pytest.mark.parametrize(
+    "change", [{"depth": 0}, {"wall_angle_rad": 1.6}, {"wall_angle_rad": 0.1}, {"rim_radius": 0}]
+)
+def test_recess_limits(change):
+    step = {"op": "recess", "id": "r", "target": "box", "profile": SQUARE, "depth": 3}
+    assert load_recipe(recipe(box(), step)).steps[1].wall_angle_rad == math.pi / 2
+    rejects(recipe(box(), {**step, **change}), next(iter(change)))
+
+
 @pytest.mark.parametrize("purpose", ["vehicle_part", "approved", "Preliminary_test", "", None])
 def test_vehicle_geometry_is_not_accepted(purpose):
     rejects(recipe(purpose=purpose), "purpose")
@@ -138,6 +171,26 @@ def test_preliminary_parts_are_labelled():
 )  # fmt: skip
 def test_bad_recipes_fail_with_a_clear_reason(steps, text):
     rejects(recipe(*steps), text)
+
+
+def test_corners_belong_between_the_drawn_segments_of_a_smooth_loft():
+    corner = {"kind": "corner", "radius": 1}
+    lines = [{"kind": "line", "to": p} for p in ((9, 0), (9, 9), (0, 0))]
+
+    def loft(segments, **changes):
+        profile = {"kind": "curve", "start": (0, 0), "segments": segments}
+        places = [{"translation_mm": (0, 0, z)} for z in (0, 9)]
+        sections = [{"profile": profile, "placement": place} for place in places]
+        return {"op": "loft", "id": "l", "sections": sections, **changes}
+
+    good = [lines[0], corner, *lines[1:]]
+    load_recipe(recipe(loft(good)))
+    for wrong in ([corner, *lines], [*lines, corner], [lines[0], corner, corner, *lines[1:]]):
+        rejects(recipe(loft(wrong)), "drawn segment before and after")
+    rejects(recipe(loft(good, ruled=True)), "smooth loft")
+    profile = {"kind": "curve", "start": (0, 0), "segments": good}
+    plate = {"op": "extrude", "id": "e", "profile": profile, "distance": 5}
+    rejects(recipe(plate), "only be used in a loft section")
 
 
 def test_total_point_limit():

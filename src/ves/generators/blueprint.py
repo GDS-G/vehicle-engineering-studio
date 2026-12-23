@@ -1,7 +1,9 @@
 """Typed vehicle blueprint, `ves.blueprint.v1`.
 
-Axes follow ADR-002: X forward, Y left, Z up, millimetres. The origin is on the ground below the
-front axle, on the centre plane, so the rear axle is at x = -wheelbase.
+X forward, Y left, Z up, millimetres. The origin is on the ground below the front axle, on the
+centre plane, so the rear axle is at x = -wheelbase. Drawings and data sheets measure from there.
+This is not the project frame of ADR-002, whose origin lies midway between the axles; `placed`
+converts.
 
 Every value names its source and how it was obtained. A value may be unknown, but then it states a
 reason. There is no basis for an assumed value: a generator that assumes something records it in
@@ -185,7 +187,8 @@ class Outline(Sourced, Tracing):
     - silhouette in the side view: closed, on the centre plane;
     - silhouette in the plan view: half width along the vehicle, front to rear, from y = 0 up;
     - section in the front or rear view: half width from bottom to top at station x;
-    - opening: closed, cuts through the body;
+    - opening: closed, cuts through the body; in the plan view it opens the engine bay or trunk
+      from above. It may cross the centre plane, or end on it and stand for both halves;
     - panel: an edge between panels, lies on the body and does not cut it.
     """
 
@@ -194,6 +197,9 @@ class Outline(Sourced, Tracing):
     drawing: Slug | None = None  # One of the blueprint's drawings.
     closed: bool
     x: Coordinate | None = None  # Station of a section.
+    depth: Positive | None = (
+        None  # Of an opening seen from above, below the lowest place of its rim.
+    )
     # Points where the drawing has a sharp corner. None: corners are found from the bend angle.
     corners: Annotated[list[Annotated[int, Field(ge=0)]], Field(max_length=200)] | None = None
     points: Annotated[list[tuple[Coordinate, Coordinate]], Field(min_length=2, max_length=5000)]
@@ -201,6 +207,8 @@ class Outline(Sourced, Tracing):
     @model_validator(mode="after")
     def check(self):
         self._check_reason(False)
+        if self.depth is not None and (self.use, self.view) != ("opening", "plan"):
+            raise ValueError("Only an opening in the plan view has a depth")
         if self.corners and max(self.corners) >= len(self.points):
             raise ValueError("A corner names a point that does not exist")
         check_line(self.view, self.use, self.closed, self.x, self.points)
@@ -319,6 +327,82 @@ class Blueprint(Contract):
         return getattr(found, axis) if found else None
 
 
+class PlacedBlueprint(Blueprint):
+    """The same blueprint in the project frame: the axles lie half the wheelbase from its origin.
+
+    The generators accept nothing else, so all that they make lies in the project frame.
+    """
+
+
+def placed(blueprint: Blueprint) -> PlacedBlueprint:
+    """The only change from the blueprint's origin to the one of the project (ADR-002)."""
+    if isinstance(blueprint, PlacedBlueprint):
+        raise TypeError("This blueprint already lies in the project frame")
+    # Without a wheelbase no part is generated.
+    return _shifted(blueprint, (blueprint.size("wheelbase") or 0.0) / 2)
+
+
+def _shifted(blueprint: Blueprint, ahead: float) -> PlacedBlueprint:
+    def moved(line, along: bool = True):
+        change = {"points": [(p[0] + ahead, *p[1:]) for p in line.points]} if along else {}
+        if getattr(line, "x", None) is not None:
+            change["x"] = line.x + ahead
+        return line.model_copy(update=change)
+
+    def shifted(item):
+        return item if item.x is None else item.model_copy(update={"x": item.x + ahead})
+
+    values = {name: getattr(blueprint, name) for name in Blueprint.model_fields}
+    values |= {
+        "points": {k: shifted(p) for k, p in blueprint.points.items()},
+        "members": [shifted(m) for m in blueprint.members],
+        "rail_path": blueprint.rail_path and moved(blueprint.rail_path),
+        "feature_lines": {k: moved(v) for k, v in blueprint.feature_lines.items()},
+        "accent_lines": {k: moved(v) for k, v in blueprint.accent_lines.items()},
+        # Front and rear views show no x; only the station of a section moves.
+        "outlines": {
+            k: moved(v, v.view in ("side", "plan")) for k, v in blueprint.outlines.items()
+        },
+    }
+    return PlacedBlueprint.model_construct(**values)
+
+
+def drawn_sizes(blueprint: Blueprint) -> dict[str, float]:
+    """Sizes of the traced silhouettes. A body made from them has these and no others."""
+    found = {}
+    for line in blueprint.traced("silhouette", "side").values():
+        xs, zs = [p[0] for p in line.points], [p[1] for p in line.points]
+        found |= {"length": max(xs) - min(xs), "height": max(zs)}
+        for line in blueprint.traced("silhouette", "plan").values():
+            found["body_width"] = 2 * max(p[1] for p in line.points)
+    return found
+
+
+def _section_conflicts(blueprint: Blueprint, name: str, line: Outline) -> list[Conflict]:
+    """The highest and widest place of a section against the other views at its station."""
+    found = []
+    for view, what, axis, share in (("side", "highest", 1, 1), ("plan", "widest", 0, 2)):
+        for other in blueprint.traced("silhouette", view).values():
+            points = [*other.points, other.points[0]] if other.closed else other.points
+            there = [
+                a[1] + (b[1] - a[1]) * (line.x - a[0]) / (b[0] - a[0])
+                for a, b in zip(points, points[1:], strict=False)
+                if a[0] != b[0] and min(a[0], b[0]) <= line.x <= max(a[0], b[0])
+            ]
+            if not there:
+                continue
+            own, given = share * max(p[axis] for p in line.points), share * max(there)
+            if abs(own - given) > SUM_TOLERANCE_MM:
+                found.append(
+                    Conflict(
+                        subject=f"section-{name}-{view}",
+                        detail=f"At its {what} place the section {name} says {own:.1f} mm, the "
+                        f"{view} outline says {given:.1f} mm; the {view} outline is used",
+                    )
+                )
+    return found
+
+
 def find_conflicts(blueprint: Blueprint) -> list[Conflict]:
     """Recorded conflicts plus the ones visible in the values themselves."""
     found = list(blueprint.conflicts)
@@ -352,10 +436,14 @@ def find_conflicts(blueprint: Blueprint) -> list[Conflict]:
                 )
             )
     # Views that disagree are reported and never averaged.
+    drawn = drawn_sizes(blueprint)
     for name, dimension in (("length", "length"), ("width", "body_width"), ("height", "height")):
         given = {k: getattr(d, name) for k, d in blueprint.drawings.items() if getattr(d, name)}
         if size(dimension):
             given["the blueprint"] = size(dimension)
+        if dimension in drawn:
+            outline = "plan" if name == "width" else "side"
+            given[f"the {outline} outline"] = drawn[dimension]
         if len(given) > 1:
             low, high = min(given, key=given.get), max(given, key=given.get)
             if given[high] - given[low] > SUM_TOLERANCE_MM:
@@ -366,6 +454,8 @@ def find_conflicts(blueprint: Blueprint) -> list[Conflict]:
                         f"{given[low]:.1f} mm in {low}",
                     )
                 )
+    for name, line in blueprint.traced("section").items():
+        found += _section_conflicts(blueprint, name, line)
     peak = blueprint.coordinate("roof_peak", "z")
     if peak and size("height") and abs(peak - size("height")) > SUM_TOLERANCE_MM:
         found.append(

@@ -1,0 +1,57 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "PR 109, new head. A deep opening from above stops where less than the wall would stay beside it; the report gives asked and used depth. A rear window inside an opening from above has a line of its own. A part on one side only is found by the mirror check. Places beside openings are counted. The traced sedan of the repository is built in the tests and passes. An opening drawn on the right side alone is mirrored. The shorter length behind openings in nose and tail is found within 1 mm.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "798 passed, 52 skipped, 1 failed on Linux in 24.5 minutes: a new test expected a trunk section that its car does not have"
+    },
+    {
+      "command": "pytest tests/generators/test_build.py -k 'traced-sedan or skin'",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "The corrected test with a complete build"
+    },
+    {
+      "command": "pytest -m 'not cad'",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "700 passed, 6 skipped, after merging the parent with VES-0037"
+    },
+    {
+      "command": "ruff check, ruff format, check_contracts, coordination check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    }
+  ],
+  "risks": [
+    "Beside doors and glass the body is still compared with the surface before cutting; the report now counts these places",
+    "The private run has not been repeated on this head",
+    "Openings are plain cuts without flanges"
+  ],
+  "next_action": "CI, review of the difference, private run by the lead. Then the functions for the vehicle-build job; after them the B-pillar as a shaped part.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "241706af-fcdc-4a68-af47-b36b37aa7685",
+  "timestamp_utc": "2026-12-23T18:46:07.349665+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "3867f4afd6f58e90363d464b156d8081a718a176",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

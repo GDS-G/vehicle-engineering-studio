@@ -1,0 +1,70 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "First part of depth from pictures: heights of the closed lines of a top picture, read from the same edges in side and end pictures that are fitted to the written sizes. Unsettled heights are listed as open with all candidates; a person or an AI can add, confirm or reject one. Command: python -m ves.depth. Shading is not part of it.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md",
+    "Lead's reply to the plan, 2026-12-23"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/depth --basetemp=Build/test-tmp-a",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "26 passed. Invented parts only."
+    },
+    {
+      "command": "pytest --ignore=tests/depth --basetemp=Build/test-tmp-b",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "699 passed, 51 skipped, on base 96efdaa. Tests that need Blender were skipped."
+    },
+    {
+      "command": "ruff check, ruff format --check, tools/check_contracts.py, ves doctor",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "On base 96efdaa."
+    },
+    {
+      "command": "24 random layouts in six kinds of pictures, run by hand",
+      "result": "fail",
+      "exit_code": null,
+      "evidence": "Not free of errors. The 12 layouts used for tuning: 894 heights, 0 wrong. The 12 others: 994 heights, 7 wrong, of which 6 are narrow flanks whose two lines merge; errors up to 160 mm. At 600 and 1050 pixels without noise or drift: 698 heights, 0 wrong, median 0.3 to 0.4 mm. The script is not in the repository."
+    }
+  ],
+  "risks": [
+    "Not run on real art by this task; the lead does that privately.",
+    "Two lines closer than about 6 pixels merge and can give a wrong height with high confidence.",
+    "The confidence is an estimate, not a measured rate.",
+    "Assumes plain paper around the part and no perspective."
+  ],
+  "next_action": "Independent review by VES_Foundation_Review. Then shading: light, raised or pressed steps, and height patches.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "30c062e0-ba41-44f5-ac7b-e6fde031e3fc",
+  "timestamp_utc": "2026-12-23T16:34:14.598429+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "c68dbf2b404a3702dc2d62156007fde1fb7ff658",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md",
+    "src/ves/depth/__init__.py",
+    "src/ves/depth/__main__.py",
+    "src/ves/depth/contours.py",
+    "src/ves/depth/match.py",
+    "src/ves/depth/regions.py",
+    "src/ves/depth/request.py",
+    "src/ves/depth/result.py",
+    "src/ves/depth/views.py",
+    "tests/depth/parts.py",
+    "tests/depth/test_points.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

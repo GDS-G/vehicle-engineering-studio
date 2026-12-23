@@ -1,0 +1,411 @@
+"""Steps in side and end views, such as door frames, sills and rockers.
+
+The side picture shows the outline of a step, but not how deep it is. The depth comes from a picture
+that shows the surface beside the step as an edge, such as the front view for a sill. Where none
+does, the depth stays unknown and is listed so.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import replace
+from typing import Annotated, Literal
+
+import numpy as np
+from pydantic import Field, model_validator
+
+from ves.assembly import Contract, Slug, Text
+
+from . import result
+from .contours import tidy
+from .guided import (
+    OUTLINE,
+    SHORTEST,
+    SOFT,
+    Pixels,
+    Placed,
+    Spot,
+    fit_marked,
+    inside_picture,
+    measure_marks,
+)
+from .match import SAME, DepthError
+from .result import Name, StepSide
+from .snap import APART, Edges, Snap, pick, snap_curve, snap_level, snap_outline, steady
+from .views import FRAMES
+
+SAMPLES = 9  # Most points of a depth profile.
+
+
+class DepthLine(Contract):
+    """A rough line where another picture shows one surface beside the step as an edge."""
+
+    side: StepSide
+    view: Name
+    # Two points for a straight line that hardly leans, more for a leaning or bent one.
+    points: Annotated[list[Spot], Field(min_length=2, max_length=50)]
+    pick: Literal["upper", "lower", "left", "right", "paper"] | None = None
+    # First and last column of the step's own view for which this depth holds. Without it the depth
+    # holds for every point of the outline at the same height (or place along the vehicle).
+    only: tuple[Pixels, Pixels] | None = None
+
+    @model_validator(mode="after")
+    def check(self):
+        if self.only and self.only[0] >= self.only[1]:
+            raise ValueError("The columns run from the lower to the higher one")
+        if max(np.ptp(self.points, axis=0)) < SHORTEST:
+            raise ValueError("The line of a depth is too small")
+        return self
+
+
+class StepMark(Contract):
+    """One line of a step, marked roughly in a side or end picture."""
+
+    name: Slug
+    means: Text  # Such as "outer edge of the frame around the front door".
+    view: Literal["left", "right", "front", "rear"]
+    outline: Annotated[list[Spot], Field(min_length=2, max_length=200)]
+    closed: bool = True  # False for a line that does not return, such as the top of a rocker.
+    # Which of the edges that the result lists an open line means.
+    pick: Literal["upper", "lower", "left", "right", "paper"] | None = None
+    depths: Annotated[list[DepthLine], Field(max_length=8)] = []
+    within: Slug | None = None  # The step whose outline lies around this one.
+    reach_px: Annotated[float, Field(ge=3, le=60)] = 8.0  # How far off the marks may be.
+    source: Text  # Who marked it.
+
+    @model_validator(mode="after")
+    def check(self):
+        width, height = np.ptp(self.outline, axis=0)
+        if max(width, height) < SHORTEST:
+            raise ValueError(f"The marks of {self.name} are too small")
+        if self.closed and len(self.outline) < 3:
+            raise ValueError("A closed outline has at least three points")
+        if self.pick and self.closed:
+            raise ValueError("Only an open line can pick between edges")
+        if self.pick not in (None, "paper", *(("left", "right") if self.upright() else UP)):
+            raise ValueError("Pick left or right for an upright line, upper or lower otherwise")
+        if any(line.side not in self.sides() for line in self.depths):
+            raise ValueError(f"The sides of {self.name} are {' and '.join(self.sides())}")
+        if self.within == self.name:
+            raise ValueError("A step does not lie within itself")
+        for line in self.depths:
+            shown = FRAMES[line.view]
+            depth = FRAMES[self.view][2][0]
+            if shown[2][0] == depth:
+                raise ValueError(f"The {line.view} view does not show the depth of {self.name}")
+            upright = shown[0][0] == depth
+            if np.ptp(line.points, axis=0)[int(upright)] < SHORTEST:
+                raise ValueError(
+                    f"In the {line.view} view a depth of {self.name} is a line that runs "
+                    f"{'up' if upright else 'across'}"
+                )
+            if line.pick not in (None, "paper", *(("left", "right") if upright else UP)):
+                raise ValueError("Pick left or right for an upright line, upper or lower otherwise")
+        return self
+
+    def upright(self) -> bool:
+        width, height = np.ptp(self.outline, axis=0)
+        return not self.closed and bool(height > width)
+
+    def sides(self) -> tuple[StepSide, StepSide]:
+        if self.closed:
+            return "inside", "outside"
+        if not self.upright():
+            return "above", "below"
+        return ("ahead", "behind") if self.view in ("left", "right") else ("left", "right")
+
+
+UP = ("upper", "lower")
+
+
+def snap_open(edges: Edges, points: np.ndarray, reach: float, upright: bool, wanted) -> Snap:
+    """An open line that runs across the picture, or up it. Upright lines are found lying down."""
+    if upright:
+        points = points[:, ::-1]
+        wanted = {"left": "upper", "right": "lower"}.get(wanted, wanted)
+    snap = (snap_level if len(points) == 2 else snap_curve)(edges, points, reach)
+    if wanted:
+        snap = pick(snap, wanted)
+    if len(points) > 2 and snap.best and not snap.best.beside_paper:  # Paper leads nothing astray.
+        snap = replace(snap, best=steady(edges, snap.best))
+    ends = points[:, 0].min(), points[:, 0].max()
+
+    def turned(place):
+        line = place.points
+        if len(points) == 2:  # Measured without its ends; a straight line runs on to them.
+            rise = np.polynomial.Polynomial.fit(*line.T, 1)
+            whole = np.arange(ends[0], ends[1] + 0.5)
+            line = np.column_stack([whole, rise(whole)])
+        if not upright:
+            return replace(place, points=line)
+        swerves = tuple(replace(s, ends=s.ends[:, ::-1]) for s in place.swerves)
+        return replace(place, points=line[:, ::-1], swerves=swerves)
+
+    return Snap(
+        snap.status,
+        turned(snap.best) if snap.best else None,
+        [turned(p) for p in snap.others],
+        snap.apart,
+    )
+
+
+def find_all(views, marks, steps, sizes=None, agreement_mm=0.0, stations=()):
+    """Marks and steps on the same fitted pictures, and what was found for the check pictures."""
+    if {mark.name for mark in marks} & {step.name for step in steps}:
+        raise DepthError("A mark and a step need different names")
+    known, fitted, edges = fit_marked(views, sizes, agreement_mm, stations)
+    points, snaps = measure_marks(marks, known, fitted, edges)
+    found, shown = find_steps(steps, fitted, edges, agreement_mm)
+    return points.model_copy(update={"steps": found}), snaps, shown
+
+
+def find_steps(
+    steps: Sequence[StepMark],
+    fitted: dict[str, Placed],
+    edges: dict[str, Edges],
+    agreement_mm: float,
+) -> tuple[list[result.Step], list[tuple]]:
+    """The measured steps, and for the check pictures: view, mark, whether closed, snap and text."""
+    named = {step.name: step for step in steps}
+    if len(named) != len(steps):
+        raise DepthError("Each step needs its own name")
+    lying: dict[str, Edges] = {}  # Of the pictures turned on their side.
+    found: dict[str, result.Step] = {}
+    rings, shown = {}, []
+    for step in steps:
+        if step.within and (
+            step.within not in named
+            or named[step.within].view != step.view
+            or not (step.closed and named[step.within].closed)
+        ):
+            raise DepthError(f"{step.name} lies within {step.within}, which is no such outline")
+        for view in (step.view, *(line.view for line in step.depths)):
+            if view not in fitted:
+                raise DepthError(f"{step.name} has a line in the {view} view, which is missing")
+
+        def snapped(view, points, snap_closed, upright=False, wanted=None, step=step):
+            inside_picture(step, points, fitted[view].view)
+            if view not in edges:
+                return None
+            points = np.array(points, float)
+            if snap_closed:
+                return snap_outline(edges[view], points, step.reach_px)
+            if upright and view not in lying:
+                lying[view] = Edges(fitted[view].view.picture.T)
+            source = lying[view] if upright else edges[view]
+            return snap_open(source, points, step.reach_px, upright, wanted)
+
+        line = snapped(step.view, step.outline, step.closed, step.upright(), step.pick)
+        shown.append((step.view, step.outline, step.closed, line, f"{step.name}: {step.means}"))
+        surfaces = []
+        ring = fitted[step.view].to_mm(line.best.points) if line and line.best else None
+        for depth in step.depths:
+            upright = FRAMES[depth.view][0][0] == FRAMES[step.view][2][0]
+            snap = snapped(depth.view, depth.points, False, upright, depth.pick)
+            text = f"{step.name}, {depth.side}: {step.means}"
+            shown.append((depth.view, depth.points, False, snap, text))
+            surfaces.append(surface(step, depth, snap, fitted, ring, agreement_mm))
+        rings[step.name] = ring
+        found[step.name] = measured(step, line, fitted[step.view], surfaces, agreement_mm)
+    for step in steps:
+        inner, outer = rings[step.name], rings.get(step.within)
+        if inner is None or outer is None:
+            continue
+        gap = np.hypot(*(inner[:, None] - outer[None]).transpose(2, 0, 1)).min()
+        change = {"within_gap_mm": float(gap)}
+        picture = fitted[step.view]
+        same = APART * picture.view.mm_per_pixel * min(a.scale for a in picture.fitted.axes)
+        if gap < same or not contains(outer, inner):  # Or both were found at the same edge.
+            change |= {"open": "crosses", "within_gap_mm": None}
+        found[step.name] = found[step.name].model_copy(update=change)
+    return list(found.values()), shown
+
+
+def contains(ring: np.ndarray, points: np.ndarray) -> bool:
+    """Whether all points lie inside a closed line."""
+    a, b = ring[None], np.roll(ring, -1, axis=0)[None]
+    x, y = points[:, None, 0], points[:, None, 1]
+    spans = (a[..., 1] > y) != (b[..., 1] > y)
+    rise = np.where(spans, b[..., 1] - a[..., 1], 1.0)
+    cut = a[..., 0] + (y - a[..., 1]) * (b[..., 0] - a[..., 0]) / rise
+    return bool(((spans & (cut > x)).sum(axis=1) % 2 == 1).all())
+
+
+def surface(step, line, snap, fitted, ring, agreement_mm) -> result.StepSurface:
+    """Where the surface on one side of the step lies, along the edge that shows it."""
+    picture, own = fitted[line.view], fitted[step.view]
+    depth = FRAMES[step.view][2][0]
+    across = int(FRAMES[line.view][1][0] == depth)  # Which picture axis shows the depth.
+    along = FRAMES[line.view][1 - across][0]
+    data = dict(
+        side=line.side, view=line.view, along="xyz"[along], status="missing", chosen_by=None,
+        profile=[], edge_error_mm=None, error_mm=None, support=0, beside_paper=False, others_mm=[],
+        swerves=[], between=None, covers=0, open="unmeasured",
+    )  # fmt: skip
+    if snap is None:
+        return result.StepSurface(**data)
+    places = [snap.best, *snap.others] if snap.best else snap.others
+    data |= dict(
+        status=snap.status,
+        support=min(max((p.support for p in places[:1]), default=0), 1),
+        others_mm=[float(picture.to_mm(p.points)[:, across].mean()) for p in snap.others],
+    )
+    if line.only and own.fitted.used:
+        ends = own.to_mm(np.array([[c, step.outline[0][1]] for c in line.only], float))[:, 0]
+        data["between"] = (float(ends.min()), float(ends.max()))
+    if snap.best is None:
+        return result.StepSurface(**data)
+    scale = picture.view.mm_per_pixel * picture.fitted.axes[across].scale
+    exact = float(np.hypot(snap.best.error, SOFT) * scale)
+    placed = picture.to_mm(snap.best.points)
+    places, depths = placed[:, 1 - across], placed[:, across]
+    data |= dict(
+        chosen_by="pick" if line.pick else "edge",
+        profile=profile(places, depths, scale),
+        edge_error_mm=exact,
+        error_mm=float(np.hypot(exact, agreement_mm)),
+        beside_paper=snap.best.beside_paper,
+        swerves=swerves(snap, picture, scale),
+        open=None,
+    )
+    if ring is None:
+        return result.StepSurface(**data)
+    shared = ring[:, [axis for axis, _ in FRAMES[step.view][:2]].index(along)]
+    # A surface that ends at the line shows its depth only up to there, give or take the marks.
+    slack = step.reach_px * scale
+    holds = (shared >= places.min() - slack) & (shared <= places.max() + slack)
+    if data["between"]:
+        holds &= (ring[:, 0] >= data["between"][0]) & (ring[:, 0] <= data["between"][1])
+    data["covers"] = float(holds.mean())
+    if not holds.any():
+        data["open"] = "misplaced"
+    else:  # Only what lies at the outline itself counts.
+        data["profile"] = clipped(data["profile"], shared[holds].min(), shared[holds].max(), scale)
+    return result.StepSurface(**data)
+
+
+def clipped(values: list, low: float, high: float, scale: float) -> list[tuple[float, float]]:
+    """The profile between two places. Past its ends it runs on straight, by a few pixels."""
+    places, depths = np.array(values).T
+    close = 3 * scale
+    if high - low <= close:  # A level line: one place.
+        low = high = (low + high) / 2
+    wanted = sorted({low, high, *(p for p in places if low + close < p < high - close)})
+
+    def at(place):
+        if place < places[0]:
+            i = 0
+        elif place > places[-1]:
+            i = len(places) - 2
+        else:
+            return float(np.interp(place, places, depths))
+        rise = (depths[i + 1] - depths[i]) / (places[i + 1] - places[i])
+        return float(depths[i] + rise * (place - places[i]))
+
+    return [(float(p), at(p)) for p in wanted]
+
+
+def profile(along: np.ndarray, depth: np.ndarray, scale: float) -> list[tuple[float, float]]:
+    """Depth at a few places along an edge: at its two ends if it is straight."""
+    order = np.argsort(along)
+    along, depth = along[order], depth[order]
+    straight = np.polynomial.Polynomial.fit(along, depth, 1)
+    if np.percentile(abs(straight(along) - depth), 90) <= scale:
+        places = along[[0, -1]]
+        return [(float(a), float(d)) for a, d in zip(places, straight(places), strict=True)]
+    places = np.linspace(along[0], along[-1], SAMPLES)
+    half = (along[-1] - along[0]) / (2 * SAMPLES)
+    values = []
+    for place in places:  # The middle of a short piece, straightened, so that its ends do not lag.
+        near = abs(along - place) <= max(half, 3 * scale)
+        piece = np.polynomial.Polynomial.fit(along[near], depth[near], 1)
+        values.append((float(place), float(piece(place))))
+    return values
+
+
+def measured(step, snap, picture: Placed, surfaces, agreement_mm: float) -> result.Step:
+    axes = "".join("xyz"[axis] for axis, _ in FRAMES[step.view][:2])
+    scale = picture.view.mm_per_pixel * max(axis.scale for axis in picture.fitted.axes)
+    outline = []
+    if snap and snap.best:
+        outline = (
+            tidy(snap.best.points, picture.to_mm)
+            if step.closed
+            else straightened(picture.to_mm(snap.best.points), 0.7 * scale)
+        )
+    sides = step.sides()
+    known = {side: [s for s in surfaces if s.side == side and s.open is None] for side in sides}
+    toward = FRAMES[step.view][2][1]
+    return result.Step(
+        name=step.name,
+        means=step.means,
+        source=step.source,
+        view=step.view,
+        plane=axes,
+        depth_axis="xyz"[FRAMES[step.view][2][0]],
+        toward=toward,
+        closed=step.closed,
+        status=snap.status if snap else "missing",
+        chosen_by=None if not outline else "pick" if step.pick else "edge",
+        support=min(snap.best.support, 1) if snap and snap.best else 0,
+        others_mm=[d * scale for d in snap.apart] if snap else [],
+        outline=outline,
+        edge_error_mm=float(OUTLINE * scale) if outline else None,
+        error_mm=float(np.hypot(OUTLINE * scale, agreement_mm)) if outline else None,
+        swerves=swerves(snap, picture, scale),
+        within=step.within,
+        within_gap_mm=None,
+        surfaces=surfaces,
+        unknown=[side for side in sides if not known[side]],
+        open="unmeasured" if not outline else "conflict" if disagree(known) else None,
+    )
+
+
+def swerves(snap: Snap | None, picture: Placed, scale: float) -> list[result.Swerve]:
+    return [
+        result.Swerve(
+            ends=[tuple(p) for p in picture.to_mm(s.ends).tolist()],
+            away_mm=s.away * scale,
+            straightened=s.straightened,
+        )
+        for s in (snap.best.swerves if snap and snap.best else ())
+    ]
+
+
+def disagree(known: dict) -> bool:
+    """Whether two pictures give different depths for the same side at the same places."""
+    for surfaces in known.values():
+        for i, one in enumerate(surfaces):
+            for two in surfaces[:i]:
+                ranges = [s.between or (-np.inf, np.inf) for s in (one, two)]
+                if max(r[0] for r in ranges) >= min(r[1] for r in ranges):
+                    continue  # They hold for different parts of the outline.
+                first, second = (np.array(s.profile).T for s in (one, two))
+                if one.along == two.along:
+                    ends = max(first[0][0], second[0][0]), min(first[0][-1], second[0][-1])
+                    if ends[0] > ends[1]:
+                        continue
+                    places = np.linspace(*ends, SAMPLES)
+                    away = abs(np.interp(places, *first) - np.interp(places, *second)).max()
+                else:  # Seen along different axes, only their ranges can be compared.
+                    away = max(first[1].min() - second[1].max(), second[1].min() - first[1].max())
+                if away > SAME * np.hypot(one.error_mm, two.error_mm):
+                    return True
+    return False
+
+
+def straightened(points: np.ndarray, tolerance: float) -> list[tuple[float, float]]:
+    """The few corner points of an open line that keep it within the tolerance."""
+    keep, parts = {0, len(points) - 1}, [(0, len(points) - 1)]
+    while parts:
+        a, b = parts.pop()
+        if b - a < 2:
+            continue
+        run = points[b] - points[a]
+        away = points[a + 1 : b] - points[a]
+        off = abs(run[0] * away[:, 1] - run[1] * away[:, 0]) / max(np.hypot(*run), 1e-9)
+        k = a + 1 + int(off.argmax())
+        if off.max() > tolerance:
+            keep.add(k)
+            parts += [(a, k), (k, b)]
+    return [(float(x), float(y)) for x, y in points[sorted(keep)]]

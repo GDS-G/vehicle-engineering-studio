@@ -1,0 +1,50 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "A picture whose paper is grainy, or in which the part reaches the border, carries a warning in the result and the summary. The runbook asks for clean pictures. Finding G117-2 (a real bend under 2.5 pixels is smoothed without a report) stays as a documented limit.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md",
+    "Message from the lead, 2026-12-23 19:36 UTC",
+    "Message from VES_Foundation_Review, 2026-12-23 19:31 UTC"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "87 passed, run in three parts"
+    },
+    {
+      "command": "1152 drawings of a box and an ellipse on white and grey paper with grain",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Largest error without a warning 2.8 pixels; with one up to 79 pixels, where the whole picture was taken for the part"
+    },
+    {
+      "command": "Three ways to keep real bends under 2.5 pixels",
+      "result": "fail",
+      "exit_code": 0,
+      "evidence": "Each made lines on painted rims dip in and out again, so none was kept"
+    }
+  ],
+  "risks": [
+    "A picture with a warning still gives numbers.",
+    "A side view that looks slightly down is not detected yet; the lead found one on real art."
+  ],
+  "next_action": "VES_Foundation_Review retests PR 117; then the tilt of side views, then ridges and the list of unclear places.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "ab0d7cb0-5dd7-491f-8ff4-a1c06d6aaff0",
+  "timestamp_utc": "2026-12-23T20:07:44.864406+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "d32619f80c8607b2ba41b409dac1686aee25cf73",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0017",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "PR 98 (vehicle sizes form) is merged into claude/desktop/parent.",
+    "main 3814f285cb3befc151052276df4a473a538f8256 with schema 1.4 is merged into claude/desktop/parent."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 3814f285cb3befc151052276df4a473a538f8256",
+      "result": "not_run"
+    },
+    {
+      "command": "Desktop tests on the merged state",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "The size form on this branch does not write schema 1.4 yet; VES-0035 brings that in its next pull request, whose CI also tests this merged state."
+  ],
+  "next_action": "Merge the schema 1.4 form, then bring claude/desktop/parent to main after PR 106.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "6af55271-165e-424f-8816-b708028d0020",
+  "timestamp_utc": "2026-12-23T17:25:00.163512+00:00",
+  "branch": "claude/desktop/parent",
+  "source_sha": "fa6c4ab573da64573ab1479c72c63766189b4e50",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -5672,6 +5672,29 @@
             "title": "Circle",
             "type": "object"
           },
+          "Corner": {
+            "additionalProperties": false,
+            "description": "Rounds the corner between the segment before and the one after it. Only in loft sections.",
+            "properties": {
+              "kind": {
+                "const": "corner",
+                "title": "Kind",
+                "type": "string"
+              },
+              "radius": {
+                "maximum": 50000.0,
+                "minimum": 0.01,
+                "title": "Radius",
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "radius"
+            ],
+            "title": "Corner",
+            "type": "object"
+          },
           "CurveProfile": {
             "additionalProperties": false,
             "description": "Open chain of segments that must return exactly to `start`.",
@@ -5686,6 +5709,7 @@
                   "discriminator": {
                     "mapping": {
                       "arc": "#/$defs/ArcTo",
+                      "corner": "#/$defs/Corner",
                       "line": "#/$defs/LineTo",
                       "spline": "#/$defs/SplineTo"
                     },
@@ -5700,6 +5724,9 @@
                     },
                     {
                       "$ref": "#/$defs/SplineTo"
+                    },
+                    {
+                      "$ref": "#/$defs/Corner"
                     }
                   ]
                 },
@@ -5737,7 +5764,7 @@
           },
           "EdgeSelector": {
             "additionalProperties": false,
-            "description": "Edges lying wholly inside a part-frame box. Kernel edge indices are never used.\n\nexpected_count makes a changed topology fail instead of silently selecting other edges.",
+            "description": "Edges lying wholly inside a part-frame box. Kernel edge indices are never used.\n\nexpected_count makes a changed topology fail instead of silently selecting other edges.\non names one or two earlier steps: an edge then counts only if it runs along the skin of each.",
             "properties": {
               "curve": {
                 "default": "any",
@@ -5800,6 +5827,25 @@
                 ],
                 "title": "Minimum Mm",
                 "type": "array"
+              },
+              "on": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "maxLength": 64,
+                      "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                      "type": "string"
+                    },
+                    "maxItems": 2,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "On"
               }
             },
             "required": [
@@ -6214,6 +6260,125 @@
             "title": "Polygon",
             "type": "object"
           },
+          "Recess": {
+            "additionalProperties": false,
+            "description": "Press an outline into the skin. The floor is the skin itself, moved straight in by depth.\n\nThe placement's local +Z points into the part. The outline has its stated size in the\nplacement's plane; walls that lean make the recess narrower further in.",
+            "properties": {
+              "depth": {
+                "maximum": 50000.0,
+                "minimum": 0.01,
+                "title": "Depth",
+                "type": "number"
+              },
+              "foot_radius": {
+                "anyOf": [
+                  {
+                    "maximum": 50000.0,
+                    "minimum": 0.01,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Foot Radius"
+              },
+              "id": {
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                "title": "Id",
+                "type": "string"
+              },
+              "op": {
+                "const": "recess",
+                "title": "Op",
+                "type": "string"
+              },
+              "placement": {
+                "$ref": "#/$defs/Transform",
+                "default": {
+                  "rotation_xyzw": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ],
+                  "translation_mm": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ]
+                }
+              },
+              "profile": {
+                "discriminator": {
+                  "mapping": {
+                    "circle": "#/$defs/Circle",
+                    "curve": "#/$defs/CurveProfile",
+                    "ellipse": "#/$defs/Ellipse",
+                    "polygon": "#/$defs/Polygon",
+                    "rectangle": "#/$defs/Rectangle"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Rectangle"
+                  },
+                  {
+                    "$ref": "#/$defs/Circle"
+                  },
+                  {
+                    "$ref": "#/$defs/Ellipse"
+                  },
+                  {
+                    "$ref": "#/$defs/Polygon"
+                  },
+                  {
+                    "$ref": "#/$defs/CurveProfile"
+                  }
+                ],
+                "title": "Profile"
+              },
+              "rim_radius": {
+                "anyOf": [
+                  {
+                    "maximum": 50000.0,
+                    "minimum": 0.01,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Rim Radius"
+              },
+              "target": {
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                "title": "Target",
+                "type": "string"
+              },
+              "wall_angle_rad": {
+                "default": 1.5707963267948966,
+                "maximum": 1.5707963267948966,
+                "minimum": 0.35,
+                "title": "Wall Angle Rad",
+                "type": "number"
+              }
+            },
+            "required": [
+              "op",
+              "id",
+              "target",
+              "profile",
+              "depth"
+            ],
+            "title": "Recess",
+            "type": "object"
+          },
           "Recipe": {
             "additionalProperties": false,
             "description": "One part. The last step is the result.\n\nsynthetic_test means invented values. preliminary_test means values from drawings that are not\nfinal, for local tests only. Approved vehicle geometry has no purpose here until the owner\napproves source references; that gate must be added deliberately with its evidence.\nparameters record what a generator was given. They do not drive the steps.",
@@ -6315,6 +6480,7 @@
                       "loft": "#/$defs/Loft",
                       "place": "#/$defs/Place",
                       "polar_array": "#/$defs/PolarArray",
+                      "recess": "#/$defs/Recess",
                       "revolve": "#/$defs/Revolve",
                       "sweep": "#/$defs/Sweep",
                       "union": "#/$defs/Boolean"
@@ -6339,6 +6505,9 @@
                     },
                     {
                       "$ref": "#/$defs/EdgeTreatment"
+                    },
+                    {
+                      "$ref": "#/$defs/Recess"
                     },
                     {
                       "$ref": "#/$defs/Place"

@@ -1,0 +1,204 @@
+# ADR-010: Depth from pictures
+
+Status: points, features and the guided mode accepted with PR 102 for VES-0037. Steps in side and end
+views implemented; independent review pending. Shading, height
+patches and the comparison of a CAD render with the picture are not implemented yet.
+
+## Decisions
+
+- `src/ves/depth/` turns calibrated pictures without perspective into heights. The result
+  `ves.depth.v1` is input for the CAD generators. It changes no project, contract or generator.
+- Written vehicle sizes are fixed. Each picture is stretched to them along each of its axes. The
+  result states the scale, the offset and the largest difference for each picture and axis. A
+  picture that needs more than 15% is not used.
+- Where a size is not written, X and Y follow the top picture, and Z keeps the scale of its picture.
+- The top picture gives closed lines. A height comes from an edge in a side or end picture whose
+  two ends both agree with the line on the shared axis. Single points are not matched, because far
+  too many of them fit by chance.
+- A line has a height inside it and one outside it. At a fold both are the same.
+- What the pictures do not settle is listed as open with a reason and all candidates, never chosen.
+  Different heights in different pictures are a conflict, also when two of three pictures agree.
+- Something in front can hide the lower edge of a face and make it look higher. A lower edge seen
+  from one direction alone therefore counts only if it agrees with the height of the area around it.
+- In rows of equal parts, a hidden part fits an edge of its row and one of its column. Two directions
+  therefore settle a height only if at least one of the two edges can belong to no other line.
+- A height read from one direction may not lie above the skyline of another picture at that place.
+- Outlines fit a CAD recipe: at most 200 points, at least 1 mm apart, without crossings. A line that
+  has a mirror image on the other side of the vehicle names it, so that a generator can even out
+  both halves. The heights themselves are not evened out here.
+- A person or an AI can add, confirm or reject a height. The decision keeps its source, and it has
+  no computed confidence.
+- NumPy and SciPy, which the `cad` extra installs, are enough. There is no new dependency.
+
+## What the numbers mean
+
+`error_mm` is one standard deviation, from the pixel size and the stated agreement of the pictures.
+`confidence` weighs a true match against a chance match. It does not cover art that is wrong in the
+same way in all its views, and it is an estimate, not a measured rate.
+
+## Results on invented parts
+
+Plates of 1200 by 800 mm with nine random shapes each, drawn as top, front, rear and left view with
+shading and dark lines. A height is wrong if it is off by more than three times its error plus 1 mm.
+The first twelve layouts were used to improve the method. The other twelve were run afterwards, and
+nothing was changed because of them.
+
+| Pictures | Heights, first twelve | Wrong | Heights, other twelve | Wrong | Median error |
+|---|---|---|---|---|---|
+| 600 pixels long | 162 | 0 | 183 | 0 | 0.4 mm |
+| 1050 pixels | 168 | 0 | 189 | 0 | 0.3 mm |
+| 400 pixels | 129 | 0 | 153 | 1 | 0.5 mm |
+| 600 pixels, noise of 3% | 146 | 0 | 165 | 0 | 0.4 to 0.5 mm |
+| Shapes moved by 4 mm (one sigma) between the views | 142 | 0 | 151 | 1 | 0.8 to 1.1 mm |
+| The same, with `agreement_mm` 5 | 147 | 0 | 157 | 5 | 0.8 to 0.9 mm |
+
+About 172 and 182 heights could be seen. Six of the seven wrong ones are narrow flanks whose two
+lines merged, with errors up to 160 mm.
+
+Aligned parts are harder. On 60 layouts with boxes in four columns and three rows, about one in six
+heights was wrong before the rule for rows above, all with a confidence of 1.0. With the rule none is
+wrong, but only about a quarter of the right ones are still given; the others are listed as `shared`.
+On the random layouts the rule changes nothing.
+
+Thirteen more heights lie on pieces of lines without an exact counterpart, so they are not judged here.
+
+## Result on real art
+
+The automatic search does not work on soft painted renderings. The lead tried it on one real set of
+four views, about 1000 pixels long. The fit to the written sizes worked. But none of ten places that
+the lead had read by hand got a height, and the few heights that came out lay on scraps of lines and
+could not be confirmed, some of them with a confidence of 0.98. Highlight strips along the edges,
+gradual shading and many small holes break the closed lines up. The confidence is therefore not valid
+for such art. The results above hold for line drawings only.
+
+The guided mode below is meant for such art. The lead tried its first version on the same set with
+nine marks. With marks within 8 pixels it measured seven, two stayed open. With 20 pixels only one was
+clear, because several edges lie that close together. One of two mirrored heights was about 3 pixels
+off without a warning: a level line had slid along the arc of a round rim. Curves and mirrored pairs
+were added because of that. They have not been tried on real art yet.
+
+A second trial with eleven marks at the rear, within 6 pixels, gave nine right heights, one open and
+one wrong without a warning. The edge itself was found, but JPEG traces beside it were taken for the
+start of the paper, about 3 pixels away. Now only a clear drop in brightness counts as the boundary.
+
+A repeat after the first changes moved some heights by about 2 pixels. Shading that brightened toward
+an edge had been taken for a highlight strip. Now a strip must stand out against the step beside it. A
+bright rim beside a much darker side was still measured at its middle, 1 to 1.5 pixels inside the
+part. Now it ends at the drop. The middle counts only where the two sides differ little. A picture
+does not show whether a highlight lies on the part or across its edge. If it lies across an edge with
+strong contrast, the height is therefore off by half the strip, and the stated error includes that.
+
+## Guided mode
+
+- A person or an AI marks a feature roughly: an outline in the top picture and a level line in each
+  other picture that shows it, best within 8 pixels. It also says in words which edge it means.
+- The tool moves the mark to the edge with the most consistent change of brightness along it, brighter
+  or darker. A highlight strip is one edge: its middle counts, and half its width is added to the
+  error of a height. At the paper the boundary of the paper counts instead.
+- The rough mark itself is never used as a measurement. If no edge is clear, or another one fits
+  nearly as well, or a weaker one lies closer to the mark, the mark stays open.
+- Each picture gives its own height. If they disagree, that is a conflict and all values are listed.
+- An arc, such as the rim of a round tower, is marked as a curve. The mark says which point of it
+  gives the height.
+- Mirrored features name each other. A clear one can settle an open one if exactly one listed edge
+  agrees; two open ones settle if exactly one pair of their edges agrees. Both get the mean height, or stay open if they differ by more than their edge errors.
+- The error of the edge itself is stated apart from the disagreement of the pictures.
+- A faint line with nearly white on both sides is not an edge if a far stronger one is near.
+- Written stations between the ends, such as the axles, correct art that is stretched unevenly.
+- Check pictures show marks and edges, so that wrong marks can be corrected and measured again. An
+  edge beside white is named there, because it may be another edge seen through an opening.
+- The errors include 1.5 pixels for heights and 2.5 for outlines. Both were chosen from the
+  invented parts below.
+
+Results on invented parts of the same kind, painted softly with uneven shading, highlight strips and
+JPEG noise, 985 pixels long (1.2 mm for each pixel). Rough marks were 10 to 20 pixels off, corrected
+marks up to 4 pixels. The first twelve layouts were used to improve the method, the other twelve not.
+
+| Marks | Features | Height found | More than 10 mm off | Open | Median error | Largest error |
+|---|---|---|---|---|---|---|
+| Rough, first twelve | 77 | 70 | 2 | 7 | 0.4 mm | 20.3 mm |
+| Corrected, first twelve | 77 | 77 | 0 | 0 | 0.4 mm | 1.7 mm |
+| Rough, other twelve | 66 | 59 | 0 | 7 | 0.5 mm | 1.5 mm |
+| Corrected, other twelve | 66 | 66 | 0 | 0 | 0.4 mm | 2.6 mm |
+
+What counts for other art is the error in pixels: at most 2.2 here with corrected marks.
+
+On painted arcs a level line lay 2 to 4 pixels off at first. Marked as a curve, the highest point was
+found within about 1 pixel.
+
+A rough mark cannot tell two parallel edges apart if both lie within its reach. The result then lists
+the other edges too, and the check picture shows them. Both rough heights that were 20 mm off had the
+right height in that list. About one in seven right height lines from rough marks also lists another
+edge; with corrected marks it is one in thirty.
+
+Outlines are less exact than heights. On twelve layouts, six of them not used for tuning, 168 of 181
+corrected outlines were found, 113 of them within 2 pixels, none more than 6 pixels off. With rough
+marks only 64 of 181 were found. Ten of these lay on a neighbouring line, and seven of the ten came
+with the warning. So the check picture is needed in every case.
+
+## Steps in side and end views
+
+Door frames, sills and rockers are steps that a side picture shows as lines. The CAD generator needs
+the outline of each step and where the surface lies on both sides of it.
+
+- The outline is marked in the side or end picture and moved to its edge like other outlines.
+- **A side picture does not show how deep a step is.** The depth is read only where another picture
+  shows that surface as an edge, such as the skin of the side at the outer edge of the front view.
+  Everything else is listed in `unknown`. No usual value is filled in.
+- The depth is given at the outline itself, along the outline if the surface leans or curves, and with
+  the share of the outline that it covers. A depth read at another height does not count.
+- A long open line beside a hole is easily drawn aside. It is compared with the smooth course that has
+  the most edge under it. Where an edge lies on that course too, the line goes back to it. Otherwise it
+  stays as found, because the part may really bend there. Every swerve above 2.5 pixels, and every
+  one that was left, is reported.
+- A real bend of less than 2.5 pixels, such as a kink of a few degrees, is smoothed with the rest and not
+  reported (finding G117-2). It cannot be told from the wobble of a painted rim, and the owner wants edges
+  that do not dip in and out.
+- The error of the edge is given apart from the disagreement of the pictures.
+- Two pictures that give one side different depths are a conflict, and both depths are listed.
+- An outline may lie within another one, such as the inner edge of a frame. If it does not, or if both
+  were found at the same edge, that is reported.
+- A slanted line that runs from one edge to the next is no longer taken for an edge (finding P102-4).
+
+The written size of a part goes to its outermost point. The fit of a painted picture took a typical
+place of each end instead. If the widest place of a view was curved or pointed, all its distances were
+too small: by 14 mm of 272 mm in the worst of 25 invented bodies. Now the outermost place counts, and
+the largest error of a width or height is 2.4 mm. A first form of this took coarse grain in the paper
+for the part and made it up to 28 pixels too large (finding G117-1). What counts now has to be darker
+than any spot in the paper beside it, and be joined to the part. If the grain is too strong for that,
+the typical place counts as before. With coarse grain a pale part with curved ends is measured about 2
+pixels too short, and sharp points still 3 to 12 pixels. On paper that is not white, coarse grain can make
+the whole picture count as the part. So a picture carries the warning `grain` or `border`. In 1152
+drawings with and without grain no size was more than 2.8 pixels wrong without a warning.
+
+Results on 25 invented bodies, painted as above at 1.2 mm for each pixel, ten of them used for tuning.
+Each has two door frames with two outlines each and a rocker. Corrected marks were up to 3 pixels off,
+rough ones up to 8.
+
+| Marks | Lines | Found | Largest error | Depths | Found | Median error | Largest error |
+|---|---|---|---|---|---|---|---|
+| Corrected | 125 | 113 | 4.8 mm | 100 | 100 | 1.1 mm | 2.9 mm |
+| Rough | 125 | 102 | 19.1 mm | 100 | 94 | 1.1 mm | 3.0 mm |
+
+Edges of a pillar with a pressed square beside them, on 18 invented bodies with nine kinds of square
+each, eight bodies used for tuning, marks up to 2 pixels off: the largest error outside the reported stretches fell from 7.0 to 3.2
+pixels. Within a reported stretch that was left as found it can still be 7 pixels.
+
+The error of a line is the one that 95% of its points stay below. One rough outline lay on the other
+edge of its frame, 19 mm away, without a warning. The rest that was not found stayed open. A
+first trial on real art found the outline of a door opening and the edges of a pillar; the pillar edges
+swerved beside a pressed square, which led to the check for swerves.
+
+## Limits
+
+- Nobody can read the depth of a door frame from a straight side view. It needs a cut, another view, a
+  written value or a decision by a person. Shading is not used yet.
+
+- Pictures without perspective only. The view from below is not supported.
+- A side face lower than 8 pixels gives no height.
+- Two lines closer than about 6 pixels can merge into one, such as the foot and the top of a narrow
+  flank. The merged line then gets the height of the top inside, and sometimes also outside.
+- A recess that no side or end picture shows gets no height. Shading may help there later.
+- On a curved surface a line has no single height. The method then gives the height of the edge that
+  the side picture shows: up to 5 mm off at a crown of 15 mm.
+- Equal shapes in a row, seen from one direction, stay open.
