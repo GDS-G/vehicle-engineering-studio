@@ -26,6 +26,10 @@ ves = "ves.cli:main"
 [tool.hatch.build.targets.wheel]
 packages = ["src/ves"]
 
+# ves.mesh.bridge runs this script inside Blender, so an installed package needs it too.
+[tool.hatch.build.targets.wheel.force-include]
+"workers/blender_export.py" = "ves/mesh/blender_export.py"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"

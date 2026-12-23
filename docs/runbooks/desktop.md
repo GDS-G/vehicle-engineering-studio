@@ -92,13 +92,14 @@ It is in `src-tauri/target/window-test`, apart from the normal build.
 
 ## Current limits
 
-- The API cannot list projects. The start page shows projects opened in this browser or app. Open
-  others by ID.
+- The start page has no project dates, because the API does not return them. Projects cannot be renamed
+  or deleted.
 - Position is the only editable value. Rotation, parameters, sockets and joints are read-only.
 - Findings cover socket fit at rest, not clearance, collision or motion.
 - Joint axes and limits are shown, but joints do not move.
 - The Generation and Jobs tabs are read-only. Steps and jobs are added through the command line or API.
-- Revision descriptions come from comparing snapshots, because the API does not return its commands.
+- The API names the command behind each revision but not its values, so the change is described by comparing
+  revisions. Older revisions can have no recorded time or command.
 - On Windows, a registry policy for WebView2 can still open a debugging port in the normal app. The app
   ignores the environment variable that does the same.
 - On Windows, only the automated test has run the desktop app. It has not run on macOS.
