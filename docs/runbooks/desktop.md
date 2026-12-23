@@ -179,8 +179,11 @@ Select no part, then press **Set sizes** or **Edit sizes** under **Vehicle speci
   change either.
 - **Where the sizes come from** is one text for all sizes. A size taken with **Use** adds a sentence there, and
   typing another size removes that sentence again.
-- A contradiction stands at its field, and nothing can be saved until it is solved. The length may differ from
-  wheelbase plus overhangs by up to 1 mm, because published sizes are rounded.
+- **Tyre diameter** and **Tyre width** may stay empty without a reason. The form says what a build then leaves out.
+- A length that differs from wheelbase plus overhangs by more than 1 mm, or a track wider than the vehicle, gets a
+  warning with both numbers. You can save it like this. A smaller difference is only rounding.
+- Two contradictions must be solved before you can save: a wheelbase that is not shorter than the length, and a tyre
+  that is not larger than its rim.
 - **Save sizes** or Enter saves everything as one revision. Typed sizes stay while you select parts. Leaving the
   project asks first, except when you close the desktop app's own window.
 - If somebody else changed the sizes in the meantime, **Put my changes on them** keeps their other changes

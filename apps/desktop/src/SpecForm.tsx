@@ -7,6 +7,7 @@ import {
   choices,
   compareSize,
   fourthLength,
+  isOptional,
   number,
   rebaseForm,
   sameForm,
@@ -15,6 +16,7 @@ import {
   SIZES,
   specForm,
   specProblems,
+  specWarnings,
   toSpec,
   type Size,
   type SpecForm as Form,
@@ -116,7 +118,7 @@ export type SpecEditor = ReturnType<typeof useSpec>;
 const GROUPS: [string, Size[]][] = [
   ['Length', ['length_mm', 'wheelbase_mm', 'front_overhang_mm', 'rear_overhang_mm']],
   ['Width and height', ['width_mm', 'height_mm', 'front_track_mm', 'rear_track_mm']],
-  ['Wheels', ['rim_diameter_in']],
+  ['Wheels', ['rim_diameter_in', 'tyre_diameter_mm', 'tyre_width_mm']],
 ];
 const signed = (value: number, digits: number) => `${value > 0 ? '+' : ''}${number(value, digits)}`;
 
@@ -124,6 +126,7 @@ export function SpecForm({ spec, traced }: { spec: SpecEditor; traced: TracedSiz
   const { edit, conflict, both, refused, busy, changed } = spec;
   const form = spec.form!;
   const wrong = specProblems(form);
+  const odd = specWarnings(form);
   const fourth = fourthLength(form);
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -151,13 +154,18 @@ export function SpecForm({ spec, traced }: { spec: SpecEditor; traced: TracedSiz
             autoComplete="off"
             aria-label={`${label} in ${unit}`}
             aria-invalid={Boolean(wrong[size]) && !empty}
-            aria-describedby={wrong[size] ? `spec-${size}-note` : undefined}
+            aria-describedby={wrong[size] || odd[size] || (empty && isOptional(size)) ? `spec-${size}-note` : undefined}
             value={form.text[size]}
             onChange={(e) => edit(setSize(form, size, e.target.value))}
           />
           <span>{unit === 'inches' ? 'in' : 'mm'}</span>
         </label>
-        {empty && (
+        {empty && isOptional(size) && (
+          <p id={`spec-${size}-note`} className="hint">
+            Not given. A build then leaves out the wheel openings{form.choice.construction === 'ladder' ? '' : ' and the frame'}.
+          </p>
+        )}
+        {empty && !isOptional(size) && (
           <label className="why">
             <span>Unknown</span>
             <input
@@ -171,6 +179,11 @@ export function SpecForm({ spec, traced }: { spec: SpecEditor; traced: TracedSiz
         {wrong[size] && (
           <p id={`spec-${size}-note`} className="form-error">
             {wrong[size]}
+          </p>
+        )}
+        {!wrong[size] && odd[size] && (
+          <p id={`spec-${size}-note`} className="warn">
+            {odd[size]} You can save it like this.
           </p>
         )}
         {empty && fourth?.size === size && (
