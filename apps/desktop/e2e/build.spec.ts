@@ -17,6 +17,7 @@ const REPORT = {
       ],
     },
     { name: 'frame', title: 'Frame', built: true, files: { step: 'frame.step' }, result: 'pass', checks: [], depth_source: null },
+    { name: 'floor', title: 'Floor', built: true, files: {}, result: 'pass', checks: [], depth_source: null },
     { name: 'glass', title: 'Glass', built: false, files: {}, result: 'fail', message: 'The windows are missing.', checks: [] },
   ],
   checks: [{ sentence: 'Frame and body do not overlap', result: 'pass', measured: 0, at_least: null }],
@@ -86,7 +87,7 @@ test('a build with a failed check is shown part by part, and never as passed', a
   service.finish({ status: 'running', progress: { done: 1, total: 4, step: 'Building the body' }, checks: undefined, report: null, artifacts: [] });
   await expect(panel).toContainText('Building the body, 1 of 4 steps done');
   service.finish();
-  await expect(panel).toContainText('Built, 1 check failed and 1 part was not built.');
+  await expect(panel).toContainText('Built, 1 check failed, 1 part was not built.');
   await expect(panel).toContainText('PRELIMINARY TEST');
   await expect(panel).not.toContainText('its checks passed');
   const parts = panel.getByRole('table', { name: 'Built parts' });
@@ -109,7 +110,7 @@ test('a build with a failed check is shown part by part, and never as passed', a
 
   // The built parts stand in the tree and the view, in the place where the project has them.
   await panel.getByRole('button', { name: 'Show in view' }).click();
-  await expect(banner(page)).toContainText('PRELIMINARY TESTBuild of revision 0.Built, 1 check failed and 1 part was not built.');
+  await expect(banner(page)).toContainText('PRELIMINARY TESTBuild of revision 0.Built, 1 check failed, 1 part was not built.Not in the 3D model: Floor.');
   await expect(page.getByRole('treeitem')).toHaveCount(2);
   await page.getByRole('button', { name: 'Measure' }).click();
   await page.getByRole('button', { name: 'Left', exact: true }).click();
@@ -163,7 +164,7 @@ test('a start without an answer is sent again unchanged, and failures have no re
   await panel.getByRole('button', { name: 'Check again' }).click();
   await expect(page.getByTestId('notice')).toHaveText('Started a build of revision 0.');
   expect(service.bodies[1]).toBe(service.bodies[0]);
-  service.finish({ status: 'failed', checks: undefined, report: null, artifacts: [], error: { code: 'timeout', message: 'It took too long.' } });
+  service.finish({ status: 'failed', checks: undefined, report: null, artifacts: [], error: { code: 'timeout', message: 'It took too long' } });
   await expect(panel).toContainText('Failed. It took too long. There is no result.');
   await expect(panel.getByRole('button', { name: 'Show in view' })).toHaveCount(0);
   // A report without a verdict is not a good one.
@@ -172,10 +173,11 @@ test('a start without an answer is sent again unchanged, and failures have no re
 });
 
 test('a computer that cannot build says why before anybody presses', async ({ page }) => {
-  await fake(page, { available: false, missing: 'The CAD tools are not installed.' });
+  const service = await fake(page, { available: false, missing: 'The CAD tools are not installed.' });
   const panel = await open(page, 'Unavailable');
   await expect(panel).toContainText('This computer cannot build vehicles. The CAD tools are not installed.');
   await expect(panel.getByRole('button', { name: 'Build revision 0' })).toBeDisabled();
+  expect(service.seen).toEqual([]); // The quick check would only say the same.
 });
 
 test('the service of today says that it cannot build yet', async ({ page }) => {

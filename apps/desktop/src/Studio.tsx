@@ -518,6 +518,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
                 <b>PRELIMINARY TEST</b>
                 <span>Build of revision {built.revision}.</span>
                 <span className={built.result === 'pass' ? undefined : 'warn'}>{built.words}</span>
+                {built.absent.length > 0 && <span className="warn">Not in the 3D model: {built.absent.join(', ')}.</span>}
                 {project.revision !== built.revision && (
                   <span className="warn">The window is at revision {project.revision}, not the one that was built.</span>
                 )}

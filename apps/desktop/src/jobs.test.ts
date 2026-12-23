@@ -38,23 +38,55 @@ describe('the report of a build', () => {
   const job = (checks?: string, names: string[] = []) =>
     ({ checks, artifacts: names.map((name) => ({ name })) }) as unknown as JobData;
 
-  it('survives anything, and never turns it into a passed check', () => {
-    for (const value of [null, 5, 'x', [], {}, { parts: 5, checks: {}, views: [null], files: [1] }, { parts: [null, { name: 3 }] }]) {
-      const report = readReport(value);
-      expect([report.parts, report.checks, report.views, report.files]).toEqual([[], [], [], {}]);
-      expect(verdict(job(), report).result).toBeNull();
-    }
-    const odd = readReport({ parts: [{ name: 'a', built: 'yes', result: 'ok', checks: [{ check: 'c', result: 'ok', measured: 'much' }, {}] }] });
-    expect(odd.parts[0]).toMatchObject({ title: 'a', built: false, result: null });
-    expect(odd.parts[0].checks).toEqual([{ sentence: 'c', part: null, field: null, result: 'not_measured', numbers: '' }]);
+  const fine = { check: 'c', result: 'pass' };
+  const part = { name: 'a', built: true, result: 'pass', checks: [fine] };
+  const good = { result: 'pass', parts: [part], checks: [fine] };
+  const result = (report: unknown, checks = 'pass') => verdict(job(checks), readReport(report)).result;
+
+  it('says passed only when everything did', () => {
+    expect(verdict(job('pass'), readReport(good))).toEqual({ result: 'pass', words: 'Built, and its checks passed.' });
+    expect(result({ ...good, parts: [{ ...part, checks: [] }] })).toBe('pass');
+    expect(result(good, 'incomplete')).toBe('incomplete');
+    expect(verdict(job(), readReport(good)).result).toBeNull();
+    const unsure: Record<string, unknown> = {
+      'no report': null,
+      'a text': 'x',
+      'no result': { ...good, result: undefined },
+      'no parts': { ...good, parts: [] },
+      'an object for the parts': { ...good, parts: { a: part } },
+      'an unreadable part': { ...good, parts: [part, null] },
+      'a part without a result': { ...good, parts: [{ ...part, result: undefined }] },
+      'an incomplete part': { ...good, parts: [{ ...part, result: 'incomplete' }] },
+      'a part that may not be built': { ...good, parts: [{ ...part, built: 'yes' }] },
+      'a check not measured': { ...good, checks: [{ check: 'c', result: 'not_measured' }] },
+      'an unknown result': { ...good, checks: [{ check: 'c', result: 'error' }] },
+      'an unknown result in a part': { ...good, parts: [{ ...part, checks: [{ check: 'c' }] }] },
+      'an unreadable check': { ...good, checks: [null] },
+      'an object for the checks': { ...good, checks: {} },
+      'something left out': { ...good, left_out: [{}] },
+    };
+    for (const [name, report] of Object.entries(unsure)) expect([name, result(report)]).toEqual([name, 'incomplete']);
   });
 
-  it('believes a failed check more than the summary', () => {
-    const report = readReport({ checks: [{ sentence: 'a', result: 'fail' }] });
-    expect(verdict(job('pass'), report)).toEqual({ result: 'fail', words: 'Built, 1 check failed.' });
-    expect(verdict(job('fail'), readReport({})).words).toBe('Built, but a check failed.');
-    expect(verdict(job('incomplete'), readReport({})).result).toBe('incomplete');
-    expect(verdict(job('pass'), readReport({})).result).toBe('pass');
+  it('shows a failure wherever the report has one', () => {
+    const failed: Record<string, unknown> = {
+      'the report': { ...good, result: 'fail' },
+      'a nameless check': { ...good, checks: [{ result: 'fail' }] },
+      'a part': { ...good, parts: [{ ...part, result: 'fail' }] },
+      'a check of a part': { ...good, parts: [{ ...part, checks: [{ result: 'fail' }] }] },
+      'a part that was not built': { ...good, parts: [part, { built: false }] },
+    };
+    for (const [name, report] of Object.entries(failed)) expect([name, result(report)]).toEqual([name, 'fail']);
+    expect(verdict(job('pass'), readReport({ checks: [{ sentence: 'a', result: 'fail' }] })).words).toBe('Built, 1 check failed.');
+    expect(verdict(job('pass'), readReport({ parts: [{ ...part, result: 'fail' }, { built: false }] })).words).toBe(
+      'Built, 1 part failed, 1 part was not built.',
+    );
+    expect(verdict(job('fail'), readReport(good)).words).toBe('Built, but a check failed.');
+  });
+
+  it('takes a part with a file as built when the report does not say', () => {
+    const parts = [{ name: 'a', files: { step: 'a.step' } }, { files: { step: null } }, { name: 'c', built: false, files: { step: 'c.step' } }];
+    expect(readReport({ parts }).parts.map((p) => [p.title, p.built])).toEqual([['a', true], ['Part 2, without a name', null], ['c', false]]);
   });
 
   it('names the step of a running build, whatever the service leaves out', () => {

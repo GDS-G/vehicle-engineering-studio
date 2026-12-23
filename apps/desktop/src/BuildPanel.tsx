@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { api, type ApiError, type JobData } from './api';
 import { Mark } from './Jobs';
 import { number, when } from './model';
-import { filesOf, progressOf, readReport, useQuickCheck, verdict, BUILD, type BuildState, type Check, type Item, type Lists, type Result } from './useBuild';
+import { filesOf, progressOf, readReport, resultOf, useQuickCheck, verdict, BUILD, type BuildState, type Check, type Item, type Lists, type Result } from './useBuild';
 import { usePolled } from './usePolled';
 import type { ProjectState } from './useProject';
 
@@ -89,7 +89,7 @@ export function BuildPanel({ state, build, selectedId, onSelect, unsaved, onFiel
         )}
         {unsaved > 0 && <p className="warn">Outlines or sizes are not saved. A build uses only what is saved.</p>}
       </div>
-      {type && (
+      {type?.available && (
         <section aria-label="Before a build">
           <p className="hint" role="status">
             {build.checking
@@ -139,7 +139,7 @@ export function BuildPanel({ state, build, selectedId, onSelect, unsaved, onFiel
             {job.status === 'cancelled' && <span>Cancelled. There is no result.</span>}
             {job.status === 'failed' && (
               <span>
-                <Mark kind="error">Failed.</Mark> {job.error?.message ?? 'The service gives no reason.'} There is no result.
+                <Mark kind="error">Failed.</Mark> {(job.error?.message ?? 'The service gives no reason').replace(/\.$/, '')}. There is no result.
               </span>
             )}
           </div>
@@ -197,10 +197,10 @@ function BuildResult({ job, build, selectedId, onSelect, onField }: Pick<Props, 
             </tr>
           </thead>
           <tbody>
-            {report.parts.map((part) => (
-              <tr key={part.name} className={shown && part.name === selectedId ? 'related' : ''}>
+            {report.parts.map((part, i) => (
+              <tr key={i} className={shown && part.name === selectedId ? 'related' : ''}>
                 <td>
-                  {shown && part.built ? (
+                  {shown && build.opened!.shapes.has(part.name) ? (
                     <button className="link" onClick={() => onSelect(part.name)}>
                       {part.title}
                     </button>
@@ -208,7 +208,7 @@ function BuildResult({ job, build, selectedId, onSelect, onField }: Pick<Props, 
                     part.title
                   )}
                 </td>
-                <td className="severity">{part.built ? <PartResult result={part.result} /> : <Mark kind="error">Not built</Mark>}</td>
+                <td className="severity">{part.built === false ? <Mark kind="error">Not built</Mark> : <PartResult result={resultOf(part)} />}</td>
                 <td>
                   {part.message && <p>{part.message}</p>}
                   {(part.checks.length > 0 || !part.message) && <Checks checks={part.checks} />}

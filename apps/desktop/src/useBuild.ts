@@ -15,7 +15,8 @@ export type Check = Item & { result: 'pass' | 'fail' | 'not_measured'; numbers: 
 export type BuiltPart = {
   name: string;
   title: string;
-  built: boolean;
+  /** null when the report does not say. */
+  built: boolean | null;
   /** null when the report does not say. */
   result: Result | null;
   message: string | null;
@@ -33,7 +34,7 @@ export type ViewMatch = {
 };
 const LISTS = ['missing', 'conflicts', 'left_out', 'assumptions', 'changed'] as const;
 export type Lists = Record<(typeof LISTS)[number], Item[]>;
-export type Report = { parts: BuiltPart[]; checks: Check[]; lists: Lists; views: ViewMatch[]; files: Record<string, string> };
+export type Report = { result: Result | null; parts: BuiltPart[]; checks: Check[]; lists: Lists; views: ViewMatch[]; files: Record<string, string> };
 
 // The report comes from a generator with its own version, so nothing in it is taken for granted.
 type Loose = Record<string, unknown>;
@@ -43,18 +44,18 @@ const text = (value: unknown): string | null => (typeof value === 'string' && va
 const count = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 const short = (value: number) => String(Number(value.toFixed(2)));
 
-function readItem(value: unknown): Item | null {
-  if (typeof value === 'string') return { sentence: value, part: null, field: null };
+/** Something that is there but cannot be read stays as an entry, so it counts as unknown and is not lost. */
+const rows = (value: unknown): unknown[] => (Array.isArray(value) ? value : value == null ? [] : [value]);
+
+function readItem(value: unknown): Item {
   const { sentence, code, check, part, field } = record(value);
-  const words = text(sentence) ?? text(check) ?? text(code);
-  return words === null ? null : { sentence: words, part: text(part), field: text(field) ?? (code === 'no_specification' ? 'length_mm' : null) };
+  const words = text(value) ?? text(sentence) ?? text(check) ?? text(code) ?? 'An entry without a description';
+  return { sentence: words, part: text(part), field: text(field) ?? (code === 'no_specification' ? 'length_mm' : null) };
 }
-const items = (value: unknown) => list(value).flatMap((each) => readItem(each) ?? []);
+const items = (value: unknown) => rows(value).map(readItem);
 const readLists = (from: Loose) => Object.fromEntries(LISTS.map((name) => [name, items(from[name])])) as Lists;
 
-function readCheck(value: unknown): Check | null {
-  const item = readItem(value);
-  if (!item) return null;
+function readCheck(value: unknown): Check {
   const { result, measured, expected, tolerance, at_least, unit } = record(value);
   const [is, wanted, off, least] = [measured, expected, tolerance, at_least].map(count);
   const words = [
@@ -63,7 +64,7 @@ function readCheck(value: unknown): Check | null {
     least !== null && `at least ${short(least)}`,
   ].filter(Boolean);
   return {
-    ...item,
+    ...readItem(value),
     // A result this window does not know must never look like a passed check.
     result: result === 'pass' || result === 'fail' ? result : 'not_measured',
     numbers: words.length ? `${words.join(', ')}${text(unit) ? ` ${unit}` : ''}` : '',
@@ -74,15 +75,17 @@ const known = (value: unknown): Result | null =>
 
 export function readReport(value: unknown): Report {
   const report = record(value);
-  const checksOf = (of: unknown) => list(of).flatMap((each) => readCheck(each) ?? []);
+  const checksOf = (of: unknown) => rows(of).map(readCheck);
   return {
-    parts: list(report.parts).flatMap((each) => {
+    result: known(report.result),
+    parts: rows(report.parts).map((each, i) => {
       const part = record(each);
-      const name = text(part.name);
-      if (name === null) return [];
+      const name = text(part.name) ?? `Part ${i + 1}, without a name`;
+      const step = text(record(part.files).step);
       return {
-        ...{ name, title: text(part.title) ?? name, built: part.built === true, result: known(part.result) },
-        ...{ message: text(part.message), step: text(record(part.files).step), depth: text(part.depth_source) },
+        // A report that does not say it still shows it by the part's file.
+        ...{ name, title: text(part.title) ?? name, built: typeof part.built === 'boolean' ? part.built : step ? true : null },
+        ...{ result: known(part.result), message: text(part.message), step, depth: text(part.depth_source) },
         checks: checksOf(part.checks),
       };
     }),
@@ -106,20 +109,38 @@ export function progressOf(job: JobData): string {
   return [text(step) ?? 'Building', steps].filter(Boolean).join(', ');
 }
 
-/** One sentence on a finished build. Only a build whose checks all passed says so. */
+/** The result of one part, which its own checks can only make worse. */
+export function resultOf({ built, result, checks }: BuiltPart): Result | null {
+  if (built === false || result === 'fail' || checks.some((c) => c.result === 'fail')) return 'fail';
+  return result === 'pass' && (!built || checks.some((c) => c.result !== 'pass')) ? 'incomplete' : result;
+}
+
+/** One sentence on a finished build. It says passed only when the job and everything in its report do. */
 export function verdict(job: JobData, report: Report): { result: Result | null; words: string } {
-  const result = known((job as { checks?: unknown }).checks);
+  const said = known((job as { checks?: unknown }).checks);
   const failed = [...report.checks, ...report.parts.flatMap((p) => p.checks)].filter((c) => c.result === 'fail').length;
-  const missing = report.parts.filter((p) => !p.built).length;
+  const missing = report.parts.filter((p) => p.built === false).length;
+  const bad = report.parts.filter((p) => p.built !== false && p.result === 'fail' && !p.checks.some((c) => c.result === 'fail')).length;
   const faults = [
     failed && `${failed} ${failed === 1 ? 'check' : 'checks'} failed`,
+    bad && `${bad} ${bad === 1 ? 'part' : 'parts'} failed`,
     missing && `${missing} ${missing === 1 ? 'part was' : 'parts were'} not built`,
   ].filter(Boolean);
   // The numbers in the report count more than its summary.
-  if (faults.length || result === 'fail') return { result: 'fail', words: `Built, ${faults.join(' and ') || 'but a check failed'}.` };
-  if (result === 'incomplete') return { result, words: 'Built, but not everything was made or checked.' };
-  if (result === 'pass') return { result, words: 'Built, and its checks passed.' };
-  return { result: null, words: 'Built. The service does not say whether its checks passed.' };
+  if (faults.length || said === 'fail' || report.result === 'fail') {
+    return { result: 'fail', words: `Built, ${faults.join(', ') || 'but a check failed'}.` };
+  }
+  if (said === null) return { result: null, words: 'Built. The service does not say whether its checks passed.' };
+  const passed =
+    said === 'pass' &&
+    report.result === 'pass' &&
+    report.parts.length > 0 &&
+    report.parts.every((p) => resultOf(p) === 'pass') &&
+    report.checks.every((c) => c.result === 'pass') &&
+    !report.lists.left_out.length;
+  return passed
+    ? { result: 'pass', words: 'Built, and its checks passed.' }
+    : { result: 'incomplete', words: 'Built, but not everything was made or checked.' };
 }
 
 /** The files of a build, with the CAD file of the whole vehicle first. */
@@ -165,7 +186,7 @@ export function asAssembly(parts: BuiltPart[], shapes: Shapes): AssemblyData {
   };
 }
 
-export type OpenBuild = { jobId: string; revision: number; words: string; result: Result | null; shapes: Shapes; assembly: AssemblyData };
+export type OpenBuild = { jobId: string; revision: number; words: string; result: Result | null; shapes: Shapes; assembly: AssemblyData; absent: string[] };
 export type BuildState = ReturnType<typeof useBuild>;
 
 /** Lives in the studio, because an unanswered start and the shown result must outlast the panel. */
@@ -237,7 +258,9 @@ export function useBuild(state: ProjectState, onShow: () => void) {
       if (request !== asked.current.show) return;
       onShow();
       const { words, result } = verdict(job, report);
-      setOpened({ jobId: job.job_id, revision: job.base_revision, words, result, shapes, assembly: asAssembly(report.parts, shapes) });
+      const absent = report.parts.filter((p) => p.built !== false && !shapes.has(p.name)).map((p) => p.title);
+      const assembly = asAssembly(report.parts, shapes);
+      setOpened({ jobId: job.job_id, revision: job.base_revision, words, result, shapes, assembly, absent });
       setNotice({ text: `The view shows the build of revision ${job.base_revision}.` });
     } catch (e) {
       if (request !== asked.current.show) return;
@@ -269,6 +292,6 @@ export function useQuickCheck(build: BuildState, projectId: string, revision: nu
   const { load, check, type } = build;
   useEffect(() => void load(), [load]);
   useEffect(() => {
-    if (type) void check(projectId, revision);
-  }, [Boolean(type), projectId, revision, check]);
+    if (type?.available) void check(projectId, revision);
+  }, [type?.available, projectId, revision, check]);
 }
