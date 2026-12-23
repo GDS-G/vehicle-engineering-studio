@@ -190,13 +190,14 @@ test('generation steps, jobs and rollback from another client', async ({ page })
 
   await page.getByRole('tab', { name: 'Jobs' }).click();
   await expect(page.getByText('No jobs.')).toBeVisible();
+  // This job saves nothing. It goes first, because the next one saves a revision when it finishes.
+  await post('jobs', { base_revision: start + 2, job_type: 'mock', params: { fail: true } });
+  await expect(page.getByRole('row', { name: /mock Failed.*The mock job was asked to fail/ })).toBeVisible();
   // The first refresh after the job fails. The next poll must try again.
   await page.route('**/snapshot', (route) => route.fulfill({ status: 503, body: '{"detail":"busy"}' }), { times: 1 });
   await post('jobs', { base_revision: start + 2, node_id: 'hull' });
-  await post('jobs', { base_revision: start + 2, job_type: 'mock', params: { fail: true } });
   // The finished job saved a checkpoint, and the window follows it without a manual refresh.
   await expect(page.getByRole('row', { name: new RegExp(`mock Succeeded hull.*Saved revision ${start + 3}\\. 1 file`) })).toBeVisible();
-  await expect(page.getByRole('row', { name: /mock Failed.*The mock job was asked to fail/ })).toBeVisible();
   await expect(page.getByTestId('revision')).toHaveText(`Revision ${start + 3}`);
 
   await page.keyboard.press('ArrowRight'); // Wraps round to the first tab.
