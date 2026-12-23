@@ -148,8 +148,12 @@ Each file is read back and must keep the same solid and face counts, within thes
 | Volume and area | 1e-6 relative |
 | Centroid and bounds | 1e-4 mm |
 
-Volumes are integrated adaptively to 1e-9 relative; the kernel's default was up to 0.04% off on some
-trimmed curved solids.
+Volumes are integrated adaptively. In tests against exact formulas, elliptical, spherical, conical and
+ring solids were within 1e-8 relative; the kernel's default was up to 0.05% off on trimmed curved solids.
+
+**Bounds can be too large.** The kernel's box around a trimmed curved solid is not always tight: a sphere
+of radius 5 mm with a second sphere cut from its top reported 8.34 mm instead of at most 5 mm. Do not
+use reported bounds as an exact size.
 
 ### Unions, cuts and intersections
 
@@ -157,18 +161,20 @@ The kernel can return a valid solid of the wrong shape, for example from two equ
 each of these steps VES compares the result with the inputs, without using another Boolean:
 
 - About 1,000 points spread through the bounds of the inputs, and pairs of points 0.0137 mm to either
-  side of each input face, at least four pairs per face. The seed is fixed, so a run repeats exactly.
+  side of each face of the inputs and of the result, at least four pairs per face. The seed is fixed, so a run repeats exactly.
 - Each point is inside or outside by counting surface crossings along a ray. A difference counts
   only if a vote of 15 new rays repeats it. Points inside two result solids at once also count.
 - Any difference refuses the step with `boolean_mismatch`. Change the shapes slightly or build the
   part another way; the check makes a hard case safe, it does not solve it.
 
-**What it can miss: a wrong region smaller than about 1% of an input's bounds can pass.** With balls
-missing from the union of two 20 mm boxes, it found 25 of 25 at 1.4% of a box, 23 of 25 at 0.8%,
-23 of 25 at 0.4%, 12 of 25 at 0.18% and 7 of 25 at 0.05%.
+**What it can miss:** a face that is out of place by less than about 0.014 mm, or an error that covers only a
+small part of one large face. Planted holes and stray pieces have faces of their own, so they are found at any
+size tried: 150 of 150 balls down to 0.007% of a part, 60 of 60 cubes of 2 to 80 mm in a 2,000 mm plate, and
+180 of 180 stray pieces from 0.1 mm outside the inputs. A hole side moved by 0.005 mm passed 12 of 12 times;
+moved by 0.02 mm it was found 12 of 12 times.
 
 **Build time:** the check adds time to every such step. On a 4-core Linux machine a full rim run took
-about 9 s instead of 6 s, and up to 14 s with four running at once. The default limit is 120 s.
+about 13 s instead of 6 s, and up to 15 s with four running at once. The default limit is 120 s.
 
 **Face merging:** the kernel splits faces, and VES then merges them on a copy. The merged solid is kept
 only if it is one valid solid with volume within 1e-8 relative and bounds within 1e-5 mm of the

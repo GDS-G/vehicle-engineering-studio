@@ -6,6 +6,7 @@ import hashlib
 import math
 import random
 from importlib.metadata import PackageNotFoundError, version
+from itertools import chain
 from pathlib import Path
 
 from build123d import (
@@ -50,7 +51,7 @@ from ves.cad.report import TOLERANCES, CadError
 MAX_FACES = 5000
 MIN_VOLUME_MM3 = 1e-6
 STEP_TIMESTAMP = "1970-01-01T00:00:00"  # Fixed so that it never adds digest noise.
-VOLUME_PRECISION = 1e-9
+VOLUME_PRECISION = 1e-12
 MERGE_VOLUME_RELATIVE = 1e-8
 MERGE_BOUNDS_MM = 1e-5
 CHECK_SEED = 22
@@ -197,14 +198,18 @@ class _Probe:
         return sum(b - a > 1e-7 for a, b in zip([-1.0, *hits], hits, strict=False)) % 2 == 1
 
 
-def _sample_points(solids: list[Solid], rng: random.Random):
-    """Points spread through each solid's bounds, then pairs just inside and outside each face."""
+def _bounds_points(solids: list[Solid], rng: random.Random):
+    """Points spread through each solid's bounds."""
     for solid in solids:
         box = solid.bounding_box()
         for _ in range(max(50, CHECK_VOLUME_POINTS // len(solids))):
             yield tuple(rng.uniform(a, b) for a, b in zip(box.min, box.max, strict=True))
+
+
+def _face_points(solids: list[Solid], rng: random.Random):
+    """Pairs of points just inside and just outside each face."""
     faces = [f for s in solids for f in s.faces()]
-    wanted = max(CHECK_MIN_FACE_POINTS, CHECK_FACE_POINTS // len(faces))
+    wanted = max(CHECK_MIN_FACE_POINTS, CHECK_FACE_POINTS // max(1, len(faces)))
     for face in faces:
         u0, u1, v0, v1 = BRepTools.UVBounds_s(face.wrapped)
         surface, found = BRepAdaptor_Surface(face.wrapped), 0
@@ -246,7 +251,10 @@ def _check_boolean(op: str, target: list[Solid], tools: list[Solid], result: lis
         # A count of two means overlapping solids that the kernel failed to join.
         return after.holders(point, rng, rays) == int(expected)
 
-    for point in _sample_points([*target, *tools], rng):
+    inputs = [*target, *tools]
+    # The result's own faces show stray or missing pieces that points on the inputs can miss.
+    points = (_bounds_points(inputs, rng), _face_points(inputs, rng), _face_points(result, rng))
+    for point in chain(*points):
         count += 1
         # One ray can graze an edge, so a difference counts only if a vote of fresh rays repeats it.
         if not agrees(point, 1) and not agrees(point, CHECK_CONFIRM_RAYS):

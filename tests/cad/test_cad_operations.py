@@ -580,10 +580,39 @@ def test_boolean_check_catches_planted_faults():
         ("intersect", []),
         ("intersect", [moved_box((4.9, 10, 10), (2.45, 0, 0))]),  # A thin slab is missing.
     ]
+    stray = moved_box((8, 8, 8), (40, 0, 0))
+    faults += [("union", [joined, stray]), ("cut", [left, stray]), ("intersect", [shared, stray])]
+    # Stray pieces within the bounds, too small for the spread points to find.
+    crumb = moved_box((0.5, 0.5, 0.5), (4, 4, 4))
+    faults += [("cut", [left, crumb]), ("intersect", [moved_box((1, 1, 1), (1, 1, 1))])]
     for op, wrong in faults:
         with pytest.raises(CadError) as caught:
             _check_boolean(op, [a], [b], wrong)
         assert caught.value.code == "boolean_mismatch"
+
+
+def test_small_wrong_hole_in_a_large_plate_is_found():
+    from build123d import Box, Pos
+
+    from ves.cad.kernel import _check_boolean, _combine
+
+    plate, tool = Box(2000, 1000, 100).solid(), moved_box((50, 50, 200), (700, 200, 0))
+    right = _combine("cut", [plate], [tool])
+    _check_boolean("cut", [plate], [tool], right)
+    for size, x in ((20, -900), (40, 0), (80, 500)):
+        wrong = _combine("cut", right, [(Pos(x, -300, 10) * Box(size, size, size)).solid()])
+        with pytest.raises(CadError) as caught:
+            _check_boolean("cut", [plate], [tool], wrong)
+        assert caught.value.code == "boolean_mismatch"
+
+
+@pytest.mark.parametrize(("a", "b", "h"), [(3, 1, 5), (40, 25, 7), (9, 8, 2)])
+def test_elliptical_volume_is_exact(a, b, h):
+    from ves.cad.kernel import measure
+
+    profile = {"kind": "ellipse", "x_radius": a, "y_radius": b}
+    step = {"op": "extrude", "id": "e", "profile": profile, "distance": h}
+    assert measure(solids(step)[0])["volume_mm3"] == pytest.approx(PI * a * b * h, rel=1e-9)
 
 
 def moved_box(size, by):
