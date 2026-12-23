@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import {
   axisOf,
   flatten,
+  frameOf,
   placeA,
   PLANES,
   raise,
@@ -69,4 +70,16 @@ it('matches the direction each view looks along', () => {
   close(flatten('under', [9, 5, 7]), [5, 9]); // The nose points up, and left is on the right.
   for (const view of Object.keys(PLANES) as FixedView[]) close(flatten(view, raise(view, [4, 6])), [4, 6]);
   expect(axisOf(PLANES.left.right)).toEqual({ name: 'X', sign: -1 });
+});
+
+it('a picture of a place keeps its shape, and has room around the place', () => {
+  // Plan views look down: the left side of the vehicle is on the left, and forward is up.
+  const { box, frame } = frameOf('top', [1000, 200, 0, 1400, 500, 900], 1.5);
+  expect(box).toEqual({ low: [-500, 1000], high: [-200, 1400] });
+  const [wide, tall] = [frame.high[0] - frame.low[0], frame.high[1] - frame.low[1]];
+  expect(wide / tall).toBeCloseTo(1.5);
+  expect(tall).toBeCloseTo(600);
+  expect([(frame.low[0] + frame.high[0]) / 2, (frame.low[1] + frame.high[1]) / 2]).toEqual([-350, 1200]);
+  // A place without a size still shows something.
+  expect(frameOf('left', [0, 0, 0, 0, 0, 0], 1.5).frame.high[1]).toBe(50);
 });

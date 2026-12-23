@@ -4,7 +4,7 @@ import type { RevisionSummary } from './contracts.gen';
 import { Generation } from './Generation';
 import { Jobs } from './Jobs';
 import { concerns, describeChange, EMPTY, findingKey, measured, when } from './model';
-import { BuildPanel } from './BuildPanel';
+import { BuildPanel, type Compare } from './BuildPanel';
 import type { BuildState } from './useBuild';
 import type { ExportState } from './useExport';
 import { useJobs } from './useJobs';
@@ -44,7 +44,7 @@ const TABS = [
   ['jobs', 'Jobs'],
 ] as const;
 
-export function Dock({ state, selectedId, onSelect, onPlaced, exports, build, unsaved, onField }: {
+export function Dock({ state, selectedId, onSelect, onPlaced, exports, build, unsaved, onField, compare }: {
   state: ProjectState;
   selectedId: string | null;
   onSelect: (id: string) => void;
@@ -53,6 +53,7 @@ export function Dock({ state, selectedId, onSelect, onPlaced, exports, build, un
   build: BuildState;
   unsaved: number;
   onField: (field: string) => void;
+  compare: Compare;
 }) {
   const [tab, setTab] = useState<(typeof TABS)[number][0]>('findings');
   const form = useJobs(state);
@@ -94,7 +95,7 @@ export function Dock({ state, selectedId, onSelect, onPlaced, exports, build, un
         {tab === 'findings' && <Findings state={state} selectedId={selectedId} onSelect={onSelect} />}
         {tab === 'revisions' && <Revisions state={state} />}
         {tab === 'generation' && <Generation state={state} />}
-        {tab === 'build' && <BuildPanel {...{ state, build, selectedId, onSelect, unsaved, onField }} />}
+        {tab === 'build' && <BuildPanel {...{ state, build, selectedId, onSelect, unsaved, onField, compare }} />}
         {tab === 'jobs' && <Jobs state={state} form={form} onPlaced={onPlaced} exports={exports} files={build} />}
       </div>
     </section>

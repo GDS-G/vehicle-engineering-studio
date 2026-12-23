@@ -130,6 +130,75 @@ test('a build with a failed check is shown part by part, and never as passed', a
   await expect(banner(page)).toHaveCount(0);
 });
 
+const near = (canvas: ReturnType<Page['locator']>, x: number, y: number) =>
+  canvas.evaluate((c: HTMLCanvasElement, [px, py]) => [...c.getContext('2d')!.getImageData(px * c.width, py * c.height, 1, 1).data.slice(0, 3)], [x, y]);
+
+test('a concern shows the same place in the drawing and in the model', async ({ page }) => {
+  const words = { unclear: 'The edge is blurred.', assumed: 'A flat floor at', settle: 'A sharper drawing.' };
+  const concerns = [
+    // The front lower corner of the body, whose lowest point is 300 mm above the ground.
+    { id: '1', kind: 'unclear', title: 'Lower edge', part: 'body', ...words, value: { amount: 300, unit: 'mm' }, field: 'outline:side', view: 'side', box_mm: [2000, -800, 200, 2400, 800, 400], picture: null },
+    { id: '2', kind: 'design', title: 'Frame is close to the ground', part: 'frame', unclear: 'It is 200 mm above it.', assumed: null, settle: null, value: null, field: null, view: null, box_mm: null, picture: null },
+  ];
+  const service = await fake(page);
+  const panel = await open(page, 'Concerns');
+  await panel.getByRole('button', { name: 'Build revision 0' }).click();
+  await expect(panel).toContainText('Building');
+  service.finish({ report: { ...REPORT, concerns } });
+  await expect(panel).toContainText('1 part was not built. 2 quality concerns.');
+  const unclear = panel.getByRole('region', { name: 'Unclear in the drawing' });
+  await expect(unclear).toContainText('Load a side drawing to compare.');
+  await expect(unclear).toContainText('Show the build in the view to compare.');
+  await expect(unclear).toContainText('What was assumedA flat floor at 300 mm');
+  await expect(panel.getByRole('region', { name: 'Design notes' })).toContainText('What was foundIt is 200 mm above it.');
+
+  await panel.getByRole('button', { name: 'Show in view' }).click();
+  const model = unclear.getByRole('img', { name: 'The place in the model, side' });
+  await expect(model).toBeVisible();
+
+  // A picture of 1200 x 400 pixels at 4 mm: the body is green, and one pixel is 4 mm.
+  const data = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [1200, 400];
+    const ink = canvas.getContext('2d')!;
+    ink.fillStyle = '#fff';
+    ink.fillRect(0, 0, 1200, 400);
+    ink.fillStyle = '#080';
+    ink.fillRect(50, 25, 1050, 275); // X 2200 to -2000, Z 1400 to 300.
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  await unclear.getByRole('button', { name: 'Show the place of: Lower edge' }).click();
+  await expect(page.getByRole('button', { name: 'Left', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('treeitem', { name: /^Body/ })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Drawing', exact: true }).click();
+  await page.locator('input[type=file]').setInputFiles({ name: 'invented.png', mimeType: 'image/png', buffer: Buffer.from(data, 'base64') });
+  await expect(unclear).toContainText('Set the scale and position of the drawing to compare.');
+  for (const [name, value] of [
+    ...[['Point A X in pixels', 50], ['Point A Y in pixels', 300], ['Point B X in pixels', 1100], ['Point B Y in pixels', 300]],
+    ['Distance from A to B in millimetres', 4200],
+  ] as const) await page.getByLabel(String(name)).fill(String(value));
+  await page.getByRole('button', { name: 'Set scale' }).click();
+  await page.getByLabel('Point A X in millimetres').fill('2200');
+  await page.getByLabel('Point A Z in millimetres').fill('300');
+  await page.getByLabel('Point A Z in millimetres').blur();
+  const drawing = unclear.getByRole('img', { name: 'The place in the side drawing' });
+  await expect(drawing).toBeVisible();
+
+  // X falls to the right. The place is centred at X 2200, Z 300, which is the corner of the body in both pictures.
+  const green = ([r, g, b]: number[]) => g > 100 && r < 60 && b < 60;
+  await expect.poll(async () => green(await near(drawing, 0.54, 0.44))).toBe(true);
+  for (const [x, y] of [[0.46, 0.44], [0.54, 0.56], [0.46, 0.56]]) {
+    expect(await near(drawing, x, y), `drawing at ${x}, ${y}`).toEqual([255, 255, 255]);
+  }
+  const empty = await near(model, 0.46, 0.44);
+  expect(await near(model, 0.46, 0.56)).toEqual(empty);
+  expect(await near(model, 0.54, 0.44)).not.toEqual(empty);
+  // Below the body is the frame, which starts 200 mm further back.
+  expect(await near(model, 0.54, 0.56)).toEqual(empty);
+  await unclear.getByRole('button', { name: 'Go to input for: Lower edge' }).click();
+  await expect(page.getByRole('button', { name: 'Trace outline' })).toBeEnabled();
+});
+
 test('what is missing leads to its input, and unsaved sizes are named', async ({ page }) => {
   const item = (field: string | null, sentence: string) => ({ code: 'c', field, part: null, sentence });
   const service = await fake(page, {

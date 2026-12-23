@@ -339,6 +339,18 @@ export function Studio({ projectId, hold, onClose }: Props) {
     const id = `spec-${field === 'track_mm' ? 'front_track_mm' : field}`;
     setTimeout(() => document.getElementById(id)?.focus());
   }
+  /** From a concern to its place in the built vehicle. */
+  function showPlace(from: FixedView | null, box: number[] | null, part: string | null) {
+    showAll();
+    setExplode(0);
+    setSelectedId(part);
+    if (from) setOrtho(true);
+    requestAnimationFrame(() => {
+      if (from) scene.current?.look(from);
+      if (box) scene.current?.show(box);
+      else if (part) scene.current?.fit([part]);
+    });
+  }
   function look(view: View) {
     if (view !== 'iso') setOrtho(true);
     // Wait for the projection change to reach the scene.
@@ -660,6 +672,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
         build={build}
         unsaved={unsaved}
         onField={goTo}
+        compare={{ drawings, traced: (latest?.project.outlines ?? []).flatMap((o) => o.drawing ?? []), scene, goTo: showPlace }}
       />
 
       <footer className="statusbar">

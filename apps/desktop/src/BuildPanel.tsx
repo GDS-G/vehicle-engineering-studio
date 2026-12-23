@@ -1,9 +1,13 @@
 // Starts a vehicle build and shows what came out of it, part by part.
-import { useState } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
 import { api, type ApiError, type JobData } from './api';
+import type { OutlineDrawing } from './contracts.gen';
+import { cutOut, frameOf, type Drawing, type FixedView, type Frame } from './drawing';
 import { Mark } from './Jobs';
 import { number, when } from './model';
-import { filesOf, progressOf, readReport, resultOf, useQuickCheck, verdict, BUILD, type BuildState, type Check, type Item, type Lists, type Result } from './useBuild';
+import type { Shapes } from './exported';
+import { filesOf, progressOf, readReport, resultOf, useQuickCheck, verdict, BUILD, type BuildState, type Check, type Concern, type Item, type Lists, type Result } from './useBuild';
+import type { StudioScene } from './scene';
 import { usePolled } from './usePolled';
 import type { ProjectState } from './useProject';
 
@@ -17,7 +21,17 @@ const TITLES: Record<keyof Lists, string> = {
 const VIEW: Record<string, string> = { side: 'Side', plan: 'Plan', front: 'Front', rear: 'Rear', top: 'Top' };
 const active = (job: JobData) => job.status === 'queued' || job.status === 'running';
 
+/** What the window can show beside a concern. */
+export type Compare = {
+  drawings: Partial<Record<FixedView, Drawing>>;
+  /** Pictures that outlines were traced on, and where they lay then. */
+  traced: OutlineDrawing[];
+  scene: RefObject<StudioScene | null>;
+  /** Turn the view to a place. */
+  goTo: (view: FixedView | null, box: number[] | null, part: string | null) => void;
+};
 type Props = {
+  compare: Compare;
   state: ProjectState;
   build: BuildState;
   selectedId: string | null;
@@ -28,7 +42,7 @@ type Props = {
   onField: (field: string) => void;
 };
 
-export function BuildPanel({ state, build, selectedId, onSelect, unsaved, onField }: Props) {
+export function BuildPanel({ compare, state, build, selectedId, onSelect, unsaved, onField }: Props) {
   const { project } = state.latest!;
   const { type, quick, busy, pending } = build;
   const { data, error, reload } = usePolled(() => api.jobs(project.project_id), `${project.project_id}/${BUILD}`);
@@ -147,7 +161,7 @@ export function BuildPanel({ state, build, selectedId, onSelect, unsaved, onFiel
             <p className="warn">The project is at revision {project.revision}, so this build does not show its latest state.</p>
           )}
           {job.status === 'succeeded' && (
-            <BuildResult job={job} build={build} selectedId={selectedId} onSelect={onSelect} onField={onField} />
+            <BuildResult compare={compare} job={job} build={build} selectedId={selectedId} onSelect={onSelect} onField={onField} />
           )}
         </section>
       )}
@@ -156,7 +170,7 @@ export function BuildPanel({ state, build, selectedId, onSelect, unsaved, onFiel
   );
 }
 
-function BuildResult({ job, build, selectedId, onSelect, onField }: Pick<Props, 'build' | 'selectedId' | 'onSelect' | 'onField'> & { job: JobData }) {
+function BuildResult({ compare, job, build, selectedId, onSelect, onField }: Pick<Props, 'compare' | 'build' | 'selectedId' | 'onSelect' | 'onField'> & { job: JobData }) {
   const report = readReport(job.report);
   const { result, words } = verdict(job, report);
   const files = filesOf(job, report);
@@ -175,6 +189,8 @@ function BuildResult({ job, build, selectedId, onSelect, onField }: Pick<Props, 
           <span className="hint">It has no 3D model.</span>
         )}
       </div>
+      <Items lists={report.lists} names={['missing', 'left_out']} onField={onField} />
+      <Concerns concerns={report.concerns} build={shown ? build : null} compare={compare} onField={onField} />
       {files.length > 0 && (
         <ul className="build-files" aria-label="Files">
           {files.map(({ name, label }) => (
@@ -252,7 +268,7 @@ function BuildResult({ job, build, selectedId, onSelect, onField }: Pick<Props, 
           </tbody>
         </table>
       )}
-      <Items lists={report.lists} onField={onField} />
+      <Items lists={report.lists} names={['conflicts', 'assumptions', 'changed']} onField={onField} />
     </>
   );
 }
@@ -268,6 +284,148 @@ const PartResult = ({ result }: { result: Result | null }) =>
   ) : (
     <Mark kind="warning">{result ? 'Not complete' : 'Not checked'}</Mark>
   );
+
+const SIDE: Record<NonNullable<Concern['view']>, [FixedView, FixedView?]> = {
+  side: ['left', 'right'],
+  plan: ['top', 'under'],
+  front: ['front'],
+  rear: ['rear'],
+};
+const KINDS = { unclear: 'Unclear in the drawing', design: 'Design notes' } as const;
+
+function Concerns({ concerns, build, compare, onField }: {
+  concerns: Concern[];
+  /** null while the 3D view does not show this build. */
+  build: BuildState | null;
+  compare: Compare;
+  onField: (field: string) => void;
+}) {
+  const shapes = build?.opened?.shapes;
+  return (Object.keys(KINDS) as Concern['kind'][]).map((kind) => {
+    const some = concerns.filter((c) => c.kind === kind);
+    if (!some.length) return null;
+    return (
+      <section key={kind} aria-label={KINDS[kind]} className="build-more">
+        <h4>
+          {KINDS[kind]} ({some.length})
+        </h4>
+        <ul className="concerns">
+          {some.map((c, i) => {
+            const part = c.part && shapes?.has(c.part) ? c.part : null;
+            const lines = [
+              [kind === 'design' ? 'What was found' : 'What was unclear', c.unclear],
+              ['What was assumed', [c.assumed, c.value].filter(Boolean).join(' ') || null],
+              ['What could settle it', c.settle],
+            ].filter(([, words]) => words);
+            return (
+              <li key={i}>
+                {c.box && <Pictures view={c.view ?? 'side'} box={c.box} sha256={c.sha256} shapes={shapes} compare={compare} />}
+                <div>
+                  <b>{c.title}</b>
+                  {c.part && <span className="muted"> {c.part}</span>}
+                  <dl>
+                    {lines.map(([name, words]) => (
+                      <div key={name}>
+                        <dt>{name}</dt>
+                        <dd>{words}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  {shapes && (c.box || part) && (
+                    <button className="link" onClick={() => compare.goTo(c.view && SIDE[c.view][0], c.box, part)}>
+                      Show the place<span className="sr"> of: {c.title}</span>
+                    </button>
+                  )}
+                  {c.field && canGo(c.field) && (
+                    <button className="link" onClick={() => onField(c.field!)}>
+                      Go to input<span className="sr"> for: {c.title}</span>
+                    </button>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    );
+  });
+}
+
+const PICTURE = { width: 480, height: 320 };
+
+/** The same place in the drawing and in the model, at one scale. The drawing never leaves this window. */
+function Pictures({ view, box, sha256, shapes, compare }: {
+  view: NonNullable<Concern['view']>;
+  box: number[];
+  sha256: string | null;
+  shapes: Shapes | undefined;
+  compare: Compare;
+}) {
+  const { drawings, traced, scene } = compare;
+  const sides = SIDE[view].flatMap((each) => each ?? []);
+  // Where a picture lay while its outline was traced counts more than where it lies now.
+  const known = traced.filter((t) => sides.includes(t.view) && (!sha256 || t.sha256 === sha256));
+  const wanted = sha256 ? [sha256] : known.map((t) => t.sha256);
+  const usable = sides.filter((each) => drawings[each] && (!wanted.length || wanted.includes(drawings[each].sha256)));
+  const side = usable.find((each) => drawings[each]!.scaled && drawings[each]!.placed) ?? usable[0];
+  const loaded = side && drawings[side];
+  const lay = known.find((t) => t.view === side && t.sha256 === loaded?.sha256);
+  const drawing =
+    loaded && lay ? { ...loaded, scale: lay.mm_per_pixel, at: lay.position_mm, turns: lay.quarter_turns ?? 0 } : loaded?.scaled && loaded.placed ? loaded : undefined;
+  const from = side ?? sides[0];
+  const { width, height } = PICTURE;
+  const at = frameOf(from, box, width / height);
+  const [left, right] = [useRef<HTMLCanvasElement>(null), useRef<HTMLCanvasElement>(null)];
+  const place = `${from} ${box}`; // The report is read again at each poll, so the box is a new array.
+  useEffect(() => {
+    if (!drawing || !left.current) return;
+    blank(left.current);
+    cutOut(drawing, at.frame, left.current);
+    outline(left.current, at);
+  }, [place, drawing?.image, drawing?.scale, drawing?.turns, String(drawing?.at)]);
+  useEffect(() => {
+    if (!shapes || !right.current) return;
+    scene.current?.picture(from, at.frame, right.current);
+    outline(right.current, at);
+  }, [place, shapes, scene]);
+  const name = VIEW[view].toLowerCase();
+  return (
+    <div className="pictures">
+      <figure>
+        {drawing ? (
+          <canvas ref={left} {...PICTURE} role="img" aria-label={`The place in the ${name} drawing`} />
+        ) : (
+          <p>{loaded ? 'Set the scale and position of the drawing to compare.' : wanted.length ? 'Load the drawing that was used to compare.' : `Load a ${name} drawing to compare.`}</p>
+        )}
+        <figcaption>Drawing, {name}</figcaption>
+      </figure>
+      <figure>
+        {shapes ? (
+          <canvas ref={right} {...PICTURE} role="img" aria-label={`The place in the model, ${name}`} />
+        ) : (
+          <p>Show the build in the view to compare.</p>
+        )}
+        <figcaption>Model, {name}</figcaption>
+      </figure>
+    </div>
+  );
+}
+function blank(canvas: HTMLCanvasElement) {
+  const ink = canvas.getContext('2d')!;
+  ink.fillStyle = '#fff';
+  ink.fillRect(0, 0, canvas.width, canvas.height);
+}
+/** Mark the place itself, so that both pictures show where to look. */
+function outline(canvas: HTMLCanvasElement, { box, frame }: { box: Frame; frame: Frame }) {
+  const ink = canvas.getContext('2d')!;
+  const scale = canvas.width / (frame.high[0] - frame.low[0]);
+  ink.strokeStyle = '#a3123f';
+  ink.lineWidth = 3;
+  ink.strokeRect(
+    ...([(box.low[0] - frame.low[0]) * scale, (frame.high[1] - box.high[1]) * scale] as const),
+    ...([(box.high[0] - box.low[0]) * scale, (box.high[1] - box.low[1]) * scale] as const),
+  );
+}
 
 /** Failed checks first. Passed ones are only counted until somebody opens them. */
 function Checks({ checks }: { checks: Check[] }) {
@@ -294,8 +452,9 @@ function Checks({ checks }: { checks: Check[] }) {
   );
 }
 
-function Items({ lists, onField }: { lists: Lists; onField: (field: string) => void }) {
-  return (Object.keys(TITLES) as (keyof Lists)[])
+type ItemsProps = { lists: Lists; names?: (keyof Lists)[]; onField: (field: string) => void };
+function Items({ lists, names = Object.keys(TITLES) as (keyof Lists)[], onField }: ItemsProps) {
+  return names
     .filter((name) => lists[name].length > 0)
     .map((name) => (
       <section key={name} aria-label={TITLES[name]} className="build-more">

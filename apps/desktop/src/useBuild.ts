@@ -32,9 +32,27 @@ export type ViewMatch = {
   places: number | null;
   notMeasured: number | null;
 };
+/** Something for the person to look at. It never changes whether a build passed. */
+export type Concern = {
+  /** unclear: built with an assumption. design: a flaw found in the design itself. */
+  kind: 'unclear' | 'design';
+  title: string;
+  part: string | null;
+  field: string | null;
+  unclear: string | null;
+  assumed: string | null;
+  settle: string | null;
+  value: string | null;
+  view: (typeof SIDES)[number] | null;
+  /** Two corners of the place, in millimetres in the project. */
+  box: number[] | null;
+  /** The picture it is about, when the report names one. */
+  sha256: string | null;
+};
+export const SIDES = ['side', 'plan', 'front', 'rear'] as const;
 const LISTS = ['missing', 'conflicts', 'left_out', 'assumptions', 'changed'] as const;
 export type Lists = Record<(typeof LISTS)[number], Item[]>;
-export type Report = { result: Result | null; parts: BuiltPart[]; checks: Check[]; lists: Lists; views: ViewMatch[]; files: Record<string, string> };
+export type Report = { result: Result | null; parts: BuiltPart[]; checks: Check[]; lists: Lists; concerns: Concern[]; views: ViewMatch[]; files: Record<string, string> };
 
 // The report comes from a generator with its own version, so nothing in it is taken for granted.
 type Loose = Record<string, unknown>;
@@ -70,6 +88,22 @@ function readCheck(value: unknown): Check {
     numbers: words.length ? `${words.join(', ')}${text(unit) ? ` ${unit}` : ''}` : '',
   };
 }
+function readConcern(value: unknown): Concern {
+  const { sentence, part, field } = readItem(value);
+  const { kind, title, unclear, assumed, settle, value: size, view, box_mm, picture } = record(value);
+  const { amount, unit } = record(size);
+  const box = list(box_mm).map(count);
+  const placed = box.length === 6 && box.every((v, i) => v !== null && (i < 3 || v >= box[i - 3]!));
+  return {
+    kind: kind === 'design' ? kind : 'unclear',
+    ...{ title: text(title) ?? sentence, part, field },
+    ...{ unclear: text(unclear), assumed: text(assumed), settle: text(settle) },
+    value: count(amount) === null ? null : `${short(amount as number)}${text(unit) ? ` ${unit}` : ''}`,
+    view: SIDES.find((side) => side === view) ?? null,
+    box: placed ? (box as number[]) : null,
+    sha256: text(record(picture).sha256),
+  };
+}
 const known = (value: unknown): Result | null =>
   value === 'pass' || value === 'incomplete' || value === 'fail' ? value : null;
 
@@ -91,6 +125,7 @@ export function readReport(value: unknown): Report {
     }),
     checks: checksOf(report.checks),
     lists: readLists(report),
+    concerns: rows(report.concerns).map(readConcern),
     views: list(report.views).flatMap((each) => {
       const { view, average_mm, largest_mm, overlap, places, not_measured } = record(each);
       const name = text(view);
@@ -117,6 +152,11 @@ export function resultOf({ built, result, checks }: BuiltPart): Result | null {
 
 /** One sentence on a finished build. It says passed only when the job and everything in its report do. */
 export function verdict(job: JobData, report: Report): { result: Result | null; words: string } {
+  const { result, words } = outcome(job, report);
+  const { length } = report.concerns;
+  return { result, words: length ? `${words} ${length} quality ${length === 1 ? 'concern' : 'concerns'}.` : words };
+}
+function outcome(job: JobData, report: Report): { result: Result | null; words: string } {
   const said = known((job as { checks?: unknown }).checks);
   const failed = [...report.checks, ...report.parts.flatMap((p) => p.checks)].filter((c) => c.result === 'fail').length;
   const missing = report.parts.filter((p) => p.built === false).length;
