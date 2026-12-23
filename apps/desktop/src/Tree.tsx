@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { AssemblyData, FindingData, Instance } from './api';
-import { childrenOf, partOf } from './model';
+import { childrenOf, concerns, partOf } from './model';
 
 type Props = {
   assembly: AssemblyData;
@@ -46,10 +46,13 @@ export function Tree({ assembly, findings, selectedId, shown, hidden, onSelect, 
   const severity = useMemo(() => {
     const worst = new Map<string, 'error' | 'warning'>();
     for (const f of findings) {
-      for (const id of f.subject_ids) if (worst.get(id) !== 'error') worst.set(id, f.severity);
+      for (const item of assembly.instances) {
+        const id = item.instance_id;
+        if (concerns(f, item) && worst.get(id) !== 'error') worst.set(id, f.severity);
+      }
     }
     return worst;
-  }, [findings]);
+  }, [assembly, findings]);
 
   // Opening ancestors keeps a part picked in the viewport visible here.
   useEffect(() => {
