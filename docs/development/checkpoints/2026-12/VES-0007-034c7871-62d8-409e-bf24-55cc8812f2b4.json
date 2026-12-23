@@ -1,0 +1,80 @@
+{
+  "task_id": "VES-0007",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Added the CAD to GLB bridge: pinned Blender 4.5.9 and glTF Validator installer, absolute-tolerance tessellation, ves.mesh-job.v1 job, separate Blender worker and an independent GLB check. Shared live record ID: VES-0007-Kickoff-20261222.",
+  "design_refs": [
+    "P17 sections 5, 12, 14",
+    "Work M01-02 and M03-03",
+    "docs/adr/002-units-frame.md",
+    "docs/adr/006-assembly-contracts.md",
+    "docs/runbooks/blender.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/mesh with Blender 4.5.9 and glTF Validator 2.0.0-dev.3.10",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "47 passed on Linux x64; 17 kinds of deliberate damage found in both a reference GLB and Blender output"
+    },
+    {
+      "command": "pytest tests --ignore=tests/mesh",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "78 passed on Linux x64"
+    },
+    {
+      "command": "One-off trial with VES-0006 rim and loft from a591d27",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "0 findings and 0 validator errors at 9,602 and 325,656 triangles"
+    },
+    {
+      "command": "Earlier run of tests/mesh/test_mesh_bridge.py",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Copying a build123d primitive failed, and the first tolerance test wrongly measured end caps. Both fixed"
+    },
+    {
+      "command": ".github/workflows/blender.yml on Windows and Linux",
+      "result": "not_run",
+      "exit_code": null
+    }
+  ],
+  "risks": [
+    "Windows not yet run",
+    "Joints, sockets and collision are not exported",
+    "Shared seams between parts are not matched",
+    "Validator hashes are self-computed because Khronos publishes none",
+    "The worker is not in the built Python package"
+  ],
+  "next_action": "Push, open the pull request, read Windows and Linux CI, then record the result.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "034c7871-62d8-409e-bf24-55cc8812f2b4",
+  "timestamp_utc": "2026-12-23T02:17:24.867296+00:00",
+  "branch": "claude/mesh/ves-0007-blender-bridge",
+  "source_sha": "a05899bfc9ad595d89ca63735c2bdc67e3ee92f5",
+  "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": false,
+  "changed_paths": [
+    ".github/workflows/blender.yml",
+    "docs/runbooks/blender.md",
+    "src/ves/mesh/__init__.py",
+    "src/ves/mesh/__main__.py",
+    "src/ves/mesh/bridge.py",
+    "src/ves/mesh/check.py",
+    "src/ves/mesh/fixture.py",
+    "src/ves/mesh/job.py",
+    "src/ves/mesh/tessellate.py",
+    "src/ves/mesh/toolchain.py",
+    "tests/mesh/mesh_support.py",
+    "tests/mesh/test_mesh_bridge.py",
+    "tests/mesh/test_mesh_check.py",
+    "workers/blender_export.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
