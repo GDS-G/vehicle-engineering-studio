@@ -242,16 +242,22 @@ test('a start without an answer is sent again unchanged, and failures have no re
 });
 
 test('a computer that cannot build says why before anybody presses', async ({ page }) => {
-  const service = await fake(page, { available: false, missing: 'The CAD tools are not installed.' });
+  const service = await fake(page, { available: false, missing: 'The vehicle generator is not part of this build of VES.' });
   const panel = await open(page, 'Unavailable');
-  await expect(panel).toContainText('This computer cannot build vehicles. The CAD tools are not installed.');
+  await expect(panel).toContainText('This computer cannot build vehicles. The vehicle generator is not part of this build of VES.');
   await expect(panel.getByRole('button', { name: 'Build revision 0' })).toBeDisabled();
   expect(service.seen).toEqual([]); // The quick check would only say the same.
 });
 
-test('the service without a vehicle generator says so', async ({ page }) => {
+test('the real service says why a new project cannot be built', async ({ page }) => {
+  // Its vehicle generator may be missing. Then that is the reason, and otherwise the project has no sizes yet.
+  const { job_types } = await (await page.request.get('/v1/capabilities')).json();
+  const { available, missing } = job_types.find((t: { name: string }) => t.name === 'vehicle-build');
+  if (!available) expect(missing).toBeTruthy();
   const panel = await open(page, 'Today');
-  await expect(panel).toContainText('This computer cannot build vehicles. The vehicle generator is not part of this build of VES');
+  await expect(panel).toContainText(
+    available ? 'Revision 0 cannot be built yet.' : `This computer cannot build vehicles. ${missing}`,
+  );
   await expect(panel.getByRole('button', { name: 'Build revision 0' })).toBeDisabled();
 });
 
