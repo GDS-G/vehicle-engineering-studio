@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0015",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "PR 44 is merged into claude/core/parent as 589551a094f74579f84267e247c46ae56c1d4ca9.",
+    "A client can download the output files that a job lists."
+  ],
+  "design_refs": [
+    "docs/adr/007-durable-jobs.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base eac2e56fdaeae1e0d93873792600345f97fb2bc7",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "J44-1, low: each download keeps the whole file in memory. Fix before remote access exists."
+  ],
+  "next_action": "Merge into main when CI is green, then bring in the register change that claims VES-0030.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "c0071d95-b950-404b-9063-9afc814c7281",
+  "timestamp_utc": "2026-12-23T10:10:56.144570+00:00",
+  "branch": "claude/core/parent",
+  "source_sha": "0dbb7c75306b489a1d54bed160f664dd103d19d0",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

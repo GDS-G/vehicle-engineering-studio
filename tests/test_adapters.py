@@ -1,9 +1,11 @@
 import asyncio
 import json
 import os
+import sqlite3
 import subprocess
 import sys
 import time
+from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -122,6 +124,99 @@ def test_rest_jobs_graph_and_rollback(client):
     graph = client.get(f"/v1/projects/{pid}/graph").json()
     assert graph == {"revision": 2, "order": [], "dirty": [], "missing_outputs": []}
     assert client.get(f"/v1/jobs/{pid}").status_code == 404
+
+
+@pytest.fixture
+def job_files(client):
+    """Two finished jobs with different text in a file of the same name."""
+    pid = client.post("/v1/projects", json={"name": "Files", "creation_key": "f"}).json()[
+        "project_id"
+    ]
+    jobs = []
+    for text in ("first", "second"):
+        request = job_request(pid, 0, text, text=text)
+        job = client.post(f"/v1/projects/{pid}/jobs", json=request).json()
+        for _ in range(400):
+            job = client.get(f"/v1/jobs/{job['job_id']}").json()
+            if job["status"] not in ("queued", "running"):
+                break
+            time.sleep(0.05)
+        assert job["status"] == "succeeded", job
+        jobs.append(job)
+    return jobs
+
+
+def file_url(job, name="mock.txt"):
+    return f"/v1/jobs/{job['job_id']}/artifacts/{name}"
+
+
+def test_rest_downloads_a_job_file(client, job_files):
+    for job, text in zip(job_files, (b"first", b"second"), strict=True):
+        reply = client.get(file_url(job))
+        assert (reply.status_code, reply.content) == (200, text)
+        assert reply.headers["content-type"] == "application/octet-stream"
+        assert reply.headers["content-disposition"] == "attachment; filename*=UTF-8''mock.txt"
+        assert reply.headers["x-content-type-options"] == "nosniff"
+        assert client.post(file_url(job)).status_code == 405
+
+
+def test_job_files_need_the_token(client, job_files):
+    url = file_url(job_files[0])
+    for value in ("Bearer wrong", "", f"Basic {TOKEN}"):
+        reply = client.get(url, headers={"Authorization": value})
+        assert reply.status_code == 403 and b"first" not in reply.content
+    del client.headers["Authorization"]
+    assert client.get(url).status_code == 403
+
+
+def test_only_files_listed_on_the_job_are_served(client, job_files, tmp_path):
+    first, second = job_files
+    digest = second["artifacts"][0]["artifact_id"]
+    (tmp_path / "projects" / "secret.txt").write_text("secret")
+    names = (
+        "other.txt", "MOCK.TXT", "mock.txt%00", "%2e%2e", "%2e%2e%2fsecret.txt",
+        "..%5c..%5csecret.txt", "%2Fetc%2Fpasswd", "mock.txt%2f..%2f..%2f..%2fsecret.txt",
+        digest, digest.removeprefix("sha256:"), "C:%5csecret.txt", "%252e%252e%252fsecret.txt",
+    )  # fmt: skip
+    for name in names:
+        reply = client.get(file_url(first, name))
+        assert reply.status_code == 404, name
+        assert b"secret" not in reply.content and b"second" not in reply.content, name
+    unknown = {"job_id": "00000000-0000-0000-0000-000000000000"}
+    assert client.get(file_url(unknown)).json()["error"]["code"] == "not_found"
+    assert client.get(file_url({"job_id": "not-a-uuid"})).status_code == 422
+
+
+def test_a_damaged_or_lost_job_file_is_an_error(client, job_files, tmp_path):
+    job = job_files[0]
+    path = tmp_path / "projects" / "artifacts" / job["artifacts"][0]["artifact_id"][7:]
+    for damaged in (b"First", b"firs", b""):
+        path.write_bytes(damaged)
+        reply = client.get(file_url(job))
+        assert (reply.status_code, reply.json()["error"]["code"]) == (409, "artifact_corrupt")
+    path.write_bytes(b"x" * (ProjectService(tmp_path / "projects").artifacts.LIMIT + 1))
+    reply = client.get(file_url(job))
+    assert (reply.status_code, reply.json()["error"]["code"]) == (422, "artifact_limit")
+    path.unlink()
+    reply = client.get(file_url(job))
+    assert (reply.status_code, reply.json()["error"]["code"]) == (404, "artifact_missing")
+    path.mkdir()  # Reading a folder is an OSError on every system.
+    reply = client.get(file_url(job))
+    assert (reply.status_code, reply.json()["error"]["code"]) == (503, "store_error")
+    assert client.get(file_url(job_files[1])).content == b"second"
+
+
+def test_an_unusual_file_name_cannot_change_the_reply(client, job_files, tmp_path):
+    name = 'a"; b\r\nX-Bad: 1 é.txt'
+    stored = json.dumps([{**job_files[0]["artifacts"][0], "name": name}])
+    db = sqlite3.connect(tmp_path / "projects" / "projects.sqlite", isolation_level=None)
+    db.execute("UPDATE jobs SET artifacts=? WHERE id=?", (stored, job_files[0]["job_id"]))
+    db.close()
+    reply = client.get(file_url(job_files[0], quote(name)))
+    assert (reply.status_code, reply.content) == (200, b"first")
+    assert "x-bad" not in reply.headers
+    sent = reply.headers["content-disposition"]
+    assert sent == "attachment; filename*=UTF-8''" + quote(name, safe="")
 
 
 def test_api_typed_schema_and_no_unimplemented_generation(client):

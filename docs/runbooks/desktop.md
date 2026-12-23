@@ -77,6 +77,24 @@ The panel says so until the drawing is to scale and in position. Put the drawing
 set its opacity. While it is shown, the view cannot rotate and Explode stays at 0. Drawings are read inside
 the window and kept in its memory. They are never uploaded or saved.
 
+## Start a job
+
+1. Open the **Jobs** tab and press **New job**.
+2. Choose the job. **Build CAD part** needs a recipe file such as `fixtures/cad/box.json`. **Export to GLB**
+   takes two tolerances; smaller values give smoother surfaces and larger files.
+3. Check the **Time limit**. It starts at 10 minutes and can be up to 60.
+4. Press **Start job**. The list shows its progress, and **Cancel** stops it.
+
+A job that reaches its time limit says so, and offers to try again with twice the time.
+
+A finished recipe defines a part but does not place it. **Place at origin** puts one copy at the vehicle origin
+so that you can see it. That is a placement for viewing, not a fitted position.
+
+Jobs run on the latest revision, without unsaved moves. The service checks every setting. If no answer
+arrives, **Check again** sends the same request, which cannot start the job twice. A job marked as not
+available needs tools that this computer lacks: run `uv sync --locked --extra cad` for CAD parts, and see
+[blender.md](blender.md) for exports.
+
 ## How edits behave
 
 - Typing a position only previews it. **Apply move** sends one `attach_component` command with the
@@ -100,10 +118,13 @@ proxy refuses requests from other websites. Use the desktop app on a shared comp
 ## Checks
 
 ```
+uv sync --locked --extra cad
 npm test
 npm run build
 npm run e2e
 ```
+
+The browser tests build real CAD parts, so they need the `cad` extra.
 
 `npm run build` fails if `src/contracts.gen.ts` no longer matches `contracts/foundation-v1.json`. Run
 `npm run types` after a contract change. If Playwright has no browser, run
@@ -124,7 +145,9 @@ It is in `src-tauri/target/window-test`, apart from the normal build.
   score are not supported. Parts are still placeholder solids, so only their bounds can be compared.
 - Findings cover socket fit at rest, not clearance, collision or motion.
 - Joint axes and limits are shown, but joints do not move.
-- The Generation and Jobs tabs are read-only. Steps and jobs are added through the command line or API.
+- The Generation tab is read-only. Steps, and jobs that build a step, are added through the command line or
+  API.
+- Results of a job cannot be opened in the window yet. Placed parts are still shown as placeholder solids.
 - The API names the command behind each revision but not its values, so the change is described by comparing
   revisions. Older revisions can have no recorded time or command.
 - On Windows, a registry policy for WebView2 can still open a debugging port in the normal app. The app
