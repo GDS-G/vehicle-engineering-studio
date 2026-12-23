@@ -12,7 +12,7 @@ import sys
 import time
 import zlib
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import BinaryIO
@@ -248,15 +248,23 @@ def user_folder() -> Path:
     return base / "studio.ves.desktop" / "projects"
 
 
-def is_store(folder: Path) -> bool:
-    return (folder / "projects.sqlite").exists()
+def has_projects(folder: Path) -> bool:
+    """False without a store, or with one that only a start of VES made. It creates nothing."""
+    file = folder.resolve() / "projects.sqlite"
+    if not file.exists():
+        return False
+    try:
+        with closing(sqlite3.connect(f"{file.as_uri()}?mode=ro", uri=True)) as db:
+            return db.execute("SELECT 1 FROM projects LIMIT 1").fetchone() is not None
+    except sqlite3.Error:
+        return True  # A store that cannot be read may hold projects.
 
 
 def default_folder() -> Path:
     """Where projects are when nobody names a folder. Projects in the former folder stay in use."""
     if named := os.environ.get("VES_DATA_DIR"):
         return Path(named)
-    return FORMER_FOLDER if is_store(FORMER_FOLDER) else user_folder()
+    return FORMER_FOLDER if has_projects(FORMER_FOLDER) else user_folder()
 
 
 def folder_note(folder: Path) -> str | None:
@@ -264,11 +272,13 @@ def folder_note(folder: Path) -> str | None:
     if folder != FORMER_FOLDER or os.environ.get("VES_DATA_DIR"):
         return None
     old, new = folder.resolve(), user_folder()
-    if is_store(new):
+    if has_projects(new):
         way = f"Other projects are in {new}, the folder of the desktop window. Open them with"
         way += " --data-dir."
     else:
-        way = f"The new default is {new}. To change over, stop VES, run `ves backup NEW_FILE` and"
+        way = f"The new default is {new}. To change over, stop VES, run `ves backup NEW_FILE`,"
+        if new.is_dir() and any(new.iterdir()):
+            way += " rename that new folder, which holds no projects, run"
         way += f' `ves restore NEW_FILE "{new}"`, then rename the old folder.'
     return (
         f"Your projects are in {old}, the former default folder. VES goes on using them there, but"

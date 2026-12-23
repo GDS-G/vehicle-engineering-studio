@@ -40,9 +40,11 @@ a Git checkout. To change over:
 
 1. Stop every VES process.
 2. In the repository root, run `uv run ves backup E:/ves/move.zip`.
-3. Run `uv run ves restore E:/ves/move.zip "FOLDER"` with the folder that the message names.
-4. Rename `Build/projects`. Until then VES keeps using it.
-5. Run `uv run ves list-projects` and look at the projects. Then delete the renamed folder if you like.
+3. If the message says so, rename the new folder. VES makes an empty store there when it starts, and
+   `restore` never writes into an existing store.
+4. Run `uv run ves restore E:/ves/move.zip "FOLDER"` with the folder that the message names.
+5. Rename `Build/projects`. Until then VES keeps using it.
+6. Run `uv run ves list-projects` and look at the projects. Then delete the renamed folder if you like.
 
 If the desktop window already has projects, `restore` refuses its folder and changes nothing. Two stores
 cannot be joined. Restore to another folder outside the repository and name it with `--data-dir`.
