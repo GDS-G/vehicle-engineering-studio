@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useReducer, useState } from 'react';
-import type { OutlineData } from './api';
+import { api, ApiError, toCommand, type Edit, type OutlineData, type Project } from './api';
 import type { Point } from './drawing';
 import {
   basisFrom,
@@ -22,6 +22,7 @@ import {
   type Kind,
   type Outline,
 } from './outline';
+import type { ProjectState } from './useProject';
 
 /**
  * The outline, and for each point how the picture lay when it was placed there. A typed point has
@@ -166,6 +167,40 @@ function reduce(state: State, action: Action): State {
 
 /** The line as it is drawn. */
 export const drawn = (kind: Kind, outline: Outline) => (kind === 'side' ? curve(outline) : halfWidths(outline));
+
+/** Sends an edit of an outline on the latest revision, one at a time. */
+export function useSave(projectId: string, { latest, busy, refresh, setNotice }: ProjectState) {
+  const [saving, setSaving] = useState(false);
+  /**
+   * Returns why it was not saved, or an empty text. A lost answer needs no resend of the same command:
+   * if the edit arrived, the next try is refused as out of date.
+   */
+  async function save(edit: Edit, done: string, arrived: (project: Project) => boolean): Promise<string> {
+    if (!latest || busy || saving) return 'The window is busy. Try again in a moment.';
+    setSaving(true);
+    try {
+      const result = await api.submit(toCommand(projectId, latest.project.revision, edit));
+      await refresh();
+      setNotice({ text: `${done} in revision ${result.new_revision}.` });
+      return '';
+    } catch (e) {
+      const { status, code, message } = e as ApiError;
+      const unknown = status === 0 || status >= 500;
+      if (code !== 'stale_revision' && !unknown) return message;
+      const now = await refresh();
+      if (now && arrived(now.project)) {
+        setNotice({ text: `${done}. The project is at revision ${now.project.revision}.` });
+        return '';
+      }
+      return unknown
+        ? `${message.replace(/\.?$/, '.')} It is not certain that this was saved. Try again.`
+        : 'The project has changed in the meantime, so nothing was saved. Look at it and try again.';
+    } finally {
+      setSaving(false);
+    }
+  }
+  return { save, busy: busy || saving };
+}
 
 /** One outline of this window. `saved` is the project's own, which changes only when the person saves. */
 export function useOutline(kind: Kind, saved: Saved) {

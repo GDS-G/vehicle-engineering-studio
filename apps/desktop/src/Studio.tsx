@@ -22,7 +22,7 @@ import { remember } from './recent';
 import type { OutlineEvent, Pick, SceneState, StudioScene, View } from './scene';
 import { Tree } from './Tree';
 import { useExport } from './useExport';
-import { drawn as drawnLine, undoKey, useOutline, type OutlineEditor } from './useOutlines';
+import { drawn as drawnLine, undoKey, useOutline, useSave, type OutlineEditor } from './useOutlines';
 import { draftValue, useProject } from './useProject';
 import { Viewport } from './Viewport';
 
@@ -67,6 +67,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
     useOutline('side', storedOutlines(latest?.project.outlines, 'side')[0] ?? null),
     useOutline('plan', storedOutlines(latest?.project.outlines, 'plan')[0] ?? null),
   ];
+  const saver = useSave(projectId, state);
   /** Why the last try to save an outline failed. It counts only for the line that was sent. */
   const [refused, setRefused] = useState<{ line: Outline; why: string } | null>(null);
   const flatView = outlineView(view);
@@ -261,12 +262,12 @@ export function Studio({ projectId, hold, onClose }: Props) {
     if (line.points.length) {
       const args = (kept = toStored(kind, { ...line, on }, saved, all, id));
       const same = JSON.stringify([args.points, args.corners]);
-      why = await state.change({ operation: 'define_outline', args }, `Saved the ${name}`, (project) =>
+      why = await saver.save({ operation: 'define_outline', args }, `Saved the ${name}`, (project) =>
         Boolean(project.outlines?.some((o) => o.outline_id === args.outline_id && JSON.stringify([o.points, o.corners]) === same)),
       );
     } else {
       const { outline_id } = saved!;
-      why = await state.change({ operation: 'remove_outline', args: { outline_id } }, `Removed the ${name}`, (project) =>
+      why = await saver.save({ operation: 'remove_outline', args: { outline_id } }, `Removed the ${name}`, (project) =>
         !project.outlines?.some((o) => o.outline_id === outline_id),
       );
     }
@@ -560,7 +561,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
                   editor={editor}
                   editing={editing}
                   others={storedOutlines(latest?.project.outlines, editor.kind).length - 1}
-                  busy={state.busy}
+                  busy={saver.busy}
                   refused={refused?.line === outline ? refused.why : undefined}
                   onSave={() => void saveOutline(editor)}
                   onEdit={(on) => startDrawingTask(on ? 'outline' : null)}
