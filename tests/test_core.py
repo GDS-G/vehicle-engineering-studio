@@ -11,6 +11,7 @@ import pytest
 from pydantic import ValidationError
 
 from ves.contracts import Command, CreateProject, VehicleSpec
+from ves.jobs import JobService
 from ves.service import (
     ArtifactStore,
     DomainError,
@@ -585,6 +586,23 @@ def test_storage_errors_are_structured(service, tmp_path, monkeypatch):
     with pytest.raises(DomainError) as error:
         ProjectService(broken)
     assert (error.value.code, error.value.status) == ("store_error", 503)
+
+
+def test_current_store_opens_and_reads_while_another_writer_is_active(service, monkeypatch):
+    pid = project(service).project_id
+    service.submit(checkpoint(pid))
+    monkeypatch.setattr("ves.service.LOCK_TIMEOUT_S", 0.1)
+    with service._connect() as writer:
+        writer.execute("BEGIN IMMEDIATE")
+        writer.execute("UPDATE projects SET revision=revision")
+        opened = ProjectService(service.root)
+        assert opened.get_project(pid).revision == 1
+        assert opened.inspect(pid) == service.inspect(pid)
+        assert opened.graph_status(pid).revision == 1
+        assert JobService(opened).list(pid) == []
+        with pytest.raises(DomainError) as error:
+            opened.submit(checkpoint(pid, 1, "second"))
+        assert error.value.code == "store_busy"
 
 
 def test_rollback_is_a_new_revision_and_keeps_history(service):

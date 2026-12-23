@@ -80,6 +80,8 @@ reach thousands of parts or tens of thousands of commands.
 - Opening a version 1 or 2 store writes `projects.v<version>.backup.sqlite`, then migrates in one
   transaction. A crash or full disk leaves the old store as it was. Several processes opening it at
   once migrate it once. A 220 MB store written by the version 2 build took 7 seconds.
+- Opening a version 3 store takes no write lock, so it can be opened and read while another process is
+  writing. A new store or an older one needs the lock once, to create or migrate its tables.
 - Old revisions are kept byte for byte, and old retries replay. A receipt that disagrees with its
   revision keeps its own copy.
 - The backup is never deleted automatically and needs as much disk space as the old store.
