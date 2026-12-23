@@ -9,14 +9,17 @@ import subprocess
 import sys
 import threading
 import zipfile
+from dataclasses import replace
 
 import pytest
+from fastapi.testclient import TestClient
 
 from ves import backup as module
+from ves.api import create_app
 from ves.backup import create_backup, restore_backup, verify_backup
 from ves.contracts import Command, CreateProject, JobRequest
-from ves.jobs import JobRunner, JobService
-from ves.service import DomainError, ProjectService
+from ves.jobs import JOB_TYPES, JobRunner, JobService
+from ves.service import ArtifactStore, DomainError, ProjectService
 
 
 def edit(service, project_id, base, operation="create_checkpoint", **args):
@@ -131,6 +134,33 @@ def test_restored_store_is_complete_and_continues(store, saved, tmp_path):
     assert JobService(restored).get(store.queued.job_id).new_revision == 4
     assert store.service.get_project(store.id).revision == 3
     assert not leftovers(tmp_path)
+
+
+def test_the_largest_job_file_is_served_and_restored(tmp_path, monkeypatch):
+    """The vehicle build may deliver files of 64 MiB."""
+    data = os.urandom(ArtifactStore.MAX)
+    collect = JobRunner._collect
+
+    def add_large_file(runner, output, limit):
+        (output / "large.bin").write_bytes(data)
+        return collect(runner, output, limit)
+
+    monkeypatch.setattr(JobRunner, "_collect", add_large_file)
+    kind = replace(JOB_TYPES["mock"], artifact_bytes=ArtifactStore.MAX)
+    monkeypatch.setitem(JOB_TYPES, "mock", kind)
+    service = ProjectService(tmp_path / "projects")
+    project_id = service.create_project(CreateProject(name="L", creation_key="l")).project_id
+    job = queue(service, project_id, 0, "large")
+    JobRunner(service, poll_s=0.02).run_until_idle()
+    create_backup(service.root, tmp_path / "large.zip")
+    assert verify_backup(tmp_path / "large.zip")["status"] != "damaged"
+    restore_backup(tmp_path / "large.zip", tmp_path / "restored")
+    token = "t" * 32
+    for root in (service.root, tmp_path / "restored"):
+        with TestClient(create_app(root, token, run_jobs=False)) as client:
+            client.headers["Authorization"] = f"Bearer {token}"
+            reply = client.get(f"/v1/jobs/{job.job_id}/artifacts/large.bin")
+            assert reply.status_code == 200 and reply.content == data
 
 
 def test_backups_during_commits_and_jobs_are_consistent(store, tmp_path):
