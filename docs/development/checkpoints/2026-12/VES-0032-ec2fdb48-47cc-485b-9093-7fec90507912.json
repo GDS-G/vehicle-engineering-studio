@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0032",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "The last two points of VES-0032 after PR 54. A missing-file finding now marks only the instances that use the part revision it names; without part_revision it still marks every instance of the part. The refused-recipe test accepts only the new message with the field name. No backend or contract change.",
+  "design_refs": [
+    "VES-0032 design and decisions, messages between VES_Desktop_Studio and the lead, 2026-12-23",
+    "docs/runbooks/desktop.md"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "26 unit tests: one part placed four times in two revisions, and findings with, without and with a null part_revision. The part_revision case fails on the previous code."
+    },
+    {
+      "command": "npm run build && npm run e2e -- --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "27 browser tests on Linux, one with a real Blender export. The new one removes a stored file from the real service's store: only two of four wheels are marked. It fails on the previous code."
+    }
+  ],
+  "risks": [
+    "CI has not run on this change yet.",
+    "The real window test was not repeated, because no shell code changed.",
+    "macOS and a full vehicle body are untested."
+  ],
+  "next_action": "Independent review. No other work is planned for VES-0032.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "ec2fdb48-47cc-485b-9093-7fec90507912",
+  "timestamp_utc": "2026-12-23T12:11:25.344852+00:00",
+  "branch": "claude/desktop/ves-0032-job-window",
+  "source_sha": "d1a852b6d0713741cdc675fed3d6becbafb06c52",
+  "base_sha": "b43918ffb9570e3c54a7feba5a92ee09d0769068",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
