@@ -858,7 +858,7 @@
       "claim_id": "CLAIM-VES-0015-CLAUDE-2026-12-23",
       "permitted_paths": [],
       "protected_paths": [],
-      "next_action": "Collect VES-0033, then activate VES-0034."
+      "next_action": "Collect VES-0034."
     },
     {
       "id": "VES-0016",
@@ -920,7 +920,7 @@
       "claim_id": "CLAIM-VES-0017-CLAUDE-2026-12-23",
       "permitted_paths": [],
       "protected_paths": [],
-      "next_action": "Merge PR 68 to main, then collect VES-0035."
+      "next_action": "Collect VES-0035."
     },
     {
       "id": "VES-0018",
@@ -1096,7 +1096,7 @@
         "contracts/",
         "src/ves/jobs.py"
       ],
-      "next_action": "PR 53 and PR 66 passed review together; K53-1 is closed. PR 58 brings them into main. Then the limit for very thin contacts goes into the CAD runbook."
+      "next_action": "In main through PR 58. Next: check points along edges and corners for thin contacts, then a recipe with a fading crease, a door gap and rounded edges."
     },
     {
       "id": "VES-0023",
@@ -1214,7 +1214,7 @@
       "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
       "source_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
       "issue": null,
-      "pr": 50,
+      "pr": 72,
       "dependencies": [
         "VES-0006",
         "VES-0022"
@@ -1530,7 +1530,7 @@
         "M02",
         "M07"
       ],
-      "status": "claimed",
+      "status": "merged",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/core/ves-0033-stream-job-files",
@@ -1538,12 +1538,12 @@
       "base_sha": "333a96f738b3d2ce46c27b947b1f00efd892b573",
       "source_sha": "333a96f738b3d2ce46c27b947b1f00efd892b573",
       "issue": null,
-      "pr": null,
+      "pr": 69,
       "dependencies": [
         "VES-0031",
         "VES-0030"
       ],
-      "active_claim": true,
+      "active_claim": false,
       "claim_id": "CLAIM-VES-0033-CLAUDE-2026-12-23",
       "permitted_paths": [
         "src/ves/service.py",
@@ -1562,7 +1562,7 @@
         "apps/desktop/",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "J44-1: a slow download must not hold a whole file in memory. Every digest check stays before the first byte, and each block is checked again when it is sent."
+      "next_action": "In main through PR 73. J44-1 is closed."
     },
     {
       "id": "VES-0034",
@@ -1572,20 +1572,20 @@
         "M02",
         "M05"
       ],
-      "status": "backlog",
+      "status": "claimed",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/core/ves-0034-outlines",
       "base_branch": "claude/core/parent",
-      "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
-      "source_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+      "base_sha": "24f533b5a6a6dcda85b54a3d24efc2d82aac0982",
+      "source_sha": "24f533b5a6a6dcda85b54a3d24efc2d82aac0982",
       "issue": null,
       "pr": null,
       "dependencies": [
         "VES-0026",
         "VES-0033"
       ],
-      "active_claim": false,
+      "active_claim": true,
       "claim_id": "CLAIM-VES-0034-CLAUDE-2026-12-23",
       "permitted_paths": [
         "src/ves/contracts.py",
@@ -1608,7 +1608,7 @@
         "src/ves/generators/",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Not active yet: it shares paths with VES-0033 and needs src/ves/outline.py from VES-0026. Commands define_outline and remove_outline, and outlines in the snapshot (schema 1.3)."
+      "next_action": "Start when src/ves/outline.py (PR 72) is in main. Commands define_outline and remove_outline, and outlines in the snapshot (schema 1.3). At most 128 outlines and 32,000 points."
     },
     {
       "id": "VES-0035",
@@ -1626,7 +1626,7 @@
       "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
       "source_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
       "issue": null,
-      "pr": null,
+      "pr": 74,
       "dependencies": [
         "VES-0029",
         "VES-0032"
@@ -1650,7 +1650,8 @@
         "apps/desktop/src/api.ts",
         "apps/desktop/src/styles.css",
         "apps/desktop/e2e/",
-        "docs/runbooks/desktop.md"
+        "docs/runbooks/desktop.md",
+        "apps/desktop/src/App.tsx"
       ],
       "protected_paths": [
         "uv.lock",
@@ -1659,7 +1660,7 @@
         "fixtures/",
         "apps/desktop/src/contracts.gen.ts"
       ],
-      "next_action": "Trace the closed side silhouette on a calibrated drawing: points, corners, smooth line, undo, keyboard. Saving follows when the outline contract (VES-0034) is merged. Invented drawings only."
+      "next_action": "PR 74 is the first part without saving. Saving follows after VES-0034, then the plan outline and the front sections."
     }
   ]
 }
