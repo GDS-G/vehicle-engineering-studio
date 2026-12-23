@@ -17,6 +17,7 @@ CLOSER = 0.6  # The same for a place that lies closer to the mark than the best 
 NEARLY = 0.85  # Another place with this share of the best score leaves the mark open.
 APART = 4.0  # Pixels; nearer places are the same edge.
 PARALLEL = 0.5  # Share of an outline that must have another edge beside it to report that edge.
+TRACES = 0.04  # Below white; twice this share of the contrast beside a dark part.
 WHITISH = 0.12  # Nearly the brightness of the paper.
 STEEPEST = 0.05  # Rise over run that a level line may have in a picture.
 
@@ -94,10 +95,14 @@ class Edges:
             return None
         if ends[1]:
             offsets, values, paper = offsets[::-1], values[::-1], paper[::-1]
-        first = int(np.argmin(paper))
+        # The traces of a JPEG file beside a strong edge are not quite white, but nearly.
+        traces = max(self.unlike, TRACES, TRACES * 2 * (self.paper - values.min()))
+        solid = values < self.paper - traces
+        if not solid.any():
+            return None
+        first = int(np.argmax(solid))
         inside = values[min(first + 8, len(values) - 1)]  # Two pixels further in.
-        half = (self.paper + inside) / 2
-        k = max(int(np.argmax(values < half)), 1) if inside < self.paper else first
+        k = first + int(np.argmax(values[first:] <= max((self.paper + inside) / 2, values.min())))
         return float(offsets[k]) if abs(offsets[k]) <= most else None
 
     def strip(self, points: np.ndarray, across: np.ndarray) -> tuple[float, float]:

@@ -69,6 +69,10 @@ clear, because several edges lie that close together. One of two mirrored height
 off without a warning: a level line had slid along the arc of a round rim. Curves and mirrored pairs
 were added because of that. They have not been tried on real art yet.
 
+A second trial with eleven marks at the rear, within 6 pixels, gave nine right heights, one open and
+one wrong without a warning. The edge itself was found, but JPEG traces beside it were taken for the
+start of the paper, about 3 pixels away. Now only a clear drop in brightness counts as the boundary.
+
 ## Guided mode
 
 - A person or an AI marks a feature roughly: an outline in the top picture and a level line in each
@@ -97,12 +101,12 @@ marks up to 4 pixels. The first twelve layouts were used to improve the method, 
 
 | Marks | Features | Height found | More than 10 mm off | Open | Median error | Largest error |
 |---|---|---|---|---|---|---|
-| Rough, first twelve | 77 | 70 | 2 | 7 | 0.3 mm | 20.2 mm |
-| Corrected, first twelve | 77 | 77 | 0 | 0 | 0.3 mm | 1.4 mm |
-| Rough, other twelve | 66 | 59 | 0 | 7 | 0.3 mm | 1.7 mm |
-| Corrected, other twelve | 66 | 66 | 0 | 0 | 0.2 mm | 2.8 mm |
+| Rough, first twelve | 77 | 70 | 2 | 7 | 0.3 mm | 20.1 mm |
+| Corrected, first twelve | 77 | 77 | 0 | 0 | 0.2 mm | 1.2 mm |
+| Rough, other twelve | 66 | 59 | 0 | 7 | 0.3 mm | 1.5 mm |
+| Corrected, other twelve | 66 | 66 | 0 | 0 | 0.3 mm | 2.6 mm |
 
-What counts for other art is the error in pixels: at most 2.3 here with corrected marks.
+What counts for other art is the error in pixels: at most 2.2 here with corrected marks.
 
 On painted arcs a level line lay 2 to 4 pixels off at first. Marked as a curve, the highest point was
 found within about 1 pixel.

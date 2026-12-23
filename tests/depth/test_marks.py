@@ -70,6 +70,21 @@ def test_a_faint_shadow_in_the_white_is_no_edge():
     assert found.best.points[:, 1].mean() == pytest.approx(129.5, abs=1)
 
 
+@pytest.mark.parametrize("dark", [0.15, 0.43, 0.7])
+@pytest.mark.parametrize("quality", [40, 75])
+def test_jpeg_traces_beside_a_dark_part_are_not_its_edge(dark, quality):
+    """The nearly white traces of the file once pulled the height some pixels into the paper."""
+    for row in range(95, 111):  # The traces depend on the place within the blocks of the file.
+        part = (ROWS <= row) & (ROWS > row - 60)
+        picture = np.where(part, dark + 0.05 * np.sin(COLUMNS / 9), 1.0)
+        noise = np.random.default_rng(row).normal(0, 0.004, picture.shape) * part
+        picture = np.clip(ndimage.gaussian_filter(picture, 0.4) + noise, 0, 1)
+        rough = np.array([[80.0, row + 2], [230, row + 2]])
+        found = snap_level(Edges(jpeg(picture, quality)), rough, 6)
+        assert found.status == "snapped" and found.best.beside_paper
+        assert found.best.points[:, 1].mean() == pytest.approx(row + 0.5, abs=0.5)
+
+
 def front(left_row, right_row, second=None):
     """A body from the front with a dark step on both sides, 1 mm for each pixel."""
     picture = np.where((ROWS >= 20) & (ROWS < 180) & (abs(COLUMNS - 149.5) < 130), 0.65, 1.0)
