@@ -3,7 +3,7 @@
 Task VES-0023, independent Claude review. PR 131 (VES-0037), head `17bad5a04ddd2c9551b61d02f5a78d6b046f9328`, base `claude/generators/parent`
 at `e862b7e`. The reviewer shares a model with the author. Owner acceptance is open. All drawings and numbers here are invented.
 
-**Verdict: NOT PASSED.** One high finding, G131-1.
+**Verdict at the first head: not passed.** One high finding, G131-1.
 
 **Findings**
 
@@ -22,3 +22,12 @@ at `e862b7e`. The reviewer shares a model with the author. Owner acceptance is o
 - A stated tilt with 0, 1 or 3 marks on eight outlines: 95% of the heights are within 2.4 times the stated error. Only a lowest line on the far side
   reaches 3.7 times.
 - The 127 depth tests of the author pass here.
+
+## Retest at `20dcc6e02edebc013cf08c77ba6174c821fffeb5`
+
+**Verdict: PASS** once CI is green.
+
+- G131-1 is closed. Seven drawings with steps in the rear view, six of which failed before, give a result. Heights that nothing checks are listed as
+  `unchecked`. The author's new test covers ridges too.
+- G131-2 is closed by the runbook: perspective is not covered, and it says which details still help.
+- 27 tests of rear and tilted views pass here.
