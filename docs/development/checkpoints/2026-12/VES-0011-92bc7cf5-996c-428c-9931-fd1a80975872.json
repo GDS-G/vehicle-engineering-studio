@@ -1,0 +1,52 @@
+{
+  "task_id": "VES-0011",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": [
+    "VES-0005 passed the combined base at 412d965.",
+    "Fixed I13-3 (README and roadmap), I13-4 (job example and 409 codes) and I13-5 (memory cap text in the pull request).",
+    "Added README.md and docs/roadmap.md to the VES-0011 paths."
+  ],
+  "design_refs": [
+    "docs/adr/007-durable-jobs.md"
+  ],
+  "tests": [
+    {
+      "command": "runbook job example through ves submit-job and run-jobs",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "cad-smoke job succeeded"
+    },
+    {
+      "command": "tests/test_coordination.py and coordination.py check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "37 passed; scope valid"
+    }
+  ],
+  "risks": [
+    "VES-0012 waits for the owner to allow its branch",
+    "I13-1 is for VES-0009; I13-2 and J11-7 are for VES-0012"
+  ],
+  "next_action": "Owner acceptance. VES-0009, VES-0012 and VES-0013 continue on this base.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "92bc7cf5-996c-428c-9931-fd1a80975872",
+  "timestamp_utc": "2026-12-23T03:08:07.259221+00:00",
+  "branch": "claude/tooling/ves-0011-integration",
+  "source_sha": "412d965b038a0b73410437f761dafd5bd129be19",
+  "base_sha": "42199a8339a7ceedf94d2ac9820a06a6847efca6",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "HANDOFF.md",
+    "README.md",
+    "WORK_STATE.json",
+    "docs/development/register.json",
+    "docs/roadmap.md",
+    "docs/runbooks/operators.md"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

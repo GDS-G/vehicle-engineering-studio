@@ -36,7 +36,19 @@ See ADR-007.
 Queue a job with `ves submit-job <file>`, then read it with `ves get-job <id>`. Jobs run while the REST
 or MCP server is open, or with `ves run-jobs`. `ves list-jobs`, `ves cancel-job` and
 `ves graph-status` cover the rest. Use a new key for each new job; the same key and input returns the
-same job. `ves capabilities` lists the job types and their parameters.
+same job. `ves capabilities` lists the job types and their parameters. Example file:
+
+```json
+{
+  "schema_version": "1.2",
+  "project_id": "<returned-project-uuid>",
+  "base_revision": 0,
+  "idempotency_key": "first-cad-smoke",
+  "job_type": "cad-smoke"
+}
+```
+
+To build a graph node, give `node_id` instead of `job_type`.
 
 Graph status lists `dirty` nodes in build order. `missing_outputs` names nodes whose build lost an
 output file; build the node again to restore it.
@@ -83,9 +95,11 @@ All routes require `Authorization: Bearer <token>`:
 | POST /v1/jobs/{uuid}/cancel | Cancel a queued or running job |
 | POST /v1/projects/{uuid}/commands | Typed revisioned command |
 
-403 means authorization failed; 409 means stale revision or idempotency conflict; 422 means invalid
-contract/dimensions; 404 means missing project/revision/job; 503 means the store is busy or failed, so retry later. There
-are no export, artifact transfer, source upload, approval or publication endpoints. Local bearer access grants this OS user's full VES store;
+403 means authorization failed; 422 means invalid contract/dimensions; 404 means missing
+project/revision/job; 503 means the store is busy or failed, so retry later. 409 is a conflict, and an
+unchanged retry does not fix it. Read the code in the reply: `stale_revision` and `idempotency_conflict`
+are covered above, `inputs_dirty` means that the named input nodes must be built first, and
+`revision_corrupt` means that the stored revision is damaged. There are no export, artifact transfer, source upload, approval or publication endpoints. Local bearer access grants this OS user's full VES store;
 multi-project remote authorization is not implemented. Do not reverse proxy this prototype publicly.
 
 ## Failure and recovery
