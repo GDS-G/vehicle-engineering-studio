@@ -29,6 +29,15 @@ const NAMES: Record<FixedView, string> = {
   left: 'Left',
   right: 'Right',
   top: 'Top',
+  under: 'Under',
+};
+const NOSE: Record<FixedView, string> = {
+  front: 'The nose points towards you in this view.',
+  rear: 'The nose points away from you in this view.',
+  left: 'The nose points left in this view. Use Right for a drawing with the nose on the right.',
+  right: 'The nose points right in this view. Use Left for a drawing with the nose on the left.',
+  top: 'The nose points up in this view. Turn the drawing if it differs.',
+  under: 'The nose points up in this view. Turn the drawing if it differs.',
 };
 
 /** Keeps half-typed text, and follows the value when it changes elsewhere. */
@@ -83,7 +92,7 @@ export function DrawingPanel({ view, drawings, task, onTask, onLoad, onChange }:
           <Load key={view} view={view} name={drawing?.name} onLoad={onLoad} onRemove={() => onChange(view, null)} />
         ) : (
           <div className="group">
-            <p>Choose Front, Rear, Left, Right or Top. Each view has its own drawing.</p>
+            <p>Choose Front, Rear, Left, Right, Top or Under. Each view has its own drawing.</p>
           </div>
         )}
         {view && drawing && (
@@ -129,6 +138,7 @@ function Load({
   return (
     <div className="group">
       {name && <p className="file">{name}</p>}
+      <p className="hint">{NOSE[view]}</p>
       <input
         ref={input}
         type="file"

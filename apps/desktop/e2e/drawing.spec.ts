@@ -58,7 +58,7 @@ test('a local drawing is scaled by two points, stays put, and is never sent', as
 
   await page.getByRole('button', { name: 'Drawing' }).click();
   const panel = page.getByRole('complementary', { name: 'Drawing' });
-  await expect(panel).toContainText('Choose Front, Rear, Left, Right or Top.');
+  await expect(panel).toContainText('Choose Front, Rear, Left, Right, Top or Under.');
   await expect(panel).toContainText('Drawings stay on this computer.');
   await page.getByRole('button', { name: 'Left', exact: true }).click();
   await expect(panel.getByRole('heading', { name: 'Drawing, left view' })).toBeVisible();
@@ -129,7 +129,7 @@ test('a local drawing is scaled by two points, stays put, and is never sent', as
   await page.getByRole('button', { name: 'Front', exact: true }).click();
   await expect(panel.getByRole('button', { name: 'Load drawing' })).toBeVisible();
   await page.getByRole('button', { name: 'Iso', exact: true }).click();
-  await expect(panel).toContainText('Choose Front, Rear, Left, Right or Top.');
+  await expect(panel).toContainText('Choose Front, Rear, Left, Right, Top or Under.');
   await expect(page.getByRole('slider', { name: 'Explode' })).toBeEnabled();
   await page.getByRole('button', { name: 'Left', exact: true }).click();
   await expect(panel.getByText(marker)).toBeVisible();
@@ -155,7 +155,7 @@ test('every fixed view shows its drawing upright and unmirrored', async ({ page 
   await page.getByRole('button', { name: 'Drawing' }).click(); // No model is needed.
   const panel = page.getByRole('complementary', { name: 'Drawing' });
   const buffer = await picture(page);
-  for (const view of ['Front', 'Rear', 'Left', 'Right', 'Top']) {
+  for (const view of ['Front', 'Rear', 'Left', 'Right', 'Top', 'Under']) {
     await page.getByRole('button', { name: view, exact: true }).click();
     await expect(panel.getByRole('heading', { name: `Drawing, ${view.toLowerCase()} view` })).toBeVisible();
     await panel.locator('input[type=file]').setInputFiles({ name: `${view}.png`, mimeType: 'image/png', buffer });
@@ -251,6 +251,7 @@ test('a scaled drawing lines up with a part of known size in every fixed view', 
     ['Left', 'X', high[X], low[X], 'Z', low[Z]],
     ['Right', 'X', low[X], high[X], 'Z', low[Z]],
     ['Top', 'Y', high[Y], low[Y], 'X', low[X]],
+    ['Under', 'Y', low[Y], high[Y], 'X', low[X]],
   ] as const) {
     await page.getByRole('button', { name: view, exact: true }).click();
     await expect(panel.getByRole('heading', { name: `Drawing, ${view.toLowerCase()} view` })).toBeVisible();
@@ -288,6 +289,11 @@ test('a scaled drawing lines up with a part of known size in every fixed view', 
     ]) {
       expect(Math.abs(got - want), `${view}: ${got} and ${want}`).toBeLessThan(2);
     }
-    expect(part.x[1] - part.x[0], view).toBeGreaterThan(80); // Large enough for the check to mean something.
+
+    // A scale that is 5% wrong must show, or the match above means nothing.
+    await type('Distance from A to B in millimetres', Math.abs(right - left) * 1.05);
+    await panel.getByRole('button', { name: 'Set scale' }).click();
+    const [, wrong] = await squares(page);
+    expect(wrong[0] - part.x[1], `${view} with a wrong scale`).toBeGreaterThan(4);
   }
 });

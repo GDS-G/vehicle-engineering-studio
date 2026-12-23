@@ -35,8 +35,9 @@ const DIRECTION: Record<View, Vec3> = {
   rear: [-1, 0, 0],
   left: [0, 1, 0],
   right: [0, -1, 0],
-  // A hair behind vertical, so vehicle forward points up the screen.
+  // A hair off vertical, so vehicle forward points up the screen.
   top: [-1e-4, 0, 1],
+  under: [1e-4, 0, -1],
 };
 
 type Solid = { mesh: THREE.Mesh; edges: THREE.LineSegments; offset: THREE.Vector3 };

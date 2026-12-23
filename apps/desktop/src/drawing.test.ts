@@ -66,6 +66,7 @@ it('matches the direction each view looks along', () => {
   close(flatten('left', [9, 5, 7]), [-9, 7]); // The nose points left.
   close(flatten('right', [9, 5, 7]), [9, 7]);
   close(flatten('top', [9, 5, 7]), [-5, 9]); // The nose points up.
+  close(flatten('under', [9, 5, 7]), [5, 9]); // The nose points up, and left is on the right.
   for (const view of Object.keys(PLANES) as FixedView[]) close(flatten(view, raise(view, [4, 6])), [4, 6]);
   expect(axisOf(PLANES.left.right)).toEqual({ name: 'X', sign: -1 });
 });

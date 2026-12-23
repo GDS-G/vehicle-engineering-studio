@@ -26,6 +26,7 @@ const VIEWS: [View, string, string][] = [
   ['left', 'Left', '3'],
   ['right', 'Right', '4'],
   ['top', 'Top', '5'],
+  ['under', 'Under', '6'],
 ];
 
 export function Studio({ projectId, onClose }: { projectId: string; onClose: () => void }) {
@@ -261,8 +262,8 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
               </button>
             ))}
           </div>
-          <button aria-pressed={ortho} onClick={() => setOrtho(!ortho)} title="Orthographic projection (P)">
-            Orthographic
+          <button aria-pressed={ortho} onClick={() => setOrtho(!ortho)} aria-label="Orthographic" title="Orthographic projection (P)">
+            Ortho
           </button>
           <button onClick={fit} title="Fit the selection, or everything (F)">
             Fit

@@ -41,7 +41,7 @@ is no installer. Bundling the Python service belongs to M12-01.
 
 | Key | Action |
 | --- | --- |
-| 0 to 5 | Iso, front, rear, left, right and top views |
+| 0 to 6 | Iso, front, rear, left, right, top and under views |
 | P | Switch perspective and orthographic |
 | F | Fit the selection, or everything |
 | H, Shift+H | Hide the selection, show everything |
@@ -55,12 +55,23 @@ is no installer. Bundling the Python service belongs to M12-01.
 
 ## Compare with a drawing
 
-1. Press **Drawing**, choose Front, Rear, Left, Right or Top, and load a PNG, JPEG or WebP file. Each view has
-   its own drawing.
+1. Press **Drawing**, choose Front, Rear, Left, Right, Top or Under, and load a PNG, JPEG or WebP file. Each
+   view has its own drawing.
 2. Press **Mark points** and click two points that are a known distance apart, such as the wheel centres. You
    can also type their pixels, counted from the top left.
 3. Type the real distance and press **Set scale**.
 4. Type where point A belongs in millimetres, or press **Pick on model** and click it.
+
+| View | The nose points |
+| --- | --- |
+| Front | towards you |
+| Rear | away from you |
+| Left | left |
+| Right | right |
+| Top, Under | up |
+
+If you have only one side drawing, use Left when its nose is on the left and Right when it is on the right.
+Use **Turn 90° left** for a top or underside drawing with the nose on a side.
 
 The panel says so until the drawing is to scale and in position. Put the drawing behind or over the model and
 set its opacity. While it is shown, the view cannot rotate and Explode stays at 0. Drawings are read inside
