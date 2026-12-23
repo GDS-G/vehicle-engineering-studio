@@ -81,7 +81,7 @@ each moved to its peak.
 - **Suites:** 160 CAD tests, lint and coordination pass. All 10 GitHub checks pass. The merge from the parent adds nothing else, and there is no
   conflict with `main`.
 - **K27-2, still low:** the 1,800-hole panel takes 11.4 s here (17.4 s before), and 600 holes take 3.9 s (3.0 s before). `cad.md` says 3.4 s for 1,800. Please
-  correct the number in the next CAD change. Most of the time is in `extreme`: `best` is worked out from all edges, and the
-  nested loops repeat Python comparisons.
+  correct the number in the next CAD change. The cause is that `extreme` searches for a peak on level edges, such as the rim of each hole. On the
+  600-hole panel all 32,400 edge searches were of this kind. Skip a start whose neighbours have the same height and whose edge is level.
 
 The stated limit is accepted: a bump lower than 0.05 mm, or 0.01% of the size of a part over 500 mm, can be missed.
