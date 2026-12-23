@@ -10,6 +10,7 @@ import type {
   GraphStatus,
   InstanceRef,
   Job,
+  JobRequest,
   Joint,
   JointRef,
   Mate,
@@ -35,6 +36,8 @@ export type Part = Full<PartDefinition>;
 export type FindingData = Full<Finding>;
 export type JobData = Full<Job>;
 
+export type JobType = { name: string; available: boolean };
+
 export type Edit =
   | { operation: 'define_material'; args: Material }
   | { operation: 'define_part'; args: PartDefinition }
@@ -57,7 +60,8 @@ export class ApiError extends Error {
 }
 
 async function send(method: 'GET' | 'POST', path: string, body?: unknown) {
-  const payload = body === undefined ? undefined : JSON.stringify(body);
+  // A string is JSON text already.
+  const payload = body === undefined || typeof body === 'string' ? body : JSON.stringify(body);
   if (isTauri()) {
     return invoke<{ status: number; body: string }>('api_request', { method, path, body: payload });
   }
@@ -130,6 +134,10 @@ export const api = {
   graph: (id: string, revision: number) =>
     request<GraphStatus>('GET', `/v1/projects/${id}/graph${at(revision)}`),
   jobs: (id: string) => request<JobData[]>('GET', `/v1/projects/${id}/jobs`),
+  capabilities: () => request<{ job_types: JobType[] }>('GET', '/v1/capabilities'),
+  /** body comes from jobBody. Resend it unchanged if the outcome is unknown. */
+  startJob: (id: string, body: string) => request<JobData>('POST', `/v1/projects/${id}/jobs`, body),
+  cancelJob: (jobId: string) => request<JobData>('POST', `/v1/jobs/${jobId}/cancel`),
   submit: (command: Command) =>
     request<{ new_revision: CommandResult['new_revision'] }>('POST', `/v1/projects/${command.project_id}/commands`, command),
 };
@@ -143,4 +151,20 @@ export function toCommand(projectId: string, baseRevision: number, edit: Edit): 
     idempotency_key: crypto.randomUUID(),
     ...edit,
   };
+}
+
+/**
+ * Build one job request as JSON text. params goes in as it was written, because a round trip through
+ * JavaScript turns 10.0 into 10, and the service would take that for a different recipe.
+ */
+export function jobBody(projectId: string, baseRevision: number, type: string, params: string, timeoutS: number) {
+  const request = {
+    schema_version: '1.2',
+    project_id: projectId,
+    base_revision: baseRevision,
+    idempotency_key: crypto.randomUUID(),
+    job_type: type,
+    timeout_s: timeoutS,
+  } satisfies JobRequest;
+  return `${JSON.stringify(request).slice(0, -1)},"params":${params}}`;
 }
