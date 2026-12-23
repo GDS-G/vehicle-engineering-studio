@@ -1,11 +1,14 @@
-// Drives the built desktop app through WebDriver: create a project, load the sample, move a part and
+// Drives the app built by `npm run native:build`: create a project, load the sample, move a part and
 // close the window. Then open the project again, kill the app, and check both times that the API stops.
-// Linux and Windows. See docs/runbooks/desktop.md.
+// Linux uses WebDriver. On Windows, WebView2 ignores the debugging port that WebDriver asks for, because
+// Tauri passes its own browser arguments, so Playwright attaches to the port in the test build instead.
+// See docs/runbooks/desktop.md.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { chromium } from '@playwright/test';
 
 const windows = process.platform === 'win32';
 const app = path.resolve(import.meta.dirname, '..');
@@ -13,10 +16,12 @@ const application = path.join(app, 'src-tauri', 'target', 'debug', `ves-desktop$
 const out = path.resolve(app, '../../Build/desktop-native');
 mkdirSync(out, { recursive: true });
 const data = mkdtempSync(path.join(out, 'data-'));
-const driver = spawn('tauri-driver', [], {
-  env: { ...process.env, VES_DATA_DIR: data },
-  stdio: ['ignore', 'ignore', 'inherit'],
-});
+const run = (program) =>
+  spawn(program, [], {
+    env: { ...process.env, VES_DATA_DIR: data },
+    stdio: ['ignore', 'ignore', 'inherit'],
+  });
+const driver = windows ? null : run('tauri-driver');
 const base = 'http://127.0.0.1:4444';
 async function call(method, route, body) {
   const answer = await fetch(base + route, { method, body: body && JSON.stringify(body) });
@@ -51,7 +56,29 @@ function processes(text) {
   }
 }
 
-async function start() {
+async function attach() {
+  run(application);
+  const page = await until('the window', async () => {
+    const browser = await chromium.connectOverCDP('http://127.0.0.1:9222');
+    return browser.contexts()[0].pages()[0];
+  });
+  page.setDefaultTimeout(30_000);
+  const at = (xpath) => page.locator(`xpath=${xpath}`);
+  return {
+    click: (xpath) => at(xpath).click(),
+    text: (xpath) => at(xpath).innerText(),
+    value: (xpath) => at(xpath).inputValue(),
+    type: (xpath, text) => at(xpath).pressSequentially(text),
+    press: (xpath, key) => at(xpath).press(key),
+    script: (body) => page.evaluate(`(() => { ${body} })()`),
+    screenshot: () => page.screenshot(),
+    // Without /F this asks the window to close, as its close button does.
+    close: () =>
+      processes(application).forEach((pid) => execFileSync('taskkill', ['/PID', String(pid)])),
+  };
+}
+async function startWithWebDriver() {
+  await until('tauri-driver', () => call('GET', '/status'));
   const { sessionId } = await call('POST', '/session', {
     capabilities: { alwaysMatch: { 'tauri:options': { application } } },
   });
@@ -61,18 +88,19 @@ async function start() {
       const found = await call('POST', `${s}/element`, { using: 'xpath', value: xpath });
       return `${s}/element/${Object.values(found)[0]}`;
     });
-  const text = async (xpath) => call('GET', `${await find(xpath)}/text`);
+  const type = async (xpath, text) => call('POST', `${await find(xpath)}/value`, { text });
   return {
-    s,
-    find,
-    text,
     click: async (xpath) => call('POST', `${await find(xpath)}/click`, {}),
-    type: async (xpath, keys) => call('POST', `${await find(xpath)}/value`, { text: keys }),
+    text: async (xpath) => call('GET', `${await find(xpath)}/text`),
+    value: async (xpath) => call('GET', `${await find(xpath)}/property/value`),
+    type,
+    press: (xpath, key) => type(xpath, { End: '\uE010', ArrowUp: '\uE013' }[key]),
     script: (script) => call('POST', `${s}/execute/sync`, { script, args: [] }),
-    notice: (words) =>
-      until(words, async () => (await text('//*[@data-testid="notice"]')).includes(words)),
+    screenshot: async () => Buffer.from(await call('GET', `${s}/screenshot`), 'base64'),
+    close: () => call('DELETE', `${s}/window`),
   };
 }
+const start = windows ? attach : startWithWebDriver;
 async function stops(how, stop) {
   assert.ok(processes(data).length > 0, 'the API is running');
   await stop();
@@ -82,48 +110,42 @@ async function stops(how, stop) {
 }
 
 try {
-  await until('tauri-driver', () => call('GET', '/status'));
   let window = await start();
+  const notice = (words) =>
+    until(words, async () => (await window.text('//*[@data-testid="notice"]')).includes(words));
   await window.type('//*[@id="project-name"]', 'Native window');
   await window.click('//button[.="Create project"]');
   await window.click('//button[.="Load synthetic sample"]');
-  await window.notice('Loaded the synthetic sample');
-  await window.click('//*[@role="treeitem"][starts-with(@aria-label,"wheel-fl")]');
+  await notice('Loaded the synthetic sample');
+  const wheel = '//*[@role="treeitem"][starts-with(@aria-label,"wheel-fl")]';
+  await window.click(wheel);
   const y = '//input[@aria-label="Y position in millimetres"]';
-  await window.type(y, '\uE010.5'); // End, then the text.
-  await window.type(y, '\uE013'); // Arrow up adds 1.
+  await window.press(y, 'End');
+  await window.type(y, '.5');
+  await window.press(y, 'ArrowUp'); // Adds 1.
   await window.click('//button[.="Apply move"]');
-  await window.notice('Moved wheel-fl');
-  await window.notice('Findings: 1 new');
-  const saved = await call('GET', `${await window.find(y)}/property/value`);
-  assert.equal(saved, '51.5');
-  writeFileSync(path.join(out, 'window.png'), Buffer.from(await call('GET', `${window.s}/screenshot`), 'base64'));
+  await notice('Moved wheel-fl');
+  await notice('Findings: 1 new');
+  assert.equal(await window.value(y), '51.5');
+  writeFileSync(path.join(out, 'window.png'), await window.screenshot());
   console.log(await window.text('//*[@data-testid="notice"]'));
-  const core = await call('POST', `${window.s}/execute/async`, {
-    script: `const done = arguments[0];
-      window.__TAURI_INTERNALS__.invoke('plugin:app|version').then(() => done('allowed'), (e) => done(String(e)));`,
-    args: [],
-  });
+  const core = await window.script(
+    "return window.__TAURI_INTERNALS__.invoke('plugin:app|version').then(() => 'allowed', String)",
+  );
   assert.match(core, /not allowed/, 'the window cannot call Tauri core commands');
   const id = await window.script("return JSON.parse(localStorage.getItem('ves.recent-projects'))[0]");
-
-  await stops('closed', () =>
-    windows
-      ? // Without /F this asks the window to close, as its close button does.
-        processes(application).forEach((pid) => execFileSync('taskkill', ['/PID', String(pid)]))
-      : call('DELETE', `${window.s}/window`),
-  );
-  await call('DELETE', window.s).catch(() => {}); // The closed window may already have ended it.
+  await stops('closed', window.close);
 
   window = await start();
   await window.type('//*[@id="project-id"]', id);
   await window.click('//button[.="Open project"]');
-  await window.click('//*[@role="treeitem"][starts-with(@aria-label,"wheel-fl")]');
-  await until('the saved position', async () =>
-    (await call('GET', `${await window.find(y)}/property/value`)) === '51.5',
-  );
+  await window.click(wheel);
+  await until('the saved position', async () => (await window.value(y)) === '51.5');
   console.log('Opened the saved project again.');
   await stops('killed', () => processes(application).forEach((pid) => process.kill(pid, 'SIGKILL')));
 } finally {
-  driver.kill();
+  driver?.kill();
+  // Only a failed run still has the app open.
+  if (windows) processes(application).forEach((pid) => process.kill(pid, 'SIGKILL'));
 }
+process.exit(); // Playwright may still hold its connection to the closed window.

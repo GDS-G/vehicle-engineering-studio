@@ -84,9 +84,10 @@ npm run e2e
 `npm run types` after a contract change. If Playwright has no browser, run
 `npx playwright install chromium`, or set `VES_CHROMIUM` to an existing executable.
 
-`npm run native:smoke` drives the built desktop app on Linux and Windows. First run
-`npm run tauri -- build --debug --no-bundle` and `cargo install tauri-driver --version 2.2.0 --locked`. Linux also needs `webkit2gtk-driver` and a display or
-`xvfb-run`. Windows needs `msedgedriver` on the path, in the same version as the WebView2 runtime.
+`npm run native:build` and then `npm run native:smoke` test the real desktop window on Linux and Windows.
+Linux also needs `webkit2gtk-driver`, a display or `xvfb-run`, and
+`cargo install tauri-driver --version 2.2.0 --locked`. On Windows this test build opens debugging port 9222,
+which lets any program on the computer control its window. Use it only for this test.
 
 ## Current limits
 

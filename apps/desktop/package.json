@@ -15,6 +15,7 @@
     "build": "npm run types:check && npm run typecheck && vite build",
     "test": "vitest run",
     "e2e": "playwright test",
+    "native:build": "node scripts/native-build.mjs",
     "native:smoke": "node scripts/native-smoke.mjs",
     "tauri": "tauri"
   },

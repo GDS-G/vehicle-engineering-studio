@@ -1,0 +1,57 @@
+{
+  "task_id": "VES-0009",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "The first Windows window test failed because the Edge driver could not open a session. Public reports say WebView2 ignores the driver's debugging port when an app sets its own browser arguments, as Tauri does. On Windows the test now attaches to a port set only in a test build (npm run native:build). The normal app configuration has no debugging port.",
+  "design_refs": [
+    "Work M07-01"
+  ],
+  "tests": [
+    {
+      "command": "npm run native:smoke on windows-latest at c31dcb4",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "session not created: DevToolsActivePort file doesn't exist"
+    },
+    {
+      "command": "CI at c31dcb4, other five jobs",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "GitHub Actions"
+    },
+    {
+      "command": "npm run native:smoke",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux, with this change"
+    },
+    {
+      "command": "npm run native:smoke on windows-latest with this change",
+      "result": "not_run",
+      "exit_code": null
+    }
+  ],
+  "risks": [
+    "The cause comes from public reports and is not yet confirmed on this app"
+  ],
+  "next_action": "Read the Windows result, then send the full SHA to VES-0005 and the lead.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "4b7278bd-99ab-4d7e-aa3b-1e674492d8ce",
+  "timestamp_utc": "2026-12-23T02:58:57.092913+00:00",
+  "branch": "claude/desktop/ves-0009-desktop-shell",
+  "source_sha": "c31dcb4e4ec60744f79dc98b7f989cbc7bc26ac8",
+  "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": false,
+  "changed_paths": [
+    ".github/workflows/desktop.yml",
+    "apps/desktop/package.json",
+    "apps/desktop/scripts/native-build.mjs",
+    "apps/desktop/scripts/native-smoke.mjs",
+    "docs/runbooks/desktop.md"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
