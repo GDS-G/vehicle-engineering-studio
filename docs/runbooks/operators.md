@@ -24,6 +24,11 @@ Create a project and use its returned UUID and current revision:
 unknown reasons. Retry identical commands with the same key after disconnect; on stale revision
 read the latest snapshot and replan with a new key. On key conflict do not blindly retry.
 
+Assembly edits use the same envelope with `"schema_version": "1.1"`: `define_part`,
+`define_material`, `attach_component`, `detach_component`, `define_joint`, `remove_joint`,
+`connect_sockets` and `disconnect_sockets`. The first one moves the store to version 2, and older
+builds then refuse every project in it. One request may be up to 4 MiB. See ADR-006.
+
 ## Local MCP
 
 After `uv sync --locked`, use the absolute `.venv` Python executable. For clients supporting local
@@ -40,7 +45,8 @@ stdio servers, the configuration shape is:
 }
 ```
 
-The actual tools are `list_capabilities`, `create_project`, `get_project`, `submit_command`.
+The actual tools are `list_capabilities`, `create_project`, `get_project`, `submit_command`,
+`inspect_assembly`.
 This is a local SDK transport test target, not proof of Claude Desktop or hosted ChatGPT access.
 Hosted clients cannot reach this localhost process without a separately implemented and authorized
 connection. No remote MCP server is exposed. Keep stdio stdout protocol-only; diagnostics go to stderr.
@@ -57,6 +63,7 @@ All routes require `Authorization: Bearer <token>`:
 | GET /v1/openapi.json | Native API contract |
 | POST /v1/projects | name and creation_key; idempotent initial draft |
 | GET /v1/projects/{uuid}/snapshot?revision=0 | Current snapshot or immutable historical revision |
+| GET /v1/projects/{uuid}/findings?revision=0 | Rest-pose socket findings |
 | POST /v1/projects/{uuid}/commands | Typed revisioned command |
 
 403 means authorization failed; 409 means stale revision or idempotency conflict; 422 means invalid

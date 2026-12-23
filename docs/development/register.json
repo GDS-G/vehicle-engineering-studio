@@ -377,7 +377,7 @@
       "reviewer": null,
       "branch": "claude/core/ves-0004-assembly-contracts",
       "base_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
-      "source_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+      "source_sha": "4755b00322f7ad3aba9d494b36ceefbde55ca657",
       "issue": null,
       "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/6",
       "dependencies": [
@@ -399,7 +399,7 @@
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Do not merge. VES-0008 fixes the VES-0005 findings, then retest.",
+      "next_action": "VES-0005 to retest PR 6 at the fixed head. Do not merge before that.",
       "handoff": "handoffs/VES-0004/2026-12-22-source-64b0f6c.json",
       "base_branch": "codex/docs/ves-0003-build-entrypoints"
     },
@@ -514,12 +514,12 @@
       "milestones": [
         "M02"
       ],
-      "status": "claimed",
+      "status": "in_progress",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/core/ves-0008-durable-jobs",
       "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
-      "source_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+      "source_sha": "4755b00322f7ad3aba9d494b36ceefbde55ca657",
       "issue": null,
       "pr": null,
       "dependencies": [
@@ -551,7 +551,7 @@
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "First commit the VES-0005 review fixes for PR 6, then implement Work M02-03.",
+      "next_action": "Implement Work M02-03, then store version 3 on its own branch.",
       "base_branch": "claude/core/ves-0004-assembly-contracts"
     },
     {
@@ -600,7 +600,7 @@
       "branch": "claude/tooling/ves-0010-coordination-guard",
       "base_branch": "claude/core/ves-0004-assembly-contracts",
       "base_sha": "7801ed4da3cf33d29662ca39c8459e258749211e",
-      "source_sha": "2a86936844f0295fa3401e9f0b34dfa6d1fd05ca",
+      "source_sha": "92b2581c6c1d041536413c30c625343d42a05871",
       "issue": null,
       "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/9",
       "dependencies": [
@@ -616,7 +616,10 @@
         "docs/runbooks/development-coordination.md",
         ".github/workflows/foundation.yml",
         "HANDOFF.md",
-        "WORK_STATE.json"
+        "WORK_STATE.json",
+        "docs/architecture.md",
+        "docs/runbooks/operators.md",
+        "docs/system-register.json"
       ],
       "protected_paths": [
         "src/",

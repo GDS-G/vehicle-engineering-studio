@@ -7,12 +7,12 @@
   "modules": [
     {"owner": "ProjectService", "source": "src/ves/service.py", "state": "implemented-local-prototype", "writes": ["projects", "revisions", "receipts"], "readers": ["CLI", "REST", "MCP"], "rules": "BEGIN IMMEDIATE, immutable snapshots, base revision and full request receipt", "troubleshooting": "On stale_revision read current snapshot and replan; never overwrite history"},
     {"owner": "ArtifactStore", "source": "src/ves/service.py", "state": "implemented-internal-interface", "writes": ["digest blobs"], "rules": "16 MiB bound, SHA-256 verified on read, atomic same-filesystem hard link publication", "troubleshooting": "Preserve corrupt blob; do not replace approved content under its digest"},
-    {"owner": "contracts", "source": "src/ves/contracts.py", "state": "implemented-planning-only", "readers": ["all adapters", "contracts/foundation-v1.json"], "troubleshooting": "Regenerate snapshot only after reviewing contract changes"},
+    {"owner": "contracts", "source": ["src/ves/contracts.py", "src/ves/assembly.py"], "state": "implemented-planning-and-assembly-records", "readers": ["all adapters", "contracts/foundation-v1.json"], "troubleshooting": "Regenerate snapshot only after reviewing contract changes"},
     {"owner": "operator adapters", "source": ["src/ves/cli.py", "src/ves/api.py", "src/ves/mcp.py"], "state": "implemented-local", "rules": "One shared ProjectService; REST bearer, MCP local OS account", "troubleshooting": "Use the same absolute data root in every client; MCP stdout is protocol-only"},
     {"owner": "CAD smoke worker", "source": "src/ves/cad_worker.py", "state": "verified-synthetic-STEP-BREP-only", "dependencies": ["build123d", "matching OCP wheels"], "troubleshooting": "Run doctor, then fresh output directory; no arbitrary project code"}
   ],
   "fields": [
-    {"name": "schema_version", "type": "string", "range": "1.0", "writer": "contracts", "lifecycle": "request/snapshot", "compatibility": "Unknown versions rejected"},
+    {"name": "schema_version", "type": "string", "range": "1.0 or 1.1", "writer": "contracts", "lifecycle": "request/snapshot", "compatibility": "Unknown versions rejected; assembly operations need 1.1 and raise the store version to 2"},
     {"name": "project_id / vehicle_id / checkpoint_id", "type": "UUID", "writer": "service or supplied vehicle spec", "lifecycle": "stable", "compatibility": "Existing vehicle ID cannot be replaced"},
     {"name": "base_revision", "type": "strict integer", "units": "revision counter", "range": ">=0", "writer": "operator", "validator": "ProjectService.submit", "compatibility": "Stale write 409; identical receipt replay precedes stale check"},
     {"name": "idempotency_key / creation_key", "type": "string", "range": "1..128 characters", "writer": "operator", "lifecycle": "persisted receipt", "compatibility": "Different request under same key rejected"},
