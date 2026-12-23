@@ -23,6 +23,7 @@ import type {
   ProjectSummary,
   RevisionSummary,
   Snapshot,
+  VehicleSpec,
 } from './contracts.gen';
 
 /** Responses always carry defaulted fields, which the schema marks optional for requests. */
@@ -43,6 +44,7 @@ export type JobData = Full<Job>;
 export type JobType = { name: string; available: boolean };
 
 export type Edit =
+  | { operation: 'set_vehicle_spec'; args: VehicleSpec }
   | { operation: 'define_material'; args: Material }
   | { operation: 'define_part'; args: PartDefinition }
   | { operation: 'attach_component'; args: PartInstance }

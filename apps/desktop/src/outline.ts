@@ -302,6 +302,12 @@ export function follow(point: Point, from: Basis, to: Basis): Point {
   return toFlat(to.view, [to.at[0] + a * c - b * s, to.at[1] + a * s + b * c]);
 }
 
+/** Length, and height above the ground or full width. The line of a plan outline is half of the width. */
+export function lineSize(kind: Kind, line: Point[]): [number, number] {
+  const reach = (axis: 0 | 1, sign: 1 | -1) => line.reduce((m, p) => Math.max(m, p[axis] * sign), -Infinity);
+  return [reach(0, 1) + reach(0, -1), reach(1, 1) * (kind === 'plan' ? 2 : 1)];
+}
+
 /** The outline of a kind that the studio edits. A project may hold others. */
 export const storedOutlines = (all: OutlineData[] | undefined, kind: Kind) =>
   (all ?? []).filter((o) => o.use === 'silhouette' && o.view === kind);

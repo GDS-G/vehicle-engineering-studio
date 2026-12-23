@@ -1,0 +1,211 @@
+import { expect, test, type Page } from './test';
+
+async function open(page: Page, name: string) {
+  await page.goto('/');
+  await page.getByLabel('New project').fill(name);
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('revision')).toHaveText('Revision 0');
+  return page.getByRole('region', { name: 'Vehicle specification' });
+}
+const snapshot = async (page: Page) =>
+  (await page.request.get(`/v1/projects/${page.url().split('/').pop()}/snapshot`)).json();
+/** A command of somebody else, on the latest revision. */
+async function command(page: Page, schema_version: string, operation: string, args: object) {
+  const { project_id, revision } = await snapshot(page);
+  const reply = await page.request.post(`/v1/projects/${project_id}/commands`, {
+    headers: { origin: new URL(page.url()).origin },
+    data: { schema_version, project_id, base_revision: revision, idempotency_key: crypto.randomUUID(), operation, args },
+  });
+  expect(reply.ok(), await reply.text()).toBe(true);
+}
+const size = (page: Page, name: string) => page.getByLabel(`${name} in millimetres`, { exact: true });
+const revision = (page: Page, n: number) => expect(page.getByTestId('revision')).toHaveText(`Revision ${n}`);
+
+test('sizes are entered, corrected and saved, and unknown ones keep their reason', async ({ page }) => {
+  const spec = await open(page, 'Sizes');
+  await spec.getByRole('button', { name: 'Set sizes' }).click();
+  const save = spec.getByRole('button', { name: 'Save sizes' });
+  await expect(save).toBeDisabled();
+  await spec.getByRole('textbox', { name: 'Name' }).fill('Invented');
+  await spec.getByRole('textbox', { name: 'Where the sizes come from' }).fill('Invented for a test.');
+  await size(page, 'Length').fill('4200');
+  await size(page, 'Wheelbase').fill('2500');
+  await size(page, 'Front overhang').fill('800');
+
+  // The fourth length is only offered.
+  await expect(size(page, 'Rear overhang')).toHaveValue('');
+  await spec.getByRole('button', { name: 'Use 900 mm' }).click();
+  await expect(size(page, 'Rear overhang')).toHaveValue('900');
+  await expect(spec.getByRole('textbox', { name: 'Where the sizes come from' })).toHaveValue(
+    'Invented for a test. Rear overhang calculated from the other lengths.',
+  );
+  // A contradiction stands at its field and blocks saving.
+  await size(page, 'Length').fill('4203.5');
+  await expect(spec).toContainText('3.5 mm more than wheelbase plus overhangs.');
+  await expect(save).toBeDisabled();
+  await size(page, 'Length').fill('4200');
+  await spec.getByLabel('Why height is unknown').fill('Not measured');
+  await spec.getByLabel('Why track is unknown').fill('');
+  await expect(save).toBeDisabled();
+  await spec.getByLabel('Why track is unknown').fill('No source');
+  expect((await snapshot(page)).revision).toBe(0);
+  await size(page, 'Length').press('Enter');
+  await revision(page, 1);
+  await expect(save).toHaveCount(0);
+  await expect(spec).toContainText('Unknown. Not measured');
+  const saved = (await snapshot(page)).vehicle_spec;
+  expect(saved).toMatchObject({ name: 'Invented', length_mm: 4200, rear_overhang_mm: 900, height_mm: null, track_mm: null });
+  expect(saved.unknown_reasons).toMatchObject({ height_mm: 'Not measured', track_mm: 'No source' });
+
+  // Editing keeps the identity of the vehicle.
+  await spec.getByRole('button', { name: 'Edit sizes' }).click();
+  await size(page, 'Height').fill('1400');
+  await save.click();
+  await revision(page, 2);
+  const later = (await snapshot(page)).vehicle_spec;
+  expect(later).toMatchObject({ vehicle_id: saved.vehicle_id, height_mm: 1400 });
+  expect(later.unknown_reasons).not.toHaveProperty('height_mm');
+  // An earlier revision shows its own sizes, and cannot be edited.
+  await page.getByRole('tab', { name: 'Revisions' }).click();
+  await page.getByRole('button', { name: 'View revision 1' }).click();
+  await expect(spec).toContainText('Unknown. Not measured');
+  await expect(spec.getByRole('button')).toHaveCount(0);
+});
+
+test('typed sizes survive another selection, and leaving asks first', async ({ page }) => {
+  test.setTimeout(60_000);
+  const spec = await open(page, 'Unsaved sizes');
+  await page.getByRole('button', { name: 'Load synthetic sample' }).click();
+  await expect(page.getByRole('contentinfo')).toContainText('Loaded the synthetic sample', { timeout: 30_000 });
+  await spec.getByRole('button', { name: /^(Set|Edit) sizes$/ }).click();
+  await size(page, 'Height').fill('1234');
+  await page.getByRole('treeitem').first().click();
+  await expect(spec).toHaveCount(0);
+  await page.getByRole('button', { name: 'All projects' }).click();
+  await expect(page.getByText('The vehicle sizes are not saved and will be lost.')).toBeVisible();
+  await page.getByRole('button', { name: 'Stay' }).click();
+  await page.keyboard.press('Escape');
+  await expect(size(page, 'Height')).toHaveValue('1234');
+  await spec.getByRole('button', { name: 'Discard changes' }).click();
+  await page.getByRole('button', { name: 'All projects' }).click();
+  await expect(page.getByLabel('New project')).toBeVisible();
+});
+
+test('a traced size is compared with a written one, and offered only for an unknown one', async ({ page }) => {
+  const spec = await open(page, 'Traced sizes');
+  await command(page, '1.3', 'define_outline', {
+    outline_id: crypto.randomUUID(), slug: 'side-outline', view: 'side', use: 'silhouette', closed: true,
+    points: [[2000, 200], [2000, 1500], [-2000, 1500], [-2000, 200]], corners: [0, 1, 2, 3], provenance: 'Invented',
+  });
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await revision(page, 1);
+  await spec.getByRole('button', { name: 'Set sizes' }).click();
+  await size(page, 'Length').fill('3850');
+  await expect(spec).toContainText('Side outline: 4000 mm, +150 mm (+3.9 %)');
+  await expect(spec.getByRole('button', { name: /^Use/ })).toHaveCount(1); // Only for the height.
+  await spec.getByRole('button', { name: 'Use 1500 mm' }).click();
+  await expect(size(page, 'Height')).toHaveValue('1500');
+  await expect(size(page, 'Length')).toHaveValue('3850');
+  await expect(spec.getByRole('textbox', { name: 'Where the sizes come from' })).toHaveValue('Height taken from the drawing.');
+  await size(page, 'Height').fill('1480');
+  await expect(spec.getByRole('textbox', { name: 'Where the sizes come from' })).toHaveValue('');
+});
+
+test('sizes that somebody else changed are not overwritten', async ({ page }) => {
+  const spec = await open(page, 'Shared sizes');
+  const reasons = Object.fromEntries(
+    ['width_mm', 'height_mm', 'wheelbase_mm', 'front_overhang_mm', 'rear_overhang_mm', 'track_mm', 'rim_diameter_in'].map((k) => [k, 'Test']),
+  );
+  const theirs = { vehicle_id: crypto.randomUUID(), name: 'Invented', length_mm: 4200, unknown_reasons: reasons, provenance: 'Test' };
+  await command(page, '1.0', 'set_vehicle_spec', theirs);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await revision(page, 1);
+  await spec.getByRole('button', { name: 'Edit sizes' }).click();
+  await size(page, 'Height').fill('1400');
+  await command(page, '1.0', 'set_vehicle_spec', { ...theirs, width_mm: 1700, height_mm: 1390, provenance: 'Test. Width from sheet 7.' });
+  const save = spec.getByRole('button', { name: 'Save sizes' });
+  await save.click(); // On the old revision, so the service refuses it.
+  await expect(spec).toContainText('Somebody else changed the vehicle sizes while you changed yours.');
+  await expect(save).toBeDisabled();
+  await expect(spec).toContainText('Both changed: Height.');
+  await spec.getByRole('button', { name: 'Put my changes on them' }).click();
+  await expect(size(page, 'Width')).toHaveValue('1700');
+  await expect(size(page, 'Height')).toHaveValue('1400');
+  await save.click();
+  await revision(page, 3);
+  expect((await snapshot(page)).vehicle_spec).toMatchObject({
+    ...{ width_mm: 1700, height_mm: 1400, length_mm: 4200, provenance: 'Test. Width from sheet 7.' },
+  });
+
+  // A lost answer, with the refresh lost too. The next try finds the own save and names nobody.
+  await spec.getByRole('button', { name: 'Edit sizes' }).click();
+  await size(page, 'Track').fill('1500');
+  await page.route('**/commands', async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await page.route('**/snapshot*', (route) => route.abort());
+  await save.click();
+  await expect(spec.getByRole('alert')).toContainText('It is not certain that this was saved.');
+  await page.unroute('**/commands');
+  await page.unroute('**/snapshot*');
+  await size(page, 'Track').fill('1510');
+  await save.click();
+  await revision(page, 4);
+  await expect(spec).not.toContainText('Somebody else');
+  await save.click();
+  await revision(page, 5);
+  expect((await snapshot(page)).vehicle_spec.track_mm).toBe(1510);
+});
+
+test('a value put back after a lost save stays put back', async ({ page }) => {
+  const spec = await open(page, 'Put back');
+  await spec.getByRole('button', { name: 'Set sizes' }).click();
+  await spec.getByRole('textbox', { name: 'Name' }).fill('Invented');
+  await spec.getByRole('textbox', { name: 'Where the sizes come from' }).fill('Test');
+  await size(page, 'Track').fill('1400');
+  const save = spec.getByRole('button', { name: 'Save sizes' });
+  await save.click();
+  await revision(page, 1);
+  await spec.getByRole('button', { name: 'Edit sizes' }).click();
+  await size(page, 'Track').fill('1500');
+  const source = spec.getByRole('textbox', { name: 'Where the sizes come from' });
+  await source.fill('Test WRONG');
+  await page.route('**/commands', async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await page.route('**/snapshot*', (route) => route.abort());
+  await save.click();
+  await expect(spec.getByRole('alert')).toContainText('It is not certain that this was saved.');
+  await page.unroute('**/commands');
+  await page.unroute('**/snapshot*');
+  await size(page, 'Track').fill('1400');
+  await source.fill('Test');
+  await expect(save).toBeEnabled(); // The project may hold 1500 by now.
+  await save.click();
+  await revision(page, 2);
+  await expect(spec).not.toContainText('Somebody else');
+  await expect(size(page, 'Track')).toHaveValue('1400');
+  await save.click();
+  await revision(page, 3);
+  expect((await snapshot(page)).vehicle_spec).toMatchObject({ track_mm: 1400, provenance: 'Test' });
+});
+
+test('sizes can be saved after a rollback to before the first ones', async ({ page }) => {
+  const spec = await open(page, 'Rolled back');
+  const vehicle_id = crypto.randomUUID();
+  const reasons = Object.fromEntries(
+    ['length_mm', 'width_mm', 'height_mm', 'wheelbase_mm', 'front_overhang_mm', 'rear_overhang_mm', 'track_mm', 'rim_diameter_in'].map((k) => [k, 'Test']),
+  );
+  await command(page, '1.0', 'set_vehicle_spec', { vehicle_id, name: 'Invented', unknown_reasons: reasons, provenance: 'Test' });
+  await command(page, '1.2', 'rollback', { revision: 0 });
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await revision(page, 2);
+  await spec.getByRole('button', { name: 'Set sizes' }).click();
+  await spec.getByRole('textbox', { name: 'Name' }).fill('Again');
+  await spec.getByRole('textbox', { name: 'Where the sizes come from' }).fill('Test');
+  await spec.getByRole('button', { name: 'Save sizes' }).click();
+  await revision(page, 3);
+  expect((await snapshot(page)).vehicle_spec).toMatchObject({ vehicle_id, name: 'Again' });
+});

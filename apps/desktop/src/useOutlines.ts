@@ -191,7 +191,7 @@ function reduce(state: State, action: Action): State {
 /** The line as it is drawn. */
 export const drawn = (kind: Kind, outline: Outline) => (kind === 'side' ? curve(outline) : halfWidths(outline));
 
-/** Sends an edit of an outline on the latest revision, one at a time. */
+/** Sends one edit at a time, on the latest revision. */
 export function useSave(projectId: string, { latest, busy, refresh, setNotice }: ProjectState) {
   const [saving, setSaving] = useState(false);
   /**

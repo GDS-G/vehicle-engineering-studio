@@ -166,6 +166,23 @@ invented arch 4.2 m long and 1.15 m high, 17 evenly spread points leave 1.4 mm b
 program that clicks exactly, on a drawing with 4 mm per pixel, the whole outline was within 2.4 mm. A person adds
 their own error.
 
+## Vehicle sizes
+
+Select no part, then press **Set sizes** or **Edit sizes** under **Vehicle specification** in the inspector.
+
+- The written sizes apply, and drawings are fitted to them. A finished outline shows its size below the written one,
+  with the difference. The form does not suggest replacing a written size.
+- An empty size is unknown and needs a reason. If an outline has that size, **Use** takes it, rounded to 1 mm. If three
+  of the four lengths are known, **Use** takes the fourth.
+- **Where the sizes come from** is one text for all sizes. A size taken with **Use** adds a sentence there, and
+  typing another size removes that sentence again.
+- A contradiction stands at its field, and nothing can be saved until it is solved. The service allows 0.01 mm between
+  the length and wheelbase plus overhangs, so rounded figures can disagree. Leave one of them unknown then.
+- **Save sizes** or Enter saves everything as one revision. Typed sizes stay while you select parts. Leaving the
+  project asks first, except when you close the desktop app's own window.
+- If somebody else changed the sizes in the meantime, **Put my changes on them** keeps their other changes
+  and their text on where the sizes come from. The form names what both of you changed; there yours counts.
+
 ## Start a job
 
 1. Open the **Jobs** tab and press **New job**.
@@ -246,7 +263,7 @@ It is in `src-tauri/target/window-test`, apart from the normal build.
 
 - The start page has no project dates, because the API does not return them. Projects cannot be renamed
   or deleted.
-- Position is the only editable value. Rotation, parameters, sockets and joints are read-only.
+- Of a part, only the position can be edited. Rotation, parameters, sockets and joints are read-only.
 - Drawings must be loaded again each time a project is opened. PDF files, mirroring and an automatic match
   score are not supported. Placeholder solids show only the bounds of a part. Show an export to compare its shape.
 - Only the side outline and the plan outline can be traced, one of each, with at most 500 points. Front sections,
