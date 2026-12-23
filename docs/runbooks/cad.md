@@ -461,7 +461,13 @@ within 45 degrees of it; use it for thin sheets. Another number of faces than `e
 from ves.cad.fit import SeamLine
 
 line = SeamLine(
-    faces_b=faces, depth_mm=4, gap_mm=3, gap_tolerance_mm=0.5, flush_tolerance_mm=0.5, corners=2, inward_bends=1
+    faces_b=faces,
+    depth_mm=4,
+    gap_mm=3,
+    gap_tolerance_mm=0.5,
+    flush_tolerance_mm=0.5,
+    corners=2,
+    inward_bends=1,
 )
 report = measure_fit(body, door, line=line)
 ```
