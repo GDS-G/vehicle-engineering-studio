@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0019",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "PR 61 is merged into claude/qa/parent as 95958d5236b25b911ac88ae10d9dcc95ac8479f7.",
+    "Review reports for PRs 48 to 51, 53, 54, 57 and 60. The report on PR 53 is a fail (K53-1)."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base fe1ccabc21e24f667dfb8847143e0459121199c1",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "K53-1 stays open until PR 66 passes review. PR 53 is not in main."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "2f6c8c9d-5faa-4865-a740-aed8d0ab8046",
+  "timestamp_utc": "2026-12-23T12:17:05.826553+00:00",
+  "branch": "claude/qa/parent",
+  "source_sha": "95958d5236b25b911ac88ae10d9dcc95ac8479f7",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

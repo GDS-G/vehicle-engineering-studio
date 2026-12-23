@@ -1,0 +1,41 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "PR 68 is in main as 6aaee552518c77274e9ed63909839ad1a43e2da4, so VES-0035 can start when this change is in main.",
+    "The register change was reviewed at fadffac4cdfbc09143fe84020c3ceeae2d15edfa: pass. New since then: a merge of main, the VES-0022 line the reviewer asked for, and this checkpoint."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 6aaee552518c77274e9ed63909839ad1a43e2da4",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "VES-0034 stays inactive until VES-0033 is merged."
+  ],
+  "next_action": "Merge into main when CI is green, then start VES-0035 and src/ves/outline.py in VES-0026.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "37cfc1be-87b0-4164-aa14-b4d2c86bcfb7",
+  "timestamp_utc": "2026-12-23T12:40:12.055713+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "abde8b6fbb0b037d7c9e885a03c8a3e2df2975bb",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/development/register.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

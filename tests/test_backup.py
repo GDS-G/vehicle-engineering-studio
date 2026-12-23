@@ -445,6 +445,70 @@ def test_each_kind_of_database_damage_is_named(store, tmp_path, statement):
     assert result["damage"] and verify_backup(tmp_path / "a.zip")["damage"] == result["damage"]
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        "params='{'",
+        "params='[]'",
+        "params=CAST(x'22ff22' AS TEXT)",
+        "status='lost'",
+        "status=x'00'",
+        "report='x'",
+        "error='{}'",
+        "attempts='many'",
+        "node_id='Not A Slug'",
+        "id='not-a-uuid'",
+        "id=CAST(x'6ff62d' AS TEXT)",
+        """params='{"a":"\\ud800"}'""",
+        """report='{"a":"\\ud800"}'""",
+    ],
+)
+def test_a_job_that_cannot_be_listed_is_named(store, tmp_path, change):
+    store.run_sql(f"UPDATE jobs SET {change} WHERE id=?", store.job.job_id)
+    with pytest.raises((DomainError, ValueError, sqlite3.OperationalError)):
+        for job in JobService(store.service).list(store.id):
+            job.model_dump_json()  # The REST reply needs this too.
+    target, restored = tmp_path / "a.zip", tmp_path / "restored"
+    names = {"id='not-a-uuid'": "not-a-uuid", "id=CAST(x'6ff62d' AS TEXT)": "o\\xf6-"}
+    name = names.get(change, store.job.job_id)
+    assert f"job {name} cannot be read" in fails("store_damaged", create_backup, store.root, target)
+    # The rest is saved, with the file of the damaged job.
+    result = create_backup(store.root, target, True)
+    assert result["damage"] == [f"job {name} cannot be read"] and result["artifacts"] == 1
+    assert verify_backup(target)["damage"] == result["damage"]
+    restore_backup(target, restored, True)
+    assert JobService(ProjectService(restored)).get(store.queued.job_id).status == "queued"
+
+
+def test_a_file_list_that_is_not_text_loses_only_that_job(store, tmp_path):
+    change = "artifacts=CAST(x'5bff5d' AS TEXT)"
+    store.run_sql(f"UPDATE jobs SET {change} WHERE id=?", store.job.job_id)
+    target, restored = tmp_path / "a.zip", tmp_path / "restored"
+    expected = [f"job {store.job.job_id} has an unreadable file list"]
+    assert expected[0] in fails("store_damaged", create_backup, store.root, target)
+    assert create_backup(store.root, target, True)["damage"] == expected
+    assert verify_backup(target)["damage"] == expected
+    restore_backup(target, restored, True)
+    service = ProjectService(restored)
+    assert service.get_project(store.id).revision == 3
+    assert JobService(service).get(store.queued.job_id).status == "queued"
+
+
+def test_damage_that_an_older_build_did_not_notice(store, tmp_path, monkeypatch):
+    store.run_sql("UPDATE jobs SET status='lost' WHERE id=?", store.job.job_id)
+    target, restored = tmp_path / "a.zip", tmp_path / "restored"
+    with monkeypatch.context() as patch:
+        patch.setattr(module, "readable_job", lambda *_: True)
+        assert create_backup(store.root, target)["status"] == "ok"
+    expected = [f"job {store.job.job_id} cannot be read"]
+    result = verify_backup(target)
+    assert (result["status"], result["damage"]) == ("damaged", expected)
+    assert expected[0] in fails("store_damaged", restore_backup, target, restored)
+    assert not restored.exists() and not leftovers(tmp_path)
+    assert restore_backup(target, restored, True)["damage"] == expected
+    assert ProjectService(restored).get_project(store.id).revision == 3
+
+
 def test_unreadable_database_is_refused(store, tmp_path):
     path = store.root / "projects.sqlite"
     data = bytearray(path.read_bytes())
