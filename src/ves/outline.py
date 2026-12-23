@@ -1,0 +1,214 @@
+"""Outlines traced on a drawing by a person, and the smooth line between their points.
+
+Project frame (ADR-002): X forward, Y left, Z up, millimetres, origin on the ground midway between
+the axles. Other programs copy `curve`; fixtures/generators/invented-curves.json holds its results.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import Field, StrictBool, StrictInt, model_validator
+
+from ves.assembly import Contract, Coordinate, Digest, Slug, Text
+
+Flat = tuple[float, float]
+View = Literal["side", "plan", "front", "rear"]
+Use = Literal["reference", "silhouette", "section", "opening", "panel"]
+PARTS = 8  # Pieces of the smooth line between two neighbouring points.
+APART_MM = 0.01
+
+
+def hermite(x, x0, x1, y0, y1, m0, m1) -> tuple[float, float]:
+    """Value and slope at x of the cubic between two places with given slopes."""
+    h = x1 - x0
+    t = (x - x0) / h
+    value = (
+        (1 + 2 * t) * (1 - t) ** 2 * y0
+        + t * (1 - t) ** 2 * h * m0
+        + t * t * (3 - 2 * t) * y1
+        + t * t * (t - 1) * h * m1
+    )
+    slope = 6 * t * (t - 1) * (y0 - y1) / h + (1 - t) * (1 - 3 * t) * m0 + t * (3 * t - 2) * m1
+    return value, slope
+
+
+def chords(points: Sequence[Flat], parts: int = PARTS) -> list[Flat]:
+    """Close-set points on a smooth plane curve through the given points."""
+    if len(points) < 3:
+        return list(points)
+    at = [0.0]
+    for a, b in zip(points, points[1:], strict=False):
+        at.append(at[-1] + math.dist(a, b))
+    columns = []
+    for i in range(2):
+        v = [p[i] for p in points]
+        rise = [(v[k + 1] - v[k]) / (at[k + 1] - at[k]) for k in range(len(v) - 1)]
+        slopes = [0.0] * len(v)
+        for k in range(1, len(v) - 1):
+            h0, h1 = at[k] - at[k - 1], at[k + 1] - at[k]
+            slopes[k] = (rise[k - 1] * h1 + rise[k] * h0) / (h0 + h1)
+        slopes[0], slopes[-1] = 2 * rise[0] - slopes[1], 2 * rise[-1] - slopes[-2]
+        column = []
+        for k in range(len(v) - 1):
+            for part in range(parts):
+                x = at[k] + (at[k + 1] - at[k]) * part / parts
+                column.append(
+                    hermite(x, at[k], at[k + 1], v[k], v[k + 1], slopes[k], slopes[k + 1])[0]
+                )
+        columns.append([*column, v[-1]])
+    return list(zip(*columns, strict=True))
+
+
+def curve(
+    points: Sequence[Flat], closed: bool, corners: Sequence[int] = (), parts: int = PARTS
+) -> list[Flat]:
+    """The line through a person's points: smooth, with a break at each corner.
+
+    Point i of the input is point i * parts of the result. A closed line ends where it began. Two
+    corners next to each other are joined by a straight piece.
+    """
+    ring, count = [tuple(p) for p in points], len(points)
+    if closed and not corners:
+        # Two neighbours at each end leave no kink at the start.
+        wrapped = [ring[(i - 2) % count] for i in range(count + 5)]
+        return chords(wrapped, parts)[2 * parts : (2 + count) * parts + 1]
+    marks = sorted({i % count for i in corners})
+    if closed:
+        breaks = [*marks, marks[0] + count]
+    else:
+        breaks = sorted({0, *marks, count - 1})
+    line: list[Flat] = []
+    for a, b in zip(breaks, breaks[1:], strict=False):
+        run = [ring[i % count] for i in range(a, b + 1)]
+        if len(run) == 2:
+            (x0, y0), (x1, y1) = run
+            shares = [i / parts for i in range(parts)]
+            line += [(x0 + (x1 - x0) * s, y0 + (y1 - y0) * s) for s in shares]
+        else:
+            line += chords(run, parts)[:-1]
+    if closed:
+        start = (count - breaks[0]) * parts % len(line)
+        line = line[start:] + line[:start]
+    return [*line, line[0] if closed else ring[-1]]
+
+
+def crossing(points: Sequence[Flat], closed: bool) -> Flat | None:
+    """Where a line of straight pieces first crosses or touches itself."""
+    ends = [*points, points[0]] if closed and points[0] != points[-1] else list(points)
+    edges = list(zip(ends, ends[1:], strict=False))
+    boxes = [(min(a[0], b[0]), max(a[0], b[0]), min(a[1], b[1]), max(a[1], b[1])) for a, b in edges]
+
+    def turn(a, b, c):
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+    order = sorted(range(len(edges)), key=lambda i: boxes[i][0])
+    active = []
+    for i in order:
+        low, high, bottom, top = boxes[i]
+        active = [j for j in active if boxes[j][1] >= low]
+        for j in active:
+            if boxes[j][2] > top or boxes[j][3] < bottom:
+                continue
+            if abs(i - j) == 1 or (closed and abs(i - j) == len(edges) - 1):
+                continue
+            (a, b), (c, d) = edges[i], edges[j]
+            if turn(a, b, c) * turn(a, b, d) <= 0 and turn(c, d, a) * turn(c, d, b) <= 0:
+                return a
+        active.append(i)
+    return None
+
+
+def check_line(
+    view: View,
+    use: Use,
+    closed: bool,
+    x: float | None,
+    points: Sequence[Flat],
+    line: Sequence[Flat] | None = None,
+):
+    """Rules for every outline. `line` is the smooth line; without it the pieces are straight."""
+    if (x is not None) != (use == "section"):
+        raise ValueError("A section needs its station x, and nothing else has one")
+    if use == "reference":
+        return
+    if closed != (use == "opening" or (use, view) == ("silhouette", "side")):
+        raise ValueError("An opening and a side silhouette are closed; other lines in use are open")
+    views = {"silhouette": ("side", "plan"), "section": ("front", "rear")}
+    if view not in views.get(use, (view,)):
+        raise ValueError(f"A {use} cannot come from the {view} view")
+    if view in ("front", "rear") and use != "opening" or view == "plan":
+        if min(p[0] if view in ("front", "rear") else p[1] for p in points) < 0:
+            raise ValueError("Points must lie on the left half; the right half is mirrored")
+    if closed and len(points) < 3:
+        raise ValueError("A closed line needs at least three points")
+    if any(math.dist(a, b) < APART_MM for a, b in zip(points, points[1:], strict=False)):
+        raise ValueError("Neighbouring points of a line in use must differ")
+    line = points if line is None else line
+    if (use, view) == ("silhouette", "plan"):
+        for a, b in zip(line, line[1:], strict=False):
+            if a[0] <= b[0]:
+                raise ValueError(
+                    "A plan silhouette runs rearward with one half width at each x; "
+                    f"it turns back near ({a[0]:.0f}, {a[1]:.0f})"
+                )
+    if use == "section" and points[0][1] >= points[-1][1]:
+        raise ValueError("A section runs from bottom to top")
+    if at := crossing(line, closed):
+        raise ValueError(f"The line crosses itself near ({at[0]:.0f}, {at[1]:.0f})")
+
+
+class OutlineDrawing(Contract):
+    """Where the drawing lay while the outline was traced. The picture itself is not stored."""
+
+    sha256: Digest
+    view: Literal["front", "rear", "left", "right", "top", "under"]
+    mm_per_pixel: Annotated[float, Field(gt=0, le=1000, allow_inf_nan=False)]
+    # Middle of the picture, in millimetres to the right and up as seen in that view.
+    position_mm: tuple[Coordinate, Coordinate]
+    quarter_turns: Annotated[StrictInt, Field(ge=0, le=3)] = 0  # To the left.
+
+
+class Outline(Contract):
+    """Flat line in one view. Side is (x, z), plan is (x, y), front and rear are (y, z).
+
+    - reference: only kept;
+    - silhouette in the side view: closed, on the centre plane;
+    - silhouette in the plan view: half width along the vehicle, front to rear, y from 0 up;
+    - section in the front or rear view: half width from bottom to top at station x;
+    - opening: closed, cuts through the body;
+    - panel: an edge between panels, lies on the body and does not cut it.
+
+    `curve` gives the line between the points. A closed line does not repeat its first point.
+    """
+
+    outline_id: UUID
+    slug: Slug
+    view: View
+    use: Use = "reference"
+    closed: StrictBool
+    x: Coordinate | None = None  # Station of a section.
+    points: Annotated[list[tuple[Coordinate, Coordinate]], Field(min_length=2, max_length=500)]
+    # Points with a sharp corner, in order. An empty list says that there is none.
+    corners: Annotated[list[Annotated[StrictInt, Field(ge=0)]], Field(max_length=200)]
+    accuracy_mm: Annotated[float, Field(gt=0, le=1000, allow_inf_nan=False)] | None = None
+    provenance: Text
+    drawing: OutlineDrawing | None = None
+
+    @model_validator(mode="after")
+    def check_outline(self):
+        if any(a >= b for a, b in zip(self.corners, self.corners[1:], strict=False)):
+            raise ValueError("Corners must be listed once each, in rising order")
+        if self.corners and self.corners[-1] >= len(self.points):
+            raise ValueError("A corner names a point that does not exist")
+        ends = [*self.points, self.points[0]] if self.closed else self.points
+        if any(math.dist(a, b) < APART_MM for a, b in zip(ends, ends[1:], strict=False)):
+            raise ValueError("Neighbouring points must differ, and a closed line has no end point")
+        if self.closed and len(self.points) < 3:
+            raise ValueError("A closed line needs at least three points")
+        line = curve(self.points, self.closed, self.corners)
+        check_line(self.view, self.use, self.closed, self.x, self.points, line)
+        return self

@@ -107,6 +107,14 @@ itself is refused.
 The body is one closed solid with a 30 mm wall, wheel arches, housings and window openings. In
 ladder vehicles it carries its own floor. In unibody vehicles the floor is part of the frame.
 
+### Outlines stored in a project
+
+`src/ves/outline.py` defines the outline that a person traces in the studio: 2 to 500 points, marked
+corners, and `curve`, the smooth line between them. It uses the project frame, whose origin lies
+midway between the axles (ADR-002). A step that turns project outlines into a blueprint does not
+exist yet. Programs in other languages check their copy of `curve` against
+`fixtures/generators/invented-curves.json`.
+
 ## Checks
 
 Sizes are measured on a mesh that follows the surface within 0.2 mm; the report gives this value
