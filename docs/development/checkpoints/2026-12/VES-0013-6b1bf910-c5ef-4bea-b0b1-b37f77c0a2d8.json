@@ -1,0 +1,60 @@
+{
+  "task_id": "VES-0013",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Merged the mesh parent at ad83a52 and finished the task. Blender runs through src/ves/process.py, so it has a memory limit on Windows and Linux and every program it starts is stopped with it. BridgeError has a code, also written to a failed report. The wheel ships the worker script, and the CAD rim and loft export from their BREP files as verified sources. The owner approved the push in the VES_Blender_Bridge chat. Shared live record ID: VES-0013-Kickoff-20261222.",
+  "design_refs": [
+    "P17 sections 12 and 14",
+    "docs/runbooks/blender.md",
+    "docs/adr/007-durable-jobs.md"
+  ],
+  "tests": [
+    {
+      "command": "test_programs_started_by_blender_are_stopped before the change",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Both cases failed because child programs kept running, as intended"
+    },
+    {
+      "command": "pytest tests/mesh with Blender 4.5.9 and glTF Validator required",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "97 passed on Linux x64, none skipped"
+    },
+    {
+      "command": "pytest tests --ignore=tests/mesh",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "304 passed on Linux x64"
+    },
+    {
+      "command": "ruff check, ruff format --check, check_contracts.py",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": ".github/workflows/blender.yml on Windows and Linux",
+      "result": "not_run",
+      "exit_code": null
+    }
+  ],
+  "risks": [
+    "The complete change has not run on Windows yet",
+    "blender_failed also covers script errors that fail the same way on a retry",
+    "An editable install also places an unused copy of the script in site-packages"
+  ],
+  "next_action": "Read Windows and Linux CI on PR 19, then ask VES-0005 for a review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "6b1bf910-c5ef-4bea-b0b1-b37f77c0a2d8",
+  "timestamp_utc": "2026-12-23T06:20:50.153570+00:00",
+  "branch": "claude/mesh/ves-0013-bridge-packaging",
+  "source_sha": "cbdde2bdf48220c3eb87fda3138fa7e682777119",
+  "base_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
