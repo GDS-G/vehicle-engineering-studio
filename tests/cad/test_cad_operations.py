@@ -591,6 +591,120 @@ def test_boolean_check_catches_planted_faults():
         assert caught.value.code == "boolean_mismatch"
 
 
+def test_a_failed_union_in_a_middle_step_is_refused(monkeypatch):
+    """Only changed faces are checked there, and the faces of the tools count as changed."""
+    from build123d import Box, Pos
+
+    from ves.cad import kernel
+
+    first, second = Box(10, 10, 10).solid(), (Pos(5, 4, 3) * Box(10, 10, 10)).solid()
+    assert kernel._is_clean([first], [first])
+    assert not kernel._is_clean([first, second], [first])
+
+    combine = kernel._combine
+
+    def fail_to_join(op, target, tools):
+        return [*target, *tools] if op == "union" else combine(op, target, tools)
+
+    monkeypatch.setattr(kernel, "_combine", fail_to_join)
+    monkeypatch.setattr(kernel, "_check_boolean", lambda *args: True)
+    fails(
+        "self_intersection",
+        box(),
+        box("b", at=(3, 2, 1)),
+        {"op": "union", "id": "joined", "target": "box", "tools": ["b"]},
+        {
+            "op": "extrude",
+            "id": "drill",
+            "profile": {"kind": "circle", "radius": 1},
+            "distance": 90,
+        },
+        {"op": "cut", "id": "last", "target": "joined", "tools": ["drill"]},
+        step_id="joined",
+        expected_solids=2,
+    )
+
+
+def test_the_last_step_gets_the_full_check(monkeypatch):
+    from ves.cad import kernel
+
+    seen, check = [], kernel.check_solids
+    monkeypatch.setattr(
+        kernel, "check_solids", lambda s, checked=(): (seen.append(len(checked)), check(s, checked))
+    )
+    drills = [
+        {"op": "extrude", "id": f"d{r}", "profile": {"kind": "circle", "radius": r}, "distance": 90}
+        for r in (1, 2)
+    ]
+    cuts = [
+        {"op": "cut", "id": "first", "target": "box", "tools": ["d1"]},
+        {"op": "cut", "id": "last", "target": "first", "tools": ["d2"]},
+    ]
+    solids(box(), *drills, *cuts)
+    assert seen == [0, 0, 0, 1, 0]
+
+
+def test_thin_curved_panel():
+    """A 1 mm panel of 1 m radius with a hole; the point check still sees both of its sides."""
+    from build123d import Box, Cylinder, Pos, Rot
+
+    from ves.cad.kernel import _boolean, _check_boolean, _solid_volume, check_solids, exact_bounds
+
+    def cut(target, tool):
+        step = SimpleNamespace(op="cut", target="a", tools=["b"])
+        return _boolean(step, {"a": target, "b": [tool]})
+
+    # A quarter ring from 45 to 135 degrees.
+    block = [(Rot(0, 0, 45) * Pos(1000, 1000, 0) * Box(2000, 2000, 500)).solid()]
+    step = SimpleNamespace(op="intersect", target="a", tools=["b"])
+    wedge = _boolean(step, {"a": block, "b": [Cylinder(1000, 600).solid()]})
+    panel = cut(wedge, Cylinder(999, 700).solid())
+    check_solids(panel)
+    assert _solid_volume(panel[0]) == pytest.approx(math.pi / 4 * 1999 * 500, rel=1e-9)
+    low, high = exact_bounds(panel[0])
+    side = 1000 * math.sqrt(0.5)
+    assert [*low, *high] == pytest.approx(
+        [-side, 999 / 1000 * side, -250, side, 1000, 250], abs=1e-6
+    )
+
+    drill = (Pos(0, 1000, 0) * Rot(90, 0, 0) * Cylinder(20, 50)).solid()
+    holed = cut(panel, drill)
+    check_solids(holed, panel)
+    assert _solid_volume(panel[0]) - _solid_volume(holed[0]) == pytest.approx(
+        400 * math.pi, rel=1e-3
+    )
+    with pytest.raises(CadError, match="disagrees"):
+        _check_boolean("cut", panel, [drill], panel)
+
+
+def test_good_cuts_in_a_ruled_loft_are_not_refused():
+    """Rays that started at a point beside the skin missed the skin, so every cut here failed."""
+    from build123d import Box, Pos
+
+    from ves.cad.kernel import _check_boolean, _combine, _solid_volume
+
+    rings = (
+        ((800, 0), (325, 450), (-350, 485), (-850, 0), (-310, -430), (380, -527)),
+        ((700, 0), (440, 610), (-320, 443), (-720, 0), (-415, -575), (345, -478)),
+        ((860, 0), (350, 485), (-405, 561), (-640, 0), (-370, -513), (440, -610)),
+    )
+    sections = [
+        {
+            "profile": {"kind": "polygon", "points": ring},
+            "placement": {"translation_mm": (0, 0, 1200 * i), "rotation_xyzw": (0, 0, 0, 1)},
+        }
+        for i, ring in enumerate(rings)
+    ]
+    body = solids({"op": "loft", "id": "body", "ruled": True, "sections": sections})[0]
+    for x, z in ((600, 500), (450, 900), (250, 1300)):
+        tool = (Pos(x, 0, z) * Box(500, 700, 300)).solid()
+        parts = {op: _combine(op, [body], [tool]) for op in ("cut", "intersect")}
+        for op, result in parts.items():
+            assert _check_boolean(op, [body], [tool], result)
+        total = sum(_solid_volume(s) for result in parts.values() for s in result)
+        assert total == pytest.approx(_solid_volume(body), rel=1e-8)
+
+
 def test_small_wrong_hole_in_a_large_plate_is_found():
     from build123d import Box, Pos
 
