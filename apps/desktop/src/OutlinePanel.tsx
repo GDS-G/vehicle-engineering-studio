@@ -7,20 +7,31 @@ import type { OutlineEditor } from './useOutlines';
 type Props = {
   view: SideView;
   drawing: Drawing | undefined;
+  /** The known size of the vehicle, if the project has one. */
+  spec: { length_mm?: number | null; height_mm?: number | null } | null | undefined;
   editor: OutlineEditor;
   editing: boolean;
   onEdit: (on: boolean) => void;
 };
 
+/** A larger difference from the known size, as a share of it, points to a wrong scale or position. */
+const TOLERATED = 0.01;
+
 /** Trace and correct the outline of the side of the vehicle. */
-export function OutlinePanel({ view, drawing: d, editor, editing, onEdit }: Props) {
+export function OutlinePanel({ view, drawing: d, spec, editor, editing, onEdit }: Props) {
   const { outline, on, line, wrong, selected, act } = editor;
   const { points, corners, closed } = outline;
   const n = points.length;
   const ready = Boolean(d?.visible && d.scaled && d.placed);
   const moved = d && on && on.view === view && on.image === d.image && !sameBasis(on, basisOf(view, d));
   const at = selected === null ? null : points[selected];
-  const size = [0, 1].map((k) => line.reduce((m, p) => Math.max(m, p[k]), -Infinity) - line.reduce((m, p) => Math.min(m, p[k]), Infinity));
+  const reach = (axis: 0 | 1, sign: 1 | -1) => line.reduce((m, p) => Math.max(m, p[axis] * sign), -Infinity);
+  const [length, top] = [reach(0, 1) + reach(0, -1), reach(1, 1)];
+  // Height counts from the ground, as it does for the vehicle.
+  const known = [
+    { name: 'Length', traced: length, real: spec?.length_mm },
+    { name: 'Height', traced: top, real: spec?.height_mm },
+  ].filter((row) => row.real);
 
   /** For the keyboard: a new point to be moved or typed. It goes on past the last one. */
   function add() {
@@ -135,8 +146,44 @@ export function OutlinePanel({ view, drawing: d, editor, editing, onEdit }: Prop
           <p role="status" aria-label="Outline state" className={wrong ? 'warn' : ''}>
             {wrong
               ? wrong.text
-              : `${n} points, ${corners.length} ${corners.length === 1 ? 'corner' : 'corners'}. ${number(size[0], 0)} mm long, ${number(size[1], 0)} mm high.`}
+              : `${n} points, ${corners.length} ${corners.length === 1 ? 'corner' : 'corners'}. ${number(length, 0)} mm long, top ${number(top, 0)} mm above the ground.`}
           </p>
+          {editor.bulges.map(({ side, by, after, at: place }) => (
+            <div className="notice" key={side}>
+              <p className="warn">
+                The smooth line goes {number(by, 0)} mm past your outermost point at the {side}. Add a point there and
+                put it on the edge.
+              </p>
+              {editing && n < MOST_POINTS && (
+                <button onClick={() => act({ type: 'insert', index: after + 1, at: place })}>Add point at the {side}</button>
+              )}
+            </div>
+          ))}
+          {closed && known.length > 0 && (
+            <table className="compare" aria-label="Traced size against the vehicle">
+              <thead>
+                <tr>
+                  <th>mm</th>
+                  <th>Traced</th>
+                  <th>Vehicle</th>
+                  <th>Differs</th>
+                </tr>
+              </thead>
+              <tbody>
+                {known.map(({ name, traced, real }) => (
+                  <tr key={name}>
+                    <th scope="row">{name}</th>
+                    <td>{number(traced, 0)}</td>
+                    <td>{number(real!, 0)}</td>
+                    <td className={Math.abs(traced - real!) > real! * TOLERATED ? 'warn' : ''}>
+                      {traced > real! ? '+' : ''}
+                      {number(traced - real!, 0)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
           <p className="unsaved">
             Outlines cannot be saved in the project yet. This one is lost when you close the
             project or the window.

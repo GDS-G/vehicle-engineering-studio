@@ -37,6 +37,8 @@ export type TracedLine = {
   line: Point[];
   /** Where the line crosses itself, or two points coincide. */
   wrong?: Point;
+  /** Places where a point is missing. */
+  doubts: Point[];
   selected: number | null;
   /** Presses on the view edit the outline instead of picking parts. */
   editing: boolean;
@@ -52,6 +54,7 @@ const SELECT = 0x0a5fa8;
 const EDGE = 0x3b4246;
 const MARK = 0xa3123f;
 const TRACE = 0x6b2fb3;
+const DOUBT = 0xd99000;
 const WRONG = 0xb3261e;
 /** How near a press must be to a point or line of the outline, in screen pixels. */
 const REACH = 9;
@@ -662,7 +665,7 @@ export class StudioScene {
   }
 
   /** The traced outline. Corners are square, smooth points are round. */
-  private trace({ view, points, corners, line, wrong, selected }: TracedLine) {
+  private trace({ view, points, corners, line, wrong, doubts, selected }: TracedLine) {
     const place = (p: Point) => new THREE.Vector3(...raise(view, p));
     const path = line.map((p) => raise(view, p));
     if (path.length > 1) this.overlay.add(this.fat(path.slice(1).flatMap((p, i) => [...path[i], ...p]), TRACE, 2));
@@ -686,6 +689,7 @@ export class StudioScene {
       dots(some, 0xffffff, size + 3, corner);
       dots(some, TRACE, size, corner);
     }
+    dots(doubts, DOUBT, 13, false);
     if (wrong) dots([wrong], WRONG, 15, false);
     if (selected !== null && points[selected]) {
       dots([points[selected]], 0xffffff, 17, square.has(selected));

@@ -102,6 +102,14 @@ While the view has the focus and the outline is edited:
 
 **Add point** needs no mouse: it adds a point that you can then move or type.
 
+A smooth line can go past your outermost point, by up to 44 mm on an invented rounded box with 12 points. When
+that is more than 2 mm at the nose, tail, top or bottom, the panel says so and marks the place. **Add point at
+the nose** puts a point on the line there; then drag it onto the edge in the drawing. Checks inside the outline,
+such as between hood and windshield, are yours.
+
+If the vehicle specification has a length or height, the panel compares it with the outline. A difference of
+more than 1 percent is marked and often means a wrong scale or position. Height counts from the ground.
+
 The panel names a line that crosses itself, or two points in the same place. If you correct the scale or
 position of the drawing later, the outline keeps its millimetres until you press **Move outline with the
 drawing**.

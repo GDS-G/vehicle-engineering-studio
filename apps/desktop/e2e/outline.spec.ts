@@ -230,7 +230,7 @@ test('an outline can be made with the keyboard alone', async ({ page }) => {
     await canvas.press(']');
     await canvas.press('c');
   }
-  await expect(state).toHaveText('4 points, 4 corners. 3000 mm long, 700 mm high.');
+  await expect(state).toHaveText('4 points, 4 corners. 3000 mm long, top 900 mm above the ground.');
   await canvas.press('ArrowRight');
   await canvas.press('Shift+ArrowUp');
   const moved = await read(page);
@@ -290,4 +290,58 @@ test('an unsaved outline is not lost by accident, and nothing is sent', async ({
   await page.getByRole('button', { name: 'Leave anyway' }).click();
   await expect(page.getByLabel('New project')).toBeVisible();
   expect(sent).toEqual([]);
+});
+
+test('a missing outermost point and a wrong size are pointed out', async ({ page }) => {
+  test.setTimeout(60_000);
+  const panel = await open(page, 'Hints');
+  await expect(page.getByTestId('revision')).toHaveText('Revision 0');
+  const project = page.url().split('/').pop();
+  const tall = SHEET.floor + SHEET.b;
+  const reply = await page.request.post(`/v1/projects/${project}/commands`, {
+    headers: { origin: new URL(page.url()).origin },
+    data: {
+      schema_version: '1.0',
+      project_id: project,
+      base_revision: 0,
+      idempotency_key: crypto.randomUUID(),
+      operation: 'set_vehicle_spec',
+      args: {
+        vehicle_id: crypto.randomUUID(),
+        name: 'Invented',
+        length_mm: 2 * SHEET.a,
+        height_mm: tall + 100,
+        unknown_reasons: Object.fromEntries(
+          ['width_mm', 'wheelbase_mm', 'front_overhang_mm', 'rear_overhang_mm', 'track_mm', 'rim_diameter_in'].map((k) => [k, 'Test']),
+        ),
+        provenance: 'Invented for a test',
+      },
+    },
+  });
+  expect(reply.ok(), await reply.text()).toBe(true);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 1');
+
+  // No point on the top of the arch, so the line passes the highest one.
+  const { at, perPixel } = await calibrate(page, 'Left');
+  await panel.getByRole('button', { name: 'Trace outline' }).click();
+  const goal = [0, 0.2, 0.4, 0.6, 0.8, 1].map(arch);
+  for (const p of [...goal, goal[0]]) await click(page, at(p));
+  for (const i of [0, 5]) {
+    await click(page, at(goal[i]));
+    await panel.getByRole('checkbox', { name: 'Corner' }).check();
+  }
+  await expect(panel).toContainText('past your outermost point at the top.');
+  await panel.getByRole('button', { name: 'Add point at the top' }).click();
+  await expect(panel).not.toContainText('outermost point at the top');
+  await expect(panel.getByRole('status', { name: 'Selected point' })).toHaveText('Point 4 of 7');
+  await panel.getByLabel('Outline point X in millimetres').fill('0');
+  await panel.getByLabel('Outline point Z in millimetres').fill(String(tall));
+
+  // The length fits. The height is 100 mm short, counted from the ground and not from the floor.
+  const row = (name: string) => panel.getByRole('row', { name: new RegExp(`^${name}`) }).getByRole('cell');
+  expect(Math.abs(Number((await row('Length').nth(0).textContent())!) - 2 * SHEET.a)).toBeLessThan(2 * perPixel);
+  await expect(row('Length').nth(2)).not.toHaveClass('warn');
+  await expect(row('Height')).toHaveText([String(tall), String(tall + 100), '\u2212100']);
+  await expect(row('Height').nth(2)).toHaveClass('warn');
 });

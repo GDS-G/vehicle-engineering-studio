@@ -167,6 +167,8 @@ input[aria-invalid='true'] { border-color: var(--error); }
 .stepper span { flex: 1; text-align: center; font-variant-numeric: tabular-nums; }
 .outline .notice { display: grid; gap: 6px; justify-items: start; }
 .badge { margin-left: 8px; padding: 0 6px; font-weight: 400; background: var(--alert-wash); border: 1px solid #dcb873; border-radius: 3px; }
+.outline .compare { margin: 0; }
+.outline .compare tbody tr:last-child * { font-weight: 400; }
 .outline .unsaved { padding: 6px 8px; background: var(--alert-wash); border: 1px solid #dcb873; border-radius: 3px; }
 .fit-state { padding: 0 12px 12px; font-variant-numeric: tabular-nums; }
 .start { position: absolute; top: 50%; left: 50%; translate: -50% -50%; width: 380px; padding: 20px; background: #fff; border: 1px solid var(--line); border-radius: 4px; }

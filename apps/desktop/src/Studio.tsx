@@ -119,10 +119,11 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
       closed: outline.closed,
       line: editor.line.map(flat),
       wrong: at && flat(at),
+      doubts: editing ? editor.bulges.map((b) => flat(b.at)) : [],
       selected: editing ? editor.selected : null,
       editing,
     };
-  }, [side, traced, editing, outline, editor.line, editor.wrong, editor.selected]);
+  }, [side, traced, editing, outline, editor.line, editor.wrong, editor.bulges, editor.selected]);
   const sceneState = useMemo<SceneState>(
     () => ({
       assembly,
@@ -470,6 +471,7 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
                 <OutlinePanel
                   view={side}
                   drawing={sheet}
+                  spec={project.vehicle_spec}
                   editor={editor}
                   editing={editing}
                   onEdit={(on) => startDrawingTask(on ? 'outline' : null)}

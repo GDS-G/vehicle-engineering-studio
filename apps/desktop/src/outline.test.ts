@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import type { Drawing, Point } from './drawing';
 import {
   basisOf,
+  bulges,
   chords,
   crossing,
   curve,
@@ -122,4 +123,25 @@ it('reads both side views into one frame, and follows a corrected drawing', () =
   const to = basisOf('left', { ...sheet, turns: 1, scale: 3, at: [0, 0] });
   const [x, z] = fromSide('left', follow(pixel, from, to).points[0]);
   expect([x, z]).toEqual([-30, 90]); // Turned left, up points left and right points up.
+});
+
+it('says where the smooth line goes past the outermost point', () => {
+  // An invented rounded box, 4200 by 1200 mm.
+  const round = (v: number) => Math.sign(v) * Math.sqrt(Math.abs(v));
+  const box = (n: number, shift: number) =>
+    Array.from({ length: n }, (_, i): Point => {
+      const t = (2 * Math.PI * (i + shift)) / n;
+      return [2100 * round(Math.cos(t)), 600 * round(Math.sin(t))];
+    });
+  const start = outline(box(12, 0.5));
+  const found = bulges(start);
+  expect(found.map((b) => b.side)).toEqual(['nose', 'tail', 'top', 'bottom']);
+  expect(found[0].by).toBeCloseTo(found[0].at[0] - Math.max(...start.points.map((p) => p[0])), 9);
+  // A point on the true nose ends the doubt there, and only there.
+  const fixed = insertPoint(start, found[0].after + 1, [2100, 0]);
+  expect(bulges(fixed).map((b) => b.side)).toEqual(['tail', 'top', 'bottom']);
+  // Nothing to say about straight sides or an open line.
+  const square: Point[] = [[0, 0], [1000, 0], [1000, 400], [0, 400]];
+  expect(bulges(outline(square, [0, 1, 2, 3]))).toEqual([]);
+  expect(bulges(outline(box(12, 0.5), [], false))).toEqual([]);
 });

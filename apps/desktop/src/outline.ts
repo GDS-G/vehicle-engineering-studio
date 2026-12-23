@@ -154,6 +154,28 @@ export function nearest(outline: Outline, to: Point): { after: number; at: Point
   return best;
 }
 
+export type Bulge = { side: 'nose' | 'tail' | 'top' | 'bottom'; by: number; after: number; at: Point };
+/** Less than this past the outermost point is not worth a remark, in millimetres. */
+const SLIGHT = 2;
+
+/** Where the smooth line goes past the outermost point, so nobody has said how far the body really goes. */
+export function bulges(outline: Outline): Bulge[] {
+  if (!outline.closed) return [];
+  const all = pieces(outline);
+  const sides = [['nose', 0, 1], ['tail', 0, -1], ['top', 1, 1], ['bottom', 1, -1]] as const;
+  return sides.flatMap(([side, axis, sign]) => {
+    const edge = Math.max(...outline.points.map((p) => p[axis] * sign));
+    let far: Bulge | null = null;
+    all.forEach((piece, after) => {
+      for (const at of piece) {
+        const by = at[axis] * sign - edge;
+        if (by > (far?.by ?? SLIGHT)) far = { side, by, after, at };
+      }
+    });
+    return far ? [far] : [];
+  });
+}
+
 export function insertPoint(outline: Outline, index: number, at: Point): Outline {
   const points = [...outline.points];
   points.splice(index, 0, at);

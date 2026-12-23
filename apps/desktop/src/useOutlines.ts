@@ -1,6 +1,7 @@
 import { useMemo, useReducer } from 'react';
 import type { Point } from './drawing';
 import {
+  bulges,
   curve,
   EMPTY_OUTLINE,
   follow,
@@ -95,12 +96,15 @@ export function useOutline() {
   const { now, selected } = state;
   const line = useMemo(() => curve(now), [now]);
   const wrong = useMemo(() => problem(now, line), [now, line]);
+  const past = useMemo(() => (wrong ? [] : bulges(now)), [now, wrong]);
   return {
     outline: now,
     on: now.on,
     line,
     /** Why the outline is not usable yet, or null. */
     wrong,
+    /** Where the line goes past the outermost point. */
+    bulges: past,
     selected,
     canUndo: state.past.length > 0,
     canRedo: state.future.length > 0,
