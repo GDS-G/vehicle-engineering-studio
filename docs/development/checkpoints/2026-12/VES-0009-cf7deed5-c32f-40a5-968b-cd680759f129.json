@@ -1,0 +1,65 @@
+{
+  "task_id": "VES-0009",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "Merged the updated PR 6 base at e697b86 after the first CI run failed: the contract had changed there and the generated types no longer matched. Regenerated the types. The studio now accepts 1.0 snapshots without an assembly key, normalises quaternions on use and describes removed joints and mates in the revision list.",
+  "design_refs": [
+    "Work M07-01",
+    "docs/adr/006-assembly-contracts.md"
+  ],
+  "tests": [
+    {
+      "command": "Desktop workflow at 4892976",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "npm run build stopped at the contract type check in the merge with the new base"
+    },
+    {
+      "command": "npm run build",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "14 unit tests"
+    },
+    {
+      "command": "npm run e2e",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "5 Playwright tests against the merged backend"
+    },
+    {
+      "command": "pytest --ignore=tests/test_cad.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "86 passed"
+    }
+  ],
+  "risks": [
+    "Every base contract change needs npm run types on this branch",
+    "The API cannot list projects",
+    "The Python service is not bundled with the shell"
+  ],
+  "next_action": "Read the new CI result, then independent review and owner visual review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "cf7deed5-c32f-40a5-968b-cd680759f129",
+  "timestamp_utc": "2026-12-23T02:27:39.565754+00:00",
+  "branch": "claude/desktop/ves-0009-desktop-shell",
+  "source_sha": "3d4427d0562f6626bb9a6fc2ad0e24179052d10e",
+  "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "apps/desktop/src/api.ts",
+    "apps/desktop/src/contracts.gen.ts",
+    "apps/desktop/src/model.test.ts",
+    "apps/desktop/src/model.ts"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -1,0 +1,326 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Dock } from './Dock';
+import { Inspector } from './Inspector';
+import { EMPTY, number, subtree, vector, worldMatrices, type Vec3 } from './model';
+import { remember } from './recent';
+import type { Pick, SceneState, StudioScene, View } from './scene';
+import { Tree } from './Tree';
+import { draftValue, useProject } from './useProject';
+import { Viewport } from './Viewport';
+
+const VIEWS: [View, string, string][] = [
+  ['iso', 'Iso', '0'],
+  ['front', 'Front', '1'],
+  ['rear', 'Rear', '2'],
+  ['left', 'Left', '3'],
+  ['right', 'Right', '4'],
+  ['top', 'Top', '5'],
+];
+
+export function Studio({ projectId, onClose }: { projectId: string; onClose: () => void }) {
+  const state = useProject(projectId);
+  const { latest, past, shown: data, draft } = state;
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
+  const [isolated, setIsolated] = useState<string | null>(null);
+  const [ortho, setOrtho] = useState(false);
+  const [explode, setExplode] = useState(0);
+  const [measuring, setMeasuring] = useState(false);
+  const [points, setPoints] = useState<Pick[]>([]);
+  const scene = useRef<StudioScene | null>(null);
+
+  const project = data?.project;
+  const assembly = project?.assembly ?? EMPTY;
+  const instances = assembly.instances;
+  const selected = instances.find((i) => i.instance_id === selectedId);
+  const nameOf = useCallback(
+    (id: string) => instances.find((i) => i.instance_id === id)?.slug ?? '',
+    [instances],
+  );
+
+  useEffect(() => {
+    if (latest) remember(projectId);
+  }, [latest, projectId]);
+  useEffect(() => {
+    document.title = project ? `${project.name} · Vehicle Engineering Studio` : 'Vehicle Engineering Studio';
+  }, [project]);
+  // A measurement belongs to the revision it was taken on.
+  useEffect(() => setPoints([]), [project?.revision]);
+
+  // Hiding and isolating are view choices for this window. They are never written to the project.
+  const shown = useMemo(() => {
+    const only =
+      isolated && instances.some((i) => i.instance_id === isolated) ? subtree(instances, isolated) : null;
+    return new Set(
+      instances
+        .filter((i) => i.visible && !hidden.has(i.instance_id) && (!only || only.has(i.instance_id)))
+        .map((i) => i.instance_id),
+    );
+  }, [instances, hidden, isolated]);
+
+  const preview = !past && draft ? draftValue(draft) : null;
+  const previewKey = preview?.join();
+  const sceneState = useMemo<SceneState>(
+    () => ({
+      assembly,
+      selectedId,
+      shown,
+      explode,
+      ortho,
+      moved: preview && draft ? { id: draft.instanceId, translation: preview } : undefined,
+      measuring,
+      points,
+    }),
+    // eslint-disable-next-line -- previewKey stands for the preview values
+    [assembly, selectedId, shown, explode, ortho, previewKey, draft?.instanceId, measuring, points],
+  );
+
+  const onPick = useCallback(
+    (pick: Pick | null) => {
+      if (!measuring) return setSelectedId(pick?.instanceId ?? null);
+      if (pick) setPoints((old) => (old.length === 2 ? [pick] : [...old, pick]));
+    },
+    [measuring],
+  );
+
+  function toggleHidden(id: string) {
+    setHidden((old) => {
+      const next = new Set(old);
+      // A parent hides and shows with everything it carries.
+      const group = subtree(instances, id);
+      const show = old.has(id);
+      for (const each of group) {
+        if (show) next.delete(each);
+        else next.add(each);
+      }
+      return next;
+    });
+  }
+  function toggleIsolate() {
+    if (isolated) return setIsolated(null);
+    if (!selected) return;
+    setIsolated(selected.instance_id);
+    // Fit after the scene has received the new visibility.
+    const group = subtree(instances, selected.instance_id);
+    requestAnimationFrame(() => scene.current?.fit(group));
+  }
+  function showAll() {
+    setHidden(new Set());
+    setIsolated(null);
+  }
+  function look(view: View) {
+    if (view !== 'iso') setOrtho(true);
+    // Wait for the projection change to reach the scene.
+    requestAnimationFrame(() => {
+      scene.current?.look(view);
+      scene.current?.fit();
+    });
+  }
+  const fit = () => scene.current?.fit(selected ? subtree(instances, selected.instance_id) : undefined);
+  function toggleMeasure() {
+    setMeasuring((on) => !on);
+    setPoints([]);
+  }
+
+  const keys = useRef<(event: KeyboardEvent) => void>(() => {});
+  keys.current = (event) => {
+    const target = event.target as HTMLElement;
+    if (event.ctrlKey || event.metaKey || event.altKey || target.closest('input, textarea, select, dialog')) return;
+    const view = VIEWS.find(([, , key]) => key === event.key);
+    if (view) look(view[0]);
+    else if (event.key === 'f') fit();
+    else if (event.key === 'h' && selected) toggleHidden(selected.instance_id);
+    else if (event.key === 'H') showAll();
+    else if (event.key === 'i') toggleIsolate();
+    else if (event.key === 'm') toggleMeasure();
+    else if (event.key === 'p') setOrtho((on) => !on);
+    else if (event.key === 'Escape') {
+      if (measuring) toggleMeasure();
+      else setSelectedId(null);
+    } else return;
+    event.preventDefault();
+  };
+  useEffect(() => {
+    const listen = (event: KeyboardEvent) => keys.current(event);
+    window.addEventListener('keydown', listen);
+    return () => window.removeEventListener('keydown', listen);
+  }, []);
+
+  if (!data || !project) {
+    return (
+      <main className="browser">
+        <h1>{state.failure ? 'This project could not be opened' : 'Opening project'}</h1>
+        {state.failure && (
+          <>
+            <p role="alert">{state.failure}</p>
+            <div className="actions">
+              <button className="primary" onClick={() => void state.refresh()}>
+                Try again
+              </button>
+              <button onClick={onClose}>All projects</button>
+            </div>
+          </>
+        )}
+      </main>
+    );
+  }
+
+  const delta = points.length === 2 ? points[1].point.map((v, i) => v - points[0].point[i]) : null;
+  const originOf = (): Vec3 | null => (selected ? sceneOrigin(assembly, selected.instance_id) : null);
+  const concealed = instances.length - shown.size;
+
+  return (
+    <div className="studio">
+      <header className="topbar">
+        <button onClick={onClose}>All projects</button>
+        <h1>{project.name}</h1>
+        <span className="revision" data-testid="revision">
+          Revision {project.revision}
+        </span>
+        {past && (
+          <span className="past" role="status">
+            Read-only. The latest is revision {latest!.project.revision}.
+            <button onClick={() => void state.view(null)}>Return to latest</button>
+          </span>
+        )}
+        <span className="spacer" />
+        {state.failure && (
+          <span className="bad" role="alert">
+            {state.failure} Showing revision {latest!.project.revision} from earlier.
+          </span>
+        )}
+        <button onClick={() => void state.refresh()}>Refresh</button>
+      </header>
+
+      <Tree
+        assembly={assembly}
+        findings={data.findings}
+        selectedId={selectedId}
+        shown={shown}
+        hidden={hidden}
+        onSelect={setSelectedId}
+        onToggle={toggleHidden}
+      />
+
+      <main className="stage">
+        <div className="toolbar" role="group" aria-label="View tools">
+          <div className="set">
+            {VIEWS.map(([view, name, key]) => (
+              <button key={view} onClick={() => look(view)} title={`${name} view (${key})`}>
+                {name}
+              </button>
+            ))}
+          </div>
+          <button aria-pressed={ortho} onClick={() => setOrtho(!ortho)} title="Orthographic projection (P)">
+            Orthographic
+          </button>
+          <button onClick={fit} title="Fit the selection, or everything (F)">
+            Fit
+          </button>
+          <button aria-pressed={isolated !== null} disabled={!selected && !isolated} onClick={toggleIsolate} title="Show only the selection and its children (I)">
+            Isolate
+          </button>
+          <button disabled={!concealed} onClick={showAll} title="Show everything (Shift+H)">
+            Show all
+          </button>
+          <button aria-pressed={measuring} onClick={toggleMeasure} title="Measure between two points (M)">
+            Measure
+          </button>
+          <label className="slider">
+            Explode
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={explode}
+              aria-valuetext={`${Math.round(explode * 100)} percent`}
+              onChange={(e) => setExplode(Number(e.target.value))}
+            />
+          </label>
+        </div>
+        <Viewport state={sceneState} sceneRef={scene} onPick={onPick} nameOf={nameOf} />
+        {instances.length > 0 && (
+          <p className="legend">
+            <b>Placeholder solids</b> drawn from part bounds, not real geometry. Grid 500 mm.
+          </p>
+        )}
+        {measuring && (
+          <div className="measure" role="status" aria-label="Measurement">
+            {delta ? (
+              <>
+                <b>{number(Math.hypot(...delta))} mm</b>
+                <span>X, Y, Z: {vector(delta)} mm</span>
+                <span>
+                  {nameOf(points[0].instanceId)} to {nameOf(points[1].instanceId)}
+                  {explode > 0 && ', as assembled'}
+                </span>
+              </>
+            ) : (
+              <span>{points.length ? 'Pick the second point.' : 'Pick two points. Corners snap.'}</span>
+            )}
+            <button
+              disabled={!selected}
+              onClick={() => {
+                const point = originOf();
+                if (point) onPick({ instanceId: selected!.instance_id, point, snapped: true });
+              }}
+            >
+              Use selected part’s origin
+            </button>
+          </div>
+        )}
+        {instances.length === 0 && !past && (
+          <div className="start">
+            <h2>{state.loading ? 'Loading the synthetic sample' : 'This project has no parts yet'}</h2>
+            {state.loading && state.busy ? (
+              <>
+                <progress max={state.loading.total} value={state.loading.done} aria-label="Sample commands sent" />
+                <p>
+                  {state.loading.done} of {state.loading.total} commands sent
+                </p>
+              </>
+            ) : (
+              <>
+                <p>
+                  The synthetic sample is a set of made-up boxes for trying the studio. It is not a vehicle
+                  design. Each part, joint and connection is saved as its own revision.
+                </p>
+                <button className="primary" onClick={() => void state.loadSample()} disabled={state.busy}>
+                  Load synthetic sample
+                </button>
+              </>
+            )}
+          </div>
+        )}
+        {instances.length > 0 && state.loading && !state.busy && (
+          <div className="start low">
+            <p>
+              The sample is incomplete: {state.loading.done} of {state.loading.total} commands were saved.
+            </p>
+            <button className="primary" onClick={() => void state.loadSample()}>
+              Continue loading
+            </button>
+          </div>
+        )}
+      </main>
+
+      <Inspector state={state} selectedId={selectedId} onSelect={setSelectedId} />
+      <Dock state={state} selectedId={selectedId} onSelect={setSelectedId} />
+
+      <footer className="statusbar">
+        <span role="status" className={state.notice.bad ? 'bad' : ''} data-testid="notice">
+          {state.notice.text}
+        </span>
+        <span className="spacer" />
+        {concealed > 0 && <span>{concealed} hidden</span>}
+        <span>Millimetres. X forward, Y left, Z up.</span>
+      </footer>
+    </div>
+  );
+}
+
+function sceneOrigin(assembly: typeof EMPTY, id: string): Vec3 {
+  const e = worldMatrices(assembly.instances).get(id)!.elements;
+  return [e[12], e[13], e[14]];
+}

@@ -1,0 +1,94 @@
+{
+  "task_id": "VES-0009",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "Added the desktop studio web app in apps/desktop: project browser, assembly tree, Z-up viewport with placeholder solids, inspector, findings, revision history and a typed move command with stale-revision and lost-answer recovery. Added types generated from contracts/foundation-v1.json and a Tauri 2 shell whose Rust side holds the token.",
+  "design_refs": [
+    "P17 sections 5, 9, 10",
+    "Work M07-01",
+    "docs/adr/006-assembly-contracts.md"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "14 unit tests"
+    },
+    {
+      "command": "npm run e2e",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "5 Playwright tests on the production build and the real API. An earlier run had 1 failure from an ambiguous test locator."
+    },
+    {
+      "command": "cargo build",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux, cargo 1.97.0, WebKitGTK 2.52.6"
+    },
+    {
+      "command": "Native window run",
+      "result": "not_run",
+      "exit_code": null
+    }
+  ],
+  "risks": [
+    "The API cannot list projects",
+    "The Python service is not bundled with the shell",
+    "Windows and macOS shells are untested"
+  ],
+  "next_action": "Run the native window, write the runbook and CI, then open the pull request.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "662febee-7bde-48b1-adb7-682caccb330d",
+  "timestamp_utc": "2026-12-23T02:20:25.119022+00:00",
+  "branch": "claude/desktop/ves-0009-desktop-shell",
+  "source_sha": "1504b6f0677a14e48402e9de8fca18858368584d",
+  "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "apps/desktop/.gitignore",
+    "apps/desktop/.npmrc",
+    "apps/desktop/e2e/studio.spec.ts",
+    "apps/desktop/index.html",
+    "apps/desktop/package-lock.json",
+    "apps/desktop/package.json",
+    "apps/desktop/playwright.config.ts",
+    "apps/desktop/scripts/generate-types.mjs",
+    "apps/desktop/scripts/studio.mjs",
+    "apps/desktop/sidecar/serve.py",
+    "apps/desktop/src-tauri/Cargo.lock",
+    "apps/desktop/src-tauri/Cargo.toml",
+    "apps/desktop/src-tauri/build.rs",
+    "apps/desktop/src-tauri/capabilities/main.json",
+    "apps/desktop/src-tauri/icons/128x128.png",
+    "apps/desktop/src-tauri/icons/32x32.png",
+    "apps/desktop/src-tauri/icons/icon.ico",
+    "apps/desktop/src-tauri/src/main.rs",
+    "apps/desktop/src-tauri/tauri.conf.json",
+    "apps/desktop/src/App.tsx",
+    "apps/desktop/src/Dock.tsx",
+    "apps/desktop/src/Inspector.tsx",
+    "apps/desktop/src/ProjectBrowser.tsx",
+    "apps/desktop/src/Studio.tsx",
+    "apps/desktop/src/Tree.tsx",
+    "apps/desktop/src/Viewport.tsx",
+    "apps/desktop/src/api.ts",
+    "apps/desktop/src/contracts.gen.ts",
+    "apps/desktop/src/main.tsx",
+    "apps/desktop/src/model.test.ts",
+    "apps/desktop/src/model.ts",
+    "apps/desktop/src/recent.ts",
+    "apps/desktop/src/sample.ts",
+    "apps/desktop/src/scene.ts",
+    "apps/desktop/src/styles.css",
+    "apps/desktop/src/useProject.ts",
+    "apps/desktop/tsconfig.json",
+    "apps/desktop/vite.config.ts"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

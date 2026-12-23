@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0009",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Extended the native window test to Windows CI, as the lead asked. It now also closes the window normally, reopens the saved project from the API in a second launch, and checks that the API stops after a close and after a kill.",
+  "design_refs": [
+    "Work M07-01"
+  ],
+  "tests": [
+    {
+      "command": "npm run native:smoke",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    },
+    {
+      "command": "npm run native:smoke on windows-latest",
+      "result": "not_run",
+      "exit_code": null
+    }
+  ],
+  "risks": [
+    "The Windows run depends on the runner's Edge driver matching its WebView2 runtime"
+  ],
+  "next_action": "Read the Windows result, then send the full SHA to VES-0005 and the lead.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "05c7fd7c-8c25-4414-b12a-bf637c61b37e",
+  "timestamp_utc": "2026-12-23T02:51:26.086977+00:00",
+  "branch": "claude/desktop/ves-0009-desktop-shell",
+  "source_sha": "c1e4461c92acd9aa5646ae4c2aec5aece6c2a3b8",
+  "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": false,
+  "changed_paths": [
+    ".github/workflows/desktop.yml",
+    "apps/desktop/scripts/native-smoke.mjs",
+    "docs/runbooks/desktop.md"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -1,0 +1,66 @@
+{
+  "task_id": "VES-0009",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "CI at b04a28d passed except the Windows browser job, where the studio server never became ready. Suspected cause: serve.py kept a blocking read on stdin, which on Windows can block other uses of that pipe. Windows now polls the pipe instead. A stalled start now prints the API log, and a new test covers start and stop on both systems.",
+  "design_refs": [
+    "Work M07-01"
+  ],
+  "tests": [
+    {
+      "command": "CI Studio in Chromium (windows-latest) at b04a28d",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Timed out waiting 60000ms from config.webServer"
+    },
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "15 tests on Linux, including the new sidecar test"
+    },
+    {
+      "command": "npm run e2e",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "5 tests on Linux"
+    },
+    {
+      "command": "npm run native:smoke",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    },
+    {
+      "command": "Windows fix",
+      "result": "not_run",
+      "exit_code": null,
+      "evidence": "Needs the next CI run"
+    }
+  ],
+  "risks": [
+    "The Windows cause is a hypothesis until CI passes",
+    "The Windows desktop app compiles but no test has driven it"
+  ],
+  "next_action": "Read the Windows CI result and record it.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "566963c3-a82b-4be8-858a-4f75665fba73",
+  "timestamp_utc": "2026-12-23T02:34:06.229357+00:00",
+  "branch": "claude/desktop/ves-0009-desktop-shell",
+  "source_sha": "b04a28d9c1e3ce09725cb57ee5d8471139af1d39",
+  "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "apps/desktop/playwright.config.ts",
+    "apps/desktop/scripts/studio.mjs",
+    "apps/desktop/sidecar/serve.py",
+    "apps/desktop/sidecar/serve.test.ts",
+    "apps/desktop/tsconfig.json",
+    "apps/desktop/vite.config.ts"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
