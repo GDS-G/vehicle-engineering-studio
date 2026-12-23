@@ -130,6 +130,60 @@ def resolve(
     return single, confidence, None
 
 
+@dataclass(frozen=True)
+class Fitted:
+    """A picture, its faces, and how its axes are moved onto the written sizes."""
+
+    view: View
+    faces: list
+    dark: np.ndarray
+    size: tuple | None  # Of the whole part, as measured.
+    axes: list[Axis]
+    used: bool
+    reason: str
+
+    def data(self) -> result.Picture:
+        return picture(self.view, self.axes, self.used, self.reason)
+
+
+def fit_views(views: Sequence[View], sizes: Sizes, measure=extent) -> tuple[Fitted, list[Fitted]]:
+    """The top picture and the others, each stretched to the written sizes along its axes.
+
+    `measure` gives the range of the whole part in a picture, like `extent`.
+    """
+    named = {view.name: view for view in views}
+    if len(named) != len(views):
+        raise DepthError("Each view may be given once")
+    if "under" in named:
+        raise DepthError("The view from below is not supported yet")
+    if "top" not in named:
+        raise DepthError("Heights need the top picture")
+    written = (sizes.x, sizes.y, sizes.z)
+    top = named.pop("top")
+    faces, dark = find_faces(top)
+    measured = measure(top, faces, dark)
+    if measured is None:
+        raise DepthError("No closed line was found in the top picture")
+    own = [fit(i, measured[i], written[i], "written") for i in (0, 1)]
+    if not usable(own):
+        raise DepthError("The top picture differs from the written sizes by more than 15%")
+    first = Fitted(top, faces, dark, measured, own, True, "gives the lines")
+    others = []
+    for name, view in named.items():
+        shared = FRAMES[name][0][0]
+        faces, dark = find_faces(view)
+        size = measure(view, faces, dark)
+        if size is None:
+            others.append(Fitted(view, faces, dark, None, [], False, "shows no closed line"))
+            continue
+        reference = (written[shared], "written") if written[shared] else (measured[shared], "top")
+        axes = [fit(shared, size[0], *reference), fit(2, size[1], written[2], "written")]
+        good = usable(axes)
+        reason = "gives heights" if good else "differs from the sizes by more than 15%"
+        others.append(Fitted(view, faces, dark, size, axes, good, reason))
+    return first, others
+
+
 def share_out(candidates: dict, contours: list[Contour], side: str) -> dict:
     """Count how many separate lines fit an edge, after giving it to the outermost of a nest."""
     claims: dict[tuple, list[int]] = {}
@@ -164,54 +218,27 @@ def find_points(
     sizes. Drawn or generated art needs a value above zero; the default expects exact drawings.
     """
     sizes = sizes or Sizes()
-    named = {view.name: view for view in views}
-    if len(named) != len(views):
-        raise DepthError("Each view may be given once")
-    if "under" in named:
-        raise DepthError("The view from below is not supported yet")
-    if "top" not in named:
-        raise DepthError("Heights need the top picture")
     if not (np.isfinite(agreement_mm) and agreement_mm >= 0):
         raise DepthError("The agreement of the pictures is zero or more millimetres")
-    top = named.pop("top")
-    faces, dark = find_faces(top)
-    measured = extent(top, faces, dark)
-    if measured is None:
-        raise DepthError("No closed line was found in the top picture")
-    written = (sizes.x, sizes.y, sizes.z)
-    own = [fit(i, measured[i], written[i], "written") for i in (0, 1)]
-    if not usable(own):
-        raise DepthError("The top picture differs from the written sizes by more than 15%")
-    pictures = [picture(top, own, True, "gives the lines")]
-    contours = find_contours(top, faces, dark)
+    first, others = fit_views(views, sizes)
+    top, own = first.view, first.axes
+    contours = find_contours(top, first.faces, first.dark)
     for contour in contours:
         contour.x, contour.y = own[0].move(contour.x), own[1].move(contour.y)
-    reference = [
-        (written[i], "written") if written[i] else (measured[i], "top") for i in (0, 1)
-    ]  # fmt: skip
     candidates: dict[tuple[int, str], list[Candidate]] = {}
     chance, heights, skylines = [0.0, 0.0], [], []
     whole = [i for i, contour in enumerate(contours) if not contour.partial]
     top_error = [0.5 * top.mm_per_pixel * axis.scale for axis in own]
-    for name, view in named.items():
-        shared = FRAMES[name][0][0]
-        side_faces, side_dark = find_faces(view)
-        size = extent(view, side_faces, side_dark)
-        if size is None:
-            pictures.append(picture(view, [], False, "shows no closed line"))
+    for other in others:
+        if not other.used:
             continue
-        across = fit(shared, size[0], *reference[shared])
-        up = fit(2, size[1], written[2], "written")
-        good = usable((across, up))
-        reason = "gives heights" if good else "differs from the sizes by more than 15%"
-        pictures.append(picture(view, [across, up], good, reason))
-        if not good:
-            continue
+        view, side_faces, size = other.view, other.faces, other.size
+        (across, up), name, shared = other.axes, view.name, other.axes[0].number
         pixel = view.mm_per_pixel * across.scale
         place = float(np.sqrt(top_error[shared] ** 2 + pixel**2 + agreement_mm**2))
         error = float(np.hypot(view.mm_per_pixel * up.scale, agreement_mm))
         edges = find_edges(view, side_faces)
-        length = reference[shared][0][1] - reference[shared][0][0]
+        length = np.ptp(across.move(size[0]))
         chance[shared] += len(edges) * (2 * SAME * place / length) ** 2
         heights += up.move(size[1])
         places, highest = skyline(view, side_faces)
@@ -266,7 +293,10 @@ def find_points(
     reach = SAME * float(np.hypot(max(top_error) * 2**0.5, agreement_mm))
     ordered = pair_up([features[i] for i in range(len(contours))], reach)
     return DepthPoints(
-        sizes=sizes, agreement_mm=agreement_mm, pictures=pictures, features=[*ordered, *added]
+        sizes=sizes,
+        agreement_mm=agreement_mm,
+        pictures=[p.data() for p in (first, *others)],
+        features=[*ordered, *added],
     )
 
 

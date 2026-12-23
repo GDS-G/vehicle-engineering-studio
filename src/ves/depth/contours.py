@@ -221,19 +221,27 @@ def curved_top(view: View, face: Face) -> Edge | None:
 
 
 def polygon(contour: Contour) -> list[tuple[float, float]]:
-    """The line as corner points (x, y) counter-clockwise, scaled to its measured range.
+    """The line as corner points (x, y), scaled to its measured range."""
+    corners = trace(contour.mask)
+    line = (corners + np.roll(corners, -1, axis=0)) / 2  # The middles do not follow the stairs.
+    low, high = line.min(axis=0), line.max(axis=0)
+
+    def place(points):
+        x = np.interp(points[:, 1], (low[1], high[1]), contour.x)
+        y = np.interp(points[:, 0], (low[0], high[0]), contour.y[::-1])
+        return np.column_stack([x, y])
+
+    return tidy(line, place)
+
+
+def tidy(line: np.ndarray, place) -> list[tuple[float, float]]:
+    """Corner points of a closed line in pixels, counter-clockwise in mm as `place` gives them.
 
     A recipe takes at most `MOST_POINTS`, no two neighbours closer than `CLOSEST_MM`, and no
     crossing. The line is simplified until it fits; if it never does, there are no points.
     """
-    corners = trace(contour.mask)
-    line = (corners + np.roll(corners, -1, axis=0)) / 2  # The middles do not follow the stairs.
-    low, high = line.min(axis=0), line.max(axis=0)
     for tolerance in 0.7 * 1.5 ** np.arange(8):
-        points = simplify(line, tolerance)
-        x = np.interp(points[:, 1], (low[1], high[1]), contour.x)
-        y = np.interp(points[:, 0], (low[0], high[0]), contour.y[::-1])
-        ring = apart(np.column_stack([x, y]))
+        ring = apart(place(simplify(line, tolerance)))
         if 3 <= len(ring) <= MOST_POINTS and not crosses(ring):
             x, y = ring.T
             turn = np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y)

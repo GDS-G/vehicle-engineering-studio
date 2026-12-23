@@ -65,8 +65,9 @@ class Candidate(Contract):
     view: Name
     z_mm: Coordinate
     error_mm: Size
-    # Largest difference between the ends of the line in this view and in the top view.
-    shared_axis_difference_mm: Annotated[float, Field(ge=0, allow_inf_nan=False)]
+    # Largest difference between the ends of the line in this view and in the top view. Null for a
+    # marked line, whose ends are not measured.
+    shared_axis_difference_mm: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None
 
 
 class Level(Contract):
@@ -75,9 +76,9 @@ class Level(Contract):
     side: Side
     z_mm: Coordinate
     error_mm: Size  # One standard deviation.
-    basis: Literal["matched", "confirmed", "by_hand"]
+    basis: Literal["matched", "confirmed", "by_hand", "marked"]
     # Against chance matches. It does not cover art that is wrong in all its views.
-    confidence: Unit | None  # Null for a height from a person or an AI.
+    confidence: Unit | None  # Null for a height from a person or an AI, and for a marked one.
     seen_in: list[Candidate]
     source: Text | None = None
 
@@ -102,7 +103,7 @@ class Feature(Contract):
     """A closed line of the top picture."""
 
     id: Slug
-    kind: Literal["outline", "hole", "by_hand"]
+    kind: Literal["outline", "hole", "by_hand", "marked"]
     x: Range
     y: Range
     error_mm: Size  # Of each end of the ranges.
@@ -116,6 +117,42 @@ class Feature(Contract):
     open: list[Open]
 
 
+Point = tuple[Coordinate, Coordinate]
+# snapped: moved to the edge near the mark. ambiguous: several edges fit nearly as well. faint: no
+# edge along enough of the mark. missing: the mark has no line there.
+Status = Literal["snapped", "ambiguous", "faint", "missing"]
+
+
+class MarkedLine(Contract):
+    """What was found at the mark in one side or end picture."""
+
+    view: Name
+    status: Status
+    z_mm: Coordinate | None  # Null unless snapped.
+    error_mm: Size | None
+    support: Unit  # Share of the line that lies on an edge.
+    # The edge has white paper on one side: an outer edge, or something seen through an opening.
+    beside_paper: bool
+    others_mm: list[Coordinate]  # Heights that fit nearly as well, or the best one of a faint mark.
+
+
+class Marked(Contract):
+    """A feature that a person or an AI marked roughly, measured at the real edges near the mark."""
+
+    name: Slug
+    means: Text  # Which edge the marks mean, in words.
+    side: Side
+    source: Text
+    outline: Status
+    outline_support: Unit
+    lines: list[MarkedLine]
+    z_mm: Coordinate | None
+    error_mm: Size | None
+    # conflict: the pictures disagree. misplaced: a line lies beside the outline, so the marks do
+    # not show the same feature. unmeasured: no line was snapped.
+    open: Literal["conflict", "misplaced", "unmeasured"] | None
+
+
 class Fit(Contract):
     """One axis of one picture against the written size, or against the top picture."""
 
@@ -127,10 +164,20 @@ class Fit(Contract):
     difference_mm: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None
 
 
+class StationFit(Contract):
+    """A place between the ends whose written coordinate is known, in one picture."""
+
+    axis: Literal["x", "y", "z"]
+    written_mm: Coordinate
+    # Where the picture shows it, once the two ends fit the written size.
+    shown_mm: Coordinate
+
+
 class Picture(Contract):
     view: Name
     mm_per_pixel: Size
     fits: list[Fit]
+    stations: list[StationFit] = []
     used: bool
     reason: Text
 
@@ -143,3 +190,4 @@ class DepthPoints(Contract):
     agreement_mm: Annotated[float, Field(ge=0, allow_inf_nan=False)]
     pictures: list[Picture]
     features: list[Feature]
+    marks: list[Marked] = []

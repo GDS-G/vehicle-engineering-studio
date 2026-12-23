@@ -8,13 +8,15 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 import numpy as np
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from ves.assembly import Contract, Coordinate, Text
 
+from .check import draw_checks
+from .guided import Mark, Station, find_marked
 from .match import DepthError, find_points
 from .result import Decision, DepthPoints, Name, Size, Sizes
-from .views import View, grey
+from .views import FRAMES, View, grey
 
 Pixel = Annotated[int, Field(ge=0, le=100_000)]
 LARGEST_PICTURE = 60_000_000  # Pixels of the part that is used.
@@ -38,6 +40,18 @@ class Request(Contract):
     sizes: Sizes = Sizes()
     agreement_mm: Annotated[float, Field(ge=0, le=1000, allow_inf_nan=False)] = 0.0
     decisions: Annotated[list[Decision], Field(max_length=2000)] = []
+    # With marks, only these are measured. Without them, all closed lines are searched for.
+    marks: Annotated[list[Mark], Field(max_length=500)] = []
+
+    stations: Annotated[list[Station], Field(max_length=50)] = []  # For marks only.
+
+    @model_validator(mode="after")
+    def check(self):
+        if self.stations and not self.marks:
+            raise ValueError("Stations are used with marks only")
+        if self.marks and self.decisions:
+            raise ValueError("Decisions belong to the search for lines, not to marks")
+        return self
 
 
 def read_picture(entry: PictureFile, folder: Path) -> tuple[View, str]:
@@ -76,14 +90,53 @@ def check_output(request: Request, output: Path):
         raise DepthError("Output from private pictures must stay outside any Git checkout")
 
 
+def in_view(mark: Mark, pictures: list[PictureFile]) -> Mark:
+    """The same mark, counted from the corner of each view's box instead of the file's."""
+    corner = {p.view: p.box[:2] if p.box else (0, 0) for p in pictures}
+
+    def shift(points, view):
+        left, top = corner.get(view, (0, 0))
+        if any(c < left or r < top for c, r in points):
+            raise DepthError(f"{mark.name} has a point outside the {view} view")
+        return [(c - left, r - top) for c, r in points]
+
+    lines = [
+        line.model_copy(update={"points": shift(line.points, line.view)}) for line in mark.lines
+    ]
+    return mark.model_copy(update={"outline": shift(mark.outline, "top"), "lines": lines})
+
+
+def station_in_view(station: Station, pictures: list[PictureFile]) -> Station:
+    """The same station, counted from the corner of each view's box."""
+    corner = {p.view: p.box[:2] if p.box else (0, 0) for p in pictures}
+    pixels = {}
+    for view, value in station.pixels.items():
+        upward = "xyz"[FRAMES[view][1][0]] == station.axis
+        if not upward and "xyz"[FRAMES[view][0][0]] != station.axis:
+            raise DepthError(f"The {view} view does not show {station.axis}")
+        pixels[view] = value - corner.get(view, (0, 0))[upward]
+        if pixels[view] < 0:
+            raise DepthError(f"A station lies outside the {view} view")
+    return station.model_copy(update={"pixels": pixels})
+
+
 def run(path: Path, output: Path) -> DepthPoints:
-    """Write `depth.json`, and `source.json` with the request and the digest of each picture."""
+    """Write `depth.json`, and `source.json` with the request and the digest of each picture.
+
+    For marks it also writes `check-<view>.png`: the marks and what was found, on the picture.
+    """
     request = Request.model_validate_json(path.read_bytes())
     check_output(request, output)
     read = [read_picture(entry, path.parent) for entry in request.pictures]
-    found = find_points(
-        [view for view, _ in read], request.sizes, request.decisions, request.agreement_mm
-    )
+    views = [view for view, _ in read]
+    checks = {}
+    if request.marks:
+        marks = [in_view(mark, request.pictures) for mark in request.marks]
+        stations = [station_in_view(s, request.pictures) for s in request.stations]
+        found, snaps = find_marked(views, marks, request.sizes, request.agreement_mm, stations)
+        checks = {view.name: draw_checks(view, marks, snaps) for view in views}
+    else:
+        found = find_points(views, request.sizes, request.decisions, request.agreement_mm)
     source = {
         "request": request.model_dump(mode="json"),
         "sha256": {view.name: digest for view, digest in read},
@@ -92,4 +145,6 @@ def run(path: Path, output: Path) -> DepthPoints:
     for name, data in (("depth", found.model_dump(mode="json")), ("source", source)):
         text = json.dumps(data, indent=1, ensure_ascii=False) + "\n"
         (output / f"{name}.json").write_text(text, "utf-8", newline="\n")
+    for name, image in checks.items():
+        image.save(output / f"check-{name}.png")
     return found

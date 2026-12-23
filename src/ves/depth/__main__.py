@@ -29,6 +29,7 @@ def main() -> int:
         "lines": len(found.features),
         "heights": sum(len(f.levels) for f in found.features),
         "open": Counter(o.reason for f in found.features for o in f.open),
+        "marks": {m.name: m.open or round(m.z_mm, 1) for m in found.marks},
         "pictures": {p.view: p.reason for p in found.pictures},
     }
     print(json.dumps(summary, indent=1))

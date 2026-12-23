@@ -5,9 +5,11 @@ The drawings come from the exact shape on a 1 mm grid, not from the code under t
 
 from __future__ import annotations
 
+import io
 from dataclasses import dataclass
 
 import numpy as np
+from PIL import Image
 from scipy import ndimage
 
 from ves.depth.views import FRAMES, View
@@ -144,11 +146,13 @@ def seen(z, name):
 
 def draw(
     shape, name, pixels=600, lit=None, ambient=0.25, strength=0.6, line=1.4, noise=0.0, blur=0.0,
-    paint=None, shift=(0.0, 0.0), stretch=(1.0, 1.0), seed=0,
+    paint=None, shift=(0.0, 0.0), stretch=(1.0, 1.0), seed=0, painted=False,
 ):  # fmt: skip
     """Shaded drawing with dark lines. `pixels` is the length of the plate in the picture.
 
     `lit` points to the lamp: right, up and toward the viewer, as seen in the picture.
+    `painted` paints instead of drawing: no dark lines, but bright strips of changing strength along
+    the edges, uneven shading, soft borders and the traces of a JPEG file.
     """
     lit = light() if lit is None else lit
     right, up, toward = np.zeros((3, 3))
@@ -202,8 +206,17 @@ def draw(
     edge |= thin(fold & ~ndimage.binary_dilation(edge, iterations=8))
     size = LENGTH / pixels  # mm per pixel.
     distance = ndimage.distance_transform_edt(~edge)
-    ink = np.clip(line * size / 2 + 0.5 - distance, 0, 1)
-    shade = shade * (1 - ink) + 0.08 * ink
+    random = np.random.default_rng(seed + 1000 * list(FRAMES).index(name))
+    if painted:
+        uneven = 1 + 0.12 * cloud(random, shade.shape, 150)
+        shade = np.where(solid, np.clip(shade * uneven, 0, 0.93), 1.0)
+        strip = np.clip(3.5 * size / 2 + 0.5 - distance, 0, 1)
+        strip = strip * np.clip(0.45 + 0.35 * cloud(random, shade.shape, 60), 0, 0.9)
+        shade = np.where(solid, shade * (1 - strip) + 0.95 * strip, 1.0)  # A rim lies on the part.
+        shade = ndimage.gaussian_filter(shade, 1.1 * size)
+    else:
+        ink = np.clip(line * size / 2 + 0.5 - distance, 0, 1)
+        shade = shade * (1 - ink) + 0.08 * ink
     out = (int(shade.shape[0] / size), int(shade.shape[1] / size))
     r = (np.arange(out[0]) - (out[0] - 1) / 2) * size + (shade.shape[0] - 1) / 2
     c = (np.arange(out[1]) - (out[1] - 1) / 2) * size + (shade.shape[1] - 1) / 2
@@ -216,8 +229,24 @@ def draw(
         picture = ndimage.gaussian_filter(picture, blur)
     if noise:
         picture = picture + np.random.default_rng(seed).normal(0, noise, picture.shape)
+    if painted:
+        picture = jpeg(np.clip(picture + random.normal(0, 0.01, picture.shape), 0, 1))
     centre = (0.0, 0.0) if name == "top" else (0.0, shade.shape[0] / 2 - MARGIN)
     return View(name, np.clip(picture, 0, 1), size, centre)
+
+
+def cloud(random, shape, size):
+    """Smooth random values around 0 with a spread of 1, changing over about `size` mm."""
+    small = random.normal(size=tuple(int(n / size) + 4 for n in shape))
+    grid = np.meshgrid(*(np.arange(n) / size + 1 for n in shape), indexing="ij")
+    return ndimage.map_coordinates(small, grid, order=3)
+
+
+def jpeg(picture, quality=75):
+    """What is left of a picture after saving it as a JPEG file."""
+    file = io.BytesIO()
+    Image.fromarray((picture * 255).round().astype(np.uint8)).save(file, "JPEG", quality=quality)
+    return np.asarray(Image.open(file), float) / 255
 
 
 def thin(edge):

@@ -3,7 +3,8 @@
 `ves.depth` finds the closed lines of a top picture and reads their heights from side and end
 pictures. [ADR-010](../adr/010-depth-from-pictures.md) has the reasons, the results and the limits.
 
-**It works on line drawings only.** On soft painted renderings, with highlight strips and gradual
+**The automatic search works on line drawings only.** For painted art use [marks](#marks-for-painted-art).
+On soft painted renderings, with highlight strips and gradual
 shading, it finds practically no usable height. It was tried on one real set. Do not trust the few
 heights it gives there, whatever their confidence. The scales in `pictures` are still useful.
 
@@ -52,6 +53,46 @@ uv run --locked python -m ves.depth --request request.json --output <new folder>
 
 Output from private pictures is refused inside a Git checkout. Lines of a real vehicle are private
 too, so never commit `depth.json`. `synthetic_test` is only for invented parts.
+
+## Marks for painted art
+
+With `marks` the tool measures only the marked features. All points are column and row of the file.
+
+```json
+"marks": [
+  {"name": "vent", "means": "upper rim of the vent", "source": "Marked by an AI", "side": "inside",
+   "outline": [[210, 120], [330, 120], [330, 190], [210, 190]],
+   "lines": [{"view": "left", "points": [[212, 560], [328, 561]]}],
+   "reach_px": 25}
+],
+"stations": [
+  {"axis": "x", "written_mm": 350, "pixels": {"top": 520, "left": 521}}
+]
+```
+
+- `lines` hold a level line where a side or end picture shows the same edge. `side` says whether that
+  is the height inside or outside the outline. Two views from different directions are safer than one.
+- `reach_px` is how far off the marks may be.
+- `stations` are places between the ends with a written coordinate, such as the axles. Give them for
+  every view that is stretched unevenly. They work with marks only.
+- Without an outline a mark gives its height in `marks`, but no feature for the generators.
+
+Work in rounds:
+
+1. Mark roughly and run the tool.
+2. Look at every `check-<view>.png`. Orange is the mark, green the edge that was found, red are edges
+   between which the tool could not decide. Check that green lies on the edge that `means` names.
+   "beside white" warns of another edge seen through an opening, such as a rear window behind the
+   windshield.
+3. Move the marks to within a few pixels, set `reach_px` to about 8, and run again.
+
+The check pictures contain the art, so they are as private as the art.
+
+| `open` of a mark | Meaning |
+|---|---|
+| `conflict` | The pictures show different heights |
+| `misplaced` | A line lies beside the outline, so the marks do not show the same feature |
+| `unmeasured` | No clear edge near any line; `status` of each line says why |
 
 ## Result
 

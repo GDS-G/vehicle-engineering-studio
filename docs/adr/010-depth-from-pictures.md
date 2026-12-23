@@ -1,6 +1,6 @@
 # ADR-010: Depth from pictures
 
-Status: points and features implemented for VES-0037; independent review pending. Shading, height
+Status: points, features and the guided mode implemented for VES-0037; independent review pending. Shading, height
 patches and the comparison of a CAD render with the picture are not implemented yet.
 
 ## Decisions
@@ -63,8 +63,42 @@ could not be confirmed, some of them with a confidence of 0.98. Highlight strips
 gradual shading and many small holes break the closed lines up. The confidence is therefore not valid
 for such art. The results above hold for line drawings only.
 
-The next step is a guided mode: a person or an AI marks a feature roughly in each view, and the tool
-finds the exact edge near the mark and measures it.
+The guided mode below is meant for such art. It has not been tried on real art yet.
+
+## Guided mode
+
+- A person or an AI marks a feature roughly: an outline in the top picture and a level line in each
+  other picture that shows it, up to 25 pixels off. The mark also says in words which edge it means.
+- The tool moves the mark to the edge with the most consistent change of brightness along it, brighter
+  or darker. A highlight strip is one edge: its middle counts, and half its width is added to the
+  error of a height. At the paper the boundary of the paper counts instead.
+- The rough mark itself is never used as a measurement. If no edge is clear, or another one fits
+  nearly as well, or a weaker one lies closer to the mark, the mark stays open.
+- Each picture gives its own height. If they disagree, that is a conflict and all values are listed.
+- Written stations between the ends, such as the axles, correct art that is stretched unevenly.
+- Check pictures show marks and edges, so that wrong marks can be corrected and measured again. An
+  edge beside white is named there, because it may be another edge seen through an opening.
+- The errors include 1.5 pixels for heights and 2.5 for outlines. Both were chosen from the
+  invented parts below.
+
+Results on invented parts of the same kind, painted softly with uneven shading, highlight strips and
+JPEG noise, 985 pixels long (1.2 mm for each pixel). Rough marks were 10 to 20 pixels off, corrected
+marks up to 4 pixels. The first twelve layouts were used to improve the method, the other twelve not.
+
+| Marks | Features | Height found | More than 10 mm off | Open | Median error | Largest error |
+|---|---|---|---|---|---|---|
+| Rough, first twelve | 77 | 70 | 2 | 7 | 0.4 mm | 21.9 mm |
+| Corrected, first twelve | 77 | 77 | 0 | 0 | 0.3 mm | 2.7 mm |
+| Rough, other twelve | 66 | 59 | 0 | 7 | 0.3 mm | 2.7 mm |
+| Corrected, other twelve | 66 | 66 | 0 | 0 | 0.3 mm | 3.0 mm |
+
+What counts for other art is the error in pixels: at most 2.5 here with corrected marks. At 4.7 mm for
+each pixel that would be about 12 mm.
+
+Outlines are less exact than heights. With corrected marks 55 of 59 outlines were found, typically
+within 2 pixels and at worst about 3 for most of the line. With rough marks only 19 of 59 were found,
+and a few of these lay on the neighbouring line of a narrow flank, 12 to 17 pixels away, without a
+warning. Only the check picture shows that.
 
 ## Limits
 
