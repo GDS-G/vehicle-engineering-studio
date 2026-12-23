@@ -61,6 +61,34 @@ def test_a_mark_can_pick_between_listed_edges():
     assert pick(found, "paper").status == "ambiguous"  # Neither lies beside the paper.
 
 
+def test_a_pick_needs_two_edges_to_choose_from():
+    """The lower edge has no contrast; the upper one must not pass for it."""
+    picture = np.where(ROWS < 90, 0.7, 0.4)
+    found = snap_level(Edges(paint(picture)), np.array([[50.0, 97], [250, 97]]), 15)
+    assert (found.status, found.others) == ("snapped", [])
+    for wanted in ("upper", "lower"):
+        assert pick(found, wanted).status == "ambiguous"
+        assert pick(found, wanted).others == [found.best]
+
+
+@pytest.mark.parametrize(
+    "rows, first, panel, drop",
+    [
+        ([190, 148, 101, 228, 116, 34, 50], 117, 150, 121.5),
+        ([184, 176, 150, 199, 186, 45, 40], 125, 120, 129.5),
+    ],
+)
+def test_a_bright_rim_ends_at_the_hard_drop(rows, first, panel, drop):
+    """Brightness read from a real file; `panel` is what lies above, which is assumed."""
+    picture = np.full(ROWS.shape, panel / 255)
+    picture[first:] = rows[-1] / 255
+    picture[first : first + len(rows)] = np.array(rows)[:, None] / 255
+    picture[:20] = picture[180:] = 1
+    for flipped, want in ((picture, drop), (picture[::-1], len(picture) - 1 - drop)):
+        found = snap_level(Edges(jpeg(flipped)), np.array([[80.0, want], [230, want]]), 8)
+        assert found.best.points[:, 1].mean() == pytest.approx(want, abs=0.8)
+
+
 def test_a_faint_shadow_in_the_white_is_no_edge():
     """A wide white gap over a bar, with a soft shadow 12 pixels above the bar."""
     white = 1 - 0.08 / (1 + np.exp((118 - ROWS) / 1.5))
@@ -184,6 +212,7 @@ def test_two_open_twins_settle_on_the_only_pair_that_agrees():
     ]  # fmt: skip
     points, _ = find_marked([TOP, View("front", picture, 1.0, (0.0, 80.0))], marks, SIZES)
     assert [m.lines[0].chosen_by for m in points.marks] == ["mirror", "mirror"]
+    assert [m.mirror_difference_mm for m in points.marks] == [None, None]  # No check.
     assert [m.z_mm for m in points.marks] == pytest.approx([80, 80], abs=1.5)
 
 

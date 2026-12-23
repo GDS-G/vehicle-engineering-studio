@@ -298,7 +298,11 @@ def even_out(marked: list, features: list) -> tuple[list, list]:
             pairs = [(one, two)]
         change = {}
         if pairs:
-            change["mirror_difference_mm"] = max(abs(a.z_mm - b.z_mm) for a, b in pairs)
+            # A line that was chosen because it agrees with its twin does not confirm it.
+            chosen = [{getattr(m, "chosen_by", None) for m in pair} for pair in pairs]
+            free = [p for p, by in zip(pairs, chosen, strict=True) if "mirror" not in by]
+            if free:
+                change["mirror_difference_mm"] = max(abs(a.z_mm - b.z_mm) for a, b in free)
         if None not in (one.z_mm, two.z_mm):
             change["z_mm"] = (one.z_mm + two.z_mm) / 2
         if one.open in (None, "unmeasured") and any(

@@ -84,8 +84,13 @@ With `marks` the tool measures only the marked features. All points are column a
   point gives the height: `highest`, `lowest` or a column of the file. If the rim is drawn as an
   ellipse, as seen a little from above, its two ends show its true height, not its highest point.
 - `pick` chooses between the edges that the result lists: `upper`, `lower` or `paper` for the one
-  beside white. Use it after a first run, when the check picture shows which one is right.
-- `mirror` names the same feature on the other side of the vehicle; both must name each other.
+  beside white. Use it after a first run, when the check picture shows which one is right. Beside
+  white prefer `paper`: `upper` and `lower` mean another edge as soon as the list changes. With fewer
+  than two listed edges they leave the mark open. If one of three edges is not found, they may still
+  mean the wrong one, so compare `others_mm`, the edges that were not chosen, after every run.
+- `mirror` names the same feature on the other side of the vehicle; both must name each other. An
+  open line may be settled by its twin. If the two sides really differ by a few pixels, that can be
+  wrong, so check every line with `chosen_by` `mirror` in the picture.
 - `stations` are places between the ends with a written coordinate, such as the axles. Give them for
   every view that is stretched unevenly. They work with marks only.
 - Without an outline a mark gives its height in `marks`, but no feature for the generators.

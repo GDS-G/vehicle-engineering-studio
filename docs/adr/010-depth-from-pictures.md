@@ -81,7 +81,11 @@ one wrong without a warning. The edge itself was found, but JPEG traces beside i
 start of the paper, about 3 pixels away. Now only a clear drop in brightness counts as the boundary.
 
 A repeat after the first changes moved some heights by about 2 pixels. Shading that brightened toward
-an edge had been taken for a highlight strip. Now a strip must stand out against the step beside it.
+an edge had been taken for a highlight strip. Now a strip must stand out against the step beside it. A
+bright rim beside a much darker side was still measured at its middle, 1 to 1.5 pixels inside the
+part. Now it ends at the drop. The middle counts only where the two sides differ little. A picture
+does not show whether a highlight lies on the part or across its edge. If it lies across an edge with
+strong contrast, the height is therefore off by half the strip, and the stated error includes that.
 
 ## Guided mode
 

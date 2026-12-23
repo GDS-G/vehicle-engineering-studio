@@ -159,6 +159,7 @@ class Marked(Contract):
     error_mm: Size | None
     mirror: Slug | None  # The same feature on the other side of the vehicle.
     # Largest difference to the twin in the same view. The heights themselves are then evened out.
+    # Null too if a line was chosen because it agrees with the twin: that is no check.
     mirror_difference_mm: Size | None
     # uneven: the twins differ by more than their edge errors, so one of them is wrong.
     # conflict: the pictures disagree. misplaced: a line lies beside the outline, so the marks do

@@ -112,10 +112,12 @@ class Edges:
         return float(offsets[k]) if after >= before / 4 else 0.0  # Never onto a far weaker edge.
 
     def strip(self, points: np.ndarray, across: np.ndarray) -> tuple[float, float]:
-        """Middle and width, across a line, of a strip brighter or darker than both sides.
+        """Offset of the edge, if a strip brighter or darker than both sides lies there, and width.
 
-        Shading that grows toward a step, and the seam of a sharpened picture, are no strips: they
-        stand out little against the step itself. In between, the middle counts in part.
+        Between two sides that are alike, as on a rounded bend, the edge is the middle of the strip.
+        A rim beside a far darker side ends at the drop, not at its middle. The width says how
+        unsure this is. Shading that grows toward a step, and the seam of a sharpened picture, stand
+        out little against the step itself; they are no strips. In between, the places are mixed.
         """
         offsets = np.arange(-8, 8.25, 0.25)
         values = self.profile(points, across, offsets)
@@ -124,15 +126,25 @@ class Edges:
             line = sign * values
             k = middle - 8 + int(np.argmax(line[middle - 8 : middle + 9]))  # Within two pixels.
             sides = line[k - 20 : k - 11].mean(), line[k + 12 : k + 21].mean()
-            side, step = max(sides), abs(sides[0] - sides[1])
-            higher = line[k] - side
-            clear = float(np.clip((higher / max(higher + step, 1e-9) - 0.15) / 0.1, 0, 1))
-            if higher > best[0] and clear:
-                low = line < side + higher / 2
+            higher, step = line[k] - max(sides), abs(sides[0] - sides[1])
+            share = higher / max(higher + step, 1e-9)
+            clear = np.clip((share - 0.15) / 0.1, 0, 1)
+            alike = np.clip(max((share - 0.6) / 0.15, (0.25 - step) / 0.1), 0, 1)
+            if higher <= best[0] or not clear:
+                continue
+
+            def ends(level, line=line, k=k):
+                low = line < level
                 left, right = np.flatnonzero(low[:k]), np.flatnonzero(low[k:])
-                start = offsets[left[-1]] if len(left) else -8.0
-                end = offsets[k + right[0]] if len(right) else 8.0
-                best = (higher, clear * float(start + end) / 2, clear * float(end - start))
+                return (
+                    float(offsets[left[-1]]) if len(left) else -8.0,
+                    float(offsets[k + right[0]]) if len(right) else 8.0,
+                )
+
+            strip = ends(max(sides) + higher / 2)
+            drop = ends((line[k] + min(sides)) / 2)[int(np.argmin(sides))]
+            place = alike * sum(strip) / 2 + (1 - alike) * drop
+            best = (higher, float(clear * place), float(clear * (strip[1] - strip[0])))
         return best[1], best[2]
 
     def ghost(self, points: np.ndarray, across: np.ndarray) -> bool:
@@ -333,6 +345,8 @@ def pick(snap: Snap, wanted: str) -> Snap:
             return Snap("ambiguous", None, listed)
         chosen = fitting[0]
     else:
+        if len(listed) < 2:  # The other edge was not found, so this may be the wrong one.
+            return Snap("ambiguous", None, listed)
         order = sorted(listed, key=lambda p: p.points[:, 1].mean())
         chosen = order[0] if wanted == "upper" else order[-1]
     return Snap("snapped", chosen, [p for p in listed if p is not chosen])
