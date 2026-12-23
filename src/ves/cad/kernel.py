@@ -30,7 +30,7 @@ from build123d import (
 from OCP.Bnd import Bnd_Box
 from OCP.BOPAlgo import BOPAlgo_ArgumentAnalyzer
 from OCP.BRep import BRep_Tool
-from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
+from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Curve2d, BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import (
     BRepAlgoAPI_Check,
     BRepAlgoAPI_Common,
@@ -66,7 +66,7 @@ from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
 from OCP.IntTools import IntTools_FClass2d
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.Standard import Standard_NullObject
-from OCP.TopAbs import TopAbs_IN, TopAbs_OUT
+from OCP.TopAbs import TopAbs_IN, TopAbs_OUT, TopAbs_REVERSED
 from OCP.TopLoc import TopLoc_Location
 
 from ves.cad.recipe import Recipe, recipe_digest
@@ -88,6 +88,7 @@ CHECK_SEED = 22
 CHECK_VOLUME_POINTS = 1000
 CHECK_FACE_POINTS = 300
 CHECK_MIN_FACE_POINTS = 4
+CHECK_EDGE_POINTS = 2
 CHECK_OFFSET_MM = 0.0137
 CHECK_RAY_START_MM = 1.0
 CHECK_CONFIRM_RAYS = 15
@@ -367,6 +368,66 @@ def _points_beside(faces: list[Face], rng: random.Random):
                 break
 
 
+def _edge_points(solids: list[Solid], rng: random.Random):
+    """Pairs of points just inside and just outside along each edge and near both its ends.
+
+    A part can reach into another with a corner or a ridge only, where points on its faces rarely
+    fall. Points that no other part can hold are left out.
+    """
+    boxes = [_outer_box(solid.faces()) for solid in solids]
+    for i, solid in enumerate(solids):
+        others = boxes[:i] + boxes[i + 1 :]
+        for point in _beside_edges(solid, rng):
+            if any(_boxes_meet((point, point), box) for box in others):
+                yield point
+
+
+def _beside_edges(solid: Solid, rng: random.Random):
+    normals, found = {}, {}
+    for face in solid.faces():
+        surface = BRepAdaptor_Surface(face.wrapped)
+        for edge in face.edges():
+            if BRep_Tool.Degenerated_s(edge.wrapped):
+                continue
+            if edge not in found:
+                curve = BRepAdaptor_Curve(edge.wrapped)
+                first, last = curve.FirstParameter(), curve.LastParameter()
+                near = min(0.01, 2 * CHECK_OFFSET_MM / max(edge.length, 1e-9))
+                parts = [near, 1 - near, *(rng.random() for _ in range(CHECK_EDGE_POINTS))]
+                at = [first + (last - first) * part for part in parts]
+                found[edge] = [(t, _xyz(curve.Value(t)), _tangent(curve, t)) for t in at]
+            on_face = BRepAdaptor_Curve2d(edge.wrapped, face.wrapped)
+            for i, (t, _, _) in enumerate(found[edge]):
+                uv, at, du, dv = on_face.Value(t), gp_Pnt(), gp_Vec(), gp_Vec()
+                surface.D1(uv.X(), uv.Y(), at, du, dv)
+                normal = du.Crossed(dv)
+                if normal.Magnitude() < 1e-12:
+                    continue
+                normal.Normalize()
+                if face.wrapped.Orientation() == TopAbs_REVERSED:
+                    normal.Reverse()
+                total = normals.setdefault((edge, i), gp_Vec())
+                total.Add(normal)
+    for (edge, i), normal in normals.items():
+        if normal.Magnitude() < 0.1:  # the faces fold back on each other
+            continue
+        normal.Normalize()
+        _, at, tangent = found[edge][i]
+        across = normal.Crossed(tangent)
+        for side in (-CHECK_OFFSET_MM, CHECK_OFFSET_MM):
+            # A tool's face often runs through an edge, halfway between its faces. A point exactly
+            # on that face is neither inside nor outside, so move it off by a random part.
+            aside = CHECK_OFFSET_MM * rng.uniform(0.1, 0.4) * rng.choice((-1, 1))
+            move = normal.Multiplied(side).Added(across.Multiplied(aside))
+            yield tuple(a + b for a, b in zip(at, _xyz(move), strict=True))
+
+
+def _tangent(curve, t: float) -> gp_Vec:
+    at, along = gp_Pnt(), gp_Vec()
+    curve.D1(t, at, along)
+    return along.Normalized() if along.Magnitude() > 1e-12 else gp_Vec()
+
+
 def _check_boolean(op: str, target: list[Solid], tools: list[Solid], result: list[Solid]) -> bool:
     """Compare points of the result with the inputs; return whether target and tools overlap.
 
@@ -389,7 +450,12 @@ def _check_boolean(op: str, target: list[Solid], tools: list[Solid], result: lis
 
     inputs = [*target, *tools]
     # The result's own faces show stray or missing pieces that points on the inputs can miss.
-    points = (_bounds_points(inputs, rng), _face_points(inputs, rng), _face_points(result, rng))
+    points = (
+        _bounds_points(inputs, rng),
+        _face_points(inputs, rng),
+        _face_points(result, rng),
+        _edge_points(inputs, rng),
+    )
     for point in chain(*points):
         count += 1
         # One ray can graze an edge, so a difference counts only if a vote of fresh rays repeats it.
