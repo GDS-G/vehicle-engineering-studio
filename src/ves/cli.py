@@ -11,6 +11,7 @@ from uuid import UUID
 
 from pydantic import ValidationError
 
+from ves.backup import create_backup, restore_backup, verify_backup
 from ves.capabilities import capabilities, installed_version
 from ves.contracts import (
     MAX_REQUEST_BYTES,
@@ -61,6 +62,17 @@ def main() -> int:
     listing.add_argument("project_id", type=UUID)
     listing.add_argument("--limit", type=int, default=100)
     sub.add_parser("run-jobs", help="run queued jobs in this process until none are left")
+    backup = sub.add_parser("backup", help="save the whole store to one new file while VES runs")
+    backup.add_argument("backup", type=Path)
+    verify = sub.add_parser("verify-backup", help="read a whole backup and check it")
+    verify.add_argument("backup", type=Path)
+    restore = sub.add_parser("restore", help="check a backup, then restore it to a new folder")
+    restore.add_argument("backup", type=Path)
+    restore.add_argument("new_data_dir", type=Path)
+    for damaged in (backup, restore):
+        damaged.add_argument(
+            "--allow-damaged", action="store_true", help="continue without the items that are lost"
+        )
     sub.add_parser("mcp")
     serve = sub.add_parser("serve")
     serve.add_argument("--port", type=int, default=8765)
@@ -109,6 +121,12 @@ def main() -> int:
             if completed.returncode:
                 raise DomainError("cad_smoke_failed", completed.stderr[-4000:], 503)
             result = json.loads(completed.stdout.strip().splitlines()[-1])
+        elif args.verb == "backup":
+            result = create_backup(args.data_dir, args.backup, args.allow_damaged)
+        elif args.verb == "verify-backup":
+            result = verify_backup(args.backup)
+        elif args.verb == "restore":
+            result = restore_backup(args.backup, args.new_data_dir, args.allow_damaged)
         elif args.verb == "mcp":
             from ves.mcp import create_server
 
@@ -164,7 +182,8 @@ def main() -> int:
             if model is not None:
                 result = model.model_dump(mode="json")
         print(json.dumps(result, indent=2, allow_nan=False))
-        return 0
+        # A script must not mistake a backup with lost items for a complete one.
+        return int(args.verb == "verify-backup" and result["status"] == "damaged")
     except (DomainError, ValidationError, ValueError, OSError, subprocess.TimeoutExpired) as error:
         detail = (
             error.as_dict()
