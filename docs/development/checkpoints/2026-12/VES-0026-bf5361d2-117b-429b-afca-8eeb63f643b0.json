@@ -1,0 +1,49 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Parent 42b095f merged. It has the CAD point-check fix, so the sedan body with extra lines now builds with the real kernel and passes every size, fit, frame, wave and mirror check. The pickup passes too.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests -m 'not cad' without test_build.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "357 passed, 1 skipped on Linux"
+    },
+    {
+      "command": "pytest tests/generators/test_build.py, sedan and pickup in two runs",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Both pass on Linux, about 3 minutes each"
+    },
+    {
+      "command": "ruff check, ruff format --check, check_contracts, coordination check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    }
+  ],
+  "risks": [
+    "Most of the body shape is assumed until drawings are traced",
+    "Waves are not checked next to an extra line, and the ends of extra lines are not checked"
+  ],
+  "next_action": "CI on the pushed head, then the second review by VES_Foundation_Review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "bf5361d2-117b-429b-afca-8eeb63f643b0",
+  "timestamp_utc": "2026-12-23T09:16:34.525163+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "d6343f6d83614a70eacf4a7343398781bd5510f8",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -1,0 +1,110 @@
+{
+ "schema": "commonworlds.vehicle-chassis-outlines.v1",
+ "platforms": {
+  "LAD": {
+   "shown_wheelbase": 2700,
+   "tyre_od": 760,
+   "track": [
+    1600,
+    1610
+   ],
+   "drawn": {
+    "tyre_od": 760,
+    "track": 1600
+   },
+   "stations": {
+    "rail": [
+     [
+      -780,
+      480,
+      640
+     ],
+     [
+      0,
+      410,
+      720
+     ],
+     [
+      600,
+      520,
+      570
+     ],
+     [
+      2000,
+      520,
+      570
+     ],
+     [
+      2700,
+      520,
+      760
+     ],
+     [
+      3700,
+      520,
+      750
+     ]
+    ],
+    "rail_width": 75,
+    "rail_height": 120,
+    "stretch": [
+     800,
+     1800
+    ],
+    "cross": [
+     [
+      -300,
+      80
+     ],
+     [
+      1200,
+      90
+     ],
+     [
+      3300,
+      80
+     ]
+    ],
+    "mounts": [
+     [
+      700,
+      700
+     ],
+     [
+      2500,
+      520
+     ]
+    ]
+   }
+  },
+  "UNI": {
+   "shown_wheelbase": 2900,
+   "tyre_od": 760,
+   "track": [
+    1600,
+    1610
+   ],
+   "drawn": {
+    "tyre_od": 820,
+    "track": 1600
+   },
+   "stations": {
+    "z_sill_bot": 190,
+    "z_sill_top": 360,
+    "y_sill": 790,
+    "tunnel": [
+     [
+      500,
+      140
+     ],
+     [
+      1500,
+      160
+     ]
+    ],
+    "x_ku": 2300,
+    "x_kick_end": 2100
+   }
+  }
+ }
+}
