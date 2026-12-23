@@ -160,7 +160,11 @@ the outline of each step and where the surface lies on both sides of it.
 The written size of a part goes to its outermost point. The fit of a painted picture took a typical
 place of each end instead. If the widest place of a view was curved or pointed, all its distances were
 too small: by 14 mm of 272 mm in the worst of 25 invented bodies. Now the outermost place counts, and
-the largest error of a width or height is 2.2 mm.
+the largest error of a width or height is 2.4 mm. A first form of this took coarse grain in the paper
+for the part and made it up to 28 pixels too large (finding G117-1). What counts now has to be darker
+than any spot in the paper beside it, and be joined to the part. If the grain is too strong for that,
+the typical place counts as before. With coarse grain a pale part with curved ends is measured about 2
+pixels too short, and sharp points still 3 to 12 pixels.
 
 Results on 25 invented bodies, painted as above at 1.2 mm for each pixel, ten of them used for tuning.
 Each has two door frames with two outlines each and a rocker. Corrected marks were up to 3 pixels off,

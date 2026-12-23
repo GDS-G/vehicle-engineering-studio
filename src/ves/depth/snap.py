@@ -192,18 +192,56 @@ def soft_extent(view: View, faces, dark) -> tuple | None:
             strength = edges.strength(grid, np.broadcast_to(across, grid.shape)).mean(axis=1)
             k = int(strength.argmax())
             direction = across * end
-            near = solid.take(last - end * np.arange(9), axis=axis).any(axis=axis)
-            spots = np.flatnonzero(near).astype(float)
-            line = np.zeros((len(spots), 2))
-            line[:, 1 - axis], line[:, axis] = steps[k], spots
-            pieces = np.array_split(line, max(len(line) // 5, 1))
-            beyond = [edges.paper_edge(piece, direction, 10.0) for piece in pieces]
-            beyond = [b for b in beyond if b is not None] or [0.0]
-            if len(beyond) > 2:  # One stray piece does not count.
-                beyond = ndimage.median_filter(beyond, 3, mode="nearest")
-            both.append(float(place(steps[k] + end * max(beyond))))
+            outer = outermost(edges, solid, axis, end, last)
+            if outer is None:  # Too much grain for short pieces: a typical place of the end.
+                beyond = edges.paper_edge(grid[k], direction, 5.0)
+                outer = steps[k] + end * (beyond or 0.0)
+            both.append(float(place(outer)))
         ends.append((min(both), max(both)))
     return ends[0], ends[1]
+
+
+def outermost(edges: Edges, solid: np.ndarray, axis: int, end: int, last: int) -> float | None:
+    """Row or column where the part ends farthest out, or nothing if grain could pass for the part.
+
+    Each short piece of the end is searched from the paper inward, because a bright rim may be
+    nearly as white as the paper. What counts has to be darker than any grain in the paper beside
+    it. The more grain, the longer the pieces.
+    """
+    away = np.arange(-14, 14.25, 0.25)  # Outward from the last place that is surely part.
+    near = solid.take(last - end * np.arange(9), axis=axis).any(axis=axis)
+    along = np.flatnonzero(near)
+    grid = np.meshgrid(along, last + end * away, indexing="ij")
+    where = grid if axis == 1 else grid[::-1]
+    values = ndimage.map_coordinates(edges.picture, where, order=1, mode="nearest")
+    for length in (5, 10, 20):
+        pieces = np.array_split(values, max(len(along) // length, 1))
+        lines = np.array([np.median(piece, axis=0) for piece in pieces])
+        beside = lines[:, away >= 9]
+        paper = float(np.median(beside))
+        grain = paper - float(beside.min())  # White hides half of the spread, not the dark spots.
+        contrast = paper - float(np.median(lines[:, away <= -4]))
+        level = max(edges.unlike, TRACES, TRACES * 2 * (paper - lines.min()), 1.5 * grain)
+        if grain <= contrast / 8:
+            break
+    if level > contrast / 2:
+        return None
+    found = []
+    for line in lines:
+        k = len(away) - 1
+        while k >= 0:
+            if line[k] >= paper - level:
+                k -= 1
+                continue
+            half = (paper + line[max(k - 8, 0)]) / 2  # Two pixels further in.
+            while k > 0 and line[k] > half:
+                k -= 1
+            inward = line[: k + 1][away[: k + 1] >= 0] > paper - level / 2
+            if not inward.any():  # No paper lies between this place and the part.
+                found.append(away[k])
+                break
+            k = int(np.flatnonzero(inward)[-1]) + int(np.argmax(away >= 0))
+    return last + end * max(found) if found else None
 
 
 def resample(points: np.ndarray, closed: bool, step: float = 1.5) -> np.ndarray:

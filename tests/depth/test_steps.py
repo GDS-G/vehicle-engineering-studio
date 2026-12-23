@@ -11,6 +11,7 @@ pytest.importorskip("PIL", reason="Depth needs the cad extra")
 
 from parts import body  # noqa: E402
 from PIL import Image  # noqa: E402
+from scipy import ndimage  # noqa: E402
 
 from ves.depth.guided import Station  # noqa: E402
 from ves.depth.match import DepthError, find_faces  # noqa: E402
@@ -18,7 +19,7 @@ from ves.depth.request import run  # noqa: E402
 from ves.depth.result import DepthPoints, Sizes  # noqa: E402
 from ves.depth.snap import Edges, snap_level, soft_extent  # noqa: E402
 from ves.depth.steps import DepthLine, StepMark, find_all, snap_open  # noqa: E402
-from ves.depth.views import FRAMES  # noqa: E402
+from ves.depth.views import FRAMES, View  # noqa: E402
 
 # Middle and size in the plane of the side, step out of the skin, flank width, round.
 OUTER = ((-50, 50), (420, 440), -15, 0, False)  # From Z = 230 to 670.
@@ -278,6 +279,26 @@ def test_a_slanted_line_between_two_edges_is_no_edge():
     listed = [found.best, *found.others] if found.best else found.others
     assert len(listed) == 2
     assert all(abs(np.ptp(p.points[:, 1])) < 2 for p in listed)
+
+
+@pytest.mark.parametrize("shape", ["box", "ellipse"])
+@pytest.mark.parametrize("tone", [0.5, 0.88])
+def test_coarse_grain_does_not_make_the_part_larger(shape, tone):
+    """Grain wider than a pixel, as in a scan or a painting; its dark spots are not the part."""
+    rows, columns = np.mgrid[:280, :400] - np.array([139.5, 199.5])[:, None, None]
+    part = (abs(columns) < 160) & (abs(rows) < 100)
+    if shape == "ellipse":
+        part = (columns / 160) ** 2 + (rows / 100) ** 2 < 1
+    errors = []
+    for seed in range(5):
+        grain = ndimage.gaussian_filter(np.random.default_rng(seed).normal(size=rows.shape), 1)
+        picture = ndimage.gaussian_filter(np.where(part, tone, 1.0), 1) + 0.03 * grain / grain.std()
+        view = View("front", np.clip(picture, 0, 1), 1.0, (0.0, 0.0))
+        across, up = soft_extent(view, *find_faces(view))
+        errors.append((np.ptp(across) - 320, np.ptp(up) - 200))
+    # In a pale part the longer pieces make a curved end a little short instead.
+    assert np.median(errors, axis=0).max() < 1.5
+    assert np.median(errors, axis=0).min() > -2.5
 
 
 def test_a_pointed_end_counts_to_its_outermost_point():

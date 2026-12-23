@@ -148,6 +148,15 @@ may stand beside `marks` or alone. The rules for marks above hold here too.
 - Give a long line that leans or bends more than two points.
 - `within` names the outline around this one.
 
+The written sizes set the scale of each picture, so the ends of the vehicle have to be clear in it.
+`size_differences_mm` in the summary says how far the found size was from the written one. Look at the
+ends of the vehicle in that picture if it is above 10 mm. These lead the tool astray without another
+warning: a soft shadow on the paper under the vehicle, dots or dimension lines within about 8 pixels of
+it, and parts thinner than about 8 pixels that stick out farthest, such as a mirror.
+
+`edge_error_mm` is about 2.5 pixels, so it falls with a larger picture. For 10 mm a pixel may show at
+most 4 mm.
+
 `edge_error_mm` says how well the edge itself is known. Use it for lines of the same picture against
 each other, such as two parts that meet. `error_mm` also holds the disagreement of the pictures.
 
