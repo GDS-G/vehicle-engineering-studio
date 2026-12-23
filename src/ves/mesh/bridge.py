@@ -36,7 +36,12 @@ _PASSED = ("PATH", "SYSTEMROOT", "WINDIR", "LANG", "LD_LIBRARY_PATH", "NUMBER_OF
 
 
 class BridgeError(RuntimeError):
-    pass
+    """code is timeout, cancelled, blender_failed, version_unconfirmed, worker_missing or
+    validator_failed. Only blender_failed, a crash or bad exit code, may be worth a retry."""
+
+    def __init__(self, code: str, message: str):
+        self.code = code
+        super().__init__(message)
 
 
 @dataclass(frozen=True)
@@ -61,6 +66,7 @@ def _write_failure(folder: Path, job_sha256: str, stage: str, error: Exception):
             "status": "fail",
             "stage": stage,
             "error": f"{type(error).__name__}: {error}",
+            "code": getattr(error, "code", None),
             "blender": BLENDER_VERSION,
             "job_sha256": job_sha256,
         },
@@ -74,9 +80,11 @@ def _wait(worker: Worker, timeout: float, cancelled: Callable[[], bool] | None) 
             return worker.wait(0.1)
         except subprocess.TimeoutExpired:
             if cancelled and cancelled():
-                raise BridgeError("Blender was cancelled by the caller") from None
+                raise BridgeError("cancelled", "Blender was cancelled by the caller") from None
             if time.monotonic() >= deadline:
-                raise BridgeError(f"Blender exceeded {timeout:g} s and was stopped") from None
+                raise BridgeError(
+                    "timeout", f"Blender exceeded {timeout:g} s and was stopped"
+                ) from None
 
 
 def _start_blender(blender, script, job_path, glb, timeout, cancelled, memory_mb):
@@ -114,9 +122,11 @@ def _start_blender(blender, script, job_path, glb, timeout, cancelled, memory_mb
     text = log_path.read_text("utf-8", errors="replace")
     if code or not glb.is_file():
         tail = "\n".join(text.splitlines()[-15:])
-        raise BridgeError(f"Blender failed with exit code {code}\n{tail}")
+        raise BridgeError("blender_failed", f"Blender failed with exit code {code}\n{tail}")
     if f"VES_BLENDER_VERSION {BLENDER_VERSION}" not in text:
-        raise BridgeError("The worker did not confirm the pinned Blender version")
+        raise BridgeError(
+            "version_unconfirmed", "The worker did not confirm the pinned Blender version"
+        )
 
 
 def run_blender(
@@ -138,7 +148,7 @@ def run_blender(
     if blender is None:
         raise ToolchainError("VES_BLENDER_PATH is not set. See docs/runbooks/blender.md")
     if not worker.is_file():
-        raise BridgeError(f"Blender worker not found: {worker}")
+        raise BridgeError("worker_missing", f"Blender worker not found: {worker}")
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     job_path, glb = output / "job.json", output / "assembly.unverified.glb"
@@ -166,9 +176,13 @@ def run_validator(glb: Path, *, timeout: float = 120) -> dict | None:
         )
         return json.loads(result.stdout)
     except subprocess.TimeoutExpired as error:
-        raise BridgeError(f"glTF Validator exceeded {timeout:g} s and was stopped") from error
+        raise BridgeError(
+            "validator_failed", f"glTF Validator exceeded {timeout:g} s and was stopped"
+        ) from error
     except json.JSONDecodeError as error:
-        raise BridgeError(f"glTF Validator gave no report: {result.stderr[-500:]}") from error
+        raise BridgeError(
+            "validator_failed", f"glTF Validator gave no report: {result.stderr[-500:]}"
+        ) from error
 
 
 def _verify(export: Export, assembly: Assembly) -> dict:

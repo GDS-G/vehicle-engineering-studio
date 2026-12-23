@@ -314,7 +314,7 @@ def test_blender_process_is_limited(blender, source, tmp_path, monkeypatch):
     slow.write_text("import time\nprint('STARTED', flush=True)\ntime.sleep(60)\n")
     with pytest.raises(BridgeError, match="exceeded"):
         run_blender(job, tmp_path / "slow", timeout=5, worker=slow)
-    assert "exceeded" in failure(tmp_path / "slow")["error"]
+    assert failure(tmp_path / "slow")["code"] == "timeout"
     assert "STARTED" in (tmp_path / "slow" / "blender.log").read_text("utf-8")
 
     log = tmp_path / "stopped" / "blender.log"
@@ -325,7 +325,7 @@ def test_blender_process_is_limited(blender, source, tmp_path, monkeypatch):
             worker=slow,
             cancelled=lambda: "STARTED" in log.read_text("utf-8"),
         )
-    assert "cancelled" in failure(tmp_path / "stopped")["error"]
+    assert failure(tmp_path / "stopped")["code"] == "cancelled"
 
     monkeypatch.setenv("VES_API_TOKEN", "secret-for-test")
     broken = tmp_path / "broken.py"
@@ -334,7 +334,7 @@ def test_blender_process_is_limited(blender, source, tmp_path, monkeypatch):
     )
     with pytest.raises(BridgeError, match="exit code 3"):
         run_blender(job, tmp_path / "broken", worker=broken)
-    failure(tmp_path / "broken")
+    assert failure(tmp_path / "broken")["code"] == "blender_failed"
     assert "TOKEN None" in (tmp_path / "broken" / "blender.log").read_text("utf-8")
 
 
@@ -375,6 +375,22 @@ def test_native_crash_report_is_kept(blender, source, tmp_path):
     crash.write_text("import ctypes\nctypes.string_at(0)\n")
     with pytest.raises(BridgeError, match="exit code"):
         run_blender(source[1], tmp_path / "crash", worker=crash)
-    failure(tmp_path / "crash")
+    assert failure(tmp_path / "crash")["code"] == "blender_failed"
     if sys.platform == "linux":
         assert (tmp_path / "crash" / "blender.crash.txt").is_file()
+
+
+def test_other_bridge_errors_have_codes(blender, source, tmp_path, monkeypatch):
+    with pytest.raises(BridgeError) as missing:
+        run_blender(source[1], tmp_path / "missing", worker=tmp_path / "absent.py")
+    assert missing.value.code == "worker_missing" and not (tmp_path / "missing").exists()
+    silent = tmp_path / "silent.py"
+    silent.write_text("import sys\nopen(sys.argv[sys.argv.index('--output') + 1], 'w').close()\n")
+    with pytest.raises(BridgeError):
+        run_blender(source[1], tmp_path / "silent", worker=silent)
+    assert failure(tmp_path / "silent")["code"] == "version_unconfirmed"
+    # Python is a program that prints no validator report.
+    monkeypatch.setattr(bridge, "find_validator", lambda: sys.executable)
+    with pytest.raises(BridgeError) as validator:
+        run_validator(tmp_path / "absent.glb")
+    assert validator.value.code == "validator_failed"

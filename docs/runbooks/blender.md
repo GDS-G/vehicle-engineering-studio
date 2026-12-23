@@ -65,6 +65,9 @@ nothing proves that the right shape was supplied.
 `timeout` and `cancelled` (a function polled every 0.1 s) stop Blender and every program it started.
 `memory_mb`, 8192 by default, caps it on Windows and Linux through `ves.process`. macOS has no limit.
 
+`BridgeError.code`, also in a failed `report.json`, is `timeout`, `cancelled`, `blender_failed` (a crash
+or bad exit code), `version_unconfirmed`, `worker_missing` or `validator_failed`.
+
 ## How it works
 
 1. `tessellate.py` meshes each part revision once, in its own part frame. Defaults are 0.5 mm chordal
