@@ -31,6 +31,13 @@ Assembly edits use the same envelope with `"schema_version": "1.1"`: `define_par
 Graph edits and rollback use `"schema_version": "1.2"`: `define_node`, `remove_node` and `rollback`.
 See ADR-007.
 
+## Projects and revisions
+
+`ves list-projects` and `ves list-revisions <project id>` show 100 entries by default and up to 500 with
+`--limit`. For the next page, pass the last project ID with `--after` or the last revision with `--before`.
+Revisions are listed newest first. A revision made by an older build has no time, and a project whose
+stored creation request is damaged has no name; use its ID.
+
 ## Jobs
 
 Queue a job with `ves submit-job <file>`, then read it with `ves get-job <id>`. Jobs run while the REST
@@ -47,6 +54,9 @@ same job. `ves capabilities` lists the job types and their parameters. Example f
   "job_type": "cad-smoke"
 }
 ```
+
+The `cad-recipe` job type builds a synthetic recipe and defines its part; see [cad.md](cad.md). Do not
+rely on parts that combine curved shapes until fault C23-1 is fixed (VES-0022).
 
 To build a graph node, give `node_id` instead of `job_type`.
 
@@ -69,7 +79,7 @@ stdio servers, the configuration shape is:
 }
 ```
 
-The actual tools are `list_capabilities`, `create_project`, `get_project`, `submit_command`,
+The actual tools are `list_capabilities`, `create_project`, `list_projects`, `list_revisions`, `get_project`, `submit_command`,
 `inspect_assembly`, `get_graph_status`, `submit_job`, `get_job`, `list_jobs` and `cancel_job`.
 This is a local SDK transport test target, not proof of Claude Desktop or hosted ChatGPT access.
 Hosted clients cannot reach this localhost process without a separately implemented and authorized
@@ -86,6 +96,8 @@ All routes require `Authorization: Bearer <token>`:
 | GET /v1/capabilities | Actual operations, environment and missing features |
 | GET /v1/openapi.json | Native API contract |
 | POST /v1/projects | name and creation_key; idempotent initial draft |
+| GET /v1/projects?limit=100&after={uuid} | Projects, ordered by ID |
+| GET /v1/projects/{uuid}/revisions?limit=100&before=5 | Revisions with command and time, newest first |
 | GET /v1/projects/{uuid}/snapshot?revision=0 | Current snapshot or immutable historical revision |
 | GET /v1/projects/{uuid}/findings?revision=0 | Rest-pose socket and missing artifact findings |
 | GET /v1/projects/{uuid}/graph?revision=0 | Graph nodes, dirty nodes and missing outputs |
@@ -110,11 +122,16 @@ cause. A kernel timeout kills the fixture process and reports failure; it never 
 Use read-only historical revisions to inspect a prior state. Use `rollback` to return a
 project to an earlier design. Do not copy a live database by copying only projects.sqlite.
 
+To back up, stop every VES process and copy the whole data directory. Do this regularly: in a version 3
+store each revision is kept once, so a damaged one can only come back from a backup.
+
 ## Upgrade and restore a store
 
 Stop every VES process before starting a newer build. Opening a version 1 or 2 store writes
 `projects.v<version>.backup.sqlite`, then upgrades to version 3. Older builds then refuse the store.
 Damaged old history stops the upgrade, names the project and leaves the old store unchanged.
+To repair such a store by hand, follow [manual recovery](../reviews/VES-0005-damaged-store-recovery.md)
+on a copy.
 
 Restoring the backup loses all work done after the upgrade. Follow the four steps under "Store version
 3" in [ADR-007](../adr/007-durable-jobs.md). Do not copy the backup over a store that still has its

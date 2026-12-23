@@ -10,13 +10,14 @@ not implemented services. See ADR-005.
 | assembly.py | Parts, sockets, materials, instances, joints, mates and rest-pose socket findings | Records and checks only; it does not build geometry |
 | service.py / ProjectService | SQLite WAL, serialized writes, immutable revision snapshots, receipts | One local OS user; no multi-user ACL |
 | graph.py | Generation graph, build order and derived dirty state | Records what must be rebuilt; it does not build |
-| jobs.py | Durable queue, leased runner and allowlisted worker processes | Time limit only; no CPU or memory cap |
+| jobs.py | Durable queue, leased runner and allowlisted worker processes | Time and memory limits; no CPU cap |
+| process.py | Starts workers with a memory limit and ends their child processes with them, also when the service is killed | Windows job object or Linux address space; not an OS sandbox |
 | service.py / ArtifactStore | SHA-256 blobs, complete atomic publication, digest readback | Internal bytes interface; no upload endpoint |
 | api.py | Bearer-authorized local REST and OpenAPI | Loopback only; no remote hosting qualification |
 | cli.py | JSON operator commands, doctor, process launch | No arbitrary code tools |
-| mcp.py | Local stdio MCP using the same ProjectService | Ten actual tools; no remote transport |
+| mcp.py | Local stdio MCP using the same ProjectService | Twelve actual tools; no remote transport |
 | cad_worker.py | Allowlisted 10×20×30 mm box, STEP/BREP roundtrip and hashes | Separate bounded subprocess, not an OS sandbox |
-| cad/ | Typed recipes built in a separate process, STEP and BREP read-back | Synthetic test parts only; not a job type yet |
+| cad/ | Typed recipes built in a separate process, STEP and BREP read-back | Synthetic test parts only; also the `cad-recipe` job type. Known fault C23-1: some unions, cuts and intersections of curved shapes are wrong but accepted |
 | mesh/ and workers/ | Assembly to GLB through pinned Blender, checked without Blender | Rest pose, source checkout only; not a job type yet |
 | apps/desktop/ | Tauri window over the REST API; starts and stops it | Read-only; opens a project by its ID |
 | capabilities.py | Actual installed versions and unavailable reasons | Installation is not qualification |
@@ -38,8 +39,10 @@ operation. Readers validate digest and size. The prototype trusts the local OS a
 it is not hardened against a malicious process already running as that user.
 
 Job success, its project command and its graph build are one transaction, so a failed, cancelled or
-interrupted job never changes the project. CAD and Blender run from their own commands and are not
-connected to jobs yet.
+interrupted job never changes the project. The `cad-recipe` job type builds a synthetic recipe and
+defines its part in one revision. Blender still runs from its own command and is not a job type yet.
+
+A store keeps the command and UTC time of each revision. Revisions made before that change have no time.
 
 Production approval, project ACLs, geometric intake, archive export and all engine adapters
 are outstanding. The source CAD test is independent of project
