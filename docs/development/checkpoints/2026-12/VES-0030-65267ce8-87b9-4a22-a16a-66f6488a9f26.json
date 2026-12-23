@@ -1,0 +1,55 @@
+{
+  "task_id": "VES-0030",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "J25-1: backup and verify-backup name a job that cannot be listed, and the runbook says which records are not checked. D21-1: artifact-missing findings carry the new optional field part_revision. Refused job settings, assembly edits and graph edits name the field without repeating input values. ADR-007 lists 422 unsafe_artifact. Desktop contract types regenerated.",
+  "design_refs": [
+    "docs/runbooks/backup.md",
+    "docs/adr/007-durable-jobs.md"
+  ],
+  "tests": [
+    {
+      "command": "first version of the older-backup handling",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "33 backup tests failed, because it changed a read-only manifest. Fixed before this commit"
+    },
+    {
+      "command": "pytest, all test files, with Blender 4.5.9",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "617 passed on Linux, on claude/core/parent at 50291d5"
+    },
+    {
+      "command": "desktop unit tests, tsc and types check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "23 passed on Linux"
+    },
+    {
+      "command": "ruff, format, contract check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    }
+  ],
+  "risks": [
+    "Not yet verified on Windows",
+    "The desktop does not use part_revision yet, so it still marks every revision of the part",
+    "A backup from an older build with such a job is now reported as damaged and needs --allow-damaged to restore"
+  ],
+  "next_action": "Read CI on Windows and Linux, then VES_Foundation_Review reviews.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "65267ce8-87b9-4a22-a16a-66f6488a9f26",
+  "timestamp_utc": "2026-12-23T10:49:54.089044+00:00",
+  "branch": "claude/core/ves-0030-damage-findings",
+  "source_sha": "70269e65d815b1982f14175931c1a2d38667d917",
+  "base_sha": "589551a094f74579f84267e247c46ae56c1d4ca9",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

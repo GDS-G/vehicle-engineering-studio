@@ -270,9 +270,12 @@ class MateRef(Contract):
 
 
 class Finding(Contract):
+    """part_revision is set when subject_ids names a part and only that revision is concerned."""
+
     rule: Slug
     severity: Literal["error", "warning"]
     subject_ids: list[UUID]
+    part_revision: Revision | None = None
     message: str
     measured: float | None = None
     allowed: float | None = None

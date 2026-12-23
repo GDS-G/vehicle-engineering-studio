@@ -2505,6 +2505,7 @@
     },
     "Finding": {
       "additionalProperties": false,
+      "description": "part_revision is set when subject_ids names a part and only that revision is concerned.",
       "properties": {
         "allowed": {
           "anyOf": [
@@ -2533,6 +2534,19 @@
         "message": {
           "title": "Message",
           "type": "string"
+        },
+        "part_revision": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Part Revision"
         },
         "rule": {
           "maxLength": 96,
