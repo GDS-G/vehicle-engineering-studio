@@ -8,6 +8,7 @@ import json
 import subprocess
 import sys
 import time
+from dataclasses import replace
 from uuid import uuid4
 
 import pytest
@@ -41,6 +42,8 @@ def project_blueprint(spec, outlines, slug):
     return Record(purpose="preliminary_test", spec=spec, outlines=outlines, slug=slug)
 
 def quick_check(blueprint, plan=True):
+    if blueprint.slug == "unclear":
+        raise GeneratorError("views_disagree", "The views do not fit together")
     missing = []
     if blueprint.spec.wheelbase_mm is None:
         missing = [Item(code="missing", field="wheelbase_mm", sentence="The wheelbase is missing")]
@@ -247,6 +250,38 @@ def test_a_job_that_can_only_fail_is_refused_at_once(vehicle, tmp_path):
         vehicle.submit("params", params=None)
     (tmp_path / "git-stand-in").rmdir()
     refused("invalid_params", vehicle.submit, "params", params={"colour": "red"})
+
+
+def test_a_refusal_of_the_generator_reaches_the_person(vehicle, tmp_path):
+    vehicle.save("unclear")
+    with TestClient(create_app(tmp_path / "projects", TOKEN, run_jobs=False)) as client:
+        client.headers["Authorization"] = f"Bearer {TOKEN}"
+        answer = client.get(f"/v1/projects/{vehicle.id}/vehicle-check")
+        assert (answer.status_code, answer.json()["error"]["code"]) == (422, "views_disagree")
+    assert "do not fit" in refused("views_disagree", vehicle.submit)
+
+
+def test_others_can_save_during_the_check(vehicle, monkeypatch):
+    """A save during the check is not blocked, and the job is then refused as stale."""
+    vehicle.save()
+    checked = []
+
+    def slow(project, _folder):
+        checked.append(project.revision)
+        vehicle.save(front_track_mm=1600)
+
+    kind = module.JOB_TYPES["vehicle-build"]
+    monkeypatch.setitem(module.JOB_TYPES, "vehicle-build", replace(kind, check_project=slow))
+    refused("stale_revision", vehicle.submit)
+    assert (checked, vehicle.revision, vehicle.jobs.list(vehicle.id)) == ([1], 2, [])
+
+
+@pytest.mark.parametrize("bad", [("", 0, 1), ("x", 0, 0), ("x", -1, 2), ("x", 0.5, 2), ("x", 3, 2)])
+def test_bad_progress_is_ignored(tmp_path, bad):
+    context = module.JobContext(params=None, output=tmp_path / "output", attempt=1)
+    context.progress("Good", 1, 2)
+    context.progress(*bad)
+    assert json.loads((tmp_path / module.PROGRESS).read_text())["step"] == "Good"
 
 
 def test_a_graph_node_cannot_build_a_vehicle(vehicle):

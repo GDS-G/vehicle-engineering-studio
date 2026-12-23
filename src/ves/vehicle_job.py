@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib
 import importlib.util
 import re
+from contextlib import contextmanager
 from pathlib import Path
 from types import ModuleType
 from uuid import UUID
@@ -35,6 +36,17 @@ def generator() -> ModuleType:
     return importlib.import_module(GENERATOR)
 
 
+@contextmanager
+def refusals():
+    """The generator refuses with a GeneratorError. Here that is an error with the same code."""
+    from ves.generators.build import GeneratorError
+
+    try:
+        yield
+    except GeneratorError as error:
+        raise DomainError(error.code, error.message) from error
+
+
 def slug(name: str) -> str:
     found = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:80].strip("-")
     return found or "vehicle"
@@ -51,14 +63,16 @@ def check(project: Snapshot, folder: Path, plan: bool = False) -> VehicleCheck:
         return VehicleCheck(
             revision=project.revision, buildable=False, complete=True, missing=[NO_SPECIFICATION]
         )
-    source = blueprint(project)
-    found = generator().quick_check(source, plan=plan)
+    with refusals():
+        source = blueprint(project)
+        found = generator().quick_check(source, plan=plan)
+        unsuitable = generator().unsuitable_folder(source.purpose, folder)
     lists = ("missing", "assumptions", "conflicts", "left_out")
     return VehicleCheck(
         revision=project.revision,
         buildable=found.buildable,
         complete=plan,
-        unsuitable_folder=generator().unsuitable_folder(source.purpose, folder),
+        unsuitable_folder=unsuitable,
         **{name: [item.model_dump() for item in getattr(found, name)] for name in lists},
     )
 
@@ -81,18 +95,18 @@ def vehicle_check(
 
 def build(context) -> dict:
     """Worker. A build whose checks fail still returns, with everything that was built."""
-    from ves.generators.build import GeneratorError
     from ves.jobs import JobFailure
 
     made = generator()
     try:
-        report = made.build_vehicle(
-            blueprint(context.project),
-            context.output,
-            timeout_s=context.timeout_s,
-            progress=context.progress,
-        )
-    except (GeneratorError, DomainError) as error:
+        with refusals():
+            report = made.build_vehicle(
+                blueprint(context.project),
+                context.output,
+                timeout_s=context.timeout_s,
+                progress=context.progress,
+            )
+    except DomainError as error:
         raise JobFailure(error.code, error.message) from error
     summary = made.summary(report)
     if (result := summary.get("result")) not in RESULTS:

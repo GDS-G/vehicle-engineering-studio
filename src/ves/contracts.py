@@ -383,6 +383,12 @@ class JobProgress(Contract):
     total: Annotated[int, Field(ge=1)]
     step: Annotated[str, Field(min_length=1, max_length=200)]
 
+    @model_validator(mode="after")
+    def check(self):
+        if self.done > self.total:
+            raise ValueError("done is over total")
+        return self
+
 
 class Job(Contract):
     """succeeded, failed and cancelled are final. new_revision is set only if a job committed.
