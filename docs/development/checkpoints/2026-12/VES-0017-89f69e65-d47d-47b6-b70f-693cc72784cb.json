@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0017",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "PR 120 is merged into claude/desktop/parent as 7b0f91e9913d05dcafad6112f996ae5214e9b410.",
+    "The Build tab lists quality concerns with a crop of the drawing beside the model; a CAD job starts with a time limit of 10 minutes again."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base ea200d4f50e92427dbc735d5d8f7026725f91287",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "The Build button stays off until the generator's job functions are in main."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "89f69e65-d47d-47b6-b70f-693cc72784cb",
+  "timestamp_utc": "2026-12-23T19:54:00.377764+00:00",
+  "branch": "claude/desktop/parent",
+  "source_sha": "7b0f91e9913d05dcafad6112f996ae5214e9b410",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
