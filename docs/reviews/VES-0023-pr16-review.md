@@ -42,3 +42,15 @@ workflow will fail on the pull request from the core parent into `main`.
   VES-0021 claim released until the core parent is merged.
 - **Rest of the combination:** PR 16 plus the core parent merges without conflicts. Lint, format, contracts and all
   394 Python tests pass on Linux with Blender required. The native window was not tested.
+
+## Retest at `e91dcfc2e633a98c742178d993a82f79f3e53695`
+
+**Verdict: pass. No finding is open on PR 16.** The only changes are one checkpoint and
+`apps/desktop/src/contracts.gen.ts` added to the VES-0012 paths. This is simpler than the change suggested above,
+because VES-0015 integrates VES-0012 and VES-0021 keeps its claim. Checked in a separate clone:
+
+- The core parent takes this commit, regenerates the file, builds the desktop app, records a checkpoint and passes.
+- Changing another desktop file there is still refused.
+- A VES-0021 child started after that merge can change the desktop app and passes.
+
+D15-1 stays open until the core parent has the regenerated file. GitHub CI was still running on this commit.
