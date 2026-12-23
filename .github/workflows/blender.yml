@@ -5,6 +5,7 @@ on:
       - 'src/ves/assembly.py'
       - 'src/ves/cad/**'
       - 'src/ves/mesh/**'
+      - 'src/ves/process.py'
       - 'workers/**'
       - 'tests/mesh/**'
       - 'fixtures/cad/**'

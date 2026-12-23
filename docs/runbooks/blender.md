@@ -62,8 +62,8 @@ digest is not the BREP artifact that the part declares. `cad_sources` in the rep
 digest as verified. Any other shape is listed with `"verified": false`: the export can still pass, but
 nothing proves that the right shape was supplied.
 
-`timeout` and `cancelled` (a function polled every 0.1 s) stop Blender. `memory_mb` caps it on Linux,
-8192 by default.
+`timeout` and `cancelled` (a function polled every 0.1 s) stop Blender and every program it started.
+`memory_mb`, 8192 by default, caps it on Windows and Linux through `ves.process`. macOS has no limit.
 
 ## How it works
 
@@ -118,5 +118,6 @@ unknown extensions or unused meshes, is a finding.
 - Materials are exported double-sided.
 - The job holds all geometry as JSON text. In the same trial
   325,656 triangles took 17.5 MB and about 30 s in all on Linux. A full vehicle is not measured.
-- Windows has no memory limit, only the time limit and cancellation.
+- On Linux the memory limit is the address space of each process. On Windows it covers Blender and its
+  child processes together.
 - The synthetic assembly is not a vehicle, and a pass does not approve one.

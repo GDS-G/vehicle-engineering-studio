@@ -6,6 +6,7 @@ import json
 import math
 import os
 import sys
+import time
 from pathlib import Path
 from uuid import UUID
 
@@ -27,6 +28,7 @@ from ves.mesh.check import GlbError, check_glb
 from ves.mesh.fixture import synthetic_assembly, synthetic_shapes
 from ves.mesh.job import Tolerance
 from ves.mesh.tessellate import PartShape, build_job, load_brep, tessellate
+from ves.process import MEMORY_LIMITED
 
 pytestmark = [
     pytest.mark.cad,
@@ -336,20 +338,36 @@ def test_blender_process_is_limited(blender, source, tmp_path, monkeypatch):
     assert "TOKEN None" in (tmp_path / "broken" / "blender.log").read_text("utf-8")
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="The memory limit is only applied on Linux")
+@pytest.mark.skipif(not MEMORY_LIMITED, reason="No memory limit on this system")
 def test_blender_memory_is_limited(blender, source, tmp_path):
     greedy = tmp_path / "greedy.py"
-    greedy.write_text(
-        "import importlib.util, sys\n"
-        f"spec = importlib.util.spec_from_file_location('worker', {str(bridge.WORKER)!r})\n"
-        "worker = importlib.util.module_from_spec(spec)\n"
-        "spec.loader.exec_module(worker)\n"
-        "worker.limit_memory(4096)\n"
-        "block = bytearray(5 * 1024**3)\n"
-    )
-    with pytest.raises(BridgeError, match="MemoryError"):
-        run_blender(source[1], tmp_path / "greedy", worker=greedy)
+    greedy.write_text("block = bytearray(5 * 1024**3)\nprint('ALLOCATED', flush=True)\n")
+    with pytest.raises(BridgeError, match="exit code"):
+        run_blender(source[1], tmp_path / "greedy", worker=greedy, memory_mb=4096)
     failure(tmp_path / "greedy")
+    log = (tmp_path / "greedy" / "blender.log").read_text("utf-8")
+    assert "MemoryError" in log and "ALLOCATED" not in log
+
+
+@pytest.mark.parametrize("ending", ["import time; time.sleep(60)", "raise ValueError('stop')"])
+def test_programs_started_by_blender_are_stopped(blender, source, tmp_path, ending):
+    beat = tmp_path / "beat.txt"
+    child = (
+        "import time\nfor _ in range(600):\n"
+        f"    open({str(beat)!r}, 'a').write('x')\n    time.sleep(0.05)"
+    )
+    script = tmp_path / "parent.py"
+    script.write_text(
+        "import os, subprocess, time\n"
+        f"subprocess.Popen([{sys.executable!r}, '-c', {child!r}])\n"
+        f"while not os.path.exists({str(beat)!r}):\n    time.sleep(0.05)\n"
+        f"{ending}\n"
+    )
+    with pytest.raises(BridgeError):
+        run_blender(source[1], tmp_path / "out", worker=script, timeout=60, cancelled=beat.is_file)
+    size = beat.stat().st_size
+    time.sleep(0.5)
+    assert beat.stat().st_size == size
 
 
 def test_native_crash_report_is_kept(blender, source, tmp_path):

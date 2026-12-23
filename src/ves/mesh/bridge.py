@@ -19,6 +19,7 @@ from ves.mesh.check import check_glb
 from ves.mesh.job import MeshJob, Tolerance, write_job
 from ves.mesh.tessellate import PartShape, build_job
 from ves.mesh.toolchain import BLENDER_VERSION, ToolchainError, find_blender, find_validator
+from ves.process import Worker
 
 
 def _find_worker() -> Path:
@@ -66,24 +67,19 @@ def _write_failure(folder: Path, job_sha256: str, stage: str, error: Exception):
     )
 
 
-def _wait(process: subprocess.Popen, timeout: float, cancelled: Callable[[], bool] | None) -> int:
+def _wait(worker: Worker, timeout: float, cancelled: Callable[[], bool] | None) -> int:
     deadline = time.monotonic() + timeout
-    try:
-        while True:
-            try:
-                return process.wait(timeout=0.1)
-            except subprocess.TimeoutExpired:
-                if cancelled and cancelled():
-                    raise BridgeError("Blender was cancelled by the caller") from None
-                if time.monotonic() >= deadline:
-                    raise BridgeError(f"Blender exceeded {timeout:g} s and was stopped") from None
-    finally:
-        if process.poll() is None:
-            process.kill()
-            process.wait()
+    while True:
+        try:
+            return worker.wait(0.1)
+        except subprocess.TimeoutExpired:
+            if cancelled and cancelled():
+                raise BridgeError("Blender was cancelled by the caller") from None
+            if time.monotonic() >= deadline:
+                raise BridgeError(f"Blender exceeded {timeout:g} s and was stopped") from None
 
 
-def _start_blender(blender, worker, job_path, glb, timeout, cancelled, memory_mb):
+def _start_blender(blender, script, job_path, glb, timeout, cancelled, memory_mb):
     output = glb.parent
     log_path = output / "blender.log"
     with tempfile.TemporaryDirectory(prefix="ves-blender-", ignore_cleanup_errors=True) as home:
@@ -98,20 +94,20 @@ def _start_blender(blender, worker, job_path, glb, timeout, cancelled, memory_mb
             "BLENDER_USER_RESOURCES": home,
         }
         command = [str(blender), "--background", "--factory-startup", "--disable-autoexec"]
-        command += ["--offline-mode", "--python-exit-code", "3", "--python", str(worker), "--"]
-        command += ["--job", str(job_path), "--output", str(glb), "--memory-mb", str(memory_mb)]
+        command += ["--offline-mode", "--python-exit-code", "3", "--python", str(script), "--"]
+        command += ["--job", str(job_path), "--output", str(glb)]
         try:
             # Writing straight to the log keeps Blender's output even when it is stopped.
             with log_path.open("wb") as log:
-                process = subprocess.Popen(
+                worker = Worker(
                     command,
-                    cwd=home,
+                    cwd=Path(home),
                     env=environment,
-                    stdin=subprocess.DEVNULL,
-                    stdout=log,
-                    stderr=subprocess.STDOUT,
+                    log=log,
+                    memory_bytes=memory_mb * 1024**2 or None,
                 )
-                code = _wait(process, timeout, cancelled)
+                with worker:  # Leaving it stops Blender and everything it started.
+                    code = _wait(worker, timeout, cancelled)
         finally:
             for crash in Path(home).glob("*.crash.txt"):
                 shutil.copyfile(crash, output / crash.name)
@@ -134,8 +130,9 @@ def run_blender(
 ) -> Export:
     """Write job.json and assembly.unverified.glb into a new folder.
 
-    cancelled is polled every 0.1 s and stops Blender when it returns True. memory_mb applies on
-    Linux only, and 0 removes the limit. Any failure leaves report.json with status fail.
+    cancelled is polled every 0.1 s and stops Blender when it returns True. memory_mb caps
+    Blender on Windows and Linux, and 0 removes the limit. Any failure leaves report.json with
+    status fail.
     """
     blender = find_blender()
     if blender is None:
