@@ -28,6 +28,12 @@ average is 9.40, 9.95 and 0.35 mm. The size checks see such a fault only at the 
 
 A wall of 0.01 mm or less is reported as about 200 mm, because its two sides are joined into one hit.
 
+## G82-4, medium: the corners miss the traced plan line
+
+First seen by the lead. On the invented traced sedan the outer edge of the built body is up to 23 mm too wide and 18 mm too narrow at
+the nose corner, and up to 23 mm too wide at the tail corner. These are the smaller differences along X or Y, so the shortest distance
+is somewhat less. The report says at most 2.4 mm and `pass`. It leaves 26 of 98 places unmeasured.
+
 ## Not measured, but pass
 
 This is fine for a section. A side or plan silhouette that has lost most of its places should make the result `incomplete`.
