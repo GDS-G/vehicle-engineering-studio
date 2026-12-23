@@ -4,14 +4,17 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
-import type { AssemblyData } from './api';
+import type { AssemblyData, Instance } from './api';
 import { PLANES, raise, toPlane, type Drawing, type FixedView, type Point } from './drawing';
+import { SHARP, shapeOf, type Shape, type Shapes } from './exported';
 import { localMatrix, partOf, worldMatrices, type Vec3 } from './model';
 
 export type View = 'iso' | FixedView;
 export type Pick = { instanceId: string; point: Vec3; snapped: boolean };
 export type SceneState = {
   assembly: AssemblyData;
+  /** Exported shapes by instance. Parts without one are drawn as see-through placeholders. */
+  shapes?: Shapes;
   selectedId: string | null;
   shown: Set<string>;
   explode: number;
@@ -23,12 +26,43 @@ export type SceneState = {
   points: Pick[];
   /** A picture for the current fixed view. While it is shown, the view cannot rotate. */
   drawing?: { view: FixedView; sheet: Drawing; marking: boolean };
+  outline?: TracedLine;
 };
+/** An outline in a fixed view. All points are millimetres right and up in that view. */
+export type TracedLine = {
+  view: FixedView;
+  points: Point[];
+  corners: number[];
+  /** The line is finished, so a press beside it adds nothing. */
+  done: boolean;
+  line: Point[];
+  /** The other half of a plan outline. It is only shown. */
+  mirror: Point[];
+  /** Where the line crosses itself, or two points coincide. */
+  wrong?: Point;
+  /** Places where a point is missing. */
+  doubts: Point[];
+  selected: number | null;
+  /** Presses on the view edit the outline instead of picking parts. */
+  editing: boolean;
+};
+export type OutlineEvent =
+  | { type: 'point'; index: number }
+  | { type: 'drag'; index: number; at: Point; done: boolean }
+  | { type: 'click'; at: Point }
+  /** A double click, and how many millimetres away from the line still counts as on it. */
+  | { type: 'double'; at: Point; reach: number };
 
 const SELECT = 0x0a5fa8;
 const EDGE = 0x3b4246;
 const MARK = 0xa3123f;
+const TRACE = 0x6b2fb3;
+const DOUBT = 0xd99000;
+const WRONG = 0xb3261e;
+/** How near a press must be to a point or line of the outline, in screen pixels. */
+const REACH = 9;
 const GRID = 500;
+const BARE = 0xb5babb; // A part without a material.
 const DIRECTION: Record<View, Vec3> = {
   iso: [1, 0.85, 0.62],
   front: [1, 0, 0],
@@ -40,12 +74,14 @@ const DIRECTION: Record<View, Vec3> = {
   under: [1e-4, 0, -1],
 };
 
-type Solid = { mesh: THREE.Mesh; edges: THREE.LineSegments; offset: THREE.Vector3 };
+/** real is true for an exported shape, and false for a placeholder. */
+type Solid = { mesh: THREE.Mesh; edges: THREE.LineSegments; offset: THREE.Vector3; real: boolean };
 
 export class StudioScene {
   onPick: (pick: Pick | null) => void = () => {};
   /** A click on the picture, in millimetres right and up in the view. */
   onMark: (at: Point) => void = () => {};
+  onOutline: (event: OutlineEvent) => void = () => {};
   /** The fixed view the camera looks along, or null after it is rotated or in perspective. */
   onView: (view: FixedView | null) => void = () => {};
   onHover: (instanceId: string | null) => void = () => {};
@@ -67,6 +103,9 @@ export class StudioScene {
   private state: SceneState | null = null;
   private frameRequest = 0;
   private pressed: { x: number; y: number } | null = null;
+  /** The outline point under the pointer when it was pressed. */
+  private held: { index: number; dragged: boolean } | null = null;
+  private round = roundTexture();
   private observer: ResizeObserver;
   private abort = new AbortController();
   private size = { width: 1, height: 1 };
@@ -109,26 +148,58 @@ export class StudioScene {
     this.look('iso');
 
     const { signal } = this.abort;
-    canvas.addEventListener('pointerdown', (e) => (this.pressed = { x: e.clientX, y: e.clientY }), {
-      signal,
-    });
+    canvas.addEventListener(
+      'pointerdown',
+      (e) => {
+        this.pressed = { x: e.clientX, y: e.clientY };
+        const index = e.button === 0 ? this.outlinePoint(e) : null;
+        if (index === null) return;
+        // This listener runs before the camera's own, so dragging a point does not move the view.
+        this.controls.enabled = false;
+        this.held = { index, dragged: false };
+        canvas.setPointerCapture(e.pointerId);
+      },
+      { signal, capture: true },
+    );
     canvas.addEventListener(
       'pointerup',
       (e) => {
         const start = this.pressed;
         this.pressed = null;
+        const held = this.release();
+        if (held) return this.drop(held, e);
         if (e.button !== 0 || !start) return;
         // A drag orbits the camera, so only a still press picks.
         if (Math.hypot(e.clientX - start.x, e.clientY - start.y) >= 4) return;
-        const drawing = this.state?.drawing;
-        if (drawing?.marking) this.onMark(this.onPlane(e, drawing.view));
+        const { drawing, outline } = this.state ?? {};
+        if (outline?.editing) this.onOutline({ type: 'click', at: this.onPlane(e, outline.view) });
+        else if (drawing?.marking) this.onMark(this.onPlane(e, drawing.view));
         else this.onPick(this.pick(e));
       },
       { signal },
     );
     canvas.addEventListener(
       'pointermove',
-      (e) => !e.buttons && this.onHover(this.hit(e)?.id ?? null),
+      (e) => {
+        const { held, pressed } = this;
+        const outline = this.state?.outline;
+        if (held && pressed && outline) {
+          held.dragged ||= Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) >= 4;
+          if (held.dragged) this.drop(held, e, false);
+        } else if (outline?.editing) {
+          if (!e.buttons) this.canvas.style.cursor = this.outlinePoint(e) === null ? this.cursor() : 'move';
+        } else if (!e.buttons) this.onHover(this.hit(e)?.id ?? null);
+      },
+      { signal },
+    );
+    canvas.addEventListener('pointercancel', () => this.release(), { signal });
+    canvas.addEventListener(
+      'dblclick',
+      (e) => {
+        const outline = this.state?.outline;
+        if (!outline?.editing || this.outlinePoint(e) !== null) return;
+        this.onOutline({ type: 'double', at: this.onPlane(e, outline.view), reach: REACH * this.perPixel() });
+      },
       { signal },
     );
     canvas.addEventListener('pointerleave', () => this.onHover(null), { signal });
@@ -147,6 +218,36 @@ export class StudioScene {
     this.renderer.dispose();
   }
 
+  private release() {
+    const held = this.held;
+    this.held = null;
+    this.controls.enabled = true;
+    return held;
+  }
+
+  /** A pressed outline point was moved, or only clicked. */
+  private drop({ index, dragged }: { index: number; dragged: boolean }, e: MouseEvent, done = true) {
+    const outline = this.state?.outline;
+    if (!outline?.editing || index >= outline.points.length) return;
+    if (dragged) this.onOutline({ type: 'drag', index, at: this.onPlane(e, outline.view), done });
+    else this.onOutline({ type: 'point', index });
+  }
+
+  /** The outline point under the pointer, while the outline is being edited. */
+  private outlinePoint(e: MouseEvent): number | null {
+    const outline = this.state?.outline;
+    if (!outline?.editing) return null;
+    const at = this.onPlane(e, outline.view);
+    const gaps = outline.points.map((p) => Math.hypot(p[0] - at[0], p[1] - at[1]));
+    const nearest = gaps.indexOf(Math.min(...gaps));
+    return nearest >= 0 && gaps[nearest] <= REACH * this.perPixel() ? nearest : null;
+  }
+
+  private cursor() {
+    const { aiming, drawing, outline } = this.state!;
+    return aiming || drawing?.marking || (outline?.editing && !outline.done) ? 'crosshair' : 'default';
+  }
+
   invalidate = () => {
     if (!this.frameRequest) this.frameRequest = requestAnimationFrame(() => this.render());
   };
@@ -154,13 +255,19 @@ export class StudioScene {
   update(next: SceneState) {
     const last = this.state;
     this.state = next;
-    if (last?.assembly !== next.assembly) this.build(next.assembly);
+    // Points were added or removed while one was held, so its number may belong to another point now.
+    if (this.held && last?.outline?.points.length !== next.outline?.points.length) {
+      this.release();
+      this.pressed = null;
+    }
+    if (last?.assembly !== next.assembly || last?.shapes !== next.shapes) this.build(next);
     if (last?.ortho !== next.ortho) this.setProjection(next.ortho);
     this.place();
     if (last && last.explode !== next.explode) this.follow(1 + last.explode, 1 + next.explode);
     this.hang();
     this.decorate();
-    this.canvas.style.cursor = next.aiming || next.drawing?.marking ? 'crosshair' : 'default';
+    if (!this.held) this.canvas.style.cursor = this.cursor();
+    if (next.outline?.editing && !last?.outline?.editing) this.onHover(null);
     this.invalidate();
   }
 
@@ -212,15 +319,25 @@ export class StudioScene {
       }
     }
     if (box.isEmpty()) return;
-    const sphere = box.getBoundingSphere(new THREE.Sphere());
-    const radius = Math.max(sphere.radius, 60);
+    const center = box.getCenter(new THREE.Vector3());
+    const half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
     const direction = this.camera.position.clone().sub(this.controls.target).normalize();
-    this.controls.target.copy(sphere.center);
-    const aspect = Math.min(1, this.size.width / this.size.height);
-    const angle = THREE.MathUtils.degToRad(this.perspective.fov / 2);
-    const distance = (radius / Math.sin(angle) / aspect) * 0.76;
-    this.camera.position.copy(sphere.center).addScaledVector(direction, distance);
-    if (this.camera === this.flat) this.setFlatHeight((radius * 1.8) / aspect);
+    const aspect = this.size.width / this.size.height;
+    const slope = Math.tan(THREE.MathUtils.degToRad(this.perspective.fov / 2));
+    const turn = this.camera.quaternion.clone().invert();
+    let height = 60; // Half of what the view must show, so that a tiny part is not blown up.
+    let distance = height / slope;
+    for (const x of [-1, 1])
+      for (const y of [-1, 1])
+        for (const z of [-1, 1]) {
+          const corner = new THREE.Vector3(x, y, z).multiply(half).applyQuaternion(turn);
+          const reach = Math.max(Math.abs(corner.y), Math.abs(corner.x) / aspect) * 1.12;
+          height = Math.max(height, reach);
+          distance = Math.max(distance, reach / slope + corner.z);
+        }
+    this.controls.target.copy(center);
+    this.camera.position.copy(center).addScaledVector(direction, distance);
+    if (this.camera === this.flat) this.setFlatHeight(height * 2);
     this.controls.update();
     this.invalidate();
   }
@@ -359,58 +476,69 @@ export class StudioScene {
     this.overlay.clear();
   }
 
-  /** One placeholder per instance: a box, or a cylinder for wheels, that exactly fills the bounds. */
-  private build(assembly: AssemblyData) {
+  private build(state: SceneState) {
     const first = this.solids.size === 0;
     this.clear();
-    for (const item of assembly.instances) {
-      const part = partOf(assembly, item);
-      let geometry: THREE.BufferGeometry;
-      if (part.bounds) {
-        const low = new THREE.Vector3(...part.bounds.minimum_mm);
-        const high = new THREE.Vector3(...part.bounds.maximum_mm);
-        const span = high.clone().sub(low).max(new THREE.Vector3(0.1, 0.1, 0.1));
-        const center = low.clone().add(high).multiplyScalar(0.5);
-        geometry =
-          part.family === 'wheel'
-            ? new THREE.CylinderGeometry(0.5, 0.5, 1, 40)
-            : new THREE.BoxGeometry(1, 1, 1);
-        geometry.scale(span.x, span.y, span.z);
-        geometry.translate(center.x, center.y, center.z);
-      } else {
-        geometry = new THREE.OctahedronGeometry(45);
-      }
-      const slot = part.material_slots.find((s) => s.material_id !== null);
-      const paint = assembly.materials.find((m) => m.material_id === slot?.material_id);
-      const seeThrough = (paint?.transmission ?? 0) > 0.3 || !part.bounds;
-      const material = new THREE.MeshLambertMaterial({
-        color: paint
-          ? new THREE.Color().setRGB(
-              paint.base_color_rgba[0],
-              paint.base_color_rgba[1],
-              paint.base_color_rgba[2],
-              THREE.LinearSRGBColorSpace,
-            )
-          : 0xb5babb,
-        transparent: seeThrough,
-        opacity: seeThrough ? 0.38 : 1,
-        depthWrite: !seeThrough,
-        polygonOffset: true,
-        polygonOffsetFactor: 1,
-        polygonOffsetUnits: 1,
-      });
-      const mesh = new THREE.Mesh(geometry, material);
+    for (const item of state.assembly.instances) {
+      const shape = shapeOf(state.shapes, item);
+      const mesh = shape ? this.exported(shape) : this.placeholder(state, item);
       mesh.matrixAutoUpdate = false;
       mesh.userData.id = item.instance_id;
       const edges = new THREE.LineSegments(
-        new THREE.EdgesGeometry(geometry, 25),
+        shape?.edges ?? new THREE.EdgesGeometry(mesh.geometry, SHARP),
         new THREE.LineBasicMaterial({ color: EDGE }),
       );
       mesh.add(edges);
       this.scene.add(mesh);
-      this.solids.set(item.instance_id, { mesh, edges, offset: new THREE.Vector3() });
+      this.solids.set(item.instance_id, { mesh, edges, offset: new THREE.Vector3(), real: !!shape });
     }
-    if (first && assembly.instances.length) queueMicrotask(() => this.fit());
+    if (first && state.assembly.instances.length) queueMicrotask(() => this.fit());
+  }
+
+  private paint(color: THREE.ColorRepresentation, seeThrough: boolean, side: THREE.Side = THREE.FrontSide) {
+    return new THREE.MeshLambertMaterial({
+      color,
+      side,
+      transparent: seeThrough,
+      opacity: seeThrough ? 0.38 : 1,
+      depthWrite: !seeThrough,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
+    });
+  }
+
+  private exported({ geometry, materials }: Shape) {
+    return new THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]>(
+      geometry,
+      materials.map((m) => this.paint(m.color ?? BARE, m.seeThrough, m.side)),
+    );
+  }
+
+  /** A box, or a cylinder for wheels, that exactly fills the bounds. */
+  private placeholder({ assembly, shapes }: SceneState, item: Instance) {
+    const part = partOf(assembly, item);
+    let geometry: THREE.BufferGeometry;
+    if (part.bounds) {
+      const low = new THREE.Vector3(...part.bounds.minimum_mm);
+      const high = new THREE.Vector3(...part.bounds.maximum_mm);
+      const span = high.clone().sub(low).max(new THREE.Vector3(0.1, 0.1, 0.1));
+      const center = low.clone().add(high).multiplyScalar(0.5);
+      geometry =
+        part.family === 'wheel'
+          ? new THREE.CylinderGeometry(0.5, 0.5, 1, 40)
+          : new THREE.BoxGeometry(1, 1, 1);
+      geometry.scale(span.x, span.y, span.z);
+      geometry.translate(center.x, center.y, center.z);
+    } else {
+      geometry = new THREE.OctahedronGeometry(45);
+    }
+    const slot = part.material_slots.find((s) => s.material_id !== null);
+    const paint = assembly.materials.find((m) => m.material_id === slot?.material_id);
+    const seeThrough = (paint?.transmission ?? 0) > 0.3 || !part.bounds || shapes !== undefined;
+    const [r, g, b] = paint?.base_color_rgba ?? [];
+    const color = paint ? new THREE.Color().setRGB(r!, g!, b!, THREE.LinearSRGBColorSpace) : BARE;
+    return new THREE.Mesh(geometry, this.paint(color, seeThrough));
   }
 
   private place() {
@@ -419,7 +547,7 @@ export class StudioScene {
     const all = new THREE.Box3();
     const centers = new Map<string, THREE.Vector3>();
     for (const [id, { mesh }] of this.solids) {
-      mesh.geometry.computeBoundingBox();
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
       const box = mesh.geometry.boundingBox!.clone().applyMatrix4(world.get(id)!);
       all.union(box);
       centers.set(id, box.getCenter(new THREE.Vector3()));
@@ -480,6 +608,8 @@ export class StudioScene {
         dashed ? 1.5 : 2.5,
         dashed,
       );
+      // A real shape has too many edges to show the hidden ones as well.
+      line.material.depthTest = solid.real;
       line.applyMatrix4(matrix);
       this.overlay.add(line);
     };
@@ -526,8 +656,9 @@ export class StudioScene {
       this.overlay.add(this.fat([...marks[0].toArray(), ...marks[1].toArray()], MARK, 2));
     }
     for (const at of marks) dot(at, MARK, 9);
-    drawing?.sheet.marks.forEach((pixel, i) => {
-      const at = new THREE.Vector3(...raise(drawing.view, toPlane(drawing.sheet, pixel)));
+    const marked = this.state!.outline?.editing ? [] : (drawing?.sheet.marks ?? []);
+    marked.forEach((pixel, i) => {
+      const at = new THREE.Vector3(...raise(drawing!.view, toPlane(drawing!.sheet, pixel)));
       dot(at, 0xffffff, 11);
       dot(at, MARK, 7);
       const letter = this.letter('AB'[i], MARK);
@@ -538,6 +669,42 @@ export class StudioScene {
       this.letters.push(letter);
       this.overlay.add(letter);
     });
+    if (this.state!.outline) this.trace(this.state!.outline);
+  }
+
+  /** The traced outline. Corners are square, smooth points are round. */
+  private trace({ view, points, corners, line, mirror, wrong, doubts, selected }: TracedLine) {
+    const place = (p: Point) => new THREE.Vector3(...raise(view, p));
+    for (const [flat, width] of [[mirror, 1], [line, 2]] as const) {
+      const path = flat.map((p) => raise(view, p));
+      if (path.length > 1) this.overlay.add(this.fat(path.slice(1).flatMap((p, i) => [...path[i], ...p]), TRACE, width));
+    }
+    const dots = (at: Point[], color: number, size: number, square: boolean) => {
+      if (!at.length) return;
+      const material = new THREE.PointsMaterial({
+        color,
+        size,
+        map: square ? null : this.round,
+        sizeAttenuation: false,
+        depthTest: false,
+        transparent: true,
+      });
+      const marks = new THREE.Points(new THREE.BufferGeometry().setFromPoints(at.map(place)), material);
+      marks.renderOrder = 6;
+      this.overlay.add(marks);
+    };
+    const square = new Set(corners);
+    for (const [corner, size] of [[false, 9], [true, 8]] as const) {
+      const some = points.filter((_, i) => square.has(i) === corner && i !== selected);
+      dots(some, 0xffffff, size + 3, corner);
+      dots(some, TRACE, size, corner);
+    }
+    dots(doubts, DOUBT, 13, false);
+    if (wrong) dots([wrong], WRONG, 15, false);
+    if (selected !== null && points[selected]) {
+      dots([points[selected]], 0xffffff, 17, square.has(selected));
+      dots([points[selected]], SELECT, 13, square.has(selected));
+    }
   }
 
   private setProjection(ortho: boolean) {
@@ -581,7 +748,7 @@ export class StudioScene {
     this.invalidate();
   }
 
-  private aim(event: PointerEvent) {
+  private aim(event: MouseEvent) {
     const box = this.canvas.getBoundingClientRect();
     const pointer = new THREE.Vector2(
       ((event.clientX - box.left) / box.width) * 2 - 1,
@@ -591,7 +758,7 @@ export class StudioScene {
     return pointer;
   }
 
-  private onPlane(event: PointerEvent, view: FixedView): Point {
+  private onPlane(event: MouseEvent, view: FixedView): Point {
     this.aim(event);
     const [right, up] = [PLANES[view].right, PLANES[view].up].map((v) => new THREE.Vector3(...v));
     const at = new THREE.Vector3();
@@ -649,4 +816,14 @@ export class StudioScene {
     this.renderer.clearDepth();
     this.renderer.render(this.triad, this.triadCamera);
   }
+}
+
+function roundTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 32;
+  const ink = canvas.getContext('2d')!;
+  ink.fillStyle = '#fff';
+  ink.arc(16, 16, 15, 0, 2 * Math.PI);
+  ink.fill();
+  return new THREE.CanvasTexture(canvas);
 }

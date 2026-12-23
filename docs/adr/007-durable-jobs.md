@@ -37,6 +37,10 @@ parameter model and `"module:function"`. The function takes a `JobContext`, crea
 `context.output`, writes its files there and returns a JSON report. Raise `JobFailure` for a clear
 failure. The module is imported only in the worker, so CAD and Blender packages never load in the
 service. An optional `commit` function turns the result into one project command.
+A type that needs a program, not only a package, names what is missing with `check_ready`.
+A type with `uses_assembly` gets the assembly of the job's base revision. Revisions never change, so a
+later edit cannot reach a queued job. `check_assembly` can refuse an unsuitable one at submission.
+Such a type cannot build a graph node, because the node's fingerprint does not cover the assembly.
 Then regenerate `contracts/`.
 
 ## Generation graph
@@ -121,11 +125,36 @@ To go back to an older build, use the backup. All work done after the upgrade is
 - Existing revisions, retries and rollbacks are never rejected for a missing artifact. `inspect`
   reports each gap as an `artifact-missing` error instead. It checks presence only.
 - Artifacts live in `artifacts/` below the data directory and are shared by all its projects. Only
-  jobs and local Python code can add them; upload and download are not exposed yet.
+  jobs and local Python code can add them; upload is not exposed.
 
 A type that can clash with the project sets `needs_commit`. It is asked at submission, so a job that can
 never succeed is refused before it runs, and again inside the success transaction. `cad-recipe` uses it
 so that one part ID and revision can mean only one recipe. See docs/runbooks/cad.md.
+
+### Job files over REST
+
+`GET /v1/jobs/{job_id}/artifacts/{name}` returns one output file of a job, with the same bearer token as
+every other route. `name` is only compared with the files in the job record, so a request can never give
+a path. The whole file is read and checked against its digest and the 16 MiB limit before the first byte
+is sent.
+
+The file is then sent in blocks of 64 KiB, so a slow or stalled download does not hold all of it in
+memory. The same open file is checked and sent, so replacing it has no effect. Another program could
+still write into it, so each block is compared with the check again before it is sent. If a block has
+changed, the connection is cut without sending it, and `Content-Length` shows that the file is
+incomplete.
+
+A stalled download keeps one connection and one open file until the client leaves, because sending has
+no time limit. On Windows an open file cannot be deleted.
+
+- The content type is always `application/octet-stream`, sent as an attachment with `nosniff`, so a
+  browser never opens a file as a page.
+- 404 `not_found`: no such job, or the job does not list that file.
+- 404 `artifact_missing`: the job lists the file, but it is no longer in the store.
+- 409 `artifact_corrupt`: the stored bytes do not match their digest.
+- 422 `artifact_limit`: the stored file has grown past the limit, so it is damaged.
+- 422 `unsafe_artifact`: the stored file is a link, which is never followed.
+- 503 `store_error`: the file cannot be read now.
 
 ## Worker processes
 

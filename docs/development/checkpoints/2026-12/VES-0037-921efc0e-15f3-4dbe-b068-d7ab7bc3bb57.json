@@ -1,0 +1,62 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Answers to findings P102-2 and P102-3 and to the lead's trial at 654840b. A bright rim beside a far darker side ends at the drop, not at its middle. pick upper or lower needs at least two listed edges. The mirror difference is null if a line was chosen because it agrees with its twin.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "Findings P102-2 and P102-3 of VES_Foundation_Review at 2879a83",
+    "Messages from the lead, 2026-12-23 17:42 UTC"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "66 passed, run in two parts"
+    },
+    {
+      "command": "The lead's two rows of brightness, with five assumed levels for the panel beyond them",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Mostly within 0.9 pixels of the drop, before 1.0 to 2.6. Exception: one row beside a panel nearly as dark as the far side stays 1.6 pixels off, at the middle of the rim."
+    },
+    {
+      "command": "Guided marks on 24 invented layouts",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Same as the table of ADR-010"
+    },
+    {
+      "command": "First version of this fix",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Two tests of painted arcs were 1.7 pixels off; the drop now counts only if it is large. Tests unchanged."
+    },
+    {
+      "command": "Guided mode at 654840b on one private set, run by the lead",
+      "result": "fail",
+      "exit_code": null,
+      "evidence": "Front 6 settled, 3 open; rear 9 settled, 2 open; none on a wrong edge, but two about 1.5 pixels off, fixed here. Reported by the lead, not seen by this task."
+    }
+  ],
+  "risks": [
+    "Not tried on real art since 654840b.",
+    "A highlight across an edge with strong contrast is measured half its width off; the stated error includes it.",
+    "P102-3: a twin can still settle an open line wrongly if the sides really differ by a few pixels; chosen_by and the runbook say so."
+  ],
+  "next_action": "The lead repeats both trials; VES_Foundation_Review retests PR 102.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "921efc0e-15f3-4dbe-b068-d7ab7bc3bb57",
+  "timestamp_utc": "2026-12-23T17:53:10.704041+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "19afbb26265221992bf23e2690b077c39de15c31",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -1,0 +1,65 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Ladder rails now follow their smoothed line within 0.5 mm, with a section at each bend; before, a rail that bends sharply strayed up to 14 mm. G35-6 fixed: the frame check also covers inner tube walls and the rear floor's outer edges. A blueprint value changed by more than 100 mm is a failed check. Floor height is compared in the front cabin, not at its highest place.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests -m 'not cad' without test_build.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "406 passed, 5 skipped on Linux"
+    },
+    {
+      "command": "pytest tests/generators/test_build.py, sedan and pickup in two runs",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Includes frames with solid tubes, without a rear half and without rear floor corners, which the checks refuse"
+    },
+    {
+      "command": "Frame build and frame checks on seven private ladder frames, local only",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Largest distance from the smoothed rail 0.48 mm; four of them failed the 3 mm limit before"
+    },
+    {
+      "command": "ruff check, ruff format --check, check_contracts, coordination check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    }
+  ],
+  "risks": [
+    "Most of the body shape is assumed until drawings are traced",
+    "Waves are not checked next to an extra line, and the ends of extra lines are not checked",
+    "Hood lines run to the windshield corners, so many given hood widths change by more than 100 mm and fail until traced lines shape the hood"
+  ],
+  "next_action": "CI and review by VES_Foundation_Review, then the blueprint change for traced lines.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "847bd4f1-8fbe-4392-ae40-f6482042e21b",
+  "timestamp_utc": "2026-12-23T10:20:58.813424+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "b5b1c504dc4a3b89868dceb5f9a645be20cc8ef8",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/generators.md",
+    "fixtures/generators/invented-ladder-pickup.json",
+    "fixtures/generators/invented-ladder-wagon.json",
+    "src/ves/generators/body.py",
+    "src/ves/generators/build.py",
+    "src/ves/generators/frame.py",
+    "tests/generators/test_build.py",
+    "tests/generators/test_plan.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import type { Hold } from './App';
 import { Dock } from './Dock';
 import {
   flatten,
@@ -11,11 +12,16 @@ import {
   type Point,
 } from './drawing';
 import { DrawingPanel, type DrawingTask } from './DrawingPanel';
+import { shapeOf } from './exported';
 import { Inspector } from './Inspector';
 import { EMPTY, number, subtree, vector, worldMatrices, type Vec3 } from './model';
+import { OutlinePanel, outlineKey } from './OutlinePanel';
+import { basisOf, fromFlat, kindOf, outlineView, toFlat } from './outline';
 import { remember } from './recent';
-import type { Pick, SceneState, StudioScene, View } from './scene';
+import type { OutlineEvent, Pick, SceneState, StudioScene, View } from './scene';
 import { Tree } from './Tree';
+import { useExport } from './useExport';
+import { undoKey, useOutline } from './useOutlines';
 import { draftValue, useProject } from './useProject';
 import { Viewport } from './Viewport';
 
@@ -29,23 +35,42 @@ const VIEWS: [View, string, string][] = [
   ['under', 'Under', '6'],
 ];
 
-export function Studio({ projectId, onClose }: { projectId: string; onClose: () => void }) {
+/** A press this near the centre plane means the centre plane, in millimetres. */
+const CENTRE = 20;
+
+type Props = { projectId: string; hold: RefObject<Hold>; onClose: () => void };
+
+export function Studio({ projectId, hold, onClose }: Props) {
   const state = useProject(projectId);
   const { latest, past, shown: data, draft } = state;
+  const exports = useExport(projectId, state.setNotice);
+  const { opened } = exports;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [isolated, setIsolated] = useState<string | null>(null);
   const [ortho, setOrtho] = useState(false);
   const [explode, setExplode] = useState(0);
+  const [placed, setPlaced] = useState(0);
   const [measuring, setMeasuring] = useState(false);
   const [points, setPoints] = useState<Pick[]>([]);
   // The fixed view the camera is in. The scene reports it, so a rotated view has none.
   const [view, setView] = useState<FixedView | null>(null);
   const [drawings, setDrawings] = useState<Partial<Record<FixedView, Drawing>>>({});
+  /** Views whose next picture is still being read. */
+  const [reading, setReading] = useState<Partial<Record<FixedView, boolean>>>({});
   const [drawingOpen, setDrawingOpen] = useState(false);
   const [drawingTask, setDrawingTask] = useState<DrawingTask>(null);
   const sheet = view ? drawings[view] : undefined;
   const drawn = sheet?.visible ? sheet : undefined;
+  const [sideOutline, planOutline] = [useOutline('side'), useOutline('plan')];
+  const flatView = outlineView(view);
+  const editor = flatView && kindOf(flatView) === 'plan' ? planOutline : sideOutline;
+  const { outline, done, act } = editor;
+  const editing = drawingTask === 'outline';
+  /** What to do if the person leaves without saving. */
+  const [leaving, setLeaving] = useState<{ leave: () => void } | null>(null);
+  const traced = outline.points.length > 0;
+  const unsaved = [sideOutline, planOutline].filter((e) => e.outline.points.length > 0).length;
   const scene = useRef<StudioScene | null>(null);
   const asked = useRef<Partial<Record<FixedView, number>>>({});
 
@@ -66,6 +91,22 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
   }, [project]);
   // A measurement belongs to the revision it was taken on.
   useEffect(() => setPoints([]), [project?.revision]);
+  // A new part can surround the camera, so show everything. The viewport's own effect runs before
+  // this one, so the scene already has the part.
+  useEffect(() => {
+    if (placed) scene.current?.fit();
+  }, [placed]);
+
+  useEffect(() => {
+    if (!unsaved) return setLeaving(null);
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    hold.current = (leave) => setLeaving({ leave });
+    return () => {
+      window.removeEventListener('beforeunload', warn);
+      hold.current = null;
+    };
+  }, [unsaved > 0, hold]);
 
   useEffect(() => setDrawingTask(null), [view, drawn?.visible, drawn?.image]);
 
@@ -82,9 +123,27 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
 
   const preview = !past && draft ? draftValue(draft) : null;
   const previewKey = preview?.join();
+  const tracedLine = useMemo<SceneState['outline']>(() => {
+    if (!flatView || (!traced && !editing)) return undefined;
+    const flat = (p: Point) => fromFlat(flatView, p);
+    const at = editor.wrong?.at;
+    return {
+      view: flatView,
+      points: outline.points.map(flat),
+      corners: outline.corners,
+      done,
+      line: editor.line.map(flat),
+      mirror: editor.kind === 'plan' ? editor.line.map(([x, y]) => flat([x, -y])) : [],
+      wrong: at && flat(at),
+      doubts: editing ? editor.bulges.map((b) => flat(b.at)) : [],
+      selected: editing ? editor.selected : null,
+      editing,
+    };
+  }, [flatView, traced, editing, outline, done, editor.kind, editor.line, editor.wrong, editor.bulges, editor.selected]);
   const sceneState = useMemo<SceneState>(
     () => ({
       assembly,
+      shapes: opened?.shapes,
       selectedId,
       shown,
       explode: drawn ? 0 : explode, // An exploded model cannot be compared with a drawing.
@@ -93,9 +152,10 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
       aiming: measuring || drawingTask === 'place',
       points,
       drawing: view && drawn ? { view, sheet: drawn, marking: drawingTask === 'mark' } : undefined,
+      outline: tracedLine,
     }),
     // eslint-disable-next-line -- previewKey stands for the preview values
-    [assembly, selectedId, shown, explode, ortho, previewKey, draft?.instanceId, measuring, points, view, drawn, drawingTask],
+    [assembly, opened, selectedId, shown, explode, ortho, previewKey, draft?.instanceId, measuring, points, view, drawn, drawingTask, tracedLine],
   );
 
   const onPick = useCallback(
@@ -118,17 +178,49 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
     },
     [view, drawn],
   );
+  const onOutline = useCallback(
+    (event: OutlineEvent) => {
+      if (!flatView) return;
+      const plan = kindOf(flatView) === 'plan';
+      const spotOf = (at: Point): Point => {
+        const [x, v] = toFlat(flatView, at);
+        return [x, plan && Math.abs(v) <= CENTRE ? 0 : v];
+      };
+      if (event.type === 'point') {
+        const last = outline.points.length - 1;
+        if (!done && (plan ? last >= 1 && event.index === last : last >= 2 && event.index === 0)) act({ type: 'close' });
+        else act({ type: 'select', index: event.index });
+      } else if (event.type === 'drag') {
+        act({
+          type: 'move',
+          index: event.index,
+          at: spotOf(event.at),
+          tag: `drag ${event.index}`,
+          on: drawn ? basisOf(flatView, drawn) : null,
+        });
+        if (event.done) act({ type: 'settle' });
+      } else if (event.type === 'double') {
+        const spot = done ? editor.nearest(toFlat(flatView, event.at)) : null;
+        if (spot && spot.gap <= event.reach) act({ type: 'insert', index: spot.after + 1, at: spot.at });
+      } else if (done) act({ type: 'select', index: null });
+      else if (drawn) act({ type: 'add', at: spotOf(event.at), on: basisOf(flatView, drawn) });
+    },
+    [flatView, drawn, outline, done, act, editor.nearest],
+  );
   function changeDrawing(of: FixedView, next: Drawing | null) {
     setDrawings((old) => ({ ...old, [of]: next ?? undefined }));
   }
   async function loadDrawing(of: FixedView, file: File) {
     // A large file can take longer than the next one, so only the latest request for a view counts.
     const request = askDrawing(of);
+    setReading((old) => ({ ...old, [of]: true }));
     try {
       const next = await readDrawing(file, scene.current?.extent(of) ?? null);
       if (request === asked.current[of]) changeDrawing(of, next);
     } catch (error) {
       if (request === asked.current[of]) throw error;
+    } finally {
+      if (request === asked.current[of]) setReading((old) => ({ ...old, [of]: false }));
     }
   }
   function askDrawing(of: FixedView) {
@@ -136,6 +228,7 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
   }
   function removeDrawing(of: FixedView) {
     askDrawing(of);
+    setReading((old) => ({ ...old, [of]: false }));
     changeDrawing(of, null);
   }
   function startDrawingTask(task: DrawingTask) {
@@ -187,7 +280,13 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
   const keys = useRef<(event: KeyboardEvent) => void>(() => {});
   keys.current = (event) => {
     const target = event.target as HTMLElement;
-    if (event.ctrlKey || event.metaKey || event.altKey || target.closest('input, textarea, select, dialog')) return;
+    if (event.defaultPrevented || target.closest('input:not([type=checkbox]), textarea, select, dialog')) return;
+    const step = editing && undoKey(event);
+    if (step) {
+      act({ type: step });
+      return event.preventDefault();
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey || target.closest('input')) return;
     const view = VIEWS.find(([, , key]) => key === event.key);
     if (view) look(view[0]);
     else if (event.key === 'f') fit();
@@ -231,12 +330,22 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
 
   const delta = points.length === 2 ? points[1].point.map((v, i) => v - points[0].point[i]) : null;
   const originOf = (): Vec3 | null => (selected ? sceneOrigin(assembly, selected.instance_id) : null);
+  const unexported = opened ? instances.filter((i) => !shapeOf(opened.shapes, i)).length : 0;
   const concealed = instances.length - shown.size;
 
   return (
     <div className="studio">
       <header className="topbar">
-        <button onClick={onClose}>All projects</button>
+        <button onClick={() => (unsaved ? setLeaving({ leave: onClose }) : onClose())}>All projects</button>
+        {leaving && (
+          <span className="past" role="alert">
+            {unsaved > 1 ? 'The outlines are' : 'The outline is'} not saved and will be lost.
+            <button onClick={leaving.leave}>Leave anyway</button>
+            <button autoFocus onClick={() => setLeaving(null)}>
+              Stay
+            </button>
+          </span>
+        )}
         <h1>{project.name}</h1>
         <span className="revision" data-testid="revision">
           Revision {project.revision}
@@ -314,16 +423,44 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
               sceneRef={scene}
               onPick={onPick}
               onMark={onMark}
+              onOutline={onOutline}
+              onKey={(event) => Boolean(flatView && editing && outlineKey(event, flatView, editor))}
               onView={setView}
+              onBroken={exports.fail}
               nameOf={nameOf}
             />
             {(instances.length > 0 || drawn) && (
               <p className="legend">
-                {instances.length > 0 && <b>Placeholder solids</b>}
-                {drawn
-                  ? `${instances.length ? ', not real geometry. ' : ''}View fixed for the drawing.`
-                  : ' drawn from part bounds, not real geometry. Grid 500 mm.'}
+                {instances.length > 0 && !opened && <b>Placeholder solids</b>}
+                {instances.length > 0 && !opened && `${drawn ? ', ' : ' drawn from part bounds, '}not real geometry. `}
+                {drawn ? 'View fixed for the drawing.' : 'Grid 500 mm.'}
               </p>
+            )}
+            {opened && (
+              <div className="export" role="status" aria-label="Export in the view">
+                {opened.preliminary > 0 && (
+                  <>
+                    <b>PRELIMINARY TEST</b>
+                    <span>
+                      {opened.preliminary === 1 ? '1 part uses' : `${opened.preliminary} parts use`} values from drawings
+                      that are not final.
+                    </span>
+                  </>
+                )}
+                <span>Export of revision {opened.revision}.</span>
+                {project.revision !== opened.revision && (
+                  <span className="warn">
+                    {project.revision > opened.revision && 'The project has changed since. '}
+                    Parts are placed as in revision {project.revision}.
+                  </span>
+                )}
+                {unexported > 0 && (
+                  <span className="warn">
+                    See-through placeholders: {unexported}. This export has no shape for them.
+                  </span>
+                )}
+                <button onClick={exports.close}>Show placeholders</button>
+              </div>
             )}
             {measuring && (
               <div className="measure" role="status" aria-label="Measurement">
@@ -355,12 +492,25 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
             <DrawingPanel
               view={view}
               drawings={drawings}
+              reading={Boolean(view && reading[view])}
               task={drawingTask}
               onTask={startDrawingTask}
               onLoad={loadDrawing}
               onChange={changeDrawing}
               onRemove={removeDrawing}
-            />
+            >
+              {flatView && (sheet || traced) && (
+                <OutlinePanel
+                  key={editor.kind}
+                  view={flatView}
+                  drawing={sheet}
+                  spec={project.vehicle_spec}
+                  editor={editor}
+                  editing={editing}
+                  onEdit={(on) => startDrawingTask(on ? 'outline' : null)}
+                />
+              )}
+            </DrawingPanel>
           )}
         </div>
         {instances.length === 0 && !past && !drawn && (
@@ -399,7 +549,13 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
       </main>
 
       <Inspector state={state} selectedId={selectedId} onSelect={setSelectedId} />
-      <Dock state={state} selectedId={selectedId} onSelect={setSelectedId} />
+      <Dock
+        state={state}
+        selectedId={selectedId}
+        onSelect={setSelectedId}
+        onPlaced={() => setPlaced((n) => n + 1)}
+        exports={exports}
+      />
 
       <footer className="statusbar">
         <span role="status" className={state.notice.bad ? 'bad' : ''} data-testid="notice">

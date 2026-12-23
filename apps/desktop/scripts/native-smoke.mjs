@@ -1,5 +1,5 @@
 // Drives the app built by `npm run native:build`: create a project, load the sample, move a part and
-// close the window. Then open the project again, kill the app, and check both times that the API stops.
+// close the window. Then open the project again, show an exported file, kill the app, and check both times that the API stops.
 // Linux uses WebDriver. On Windows, WebView2 ignores the debugging port that WebDriver asks for, because
 // Tauri passes its own browser arguments, so Playwright attaches to the port in the test build instead.
 // See docs/runbooks/desktop.md.
@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium } from '@playwright/test';
+import { glb } from '../e2e/glb.ts';
 
 const windows = process.platform === 'win32';
 const app = path.resolve(import.meta.dirname, '..');
@@ -101,6 +102,32 @@ async function startWithWebDriver() {
   };
 }
 const start = windows ? attach : startWithWebDriver;
+
+/** Blender is not installed here, so store an invented export while the service is stopped. */
+function storeExport(project, file) {
+  const repo = process.env.VES_REPO ?? path.resolve(app, '../..');
+  const python = process.env.VES_PYTHON ?? path.join(repo, windows ? '.venv/Scripts/python.exe' : '.venv/bin/python');
+  const script = `
+import json, sqlite3, sys, uuid
+from pathlib import Path
+from ves.service import ArtifactStore
+root, project, revision = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+file = ArtifactStore(root / "artifacts").put(sys.stdin.buffer.read())
+row = dict(
+    id=str(uuid.uuid4()), project_id=project, key="invented", request="{}", job_type="blender-export",
+    params="{}", inputs="[]", base_revision=revision, status="succeeded", attempts=1, max_attempts=1,
+    timeout_s=60, next_run=0, created_at="2026-01-01T00:00:00+00:00",
+    report=json.dumps({"status": "pass", "preliminary_parts": 1}),
+    artifacts=json.dumps([{"name": "assembly.glb", "artifact_id": file.artifact_id, "size_bytes": file.size_bytes}]),
+)
+db = sqlite3.connect(root / "projects.sqlite")
+with db:
+    db.execute(f"INSERT INTO jobs ({','.join(row)}) VALUES ({','.join('?' * len(row))})", list(row.values()))
+db.close()
+`;
+  const args = ['-c', script, data, project.project_id, String(project.revision)];
+  execFileSync(python, args, { input: Buffer.from(file), stdio: ['pipe', 'inherit', 'inherit'] });
+}
 async function stops(how, stop) {
   assert.ok(processes(data).length > 0, 'the API is running');
   await stop();
@@ -133,13 +160,41 @@ try {
     "return window.__TAURI_INTERNALS__.invoke('plugin:app|version').then(() => 'allowed', String)",
   );
   assert.match(core, /not allowed/, 'the window cannot call Tauri core commands');
+  const read = async (route) =>
+    JSON.parse(
+      await window.script(
+        `return window.__TAURI_INTERNALS__.invoke('api_request', { method: 'GET', path: '${route}' }).then((a) => a.body)`,
+      ),
+    );
+  const [{ project_id }] = await read('/v1/projects');
+  const project = await read(`/v1/projects/${project_id}/snapshot`);
+  const refused = await window.script(
+    `return window.__TAURI_INTERNALS__.invoke('job_file', { jobId: '${project_id}', name: 'assembly.glb' })
+      .then(() => 'allowed', (reason) => reason.status + ' ' + reason.body)`,
+  );
+  assert.match(refused, /^404 .*not_found/, 'the window gets the reason for a file that does not exist');
   await stops('closed', window.close);
+
+  const { instances, parts } = project.assembly;
+  const boxes = instances.flatMap((item) => {
+    const { bounds } = parts.find((part) => part.part_id === item.part_id);
+    return bounds ? [{ ...item, low: bounds.minimum_mm, high: bounds.maximum_mm }] : [];
+  });
+  storeExport(project, glb(boxes));
 
   window = await start();
   await window.click('//button[.="Native window"]'); // From the project list.
   await window.click(wheel);
   await until('the saved position', async () => (await window.value(y)) === '51.5');
   console.log('Opened the saved project again.');
+  await window.click('//button[@role="tab"][.="Jobs"]');
+  await window.click('//button[.="Show in view"]');
+  await until('the export', async () =>
+    (await window.text('//*[@data-testid="notice"]')).includes(`The view shows the export of revision ${project.revision}`),
+  );
+  assert.match(await window.text('//*[@aria-label="Export in the view"]'), /PRELIMINARY TEST/);
+  writeFileSync(path.join(out, 'export.png'), await window.screenshot());
+  console.log('Showed an exported file.');
   await window.click('//button[.="Drawing"]');
   await window.click('//button[.="Left"]');
   await until('the drawing panel', () => window.text('//button[.="Load drawing"]'));

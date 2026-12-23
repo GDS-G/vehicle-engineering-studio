@@ -48,8 +48,9 @@ is no installer. Bundling the Python service belongs to M12-01.
 | I | Isolate the selection |
 | M | Measure |
 | D | Open or close the drawing panel |
-| Esc | Leave measuring or marking, or clear the selection |
+| Esc | Leave measuring, marking or the outline, or clear the selection |
 | Arrows, + and − in the view | Orbit and zoom, or pan while a drawing is shown |
+| Ctrl+Z, Ctrl+Y | Undo and redo while the outline is edited |
 | Arrows in the tree | Move, open and close |
 | Up, Down in a position field | Change by 1 mm, or 10 mm with Shift |
 
@@ -77,6 +78,107 @@ The panel says so until the drawing is to scale and in position. Put the drawing
 set its opacity. While it is shown, the view cannot rotate and Explode stays at 0. Drawings are read inside
 the window and kept in its memory. They are never uploaded or saved.
 
+## Trace the side outline
+
+1. In the Left or Right view, set the scale and the position of a drawing as above.
+2. Press **Trace outline** and click along the edge of the body. Zoom in for better accuracy; dragging beside a
+   point still moves the view.
+3. Click the first point again, or press **Close line**.
+4. Mark each point where the line turns sharply as a **Corner**. The line is smooth everywhere else.
+
+To correct the outline, drag a point or type its X and Z. Double-click the line to add a point. **Undo** takes
+back up to 200 steps, and one drag is one step. Points are millimetres in the project's own frame: X forward
+from the middle between the axles, Z up from the ground. The Left and Right views edit the same outline.
+
+While the view has the focus and the outline is edited:
+
+| Key | Action |
+| --- | --- |
+| [ and ] | Previous and next point |
+| Arrows | Move the selected point by 1 mm, or 10 mm with Shift |
+| C | Corner on or off |
+| Delete | Delete the point |
+| Enter | Close the line |
+
+**Add point** needs no mouse: it adds a point that you can then move or type.
+
+A smooth line can go past your outermost point, by up to 44 mm on an invented rounded box with 12 points. When
+that is more than 2 mm at the nose, tail, top or bottom, the panel says so and marks the place. **Add point at
+the nose** puts a point on the line there; then drag it onto the edge in the drawing. Checks inside the outline,
+such as between hood and windshield, are yours.
+
+If the vehicle specification has a length or height, the panel compares it with the outline. A difference of
+more than 1 percent is marked and often means a wrong scale or position. Height counts from the ground.
+
+The panel names a line that crosses itself, or two points in the same place.
+
+If you scale, turn or move the drawing later, the points that were placed on it before keep their millimetres. The
+panel says how many there are. **Move them with the drawing** puts them back on the same spots of the picture.
+**Keep the millimetres** leaves them. Points placed since then, points from the other view's drawing and points
+whose X or Z was typed stay where they are. A point that you only nudged with the arrow keys still counts as
+placed before, so it moves too.
+
+### Plan outline
+
+The Top and Under views edit a second outline, the shape of the body from above. It works like the side outline,
+with these differences:
+
+- Trace the **left half** only, from the middle of the nose to the middle of the tail. The panel says on which side
+  of the view it is. The other half is drawn as a thin mirrored line, so you can see whether the drawing sits in the
+  middle.
+- Click the last point again, or press **Finish line**, to finish. **Continue line** goes on after the last point.
+- A click within 20 mm of the centre plane counts as on it.
+- Each place along the vehicle has one width, so the line may not turn back. For a flat nose, start at its left end.
+- You can also trace from tail to nose. The studio will turn the line round when it saves it, because the project
+  keeps it from nose to tail.
+- The smooth line is cut at the X of its points, as in the generator. The panel names a line that swings more than
+  100 mm past two points, or more than 10 mm across the centre plane.
+- The panel compares length and width with the vehicle specification.
+
+### Not saved yet
+
+**Outlines cannot be saved yet.** Saving follows with VES-0034. Until then an outline is lost when you close the
+project or the window. **All projects** and the Back button ask first, and so does a browser when you close the tab.
+The desktop app's own window does not ask.
+
+The curve is the one the generator uses, `chords()` between corners. The points decide how well it fits: on an
+invented arch 4.2 m long and 1.15 m high, 17 evenly spread points leave 1.4 mm between the points. Traced by a
+program that clicks exactly, on a drawing with 4 mm per pixel, the whole outline was within 2.4 mm. A person adds
+their own error.
+
+## Start a job
+
+1. Open the **Jobs** tab and press **New job**.
+2. Choose the job. **Build CAD part** needs a recipe file such as `fixtures/cad/box.json`. **Export to GLB**
+   takes two tolerances; smaller values give smoother surfaces and larger files.
+3. Check the **Time limit**. It starts at 10 minutes and can be up to 60.
+4. Press **Start job**. The list shows its progress, and **Cancel** stops it.
+
+A job that reaches its time limit says so, and offers to try again with twice the time.
+
+A finished recipe defines a part but does not place it. **Place at origin** puts one copy at the vehicle origin
+so that you can see it, and fits the view. That is a placement for viewing, not a fitted position.
+
+Jobs run on the latest revision, without unsaved moves. The service checks every setting. If no answer
+arrives, **Check again** sends the same request, which cannot start the job twice. A job marked as not
+available needs tools that this computer lacks: run `uv sync --locked --extra cad` for CAD parts, and see
+[blender.md](blender.md) for exports.
+
+## Show an export
+
+Press **Show in view** on a finished **Export to GLB** job. The exported shapes replace the placeholder solids
+until you press **Show placeholders**.
+
+- The note in the view names the exported revision and says if the project has changed since. Parts are always
+  placed as in the revision that the window shows.
+- **PRELIMINARY TEST** appears when the export contains parts that use values from drawings that are not final.
+- A part that is not in the export, or whose definition has changed since, stays a see-through placeholder.
+- Selecting, hiding, measuring, Explode and drawings work on the exported shapes too. Curved surfaces are made of
+  flat facets within the export's tolerance, so measurements on them are approximate.
+
+The file is kept in memory and is not written to disk. A file that is damaged, or that has images, links to other
+files, or shapes that are not in the exported revision, is refused with a reason, and the placeholders stay.
+
 ## How edits behave
 
 - Typing a position only previews it. **Apply move** sends one `attach_component` command with the
@@ -100,10 +202,15 @@ proxy refuses requests from other websites. Use the desktop app on a shared comp
 ## Checks
 
 ```
+uv sync --locked --extra cad
 npm test
 npm run build
 npm run e2e
 ```
+
+The browser tests build real CAD parts, so they need the `cad` extra. They run the last build, so run
+`npm run build` after every change. One test makes a real export and is skipped unless `VES_BLENDER_PATH` and
+`VES_GLTF_VALIDATOR_PATH` are set; see [blender.md](blender.md). CI runs it on Linux.
 
 `npm run build` fails if `src/contracts.gen.ts` no longer matches `contracts/foundation-v1.json`. Run
 `npm run types` after a contract change. If Playwright has no browser, run
@@ -121,10 +228,18 @@ It is in `src-tauri/target/window-test`, apart from the normal build.
   or deleted.
 - Position is the only editable value. Rotation, parameters, sockets and joints are read-only.
 - Drawings must be loaded again each time a project is opened. PDF files, mirroring and an automatic match
-  score are not supported. Parts are still placeholder solids, so only their bounds can be compared.
+  score are not supported. Placeholder solids show only the bounds of a part. Show an export to compare its shape.
+- Only the closed side outline can be traced, one per window, with at most 500 points, and it cannot be saved yet.
 - Findings cover socket fit at rest, not clearance, collision or motion.
 - Joint axes and limits are shown, but joints do not move.
-- The Generation and Jobs tabs are read-only. Steps and jobs are added through the command line or API.
+- The Generation tab is read-only. Steps, and jobs that build a step, are added through the command line or
+  API.
+- Only the GLB of an export can be shown, up to 16 MiB. Files of a job cannot be saved from the window, and an
+  exploded export or a render cannot be made.
+- The window stops responding while it opens a large export: about 0.7 s for 5 MiB (230,000 triangles), 1.4 s
+  for 10 MiB and 2.4 s for 16 MiB (690,000 triangles), measured on a Linux machine with 4 cores and no
+  graphics card. Every placed copy of a part counts, although the file stores its shape once. Choose larger
+  tolerances if the view is slow.
 - The API names the command behind each revision but not its values, so the change is described by comparing
   revisions. Older revisions can have no recorded time or command.
 - On Windows, a registry policy for WebView2 can still open a debugging port in the normal app. The app

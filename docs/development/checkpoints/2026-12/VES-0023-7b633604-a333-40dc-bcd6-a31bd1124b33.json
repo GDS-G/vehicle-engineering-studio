@@ -1,0 +1,53 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 53 and PR 66 together at fcf61ce pass against main. K53-1 is closed.",
+    "PR 65 at 72695a6 and PR 69 at ef4ad5f pass with no findings. D21-1 and J44-1 are closed.",
+    "Register changes at 06a6e49 and fadffac pass.",
+    "The PR 35 and PR 50 reviews missed that the generators do not use the ADR-002 origin; this is now recorded."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr66-review.md",
+    "docs/reviews/VES-0023-pr65-review.md",
+    "docs/reviews/VES-0023-pr69-review.md",
+    "docs/reviews/VES-0023-pr64-register-review.md",
+    "docs/reviews/VES-0023-pr50-review.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/cad tests/test_cad.py (PR 66 head): 201 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "npm run e2e -- --trace off (PR 65 head): 27 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run pytest tests/test_adapters.py tests/test_core.py tests/test_jobs.py (PR 69 head): 130 passed",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "The CAD point check can still miss contacts about 0.07 mm deep, as before in main.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the next VES-0026 pull request, with the vehicle origin and frame of reference",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "7b633604-a333-40dc-bcd6-a31bd1124b33",
+  "timestamp_utc": "2026-12-23T12:39:50.412318+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "99313bc885515ece533890a38e2f5a6acc3bb75e",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

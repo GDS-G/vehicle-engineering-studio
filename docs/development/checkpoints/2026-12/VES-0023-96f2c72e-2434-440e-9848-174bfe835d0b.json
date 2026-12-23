@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Shared checkpoint VES-0023-PR20-CORRECTION-20261223. Corrects the PR 20 retest: the reviewer did reproduce the loose bounds and had misread the output. The PR 20 verdict stays pass."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr20-review.md"
+  ],
+  "tests": [
+    {
+      "command": "Ball radius 5 cut by an equal ball 7 mm along X or Y: reported bounds",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "The same cut along Z: reports 5.0 instead of 3.5",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Reported bounds can be too large for some cut curved shapes."
+  ],
+  "next_action": "VES_CAD_Kernel adds exact bounds in VES-0022 and tests this case.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "96f2c72e-2434-440e-9848-174bfe835d0b",
+  "timestamp_utc": "2026-12-23T06:58:18.616417+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "0c5a1ffceb88d605802a47ddbf264afc50b4a636",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

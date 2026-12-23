@@ -187,11 +187,15 @@
                   "front_overhang_mm",
                   "rear_overhang_mm",
                   "track_mm",
-                  "rim_diameter_in"
+                  "rim_diameter_in",
+                  "front_track_mm",
+                  "rear_track_mm",
+                  "construction",
+                  "body_type"
                 ],
                 "type": "string"
               },
-              "maxItems": 8,
+              "maxItems": 12,
               "title": "Spec Fields",
               "type": "array"
             }
@@ -559,6 +563,214 @@
             "node_id"
           ],
           "title": "NodeRef",
+          "type": "object"
+        },
+        "Outline": {
+          "additionalProperties": false,
+          "description": "Flat line in one view. Side is (x, z), plan is (x, y), front and rear are (y, z).\n\n- reference: only kept;\n- silhouette in the side view: closed, on the centre plane;\n- silhouette in the plan view: half width along the vehicle, front to rear, y from 0 up;\n- section in the front or rear view: half width from bottom to top at station x;\n- opening: closed, cuts through the body;\n- panel: an edge between panels, lies on the body and does not cut it.\n\n`curve` gives the line between the points, and `half_widths` the one of a plan silhouette. A\nclosed line does not repeat its first point. A smooth line may reach a few millimetres across\nthe centre plane; whoever builds from it cuts it there.",
+          "properties": {
+            "accuracy_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 1000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Accuracy Mm"
+            },
+            "closed": {
+              "title": "Closed",
+              "type": "boolean"
+            },
+            "corners": {
+              "items": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "maxItems": 200,
+              "title": "Corners",
+              "type": "array"
+            },
+            "drawing": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OutlineDrawing"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "outline_id": {
+              "format": "uuid",
+              "title": "Outline Id",
+              "type": "string"
+            },
+            "points": {
+              "items": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "maximum": 1000000,
+                    "minimum": -1000000,
+                    "type": "number"
+                  },
+                  {
+                    "maximum": 1000000,
+                    "minimum": -1000000,
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              "maxItems": 500,
+              "minItems": 2,
+              "title": "Points",
+              "type": "array"
+            },
+            "provenance": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Provenance",
+              "type": "string"
+            },
+            "slug": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Slug",
+              "type": "string"
+            },
+            "use": {
+              "default": "reference",
+              "enum": [
+                "reference",
+                "silhouette",
+                "section",
+                "opening",
+                "panel"
+              ],
+              "title": "Use",
+              "type": "string"
+            },
+            "view": {
+              "enum": [
+                "side",
+                "plan",
+                "front",
+                "rear"
+              ],
+              "title": "View",
+              "type": "string"
+            },
+            "x": {
+              "anyOf": [
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "X"
+            }
+          },
+          "required": [
+            "outline_id",
+            "slug",
+            "view",
+            "closed",
+            "points",
+            "corners",
+            "provenance"
+          ],
+          "title": "Outline",
+          "type": "object"
+        },
+        "OutlineDrawing": {
+          "additionalProperties": false,
+          "description": "Where the drawing lay while the outline was traced. The picture itself is not stored.",
+          "properties": {
+            "mm_per_pixel": {
+              "exclusiveMinimum": 0,
+              "maximum": 1000,
+              "title": "Mm Per Pixel",
+              "type": "number"
+            },
+            "position_mm": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                }
+              ],
+              "title": "Position Mm",
+              "type": "array"
+            },
+            "quarter_turns": {
+              "default": 0,
+              "maximum": 3,
+              "minimum": 0,
+              "title": "Quarter Turns",
+              "type": "integer"
+            },
+            "sha256": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "title": "Sha256",
+              "type": "string"
+            },
+            "view": {
+              "enum": [
+                "front",
+                "rear",
+                "left",
+                "right",
+                "top",
+                "under"
+              ],
+              "title": "View",
+              "type": "string"
+            }
+          },
+          "required": [
+            "sha256",
+            "view",
+            "mm_per_pixel",
+            "position_mm"
+          ],
+          "title": "OutlineDrawing",
+          "type": "object"
+        },
+        "OutlineRef": {
+          "additionalProperties": false,
+          "properties": {
+            "outline_id": {
+              "format": "uuid",
+              "title": "Outline Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outline_id"
+          ],
+          "title": "OutlineRef",
           "type": "object"
         },
         "PartDefinition": {
@@ -978,6 +1190,40 @@
         "VehicleSpec": {
           "additionalProperties": false,
           "properties": {
+            "body_type": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "three_box",
+                    "two_box",
+                    "van",
+                    "pickup"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Body Type"
+            },
+            "construction": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "ladder",
+                    "unibody"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Construction"
+            },
             "front_overhang_mm": {
               "anyOf": [
                 {
@@ -991,6 +1237,20 @@
               ],
               "default": null,
               "title": "Front Overhang Mm"
+            },
+            "front_track_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Front Track Mm"
             },
             "height_mm": {
               "anyOf": [
@@ -1045,6 +1305,20 @@
               ],
               "default": null,
               "title": "Rear Overhang Mm"
+            },
+            "rear_track_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Rear Track Mm"
             },
             "rim_diameter_in": {
               "anyOf": [
@@ -1175,6 +1449,12 @@
             },
             {
               "$ref": "#/$defs/RollbackArgs"
+            },
+            {
+              "$ref": "#/$defs/Outline"
+            },
+            {
+              "$ref": "#/$defs/OutlineRef"
             }
           ],
           "title": "Args"
@@ -1209,7 +1489,9 @@
             "remove_joint",
             "define_node",
             "remove_node",
-            "rollback"
+            "rollback",
+            "define_outline",
+            "remove_outline"
           ],
           "title": "Operation",
           "type": "string"
@@ -1224,7 +1506,9 @@
           "enum": [
             "1.0",
             "1.1",
-            "1.2"
+            "1.2",
+            "1.3",
+            "1.4"
           ],
           "title": "Schema Version",
           "type": "string"
@@ -1474,11 +1758,15 @@
                   "front_overhang_mm",
                   "rear_overhang_mm",
                   "track_mm",
-                  "rim_diameter_in"
+                  "rim_diameter_in",
+                  "front_track_mm",
+                  "rear_track_mm",
+                  "construction",
+                  "body_type"
                 ],
                 "type": "string"
               },
-              "maxItems": 8,
+              "maxItems": 12,
               "title": "Spec Fields",
               "type": "array"
             }
@@ -1787,6 +2075,199 @@
           "title": "MaterialSlot",
           "type": "object"
         },
+        "Outline": {
+          "additionalProperties": false,
+          "description": "Flat line in one view. Side is (x, z), plan is (x, y), front and rear are (y, z).\n\n- reference: only kept;\n- silhouette in the side view: closed, on the centre plane;\n- silhouette in the plan view: half width along the vehicle, front to rear, y from 0 up;\n- section in the front or rear view: half width from bottom to top at station x;\n- opening: closed, cuts through the body;\n- panel: an edge between panels, lies on the body and does not cut it.\n\n`curve` gives the line between the points, and `half_widths` the one of a plan silhouette. A\nclosed line does not repeat its first point. A smooth line may reach a few millimetres across\nthe centre plane; whoever builds from it cuts it there.",
+          "properties": {
+            "accuracy_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 1000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Accuracy Mm"
+            },
+            "closed": {
+              "title": "Closed",
+              "type": "boolean"
+            },
+            "corners": {
+              "items": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "maxItems": 200,
+              "title": "Corners",
+              "type": "array"
+            },
+            "drawing": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OutlineDrawing"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "outline_id": {
+              "format": "uuid",
+              "title": "Outline Id",
+              "type": "string"
+            },
+            "points": {
+              "items": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "maximum": 1000000,
+                    "minimum": -1000000,
+                    "type": "number"
+                  },
+                  {
+                    "maximum": 1000000,
+                    "minimum": -1000000,
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              "maxItems": 500,
+              "minItems": 2,
+              "title": "Points",
+              "type": "array"
+            },
+            "provenance": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Provenance",
+              "type": "string"
+            },
+            "slug": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Slug",
+              "type": "string"
+            },
+            "use": {
+              "default": "reference",
+              "enum": [
+                "reference",
+                "silhouette",
+                "section",
+                "opening",
+                "panel"
+              ],
+              "title": "Use",
+              "type": "string"
+            },
+            "view": {
+              "enum": [
+                "side",
+                "plan",
+                "front",
+                "rear"
+              ],
+              "title": "View",
+              "type": "string"
+            },
+            "x": {
+              "anyOf": [
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "X"
+            }
+          },
+          "required": [
+            "outline_id",
+            "slug",
+            "view",
+            "closed",
+            "points",
+            "corners",
+            "provenance"
+          ],
+          "title": "Outline",
+          "type": "object"
+        },
+        "OutlineDrawing": {
+          "additionalProperties": false,
+          "description": "Where the drawing lay while the outline was traced. The picture itself is not stored.",
+          "properties": {
+            "mm_per_pixel": {
+              "exclusiveMinimum": 0,
+              "maximum": 1000,
+              "title": "Mm Per Pixel",
+              "type": "number"
+            },
+            "position_mm": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                }
+              ],
+              "title": "Position Mm",
+              "type": "array"
+            },
+            "quarter_turns": {
+              "default": 0,
+              "maximum": 3,
+              "minimum": 0,
+              "title": "Quarter Turns",
+              "type": "integer"
+            },
+            "sha256": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "title": "Sha256",
+              "type": "string"
+            },
+            "view": {
+              "enum": [
+                "front",
+                "rear",
+                "left",
+                "right",
+                "top",
+                "under"
+              ],
+              "title": "View",
+              "type": "string"
+            }
+          },
+          "required": [
+            "sha256",
+            "view",
+            "mm_per_pixel",
+            "position_mm"
+          ],
+          "title": "OutlineDrawing",
+          "type": "object"
+        },
         "PartDefinition": {
           "additionalProperties": false,
           "properties": {
@@ -2058,6 +2539,22 @@
               "title": "Name",
               "type": "string"
             },
+            "outlines": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/Outline"
+                  },
+                  "maxItems": 128,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Outlines"
+            },
             "project_id": {
               "format": "uuid",
               "title": "Project Id",
@@ -2072,7 +2569,9 @@
               "enum": [
                 "1.0",
                 "1.1",
-                "1.2"
+                "1.2",
+                "1.3",
+                "1.4"
               ],
               "title": "Schema Version",
               "type": "string"
@@ -2283,6 +2782,40 @@
         "VehicleSpec": {
           "additionalProperties": false,
           "properties": {
+            "body_type": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "three_box",
+                    "two_box",
+                    "van",
+                    "pickup"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Body Type"
+            },
+            "construction": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "ladder",
+                    "unibody"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Construction"
+            },
             "front_overhang_mm": {
               "anyOf": [
                 {
@@ -2296,6 +2829,20 @@
               ],
               "default": null,
               "title": "Front Overhang Mm"
+            },
+            "front_track_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Front Track Mm"
             },
             "height_mm": {
               "anyOf": [
@@ -2350,6 +2897,20 @@
               ],
               "default": null,
               "title": "Rear Overhang Mm"
+            },
+            "rear_track_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Rear Track Mm"
             },
             "rim_diameter_in": {
               "anyOf": [
@@ -2505,6 +3066,7 @@
     },
     "Finding": {
       "additionalProperties": false,
+      "description": "part_revision is set when subject_ids names a part and only that revision is concerned.",
       "properties": {
         "allowed": {
           "anyOf": [
@@ -2533,6 +3095,19 @@
         "message": {
           "title": "Message",
           "type": "string"
+        },
+        "part_revision": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Part Revision"
         },
         "rule": {
           "maxLength": 96,
@@ -3231,11 +3806,15 @@
                   "front_overhang_mm",
                   "rear_overhang_mm",
                   "track_mm",
-                  "rim_diameter_in"
+                  "rim_diameter_in",
+                  "front_track_mm",
+                  "rear_track_mm",
+                  "construction",
+                  "body_type"
                 ],
                 "type": "string"
               },
-              "maxItems": 8,
+              "maxItems": 12,
               "title": "Spec Fields",
               "type": "array"
             }
@@ -3542,6 +4121,199 @@
             "name"
           ],
           "title": "MaterialSlot",
+          "type": "object"
+        },
+        "Outline": {
+          "additionalProperties": false,
+          "description": "Flat line in one view. Side is (x, z), plan is (x, y), front and rear are (y, z).\n\n- reference: only kept;\n- silhouette in the side view: closed, on the centre plane;\n- silhouette in the plan view: half width along the vehicle, front to rear, y from 0 up;\n- section in the front or rear view: half width from bottom to top at station x;\n- opening: closed, cuts through the body;\n- panel: an edge between panels, lies on the body and does not cut it.\n\n`curve` gives the line between the points, and `half_widths` the one of a plan silhouette. A\nclosed line does not repeat its first point. A smooth line may reach a few millimetres across\nthe centre plane; whoever builds from it cuts it there.",
+          "properties": {
+            "accuracy_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 1000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Accuracy Mm"
+            },
+            "closed": {
+              "title": "Closed",
+              "type": "boolean"
+            },
+            "corners": {
+              "items": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "maxItems": 200,
+              "title": "Corners",
+              "type": "array"
+            },
+            "drawing": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/OutlineDrawing"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "outline_id": {
+              "format": "uuid",
+              "title": "Outline Id",
+              "type": "string"
+            },
+            "points": {
+              "items": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "maximum": 1000000,
+                    "minimum": -1000000,
+                    "type": "number"
+                  },
+                  {
+                    "maximum": 1000000,
+                    "minimum": -1000000,
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              "maxItems": 500,
+              "minItems": 2,
+              "title": "Points",
+              "type": "array"
+            },
+            "provenance": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Provenance",
+              "type": "string"
+            },
+            "slug": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Slug",
+              "type": "string"
+            },
+            "use": {
+              "default": "reference",
+              "enum": [
+                "reference",
+                "silhouette",
+                "section",
+                "opening",
+                "panel"
+              ],
+              "title": "Use",
+              "type": "string"
+            },
+            "view": {
+              "enum": [
+                "side",
+                "plan",
+                "front",
+                "rear"
+              ],
+              "title": "View",
+              "type": "string"
+            },
+            "x": {
+              "anyOf": [
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "X"
+            }
+          },
+          "required": [
+            "outline_id",
+            "slug",
+            "view",
+            "closed",
+            "points",
+            "corners",
+            "provenance"
+          ],
+          "title": "Outline",
+          "type": "object"
+        },
+        "OutlineDrawing": {
+          "additionalProperties": false,
+          "description": "Where the drawing lay while the outline was traced. The picture itself is not stored.",
+          "properties": {
+            "mm_per_pixel": {
+              "exclusiveMinimum": 0,
+              "maximum": 1000,
+              "title": "Mm Per Pixel",
+              "type": "number"
+            },
+            "position_mm": {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                }
+              ],
+              "title": "Position Mm",
+              "type": "array"
+            },
+            "quarter_turns": {
+              "default": 0,
+              "maximum": 3,
+              "minimum": 0,
+              "title": "Quarter Turns",
+              "type": "integer"
+            },
+            "sha256": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "title": "Sha256",
+              "type": "string"
+            },
+            "view": {
+              "enum": [
+                "front",
+                "rear",
+                "left",
+                "right",
+                "top",
+                "under"
+              ],
+              "title": "View",
+              "type": "string"
+            }
+          },
+          "required": [
+            "sha256",
+            "view",
+            "mm_per_pixel",
+            "position_mm"
+          ],
+          "title": "OutlineDrawing",
           "type": "object"
         },
         "PartDefinition": {
@@ -3945,6 +4717,40 @@
         "VehicleSpec": {
           "additionalProperties": false,
           "properties": {
+            "body_type": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "three_box",
+                    "two_box",
+                    "van",
+                    "pickup"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Body Type"
+            },
+            "construction": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "ladder",
+                    "unibody"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Construction"
+            },
             "front_overhang_mm": {
               "anyOf": [
                 {
@@ -3958,6 +4764,20 @@
               ],
               "default": null,
               "title": "Front Overhang Mm"
+            },
+            "front_track_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Front Track Mm"
             },
             "height_mm": {
               "anyOf": [
@@ -4012,6 +4832,20 @@
               ],
               "default": null,
               "title": "Rear Overhang Mm"
+            },
+            "rear_track_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Rear Track Mm"
             },
             "rim_diameter_in": {
               "anyOf": [
@@ -4149,6 +4983,22 @@
           "title": "Name",
           "type": "string"
         },
+        "outlines": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Outline"
+              },
+              "maxItems": 128,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Outlines"
+        },
         "project_id": {
           "format": "uuid",
           "title": "Project Id",
@@ -4163,7 +5013,9 @@
           "enum": [
             "1.0",
             "1.1",
-            "1.2"
+            "1.2",
+            "1.3",
+            "1.4"
           ],
           "title": "Schema Version",
           "type": "string"
@@ -4197,6 +5049,40 @@
     "VehicleSpec": {
       "additionalProperties": false,
       "properties": {
+        "body_type": {
+          "anyOf": [
+            {
+              "enum": [
+                "three_box",
+                "two_box",
+                "van",
+                "pickup"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Body Type"
+        },
+        "construction": {
+          "anyOf": [
+            {
+              "enum": [
+                "ladder",
+                "unibody"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Construction"
+        },
         "front_overhang_mm": {
           "anyOf": [
             {
@@ -4210,6 +5096,20 @@
           ],
           "default": null,
           "title": "Front Overhang Mm"
+        },
+        "front_track_mm": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 100000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Front Track Mm"
         },
         "height_mm": {
           "anyOf": [
@@ -4264,6 +5164,20 @@
           ],
           "default": null,
           "title": "Rear Overhang Mm"
+        },
+        "rear_track_mm": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 100000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rear Track Mm"
         },
         "rim_diameter_in": {
           "anyOf": [
@@ -4353,6 +5267,43 @@
     }
   },
   "job_types": {
+    "blender-export": {
+      "params": {
+        "$defs": {
+          "ExportTolerance": {
+            "additionalProperties": false,
+            "description": "Finer meshes than this only cost time, and the CAD kernel fails far below it.",
+            "properties": {
+              "angular_rad": {
+                "default": 0.2,
+                "maximum": 1.5707963267948966,
+                "minimum": 0.01,
+                "title": "Angular Rad",
+                "type": "number"
+              },
+              "chordal_mm": {
+                "default": 0.5,
+                "maximum": 100,
+                "minimum": 0.001,
+                "title": "Chordal Mm",
+                "type": "number"
+              }
+            },
+            "title": "ExportTolerance",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "tolerance": {
+            "$ref": "#/$defs/ExportTolerance"
+          }
+        },
+        "title": "BlenderExportParams",
+        "type": "object"
+      },
+      "version": "1"
+    },
     "cad-recipe": {
       "params": {
         "$defs": {
@@ -5761,5 +6712,5 @@
       "version": "1"
     }
   },
-  "schema_version": "1.2"
+  "schema_version": "1.4"
 }

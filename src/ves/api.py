@@ -6,11 +6,12 @@ import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from ves.assembly import Finding
@@ -28,7 +29,7 @@ from ves.contracts import (
     Snapshot,
 )
 from ves.jobs import JobRunner, JobService
-from ves.service import DomainError, ProjectService
+from ves.service import CheckedFile, DomainError, ProjectService, default_folder
 
 # SQLite integers are signed 64-bit.
 StoredInt = Annotated[int, Query(ge=0, le=2**63 - 1)]
@@ -64,13 +65,28 @@ class BodyLimit:
         return await self.app(scope, replay, send)
 
 
+class FileReply(StreamingResponse):
+    """Send a checked file block by block, and close it however the reply ends."""
+
+    def __init__(self, file: CheckedFile, headers: dict[str, str]):
+        self.file = file
+        headers = {**headers, "Content-Length": str(file.size_bytes)}
+        super().__init__(file, headers=headers, media_type="application/octet-stream")
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self.file.close()
+
+
 def create_app(
     root: Path | None = None, token: str | None = None, run_jobs: bool = True
 ) -> FastAPI:
     token = token or os.environ.get("VES_API_TOKEN")
     if not token or len(token) < 32:
         raise ValueError("VES_API_TOKEN must contain at least 32 characters")
-    store = ProjectService(root or Path(os.environ.get("VES_DATA_DIR", "Build/projects")))
+    store = ProjectService(root or default_folder())
     jobs, runner = JobService(store), JobRunner(store)
 
     @asynccontextmanager
@@ -160,6 +176,22 @@ def create_app(
     @app.get("/v1/jobs/{job_id}", response_model=Job)
     def get_job(job_id: UUID):
         return jobs.get(job_id)
+
+    @app.get(
+        "/v1/jobs/{job_id}/artifacts/{name}",
+        response_class=Response,
+        responses={200: {"content": {"application/octet-stream": {}}}},
+    )
+    def get_job_artifact(job_id: UUID, name: str):
+        """One checked output file. It is always a download, so a browser never opens it here."""
+        filename = quote(name, safe="", errors="replace")
+        return FileReply(
+            jobs.artifact(job_id, name),
+            {
+                "Content-Disposition": f"attachment; filename*=UTF-8''{filename}",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
 
     @app.post("/v1/jobs/{job_id}/cancel", response_model=Job)
     def cancel_job(job_id: UUID):

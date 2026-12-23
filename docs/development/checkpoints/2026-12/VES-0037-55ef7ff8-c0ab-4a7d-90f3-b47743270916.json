@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "The guided mode is in PR 102, as the lead confirmed. A measured mark now also lists other edges within its reach, with heights or distances, and the check picture shows them.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md",
+    "Message from the lead, 2026-12-23 17:05 UTC"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "40 passed, run as two files in parallel"
+    },
+    {
+      "command": "Random invented painted layouts, rough marks 10 to 20 pixels off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Both heights that were 20 mm off now list the right one. Of ten outlines on a neighbouring line seven carry the warning, three do not."
+    }
+  ],
+  "risks": [
+    "Not tried on real art yet.",
+    "Three of ten wrong rough outlines came without a warning; the check picture is needed."
+  ],
+  "next_action": "Trial on real art by the lead and independent review of PR 102.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "55ef7ff8-c0ab-4a7d-90f3-b47743270916",
+  "timestamp_utc": "2026-12-23T17:15:41.621531+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "ba7e296d2a0322cbecbd42fe15efdc6e5bfc9604",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

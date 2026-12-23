@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0015",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "PR 83 is merged into claude/core/parent as 60b8225016c80fb43013d25ac3dd137203a3d484.",
+    "Schema 1.3: a project stores traced outlines with define_outline and remove_outline, in snapshots, revisions and rollback."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 745da65aed3e4a8a7b3feb38a5f418d92f300c97",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "Reading many exactly upright lines is slow until the outline.py change of PR 82 is in main. docs/architecture.md and operators.md still name schema 1.2; the lead updates them next."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "2793f8a6-f1a6-42ec-aa41-44bcc040b0d9",
+  "timestamp_utc": "2026-12-23T14:54:47.199260+00:00",
+  "branch": "claude/core/parent",
+  "source_sha": "d57f3d987e6a4c994701c022d1b87ea251e885a4",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

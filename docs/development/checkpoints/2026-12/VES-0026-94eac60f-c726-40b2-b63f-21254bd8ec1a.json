@@ -1,0 +1,86 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Added ves.generators: blueprint format ves.blueprint.v1, CommonWorlds importer, ladder and unibody frame generators, master body generator from six named feature lines, fit checks with an overlap control, and python -m ves.generators. Invented fixtures only. No change to src/ves/cad, contracts, cli.py or jobs.py.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/generators without test_build.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "30 passed on Linux"
+    },
+    {
+      "command": "python -m ves.generators build on four invented blueprints, kernel from PR 27 at b3fa392 in a copy outside the checkout",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Wagon, pickup, sedan and van: every check passed. The pickup ran before the last change to long lofts and to split joins"
+    },
+    {
+      "command": "The same command with the kernel of bab0849",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Both bodies tried failed with roundtrip_mismatch, volume 1.91e-05 and centroid 0.000376 mm. main still has that measuring, so test_build.py is expected to fail there until exact measuring from PR 27 arrives"
+    },
+    {
+      "command": "Two private blueprints, local only, kernel from PR 27",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "One passed every check. One body was refused with boolean_mismatch at 1 of 4873 points; the cause of that refusal is still being checked"
+    },
+    {
+      "command": "ruff check, ruff format --check, check_contracts, coordination check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    }
+  ],
+  "risks": [
+    "Bodies need the exact measuring from PR 27 to pass",
+    "The CAD point check can refuse a correct lofted body; reported to VES_CAD_Kernel",
+    "Most of the body shape is assumed until drawings are traced",
+    "Not run on Windows"
+  ],
+  "next_action": "Merge exact measuring through the parent, run test_build.py, then VES_Foundation_Review reviews.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "94eac60f-c726-40b2-b63f-21254bd8ec1a",
+  "timestamp_utc": "2026-12-23T07:57:17.048410+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "b43918ffb9570e3c54a7feba5a92ee09d0769068",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/generators.md",
+    "fixtures/generators/README.md",
+    "fixtures/generators/invented-ladder-pickup.json",
+    "fixtures/generators/invented-ladder-wagon.json",
+    "fixtures/generators/invented-outlines.json",
+    "fixtures/generators/invented-source.json",
+    "fixtures/generators/invented-unibody-sedan.json",
+    "fixtures/generators/invented-unibody-van.json",
+    "src/ves/generators/__init__.py",
+    "src/ves/generators/__main__.py",
+    "src/ves/generators/blueprint.py",
+    "src/ves/generators/body.py",
+    "src/ves/generators/build.py",
+    "src/ves/generators/commonworlds.py",
+    "src/ves/generators/curves.py",
+    "src/ves/generators/frame.py",
+    "src/ves/generators/inputs.py",
+    "src/ves/generators/measure.py",
+    "src/ves/generators/steps.py",
+    "tests/generators/test_blueprint.py",
+    "tests/generators/test_build.py",
+    "tests/generators/test_plan.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

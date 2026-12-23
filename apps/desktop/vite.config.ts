@@ -10,6 +10,13 @@ const api: ProxyOptions | undefined =
     ? {
         target,
         headers: { authorization: `Bearer ${token}` },
+        configure(proxy) {
+          // The API closes its connection to the proxy after each answer. That is not for the browser: it
+          // would open a new connection for every request, and on Windows a few of those fail.
+          proxy.on('proxyRes', (answer) => {
+            delete answer.headers.connection;
+          });
+        },
         bypass(request, response) {
           // The proxy adds credentials, so refuse calls that another website makes through it.
           const { origin, host } = request.headers;

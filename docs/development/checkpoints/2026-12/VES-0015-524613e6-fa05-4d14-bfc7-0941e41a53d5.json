@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0015",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "PR 32 is merged into claude/core/parent as 6ea511f239ab0d22b28137b2230251539f5e3a31.",
+    "Blender exports run as jobs. A failed export check is reported once, with its reason."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base ae7ba800ab1c3b90665ff6d04acf66283e86be74",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "Reviews are made by another Claude session; milestone acceptance stays with the owner"
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "524613e6-fa05-4d14-bfc7-0941e41a53d5",
+  "timestamp_utc": "2026-12-23T09:07:01.705167+00:00",
+  "branch": "claude/core/parent",
+  "source_sha": "6ea511f239ab0d22b28137b2230251539f5e3a31",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

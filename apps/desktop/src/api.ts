@@ -10,6 +10,7 @@ import type {
   GraphStatus,
   InstanceRef,
   Job,
+  JobRequest,
   Joint,
   JointRef,
   Mate,
@@ -35,6 +36,8 @@ export type Part = Full<PartDefinition>;
 export type FindingData = Full<Finding>;
 export type JobData = Full<Job>;
 
+export type JobType = { name: string; available: boolean };
+
 export type Edit =
   | { operation: 'define_material'; args: Material }
   | { operation: 'define_part'; args: PartDefinition }
@@ -57,7 +60,8 @@ export class ApiError extends Error {
 }
 
 async function send(method: 'GET' | 'POST', path: string, body?: unknown) {
-  const payload = body === undefined ? undefined : JSON.stringify(body);
+  // A string is JSON text already.
+  const payload = body === undefined || typeof body === 'string' ? body : JSON.stringify(body);
   if (isTauri()) {
     return invoke<{ status: number; body: string }>('api_request', { method, path, body: payload });
   }
@@ -70,28 +74,55 @@ async function send(method: 'GET' | 'POST', path: string, body?: unknown) {
   return { status: response.status, body: await response.text() };
 }
 
+/** The desktop shell rejects with a sentence that says what went wrong. */
+const noAnswer = (reason: unknown) =>
+  new ApiError(0, 'no_response', typeof reason === 'string' ? reason : 'The VES API did not answer.');
+
+function readable(body: string) {
+  try {
+    return JSON.parse(body);
+  } catch {
+    // A proxy that lost its upstream answers with plain text. A write may still have landed.
+    throw new ApiError(0, 'no_response', 'The VES API did not return a readable answer.');
+  }
+}
+
 async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
   let answer;
   try {
     answer = await send(method, path, body);
   } catch (reason) {
-    // The desktop shell rejects with a sentence that says what went wrong.
-    const text = typeof reason === 'string' ? reason : 'The VES API did not answer.';
-    throw new ApiError(0, 'no_response', text);
+    throw noAnswer(reason);
   }
-  let data;
-  try {
-    data = JSON.parse(answer.body);
-  } catch {
-    // A proxy that lost its upstream answers with plain text. The write may still have landed.
-    throw new ApiError(0, 'no_response', 'The VES API did not return a readable answer.');
-  }
+  const data = readable(answer.body);
   if (answer.status >= 200 && answer.status < 300) return data as T;
-  if (data?.error?.code) throw new ApiError(answer.status, data.error.code, data.error.message);
+  throw refusal(answer.status, data);
+}
+
+// eslint-disable-next-line -- any JSON
+function refusal(status: number, data: any) {
+  if (data?.error?.code) return new ApiError(status, data.error.code, data.error.message);
   const detail = Array.isArray(data?.detail)
     ? data.detail.map((d: { msg: string }) => d.msg.replace(/^Value error, /, '')).join('; ')
-    : (data?.detail ?? data?.error ?? `Request failed with status ${answer.status}`);
-  throw new ApiError(answer.status, 'rejected', String(detail));
+    : (data?.detail ?? data?.error ?? `Request failed with status ${status}`);
+  return new ApiError(status, 'rejected', String(detail));
+}
+
+/** One output file of a job, as bytes. The service checks the file before it sends it. */
+async function download(jobId: string, name: string): Promise<ArrayBuffer> {
+  let refused: { status: number; body: string };
+  try {
+    // The shell rejects with the service's own answer, or with a sentence like api_request.
+    if (isTauri()) return await invoke<ArrayBuffer>('job_file', { jobId, name });
+    const path = `/v1/jobs/${encodeURIComponent(jobId)}/artifacts/${encodeURIComponent(name)}`;
+    const response = await fetch(path, { signal: AbortSignal.timeout(20_000) });
+    if (response.ok) return await response.arrayBuffer();
+    refused = { status: response.status, body: await response.text() };
+  } catch (reason) {
+    if (typeof (reason as typeof refused)?.body !== 'string') throw noAnswer(reason);
+    refused = reason as typeof refused;
+  }
+  throw refusal(refused.status, readable(refused.body));
 }
 
 const PAGE = 500; // The most the API returns at once.
@@ -130,6 +161,11 @@ export const api = {
   graph: (id: string, revision: number) =>
     request<GraphStatus>('GET', `/v1/projects/${id}/graph${at(revision)}`),
   jobs: (id: string) => request<JobData[]>('GET', `/v1/projects/${id}/jobs`),
+  artifact: download,
+  capabilities: () => request<{ job_types: JobType[] }>('GET', '/v1/capabilities'),
+  /** body comes from jobBody. Resend it unchanged if the outcome is unknown. */
+  startJob: (id: string, body: string) => request<JobData>('POST', `/v1/projects/${id}/jobs`, body),
+  cancelJob: (jobId: string) => request<JobData>('POST', `/v1/jobs/${jobId}/cancel`),
   submit: (command: Command) =>
     request<{ new_revision: CommandResult['new_revision'] }>('POST', `/v1/projects/${command.project_id}/commands`, command),
 };
@@ -143,4 +179,20 @@ export function toCommand(projectId: string, baseRevision: number, edit: Edit): 
     idempotency_key: crypto.randomUUID(),
     ...edit,
   };
+}
+
+/**
+ * Build one job request as JSON text. params goes in as it was written, because a round trip through
+ * JavaScript turns 10.0 into 10, and the service would take that for a different recipe.
+ */
+export function jobBody(projectId: string, baseRevision: number, type: string, params: string, timeoutS: number) {
+  const request = {
+    schema_version: '1.2',
+    project_id: projectId,
+    base_revision: baseRevision,
+    idempotency_key: crypto.randomUUID(),
+    job_type: type,
+    timeout_s: timeoutS,
+  } satisfies JobRequest;
+  return `${JSON.stringify(request).slice(0, -1)},"params":${params}}`;
 }

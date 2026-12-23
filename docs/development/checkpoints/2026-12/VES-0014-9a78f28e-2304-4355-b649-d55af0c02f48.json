@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "VES-0032 is closed. VES-0035 (outline editor) is claimed. VES-0034 (outlines in the contract) is listed as backlog without an active claim.",
+    "VES-0026 may write src/ves/outline.py, the outline model shared by generators, core and desktop.",
+    "Finding: the generators put the vehicle origin below the front axle, but ADR-002 puts it midway between the axles. VES-0026 corrects the finished parts."
+  ],
+  "design_refs": [
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 6cc07c757b5c5eff57153187cabf97ad213931d4",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "VES-0035 must not start before PR 68 and this change are in main.",
+    "VES-0034 shares paths with VES-0033 and stays inactive until that is merged."
+  ],
+  "next_action": "Review this register change, then merge it to main after PR 68.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "9a78f28e-2304-4355-b649-d55af0c02f48",
+  "timestamp_utc": "2026-12-23T12:31:43.516974+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/development/register.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

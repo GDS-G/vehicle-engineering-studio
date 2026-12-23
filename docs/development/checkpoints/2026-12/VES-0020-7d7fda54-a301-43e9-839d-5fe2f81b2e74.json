@@ -1,0 +1,63 @@
+{
+  "task_id": "VES-0020",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Added the blender-export job type: every placed part of the job's base revision to one checked GLB, with a report that names the revision and each part's provenance. Job types can use the base revision's assembly and name a missing program. blender.yml runs the real exports and retries its tool download.",
+  "design_refs": [
+    "Work M02-03-a",
+    "docs/runbooks/blender-jobs.md",
+    "docs/adr/007-durable-jobs.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/test_blender_jobs.py, first versions",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Mistakes in the tests, and one job test that builds a request without base_revision. All fixed"
+    },
+    {
+      "command": "cancel test with the temporary folder change removed",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Expected: Blender's profile folder was left behind, so the test detects the fault"
+    },
+    {
+      "command": "pytest, all test files, with Blender 4.5.9 and glTF Validator",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "510 passed, none skipped, on Linux"
+    },
+    {
+      "command": "ves create-project, submit-job, run-jobs, command, list-jobs",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "The synthetic rim was built, placed and exported to assembly.glb and report.json"
+    },
+    {
+      "command": "ruff, format, contract check, desktop types check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    }
+  ],
+  "risks": [
+    "Not yet verified on Windows",
+    "The changed blender.yml has not run on GitHub yet",
+    "A GLB over 16 MiB fails with artifact_limit",
+    "Parts with several material slots are refused"
+  ],
+  "next_action": "Read CI on Windows and Linux, then VES_Foundation_Review reviews the pull request into claude/core/parent.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "7d7fda54-a301-43e9-839d-5fe2f81b2e74",
+  "timestamp_utc": "2026-12-23T07:46:47.875841+00:00",
+  "branch": "claude/core/ves-0020-blender-job",
+  "source_sha": "3224165ef4deac0e4a65b08060658a6ccfe6981a",
+  "base_sha": "9092e79305a25b27ee729e3b1753b3ef9b4c5152",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

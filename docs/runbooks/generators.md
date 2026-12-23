@@ -1,0 +1,227 @@
+# Vehicle generators
+
+`ves.generators` turns a vehicle blueprint into a frame and a master body. It writes CAD recipes,
+builds them with the CAD kernel, and measures the parts together. The result is for tests. It is
+not approved vehicle geometry.
+
+## Run it
+
+```
+uv sync --locked --extra cad
+uv run python -m ves.generators build --blueprint fixtures/generators/invented-unibody-sedan.json --output Build/sedan
+```
+
+A frame takes seconds and a body two to three minutes. The command prints the checks and ends with
+code 1 unless the result is `pass`. The output folder must be new.
+
+| Command | Result |
+| --- | --- |
+| `list --source FILE` | Vehicle names in a CommonWorlds blueprint file |
+| `import --source FILE [--outlines FILE] --vehicle NAME --output FILE` | One vehicle as a `ves.blueprint.v1` file |
+| `plan --blueprint FILE --output FOLDER` | Recipes and the list of assumptions, without the CAD kernel |
+| `build --blueprint FILE --output FOLDER [--timeout SECONDS]` | Recipes, STEP and BREP parts, and `report.json` |
+
+## Private data
+
+This repository is public. Blueprint numbers, traced outlines and renders of real or planned
+vehicles must not enter it.
+
+- `fixtures/generators/` holds invented vehicles only.
+- An imported blueprint always has the purpose `preliminary_test`. Its output is refused inside any
+  Git checkout, `Build/` included.
+- A blueprint marked `synthetic_test` may name only invented sources.
+
+## Blueprint
+
+`src/ves/generators/blueprint.py` lists every size, point and feature line with its meaning. Axes
+are X forward, Y left, Z up, in millimetres. The origin is on the ground below the front axle,
+because drawings and data sheets measure from there.
+
+Projects use another origin: the ground midway between the axles (ADR-002). `placed` in
+`blueprint.py` moves the whole blueprint there once, before anything is generated. Recipes, parts,
+measured places and the values in the reports all lie in the project frame, so an x in a report is
+half the wheelbase larger than in the blueprint. `blueprint.json` in the output stays as given.
+Without a wheelbase nothing is generated.
+
+Each value has a source and a basis: `stated`, `derived`, `proposed` or `traced`. An unknown value
+is null and gives a reason. Contradictions between values are reported as conflicts; the generator
+does not correct the blueprint.
+
+The CommonWorlds importer turns X round once. If the frame drawing shows another wheelbase, only
+the section that the drawing marks as stretchable changes in length.
+
+## What is assumed
+
+Most of the body's shape is an assumption until drawings are traced. `plan.json` and `report.json`
+list for each part:
+
+- `used`: blueprint values that the part depends on;
+- `changed`: blueprint values that could not be used as given, with the given and the used value,
+  the reason and the cause: `generator_limit` when the generator cannot build the value,
+  `blueprint_contradiction` when the blueprint's own values cannot all be true;
+- `assumptions`: each value that the generator chose, with the reason;
+- `missing` and `skipped`: parts and steps left out, with the fields they need;
+- `feature_lines`: whether each line was traced or assumed.
+
+## Body
+
+The left side follows six named lines from bottom to top: `rocker`, `lower_crease`, `shoulder`,
+`glass_base`, `roof_rail` and `centre`. Each line gives a width and a height at every station. A
+section passes through all of them with a curve in between, and smooth lofts join the sections. The
+right side is the mirror image.
+
+To replace an assumed line, add a line with the same name to `feature_lines` in the blueprint. The
+other lines stay as they were. With `crease` true the line is a sharp edge, otherwise the surface
+runs smoothly across it. The strips between lines have names in `REGIONS`, so that panels can be
+split from the master later.
+
+### Extra lines
+
+`accent_lines` holds up to 24 more lines with names of your choice, such as a hood ridge, a second
+side crease or a wheel-arch flare. A line may run in any direction and may start and end part-way
+along the car. Give its crest on the left half as points, and in `reach` how far the slope runs to
+each side. Points outside the body make a ridge, points inside it a groove of at most 18 mm. An end
+that lies on the surface fades out there. A line that cannot be built is listed under `skipped`.
+
+Extra lines never change the surface around them. With flares, `body_width` is the width over the
+flares and `side_width` the width of the body sides.
+
+### Hood edge
+
+`hood_width` is the width of the hood at its rear. The hood edge is a line of its own on the skin. It
+is separate from the crease that runs to the foot of the windshield pillar, and does not cut the
+body yet.
+
+### Traced outlines
+
+The blueprint can hold flat outlines from drawings. With a side silhouette, the outlines replace the
+six assumed lines and shape the whole body. Without one they are only checked when the file is read.
+See `fixtures/generators/invented-traced-sedan.json`.
+
+| `use` | View | Meaning |
+| --- | --- | --- |
+| `silhouette` | side, plan | The whole side outline, closed; or half the width along the car |
+| `section` | front, rear | Half width from bottom to top at the station `x` |
+| `opening` | side, front, rear | A closed line that cuts through the body, with straight pieces |
+| `panel` | any | An edge between panels; kept, not used yet |
+| `reference` | any | Kept only |
+
+`corners` lists the points where the drawing has a sharp corner. The line is smooth between them.
+Without the list, corners are found from the bend. The report lists found corners as `derived` under
+`outline_corners`, never as traced. `accuracy_mm` says how well a line is known. `width_basis` and `height_basis` are for
+lines where one of the two was not seen in the view. `drawings` holds scale and size of each view.
+Views that give different sizes are reported as conflicts and never averaged. A line that crosses
+itself is refused.
+
+The body is what two lofts share: the side outline carried across the car, and the sections carried
+along it at the width of the plan outline. The drawings do not show everything, so these stay
+assumptions and are listed in the report:
+
+- below the belt a section keeps its shape along the car, scaled to the plan width, and blends into
+  the next one;
+- pillars and roof keep the width of the nearest section that shows them; a section through hood or
+  trunk does not change them;
+- the roof falls towards the sides as the cabin section shows it, hood and trunk as their own
+  sections show it, or by 60 mm without one;
+- without a plan outline, nose and tail are rounded by a fixed amount.
+
+With a plan outline, nose and tail follow it round the corners as well. It may stop before the centre
+plane; from its last point to the centre the end is then rounded evenly. Trace it as far in as the
+drawing shows it.
+
+Sections through hood, cabin and trunk give the best result; one through the cabin is enough. If the
+side outline would fold over itself with the falls and roundings of the other views, the body is
+left out. The report says whether the outer surface or the cavity folds, where, and what is needed.
+
+The underside stays open. It is the part of the side outline that runs flatter than 30 degrees,
+followed from its lowest point, so a tail that rises gently towards the bumper belongs to it. The
+frame ends ahead of the bumpers' lips.
+
+Where the stated sizes, the side outline and the sections disagree, the report lists a conflict with
+both values. The side and plan outlines are used, and the built body is compared with those.
+
+A windshield or rear window traced across the centre is made even: both halves get their mean. The
+glass is cut only where the side outline slopes, so a lower edge that reaches below the hood or trunk
+does not cut a groove into them. The report states both under the assumptions, as well as places
+where the smooth side line leaves the straight one by more than 20 mm between two distant points.
+
+The body is one closed solid with a 30 mm wall, wheel arches, housings and window openings. In
+ladder vehicles it carries its own floor. In unibody vehicles the floor is part of the frame.
+
+### Outlines stored in a project
+
+`src/ves/outline.py` defines the outline that a person traces in the studio: 2 to 500 points, marked
+corners, and `curve`, the smooth line between them. It uses the project frame, whose origin lies
+midway between the axles (ADR-002). A step that turns project outlines into a blueprint does not
+exist yet. `half_widths` cuts the smooth line of a plan silhouette, because a round nose bulges a
+little past its first point. Programs in other languages check their copy of `curve` against
+`fixtures/generators/invented-curves.json`.
+
+## Checks
+
+Sizes are measured on a mesh that follows the surface within 0.2 mm; the report gives this value
+beside each size.
+
+| Check | Limit |
+| --- | --- |
+| Each part is one valid solid, also when read back from its files | CAD kernel |
+| Length, width, height, ground clearance and front overhang of the body | 3 mm |
+| Frame: both ends, rails or sills along their length, every crossmember and mount, firewall, floor, its rear edges and tunnel are in place, and tubes are hollow | 3 mm |
+| Blueprint values are used as given, or changed only a little | 100 mm |
+| Left and right mirror each other, at about 200 points on each part | 0.05 mm |
+| No waves between sections, at five places in each gap along the side, shoulder and roof | 3 mm |
+| Control: a wave of twice the limit is reported | 3 mm |
+| The middle of each extra line lies on the body | 5 mm |
+| Windshield base, roof peak and A-pillar base lie on the body | 3 mm |
+| Feature lines and the hood edge lie on the body, halfway between sections | 5 mm |
+| The middle of each window and each traced opening is open | 40 mm, or 80% of the way to its edge |
+| Left and right half of a window traced across the centre | 15 mm |
+| Distance from the places of each traced outline to the body, on average | 2 mm |
+| The same, at the farthest place; `at` says where it lies and `body_is` in which direction | 10 mm |
+| Wall of the body along the sides and roof, and from outside into nose and tail | at least 20 mm |
+| Material between two traced openings of the same view | at least 20 mm |
+| Pillar between a windshield or rear window and the next side opening | at least 20 mm |
+| Frame, body and tyres do not touch or overlap | gap above 0 |
+| Control: a tyre moved into the frame, and one moved into the body, is reported | 1000 mm³ |
+
+The result is `pass`, `fail` or `incomplete`. It is `incomplete` when everything built is right but a
+part or step was left out for missing data; `left_out` names what is needed. Only `pass` ends with
+code 0.
+
+Outlines are compared at the points of the drawing, not at the reduced points used for building. The
+skin is met from outside, so its inner side never counts, and a value below 0 means that the body is
+too small there.
+
+- **Side and plan outline:** the outline of the whole body, seen from the side or from above, so
+  rounded ends and corners count. Beside a windshield or rear window the pillar is measured, because
+  the window is open in the middle. Where a door or a wheel arch takes the widest place of the plan
+  outline, the body is compared above or below it, at the width that the section gives.
+- **Sections:** the skin at 24 to 80 places spread along the line, from the sill to the middle of the
+  roof, at the width of the plan outline and the height of the side outline.
+
+Each of these checks gives `places` and `places_measured`. `not_measured` in the report counts the
+places that were left out and why: an opening, a wheel arch, an extra line, or a section that lies
+above the side outline. With fewer than half of the places of the side or plan outline there is no
+result for it, and the vehicle is `incomplete`. A section needs a quarter of its places; with fewer
+it shows `not_measured`, and the overall result can still be `pass`. A feature line without any
+measured place makes the result `incomplete`, and so does a windshield or rear window whose pillar
+could not be found.
+
+The frame is compared with the smoothed rail, not with the traced one. The report gives the largest
+difference between the two as `rail_moved_sideways_by` and `rail_moved_in_height_by`. Ladder rails
+have straight faces with a section at each bend, and follow the smoothed line within 0.5 mm.
+
+Not checked: feature lines within 250 mm of the nose and tail or beside a wheel arch, waves next to
+an extra line, the ends of extra lines, steering and suspension travel, engine and seat space, door
+edges, and likeness to a drawing beyond the traced outlines.
+
+## Known limits
+
+- A traced side outline with many bends or much noise needs more than 180 points and is refused.
+- Feature lines cannot be combined with traced outlines; they are listed as skipped. Extra lines can,
+  but no such body has been built yet.
+
+- Assumed shapes are plain. They show that the method works, not what a vehicle looks like.
+- Nose and tail are single rounded surfaces without lamps, grille or bumpers.
+- Doors, hood and other panels are not separate parts yet.
+- On vehicles with a sloping tail, the ledge below the rear window is thin.

@@ -49,7 +49,10 @@ it.each([
 
 it('formats without trailing zeros or a negative zero', () => {
   expect(number(100)).toBe('100');
+  expect(number(3000, 0)).toBe('3000');
   expect(number(1.5)).toBe('1.5');
+  expect(number(1.204, 3)).toBe('1.204');
+  expect(number(1.2, 3)).toBe('1.2');
   expect(number(-0.001)).toBe('0');
 });
 
@@ -79,6 +82,15 @@ it('ties a missing file to every instance of its part', () => {
     ({ rule: 'artifact-missing', subject_ids: ['p'], message: `needs ${file}` }) as unknown as FindingData;
   expect(concerns(missing('a'), pair[0])).toBe(true);
   expect(concerns(missing('a'), { ...pair[0], part_id: 'other' })).toBe(false);
+  // The same part is placed four times, twice in each of two revisions.
+  const placed = [1, 2, 1, 2].map((part_revision, i) => ({ ...pair[0], instance_id: `i${i}`, part_revision }));
+  const marked = (more: Partial<FindingData>) =>
+    placed.filter((each) => concerns({ ...missing('a'), ...more }, each)).map((each) => each.instance_id);
+  expect(marked({ part_revision: 2 })).toEqual(['i1', 'i3']);
+  expect(marked({ part_revision: 3 })).toEqual([]);
+  expect(marked({ part_revision: null })).toEqual(['i0', 'i1', 'i2', 'i3']);
+  expect(marked({}), 'an older service does not send the field').toEqual(['i0', 'i1', 'i2', 'i3']);
+  expect(marked({ subject_ids: ['i0'], part_revision: 2 }), 'an instance is named directly').toEqual(['i0']);
   expect(findingKey(missing('a'))).not.toBe(findingKey(missing('b')));
 });
 

@@ -1,0 +1,59 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "measure_fit can report the smallest and largest distance along chosen faces of part B, because touching only says that the parts touch somewhere. within_limit is missing when nothing was measured and never true when the parts overlap. The fit report is now ves.cad.fit.v2. The runbook says how welded parts should meet.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "fail",
+      "exit_code": 1,
+      "command": "uv run pytest tests/cad (Linux), before the last fix",
+      "evidence": "215 passed, 1 failed: the new error code face_selection was missing in job.py. Fixed; tests/cad/test_cad_jobs.py and test_cad_fit.py then gave 65 passed. The full CAD run was not repeated."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests --ignore=tests/cad (Linux)",
+      "evidence": "474 passed, 51 skipped (no Blender)."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local: 25 faces of six shapes, 400 random places each",
+      "evidence": "Every place on a face lies within reach_mm of a measured point; all points lie on their face."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local: welded examples through measure_fit",
+      "evidence": "Same loft: largest 0.0000 mm. Own loft: 0.37 mm for a plate that reads touching, 0.69 mm for a sheet that overlaps."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "Points are samples: the true largest distance is at most largest_mm plus reach_mm.",
+    "Only faces of B are measured against A. Where A sticks out past B does not show."
+  ],
+  "next_action": "CI, independent review and merge; then the body and door recipe pair as a test.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "5f230178-5ac9-420d-aa16-2c01facd17fe",
+  "timestamp_utc": "2026-12-23T15:07:16.924643+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "34fbe51d968fc069a89d3fb67cad58b203dcfb80",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

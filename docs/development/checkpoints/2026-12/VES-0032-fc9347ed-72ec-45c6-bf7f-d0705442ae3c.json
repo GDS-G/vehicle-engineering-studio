@@ -1,0 +1,55 @@
+{
+  "task_id": "VES-0032",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Part two is built and tested locally against the download route of VES-0031 at 589551a. Show in view on a finished export replaces the placeholder solids with the exported shapes. The note in the view names the exported revision, says when the project has changed since, counts parts without a shape, and shows PRELIMINARY TEST when the export counts preliminary parts. The view fits after Place at origin. The desktop shell has a new command that returns one job file as bytes. CI installs Blender and the glTF Validator on Linux for one real export. Part one is in main through PR 47. No backend or contract change.",
+  "design_refs": [
+    "VES-0032 design and decisions, messages between VES_Desktop_Studio and the lead, 2026-12-23",
+    "docs/runbooks/desktop.md"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "26 unit tests"
+    },
+    {
+      "command": "npm run build && npm run e2e -- --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "26 browser tests on Linux with the service at 589551a and Blender 4.5.9. One builds, places, exports and shows a real synthetic rim. A file at 1.1 times the scale is detected."
+    },
+    {
+      "command": "cargo test --locked",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "2 tests in the desktop shell"
+    },
+    {
+      "command": "npm run native:build && npm run native:smoke",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "The real Linux window showed an invented export through the service at 589551a."
+    }
+  ],
+  "risks": [
+    "Not run in CI yet, and Windows is untested.",
+    "The branch does not contain the VES-0031 route, so the export tests need the updated parent.",
+    "A torus with 480000 triangles took 2.2 s to prepare and about 50 ms for each hover. A full vehicle body was not tested."
+  ],
+  "next_action": "When claude/desktop/parent has the VES-0031 route and the register change, merge it, run all tests again and open the pull request.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "fc9347ed-72ec-45c6-bf7f-d0705442ae3c",
+  "timestamp_utc": "2026-12-23T10:20:46.964367+00:00",
+  "branch": "claude/desktop/ves-0032-job-window",
+  "source_sha": "7445a91621f97e0385e9666e7f487c48fa310e27",
+  "base_sha": "b43918ffb9570e3c54a7feba5a92ee09d0769068",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

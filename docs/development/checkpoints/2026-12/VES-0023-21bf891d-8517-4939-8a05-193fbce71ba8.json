@@ -1,0 +1,42 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 74 at ec439a2 needs changes. D74-1 (medium): points traced after a scale correction are moved too. D74-2 and D74-3 are low.",
+    "The register change at 069ee38 passes."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr74-review.md",
+    "docs/reviews/VES-0023-pr64-register-review.md"
+  ],
+  "tests": [
+    {
+      "command": "npm run e2e -- --trace off (PR 74 head): 33 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Own browser check: scale corrected in the middle of tracing",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "The reviewer shares a model with the author. Owner acceptance is open."
+  ],
+  "next_action": "Retest PR 72 (O72-1) and PR 74 (D74-1) when their fixes are pushed",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "21bf891d-8517-4939-8a05-193fbce71ba8",
+  "timestamp_utc": "2026-12-23T13:18:50.221452+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "19e31956265173020b96c3896c93e654b8a86abe",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

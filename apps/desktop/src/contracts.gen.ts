@@ -1,4 +1,4 @@
-// Generated from contracts/foundation-v1.json, schema 1.2. Do not edit.
+// Generated from contracts/foundation-v1.json, schema 1.4. Do not edit.
 // Run `npm run types` after a contract change.
 
 export interface Contracts {
@@ -26,6 +26,9 @@ export interface Contracts {
   Material: Material;
   MaterialSlot: MaterialSlot;
   NodeRef: NodeRef;
+  Outline: Outline;
+  OutlineDrawing: OutlineDrawing;
+  OutlineRef: OutlineRef;
   PartDefinition: PartDefinition;
   PartInstance: PartInstance;
   ProjectSummary: ProjectSummary;
@@ -231,7 +234,9 @@ export interface Command {
     | JointRef
     | GraphNode
     | NodeRef
-    | RollbackArgs;
+    | RollbackArgs
+    | Outline
+    | OutlineRef;
   base_revision: number;
   dry_run?: boolean;
   idempotency_key: string;
@@ -248,17 +253,23 @@ export interface Command {
     | "remove_joint"
     | "define_node"
     | "remove_node"
-    | "rollback";
+    | "rollback"
+    | "define_outline"
+    | "remove_outline";
   project_id: string;
-  schema_version?: "1.0" | "1.1" | "1.2";
+  schema_version?: "1.0" | "1.1" | "1.2" | "1.3" | "1.4";
 }
 export interface VehicleSpec {
+  body_type?: ("three_box" | "two_box" | "van" | "pickup") | null;
+  construction?: ("ladder" | "unibody") | null;
   front_overhang_mm?: number | null;
+  front_track_mm?: number | null;
   height_mm?: number | null;
   length_mm?: number | null;
   name: string;
   provenance: string;
   rear_overhang_mm?: number | null;
+  rear_track_mm?: number | null;
   rim_diameter_in?: number | null;
   track_mm?: number | null;
   unknown_reasons: {
@@ -302,7 +313,7 @@ export interface GraphNode {
     [k: string]: boolean | number | string | null;
   };
   /**
-   * @maxItems 8
+   * @maxItems 12
    */
   spec_fields?: (
     | "length_mm"
@@ -313,6 +324,10 @@ export interface GraphNode {
     | "rear_overhang_mm"
     | "track_mm"
     | "rim_diameter_in"
+    | "front_track_mm"
+    | "rear_track_mm"
+    | "construction"
+    | "body_type"
   )[];
 }
 export interface NodeRef {
@@ -323,6 +338,57 @@ export interface NodeRef {
  */
 export interface RollbackArgs {
   revision: number;
+}
+/**
+ * Flat line in one view. Side is (x, z), plan is (x, y), front and rear are (y, z).
+ *
+ * - reference: only kept;
+ * - silhouette in the side view: closed, on the centre plane;
+ * - silhouette in the plan view: half width along the vehicle, front to rear, y from 0 up;
+ * - section in the front or rear view: half width from bottom to top at station x;
+ * - opening: closed, cuts through the body;
+ * - panel: an edge between panels, lies on the body and does not cut it.
+ *
+ * `curve` gives the line between the points, and `half_widths` the one of a plan silhouette. A
+ * closed line does not repeat its first point. A smooth line may reach a few millimetres across
+ * the centre plane; whoever builds from it cuts it there.
+ */
+export interface Outline {
+  accuracy_mm?: number | null;
+  closed: boolean;
+  /**
+   * @maxItems 200
+   */
+  corners: number[];
+  drawing?: OutlineDrawing | null;
+  outline_id: string;
+  /**
+   * @minItems 2
+   * @maxItems 500
+   */
+  points: [number, number][];
+  provenance: string;
+  slug: string;
+  use?: "reference" | "silhouette" | "section" | "opening" | "panel";
+  view: "side" | "plan" | "front" | "rear";
+  x?: number | null;
+}
+/**
+ * Where the drawing lay while the outline was traced. The picture itself is not stored.
+ */
+export interface OutlineDrawing {
+  mm_per_pixel: number;
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  position_mm: [number, number];
+  quarter_turns?: number;
+  sha256: string;
+  view: "front" | "rear" | "left" | "right" | "top" | "under";
+}
+export interface OutlineRef {
+  outline_id: string;
 }
 export interface CommandResult {
   approval_required?: boolean;
@@ -339,9 +405,10 @@ export interface Snapshot {
   frame?: "right-handed:X-forward,Y-left,Z-up";
   graph?: GenerationGraph | null;
   name: string;
+  outlines?: Outline[] | null;
   project_id: string;
   revision: number;
-  schema_version?: "1.0" | "1.1" | "1.2";
+  schema_version?: "1.0" | "1.1" | "1.2" | "1.3" | "1.4";
   status?: "draft";
   vehicle_spec?: VehicleSpec | null;
 }
@@ -355,10 +422,14 @@ export interface CreateProject {
   creation_key: string;
   name: string;
 }
+/**
+ * part_revision is set when subject_ids names a part and only that revision is concerned.
+ */
 export interface Finding {
   allowed?: number | null;
   measured?: number | null;
   message: string;
+  part_revision?: number | null;
   rule: string;
   severity: "error" | "warning";
   subject_ids: string[];

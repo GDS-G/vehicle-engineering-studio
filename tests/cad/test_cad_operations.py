@@ -591,6 +591,120 @@ def test_boolean_check_catches_planted_faults():
         assert caught.value.code == "boolean_mismatch"
 
 
+def test_a_failed_union_in_a_middle_step_is_refused(monkeypatch):
+    """Only changed faces are checked there, and the faces of the tools count as changed."""
+    from build123d import Box, Pos
+
+    from ves.cad import kernel
+
+    first, second = Box(10, 10, 10).solid(), (Pos(5, 4, 3) * Box(10, 10, 10)).solid()
+    assert kernel._is_clean([first], [first])
+    assert not kernel._is_clean([first, second], [first])
+
+    combine = kernel._combine
+
+    def fail_to_join(op, target, tools):
+        return [*target, *tools] if op == "union" else combine(op, target, tools)
+
+    monkeypatch.setattr(kernel, "_combine", fail_to_join)
+    monkeypatch.setattr(kernel, "_check_boolean", lambda *args: True)
+    fails(
+        "self_intersection",
+        box(),
+        box("b", at=(3, 2, 1)),
+        {"op": "union", "id": "joined", "target": "box", "tools": ["b"]},
+        {
+            "op": "extrude",
+            "id": "drill",
+            "profile": {"kind": "circle", "radius": 1},
+            "distance": 90,
+        },
+        {"op": "cut", "id": "last", "target": "joined", "tools": ["drill"]},
+        step_id="joined",
+        expected_solids=2,
+    )
+
+
+def test_the_last_step_gets_the_full_check(monkeypatch):
+    from ves.cad import kernel
+
+    seen, check = [], kernel.check_solids
+    monkeypatch.setattr(
+        kernel, "check_solids", lambda s, checked=(): (seen.append(len(checked)), check(s, checked))
+    )
+    drills = [
+        {"op": "extrude", "id": f"d{r}", "profile": {"kind": "circle", "radius": r}, "distance": 90}
+        for r in (1, 2)
+    ]
+    cuts = [
+        {"op": "cut", "id": "first", "target": "box", "tools": ["d1"]},
+        {"op": "cut", "id": "last", "target": "first", "tools": ["d2"]},
+    ]
+    solids(box(), *drills, *cuts)
+    assert seen == [0, 0, 0, 1, 0]
+
+
+def test_thin_curved_panel():
+    """A 1 mm panel of 1 m radius with a hole; the point check still sees both of its sides."""
+    from build123d import Box, Cylinder, Pos, Rot
+
+    from ves.cad.kernel import _boolean, _check_boolean, _solid_volume, check_solids, exact_bounds
+
+    def cut(target, tool):
+        step = SimpleNamespace(op="cut", target="a", tools=["b"])
+        return _boolean(step, {"a": target, "b": [tool]})
+
+    # A quarter ring from 45 to 135 degrees.
+    block = [(Rot(0, 0, 45) * Pos(1000, 1000, 0) * Box(2000, 2000, 500)).solid()]
+    step = SimpleNamespace(op="intersect", target="a", tools=["b"])
+    wedge = _boolean(step, {"a": block, "b": [Cylinder(1000, 600).solid()]})
+    panel = cut(wedge, Cylinder(999, 700).solid())
+    check_solids(panel)
+    assert _solid_volume(panel[0]) == pytest.approx(math.pi / 4 * 1999 * 500, rel=1e-9)
+    low, high = exact_bounds(panel[0])
+    side = 1000 * math.sqrt(0.5)
+    assert [*low, *high] == pytest.approx(
+        [-side, 999 / 1000 * side, -250, side, 1000, 250], abs=1e-6
+    )
+
+    drill = (Pos(0, 1000, 0) * Rot(90, 0, 0) * Cylinder(20, 50)).solid()
+    holed = cut(panel, drill)
+    check_solids(holed, panel)
+    assert _solid_volume(panel[0]) - _solid_volume(holed[0]) == pytest.approx(
+        400 * math.pi, rel=1e-3
+    )
+    with pytest.raises(CadError, match="disagrees"):
+        _check_boolean("cut", panel, [drill], panel)
+
+
+def test_good_cuts_in_a_ruled_loft_are_not_refused():
+    """Rays that started at a point beside the skin missed the skin, so every cut here failed."""
+    from build123d import Box, Pos
+
+    from ves.cad.kernel import _check_boolean, _combine, _solid_volume
+
+    rings = (
+        ((800, 0), (325, 450), (-350, 485), (-850, 0), (-310, -430), (380, -527)),
+        ((700, 0), (440, 610), (-320, 443), (-720, 0), (-415, -575), (345, -478)),
+        ((860, 0), (350, 485), (-405, 561), (-640, 0), (-370, -513), (440, -610)),
+    )
+    sections = [
+        {
+            "profile": {"kind": "polygon", "points": ring},
+            "placement": {"translation_mm": (0, 0, 1200 * i), "rotation_xyzw": (0, 0, 0, 1)},
+        }
+        for i, ring in enumerate(rings)
+    ]
+    body = solids({"op": "loft", "id": "body", "ruled": True, "sections": sections})[0]
+    for x, z in ((600, 500), (450, 900), (250, 1300)):
+        tool = (Pos(x, 0, z) * Box(500, 700, 300)).solid()
+        parts = {op: _combine(op, [body], [tool]) for op in ("cut", "intersect")}
+        for op, result in parts.items():
+            assert _check_boolean(op, [body], [tool], result)
+        total = sum(_solid_volume(s) for result in parts.values() for s in result)
+        assert total == pytest.approx(_solid_volume(body), rel=1e-8)
+
+
 def test_small_wrong_hole_in_a_large_plate_is_found():
     from build123d import Box, Pos
 
@@ -648,6 +762,51 @@ def test_kernel_failures_name_the_step_and_reason():
     joined = {"op": "union", "id": "u", "target": "a", "tools": ["far"]}
     assert "2 solids; expected 1" in fails("solid_count", a, far, joined)
     assert volume(a, far, joined, expected_solids=2) == pytest.approx(2000)
+
+
+def test_cut_tool_that_the_kernel_ignores_is_refused():
+    """The kernel's cut misses this shallow contact of a ball and a ring, whatever else it cuts."""
+    circle = {"kind": "circle", "radius": 3, "center": [10, 0]}
+    upright = {"rotation_xyzw": [math.sqrt(0.5), 0, 0, math.sqrt(0.5)]}
+    axis = {"direction": [0, 0, 1]}
+    ring = {"op": "revolve", "id": "ring", "profile": circle, "placement": upright, "axis": axis}
+    half = {
+        "kind": "curve",
+        "start": [0, -4],
+        "segments": [
+            {"kind": "arc", "through": [4, 0], "to": [0, 4]},
+            {"kind": "line", "to": [0, -4]},
+        ],
+    }
+    ball = {"op": "revolve", "id": "ball", "profile": half, "placement": upright, "axis": axis}
+    at = {"translation_mm": [10.04, 0, 6.98]}
+    placed = {"op": "place", "id": "placed", "target": "ball", "transform": at}
+    block = box("block", (4, 4, 20), (-10, 0, -10))
+    cut = {"op": "cut", "id": "c", "target": "ring", "tools": ["block", "placed"]}
+    fails("boolean_mismatch", ring, ball, placed, block, cut, step_id="c")
+
+
+def test_each_cut_tool_must_take_material_away(monkeypatch):
+    """A Boolean that drops one tool is caught even where the sample points miss it."""
+    from ves.cad import kernel
+
+    steps = [
+        box("a", (100, 100, 10)),
+        box("b", (5, 5, 20), (-20, 0, -5)),
+        box("c", (5, 5, 20), (20, 0, -5)),
+        {"op": "cut", "id": "d", "target": "a", "tools": ["b", "c"]},
+    ]
+    assert volume(*steps) == pytest.approx(100_000 - 500)
+    combine = kernel._combine
+    monkeypatch.setattr(kernel, "_combine", lambda op, a, b: combine(op, a, b[:1]))
+    monkeypatch.setattr(kernel, "_check_boolean", lambda *_: True)
+    assert "left material" in fails("boolean_mismatch", *steps, step_id="d")
+
+
+def test_tool_covered_by_the_other_tools_still_counts():
+    small, large = box("small", (4, 4, 30), (0, 0, -5)), box("large", (6, 6, 30), (0, 0, -5))
+    cut = {"op": "cut", "id": "c", "target": "a", "tools": ["small", "large"]}
+    assert volume(box("a", (20, 20, 10)), small, large, cut) == pytest.approx(4000 - 360)
 
 
 def test_self_intersections_are_rejected():
@@ -853,6 +1012,391 @@ def test_bounds_of_smooth_lofts_are_not_too_small():
         for shift, found in ((-0.01, True), (0.001, False)):
             slab = (Pos(0, top + shift + size / 2, 0) * Box(size, size, 2 * size)).solid()
             assert bool(_combine("intersect", [body], [slab])) == found
+
+
+def test_a_point_at_the_widest_place_of_a_smooth_part_is_inside():
+    """Shape.bounding_box is 0.17 mm too small here, so the point check refused good parts."""
+    import random
+
+    from build123d import Box, Pos
+
+    from ves.cad.fit_kernel import _distance
+    from ves.cad.kernel import _outer_box, _Probe, exact_bounds
+
+    for body in reviewed_lofts():
+        low, high = exact_bounds(body)
+        outer = _outer_box(body.faces())
+        assert all(a <= b for a, b in zip(outer[0], low, strict=True))
+        assert all(a >= b for a, b in zip(outer[1], high, strict=True))
+    wall = (Pos(low[0] - 2, 0, 0) * Box(2, 500, 500)).solid()
+    _, ((x, y, z), _) = _distance(body.wrapped, wall.wrapped)
+    assert x == pytest.approx(low[0], abs=1e-3)
+    point = (x + 0.05, y, z)
+    assert body.bounding_box().min.X > point[0]
+    probe, rng = _Probe([body]), random.Random(1)
+    assert probe.holders(point, rng, 15) == 1
+    assert probe.holders((x - 0.05, y, z), rng, 15) == 0
+
+
+def tilted_rings(count, seed):
+    """Tilted rings that the kernel's quick box does not hold, with the top of each."""
+    import math
+    import random
+
+    from build123d import Location, Rot, Torus
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
+
+    rng, found = random.Random(seed), []
+    while len(found) < count:
+        turn = Rot(*[rng.uniform(0, 360) for _ in range(3)])
+        wide = rng.uniform(8, 60)
+        thin = rng.uniform(1, min(12, 0.9 * wide))
+        ring, box = (turn * Torus(wide, thin)).solid(), Bnd_Box()
+        BRepBndLib.Add_s(ring.wrapped, box, False)
+        axis = (turn * Location((0, 0, 1))).position
+        flat = math.sqrt(1 - axis.Z**2)
+        # The highest point is that of the centre line plus the radius.
+        high = wide * flat + thin
+        if (missing := high - box.CornerMax().Z()) > 0.02:
+            top = (-wide * axis.Z * axis.X / flat, -wide * axis.Z * axis.Y / flat, high)
+            found.append((ring, wide, thin, top, missing))
+    return found
+
+
+def test_a_point_at_the_top_of_a_tilted_ring_is_inside():
+    import random
+
+    from ves.cad.kernel import _Probe
+
+    for ring, _, _, (x, y, z), missing in tilted_rings(20, 3):
+        probe, rng = _Probe([ring]), random.Random(1)
+        assert probe.holders((x, y, z - missing / 2), rng, 15) == 1
+        assert probe.holders((x, y, z + 0.01), rng, 15) == 0
+
+
+def test_a_tool_that_grazes_the_top_of_a_tilted_ring_is_not_lost():
+    """The kernel skips this shallow contact. Two overlapping bodies then passed as a union."""
+    from types import SimpleNamespace
+
+    from build123d import Box, Pos
+
+    from ves.cad.kernel import _boolean
+
+    for ring, wide, thin, (x, y, z), missing in tilted_rings(54, 1):
+        graze = (Pos(x, y, z - 0.9 * missing + 5) * Box(4, 4, 10)).solid()
+        far = (Pos(-x, -y, 0) * Box(0.6 * thin, 0.6 * thin, 4 * (wide + thin))).solid()
+        bodies = {"ring": [ring], "graze": [graze], "far": [far]}
+        for op, tools in (("union", ["graze"]), ("cut", ["graze", "far"])):
+            step = SimpleNamespace(op=op, id="step", target="ring", tools=tools)
+            with pytest.raises(CadError) as error:
+                _boolean(step, bodies)
+            assert error.value.code == "boolean_mismatch"
+
+
+def test_a_cut_that_leaves_the_top_of_a_tilted_ring_is_refused():
+    """A complete recipe found in review. The tool's far part cuts, its near part was ignored."""
+
+    def bar(name, size, distance, at):
+        profile = {"kind": "rectangle", "width": size, "height": size}
+        placement = {"translation_mm": at}
+        return {
+            "op": "extrude",
+            "id": name,
+            "profile": profile,
+            "distance": distance,
+            "placement": placement,
+        }
+
+    turn = [0.55584014261747, -0.08443283808113734, -0.8247024847631436, 0.061470670518971066]
+    ring = {
+        "op": "revolve",
+        "id": "ring",
+        "profile": {
+            "kind": "circle",
+            "radius": 12.185636752177274,
+            "center": [54.55113085734875, 0],
+        },
+        "placement": {"rotation_xyzw": turn},
+        "axis": {"direction": [0.0075277079128696495, -0.9781849050390248, 0.20759967525834905]},
+    }
+    x, y = 0.08714839056629523, 11.324461726876182
+    with pytest.raises(CadError) as error:
+        solids(
+            ring,
+            bar("near", 4, 10, [-x, y, 65.48318441808294]),
+            bar("far", 6, 200, [x, -y, -100]),
+            {"op": "union", "id": "both", "target": "far", "tools": ["near"]},
+            {"op": "cut", "id": "body", "target": "ring", "tools": ["both"]},
+        )
+    assert error.value.code == "boolean_mismatch"
+
+
+def test_right_cuts_that_were_refused_are_accepted():
+    """A sample point lay at the widest place of a tilted ring; one ray made the kernel fail."""
+    from types import SimpleNamespace
+
+    from build123d import Box, Cylinder, Pos, Rot, Sphere, Torus
+
+    from ves.cad.kernel import _boolean
+
+    def cut(target, *tools):
+        bodies = {"body": [target.solid()]}
+        for i, (shape, at, turn) in enumerate(tools):
+            bodies[f"tool-{i}"] = [(Pos(*at) * Rot(*turn) * shape).solid()]
+        names = list(bodies)[1:]
+        return _boolean(SimpleNamespace(op="cut", id="cut", target="body", tools=names), bodies)
+
+    ring, bar, ball, rod = Torus(8, 2), Box(8, 6, 30), Sphere(6), Cylinder(3, 30)
+    parts = cut(
+        Torus(18, 6),
+        (
+            ring,
+            (-3.8131012849953905, -12.273650317421133, 4.499595723427541),
+            (245.37172199989635, 145.9509586446164, 261.78579696010496),
+        ),
+        (
+            bar,
+            (-5.617434728593967, -6.621190366501089, 3.4023103364798697),
+            (0.6268974903011815, 270.2642548216741, 302.07988607416627),
+        ),
+        (
+            ring,
+            (15.835716943072967, -10.953319060289502, -4.882783822598565),
+            (266.3668172384788, 91.1563978642219, 23.3918462801261),
+        ),
+        (
+            bar,
+            (17.95653020828209, 3.2103595938565164, -1.3929067607659484),
+            (154.09899050024376, 99.05589094409267, 17.376514829915543),
+        ),
+    )
+    assert sum(part.volume for part in parts) == pytest.approx(11397.19, abs=0.5)
+    parts = cut(
+        Cylinder(20, 12),
+        (
+            ball,
+            (-17.55110832030218, -15.816203493708896, -2.3122723421075198),
+            (241.92056831588494, 249.18666212536127, 243.2547564525988),
+        ),
+        (
+            ball,
+            (7.519353170657787, -7.720432484687398, -0.341023917023902),
+            (276.18111344174315, 357.58814663975426, 197.6675423363597),
+        ),
+        (
+            ring,
+            (17.21252652325297, 15.705156274333788, -4.824955441833372),
+            (165.22949626689498, 295.16316937195256, 348.51897059425187),
+        ),
+        (
+            ball,
+            (17.782810611066672, -4.07345950935677, 4.165547784089092),
+            (334.99298003208014, 26.8606323698912, 32.509113930364244),
+        ),
+        (
+            rod,
+            (16.298652119516795, -13.226217376283062, 3.2021701061478396),
+            (183.1479673135611, 319.2703774613434, 253.20133396586678),
+        ),
+    )
+    assert parts and all(part.is_valid for part in parts)
+
+
+@pytest.mark.parametrize("shape", ["corner", "ridge"])
+@pytest.mark.parametrize("holes", [0, 6])
+def test_a_corner_or_ridge_that_the_kernel_lost_is_found(shape, holes, monkeypatch):
+    """The lost tool is simulated: the result of the union is the two bodies left as they were."""
+    import math
+
+    from build123d import Box, Cylinder, Pos, Rot
+
+    from ves.cad import kernel
+
+    size = 300
+    block = Box(size, size, size)
+    for i in range(holes):
+        for j in range(holes):
+            block -= Pos(-125 + 50 * i, -125 + 50 * j, -size / 2) * Cylinder(8, 40)
+    if shape == "corner":
+        tool = Rot(45, math.degrees(math.atan(1 / math.sqrt(2))), 0) * Box(size, size, size)
+    else:
+        tool = Rot(0, 45, 0) * Box(40, 200, 40)
+    low = tool.bounding_box().min.Z
+    for depth in (0.1, 0.75, 3):
+        bodies = [block.solid()], [(Pos(39, 21, size / 2 - low - depth) * tool).solid()]
+        for seed in range(5):
+            monkeypatch.setattr(kernel, "CHECK_SEED", seed)
+            with pytest.raises(CadError) as error:
+                kernel._check_boolean("union", *bodies, [*bodies[0], *bodies[1]])
+            assert error.value.code == "boolean_mismatch"
+
+
+@pytest.mark.parametrize(
+    ("outline", "expected"),
+    [
+        ([[-300, -300], [300, -300], [300, 300]], 500_000),
+        ([[50, 50], [-300, -300], [-300, 300], [50, 300]], 500_000),
+    ],
+)
+def test_a_cut_from_corner_to_corner_is_accepted(outline, expected):
+    """The tool's face runs through two edges, halfway between the faces beside them."""
+    cube = {
+        "op": "extrude",
+        "id": "cube",
+        "profile": {"kind": "rectangle", "width": 100, "height": 100},
+        "distance": 100,
+    }
+    tool = {
+        "op": "extrude",
+        "id": "tool",
+        "profile": {"kind": "polygon", "points": outline},
+        "distance": 300,
+        "placement": {"translation_mm": [0, 0, -100]},
+    }
+    cut = {"op": "cut", "id": "body", "target": "cube", "tools": ["tool"]}
+    assert volume(cube, tool, cut) == pytest.approx(expected, rel=1e-9)
+
+
+@pytest.mark.parametrize("name", ["shaft", "tube", "cone", "ball", "ring"])
+def test_a_cut_through_the_seam_of_a_round_part_is_accepted(name, monkeypatch):
+    """The kernel starts a round face at a seam, which counts as an edge."""
+    from types import SimpleNamespace
+
+    from build123d import Box, Cone, Cylinder, Pos, Rot, Sphere, Torus
+
+    from ves.cad import kernel
+
+    part = {
+        "shaft": Cylinder(20, 90),
+        "tube": Cylinder(30, 60) - Cylinder(20, 60),
+        "cone": Cone(30, 10, 50),
+        "ball": Sphere(30),
+        "ring": Torus(40, 9),
+    }[name]
+    step = SimpleNamespace(op="cut", id="cut", target="part", tools=["half"])
+    for turn in (Rot(0, 0, 0), Rot(20, 31, 47)):
+        half = (turn * Pos(0, 200, 0) * Box(400, 400, 400)).solid()
+        bodies = {"part": [(turn * part).solid()], "half": [half]}
+        for seed in range(4):
+            monkeypatch.setattr(kernel, "CHECK_SEED", seed)
+            left = kernel._boolean(step, bodies)
+            assert sum(s.volume for s in left) == pytest.approx(part.volume / 2, rel=1e-6)
+
+
+def turned_shapes(rng):
+    """One of each kind of face, whole and trimmed, turned at random."""
+    import math
+
+    from build123d import (
+        Axis,
+        Box,
+        Circle,
+        Cone,
+        Cylinder,
+        Ellipse,
+        Face,
+        Plane,
+        Pos,
+        Rot,
+        Sphere,
+        Spline,
+        Torus,
+        Wire,
+        extrude,
+        fillet,
+        loft,
+        revolve,
+        sweep,
+    )
+
+    u = rng.uniform
+
+    def turn():
+        return Rot(*[u(0, 360) for _ in range(3)])
+
+    angles = [i * math.tau / 7 for i in range(7)]
+    oval = [(25 + u(3, 6) * math.cos(a), 0, u(3, 6) * math.sin(a)) for a in angles]
+    bend = Spline((0, 0, 0), (u(5, 10), 20, 3), (u(-9, 9), 40, 6), tangents=((0, 1, 0), (0, 1, 0)))
+    hole = Pos(u(-6, 6), u(-6, 6), u(-9, 9)) * turn() * Cylinder(4, 80)
+    shapes = {
+        "ball": Sphere(u(3, 30)),
+        "tube": Cylinder(u(2, 9), u(5, 50)),
+        "cone": Cone(u(5, 20), u(1, 4), u(5, 40)),
+        "cut cone": Cone(12, 3, 30) - hole,
+        "ring": Torus(u(8, 60), u(1, 7)),
+        "part of a ring": revolve(Pos(30, 0, 0) * Plane.XZ * Circle(u(3, 12)), Axis.Z, u(40, 320)),
+        "cut ring": Torus(u(12, 40), u(1, 7))
+        - Pos(u(-9, 9), u(-9, 9), 0) * turn() * Box(30, 30, 30),
+        "spline ring": revolve(Face(Wire([Spline(*oval, periodic=True)])), Axis.Z, 360),
+        "oval bar": extrude(Ellipse(u(8, 20), u(3, 7)), u(5, 30)),
+        "sweep": sweep(Plane.XZ * Circle(u(1, 3)), path=bend),
+        "loft": loft([Pos(u(-5, 5), 0, 20 * i) * Ellipse(u(10, 20), u(5, 9)) for i in range(4)]),
+        "rounded box": fillet(Box(20, 16, 12).edges(), u(1, 4)),
+    }
+    return {name: turn() * shape for name, shape in shapes.items()}
+
+
+def test_the_box_of_a_face_holds_every_point_of_it():
+    import random
+
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.BRepTools import BRepTools
+    from OCP.gp import gp_Pnt2d
+    from OCP.IntTools import IntTools_FClass2d
+    from OCP.TopAbs import TopAbs_OUT
+
+    from ves.cad.kernel import ENDLESS, _outer_box
+
+    rng, endless = random.Random(5), set()
+    for _ in range(8):
+        for name, shape in turned_shapes(rng).items():
+            for face in shape.faces():
+                low, high = _outer_box([face])
+                if (low, high) == ENDLESS:
+                    endless.add(name)
+                    continue
+                surface = BRepAdaptor_Surface(face.wrapped)
+                trim = IntTools_FClass2d(face.wrapped, 1e-7)
+                u0, u1, v0, v1 = BRepTools.UVBounds_s(face.wrapped)
+                for i in range(21 * 21):
+                    u, v = u0 + (u1 - u0) * (i // 21) / 20, v0 + (v1 - v0) * (i % 21) / 20
+                    if trim.Perform(gp_Pnt2d(u, v)) == TopAbs_OUT:
+                        continue
+                    at = surface.Value(u, v)
+                    point = (at.X(), at.Y(), at.Z())
+                    held = all(a <= p <= b for a, p, b in zip(low, point, high, strict=True))
+                    assert held, (name, point, low, high)
+    assert endless == {"spline ring"}  # no bound is proven there, so nothing is skipped
+
+
+def test_the_point_check_tries_another_ray_when_the_kernel_fails():
+    import random
+
+    from OCP.Standard import Standard_NullObject
+
+    from ves.cad.kernel import _Probe
+
+    class Rays:
+        def __init__(self, failures):
+            self.failures, self.lines = failures, []
+
+        def Perform(self, line, *_):
+            self.lines.append(line.Direction().X())
+            if len(self.lines) <= self.failures:
+                raise Standard_NullObject("")
+
+        def NbPnt(self):
+            return 1
+
+        def WParameter(self, _):
+            return 5.0
+
+    rays = Rays(2)
+    assert _Probe._odd(rays, (0, 0, 0), random.Random(1))
+    assert len(set(rays.lines)) == 3
+    with pytest.raises(Standard_NullObject):
+        _Probe._odd(Rays(99), (0, 0, 0), random.Random(1))
 
 
 def test_bounds_find_the_top_of_an_edge_wherever_it_is_sampled():

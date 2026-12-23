@@ -6,7 +6,7 @@ not implemented services. See ADR-005.
 
 | Module | Responsibility | Current boundary |
 | --- | --- | --- |
-| contracts.py | Pydantic schemas 1.0 to 1.2, UUIDs, dimensions/unknowns, typed commands, jobs and graph records | Passenger-car planning, assembly and generation records |
+| contracts.py | Pydantic schemas 1.0 to 1.4, UUIDs, dimensions/unknowns, typed commands, jobs, graph records and traced outlines | Passenger-car planning, assembly and generation records |
 | assembly.py | Parts, sockets, materials, instances, joints, mates and rest-pose socket findings | Records and checks only; it does not build geometry |
 | service.py / ProjectService | SQLite WAL, serialized writes, immutable revision snapshots, receipts | One local OS user; no multi-user ACL |
 | graph.py | Generation graph, build order and derived dirty state | Records what must be rebuilt; it does not build |
@@ -18,7 +18,7 @@ not implemented services. See ADR-005.
 | mcp.py | Local stdio MCP using the same ProjectService | Twelve actual tools; no remote transport |
 | cad_worker.py | Allowlisted 10×20×30 mm box, STEP/BREP roundtrip and hashes | Separate bounded subprocess, not an OS sandbox |
 | cad/ | Typed recipes built in a separate process, STEP and BREP read-back | Synthetic and preliminary test parts only; also the `cad-recipe` job type. Booleans are checked against their inputs. Reported bounds can be too large for some cut curved shapes |
-| mesh/ and workers/ | Assembly to GLB through pinned Blender, checked without Blender | Rest pose only; the worker ships in the wheel; not a job type yet |
+| mesh/ and workers/ | Assembly to GLB through pinned Blender, checked without Blender | Rest pose only; the worker ships in the wheel; also runs as a job, see runbooks/blender-jobs.md |
 | apps/desktop/ | Tauri window over the REST API; starts and stops it | Project picker and revision history; edits position only |
 | backup.py | Backs up, checks and restores the whole store with one command each | Does not yet report every damaged record |
 | capabilities.py | Actual installed versions and unavailable reasons | Installation is not qualification |
@@ -41,8 +41,8 @@ it is not hardened against a malicious process already running as that user.
 
 Job success, its project command and its graph build are one transaction, so a failed, cancelled or
 interrupted job never changes the project. The `cad-recipe` job type builds a synthetic or
-preliminary test recipe and defines its part in one revision. Blender still runs from its own command and
-is not a job type yet.
+preliminary test recipe and defines its part in one revision. The Blender export
+also runs as a job; `docs/runbooks/blender-jobs.md` gives its inputs, limits and errors.
 
 A store keeps the command and UTC time of each revision. Revisions made before that change have no time.
 

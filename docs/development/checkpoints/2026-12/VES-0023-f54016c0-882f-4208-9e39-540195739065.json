@@ -1,0 +1,36 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Shared checkpoint VES-0023-PR29-FINAL-20261223. PR 29 passes at 870adb25a1c2e1a1cea6e4a1d0381b505658524c, to merge once all 8 GitHub checks are green. D29-1, D29-2 and D29-3 are fixed."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr29-review.md"
+  ],
+  "tests": [
+    {
+      "command": "PR 29: generation steps test six times, all 15 browser tests and the coordination check",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Seven GitHub checks on PR 29 were still running.",
+    "K27-1 stays open in PR 27."
+  ],
+  "next_action": "The lead merges PR 29 when its checks are green. The reviewer retests PR 27 and reviews VES-0020.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "f54016c0-882f-4208-9e39-540195739065",
+  "timestamp_utc": "2026-12-23T07:50:35.663515+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "66b01a1685431204b7bea9e2a47698ae658318ee",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
