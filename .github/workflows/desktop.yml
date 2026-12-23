@@ -65,8 +65,15 @@ jobs:
       - run: npm run tauri -- build --debug --no-bundle -- --locked
       - run: cargo test --locked
         working-directory: apps/desktop/src-tauri
-      - name: Drive the real window
+      - run: cargo install tauri-driver --version 2.2.0 --locked
+      - name: Drive the real window on Linux
         if: runner.os == 'Linux'
+        run: xvfb-run -a -s '-screen 0 1500x950x24' npm run native:smoke
+      - name: Drive the real window on Windows
+        if: runner.os == 'Windows'
         run: |
-          cargo install tauri-driver --version 2.2.0 --locked
-          xvfb-run -a -s '-screen 0 1500x950x24' npm run native:smoke
+          # The driver must match the installed WebView2 runtime, so print both versions.
+          & "$env:EDGEWEBDRIVER\msedgedriver.exe" --version
+          Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application" -Directory | ForEach-Object Name
+          $env:PATH = "$env:EDGEWEBDRIVER;$env:PATH"
+          npm run native:smoke

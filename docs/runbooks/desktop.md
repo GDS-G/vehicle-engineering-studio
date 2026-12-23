@@ -84,8 +84,9 @@ npm run e2e
 `npm run types` after a contract change. If Playwright has no browser, run
 `npx playwright install chromium`, or set `VES_CHROMIUM` to an existing executable.
 
-On Linux, `npm run native:smoke` drives the built desktop app. It needs `webkit2gtk-driver`, a display
-or `xvfb-run`, and `cargo install tauri-driver --version 2.2.0 --locked`.
+`npm run native:smoke` drives the built desktop app on Linux and Windows. First run
+`npm run tauri -- build --debug --no-bundle` and `cargo install tauri-driver --version 2.2.0 --locked`. Linux also needs `webkit2gtk-driver` and a display or
+`xvfb-run`. Windows needs `msedgedriver` on the path, in the same version as the WebView2 runtime.
 
 ## Current limits
 
@@ -95,4 +96,4 @@ or `xvfb-run`, and `cargo install tauri-driver --version 2.2.0 --locked`.
 - Findings cover socket fit at rest, not clearance, collision or motion.
 - Joint axes and limits are shown, but joints do not move.
 - Revision descriptions come from comparing snapshots, because the API does not return its commands.
-- The desktop app has run only on Linux.
+- On Windows, only the automated test has run the desktop app. It has not run on macOS.
