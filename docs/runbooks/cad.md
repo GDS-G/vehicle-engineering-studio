@@ -48,7 +48,7 @@ Every failure raises `CadError` with `code`, `message`, `step_id` and `evidence`
 | Codes | Meaning |
 | --- | --- |
 | `invalid_recipe`, `invalid_request`, `output_exists` | Rejected before the worker started |
-| `invalid_profile`, `invalid_axis`, `edge_selection`, `face_selection`, `invalid_target`, `invalid_recess` | A step's input does not fit its geometry |
+| `invalid_profile`, `invalid_axis`, `edge_selection`, `face_selection`, `invalid_target`, `invalid_recess`, `invalid_bead` | A step's input does not fit its geometry |
 | `no_effect`, `empty_result`, `solid_count` | A step ran but gave the wrong kind of result |
 | `boolean_mismatch` | A Boolean or a recess gave a valid solid of the wrong shape, so the step was refused |
 | `wrong_round` | A fillet or a recess gave a valid solid, but a round does not have the stated radius |
@@ -125,9 +125,15 @@ geometry. Placements use the assembly `Transform`, and profiles lie in its local
 | `union`, `cut`, `intersect` | A cut tool that misses its target, or that the kernel ignored, is an error |
 | `fillet`, `chamfer` | Edges chosen by a box region, curve type and the steps they lie on, with a required exact count |
 | `recess` | Presses an outline into a curved skin; see below |
+| `bead` | Raises or presses in a ridge along a line on a curved skin; see below |
 | `place`, `polar_array` | Rigid move; 2 to 64 even copies over a full turn |
 
-Profiles: rectangle, circle, ellipse, polygon, or a closed chain of lines, arcs and splines. In lofts also `corner`; see below.
+Profiles: rectangle, circle, ellipse, polygon, a closed smooth curve through points, or a closed chain of lines, arcs and splines. In
+lofts also `corner`; see below.
+
+**For a smooth opening use one `closed_spline`:** `{"kind": "closed_spline", "points": [[x, y], ...]}`. It has no joint, so no kink. A
+chain of splines has free ends at every joint: on an invented door the kinks were 0.8 degrees with points 4 mm apart and 5.7 degrees
+with points 25 mm apart. Do not repeat the first point at the end, and set the points as evenly as the shape allows.
 
 **Tried and left out: one shared point spacing for the splines of a loft.** It made a body of two crossed lofts build four times
 faster. But each loft then changes its end sections a little, so neighbouring lofts no longer meet exactly, and the check refused
@@ -195,11 +201,36 @@ region and the count still apply. A step named only here does not count as used.
 - **Known limit:** a rim or foot that crosses a **sharp** crease can often not be rounded. Give the crease a radius with a `corner`.
 - **Also refused, although possible in principle:** 6 mm rounds on a 20 mm deep recess across two creases of 20 and 30 mm radius, and
   a second recess that shares a wall with the first.
-- Raised shapes are not covered yet.
+- Raised shapes other than ridges are not covered yet.
 
 **Time:** two recesses with rounds on an invented skin with a rounded crease took about 110 s. About 45 s of that is the search for
 self-intersections, 28 s exact volumes, 17 s the Booleans and 12 s finding rim and foot. The same frame on a skin with a sharp
 crease and no rounds took 9 s, and the one with rounds on a skin with `corner` segments 71 s. Ask for a `timeout_s` of 600 or more for a body with several openings; that has not been tried yet.
+
+### Ridges and grooves
+
+`bead` makes a ridge (`"out"`) or a groove (`"in"`) of even width along a line on the skin, with round ends. Use it for the
+stiffening ridges of pillars, firewalls, frames and floors.
+
+```json
+{"op": "bead", "id": "rib", "target": "skin", "direction": "out", "width": 24, "height": 5, "wall_angle_rad": 1.0471975511965976,
+ "line": {"start": [-240, 0], "segments": [{"kind": "line", "to": [240, 0]}]},
+ "placement": {"translation_mm": [0, 850, 850], "rotation_xyzw": [0.7071067811865476, 0, 0, 0.7071067811865476]},
+ "top_radius": 1.5, "skin_radius": 1.5}
+```
+
+- **Line:** lines, arcs and splines in the placement's plane, seen along local +Z, which points into the part. They must join
+  without a corner. The round ends reach half a width past both ends of the line.
+- **The walls start at the skin**, also where it curves, so the width stays even along the line. The top is the skin moved straight
+  out or in by `height`; on a skin that leans it is lower square to the skin, as for a recess.
+- `wall_angle_rad` counts from the placement's plane. Where the skin leans, one wall is steeper against it and the other flatter, by
+  up to the slant in `report.json`. The report also gives the width left at the top.
+- **Checks:** the shape that is added or taken away must have the volume worked out from line, width, height and wall angle, within
+  0.2%; about 0.01% was measured on an invented curved skin. Its height is then measured on the part like the depth of a recess. The
+  lines at the skin and at the top must be closed. Rounds are measured.
+- **`invalid_bead` names the value to change and what fits,** for example "needs a width of more than 5.87 mm".
+- **Limits:** the whole bead must lie on **one** smooth face, so it cannot cross a sharp crease (give that a `corner`) or another bead.
+- **Time:** 10 to 20 s for each bead with rounds on that skin; 12 to 14 s for one of 1.8 m on an invented body of 4.6 m.
 
 ## Limits
 
@@ -244,7 +275,15 @@ Each file is read back and must keep the same solid and face counts, within thes
 | Volume and area | 1e-6 relative |
 | Centroid and bounds | 1e-4 mm |
 
-**Measurements:** volume, area and centroid are integrated adaptively. In tests against exact formulas, volumes
+**Measurements:** volume, area and centroid are integrated adaptively, on a copy of the solid that is cut at every knot of its
+splines. Without the cuts the kernel takes too few points there. Measured on invented plates, the volume was 1.4% off with
+one wavy side of 41 points and 2.6% off inside one closed spline. With them it is within 1e-6 relative of the area found by following the outline.
+**Reports made before this change can have wrong volumes, areas and centroids for parts with spline outlines. Make them again before
+using them, for example for mass.** The shapes were not affected.
+
+A spline outline that crosses itself is refused with `invalid_profile`.
+
+In tests against exact formulas, volumes
 of elliptical, spherical, conical and ring solids were within 1e-8 relative; the kernel's default was up to 0.05%
 off on trimmed curved solids. On an invented 5.3 m ruled body with three holes, the default centroid differed by
 1.8e-4 mm after read-back, so a good file was refused. It is now below 1e-6 mm, and the read-back limits are unchanged. A

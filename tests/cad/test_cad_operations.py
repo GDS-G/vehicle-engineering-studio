@@ -1098,6 +1098,112 @@ def test_crease_that_misses_its_radius_is_refused(monkeypatch):
     assert "narrows to a radius" in fails("wrong_round", constant)
 
 
+def bead(*segments, target="skin", at=(0, 850, 850), turn=(H, 0, 0, H), **changes) -> dict:
+    """A ridge 24 mm wide and 5 mm high on the left side of a body."""
+    return {
+        "op": "bead",
+        "id": "rib",
+        "target": target,
+        "line": {"start": (-140, 0), "segments": segments or [{"kind": "line", "to": (140, 0)}]},
+        "placement": {"translation_mm": at, "rotation_xyzw": turn},
+        "direction": "out",
+        "width": 24,
+        "height": 5,
+        "wall_angle_rad": PI / 3,
+        **changes,
+    }
+
+
+def bead_volume(length, width=24, height=5, wall=PI / 3) -> float:
+    def area(z):
+        w = width - 2 * z / math.tan(wall)
+        return length * w + PI / 4 * w * w
+
+    return simpson(area, 0, height)
+
+
+def test_bead_on_a_flat_face_has_the_stated_shape():
+    block = box("skin", (400, 100, 30))
+    top = {"at": (0, 0, 30), "turn": (1, 0, 0, 0)}
+    for way, sign in (("out", 1), ("in", -1)):
+        made = volume(block, bead(**top, direction=way))
+        assert made - 1_200_000 == pytest.approx(sign * bead_volume(280), rel=1e-5)
+    upright = volume(block, bead(**top, wall_angle_rad=PI / 2))
+    assert upright - 1_200_000 == pytest.approx(bead_volume(280, wall=PI / 2), rel=1e-5)
+    # Its length and width are measured at the skin, round ends included.
+    (part,) = solids(block, bead(**top))
+    foot = [e for e in part.edges() if abs(e.center().Z - 30) < 1e-3 and e.length < 300]
+    spots = [e.position_at(s / 20) for e in foot for s in range(21)]
+    ends = [p for p in spots if abs(p.X) < 160 and abs(p.Y) < 20]
+    assert max(p.X for p in ends) == pytest.approx(152, abs=1e-3)
+    assert max(p.Y for p in ends) == pytest.approx(12, abs=1e-3)
+
+
+@pytest.mark.parametrize("way", ["out", "in"])
+def test_rounded_bead_follows_a_curved_skin(way, tmp_path):
+    """A line with a bend, on a skin that leans and curves, with both edges rounded."""
+    s, c = math.sin(PI / 6), math.cos(PI / 6)
+    segments = [
+        {"kind": "line", "to": (0, 0)},
+        {
+            "kind": "arc",
+            "through": (100 * math.sin(PI / 12), 100 - 100 * math.cos(PI / 12)),
+            "to": (100 * s, 100 - 100 * c),
+        },
+        {"kind": "line", "to": (100 * s + 50 * c, 100 - 100 * c + 50 * s)},
+    ]
+    step = bead(*segments, direction=way, top_radius=1.5, skin_radius=1.5)
+    skin = rounded_crease_skin(FADING)
+    result = run_recipe(load_recipe(recipe(skin, step)), tmp_path / "rib", timeout_s=600)
+    (found,) = result.report.beads
+    assert (found.direction, found.height_mm) == (way, 5)
+    assert found.top_width_mm == pytest.approx(24 - 10 / math.tan(PI / 3))
+    assert 0.1 < found.steepest_slant_rad < 0.3
+    assert result.report.measured.faces == 31
+
+
+def test_bead_that_does_not_fit_is_refused_with_the_value_to_change():
+    block = box("skin", (400, 100, 30))
+    top = {"at": (0, 0, 30), "turn": (1, 0, 0, 0)}
+
+    def refused(*segments, **changes):
+        return fails("invalid_bead", block, bead(*segments, **{**top, **changes}))
+
+    message = refused(width=5)
+    assert "width of more than 5.87 mm" in message and "height of less than 4.24 mm" in message
+    assert "only 30.00 mm there" in refused(direction="in", height=30, wall_angle_rad=PI / 2)
+    assert "Make the line shorter" in refused({"kind": "line", "to": (195, 0)})
+    corner = [{"kind": "line", "to": p} for p in ((0, 0), (0, 30))]
+    assert "corner after segment 0" in refused(*corner)
+    arc = {"kind": "arc", "through": (10, 10), "to": (0, 20)}
+    assert "of itself" in refused({"kind": "line", "to": (0, 0)}, arc)
+    # The advice is a value that works.
+    message = refused(top_radius=6, skin_radius=6)
+    limit = float(message.split("together should stay below ")[1].split(" mm")[0])
+    fitting = {"top_radius": 0.49 * limit, "skin_radius": 0.49 * limit}
+    assert len(solids(block, bead(**top, **fitting))) == 1
+    crossing = bead(at=(0, 850, 600))
+    assert "crosses an edge of the skin" in fails("invalid_bead", crease_skin(), crossing)
+    wall = box("wall", (10, 100, 40))
+    joined = {"op": "union", "id": "both", "target": "skin", "tools": ["wall"]}
+    fails("invalid_bead", block, wall, joined, bead(target="both", **top))
+
+
+def test_bead_of_the_wrong_size_is_refused(monkeypatch):
+    from ves.cad import kernel
+
+    combine = kernel._combine
+
+    def short(kind, first, second):
+        moved = [s.scale(0.9) for s in second] if kind == "union" else second
+        return combine(kind, first, moved)
+
+    monkeypatch.setattr(kernel, "_combine", short)
+    monkeypatch.setattr(kernel, "_check_boolean", lambda *_: True)
+    top = {"at": (0, 0, 30), "turn": (1, 0, 0, 0)}
+    fails("boolean_mismatch", box("skin", (400, 100, 30)), bead(**top))
+
+
 def test_recess_that_does_not_fit_is_refused_with_the_reason():
     block = box(size=(40, 30, 10))
     assert "only 10.00 mm" in fails("invalid_recess", block, recess(depth=10), step_id="press")
@@ -2153,3 +2259,92 @@ def test_briefly_locked_folder_is_renamed_after_a_retry(tmp_path, monkeypatch):
     calls.clear()
     with pytest.raises(PermissionError):
         worker._rename(tmp_path / "b", tmp_path / "c")
+
+
+def oval(half_x=100, half_y=60, count=48) -> dict:
+    turns = [2 * PI * i / count for i in range(count)]
+    points = [(half_x * math.cos(t), half_y * math.sin(t)) for t in turns]
+    return {"kind": "closed_spline", "points": points}
+
+
+def area_inside(profile) -> float:
+    """Follow the outline in 100,000 straight pieces, without the kernel's integration."""
+    import numpy as np
+
+    from ves.cad import kernel
+
+    step = {"op": "extrude", "id": "plate", "profile": profile, "distance": 10}
+    wire = kernel._profile_wire(load_recipe(recipe(step)).steps[0].profile)
+    total = 0.0
+    for edge in wire.edges():
+        curve = kernel.BRepAdaptor_Curve(edge.wrapped)
+        spots = np.linspace(curve.FirstParameter(), curve.LastParameter(), 100_001)
+        x, y = np.array([kernel._xyz(curve.Value(float(u)))[:2] for u in spots]).T
+        way = -1 if edge.is_forward is False else 1
+        total += way * float(np.sum(x[:-1] * y[1:] - x[1:] * y[:-1])) / 2
+    return abs(total)
+
+
+def wavy() -> dict:
+    line = [(x, 40 + 20 * math.sin(x / 9)) for x in range(0, 201, 5)]
+    return {
+        "kind": "curve",
+        "start": line[0],
+        "segments": [
+            {"kind": "spline", "through": line[1:-1], "to": line[-1]},
+            {"kind": "line", "to": (200, 0)},
+            {"kind": "line", "to": (0, 0)},
+            {"kind": "line", "to": line[0]},
+        ],
+    }
+
+
+@pytest.mark.parametrize("profile", [oval(count=12), oval(), wavy()], ids=["12", "48", "wavy"])
+def test_volume_and_area_are_right_for_an_outline_with_many_points(profile):
+    from ves.cad import kernel
+
+    step = {"op": "extrude", "id": "plate", "profile": profile, "distance": 10}
+    result = solids(step)
+    inside, found = area_inside(profile), kernel.measure(kernel.Compound(result))
+    assert found["volume_mm3"] == pytest.approx(10 * inside, rel=1e-6)
+    around = sum(edge.length for edge in result[0].edges()) - 40 * (profile["kind"] == "curve")
+    if profile["kind"] == "closed_spline":
+        around -= 10  # the seam of the side
+    assert found["area_mm2"] == pytest.approx(2 * inside + around / 2 * 10, rel=1e-6)
+
+
+def test_a_closed_spline_has_no_joint_and_can_be_pressed_in():
+    from ves.cad import kernel
+
+    plate = {"op": "extrude", "id": "plate", "profile": oval(), "distance": 10}
+    edge = solids(plate)[0].faces().sort_by()[-1].outer_wire().edges()
+    assert len(edge) == 1
+    assert (edge[0] % 0).get_angle(edge[0] % 1) < 0.01
+    press = recess(profile=oval(12, 8), depth=2, rim_radius=0.5, foot_radius=0.5)
+    notes = {}
+    kernel.evaluate(load_recipe(recipe(box(size=(40, 30, 10)), press)), notes)
+    assert notes["recesses"][0]["depth_mm"] == 2
+
+
+def test_outlines_that_cross_themselves_are_refused():
+    loop = {
+        "kind": "curve",
+        "start": (0, 0),
+        "segments": [
+            {
+                "kind": "spline",
+                "through": [(20, 10), (30, 30), (15, 40), (5, 30), (20, 8)],
+                "to": (60, 0),
+            },
+            {"kind": "line", "to": (60, -30)},
+            {"kind": "line", "to": (0, -30)},
+            {"kind": "line", "to": (0, 0)},
+        ],
+    }
+    crossed = {"kind": "closed_spline", "points": [(0, 0), (20, 10), (20, 0), (0, 10)]}
+    for profile in (loop, crossed):
+        step = {"op": "extrude", "id": "plate", "profile": profile, "distance": 10}
+        assert "crosses itself" in fails("invalid_profile", step)
+    repeated = {"kind": "closed_spline", "points": [*oval()["points"], oval()["points"][0]]}
+    with pytest.raises(CadError):
+        load_recipe(recipe({"op": "extrude", "id": "p", "profile": repeated, "distance": 1}))
