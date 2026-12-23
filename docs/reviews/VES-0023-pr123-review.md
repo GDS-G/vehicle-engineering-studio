@@ -50,3 +50,7 @@ Tested on a trial merge with main `ea200d4`, which has the build job. The review
 hand-clicked outlines had no body because of it, on a trial merge with PR 127. A test point 0.0137 mm outside lay beside an edge. The ray counted a
 hit on the neighbouring surface 0.0015 mm away, although that face ends 0.028 mm away. So 144 of 300 rays gave the wrong side, and a vote of 15 rays
 is chance. The kernel's exact test gives outside for inputs and result, and all solids are valid.
+
+The outlines behind G123-7, G123-8 and K127-6 are in [VES-0023-hand-clicked-outlines.json](VES-0023-hand-clicked-outlines.json): `dp_20_n_3`,
+`hand15`, and `dp_15_n_3` with `dp_30_n_3`. They replace the points and corners of the invented project in `tests/generators/project.py`, with a tyre
+of 670 by 225 mm. All are invented.
