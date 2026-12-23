@@ -112,7 +112,8 @@ ladder vehicles it carries its own floor. In unibody vehicles the floor is part 
 `src/ves/outline.py` defines the outline that a person traces in the studio: 2 to 500 points, marked
 corners, and `curve`, the smooth line between them. It uses the project frame, whose origin lies
 midway between the axles (ADR-002). A step that turns project outlines into a blueprint does not
-exist yet. Programs in other languages check their copy of `curve` against
+exist yet. `half_widths` cuts the smooth line of a plan silhouette, because a round nose bulges a
+little past its first point. Programs in other languages check their copy of `curve` against
 `fixtures/generators/invented-curves.json`.
 
 ## Checks

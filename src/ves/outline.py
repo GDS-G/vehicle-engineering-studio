@@ -18,8 +18,17 @@ from ves.assembly import Contract, Coordinate, Digest, Slug, Text
 Flat = tuple[float, float]
 View = Literal["side", "plan", "front", "rear"]
 Use = Literal["reference", "silhouette", "section", "opening", "panel"]
+# Studio views in which each outline can be traced.
+DRAWN = {
+    "side": ("left", "right"),
+    "plan": ("top", "under"),
+    "front": ("front",),
+    "rear": ("rear",),
+}
 PARTS = 8  # Pieces of the smooth line between two neighbouring points.
 APART_MM = 0.01
+BULGE_MM = 100.0  # A smooth plan line may leave the range of its two points this far; it is cut.
+ACROSS_MM = 10.0  # The smooth line of a left half may cross the centre plane this far.
 
 
 def hermite(x, x0, x1, y0, y1, m0, m1) -> tuple[float, float]:
@@ -96,6 +105,26 @@ def curve(
     return [*line, line[0] if closed else ring[-1]]
 
 
+def half_widths(points: Sequence[Flat], corners: Sequence[int] = ()) -> list[Flat]:
+    """The smooth line of a plan silhouette, cut so that each x has one half width.
+
+    A round nose bulges a little past its first point although every point lies behind the one
+    before. Only what lies between the x of two neighbouring points is kept.
+    """
+    line, kept = curve(points, False, corners), [tuple(points[0])]
+    for i, (a, b) in enumerate(zip(points, points[1:], strict=False)):
+        for x, y in line[i * PARTS + 1 : (i + 1) * PARTS]:
+            if max(x - a[0], b[0] - x) > BULGE_MM:
+                raise ValueError(
+                    f"The smooth line leaves its points near ({x:.0f}, {y:.0f}) by more than "
+                    f"{BULGE_MM:.0f} mm; add a point there or mark a corner"
+                )
+            if b[0] < x < kept[-1][0]:
+                kept.append((x, max(y, 0.0)))
+        kept.append(tuple(b))
+    return kept
+
+
 def crossing(points: Sequence[Flat], closed: bool) -> Flat | None:
     """Where a line of straight pieces first crosses or touches itself."""
     ends = [*points, points[0]] if closed and points[0] != points[-1] else list(points)
@@ -128,9 +157,9 @@ def check_line(
     closed: bool,
     x: float | None,
     points: Sequence[Flat],
-    line: Sequence[Flat] | None = None,
+    corners: Sequence[int] | None = None,
 ):
-    """Rules for every outline. `line` is the smooth line; without it the pieces are straight."""
+    """Rules for every outline. Without `corners` the pieces between the points are straight."""
     if (x is not None) != (use == "section"):
         raise ValueError("A section needs its station x, and nothing else has one")
     if use == "reference":
@@ -140,16 +169,16 @@ def check_line(
     views = {"silhouette": ("side", "plan"), "section": ("front", "rear")}
     if view not in views.get(use, (view,)):
         raise ValueError(f"A {use} cannot come from the {view} view")
-    if view in ("front", "rear") and use != "opening" or view == "plan":
-        if min(p[0] if view in ("front", "rear") else p[1] for p in points) < 0:
-            raise ValueError("Points must lie on the left half; the right half is mirrored")
+    across = {"side": None, "plan": 1}.get(view, 0)  # Which coordinate is the half width.
+    half = view == "plan" or view != "side" and use != "opening"
+    if half and min(p[across] for p in points) < 0:
+        raise ValueError("Points must lie on the left half; the right half is mirrored")
     if closed and len(points) < 3:
         raise ValueError("A closed line needs at least three points")
     if any(math.dist(a, b) < APART_MM for a, b in zip(points, points[1:], strict=False)):
         raise ValueError("Neighbouring points of a line in use must differ")
-    line = points if line is None else line
     if (use, view) == ("silhouette", "plan"):
-        for a, b in zip(line, line[1:], strict=False):
+        for a, b in zip(points, points[1:], strict=False):
             if a[0] <= b[0]:
                 raise ValueError(
                     "A plan silhouette runs rearward with one half width at each x; "
@@ -157,6 +186,16 @@ def check_line(
                 )
     if use == "section" and points[0][1] >= points[-1][1]:
         raise ValueError("A section runs from bottom to top")
+    line = points
+    if corners is not None:
+        line = curve(points, closed, corners)
+        if half and (low := min(p[across] for p in line)) < -ACROSS_MM:
+            raise ValueError(
+                f"The smooth line reaches {-low:.0f} mm across the centre plane; "
+                "add a point there or mark a corner"
+            )
+        if (use, view) == ("silhouette", "plan"):
+            line = half_widths(points, corners)
     if at := crossing(line, closed):
         raise ValueError(f"The line crosses itself near ({at[0]:.0f}, {at[1]:.0f})")
 
@@ -182,7 +221,9 @@ class Outline(Contract):
     - opening: closed, cuts through the body;
     - panel: an edge between panels, lies on the body and does not cut it.
 
-    `curve` gives the line between the points. A closed line does not repeat its first point.
+    `curve` gives the line between the points, and `half_widths` the one of a plan silhouette. A
+    closed line does not repeat its first point. A smooth line may reach a few millimetres across
+    the centre plane; whoever builds from it cuts it there.
     """
 
     outline_id: UUID
@@ -209,6 +250,7 @@ class Outline(Contract):
             raise ValueError("Neighbouring points must differ, and a closed line has no end point")
         if self.closed and len(self.points) < 3:
             raise ValueError("A closed line needs at least three points")
-        line = curve(self.points, self.closed, self.corners)
-        check_line(self.view, self.use, self.closed, self.x, self.points, line)
+        if self.drawing and self.drawing.view not in DRAWN[self.view]:
+            raise ValueError(f"A {self.view} outline cannot lie on a {self.drawing.view} drawing")
+        check_line(self.view, self.use, self.closed, self.x, self.points, self.corners)
         return self

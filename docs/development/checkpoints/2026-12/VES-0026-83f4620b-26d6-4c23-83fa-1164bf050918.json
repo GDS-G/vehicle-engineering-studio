@@ -1,0 +1,54 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Review of PR 72: O72-1, plans with a round or flat nose were refused although their points run rearward; now only the points must, and half_widths cuts the smooth line between neighbouring points, refusing a bulge over 100 mm. O72-2, a smooth line more than 10 mm across the centre plane is refused. O72-3, an outline must lie on a drawing of its own view. The curve and its test numbers are unchanged.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/generators.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests -m 'not cad'",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "513 passed, 5 skipped on Linux"
+    },
+    {
+      "command": "ruff check, ruff format --check, check_contracts, coordination check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    },
+    {
+      "command": "CI on ff3a91a, before these changes",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "All 6 jobs, CAD builds included"
+    }
+  ],
+  "risks": [
+    "CAD build tests not run locally for this change",
+    "The desktop's copy of the curve is in PR 74",
+    "No step turns project outlines into a blueprint yet"
+  ],
+  "next_action": "Review by VES_Foundation_Review. Then the origin fix and the traced body.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "83f4620b-26d6-4c23-83fa-1164bf050918",
+  "timestamp_utc": "2026-12-23T13:18:17.251156+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "ff3a91a0d7441869124138b29c758c0878b865c3",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/generators.md",
+    "src/ves/outline.py",
+    "tests/test_outline.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

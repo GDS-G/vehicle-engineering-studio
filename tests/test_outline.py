@@ -10,7 +10,8 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from ves.outline import Outline, check_line, curve
+from ves.generators.curves import interpolate
+from ves.outline import Outline, check_line, curve, half_widths
 
 CURVES = Path(__file__).parents[1] / "fixtures/generators/invented-curves.json"
 SIDE = [[2200, 300], [2150, 700], [900, 950], [300, 1400], [-900, 1420], [-1900, 950], [-2300, 350]]
@@ -138,6 +139,77 @@ def test_wrong_outline_is_refused(change, message):
         Outline.model_validate(outline(**change))
 
 
+def rounded(power, count):
+    """Evenly spread points on half of a rounded box, seen from above."""
+    fine = []
+    for i in range(4001):
+        c, s = math.cos(math.pi * i / 4000), math.sin(math.pi * i / 4000)
+        x = 2300 * math.copysign(abs(c) ** (2 / power), c)
+        fine.append((x, 900 * abs(s) ** (2 / power) if 0 < i < 4000 else 0.0))
+    at = [0.0]
+    for a, b in zip(fine, fine[1:], strict=False):
+        at.append(at[-1] + math.dist(a, b))
+    places = [at[-1] * i / (count - 1) for i in range(count)]
+    xs, ys = ([p[k] for p in fine] for k in (0, 1))
+    return [(interpolate(at, xs, w), interpolate(at, ys, w)) for w in places]
+
+
+@pytest.mark.parametrize("count", [9, 12, 16, 24, 40, 60])
+@pytest.mark.parametrize("power", [2, 3, 4, 5, 8])
+def test_round_nose_and_tail_are_accepted_and_cut(power, count):
+    points = rounded(power, count)
+    made = Outline.model_validate(outline(**(PLAN_LINE | {"points": points})))
+    line = half_widths(made.points)
+    assert all(a[0] > b[0] for a, b in zip(line, line[1:], strict=False))
+    assert set(points) <= set(line) and min(y for _, y in line) == 0
+    assert (line[0], line[-1]) == (points[0], points[-1])
+
+
+def test_plan_with_a_flat_nose_is_accepted_and_a_wild_bulge_is_not():
+    for points in (PLAN, [[2200, 0], [2190, 700], [1500, 850], [-2300, 800], [-2310, 0]]):
+        Outline.model_validate(outline(**(PLAN_LINE | {"points": points})))
+    wild = [[2200, 0], [2199, 2500], [0, 2600], [-2300, 0]]
+    with pytest.raises(ValidationError, match="add a point there"):
+        Outline.model_validate(outline(**(PLAN_LINE | {"points": wild})))
+    Outline.model_validate(outline(**(PLAN_LINE | {"points": wild, "corners": [1]})))
+
+
+def test_smooth_line_stays_on_the_left_half():
+    edge = [[2000, 700], [2150, 10], [2160, 0], [1500, 0], [900, 600]]
+    with pytest.raises(ValidationError, match="across the centre plane"):
+        Outline.model_validate(outline(**(PLAN_LINE | {"use": "panel", "points": edge})))
+    roof = [[800, 300], [850, 800], [100, 1390], [0, 1400], [0, 1420]]
+    Outline.model_validate(outline(**(SECTION | {"points": roof})))  # Less than 1 mm across.
+
+
+@pytest.mark.parametrize(
+    "view, drawn, good",
+    [
+        ("side", "right", True),
+        ("side", "top", False),
+        ("side", "front", False),
+        ("plan", "under", True),
+        ("plan", "left", False),
+        ("front", "front", True),
+        ("front", "rear", False),
+        ("rear", "rear", True),
+    ],
+)
+def test_outline_lies_on_a_drawing_of_its_own_view(view, drawn, good):
+    drawing = {
+        "sha256": "sha256:" + "0" * 64,
+        "view": drawn,
+        "mm_per_pixel": 2,
+        "position_mm": [0, 0],
+    }
+    data = outline(view=view, use="reference", drawing=drawing)
+    if good:
+        Outline.model_validate(data)
+    else:
+        with pytest.raises(ValidationError, match="cannot lie on"):
+            Outline.model_validate(data)
+
+
 def test_corners_must_be_stated():
     data = outline()
     del data["corners"]
@@ -149,7 +221,7 @@ def test_smooth_line_is_checked_and_not_only_the_pieces_between_points():
     points = [[700, 200], [100, 100], [1000, 200], [0, 0], [0, 600]]
     check_line("side", "silhouette", True, None, points)
     with pytest.raises(ValueError, match="crosses itself"):
-        check_line("side", "silhouette", True, None, points, curve(points, True))
+        check_line("side", "silhouette", True, None, points, [])
 
 
 if __name__ == "__main__":
