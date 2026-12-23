@@ -12,6 +12,8 @@ from .views import View
 
 Range = tuple[float, float]
 THIN = 8.0  # Pixels; a lower face in a side picture gives no edge, as its lean cannot be seen.
+MOST_POINTS = 200  # Of an outline; the generators take no more.
+CLOSEST_MM = 1.0
 STEEPEST = 0.7  # Rise over run of a curved top edge.
 
 
@@ -96,8 +98,9 @@ def find_contours(view: View, faces: list[Face], dark: np.ndarray) -> list[Conto
             ends.append((both[0], both[1]))
         full = ndimage.binary_fill_holes(mask)
         full = ndimage.binary_erosion(full) if group else ndimage.binary_dilation(full)
-        if full.sum() < SMALLEST:  # A stretch of line, not an area.
-            return
+        labels, _ = ndimage.label(full)
+        if np.bincount(labels.ravel())[1:].max(initial=0) < SMALLEST:
+            return  # A stretch of line, not an area.
         near = 3.5 * view.mm_per_pixel  # A face gives its line better than a group does.
         for other in found:
             pairs = zip((*ends[0], *ends[1]), (*other.x, *other.y), strict=True)
@@ -217,17 +220,56 @@ def curved_top(view: View, face: Face) -> Edge | None:
     return Edge(face.index, "inside", face.across, middle)
 
 
-def polygon(contour: Contour, tolerance: float = 0.7, most: int = 500) -> list[tuple[float, float]]:
-    """The line as corner points (x, y) counter-clockwise, scaled to its measured range."""
-    line = trace(contour.mask)
-    while len(points := simplify(line, tolerance)) > most:
-        tolerance *= 1.5
+def polygon(contour: Contour) -> list[tuple[float, float]]:
+    """The line as corner points (x, y) counter-clockwise, scaled to its measured range.
+
+    A recipe takes at most `MOST_POINTS`, no two neighbours closer than `CLOSEST_MM`, and no
+    crossing. The line is simplified until it fits; if it never does, there are no points.
+    """
+    corners = trace(contour.mask)
+    line = (corners + np.roll(corners, -1, axis=0)) / 2  # The middles do not follow the stairs.
     low, high = line.min(axis=0), line.max(axis=0)
-    x = np.interp(points[:, 1], (low[1], high[1]), contour.x)
-    y = np.interp(points[:, 0], (low[0], high[0]), contour.y[::-1])
-    turn = np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y)
-    order = slice(None) if turn > 0 else slice(None, None, -1)
-    return [(float(a), float(b)) for a, b in zip(x[order], y[order], strict=True)]
+    for tolerance in 0.7 * 1.5 ** np.arange(8):
+        points = simplify(line, tolerance)
+        x = np.interp(points[:, 1], (low[1], high[1]), contour.x)
+        y = np.interp(points[:, 0], (low[0], high[0]), contour.y[::-1])
+        ring = apart(np.column_stack([x, y]))
+        if 3 <= len(ring) <= MOST_POINTS and not crosses(ring):
+            x, y = ring.T
+            turn = np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y)
+            return [(float(a), float(b)) for a, b in (ring if turn > 0 else ring[::-1])]
+    return []
+
+
+def apart(ring: np.ndarray) -> np.ndarray:
+    """Leave out points that lie too close to the one before them."""
+    kept = [ring[0]]
+    for point in ring[1:]:
+        if np.hypot(*(point - kept[-1])) >= CLOSEST_MM:
+            kept.append(point)
+    while len(kept) > 1 and np.hypot(*(kept[-1] - kept[0])) < CLOSEST_MM:
+        kept.pop()
+    return np.array(kept)
+
+
+def crosses(ring: np.ndarray) -> bool:
+    """Whether two sides of a closed line that are not neighbours cross or touch."""
+    a, b = ring, np.roll(ring, -1, axis=0)
+
+    def side(p, q, r):
+        u, v = q - p, r - p
+        return np.sign(np.round(u[..., 0] * v[..., 1] - u[..., 1] * v[..., 0], 6))
+
+    p, q, r, s = a[:, None], b[:, None], a[None], b[None]
+    reach = [
+        np.maximum(np.minimum(p, q), np.minimum(r, s)),
+        np.minimum(np.maximum(p, q), np.maximum(r, s)),
+    ]
+    meet = (side(p, q, r) * side(p, q, s) <= 0) & (side(r, s, p) * side(r, s, q) <= 0)
+    meet &= (reach[0] <= reach[1]).all(axis=-1)
+    count = len(ring)
+    step = (np.arange(count)[:, None] - np.arange(count)[None]) % count
+    return bool((meet & (step > 1) & (step < count - 1)).any())
 
 
 def trace(mask: np.ndarray) -> np.ndarray:

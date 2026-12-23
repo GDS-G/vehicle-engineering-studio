@@ -263,10 +263,35 @@ def find_points(
             levels=levels,
             open=open_,
         )
-    ordered = [features[i] for i in range(len(contours))]
+    reach = SAME * float(np.hypot(max(top_error) * 2**0.5, agreement_mm))
+    ordered = pair_up([features[i] for i in range(len(contours))], reach)
     return DepthPoints(
         sizes=sizes, agreement_mm=agreement_mm, pictures=pictures, features=[*ordered, *added]
     )
+
+
+def pair_up(features: list[result.Feature], reach: float) -> list[result.Feature]:
+    """Name for each line its mirror image about Y = 0, if there is exactly one."""
+
+    def mirrored(one, other) -> bool:
+        ends = zip((*one.x, *one.y), (*other.x, -other.y[1], -other.y[0]), strict=True)
+        theirs = {v.side: v for v in other.levels}
+        return (
+            one.kind == other.kind
+            and one.level_line == other.level_line
+            and max(abs(a - b) for a, b in ends) <= reach
+            and not any(
+                abs(v.z_mm - theirs[v.side].z_mm)
+                > SAME * float(np.hypot(v.error_mm, theirs[v.side].error_mm))
+                for v in one.levels
+                if v.side in theirs
+            )
+        )
+
+    beside = [f for f in features if f.y[0] > 0 or f.y[1] < 0]  # Not across the middle.
+    twins = {f.id: [o.id for o in beside if mirrored(f, o)] for f in beside}
+    pairs = {i: t[0] for i, t in twins.items() if len(t) == 1 and twins[t[0]] == [i]}
+    return [f.model_copy(update={"pair": pairs.get(f.id)}) for f in features]
 
 
 def surrounding(i, contours: list[Contour], features: dict, pixel: float):

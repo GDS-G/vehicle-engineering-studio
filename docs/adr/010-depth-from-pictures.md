@@ -20,6 +20,9 @@ patches and the comparison of a CAD render with the picture are not implemented 
 - Something in front can hide the lower edge of a face and make it look higher. A lower edge seen
   from one direction alone therefore counts only if it agrees with the height of the area around it.
 - A height read from one direction may not lie above the skyline of another picture at that place.
+- Outlines fit a CAD recipe: at most 200 points, at least 1 mm apart, without crossings. A line that
+  has a mirror image on the other side of the vehicle names it, so that a generator can even out
+  both halves. The heights themselves are not evened out here.
 - A person or an AI can add, confirm or reject a height. The decision keeps its source, and it has
   no computed confidence.
 - NumPy and SciPy, which the `cad` extra installs, are enough. There is no new dependency.
@@ -40,7 +43,7 @@ nothing was changed because of them.
 | Pictures | Heights, first twelve | Wrong | Heights, other twelve | Wrong | Median error |
 |---|---|---|---|---|---|
 | 600 pixels long | 162 | 0 | 183 | 0 | 0.4 mm |
-| 1050 pixels | 168 | 0 | 185 | 0 | 0.3 mm |
+| 1050 pixels | 168 | 0 | 189 | 0 | 0.3 mm |
 | 400 pixels | 129 | 0 | 153 | 1 | 0.5 mm |
 | 600 pixels, noise of 3% | 146 | 0 | 165 | 0 | 0.4 to 0.5 mm |
 | Shapes moved by 4 mm (one sigma) between the views | 142 | 0 | 151 | 1 | 0.8 to 1.1 mm |
@@ -49,7 +52,7 @@ nothing was changed because of them.
 About 172 and 182 heights could be seen. Six of the seven wrong ones are narrow flanks whose two
 lines merged, with errors up to 160 mm.
 
-Ten more heights lie on pieces of lines without an exact counterpart, so they are not judged here.
+Thirteen more heights lie on pieces of lines without an exact counterpart, so they are not judged here.
 
 ## Limits
 

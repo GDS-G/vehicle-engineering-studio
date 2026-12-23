@@ -106,7 +106,10 @@ class Feature(Contract):
     x: Range
     y: Range
     error_mm: Size  # Of each end of the ranges.
-    outline: list[tuple[Coordinate, Coordinate]]  # Straight pieces, counter-clockwise (x, y).
+    # Straight pieces (x, y), counter-clockwise, without repeating the first point: 3 to 200 points
+    # at least 1 mm apart, no crossings. Empty if the line cannot be drawn that way.
+    outline: list[tuple[Coordinate, Coordinate]]
+    pair: Slug | None = None  # The same line on the other side of the vehicle (Y mirrored).
     # False: a piece of a flank, or a line with a gap. It is not looked for in other pictures.
     level_line: bool
     levels: list[Level]

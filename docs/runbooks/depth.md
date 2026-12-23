@@ -52,7 +52,7 @@ too, so never commit `depth.json`. `synthetic_test` is only for invented parts.
 ## Result
 
 `depth.json` holds `features`, each with its line, `levels` (settled heights) and `open` (unsettled
-ones). `source.json` holds the request and the SHA-256 of each picture.
+ones). `pair` names the same line on the other side of the vehicle. `source.json` holds the request and the SHA-256 of each picture.
 
 | Reason | Meaning | What helps |
 |---|---|---|

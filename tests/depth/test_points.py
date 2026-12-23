@@ -12,6 +12,7 @@ pytest.importorskip("scipy", reason="Depth needs the cad extra")
 
 from parts import draw, part, random_shapes  # noqa: E402
 
+from ves.depth.contours import crosses  # noqa: E402
 from ves.depth.match import DepthError, find_points  # noqa: E402
 from ves.depth.result import Decision, Sizes  # noqa: E402
 from ves.depth.views import FRAMES, View  # noqa: E402
@@ -219,6 +220,41 @@ def test_right_up_and_toward_the_viewer_form_a_right_handed_frame(name):
     for vector, (axis, sign) in zip((right, up, toward), FRAMES[name], strict=True):
         vector[axis] = sign
     assert np.array_equal(np.cross(right, up), toward)
+
+
+def test_outlines_fit_a_recipe():
+    """3 to 200 points, counter-clockwise, at least 1 mm apart, and no crossings."""
+    points = find_points([draw(part("full"), name) for name in VIEWS])
+    for f in points.features:
+        ring = np.array(f.outline)
+        if not len(ring):  # A sliver of a flank.
+            assert not f.level_line and not f.levels
+            continue
+        assert 3 <= len(ring) <= 200
+        assert not crosses(ring)
+        after = np.roll(ring, -1, axis=0)
+        assert np.hypot(*(after - ring).T).min() >= 1
+        assert np.sum(ring[:, 0] * after[:, 1] - after[:, 0] * ring[:, 1]) > 0
+    tower = np.array(feature(points, (-420, -220), (140, 140)).outline)
+    assert abs(np.hypot(*(tower - (-420, -220)).T) - 70).max() < 3  # One and a half pixels.
+
+
+def test_crossing_lines_are_noticed():
+    square = np.array([(0, 0), (10, 0), (10, 10), (0, 10)], float)
+    assert not crosses(square)
+    assert crosses(square[[0, 2, 1, 3]])
+    touching = np.array([(0, 0), (10, 0), (10, 10), (5, 0), (0, 10)], float)
+    assert crosses(touching)
+
+
+def test_left_and_right_halves_name_each_other():
+    right = ((-300, -200), (120, 120), 60, 0, True)
+    points = find_points(pictures(BOX, right, LOW_TOWER))
+    one, other = (feature(points, *shape[:2]) for shape in (right, LOW_TOWER))
+    assert (one.pair, other.pair) == (other.id, one.id)
+    assert feature(points, *BOX[:2]).pair is None
+    points = find_points(pictures(BOX, TOWER, LOW_TOWER))  # The same place, another height.
+    assert feature(points, *TOWER[:2]).pair is None
 
 
 def write_request(folder, **changes):
