@@ -18,3 +18,11 @@ PR 88 missed it.
 ## R92-2, low: two dependencies are missing
 
 The next step of VES-0037 needs VES-0027 and VES-0028. Only VES-0025 is named.
+
+## Retest at `9d48eb5`
+
+**Pass.** R92-1 and R92-2 are closed. Foundation on Windows was still running at this retest and must be green before the merge.
+
+- With a file of VES-0037 on `claude/generators/parent`, and one of VES-0036 on `claude/core/parent`, `check` no longer refuses the scope.
+  It asks only for the checkpoint, which the trial did not have.
+- VES-0037 now depends on VES-0025, VES-0027 and VES-0028.

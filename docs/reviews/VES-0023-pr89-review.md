@@ -31,3 +31,17 @@ A sheet with waves gets "could not be meshed". The mesh is there, but has more t
 Reported by the author about merged code, not reproduced here yet. Where a fading crease runs into the rim of a door, a corner patch of
 1.4 mm2 has radii from 0.007 to 3.0 mm instead of 2, at most 0.13 mm away from the shape without the crease. The rounds along the edges
 are right. A check follows in its own pull request.
+
+## Retest at `8631b53`
+
+**Pass.** K89-1, K89-2 and K89-3 are closed.
+
+- K89-1: the plate over the recess gives 3.0 mm and `within_limit` false with 0, 6, 12, 18, 24, 30 and 40 holes. The reach is 32 to 34 mm.
+- K89-2: the wavy sheet is measured. Largest distance 4.07 mm, reach 15.8 mm.
+- K89-3: 56 hole walls give 1,000 points instead of 6,720.
+- `reach_mm` was computed anew, so it was tested again on 16 shapes, face by face and together: 63 cases, never too small. The real
+  value was at most 79% of the stated one.
+- Dents of radius 5 to 45 mm, cut into the measured part: found 8 of 8 times. A hole of radius 5 or 10 mm in the other part was found
+  only 1 or 2 of 8 times. That is within the stated reach, and the runbook says so.
+- The slowest case was a frame face against a body: 26 s, as the runbook says.
+- CI of this head is green on Linux and Windows.

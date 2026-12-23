@@ -30,3 +30,19 @@ It happens when the answer and the refresh are both lost and the line is changed
 ## D90-4, low: "Keep the millimetres" cannot be saved
 
 Only points and corners are compared. After the drawing was corrected, the project keeps its old place, and a restart brings it back.
+
+## Retest at `2a16ef1`
+
+**Pass.** D90-1 to D90-4 are closed. The two Windows Foundation runs were still going at this retest and must be green before the merge.
+
+- D90-1: with a second outline in the project, "Keep mine" and Save made a new outline and left the second one unchanged.
+- An outline removed elsewhere is reported also when nothing was changed here.
+- D90-2: after a good save with a failed refresh, the new line and Undo stay.
+- D90-3: after a lost answer and refresh the window no longer speaks of somebody else. A real save by somebody else after that is still
+  reported.
+- D90-4: read in the source and covered by the author's new browser test. Not probed separately.
+- The guard without a test (case `saved` in `useOutlines.ts`) is right by reading. Removing the own outline while another one exists
+  showed the other one, and editing that one saved to its own ID.
+- 37 unit tests pass, and 47 browser tests with 1 skipped.
+
+Not a finding: after a save whose refresh failed, the next save is refused once as out of date. Pressing Save again works.
