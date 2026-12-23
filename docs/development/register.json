@@ -1092,15 +1092,14 @@
         "src/ves/cad/worker.py",
         "tests/cad/test_cad_recipes.py",
         "tests/cad/test_cad_jobs.py",
-        "src/ves/cad/fit_kernel.py",
-        "contracts/foundation-v1.json"
+        "src/ves/cad/fit_kernel.py"
       ],
       "protected_paths": [
         "uv.lock",
         "fixtures/kaito-lumi-planning.json",
         "src/ves/jobs.py"
       ],
-      "next_action": "In main through PR 58. Next: check points along edges and corners for thin contacts, then a recipe with a fading crease, a door gap and rounded edges."
+      "next_action": "Raised ridges, closed smooth outlines and exact volumes are in main through PR 130. Next: a check of seam width and smoothness, then rounded edges and creases across smooth surfaces."
     },
     {
       "id": "VES-0023",
@@ -1726,7 +1725,8 @@
         "docs/runbooks/backup.md",
         "src/ves/graph.py",
         "tests/test_graph.py",
-        ".env.example"
+        ".env.example",
+        "contracts/foundation-v1.json"
       ],
       "protected_paths": [
         "uv.lock",
@@ -1736,7 +1736,7 @@
         "src/ves/generators/",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "First pull request: one private default folder for projects. Then schema 1.4 (construction, body type, two tracks), the vehicle-build job and the check of what is missing. The conversion and the report come from ves.generators."
+      "next_action": "Schema 1.5 with tyre sizes, on top of the CAD contract from PR 130."
     },
     {
       "id": "VES-0037",
