@@ -142,7 +142,8 @@ class MarkedLine(Contract):
     beside_paper: bool
     # In a side view that looks down or up: the height before the correction, and the error that the
     # correction leaves, mostly because the place across the vehicle is not known exactly. The
-    # correction uses the places in `depth_mm`, project coordinates.
+    # correction uses the places in `depth_mm`, project coordinates. If the tilt is only likely, the
+    # height is not corrected, and the error is what the tilt may do to it.
     shown_mm: Coordinate | None = None
     tilt_error_mm: Size | None = None
     depth_mm: Range | None = None
@@ -284,7 +285,8 @@ class Ridge(Contract):
     direction_support: Unit | None  # Share of the ridge that shows that direction.
     # Why there is no direction. light: the request does not say where the light comes from.
     # light_along: it runs along the ridge. unclear: too little or mixed shading. sides: no sides.
-    direction_unread: Literal["light", "light_along", "unclear", "sides"] | None
+    # flanks: the surface just beside it is shaded too, so the marked width may be that of its top.
+    direction_unread: Literal["light", "light_along", "unclear", "sides", "flanks"] | None
     height_mm: None  # Shading alone does not show it.
     # ambiguous: more than one pair of edges fits the marked width.
     open: Literal["unmeasured", "ambiguous"] | None
@@ -305,7 +307,8 @@ class Concern(Contract):
         "swerve", "unknown_depth", "unknown_height", "unknown_direction",
         # Seen in one direction only, so nobody knows how far along or across the vehicle it lies.
         "unknown_distance",
-        # Seen nearly edge-on; on the outline that belongs to the far side; does not fit the tilt.
+        # Seen nearly edge-on; on the outline that belongs to the far side; a mark that does not fit
+        # the tilt of the others, or a height from a view whose tilt is likely but not corrected.
         "tangent", "far_side", "tilt",
     ]  # fmt: skip
     # For an unknown depth or distance: between which project coordinates it can lie at all.

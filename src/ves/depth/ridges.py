@@ -34,6 +34,8 @@ PIECES = 12  # Most pieces of a ridge that are judged one by one.
 AGREE = 0.8  # Share of the pieces that must show the same direction.
 CLEAR = 4.0  # Mean of the pieces against its own error.
 VISIBLE = 0.004  # Least difference of brightness between the two halves, of 1.
+BESIDE = 2.0  # Pixels from a found side to the surface beside a ridge; blur and ink lie between.
+QUIET = 0.5  # Most shading just beside a ridge, as a share of that inside it.
 WIDTHS = 3.0  # Pixels; two pairs of sides whose widths fit equally well leave the ridge open.
 
 
@@ -211,10 +213,38 @@ def turned(edges: Edges, middle: np.ndarray, width: float, light: Light | None):
     values = values - (slope[:, :1] * offsets + slope[:, 1:]).T
     half = values[inside & (offsets > 0)].mean(axis=0) - values[inside & (offsets < 0)].mean(axis=0)
     half = half * np.sign(toward)  # Brighter toward the light.
+    inner, beside = against_far(edges.picture, line, across, toward, width)
+    if abs(beside) > max(QUIET * abs(inner), VISIBLE):
+        return None, None, "flanks"
     count = int(np.clip(len(line) / max(width, 12), 3, PIECES))
     pieces = np.array([p.mean() for p in np.array_split(half, count)])
     mean, error = pieces.mean(), pieces.std(ddof=1) / np.sqrt(count)
     share = float(np.mean(np.sign(pieces) == np.sign(mean)))
+    if abs(inner) < VISIBLE or np.sign(mean) != np.sign(inner):  # The background decides.
+        return None, share, "unclear"
     if abs(mean) < VISIBLE or abs(mean) < CLEAR * error or share < AGREE:
         return None, share, "unclear"
     return ("raised" if mean > 0 else "pressed"), share, None
+
+
+def against_far(picture: np.ndarray, line, across, toward, width: float) -> tuple[float, float]:
+    """How much brighter the half toward the light is: inside a ridge, and just beside it.
+
+    Both against the surface further out. If only the flat top was marked, its flanks lie beside it
+    and carry the shading. They must not pass for the surface around the ridge: that would turn the
+    direction round.
+    """
+    half = width / 2
+    offsets = np.arange(0.25, half + max(20.0, 1.5 * width), 0.5)
+
+    def values(side: int) -> np.ndarray:
+        grid = line[None] + side * offsets[:, None, None] * across
+        places = [grid[..., 1], grid[..., 0]]
+        return ndimage.map_coordinates(picture, places, order=1, mode="nearest")
+
+    brighter = ((values(1) - values(-1)) * np.sign(toward)).mean(axis=1)
+    far = offsets > half + max(10.0, 0.8 * width)
+    slope = np.sum(brighter[far] * offsets[far]) / np.sum(offsets[far] ** 2)
+    brighter = brighter - slope * offsets
+    beside = (offsets > half + BESIDE) & (offsets <= half + BESIDE - 1 + max(4.0, 0.3 * width))
+    return float(brighter[offsets <= half + 1].mean()), float(brighter[beside].mean())

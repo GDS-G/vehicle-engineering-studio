@@ -392,9 +392,9 @@ def height(picture: Placed, line: MarkLine, place: Place) -> float:
 
 def upright(picture: Placed, shown: float, near: tuple | None) -> tuple[float, float]:
     """The height and its error by the tilt of the picture. `near` as `depth_range` gives it."""
-    if not (picture.tilt and picture.tilt.corrected):
+    if not picture.tilt:
         return shown, 0.0
-    value, error = picture.tilt.height(shown, *(near or ()))
+    value, error = picture.tilt.settle(shown, *(near or ()))
     return float(value), float(error)
 
 

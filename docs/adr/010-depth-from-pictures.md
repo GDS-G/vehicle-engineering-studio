@@ -245,6 +245,14 @@ the place in millimetres and the reason. It does not stop the part: the generato
 that it marks as assumed, and a person looks at the place. Where pictures disagree, both values stay in
 the result and the front view is named as the preferred one, as the owner decided.
 
+The surface around a ridge is taken from strips beside it. If only the flat top was marked, those strips
+are the flanks, and subtracting them turned the direction round with full support. So the strips are held
+against the surface further out. If they are shaded more than half as much as the inside, or if both ways
+to take the background disagree, the direction stays open.
+
+A tilt that is likely but rests on too few marks corrects nothing. What it may do to a height is part of
+the stated error, and a height that no other view confirms is listed.
+
 A place in three directions needs two views. In a pilot model a bar that only the rear view showed was
 built at the tail, although it lies far ahead of it. So the distance of a mark, step or ridge that one
 direction shows is null, with the range in which it can lie, and never that of the nearest surface.

@@ -187,3 +187,18 @@ def test_a_request_takes_a_tilt(tmp_path):
     path.write_text(json.dumps(data | {"marks": []}))
     with pytest.raises(ValueError, match="Tilts are used with marks only"):
         run(path, tmp_path / "other")
+
+
+def test_a_likely_tilt_that_is_not_corrected_counts_as_an_error():
+    """Four marks show the tilt, but that is too little to correct the heights."""
+    names = {"fender-near", "fender-far", "cabin", "floor"}
+    given = [m.model_copy(update={"mirror": None}) for m in marks(3.5) if m.name in names]
+    points, _, _ = find_all(pictures(3.5), [*given, trunk(3.5)], [], SIZES, 3.0)
+    (tilt,) = points.tilts
+    assert not tilt.corrected
+    assert {p.view for p in points.pictures if p.warnings == ["tilt"]} == {"left"}
+    for name, line in left(points).items():
+        assert line.z_mm == line.shown_mm
+        assert abs(line.z_mm - TRUE[name.split("-")[0]]) < 2 * line.error_mm
+    assert left(points)["trunk"].error_mm > 15
+    assert [c.name for c in points.concerns if c.reason == "tilt"] == ["trunk"]

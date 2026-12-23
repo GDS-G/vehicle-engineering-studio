@@ -119,6 +119,21 @@ class Tilt:
         square = sum(change[i] * change[j] * self.spread[i, j] for i in range(3) for j in range(3))
         return value, np.sqrt(np.maximum(square, 0) + (self.values[2] * spread) ** 2)
 
+    @property
+    def suspected(self) -> bool:
+        """Likely, but too little is known to correct it."""
+        return self.likely and not self.corrected
+
+    def settle(self, shown, low=None, high=None):
+        """The height to report and its error by the tilt; like `height`, if that is corrected.
+
+        A tilt that is only likely changes no height, but all that it would change is an error.
+        """
+        value, error = self.height(shown, low, high)
+        if self.corrected:
+            return value, error
+        return shown, np.hypot(value - shown, error) if self.likely else np.zeros_like(error)
+
     def near_side(self, low, high) -> bool:
         """Whether something is said to lie on the side toward the viewer."""
         return (low + high) / 2 > CENTRAL * (self.y[1] - self.y[0])

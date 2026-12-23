@@ -51,6 +51,10 @@ def find_concerns(points: DepthPoints, marks, steps, ridges, fitted) -> list[Con
             )
         )
 
+    def suspected(view):
+        tilt = fitted[view].tilt
+        return bool(tilt and tilt.suspected)
+
     def front(pairs):
         """The front view counts where pictures disagree."""
         return next(((v, z) for v, z in pairs if v == "front"), None)
@@ -108,6 +112,16 @@ def find_concerns(points: DepthPoints, marks, steps, ridges, fitted) -> list[Con
     for tilt in points.tilts:
         for name in tilt.left_out:
             add(name, "mark", tilt.view, rough_lines[name, tilt.view], "tilt")
+    for mark, result in zip(marks, points.marks, strict=True):
+        known = [line.view for line in result.lines if line.z_mm is not None]
+        if len(known) == 1 and suspected(known[0]):  # No straight view shows the height.
+            add(mark.name, "mark", known[0], rough_lines[mark.name, known[0]], "tilt")
+    for step, result in zip(steps, points.steps, strict=True):
+        if result.outline and suspected(step.view):
+            add(step.name, "step", step.view, step.outline, "tilt")
+    for mark, result in zip(ridges, points.ridges, strict=True):
+        if result.line and suspected(mark.view):
+            add(mark.name, "ridge", mark.view, mark.points, "tilt")
     for kind, results in (("step", points.steps), ("ridge", points.ridges)):
         rough = {s.name: (s.view, s.outline) for s in steps}
         rough |= {r.name: (r.view, r.points) for r in ridges} if kind == "ridge" else {}

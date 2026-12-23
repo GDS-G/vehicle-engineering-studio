@@ -168,7 +168,11 @@ agree, better ten, at different heights and different places across the vehicle:
 `tilts` in the result and in the summary gives the angle (positive: looks down) with its error, whether
 the heights were `corrected`, and `left_out`: marks that do not fit the others. Look at those first. The
 warning `tilt` on a picture without `corrected` means that it probably looks down or up, but that more
-marks are needed. Do not use heights from that picture alone then.
+marks are needed. Heights from that picture are not corrected then. Their `error_mm` holds what the tilt
+may do to them, and those that no other view confirms are in `concerns` with the reason `tilt`.
+
+**No warning does not mean that the view is straight.** In a calculation at 3.5 degrees with one of five marks
+wrong by 60 mm there was neither a correction nor a warning in 57 of 100 cases; with eight marks in 10.
 
 - The correction needs to know where the edge lies across the vehicle. It takes that from the front, rear
   or top line of the same mark, or from the `depths` of a step. Otherwise give `depth_mm`, two project
@@ -176,7 +180,8 @@ marks are needed. Do not use heights from that picture alone then.
   a large error, which `tilt_error_mm` and `error_mm` show.
 - **The upper outline of a view that looks down belongs to the far side.** A mark or an open step that lies
   on it but claims the near side gives no height: `far_side`. Mark the lower of the two edges instead.
-  A closed outline is not checked for this.
+  A closed outline is not checked for this. A part that only the near side has and that forms the upper
+  outline is refused too, although the mark is right.
 - `shown_mm` is the height before the correction.
 - If the tilt was measured by hand, state it: `"tilts": [{"view": "left", "degrees": 3.5,
   "error_degrees": 0.3, "source": "Measured by a person"}]`. It counts beside the marks.
@@ -209,7 +214,8 @@ laid there. Otherwise it was left as found. Compare both kinds with the picture.
 ]
 ```
 
-- `points` follow the middle of the ridge, `width_px` is its width from one outer edge to the other.
+- `points` follow the middle of the ridge, `width_px` is its width from one outer edge to the other,
+  flanks included. Not the width of the flat top: the direction would then stay open (`flanks`).
 - `lights` says where the light comes from as seen in the picture. Take it from a shape near the ridge
   whose direction is known. **A wrong light turns every direction round.** Leave it out if unsure.
 - `direction` is `raised`, `pressed` or null; `direction_unread` says why it is null.
@@ -234,7 +240,7 @@ which it can lie at all. Do not put it on the nearest surface.
 | `unknown_distance`, `unknown_depth` | Mark the same edge in a second view, or give `depth_mm` |
 | `tangent` | The surface runs nearly along the direction of view there; take its depth from another view |
 | `far_side` | The mark lies on the outline of the far side; mark the edge of the near side |
-| `tilt` | The mark does not fit the tilt that the others give; check whether both lines mean one edge |
+| `tilt` | The mark is in `left_out`: check whether both lines mean one edge. Otherwise the view is probably tilted: add marks, or a line in the front view |
 | `unknown_direction`, `unknown_height` | A person decides whether a ridge is raised, and how high |
 | the others | As for `status` and `open` above |
 

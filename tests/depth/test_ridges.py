@@ -246,3 +246,33 @@ def test_a_ridge_in_a_tilted_side_view_needs_its_place_across():
     assert 3 < after - before < 7  # 105 mm times the tangent of 3 degrees is 5.5 mm.
     assert known.tilt_error_mm < unknown.tilt_error_mm <= unknown.error_mm
     assert straight.ridges[0].tilt_error_mm is None
+
+
+@pytest.mark.parametrize("ink", [False, True])
+@pytest.mark.parametrize("height", [3, -3])
+@pytest.mark.parametrize(("top", "flank"), [(16, 11), (20, 8), (28, 12)])
+def test_the_width_of_the_flat_top_gives_no_wrong_direction(top, flank, height, ink):
+    """The flanks beside a marked top are shaded; they are not the surface around the ridge."""
+    rows, _ = np.mgrid[:300, :600].astype(float)
+    away = abs(rows - 150)
+    surface = height * np.clip((top / 2 + flank - away) / flank, 0, 1)
+    slope = np.gradient(surface, axis=0)
+    picture = 0.1 + 0.55 * (0.6 * slope + 0.8) / np.sqrt(1 + slope**2)  # Light from above.
+    for edge in (top / 2, top / 2 + flank) if ink else ():
+        picture *= 1 - 0.55 * np.exp(-(((away - edge) / 1.1) ** 2))
+    picture = ndimage.gaussian_filter(picture, 0.8)
+    picture += np.random.default_rng(0).normal(0, 0.01, rows.shape)
+    picture[:10] = picture[290:] = picture[:, :10] = picture[:, 590:] = 1
+    views = [View("top", np.clip(picture, 0, 1), 1.0, (0.0, 0.0))]
+    data = {"means": "bead", "source": "test", "view": "top"}
+    points = [(90, 151), (300, 149), (510, 150)]
+    marks = [
+        RidgeMark(name=name, points=points, width_px=width, **data)
+        for name, width in (("outer", top + 2 * flank), ("inner", top))
+    ]
+    light = Light(view="top", comes_from="above", source="test")
+    found, _, _ = find_all(views, ridges=marks, lights=[light])
+    outer, inner = found.ridges
+    assert outer.direction == ("raised" if height > 0 else "pressed")
+    assert (inner.open, inner.direction, inner.direction_unread) == (None, None, "flanks")
+    assert ("inner", "unknown_direction") in {(c.name, c.reason) for c in found.concerns}
