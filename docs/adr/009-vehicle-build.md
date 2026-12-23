@@ -15,7 +15,7 @@ the store, and nothing else may repeat its rules. The module `ves.generators.veh
 | Function | Returns |
 | --- | --- |
 | `project_blueprint(spec, outlines, slug)` | The blueprint, with its `purpose` |
-| `quick_check(blueprint, plan)` | `buildable`, `missing`, `assumptions`, `conflicts`, `left_out`. No CAD kernel |
+| `quick_check(blueprint, plan)` | `buildable`, `missing`, `assumptions`, `assumptions_complete`, `conflicts`, `left_out`. No CAD kernel |
 | `unsuitable_folder(purpose, folder)` | A sentence, or None |
 | `build_vehicle(blueprint, output, timeout_s, progress)` | The report, also when a part or a check fails |
 | `summary(report)` | At most 256 KB, with `result`, `parts` and `files` |
