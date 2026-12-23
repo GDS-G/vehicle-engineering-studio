@@ -5,7 +5,7 @@ Claude review, 23 December 2026 UTC. The reviewer shares a model with the author
 Reviewed: VES-0022 at `561584361b57cfce88f92ccef1b01bfacc7d9c94`, base `claude/cad/parent` at
 `ad83a52555bf610d08c04497fbb947a71c9a92df`.
 
-**Verdict: changes requested, both small.** The fix works: C23-1 and C23-2 did not come back in any test. K20-1 should
+**Verdict at this head: changes requested, both small. The retest below passes.** The fix works: C23-1 and C23-2 did not come back in any test. K20-1 should
 be closed before the merge, because it leaves a gap in the new check. K20-2 is low.
 
 ## What was tested, on Linux
@@ -48,3 +48,23 @@ cube was missed in 12 of 12 tries at 20 mm, 8 of 12 at 40 mm and 3 of 12 at 80 m
 it should become a task before real geometry. Sampling the result's faces, as suggested for K20-1, should help here too.
 
 Not tested: chains of many Boolean steps, lofts and sweeps as inputs, and random recipes on Windows.
+
+## Retest at `bf5db851b3ec1be4db9463c264a09c3fc69a201f`: pass
+
+**K20-1 and K20-2 are fixed, so C23-1 and C23-2 are closed when this reaches `main`.** The check now samples the result's
+own faces too.
+
+- **Stray and missing material:** a far 8 mm block, a 0.2 mm speck, a 1 mm bump and a 1 mm pit were all refused for union,
+  cut and intersect. The three correct results were accepted.
+- **Thin panel:** in a 3000 × 1400 × 2 mm panel, wrong holes of 3, 20 and 80 mm and 40 mm wide dents of 0.2, 0.02 and
+  0.005 mm were found in 12 of 12 tries each. The earlier limit for large parts no longer applies to these faults.
+- **Random recipes:** 294 more cases with new seeds. No wrong shape was accepted. All 6 `boolean_mismatch` refusals were
+  wrong in the kernel; two valid unions were refused as `self_intersection`, which is a documented limit.
+- **The 11 reported recipes** behave as before. Elliptical volumes are now within 6e-11.
+- **Suites:** the full sweep gives 354 passed, 21 skipped, 0 failed. The other 120 CAD tests and 295 remaining tests pass,
+  including Blender. Lint, format and the coordination check pass. All 8 GitHub checks pass.
+- **Time:** 32 separate hole tools in one cut now take 6.2 s instead of 3.2 s.
+
+**Bounds comparison left out:** the author's reason is accepted. The kernel's box can be too large for some cut curved
+shapes. The reviewer did not reproduce that in four recipes with balls. It is older than this PR, is now in the runbook,
+and is the next step in VES-0022. Until then, do not use reported bounds to compare a part with a drawing.

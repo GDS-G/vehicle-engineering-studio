@@ -5,7 +5,7 @@ Claude review, 23 December 2026 UTC. The reviewer shares a model with the author
 Reviewed: `claude/tooling/parent` at `d4dc631319669da9301fdc32e3664556c9205616`, base `main` at
 `1b85d154d0b400f91c4973cc99e64d09fddeb1b7`. Register and shared documents only.
 
-**Verdict: changes requested, in the register only.** T24-1 and T24-2 give two tasks work that they are not allowed to
+**Verdict at this head: changes requested, in the register only. The retest below passes.** T24-1 and T24-2 give two tasks work that they are not allowed to
 finish. T24-3 is low.
 
 ## What holds
@@ -55,3 +55,15 @@ check. `docs/runbooks/cad.md` line 6 says the same and belongs to VES-0022, so t
 Each merge tree equals `main` plus the head already reviewed. Both fail GitHub's Foundation check on Linux at the
 coordination step: "Changed task branch needs a new contributor-attributed checkpoint". The reviewer got the same message
 locally. Each needs its own new checkpoint; the application code is not the cause.
+
+## Retest at `6573d0b82f37f2ac81b34e4d517351e691138750`: pass
+
+T24-1, T24-2 and T24-3 are resolved. VES-0022 is now the only active writer of the CAD files, `contracts/` and the recipe text
+in `jobs.py`. VES-0026 holds none of them and depends on VES-0022. VES-0027 depends on VES-0028. The coordination check
+passes. The part contract needs no new field: the purpose can go in the provenance text that `report.py` writes.
+
+One note: `tests/cad/test_cad_jobs.py` is not in VES-0022's paths. It should be added before the new purpose is tested
+through jobs.
+
+PR 22 gained only its checkpoint, passed CI and is merged. PR 23 at `ef2128afd4ffd925f7d79bae1da9e90555c95b69` equals its
+reviewed code, its checkpoint and the new `main`.
