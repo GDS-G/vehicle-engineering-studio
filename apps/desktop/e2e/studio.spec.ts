@@ -190,13 +190,14 @@ test('generation steps, jobs and rollback from another client', async ({ page })
 
   await page.getByRole('tab', { name: 'Jobs' }).click();
   await expect(page.getByText('No jobs.')).toBeVisible();
+  // This job saves nothing. It goes first, because the next one saves a revision when it finishes.
+  await post('jobs', { base_revision: start + 2, job_type: 'mock', params: { fail: true } });
+  await expect(page.getByRole('row', { name: /mock Failed.*The mock job was asked to fail/ })).toBeVisible();
   // The first refresh after the job fails. The next poll must try again.
   await page.route('**/snapshot', (route) => route.fulfill({ status: 503, body: '{"detail":"busy"}' }), { times: 1 });
   await post('jobs', { base_revision: start + 2, node_id: 'hull' });
-  await post('jobs', { base_revision: start + 2, job_type: 'mock', params: { fail: true } });
   // The finished job saved a checkpoint, and the window follows it without a manual refresh.
   await expect(page.getByRole('row', { name: new RegExp(`mock Succeeded hull.*Saved revision ${start + 3}\\. 1 file`) })).toBeVisible();
-  await expect(page.getByRole('row', { name: /mock Failed.*The mock job was asked to fail/ })).toBeVisible();
   await expect(page.getByTestId('revision')).toHaveText(`Revision ${start + 3}`);
 
   await page.keyboard.press('ArrowRight'); // Wraps round to the first tab.
@@ -272,6 +273,31 @@ test('the start page with no projects, many projects, a damaged name and no serv
   down = false;
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(alert).toBeHidden();
+});
+
+test('a slow old project list never replaces a newer one', async ({ page }) => {
+  const list = (name: string) => [{ project_id: crypto.randomUUID(), name, revision: 0 }];
+  let answerFirst = () => {};
+  let calls = 0;
+  await page.route('**/v1/projects?*', async (route) => {
+    calls += 1;
+    if (calls === 1) return route.fulfill({ json: list('Start') });
+    if (calls > 2) return route.fulfill({ json: list('Newer') });
+    await new Promise<void>((resolve) => (answerFirst = resolve));
+    return route.fulfill({ json: list('Older') });
+  });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Start' })).toBeVisible();
+  const refresh = page.getByRole('button', { name: 'Refresh' });
+  await refresh.click();
+  await expect.poll(() => calls).toBe(2);
+  await refresh.click();
+  await expect(page.getByRole('button', { name: 'Newer' })).toBeVisible();
+  const late = page.waitForResponse('**/v1/projects?*');
+  answerFirst();
+  await (await late).finished();
+  await page.waitForTimeout(200);
+  await expect(page.getByRole('button', { name: 'Newer' })).toBeVisible();
 });
 
 test('revision history follows other clients and survives a project that disappears', async ({ page }) => {
