@@ -252,6 +252,8 @@ def _windows(inputs: Inputs, body: BodyShape, half: float) -> list[dict]:
         (y0, a), (y1, b) = outline
         outline = [(-y0, a), (y0, a), (y1, b), (-y1, b)]
         made.append(steps.through_plate(f"{name}-opening", *plate, outline, 100))
+        ring = [(y, z0 + (z1 - z0) * up / size) for y, up in outline]
+        body.cuts.append(outlines.Cut("front", ring, min(x0, x1) - 100, max(x0, x1) + 100))
         t = (a + b) / 2 / size
         body.openings[f"{name}-opening"] = (x0 + (x1 - x0) * t, 0.0, z0 + (z1 - z0) * t)
 
@@ -299,6 +301,7 @@ def _windows(inputs: Inputs, body: BodyShape, half: float) -> list[dict]:
         r_top = min(upper(r1), top)
         points = [(f0, belt), (f1, top), *crest, (r1, r_top), (r0, belt)]
         made.append(steps.along_y(f"side-opening-{i}", points, -half - 80, half + 80))
+        body.cuts.append(outlines.Cut("side", points, body.tail, body.nose))
         x, z = (f0 + f1 + r0 + r1) / 4, (belt + min(top, r_top)) / 2
         body.openings[f"side-opening-{i}"] = (x, skin_y(body, x, z), z)
     return made
@@ -334,7 +337,7 @@ def recipe_steps(inputs: Inputs) -> tuple[BodyShape, list[dict]]:
     half, height = inputs.find("body_width") / 2, inputs.find("height")
     wall = inputs.assume("wall_thickness", WALL, DESIGN)
     if body.traced is not None:
-        bow, lean = max(body.traced.bows), 0.0
+        bow, lean = max(f(half) for f in body.traced.setbacks), 0.0
         made = outlines.volumes(body.traced, "skin")
         extra, outer = accents.recipe_steps(inputs, body, "skin")
         made += extra + outlines.volumes(body.traced, "room", wall)

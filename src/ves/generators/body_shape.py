@@ -325,8 +325,14 @@ def shape(inputs: Inputs) -> BodyShape:
         )
     # The hood's own edge. It is not the crease that runs to the foot of the windshield pillar.
     edge = [(x, hood / 2 * narrow(x)) for x in spread(nose - 90, base_x + 5, 100, 5, 40)]
-    body.panels["hood_edge"] = [(x, y, skin_z(body, x, y)) for x, y in edge]
+    body.panels["hood_edge"] = [(x, y, _hood_z(body, x, y)) for x, y in edge]
     return body
+
+
+def _hood_z(body: BodyShape, x: float, y: float) -> float:
+    if body.traced is not None and y <= body.traced.width(x, z := body.traced.upper(x, y)):
+        return z
+    return skin_z(body, x, y)
 
 
 def skin_y(body: BodyShape, x: float, z: float) -> float:

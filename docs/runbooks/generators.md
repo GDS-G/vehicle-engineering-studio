@@ -125,9 +125,20 @@ assumptions and are listed in the report:
   sections show it, or by 60 mm without one;
 - without a plan outline, nose and tail are rounded by a fixed amount.
 
+With a plan outline, nose and tail follow it round the corners as well. It may stop before the centre
+plane; from its last point to the centre the end is then rounded evenly. Trace it as far in as the
+drawing shows it.
+
 Sections through hood, cabin and trunk give the best result; one through the cabin is enough. If the
 side outline would fold over itself with the falls and roundings of the other views, the body is
-left out and the report says where a section is needed.
+left out. The report says whether the outer surface or the cavity folds, where, and what is needed.
+
+The underside stays open. It is the part of the side outline that runs flatter than 30 degrees,
+followed from its lowest point, so a tail that rises gently towards the bumper belongs to it. The
+frame ends ahead of the bumpers' lips.
+
+Where the stated sizes, the side outline and the sections disagree, the report lists a conflict with
+both values. The side and plan outlines are used, and the built body is compared with those.
 
 A windshield or rear window traced across the centre is made even: both halves get their mean. The
 glass is cut only where the side outline slopes, so a lower edge that reaches below the hood or trunk
@@ -165,8 +176,8 @@ beside each size.
 | Feature lines and the hood edge lie on the body, halfway between sections | 5 mm |
 | The middle of each window and each traced opening is open | 40 mm, or 80% of the way to its edge |
 | Left and right half of a window traced across the centre | 15 mm |
-| Distance from the points of each traced outline to the body, on average | 2 mm |
-| The same, at the farthest point; `at` says where it lies | 10 mm |
+| Distance from the places of each traced outline to the body, on average | 2 mm |
+| The same, at the farthest place; `at` says where it lies and `body_is` in which direction | 10 mm |
 | Wall of the body along the sides and roof, and from outside into nose and tail | at least 20 mm |
 | Material between two traced openings of the same view | at least 20 mm |
 | Pillar between a windshield or rear window and the next side opening | at least 20 mm |
@@ -177,17 +188,24 @@ The result is `pass`, `fail` or `incomplete`. It is `incomplete` when everything
 part or step was left out for missing data; `left_out` names what is needed. Only `pass` ends with
 code 0.
 
-`not_measured` counts the places on a line that could not be measured, for example beside a wheel
-arch or within 45 mm of an opening. A line without any measured place makes the result `incomplete`.
-An outline that has lost more than three quarters of its places shows `not_measured` instead of an
-average, which happens to the cabin section of a car with doors down to the sill. There is no skin
-to compare, so the overall result can still be `pass`.
+Outlines are compared at the points of the drawing, not at the reduced points used for building. The
+skin is met from outside, so its inner side never counts, and a value below 0 means that the body is
+too small there.
 
-Outlines are compared at the points of the drawing, not at the reduced points used for building.
-Beside a windshield or rear window the pillar is measured. Where a door takes the widest place of the
-plan outline, the body is compared above or below it, at the width that the section gives. Not compared: the lowest part of the side
-outline, where the body is open below; the plan outline beside wheel arches; and sections above the
-bottom of the side windows. A section is compared at the width of the plan outline.
+- **Side and plan outline:** the outline of the whole body, seen from the side or from above, so
+  rounded ends and corners count. Beside a windshield or rear window the pillar is measured, because
+  the window is open in the middle. Where a door or a wheel arch takes the widest place of the plan
+  outline, the body is compared above or below it, at the width that the section gives.
+- **Sections:** the skin at 24 to 80 places spread along the line, from the sill to the middle of the
+  roof, at the width of the plan outline and the height of the side outline.
+
+Each of these checks gives `places` and `places_measured`. `not_measured` in the report counts the
+places that were left out and why: an opening, a wheel arch, an extra line, or a section that lies
+above the side outline. With fewer than half of the places of the side or plan outline there is no
+result for it, and the vehicle is `incomplete`. A section needs a quarter of its places; with fewer
+it shows `not_measured`, and the overall result can still be `pass`. A feature line without any
+measured place makes the result `incomplete`, and so does a windshield or rear window whose pillar
+could not be found.
 
 The frame is compared with the smoothed rail, not with the traced one. The report gives the largest
 difference between the two as `rail_moved_sideways_by` and `rail_moved_in_height_by`. Ladder rails

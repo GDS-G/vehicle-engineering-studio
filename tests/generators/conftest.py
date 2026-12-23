@@ -7,6 +7,8 @@ import pytest
 
 FIXTURE = Path(__file__).parents[2] / "fixtures/generators/invented-traced-sedan.json"
 
+ROUND_MM = 400.0  # How far the ends fall back at the sides of the car.
+
 
 @pytest.fixture
 def car_with_doors():
@@ -15,6 +17,23 @@ def car_with_doors():
     lines = data["outlines"]
     data["slug"] = "invented-traced-doors"
     data["drawings"]["rear-view"] = data["drawings"]["front-view"] | {"view": "rear"}
+    # Behind the rear wheels the underside rises 1 in 5 over 700 mm, up to the bumper.
+    side = lines["side"]["points"]
+    for i in range(80, 116):
+        x, z = side[i]
+        rise = min(max(0.2 * (-2860 - x), 0.0), 140.0)
+        side[i] = [x, z + (rise if z < 217 else 140 * max(0.0, (600 - z) / 383))]
+    # Seen from above, both ends are strongly rounded, and the line stops before the centre.
+    nose, tail = max(p[0] for p in side), min(p[0] for p in side)
+    middle = [p for p in lines["plan"]["points"] if tail + 430 < p[0] < nose - 430]
+    round_end = [
+        (ROUND_MM * (1 - (1 - (y / half) ** 2.2) ** (1 / 2.2)), y)
+        for half in (middle[0][1], middle[-1][1])
+        for y in (half * k / 20 for k in range(7, 20))
+    ]
+    front_end = [[round(nose - back, 1), round(y, 1)] for back, y in round_end[:13]]
+    rear_end = [[round(tail + back, 1), round(y, 1)] for back, y in round_end[13:]]
+    lines["plan"]["points"] = front_end + middle + rear_end[::-1]
     higher = [[y, 1.08 * z] for y, z in lines["hood"]["points"]]
     lines["trunk"] = lines["hood"] | {"x": -3400.0, "points": higher}
     side, front = lines.pop("front-window"), lines["windshield"]

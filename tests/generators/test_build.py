@@ -29,9 +29,7 @@ def test_frame_and_body_match_the_blueprint_and_clear_each_other(name, tmp_path,
     report = build(blueprint, tmp_path / "out")
     assert {k: v["result"] for k, v in report["build"].items()} == {"frame": "pass", "body": "pass"}
     left = [c["check"] for c in report["checks"] if c["result"] != "pass"]
-    # The doors take the skin beside the cabin section, and an arch that of the hood section.
-    skinless = [f"body: distance to the {n} outline, average" for n in ("cabin", "hood")]
-    assert left == (skinless if name == "traced-doors" else [])
+    assert left == []
     names = {c["check"] for c in report["checks"]}
     assert {"body: length", "body: height", "no overlap: frame/body"} <= names
     assert sum(n.startswith("no overlap") for n in names) == 9
@@ -94,6 +92,39 @@ def test_frame_and_body_match_the_blueprint_and_clear_each_other(name, tmp_path,
         checks = _frame_checks(made, measure(request, tmp_path / case, 300))
         failed = {c["check"].partition(",")[0] for c in checks if c["result"] == "fail"}
         assert expected[case] <= failed and bool(expected[case]) == bool(failed), case
+
+
+def test_skin_is_measured_from_outside(tmp_path):
+    """A skin that lies as deep as the wall is thick is wrong, although a surface is near."""
+    from build123d import Box, Pos, export_brep
+
+    hollow = Box(400, 400, 400) - Box(500, 340, 340)  # Open at both ends.
+    foil = Pos(600, 0, 0) * Box(100, 100, 0.005)
+    (tmp_path / "body").mkdir()
+    out = [0.0, 1.0, 0.0]
+    places = {"right": 200.0, "one wall too far in": 170.0, "too far out": 212.0}
+    skin = {n: {"at": [0.0, y, 0.0], "out": out, "along": ""} for n, y in places.items()}
+    skin["outline"] = {"at": [0.0, 205.0, 0.0], "out": out, "along": "z"}
+    skin["far"] = {"at": [0.0, 900.0, 0.0], "out": out, "along": "z"}
+    request = {
+        "parts": {"body": str(tmp_path / "body/part.brep")},
+        "cylinders": {},
+        "points": {},
+        "pairs": [],
+        "lines": {},
+    }
+    walls = {"wall": [[0.0, 200.0, 0.0], out]}
+    export_brep(hollow, tmp_path / "body/part.brep")
+    found = measure(request | {"skin": skin, "walls": walls}, tmp_path, 300)
+    expected = {"right": 0, "one wall too far in": 30, "too far out": -12, "outline": -5}
+    assert found["skin"].pop("far") is None
+    assert found["skin"] == pytest.approx(expected, abs=0.05)
+    assert found["walls"]["wall"] == pytest.approx(30)
+
+    export_brep(foil, tmp_path / "body/part.brep")
+    walls = {"foil": [[600.0, 0.0, 0.0], [0.0, 0.0, 1.0]], "none": [[0.0, 0.0, 0.0], out]}
+    found = measure(request | {"skin": {}, "walls": walls}, tmp_path, 300)
+    assert found["walls"] == {"foil": 0.0, "none": None}
 
 
 def _without_bores(made, output):
