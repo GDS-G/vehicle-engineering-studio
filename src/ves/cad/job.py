@@ -12,6 +12,7 @@ RETRYABLE = {
     "edge_selection": False,
     "empty_result": False,
     "export_failed": False,
+    "face_selection": False,
     "file_error": True,  # A full disk, or a file held open by another program.
     "internal_error": False,
     "invalid_axis": False,
