@@ -205,8 +205,12 @@ tool recognise a wrong one. The side view itself has to be checked by marks in `
 - For a line in `rear`, give `depth_mm`, the place along the vehicle, if no other line of the mark shows it.
 
 The written sizes set the scale of each picture, so the ends of the vehicle have to be clear in it.
-`size_differences_mm` in the summary says how far the found size was from the written one. Look at the
-ends of the vehicle in that picture if it is above 10 mm. These lead the tool astray without another
+`size_differences_mm` in the summary says how much longer the part is drawn than written. Look at the
+ends of the vehicle in that picture if it is more than 10 mm either way. A side view that looks down is
+taller by itself: its lower end belongs to the near side, its upper end to something farther away, about
+50 to 90 mm for 3.5 degrees and a width of 1.8 m. The tool lays the outline over the written height first
+and takes this back with the tilt. How much it takes back is an estimate, the better the more shared
+marks there are, also with a stated tilt. These lead the tool astray without another
 warning: a soft shadow on the paper under the vehicle, dots or dimension lines within about 8 pixels of
 it, and parts thinner than about 8 pixels that stick out farthest, such as a mirror.
 

@@ -330,8 +330,10 @@ class Fit(Contract):
     against: Literal["written", "top", "nothing"]
     scale: Size
     offset_mm: Coordinate
-    # Largest difference at the two ends of the part before the correction.
+    # Largest difference at the two ends of the part before the correction. It also holds how far
+    # the zero of the picture lies from that of the project, which is no fault.
     difference_mm: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None
+    size_difference_mm: Coordinate | None = None  # How much longer the part is drawn than written.
 
 
 class StationFit(Contract):

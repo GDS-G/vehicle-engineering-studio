@@ -64,7 +64,7 @@ def main() -> int:
             for s in found.shifts
         },
         "size_differences_mm": {
-            p.view: {f.axis: round(f.difference_mm, 1) for f in p.fits if f.difference_mm}
+            p.view: {f.axis: round(f.size_difference_mm, 1) for f in p.fits if f.size_difference_mm}
             for p in found.pictures
         },
     }

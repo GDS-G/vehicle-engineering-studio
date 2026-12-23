@@ -14,7 +14,7 @@ from PIL import Image  # noqa: E402
 
 from ves.depth.guided import Mark, MarkLine  # noqa: E402
 from ves.depth.marked import find_all  # noqa: E402
-from ves.depth.match import DepthError  # noqa: E402
+from ves.depth.match import DepthError, fit  # noqa: E402
 from ves.depth.request import run  # noqa: E402
 from ves.depth.result import DepthPoints, Sizes  # noqa: E402
 from ves.depth.steps import DepthLine, StepMark  # noqa: E402
@@ -202,3 +202,31 @@ def test_a_likely_tilt_that_is_not_corrected_counts_as_an_error():
         assert abs(line.z_mm - TRUE[name.split("-")[0]]) < 2 * line.error_mm
     assert left(points)["trunk"].error_mm > 15
     assert [c.name for c in points.concerns if c.reason == "tilt"] == ["trunk"]
+
+
+@pytest.mark.parametrize("degrees", [3.5, -3.5])
+@pytest.mark.parametrize("reach", [(0.95, 0.6), (0.8, 0.3), (0.4, 0.4)])
+def test_a_stated_tilt_takes_back_that_the_outline_is_taller(degrees, reach):
+    """Without any shared mark: the ends of the outline lie on different sides of the middle."""
+    half, slope = 900.0, float(np.tan(np.radians(degrees)))
+    side = np.sign(degrees)
+    low = 150 - slope * side * reach[0] * half
+    high = 1450 + slope * side * reach[1] * half
+
+    def shown(z, near):
+        return 150 + (z - slope * near - low) * 1300 / (high - low)
+
+    stated = StatedTilt(view="left", degrees=degrees, error_degrees=0.3, source="Test")
+    tilt = find_tilt("left", [], [], (150, 1450), (-half, half), stated)
+    assert tilt.corrected
+    for z, near in ((300, 850), (800, 850), (1000, -700), (1300, 500)):
+        value, error = tilt.height(shown(z, near), near, near)
+        assert abs(value - z) < 2 * error
+        if reach[0] > 0.7:  # Like the sills and the roof of a car.
+            assert abs(value - z) < 12
+
+
+def test_where_the_zero_of_a_picture_lies_is_no_size_difference():
+    axis = fit(2, (-650.0, 650.0), (150.0, 1450.0), "written")
+    assert (axis.longer, axis.difference) == (0.0, 800.0)
+    assert fit(2, (-690.0, 688.0), (150.0, 1450.0), "written").longer == pytest.approx(78)
