@@ -6,6 +6,7 @@ from ves.jobs import JobContext, JobFailure
 
 # Every CadError code, and whether another attempt with the same recipe could end differently.
 RETRYABLE = {
+    "boolean_mismatch": False,
     "cancel_check_failed": False,
     "cancelled": False,
     "edge_selection": False,

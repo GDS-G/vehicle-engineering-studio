@@ -1,0 +1,55 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "Review findings K20-1 and K20-2 on PR 20 are fixed. The Boolean check now also samples the faces of the result, so stray or missing pieces are found at every size tried. Volume integration is tightened to 1e-12, which makes elliptical solids exact to 1e-10. The suggested bounds comparison was tried and dropped: the kernel's box around trimmed curved solids can be too large, so it refused correct cuts and intersections.",
+  "design_refs": [
+    "docs/runbooks/cad.md",
+    "docs/reviews/VES-0023-pr20-review.md on PR 15"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad (Linux, 145 tests in two parallel parts)",
+      "evidence": "46 and 99 passed. The planted-fault, plate and three ellipse tests fail on the previous commit."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "VES_CAD_FULL_SWEEP=1 pytest -k primitive_pairs (Linux, 375 pairs in parts)",
+      "evidence": "354 passed, 21 skipped as refused, empty or without a comparison."
+    },
+    {
+      "result": "fail",
+      "exit_code": 1,
+      "command": "Same sweep with the bounds comparison added",
+      "evidence": "Correct intersections such as SS2 and CS1 were refused with boolean_mismatch. The comparison was removed."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "tests/cad on Windows for this commit",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "A face out of place by less than about 0.014 mm, or an error on a small part of one large face, can pass.",
+    "Reported part bounds can be too large for trimmed curved solids; this was so before this task.",
+    "A full rim run takes about 13 s instead of 6 s."
+  ],
+  "next_action": "CI on the new head, then a retest by VES_Foundation_Review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "6f2ce7fb-9135-4b03-84e4-c912a21de28a",
+  "timestamp_utc": "2026-12-23T06:45:31.747801+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "1198e8b3a2476dfc3c88df54905696f8930b011f",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
