@@ -1,0 +1,64 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Second round of findings for PR 82. The body follows the plan outline round the corners of nose and tail; the side and plan outlines are compared with the outline of the whole body, signed and from outside; each such check states how many of its places were measured, and a side or plan outline with fewer than half makes the vehicle incomplete. A tail underside that rises towards the bumper no longer folds the cavity and stays on the drawn line. Pillars are measured beside assumed windows as well. A wall whose two sides are one hit counts as 0 mm. The van's bulkhead has its notch for the front wheels again. A point traced on the centre plane is no longer doubled. Views with different sizes are reported as a conflict.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "727 passed, 51 skipped on Linux in 21 minutes, with the three complete builds; the largest distance to an outline of the traced car is 8.9 mm, limit 10"
+    },
+    {
+      "command": "corner, bulkhead, pillar and centre point tests on the source of 422efcc",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Intended: the new tests fail on that older source, on the geometry or on the missing check"
+    },
+    {
+      "command": "ruff check, ruff format --check, check_contracts, coordination check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    }
+  ],
+  "risks": [
+    "The private run has not been repeated on this head",
+    "The loft swings up to 5 mm between its sections near a sharply turning corner; the largest distance on the test car is 8.9 mm of 10",
+    "Hood and trunk are closed over; openings from above are the next task",
+    "Between sections the shape is assumed"
+  ],
+  "next_action": "CI, review by VES_Foundation_Review, repeated private run by the lead. Then openings from above.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "abafa953-fe1c-434d-9719-318742c19950",
+  "timestamp_utc": "2026-12-23T16:22:36.486864+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "422efcc0bbfb00327ba672d375c246f2ffcd4e32",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/generators.md",
+    "src/ves/generators/blueprint.py",
+    "src/ves/generators/body.py",
+    "src/ves/generators/body_shape.py",
+    "src/ves/generators/build.py",
+    "src/ves/generators/frame.py",
+    "src/ves/generators/measure.py",
+    "src/ves/generators/outlines.py",
+    "tests/generators/conftest.py",
+    "tests/generators/test_build.py",
+    "tests/generators/test_plan.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

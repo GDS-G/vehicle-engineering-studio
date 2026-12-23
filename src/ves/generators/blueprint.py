@@ -367,6 +367,42 @@ def _shifted(blueprint: Blueprint, ahead: float) -> PlacedBlueprint:
     return PlacedBlueprint.model_construct(**values)
 
 
+def drawn_sizes(blueprint: Blueprint) -> dict[str, float]:
+    """Sizes of the traced silhouettes. A body made from them has these and no others."""
+    found = {}
+    for line in blueprint.traced("silhouette", "side").values():
+        xs, zs = [p[0] for p in line.points], [p[1] for p in line.points]
+        found |= {"length": max(xs) - min(xs), "height": max(zs)}
+        for line in blueprint.traced("silhouette", "plan").values():
+            found["body_width"] = 2 * max(p[1] for p in line.points)
+    return found
+
+
+def _section_conflicts(blueprint: Blueprint, name: str, line: Outline) -> list[Conflict]:
+    """The highest and widest place of a section against the other views at its station."""
+    found = []
+    for view, what, axis, share in (("side", "highest", 1, 1), ("plan", "widest", 0, 2)):
+        for other in blueprint.traced("silhouette", view).values():
+            points = [*other.points, other.points[0]] if other.closed else other.points
+            there = [
+                a[1] + (b[1] - a[1]) * (line.x - a[0]) / (b[0] - a[0])
+                for a, b in zip(points, points[1:], strict=False)
+                if a[0] != b[0] and min(a[0], b[0]) <= line.x <= max(a[0], b[0])
+            ]
+            if not there:
+                continue
+            own, given = share * max(p[axis] for p in line.points), share * max(there)
+            if abs(own - given) > SUM_TOLERANCE_MM:
+                found.append(
+                    Conflict(
+                        subject=f"section-{name}-{view}",
+                        detail=f"At its {what} place the section {name} says {own:.1f} mm, the "
+                        f"{view} outline says {given:.1f} mm; the {view} outline is used",
+                    )
+                )
+    return found
+
+
 def find_conflicts(blueprint: Blueprint) -> list[Conflict]:
     """Recorded conflicts plus the ones visible in the values themselves."""
     found = list(blueprint.conflicts)
@@ -400,10 +436,14 @@ def find_conflicts(blueprint: Blueprint) -> list[Conflict]:
                 )
             )
     # Views that disagree are reported and never averaged.
+    drawn = drawn_sizes(blueprint)
     for name, dimension in (("length", "length"), ("width", "body_width"), ("height", "height")):
         given = {k: getattr(d, name) for k, d in blueprint.drawings.items() if getattr(d, name)}
         if size(dimension):
             given["the blueprint"] = size(dimension)
+        if dimension in drawn:
+            outline = "plan" if name == "width" else "side"
+            given[f"the {outline} outline"] = drawn[dimension]
         if len(given) > 1:
             low, high = min(given, key=given.get), max(given, key=given.get)
             if given[high] - given[low] > SUM_TOLERANCE_MM:
@@ -414,6 +454,8 @@ def find_conflicts(blueprint: Blueprint) -> list[Conflict]:
                         f"{given[low]:.1f} mm in {low}",
                     )
                 )
+    for name, line in blueprint.traced("section").items():
+        found += _section_conflicts(blueprint, name, line)
     peak = blueprint.coordinate("roof_peak", "z")
     if peak and size("height") and abs(peak - size("height")) > SUM_TOLERANCE_MM:
         found.append(

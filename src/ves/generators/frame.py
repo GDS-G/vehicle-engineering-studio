@@ -248,6 +248,17 @@ def _unibody(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
     stern = body.tail + 260
     prow = body.nose - 260
     inputs.assume("structure_end_setback", 260.0, SHAPE)
+    front_z = inputs.assume("front_rail_height", max(rolling[0].radius + 60, floor + 90), SHAPE)
+    if body.traced is not None:
+        # Where the underside rises towards a bumper, the rails end ahead of its lip.
+        rear_lip, _ = body.traced.ends_at(inside, raised + BITE - 100)
+        _, front_lip = body.traced.ends_at(inside, front_z - 50)
+        ends = max(stern, rear_lip + gap + 20), min(prow, front_lip - gap - 20)
+        if ends != (stern, prow):
+            stern, prow = ends
+            inputs.assume(
+                "structure_ends", f"x = {stern:.0f} and {prow:.0f}", "Ahead of the bumpers", "text"
+            )
 
     # Floor pan: narrow between the wheels, wide between the sills.
     low = [(bulkhead, floor), (kick, floor), (kick_end, raised), (stern, raised)]
@@ -296,9 +307,9 @@ def _unibody(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
     base, less = floor - 10, wall + gap
     glass, shoulder = body.at("glass_base", bulkhead), body.at("shoulder", bulkhead)
     side = [(wide, base), (wide, shoulder[1] - less)]
-    if abs(bulkhead) < reach:
+    if (away := abs(bulkhead - front_axle)) < reach:
         # The firewall stands between the front wheels, so it steps in around their housings.
-        over = rolling[0].radius + math.sqrt(reach**2 - bulkhead**2)
+        over = rolling[0].radius + math.sqrt(reach**2 - away**2)
         side = [(inside, base), (inside, min(over, shoulder[1] - less))]
         if over < shoulder[1] - less - 40:
             side += [(wide, over), (wide, shoulder[1] - less)]
@@ -314,7 +325,6 @@ def _unibody(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
     rail_w, rail_h = 70.0, 100.0
     inputs.assume("unibody_rail_section", "70 x 100 mm box", DESIGN, "text")
     centre = inside - rail_w / 2 - 5
-    front_z = inputs.assume("front_rail_height", max(rolling[0].radius + 60, floor + 90), SHAPE)
     bores = ["sill-bore-left", "sill-bore-right"]
     for part, near, far, z in (
         ("front-rail", bulkhead - BITE, prow, front_z),
