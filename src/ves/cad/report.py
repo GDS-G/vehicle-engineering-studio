@@ -85,6 +85,18 @@ class RecessDepth(Contract):
     square_depth_mm: Annotated[float, Field(ge=0)]
 
 
+class BeadShape(Contract):
+    """top_width_mm is the width left at the top. Where the skin slants, a wall is steeper or
+    flatter against the skin by up to steepest_slant_rad.
+    """
+
+    step: str
+    direction: Literal["out", "in"]
+    height_mm: Positive
+    top_width_mm: Positive
+    steepest_slant_rad: Annotated[float, Field(ge=0, le=math.pi / 2)]
+
+
 class CreaseRadius(Contract):
     """The sharpest radius found along a crease that a loft builds from `corner` segments.
 
@@ -112,6 +124,7 @@ class CadReport(Contract):
     rounds: list[RoundCorners] = Field(default_factory=list)
     recesses: list[RecessDepth] = Field(default_factory=list)
     creases: list[CreaseRadius] = Field(default_factory=list)
+    beads: list[BeadShape] = Field(default_factory=list)
     artifacts: Annotated[list[Artifact], Field(min_length=2, max_length=2)]
 
 

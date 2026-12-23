@@ -5583,6 +5583,114 @@
             "title": "Axis",
             "type": "object"
           },
+          "Bead": {
+            "additionalProperties": false,
+            "description": "A ridge or groove of even width along a smooth line on the skin, with round ends.\n\nThe placement's local +Z points into the part, and the line is seen along it. The top is the\nskin itself, moved straight out or in by height. The width is measured at the skin.\nwall_angle_rad is the angle between a wall and the placement's plane.",
+            "properties": {
+              "direction": {
+                "enum": [
+                  "out",
+                  "in"
+                ],
+                "title": "Direction",
+                "type": "string"
+              },
+              "height": {
+                "maximum": 50000.0,
+                "minimum": 0.01,
+                "title": "Height",
+                "type": "number"
+              },
+              "id": {
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                "title": "Id",
+                "type": "string"
+              },
+              "line": {
+                "$ref": "#/$defs/OpenLine"
+              },
+              "op": {
+                "const": "bead",
+                "title": "Op",
+                "type": "string"
+              },
+              "placement": {
+                "$ref": "#/$defs/Transform",
+                "default": {
+                  "rotation_xyzw": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ],
+                  "translation_mm": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ]
+                }
+              },
+              "skin_radius": {
+                "anyOf": [
+                  {
+                    "maximum": 50000.0,
+                    "minimum": 0.01,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Skin Radius"
+              },
+              "target": {
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                "title": "Target",
+                "type": "string"
+              },
+              "top_radius": {
+                "anyOf": [
+                  {
+                    "maximum": 50000.0,
+                    "minimum": 0.01,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Top Radius"
+              },
+              "wall_angle_rad": {
+                "maximum": 1.5707963267948966,
+                "minimum": 0.35,
+                "title": "Wall Angle Rad",
+                "type": "number"
+              },
+              "width": {
+                "maximum": 50000.0,
+                "minimum": 0.01,
+                "title": "Width",
+                "type": "number"
+              }
+            },
+            "required": [
+              "op",
+              "id",
+              "target",
+              "line",
+              "direction",
+              "width",
+              "height",
+              "wall_angle_rad"
+            ],
+            "title": "Bead",
+            "type": "object"
+          },
           "Boolean": {
             "additionalProperties": false,
             "properties": {
@@ -5670,6 +5778,46 @@
               "radius"
             ],
             "title": "Circle",
+            "type": "object"
+          },
+          "ClosedSpline": {
+            "additionalProperties": false,
+            "description": "One smooth closed curve through all the points, with no joint. Do not repeat the first.",
+            "properties": {
+              "kind": {
+                "const": "closed_spline",
+                "title": "Kind",
+                "type": "string"
+              },
+              "points": {
+                "items": {
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "maximum": 50000.0,
+                      "minimum": -50000.0,
+                      "type": "number"
+                    },
+                    {
+                      "maximum": 50000.0,
+                      "minimum": -50000.0,
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                "maxItems": 256,
+                "minItems": 4,
+                "title": "Points",
+                "type": "array"
+              }
+            },
+            "required": [
+              "kind",
+              "points"
+            ],
+            "title": "ClosedSpline",
             "type": "object"
           },
           "Corner": {
@@ -5992,6 +6140,7 @@
                 "discriminator": {
                   "mapping": {
                     "circle": "#/$defs/Circle",
+                    "closed_spline": "#/$defs/ClosedSpline",
                     "curve": "#/$defs/CurveProfile",
                     "ellipse": "#/$defs/Ellipse",
                     "polygon": "#/$defs/Polygon",
@@ -6011,6 +6160,9 @@
                   },
                   {
                     "$ref": "#/$defs/Polygon"
+                  },
+                  {
+                    "$ref": "#/$defs/ClosedSpline"
                   },
                   {
                     "$ref": "#/$defs/CurveProfile"
@@ -6097,6 +6249,63 @@
               "sections"
             ],
             "title": "Loft",
+            "type": "object"
+          },
+          "OpenLine": {
+            "additionalProperties": false,
+            "description": "An open chain of lines, arcs and splines in the placement's XY plane.",
+            "properties": {
+              "segments": {
+                "items": {
+                  "discriminator": {
+                    "mapping": {
+                      "arc": "#/$defs/ArcTo",
+                      "line": "#/$defs/LineTo",
+                      "spline": "#/$defs/SplineTo"
+                    },
+                    "propertyName": "kind"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/LineTo"
+                    },
+                    {
+                      "$ref": "#/$defs/ArcTo"
+                    },
+                    {
+                      "$ref": "#/$defs/SplineTo"
+                    }
+                  ]
+                },
+                "maxItems": 64,
+                "minItems": 1,
+                "title": "Segments",
+                "type": "array"
+              },
+              "start": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  },
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  }
+                ],
+                "title": "Start",
+                "type": "array"
+              }
+            },
+            "required": [
+              "start",
+              "segments"
+            ],
+            "title": "OpenLine",
             "type": "object"
           },
           "Path3": {
@@ -6315,6 +6524,7 @@
                 "discriminator": {
                   "mapping": {
                     "circle": "#/$defs/Circle",
+                    "closed_spline": "#/$defs/ClosedSpline",
                     "curve": "#/$defs/CurveProfile",
                     "ellipse": "#/$defs/Ellipse",
                     "polygon": "#/$defs/Polygon",
@@ -6334,6 +6544,9 @@
                   },
                   {
                     "$ref": "#/$defs/Polygon"
+                  },
+                  {
+                    "$ref": "#/$defs/ClosedSpline"
                   },
                   {
                     "$ref": "#/$defs/CurveProfile"
@@ -6472,6 +6685,7 @@
                 "items": {
                   "discriminator": {
                     "mapping": {
+                      "bead": "#/$defs/Bead",
                       "chamfer": "#/$defs/EdgeTreatment",
                       "cut": "#/$defs/Boolean",
                       "extrude": "#/$defs/Extrude",
@@ -6508,6 +6722,9 @@
                     },
                     {
                       "$ref": "#/$defs/Recess"
+                    },
+                    {
+                      "$ref": "#/$defs/Bead"
                     },
                     {
                       "$ref": "#/$defs/Place"
@@ -6630,6 +6847,7 @@
                 "discriminator": {
                   "mapping": {
                     "circle": "#/$defs/Circle",
+                    "closed_spline": "#/$defs/ClosedSpline",
                     "curve": "#/$defs/CurveProfile",
                     "ellipse": "#/$defs/Ellipse",
                     "polygon": "#/$defs/Polygon",
@@ -6649,6 +6867,9 @@
                   },
                   {
                     "$ref": "#/$defs/Polygon"
+                  },
+                  {
+                    "$ref": "#/$defs/ClosedSpline"
                   },
                   {
                     "$ref": "#/$defs/CurveProfile"
@@ -6676,6 +6897,7 @@
                 "discriminator": {
                   "mapping": {
                     "circle": "#/$defs/Circle",
+                    "closed_spline": "#/$defs/ClosedSpline",
                     "curve": "#/$defs/CurveProfile",
                     "ellipse": "#/$defs/Ellipse",
                     "polygon": "#/$defs/Polygon",
@@ -6695,6 +6917,9 @@
                   },
                   {
                     "$ref": "#/$defs/Polygon"
+                  },
+                  {
+                    "$ref": "#/$defs/ClosedSpline"
                   },
                   {
                     "$ref": "#/$defs/CurveProfile"
@@ -6858,6 +7083,7 @@
                 "discriminator": {
                   "mapping": {
                     "circle": "#/$defs/Circle",
+                    "closed_spline": "#/$defs/ClosedSpline",
                     "curve": "#/$defs/CurveProfile",
                     "ellipse": "#/$defs/Ellipse",
                     "polygon": "#/$defs/Polygon",
@@ -6877,6 +7103,9 @@
                   },
                   {
                     "$ref": "#/$defs/Polygon"
+                  },
+                  {
+                    "$ref": "#/$defs/ClosedSpline"
                   },
                   {
                     "$ref": "#/$defs/CurveProfile"
