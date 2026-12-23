@@ -21,6 +21,7 @@ from build123d import (
     Solid,
     Transition,
     Vector,
+    Vertex,
     Wire,
     export_brep,
     export_step,
@@ -40,7 +41,9 @@ from OCP.BRepAlgoAPI import (
 from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
 from OCP.BRepClass import BRepClass_FaceClassifier
+from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
 from OCP.BRepGProp import BRepGProp
+from OCP.BRepLProp import BRepLProp_SLProps
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.BRepTools import BRepTools
 from OCP.collections import List_TopoDS_Shape
@@ -66,12 +69,14 @@ from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
 from OCP.IntTools import IntTools_FClass2d
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.Standard import Standard_NullObject
-from OCP.TopAbs import TopAbs_IN, TopAbs_OUT, TopAbs_REVERSED
+from OCP.TopAbs import TopAbs_FACE, TopAbs_IN, TopAbs_OUT, TopAbs_REVERSED
 from OCP.TopLoc import TopLoc_Location
 
 from ves.cad.recipe import Recipe, recipe_digest
 from ves.cad.report import TOLERANCES, CadError
 
+ROUND_GRID = 6  # places per direction on each round
+ROUND_TOLERANCE = 0.05  # of the radius
 MAX_FACES = 5000
 MIN_VOLUME_MM3 = 1e-6
 STEP_TIMESTAMP = "1970-01-01T00:00:00"  # Fixed so that it never adds digest noise.
@@ -617,7 +622,76 @@ def _boolean(step, bodies) -> list[Solid]:
     return result
 
 
-def _treat_edges(step, solids: list[Solid]) -> list[Solid]:
+def _round_places(face):
+    """Places on a grid inside the face, with the two main curvatures and the normal."""
+    surface, trim = BRepAdaptor_Surface(face.wrapped), IntTools_FClass2d(face.wrapped, 1e-7)
+    u0, u1, v0, v1 = BRepTools.UVBounds_s(face.wrapped)
+    shares = [(i + 0.5) / ROUND_GRID for i in range(ROUND_GRID)]
+    for u, v in ((u0 + a * (u1 - u0), v0 + b * (v1 - v0)) for a in shares for b in shares):
+        if trim.Perform(gp_Pnt2d(u, v)) != TopAbs_IN:
+            continue
+        local = BRepLProp_SLProps(surface, u, v, 2, 1e-9)
+        if local.IsNormalDefined():
+            bends = (math.inf, math.inf)
+            if local.IsCurvatureDefined():
+                bends = abs(local.MaxCurvature()), abs(local.MinCurvature())
+            yield Vector(*_xyz(local.Value())), bends, Vector(*_xyz(local.Normal()))
+
+
+def _round_miss(radius: float, place, sides) -> float:
+    """How far a place is from a true round, as a share of the radius.
+
+    A ball of the radius rolls along both sides of the edge. One main curvature is then 1 / radius,
+    and the centre of the ball is one radius away from both sides. The kernel only approximates
+    some rounds, so their curvature is off by up to 5% although the shape is right; and at a sharp
+    end the ball leaves the sides although the round is right. So one of the two has to hold.
+    """
+    point, bends, normal = place
+    miss = min(abs(bend * radius - 1) for bend in bends)
+    if miss <= ROUND_TOLERANCE:
+        return miss
+    for sign in (1, -1):
+        center = Vertex(*(point + normal * (sign * radius)))
+        miss = min(miss, max(abs(center.distance_to(side) / radius - 1) for side in sides))
+    return miss
+
+
+def _round_edges(radius: float, body: Solid, edges: list) -> tuple[list[Solid], float | None]:
+    """Round the edges and check each round. The second value is the sharpest radius in a corner.
+
+    Where rounds meet, the kernel fills the corner with a patch. No limit tells a good patch from
+    a crumpled one: between inner and outer corners nearly sharp patches are common.
+    """
+    builder = BRepFilletAPI_MakeFillet(body.wrapped)
+    for edge in edges:
+        builder.Add(radius, edge.wrapped)
+    builder.Build()
+    if not builder.IsDone():
+        return list(body.fillet(radius, edges).solids()), None  # raises with the kernel's reason
+
+    def made_by(part):
+        return [Face(f) for f in builder.Generated(part.wrapped) if f.ShapeType() == TopAbs_FACE]
+
+    for edge in edges:
+        sides = [f for f in body.faces() if any(e.is_same(edge) for e in f.edges())]
+        for place in (p for face in made_by(edge) for p in _round_places(face)):
+            miss = _round_miss(radius, place, sides)
+            if miss > ROUND_TOLERANCE:
+                at = ", ".join(f"{v:.2f}" for v in place[0])
+                raise CadError(
+                    "wrong_round", f"The round is off by {miss:.0%} of its radius at ({at}) mm"
+                )
+    corners = [
+        1 / max(bends)
+        for vertex in body.vertices()
+        for face in made_by(vertex)
+        for _, bends, _ in _round_places(face)
+        if 0 < max(bends) < math.inf
+    ]
+    return list(Shape.cast(builder.Shape()).solids()), min(corners, default=None)
+
+
+def _treat_edges(step, solids: list[Solid], rounds: list | None) -> list[Solid]:
     if len(solids) != 1:
         raise CadError("invalid_target", f"A {step.op} needs a target with exactly one solid")
     rule, chosen, slack = step.edges, [], 1e-4
@@ -637,11 +711,14 @@ def _treat_edges(step, solids: list[Solid]) -> list[Solid]:
         )
     body = solids[0]
     if step.op == "fillet":
-        return list(body.fillet(step.size, chosen).solids())
+        result, sharpest = _round_edges(step.size, body, chosen)
+        if rounds is not None and sharpest is not None:
+            rounds.append({"step": step.id, "radius_mm": step.size, "sharpest_corner_mm": sharpest})
+        return result
     return list(body.chamfer(step.size, None, chosen).solids())
 
 
-def _evaluate(step, bodies) -> list[Solid]:
+def _evaluate(step, bodies, rounds: list | None = None) -> list[Solid]:
     if step.op == "extrude":
         placed = location(step.placement)
         face = profile_face(step.profile).moved(placed)
@@ -658,7 +735,7 @@ def _evaluate(step, bodies) -> list[Solid]:
     if step.op in ("union", "cut", "intersect"):
         return _boolean(step, bodies)
     if step.op in ("fillet", "chamfer"):
-        return _treat_edges(step, bodies[step.target])
+        return _treat_edges(step, bodies[step.target], rounds)
     if step.op == "place":
         return [s.moved(location(step.transform)) for s in bodies[step.target]]
     axis = Axis(step.axis.origin, step.axis.direction)
@@ -688,11 +765,12 @@ def check_solids(solids: list[Solid], checked: list[Solid] = ()):
         raise CadError("self_intersection", "The solid intersects itself or another solid")
 
 
-def evaluate(recipe: Recipe) -> list[Solid]:
+def evaluate(recipe: Recipe, rounds: list | None = None) -> list[Solid]:
+    """The solids of the last step. rounds collects what is known about each fillet's corners."""
     bodies: dict[str, list[Solid]] = {}
     for step in recipe.steps:
         try:
-            solids = _evaluate(step, bodies)
+            solids = _evaluate(step, bodies, rounds)
             # The last step gets the full check; it is the slow part of a large body.
             last = step is recipe.steps[-1]
             check_solids(solids, () if last else bodies.get(getattr(step, "target", None), ()))
@@ -935,7 +1013,8 @@ def _kernel_version() -> str:
 
 
 def build(recipe: Recipe, output: Path) -> dict:
-    solids = evaluate(recipe)
+    rounds: list[dict] = []
+    solids = evaluate(recipe, rounds)
     shape = solids[0] if len(solids) == 1 else Compound(solids)
     shape.label = recipe.slug
     source = measure(shape)
@@ -970,5 +1049,6 @@ def build(recipe: Recipe, output: Path) -> dict:
         "build123d": version("build123d"),
         "kernel": _kernel_version(),
         "measured": source,
+        "rounds": rounds,
         "artifacts": artifacts,
     }

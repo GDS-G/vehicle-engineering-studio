@@ -60,6 +60,18 @@ class Artifact(Contract):
     deviation: Deviation
 
 
+class RoundCorners(Contract):
+    """The sharpest radius on the patches where the rounds of one fillet meet.
+
+    Far below radius_mm the corner may be crumpled, or be a rightly tight place between an inner and
+    an outer corner. Look at it; VES cannot tell the two apart.
+    """
+
+    step: str
+    radius_mm: Positive
+    sharpest_corner_mm: Positive
+
+
 class CadReport(Contract):
     schema_version: Literal["ves.cad.report.v1"] = REPORT_VERSION
     status: Literal["pass"] = "pass"
@@ -70,6 +82,7 @@ class CadReport(Contract):
     memory_limit_bytes: int | None
     tolerances: dict[str, float]
     measured: Measurement
+    rounds: list[RoundCorners] = Field(default_factory=list)
     artifacts: Annotated[list[Artifact], Field(min_length=2, max_length=2)]
 
 

@@ -51,6 +51,7 @@ Every failure raises `CadError` with `code`, `message`, `step_id` and `evidence`
 | `invalid_profile`, `invalid_axis`, `edge_selection`, `face_selection`, `invalid_target` | A step's input does not fit its geometry |
 | `no_effect`, `empty_result`, `solid_count` | A step ran but gave the wrong kind of result |
 | `boolean_mismatch` | A Boolean gave a valid solid of the wrong shape, so the step was refused |
+| `wrong_round` | A fillet gave a valid solid, but a round does not have the stated radius |
 | `invalid_solid`, `self_intersection`, `too_complex`, `kernel_error` | The kernel failed or its result was rejected |
 | `export_failed`, `roundtrip_mismatch`, `invalid_report` | Files or measurements could not be trusted |
 | `timeout`, `cancelled`, `cancel_check_failed`, `worker_crashed` | The process did not finish |
@@ -97,7 +98,7 @@ The folder appears under its final name only after every check passes.
 | `part.brep` | Exact geometry, millimetres, part-local frame, no stored triangles. Mesh from this |
 | `part.step` | STEP AP214 interchange copy, millimetres |
 | `part.json` | `PartDefinition` with bounds, parameters, sockets and artifact digests |
-| `report.json` | `ves.cad.report.v1`: measurements, read-back deviations, versions |
+| `report.json` | `ves.cad.report.v1`: measurements, read-back deviations, sharpest corners of rounds, versions |
 | `recipe.json` | The validated recipe that was built |
 | `worker.log` | Worker output, normally empty |
 
@@ -195,6 +196,22 @@ search was 5.6 mm too small on a smooth loft. Limits:
 - Where two curved faces meet, the kernel's edge is approximate, so the bounds there are too.
 - A run stops with `kernel_error` if a search does not settle, or a mesh point on a face lies over 0.01 mm outside.
 - Time on the 4-core machine: 0.1 to 0.8 s for the test parts, up to 1.8 s for random lofts, 2.3 s for a panel with 1,800 holes.
+
+### Rounds
+
+After a `fillet` VES looks at up to 36 places on every round along an edge. At each, the curvature must fit the stated radius,
+or a ball of that radius must touch both old faces. Beyond 5% of the radius the step stops with `wrong_round`.
+
+- None of 107 rounded parts, random and chosen ones, was refused by this check. One of them is a hole at a slant, where the
+  kernel approximates the round and the curvature is up to 5% off.
+- On one more part a patch of 0.5 mm² at the end of a round had a radius of 0.17 instead of 1.5 mm. It had passed every
+  other check and is refused now.
+- **Corners are not refused.** Where rounds meet, the kernel fills the corner with a patch. Nearly sharp patches are
+  common between inner and outer corners, so no limit separates good from crumpled ones. `report.json` lists
+  `sharpest_corner_mm` for each fillet under `rounds`. If it is far below `radius_mm`, look at the corner.
+- On an invented door, a fading crease that ran into the rounded rim gave a crumpled patch of 2 mm, up to 0.13 mm off. Do not
+  round a crease together with the rim it runs into.
+- Chamfers are not checked in this way.
 
 ### Unions, cuts and intersections
 
