@@ -1,0 +1,53 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "Review of PR 89: with many holes the seam points lay on the hole rims only and a recess was missed although within_limit was true (K89-1); wavy faces were not measured (K89-2); many faces gave too many points (K89-3). At most 1,000 points are now spread evenly over the chosen faces. Points too sparse for the faces give no answer.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad (Linux)",
+      "evidence": "220 passed."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local: the reviewer's plate with 0 to 300 holes over a recess of 3 mm",
+      "evidence": "3.0 mm found every time, reach_mm 32 to 34."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local: 25 faces of six shapes, 400 random places each",
+      "evidence": "Every place lies within reach_mm of a measured point."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "Tests outside tests/cad, and Windows",
+      "evidence": "Only CAD files changed since the last run (474 passed); left to CI."
+    }
+  ],
+  "risks": [
+    "Points are samples: the true largest distance is at most largest_mm plus reach_mm.",
+    "Only faces of B are measured against A. Where A sticks out past B does not show."
+  ],
+  "next_action": "CI, second review and merge; then a check of the rounds after each fillet.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "330f5de7-6dd5-4910-96af-097cf7b25c3d",
+  "timestamp_utc": "2026-12-23T15:32:47.405506+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "a5340f10d3aa526a4672b97ecf065771f3e25020",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
