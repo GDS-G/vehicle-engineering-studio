@@ -34,6 +34,7 @@ from ves.mesh import job_type as blender
 from ves.process import Worker
 from ves.service import (
     ArtifactStore,
+    CheckedFile,
     DomainError,
     ProjectService,
     canonical,
@@ -299,13 +300,16 @@ class JobService:
         with self.projects._connect() as db:
             return self._get(db, job_id)
 
-    def artifact(self, job_id: UUID, name: str) -> bytes:
-        """One output file of a job. name is only compared with the job record, never a path."""
+    def artifact(self, job_id: UUID, name: str) -> CheckedFile:
+        """One checked output file of a job, to be closed by the caller.
+
+        name is only compared with the job record, never a path.
+        """
         found = [a for a in self.get(job_id).artifacts if a.name == name]
         if not found:
             raise DomainError("not_found", "The job has no such file", 404)
         try:
-            return self.projects.artifacts.get(found[0].artifact_id)
+            return self.projects.artifacts.open(found[0].artifact_id)
         except DomainError as error:
             if error.code != "not_found":
                 raise

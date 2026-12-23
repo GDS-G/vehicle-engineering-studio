@@ -138,6 +138,15 @@ every other route. `name` is only compared with the files in the job record, so 
 a path. The whole file is read and checked against its digest and the 16 MiB limit before the first byte
 is sent.
 
+The file is then sent in blocks of 64 KiB, so a slow or stalled download does not hold all of it in
+memory. The same open file is checked and sent, so replacing it has no effect. Another program could
+still write into it, so each block is compared with the check again before it is sent. If a block has
+changed, the connection is cut without sending it, and `Content-Length` shows that the file is
+incomplete.
+
+A stalled download keeps one connection and one open file until the client leaves, because sending has
+no time limit. On Windows an open file cannot be deleted.
+
 - The content type is always `application/octet-stream`, sent as an attachment with `nosniff`, so a
   browser never opens a file as a page.
 - 404 `not_found`: no such job, or the job does not list that file.
