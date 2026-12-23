@@ -80,8 +80,9 @@ IDs, parents, slots, triangle order and winding must match exactly.
 ## Platforms
 
 - Linux x64: tested in the development container (Python 3.12, build123d 0.14.0).
-- Linux x64 and Windows x64 on GitHub runners: `.github/workflows/blender.yml`. The run result is in
-  the pull request.
+- Linux x64 (`ubuntu-26.04`) and Windows x64 (`windows-2025-vs2026`): tested on GitHub runners by
+  `.github/workflows/blender.yml` on 2026-12-23 at 5c9e9d7, with the same measurements on both:
+  https://github.com/GDS-G/vehicle-engineering-studio/actions/runs/51226620527
 - macOS and arm64: not tested and not pinned.
 
 ## Limits
