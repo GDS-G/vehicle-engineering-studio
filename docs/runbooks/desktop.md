@@ -88,6 +88,7 @@ npm run e2e
 Linux also needs `webkit2gtk-driver`, a display or `xvfb-run`, and
 `cargo install tauri-driver --version 2.2.0 --locked`. On Windows this test build opens debugging port 9222,
 which lets any program on the computer control its window. Use it only for this test.
+It is in `src-tauri/target/window-test`, apart from the normal build.
 
 ## Current limits
 
@@ -98,4 +99,6 @@ which lets any program on the computer control its window. Use it only for this 
 - Joint axes and limits are shown, but joints do not move.
 - The Generation and Jobs tabs are read-only. Steps and jobs are added through the command line or API.
 - Revision descriptions come from comparing snapshots, because the API does not return its commands.
+- On Windows, a registry policy for WebView2 can still open a debugging port in the normal app. The app
+  ignores the environment variable that does the same.
 - On Windows, only the automated test has run the desktop app. It has not run on macOS.

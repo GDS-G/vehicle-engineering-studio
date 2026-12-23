@@ -12,7 +12,7 @@ import { chromium } from '@playwright/test';
 
 const windows = process.platform === 'win32';
 const app = path.resolve(import.meta.dirname, '..');
-const application = path.join(app, 'src-tauri', 'target', 'debug', `ves-desktop${windows ? '.exe' : ''}`);
+const application = path.join(app, 'src-tauri/target/window-test/debug', `ves-desktop${windows ? '.exe' : ''}`);
 const out = path.resolve(app, '../../Build/desktop-native');
 mkdirSync(out, { recursive: true });
 const data = mkdtempSync(path.join(out, 'data-'));

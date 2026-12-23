@@ -132,6 +132,13 @@ async fn api_request(method: String, path: String, body: Option<String>) -> Resu
 }
 
 fn main() {
+    // WebView2 adds this variable to its own arguments, so it could open a debugging port that lets
+    // another program control the window.
+    // SAFETY: no other thread has started yet.
+    #[cfg(windows)]
+    unsafe {
+        std::env::remove_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")
+    };
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![api_request])
         .setup(|app| {

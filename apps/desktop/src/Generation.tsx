@@ -119,11 +119,12 @@ export function Jobs({ state }: { state: ProjectState }) {
   const { project } = state.latest!;
   const { refresh } = state;
   const { data, error } = usePolled(() => api.jobs(project.project_id), project.project_id);
-  // A finished job can commit to the project, so follow it to the new revision.
+  // A finished job can commit to the project, so follow it to the new revision. Each poll brings new
+  // data, so a refresh that failed is tried again.
   const newest = Math.max(0, ...(data ?? []).map((j) => j.new_revision ?? 0));
   useEffect(() => {
     if (newest > project.revision) void refresh();
-  }, [newest, project.revision, refresh]);
+  }, [data, newest, project.revision, refresh]);
 
   return (
     <>

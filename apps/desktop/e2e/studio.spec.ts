@@ -188,6 +188,8 @@ test('generation steps, jobs and rollback from another client', async ({ page })
 
   await page.getByRole('tab', { name: 'Jobs' }).click();
   await expect(page.getByText('No jobs.')).toBeVisible();
+  // The first refresh after the job fails. The next poll must try again.
+  await page.route('**/snapshot', (route) => route.fulfill({ status: 503, body: '{"detail":"busy"}' }), { times: 1 });
   await post('jobs', { base_revision: start + 2, node_id: 'hull' });
   await post('jobs', { base_revision: start + 2, job_type: 'mock', params: { fail: true } });
   // The finished job saved a checkpoint, and the window follows it without a manual refresh.
