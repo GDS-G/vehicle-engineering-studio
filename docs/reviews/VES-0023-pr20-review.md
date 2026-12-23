@@ -66,5 +66,7 @@ own faces too.
 - **Time:** 32 separate hole tools in one cut now take 6.2 s instead of 3.2 s.
 
 **Bounds comparison left out:** the author's reason is accepted. The kernel's box can be too large for some cut curved
-shapes. The reviewer did not reproduce that in four recipes with balls. It is older than this PR, is now in the runbook,
-and is the next step in VES-0022. Until then, do not use reported bounds to compare a part with a drawing.
+shapes. **Correction:** the first version of this retest said that the reviewer could not reproduce this. That was wrong;
+the reviewer had misread the output. A ball of radius 5 mm at the origin, cut by an equal ball 7 mm along Z, can reach only
+Z 3.5, but VES reports 5.0. The same cut along X or Y is right. The fault is older than this PR, is now in the runbook, and
+is the next step in VES-0022. Until then, do not use reported bounds to compare a part with a drawing.
