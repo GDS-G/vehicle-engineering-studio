@@ -4353,6 +4353,43 @@
     }
   },
   "job_types": {
+    "blender-export": {
+      "params": {
+        "$defs": {
+          "ExportTolerance": {
+            "additionalProperties": false,
+            "description": "Finer meshes than this only cost time, and the CAD kernel fails far below it.",
+            "properties": {
+              "angular_rad": {
+                "default": 0.2,
+                "maximum": 1.5707963267948966,
+                "minimum": 0.01,
+                "title": "Angular Rad",
+                "type": "number"
+              },
+              "chordal_mm": {
+                "default": 0.5,
+                "maximum": 100,
+                "minimum": 0.001,
+                "title": "Chordal Mm",
+                "type": "number"
+              }
+            },
+            "title": "ExportTolerance",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "tolerance": {
+            "$ref": "#/$defs/ExportTolerance"
+          }
+        },
+        "title": "BlenderExportParams",
+        "type": "object"
+      },
+      "version": "1"
+    },
     "cad-recipe": {
       "params": {
         "$defs": {

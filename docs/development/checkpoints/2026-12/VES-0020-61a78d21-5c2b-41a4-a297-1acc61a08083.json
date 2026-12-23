@@ -1,0 +1,61 @@
+{
+  "task_id": "VES-0020",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Fixed B32-1, B32-3 and B32-4 from the PR 32 review. A failed export check gives export_check_failed after one attempt, kernel errors are final, the finest tolerance is 0.001 mm and 0.01 rad, and tool paths must be full paths. Merged claude/core/parent at 4e33858.",
+  "design_refs": [
+    "Work M02-03-a",
+    "docs/runbooks/blender-jobs.md"
+  ],
+  "tests": [
+    {
+      "command": "new tests with the old finding key restored",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Expected: 3 tests fail, one of them a real Blender export, so the tests detect B32-1"
+    },
+    {
+      "command": "the review's loft recipe through the job runner",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "export_check_failed with cad-bounds after one attempt. The refusal itself is B32-2, which is not part of this task"
+    },
+    {
+      "command": "synthetic rim at the finest tolerance",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "621,832 triangles in 47 s, below the 16 MiB file limit"
+    },
+    {
+      "command": "pytest, all test files, with Blender 4.5.9, after the merge",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "519 passed, none skipped, on Linux"
+    },
+    {
+      "command": "ruff, format, contract check, desktop types check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    }
+  ],
+  "risks": [
+    "The new head is not yet verified on Windows",
+    "B32-2: some correct curved parts are refused until the bridge uses exact bounds",
+    "A GLB over 16 MiB fails with artifact_limit"
+  ],
+  "next_action": "Read CI on Windows and Linux, then VES_Foundation_Review retests the new head.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "61a78d21-5c2b-41a4-a297-1acc61a08083",
+  "timestamp_utc": "2026-12-23T08:38:21.107454+00:00",
+  "branch": "claude/core/ves-0020-blender-job",
+  "source_sha": "22259c66da17d733e360996fd8af2b0f22aaa9d2",
+  "base_sha": "9092e79305a25b27ee729e3b1753b3ef9b4c5152",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

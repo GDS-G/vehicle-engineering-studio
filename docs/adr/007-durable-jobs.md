@@ -37,6 +37,10 @@ parameter model and `"module:function"`. The function takes a `JobContext`, crea
 `context.output`, writes its files there and returns a JSON report. Raise `JobFailure` for a clear
 failure. The module is imported only in the worker, so CAD and Blender packages never load in the
 service. An optional `commit` function turns the result into one project command.
+A type that needs a program, not only a package, names what is missing with `check_ready`.
+A type with `uses_assembly` gets the assembly of the job's base revision. Revisions never change, so a
+later edit cannot reach a queued job. `check_assembly` can refuse an unsuitable one at submission.
+Such a type cannot build a graph node, because the node's fingerprint does not cover the assembly.
 Then regenerate `contracts/`.
 
 ## Generation graph

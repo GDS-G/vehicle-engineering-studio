@@ -50,6 +50,18 @@ def capabilities() -> dict:
         ],
         "separate_commands": [
             {
+                "command": "ves backup NEW_FILE",
+                "summary": "Save the whole store to one file while VES runs",
+            },
+            {
+                "command": "ves verify-backup FILE",
+                "summary": "Check a backup completely",
+            },
+            {
+                "command": "ves restore FILE NEW_FOLDER",
+                "summary": "Check a backup and restore it to a new or empty folder",
+            },
+            {
                 "command": "python -m ves.cad --recipe FILE --output NEW_FOLDER",
                 "summary": "Build one synthetic CAD recipe to STEP and BREP",
             },
@@ -63,7 +75,7 @@ def capabilities() -> dict:
             "vehicle_generation": "M04-M06 not implemented; approved images or AI CAD required",
             "source_intake": "M04 image/CAD admission and provenance gates not implemented",
             "desktop_viewport": "M07 not implemented",
-            "blender": "The mesh bridge is a separate command, not a job type yet",
+            "blender": "GLB export of the rest pose only. No renders, textures or LODs",
             "job_limits": "No CPU cap on workers. Memory caps on Windows and Linux only",
             "artifact_transfer": "Artifact upload and download are not exposed",
             "publication": "Human approval and G0-G6 validation not implemented",
