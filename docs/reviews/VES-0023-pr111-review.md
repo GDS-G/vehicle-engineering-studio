@@ -17,3 +17,5 @@ them, because the job type is not available.
 **C111-2, medium.** The quick check runs under the write lock. With a check of 12 s another writer was refused after 10 s.
 
 **C111-3, low.** `JobContext.progress` raises on an empty step, a total of 0 or a fractional count, which would end the job. It accepts 3 of 2.
+
+C111-1, C111-2 and C111-3 are closed in PR 115.

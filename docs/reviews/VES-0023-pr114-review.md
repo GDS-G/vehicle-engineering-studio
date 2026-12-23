@@ -20,3 +20,5 @@ The reviewer shares a model with the author. Owner acceptance is open.
 
 - In the register, VES-0022 is now the only open task that may change `contracts/foundation-v1.json`, the only file in that folder.
 - The desktop types can stay with VES-0036: an operation added to the CAD recipes as a trial does not change them.
+
+Head `ef00bb07c4d15bde146246439ef3689be5804969` is confirmed too: it equals the automatic merge of `0162e6c` and main at `f7a7bee`.
