@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -72,6 +73,32 @@ class RoundCorners(Contract):
     sharpest_corner_mm: Positive
 
 
+class RecessDepth(Contract):
+    """A recess is depth_mm deep straight in. Square to a slanted skin it is less.
+
+    square_depth_mm is the depth square to the skin where the floor slants most.
+    """
+
+    step: str
+    depth_mm: Positive
+    steepest_slant_rad: Annotated[float, Field(ge=0, le=math.pi / 2)]
+    square_depth_mm: Annotated[float, Field(ge=0)]
+
+
+class CreaseRadius(Contract):
+    """The sharpest radius found along a crease that a loft builds from `corner` segments.
+
+    crease counts the corners of a section from 0. asked_mm is the radius asked for at that place.
+    The loft only passes near the asked radius, most of all between two sections.
+    """
+
+    step: str
+    crease: Annotated[int, Field(ge=0)]
+    asked_mm: Positive
+    sharpest_mm: Positive
+    sharpest_at_mm: Vec3
+
+
 class CadReport(Contract):
     schema_version: Literal["ves.cad.report.v1"] = REPORT_VERSION
     status: Literal["pass"] = "pass"
@@ -83,6 +110,8 @@ class CadReport(Contract):
     tolerances: dict[str, float]
     measured: Measurement
     rounds: list[RoundCorners] = Field(default_factory=list)
+    recesses: list[RecessDepth] = Field(default_factory=list)
+    creases: list[CreaseRadius] = Field(default_factory=list)
     artifacts: Annotated[list[Artifact], Field(min_length=2, max_length=2)]
 
 
