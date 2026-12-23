@@ -45,7 +45,11 @@ function jobResult(job: JobData) {
     .join('. ');
 }
 
-export function Jobs({ state, form }: { state: ProjectState; form: JobFormState }) {
+export function Jobs({ state, form, onPlaced }: {
+  state: ProjectState;
+  form: JobFormState;
+  onPlaced: () => void;
+}) {
   const { project } = state.latest!;
   const { refresh } = state;
   const { data, error, reload } = usePolled(() => api.jobs(project.project_id), project.project_id);
@@ -159,7 +163,7 @@ export function Jobs({ state, form }: { state: ProjectState; form: JobFormState 
                         className="link"
                         disabled={state.busy || state.draft !== null || state.past !== null}
                         title="A placement for viewing, not a fitted position"
-                        onClick={() => void state.place(part)}
+                        onClick={() => void state.place(part).then((done) => done && onPlaced())}
                       >
                         Place at origin
                         <span className="sr"> {part.slug}, for viewing only</span>

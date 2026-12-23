@@ -37,6 +37,7 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
   const [isolated, setIsolated] = useState<string | null>(null);
   const [ortho, setOrtho] = useState(false);
   const [explode, setExplode] = useState(0);
+  const [placed, setPlaced] = useState(0);
   const [measuring, setMeasuring] = useState(false);
   const [points, setPoints] = useState<Pick[]>([]);
   // The fixed view the camera is in. The scene reports it, so a rotated view has none.
@@ -66,6 +67,11 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
   }, [project]);
   // A measurement belongs to the revision it was taken on.
   useEffect(() => setPoints([]), [project?.revision]);
+  // A new part can surround the camera, so show everything. The viewport's own effect runs before
+  // this one, so the scene already has the part.
+  useEffect(() => {
+    if (placed) scene.current?.fit();
+  }, [placed]);
 
   useEffect(() => setDrawingTask(null), [view, drawn?.visible, drawn?.image]);
 
@@ -399,7 +405,12 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
       </main>
 
       <Inspector state={state} selectedId={selectedId} onSelect={setSelectedId} />
-      <Dock state={state} selectedId={selectedId} onSelect={setSelectedId} />
+      <Dock
+        state={state}
+        selectedId={selectedId}
+        onSelect={setSelectedId}
+        onPlaced={() => setPlaced((n) => n + 1)}
+      />
 
       <footer className="statusbar">
         <span role="status" className={state.notice.bad ? 'bad' : ''} data-testid="notice">

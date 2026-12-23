@@ -38,10 +38,11 @@ const TABS = [
   ['jobs', 'Jobs'],
 ] as const;
 
-export function Dock({ state, selectedId, onSelect }: {
+export function Dock({ state, selectedId, onSelect, onPlaced }: {
   state: ProjectState;
   selectedId: string | null;
   onSelect: (id: string) => void;
+  onPlaced: () => void;
 }) {
   const [tab, setTab] = useState<(typeof TABS)[number][0]>('findings');
   const form = useJobs(state);
@@ -83,7 +84,7 @@ export function Dock({ state, selectedId, onSelect }: {
         {tab === 'findings' && <Findings state={state} selectedId={selectedId} onSelect={onSelect} />}
         {tab === 'revisions' && <Revisions state={state} />}
         {tab === 'generation' && <Generation state={state} />}
-        {tab === 'jobs' && <Jobs state={state} form={form} />}
+        {tab === 'jobs' && <Jobs state={state} form={form} onPlaced={onPlaced} />}
       </div>
     </section>
   );
