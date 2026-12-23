@@ -197,9 +197,13 @@ export function useProject(projectId: string) {
     } catch (e) {
       const { status, code, message } = e as ApiError;
       if (code === 'stale_revision') await refresh();
-      else if (status === 0 || status >= 500) unplaced.current = { part: key, command };
+      const unknown = status === 0 || status >= 500;
+      if (unknown) unplaced.current = { part: key, command };
       const reason = code === 'stale_revision' ? 'The project has changed. Try again.' : message;
-      setNotice({ text: `${part.slug} was not placed. ${reason}`, bad: true });
+      const text = unknown
+        ? `${message.replace(/\.?$/, '.')} ${part.slug} may have been placed. Press Place at origin again to check.`
+        : `${part.slug} was not placed. ${reason}`;
+      setNotice({ text, bad: true });
     } finally {
       setBusy(false);
     }

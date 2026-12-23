@@ -57,6 +57,19 @@ test('a recipe file becomes a part, which is then placed to be seen', async ({ p
   const again = await post(page, id, 1, `"job_type":"cad-recipe","params":{"recipe":${box}}`);
   expect(again.status(), await again.text()).toBe(202);
 
+  // The part is placed, but the first answer is lost. Pressing again finds out and adds no second copy.
+  await page.route(
+    '**/commands',
+    async (route) => {
+      await route.fetch();
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await page.getByRole('button', { name: /^Place at origin/ }).first().click();
+  await expect(notice(page)).toHaveText(
+    'The VES API did not answer. synthetic-box may have been placed. Press Place at origin again to check.',
+  );
   await page.getByRole('button', { name: /^Place at origin/ }).first().click();
   await expect(notice(page)).toHaveText(
     'Placed synthetic-box at the origin in revision 2. This is for viewing, not a fitted position.',
@@ -102,6 +115,11 @@ test('a lost answer never starts a job twice', async ({ page }) => {
   expect(await jobs(page, id)).toHaveLength(1);
   // Nothing can be changed while the outcome is unknown.
   await expect(form(page).getByRole('combobox', { name: 'Job' })).toBeDisabled();
+  // Closing the form does not forget it either, so the same recipe cannot go out as a second job.
+  await form(page).getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Check unanswered job' }).click();
+  await expect(form(page).getByRole('alert')).toContainText('The job may have started.');
+  await expect(form(page).getByRole('button', { name: 'Start job' })).toHaveCount(0);
   await form(page).getByRole('button', { name: 'Check again' }).click();
   await expect(notice(page)).toContainText('Started Build CAD part');
   expect(await jobs(page, id)).toHaveLength(1);

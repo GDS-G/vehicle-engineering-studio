@@ -135,10 +135,10 @@ export function useJobs(state: ProjectState) {
     setError('');
     setOpen(true);
   }
+  /** An unanswered request stays, because the same recipe under a new key would be a second job. */
   function close() {
     setOpen(false);
-    setPending(null);
-    setError('');
+    if (!pending) setError('');
   }
 
   return {

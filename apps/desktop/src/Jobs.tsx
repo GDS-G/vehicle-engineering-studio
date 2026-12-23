@@ -93,7 +93,7 @@ export function Jobs({ state, form }: { state: ProjectState; form: JobFormState 
         <JobForm form={form} state={state} />
       ) : (
         <button ref={opener} className="more" onClick={() => form.setOpen(true)}>
-          New job
+          {form.pending ? 'Check unanswered job' : 'New job'}
         </button>
       )}
       {error && <p className="form-error">Jobs could not be loaded. {error}</p>}
