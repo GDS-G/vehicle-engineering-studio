@@ -1,0 +1,42 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "Review findings R92-1 and R92-2 are fixed: the core and generators parents integrate VES-0036 and VES-0037, and VES-0037 names VES-0027 and VES-0028 as dependencies."
+  ],
+  "design_refs": [
+    "P17 sections 6, 7 and 14",
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 94f7fcff0448c626d0699ff785949cbf9a540a16",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "Pictures constrain depth but do not fix hidden geometry; such places must be reported as assumed.",
+    "The refinement loop needs VES-0027 and VES-0028, which are not pushed yet."
+  ],
+  "next_action": "Merge into main after review and when CI is green.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "4ee60792-5f73-435f-9dcd-6cae5c721fd0",
+  "timestamp_utc": "2026-12-23T15:33:48.515286+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "f367e4e184167fbc1416f0255c9dadb712db62b3",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/development/register.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -1,0 +1,61 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "First part: the command line, the browser studio and the installed window share one default project folder outside the checkout. A store in Build/projects goes on being used, with a note where it is and how to change over by backup and restore.",
+  "design_refs": [
+    "docs/runbooks/backup.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest, all test files, with Blender 4.5.9",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "745 passed, 1 skipped (Windows only) on Linux"
+    },
+    {
+      "command": "desktop build, unit tests and browser tests",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "36 unit tests and 38 browser tests passed on Linux"
+    },
+    {
+      "command": "npm run studio without a named folder, once new and once with a store in Build/projects",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "The right folder was opened both times and shown at the start, on Linux"
+    },
+    {
+      "command": "the steps of the backup runbook with the real command line",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "The project was listed from the new folder afterwards, on Linux"
+    },
+    {
+      "command": "ruff, format, contract check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    }
+  ],
+  "risks": [
+    "Not yet verified on Windows and not at all on macOS",
+    "Two stores cannot be joined; if the window already has projects, the former store stays separate",
+    "A person who starts VES from another folder than the repository root gets the new folder without a note about Build/projects",
+    "The installed window itself was not started; its folder was read from its source"
+  ],
+  "next_action": "Read CI, then review. Then schema 1.4 with the 1 mm rule.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "11a47dd7-d8bb-4fc5-9ec9-bb7d23cbcae1",
+  "timestamp_utc": "2026-12-23T15:36:46.796566+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "4a255f96a297cf1b616e172684671c5cbf9b2957",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

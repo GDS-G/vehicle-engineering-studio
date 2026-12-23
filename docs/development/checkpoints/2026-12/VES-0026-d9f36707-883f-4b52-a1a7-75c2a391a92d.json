@@ -1,0 +1,69 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Generated parts now lie in the project frame (ADR-002, origin midway between the axles): the blueprint is moved once before anything is generated. Traced outlines shape the body: side silhouette, plan, sections and openings. The report compares the body with the points of the drawing and names the worst place. New checks: least wall 20 mm, and 20 mm between traced openings of one view. Fixed: G50-1, G50-2, G50-3. Section points now lie at equal shares of each section, so the lofted sides have 12 pieces instead of 242 and the build takes 190 s instead of 496 s on the same kernel; 32 stations instead of 24 lower the largest distance from 6.2 to 4.4 mm.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests -m 'not cad'",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "551 passed, 5 skipped on Linux"
+    },
+    {
+      "command": "pytest tests/generators/test_build.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "3 passed in 486 s on Linux; the pickup repeated after one more assertion"
+    },
+    {
+      "command": "ruff check, ruff format --check, check_contracts, coordination check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    }
+  ],
+  "risks": [
+    "Only one invented car has been built from outlines; no traced drawing of a real plan yet",
+    "Between sections the shape is assumed: scaled to the plan width",
+    "Extra lines on a traced body have not been built",
+    "Material between openings of different views, such as the windshield pillar, is not checked"
+  ],
+  "next_action": "Review by VES_Foundation_Review; the lead tries traced drawings privately.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "d9f36707-883f-4b52-a1a7-75c2a391a92d",
+  "timestamp_utc": "2026-12-23T13:51:38.547603+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "d1ba0795ca409c43d3b6309a709460f1a6ee359d",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/development/checkpoints/2026-12/VES-0026-20fb3cce-3b6e-4361-973f-ec42c41d1155.json",
+    "docs/runbooks/generators.md",
+    "fixtures/generators/invented-traced-sedan.json",
+    "src/ves/generators/blueprint.py",
+    "src/ves/generators/body.py",
+    "src/ves/generators/body_shape.py",
+    "src/ves/generators/build.py",
+    "src/ves/generators/commonworlds.py",
+    "src/ves/generators/curves.py",
+    "src/ves/generators/frame.py",
+    "src/ves/generators/inputs.py",
+    "src/ves/generators/measure.py",
+    "src/ves/generators/outlines.py",
+    "tests/generators/test_blueprint.py",
+    "tests/generators/test_build.py",
+    "tests/generators/test_plan.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

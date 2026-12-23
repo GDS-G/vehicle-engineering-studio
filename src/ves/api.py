@@ -29,7 +29,7 @@ from ves.contracts import (
     Snapshot,
 )
 from ves.jobs import JobRunner, JobService
-from ves.service import CheckedFile, DomainError, ProjectService
+from ves.service import CheckedFile, DomainError, ProjectService, default_folder
 
 # SQLite integers are signed 64-bit.
 StoredInt = Annotated[int, Query(ge=0, le=2**63 - 1)]
@@ -86,7 +86,7 @@ def create_app(
     token = token or os.environ.get("VES_API_TOKEN")
     if not token or len(token) < 32:
         raise ValueError("VES_API_TOKEN must contain at least 32 characters")
-    store = ProjectService(root or Path(os.environ.get("VES_DATA_DIR", "Build/projects")))
+    store = ProjectService(root or default_folder())
     jobs, runner = JobService(store), JobRunner(store)
 
     @asynccontextmanager

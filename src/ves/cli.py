@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import os
 import platform
 import subprocess
 import sys
@@ -21,13 +20,30 @@ from ves.contracts import (
     contract_schema,
 )
 from ves.jobs import JobRunner, JobService
-from ves.service import DomainError, ProjectService
+from ves.service import DomainError, ProjectService, default_folder, folder_note, user_folder
+
+# Verbs that open no store, or name their own files.
+WITHOUT_STORE = ("doctor", "capabilities", "schema", "cad-smoke", "verify-backup", "restore")
+
+
+def choose_folder(args):
+    """Fill in the project folder. Standard output carries only results, so notes go to stderr."""
+    if args.verb in WITHOUT_STORE:
+        return
+    if args.data_dir is None:
+        args.data_dir = default_folder()
+        if note := folder_note(args.data_dir):
+            print(f"VES note: {note}", file=sys.stderr, flush=True)
+    if args.verb == "serve":
+        print(f"VES projects: {args.data_dir.resolve()}", file=sys.stderr, flush=True)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="ves")
     parser.add_argument(
-        "--data-dir", type=Path, default=Path(os.environ.get("VES_DATA_DIR", "Build/projects"))
+        "--data-dir",
+        type=Path,
+        help="project folder; otherwise VES_DATA_DIR, or the folder of the desktop window",
     )
     sub = parser.add_subparsers(dest="verb", required=True)
     sub.add_parser("doctor")
@@ -80,6 +96,7 @@ def main() -> int:
     cad.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     try:
+        choose_folder(args)
         if args.verb == "doctor":
             result = {
                 "python": platform.python_version(),
@@ -126,6 +143,8 @@ def main() -> int:
         elif args.verb == "verify-backup":
             result = verify_backup(args.backup)
         elif args.verb == "restore":
+            if args.new_data_dir.resolve() == user_folder().resolve():
+                args.new_data_dir.parent.mkdir(parents=True, exist_ok=True)
             result = restore_backup(args.backup, args.new_data_dir, args.allow_damaged)
         elif args.verb == "mcp":
             from ves.mcp import create_server

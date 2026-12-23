@@ -1,0 +1,49 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "Review findings D90-1 to D90-4 on PR 90 are fixed: an open outline keeps to its own ID, project data older than the last save is ignored, an own save whose answer was lost is recognised, and the place of the drawing counts as a change.",
+  "design_refs": [
+    "Review of PR 90 by VES_Foundation_Review, 2026-12-23"
+  ],
+  "tests": [
+    {
+      "command": "new browser tests for D90-1 to D90-3, before the fix",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "The three faults showed as in the review. The first version of the D90-4 test stopped at a hidden button, so that fault was not shown separately before the fix."
+    },
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "37 unit tests."
+    },
+    {
+      "command": "npm run build && npx playwright test --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "48 browser tests on Linux, one with a real Blender export."
+    }
+  ],
+  "risks": [
+    "CI has not run on this fix yet.",
+    "A guard for removing an own outline while the project has another one covers a timing that no test shows.",
+    "Not tried with a real drawing or in the real desktop window.",
+    "After a restart, typed points count as placed on the drawing."
+  ],
+  "next_action": "Retest of D90-1 to D90-4 by VES_Foundation_Review. Merge to main after PR 82. Then the size form.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "252edf7d-bb2b-4af2-850c-1c98da9cecca",
+  "timestamp_utc": "2026-12-23T15:32:55.401529+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "b91ebcd98f7ccab798d61a40bd05b37833ade78a",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
