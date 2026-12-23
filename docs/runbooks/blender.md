@@ -93,6 +93,20 @@ column = origin_px[0] + dot(P, right) / mm_per_pixel
 row    = origin_px[1] + dot(P, down) / mm_per_pixel
 ```
 
+`<view>.json` has the format `ves.view.v1`. Any change to the meaning of a field needs a new version.
+
+| Field | Meaning |
+| --- | --- |
+| `schema_version` | `ves.view.v1` |
+| `view` | One of the six view names |
+| `width_px`, `height_px` | Size of all three images |
+| `origin_px` | Column and row of the vehicle origin, whole numbers. It can lie outside the image |
+| `right`, `down` | Directions of image right and image down, as unit vectors in the VES frame |
+| `mm_per_pixel` | Scale, the same in both directions |
+| `crease_deg`, `step_mm` | Limits used for the edge image |
+| `images` | File name and SHA-256 of `shaded`, `mask` and `edges` |
+| `job_sha256` | SHA-256 of the `job.json` that was rendered |
+
 The scale is an input and is never fitted. The frame is the rendered mesh plus at least 8 pixels, moved
 so that the vehicle origin lies on a pixel corner. The same input gives the same frame, and images at
 the same scale line up by `origin_px`. **The image size is not the size of the vehicle.**
