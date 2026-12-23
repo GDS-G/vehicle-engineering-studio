@@ -96,5 +96,6 @@ which lets any program on the computer control its window. Use it only for this 
 - Position is the only editable value. Rotation, parameters, sockets and joints are read-only.
 - Findings cover socket fit at rest, not clearance, collision or motion.
 - Joint axes and limits are shown, but joints do not move.
+- The Generation and Jobs tabs are read-only. Steps and jobs are added through the command line or API.
 - Revision descriptions come from comparing snapshots, because the API does not return its commands.
 - On Windows, only the automated test has run the desktop app. It has not run on macOS.

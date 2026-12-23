@@ -189,3 +189,4 @@ dd { overflow-wrap: anywhere; }
 .severity .mark { margin-right: 7px; }
 .new { margin-left: 8px; padding: 0 6px; border: 1px solid currentColor; border-radius: 3px; color: var(--select); font-size: 12px; }
 .more { margin: 8px 10px; }
+.result { overflow-wrap: anywhere; }

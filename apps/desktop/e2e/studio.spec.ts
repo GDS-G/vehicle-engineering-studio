@@ -166,6 +166,50 @@ test('the whole edit works from the keyboard', async ({ page }) => {
   expect(await positionOf(page, id, 'arm-fl')).toEqual([1300, 420.5, 20]);
 });
 
+test('generation steps, jobs and rollback from another client', async ({ page }) => {
+  const id = await openSample(page, 'Generation');
+  const start = (await snapshot(page, id)).revision;
+  const post = async (route: string, data: object) => {
+    const answer = await page.request.post(`/v1/projects/${id}/${route}`, {
+      data: { schema_version: '1.2', project_id: id, idempotency_key: crypto.randomUUID(), ...data },
+    });
+    expect(answer.ok(), await answer.text()).toBe(true);
+  };
+  const node = { kind: 'test', generator: 'mock', generator_version: '1' };
+  const hull = { ...node, node_id: 'hull', parameters: { checkpoint_label: 'Hull built' } };
+  await post('commands', { base_revision: start, operation: 'define_node', args: hull });
+  const skin = { ...node, node_id: 'skin', inputs: ['hull'] };
+  await post('commands', { base_revision: start + 1, operation: 'define_node', args: skin });
+  await page.getByRole('button', { name: 'Refresh' }).click();
+
+  await page.getByRole('tab', { name: 'Generation' }).click();
+  await expect(page.getByRole('row', { name: /^hull Needs building/ })).toBeVisible();
+  await expect(page.getByRole('row', { name: /^skin Needs building.*hull$/ })).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Jobs' }).click();
+  await expect(page.getByText('No jobs.')).toBeVisible();
+  await post('jobs', { base_revision: start + 2, node_id: 'hull' });
+  await post('jobs', { base_revision: start + 2, job_type: 'mock', params: { fail: true } });
+  // The finished job saved a checkpoint, and the window follows it without a manual refresh.
+  await expect(page.getByRole('row', { name: new RegExp(`mock Succeeded hull.*Saved revision ${start + 3}\\. 1 file`) })).toBeVisible();
+  await expect(page.getByRole('row', { name: /mock Failed.*The mock job was asked to fail/ })).toBeVisible();
+  await expect(page.getByTestId('revision')).toHaveText(`Revision ${start + 3}`);
+
+  await page.keyboard.press('ArrowRight'); // Wraps round to the first tab.
+  await expect(page.getByRole('tab', { name: 'Findings' })).toBeFocused();
+  await page.getByRole('tab', { name: 'Generation' }).click();
+  await expect(page.getByRole('row', { name: /^hull Up to date/ })).toBeVisible();
+  await expect(page.getByRole('row', { name: /^skin Needs building/ })).toBeVisible();
+
+  await post('commands', { base_revision: start + 3, operation: 'rollback', args: { revision: start } });
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByText('No generation steps.')).toBeVisible();
+  await page.getByRole('tab', { name: 'Revisions' }).click();
+  await expect(
+    page.getByRole('row', { name: `${start + 4} Removed generation step hull. Removed generation step skin` }),
+  ).toBeVisible();
+});
+
 test('the proxy refuses other websites and the page never sees the token', async ({ page }) => {
   await page.goto('/');
   const refused = await page.request.post('/v1/projects', {

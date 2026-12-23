@@ -6,7 +6,10 @@ import type {
   Command,
   CommandResult,
   Finding,
+  GenerationGraph,
+  GraphStatus,
   InstanceRef,
+  Job,
   Joint,
   JointRef,
   Mate,
@@ -20,11 +23,15 @@ import type {
 /** Responses always carry defaulted fields, which the schema marks optional for requests. */
 export type Full<T> = T extends object ? { [K in keyof T]-?: Full<T[K]> } : T;
 export type AssemblyData = Full<Assembly>;
-/** The API leaves assembly out until the first assembly edit. */
-export type Project = Full<Omit<Snapshot, 'assembly'>> & { assembly?: AssemblyData };
+/** The API leaves assembly and graph out until the first edit to them. */
+export type Project = Full<Omit<Snapshot, 'assembly' | 'graph'>> & {
+  assembly?: AssemblyData;
+  graph?: Full<GenerationGraph>;
+};
 export type Instance = Full<PartInstance>;
 export type Part = Full<PartDefinition>;
 export type FindingData = Full<Finding>;
+export type JobData = Full<Job>;
 
 export type Edit =
   | { operation: 'define_material'; args: Material }
@@ -94,6 +101,9 @@ export const api = {
     request<Project>('GET', `/v1/projects/${id}/snapshot${at(revision)}`),
   findings: (id: string, revision?: number) =>
     request<FindingData[]>('GET', `/v1/projects/${id}/findings${at(revision)}`),
+  graph: (id: string, revision: number) =>
+    request<GraphStatus>('GET', `/v1/projects/${id}/graph${at(revision)}`),
+  jobs: (id: string) => request<JobData[]>('GET', `/v1/projects/${id}/jobs`),
   submit: (command: Command) =>
     request<{ new_revision: CommandResult['new_revision'] }>('POST', `/v1/projects/${command.project_id}/commands`, command),
 };

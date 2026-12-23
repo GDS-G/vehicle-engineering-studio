@@ -63,6 +63,15 @@ it('describes a move between revisions', () => {
   expect(describeChange(snapshot(pair, [mate]), snapshot(pair))).toBe('Disconnected root from child');
   // Detaching removes the mate as well, which is not a separate change.
   expect(describeChange(snapshot(pair, [mate]), snapshot([pair[1]]))).toBe('Detached child');
+  const step = (kind: string) => ({ ...snapshot([]), graph: { nodes: [{ node_id: 'hull', kind }] } }) as unknown as Project;
+  expect(describeChange(snapshot([]), step('mesh'))).toBe('Defined generation step hull');
+  expect(describeChange(step('mesh'), step('solid'))).toBe('Changed generation step hull');
+  expect(describeChange(step('mesh'), snapshot([]))).toBe('Removed generation step hull');
+  // A rollback can change everything at once.
+  const many = snapshot(Array.from({ length: 9 }, (_, i) => item(`i${i}`, null, [0, 0, 0], [0, 0, 0, 1])));
+  expect(describeChange(many, snapshot([]))).toBe(
+    'Detached i0. Detached i1. Detached i2. Detached i3. Detached i4. 4 more changes',
+  );
 });
 
 it('gives every sample instance a unique name', () => {

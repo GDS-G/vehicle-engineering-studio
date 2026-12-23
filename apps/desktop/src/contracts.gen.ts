@@ -1,4 +1,4 @@
-// Generated from contracts/foundation-v1.json, schema 1.1. Do not edit.
+// Generated from contracts/foundation-v1.json, schema 1.2. Do not edit.
 // Run `npm run types` after a contract change.
 
 export interface Contracts {
@@ -11,15 +11,24 @@ export interface Contracts {
   CommandResult: CommandResult;
   CreateProject: CreateProject;
   Finding: Finding;
+  GenerationGraph: GenerationGraph;
+  GraphNode: GraphNode;
+  GraphStatus: GraphStatus;
   InstanceRef: InstanceRef;
+  Job: Job;
+  JobArtifact: JobArtifact;
+  JobError: JobError;
+  JobRequest: JobRequest;
   Joint: Joint;
   JointRef: JointRef;
   Mate: Mate;
   MateRef: MateRef;
   Material: Material;
   MaterialSlot: MaterialSlot;
+  NodeRef: NodeRef;
   PartDefinition: PartDefinition;
   PartInstance: PartInstance;
+  RollbackArgs: RollbackArgs;
   Snapshot: Snapshot;
   Socket: Socket;
   SocketRef: SocketRef;
@@ -217,7 +226,10 @@ export interface Command {
     | Joint
     | Mate
     | MateRef
-    | JointRef;
+    | JointRef
+    | GraphNode
+    | NodeRef
+    | RollbackArgs;
   base_revision: number;
   dry_run?: boolean;
   idempotency_key: string;
@@ -231,9 +243,12 @@ export interface Command {
     | "define_joint"
     | "connect_sockets"
     | "disconnect_sockets"
-    | "remove_joint";
+    | "remove_joint"
+    | "define_node"
+    | "remove_node"
+    | "rollback";
   project_id: string;
-  schema_version?: "1.0" | "1.1";
+  schema_version?: "1.0" | "1.1" | "1.2";
 }
 export interface VehicleSpec {
   front_overhang_mm?: number | null;
@@ -261,6 +276,52 @@ export interface MateRef {
 export interface JointRef {
   joint_id: string;
 }
+/**
+ * One generation step. generator is a job type when the node is built by a job.
+ */
+export interface GraphNode {
+  generator: string;
+  generator_version: string;
+  /**
+   * @maxItems 256
+   */
+  inputs?: string[];
+  kind: string;
+  /**
+   * @maxItems 256
+   */
+  material_ids?: string[];
+  node_id: string;
+  parameters?: {
+    /**
+     * This interface was referenced by `undefined`'s JSON-Schema definition
+     * via the `patternProperty` "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$".
+     */
+    [k: string]: boolean | number | string | null;
+  };
+  /**
+   * @maxItems 8
+   */
+  spec_fields?: (
+    | "length_mm"
+    | "width_mm"
+    | "height_mm"
+    | "wheelbase_mm"
+    | "front_overhang_mm"
+    | "rear_overhang_mm"
+    | "track_mm"
+    | "rim_diameter_in"
+  )[];
+}
+export interface NodeRef {
+  node_id: string;
+}
+/**
+ * Restore the design of an earlier revision as a new revision. History is kept.
+ */
+export interface RollbackArgs {
+  revision: number;
+}
 export interface CommandResult {
   approval_required?: boolean;
   new_revision: number;
@@ -274,12 +335,19 @@ export interface Snapshot {
   authoring_units?: "mm";
   checkpoints?: Checkpoint[];
   frame?: "right-handed:X-forward,Y-left,Z-up";
+  graph?: GenerationGraph | null;
   name: string;
   project_id: string;
   revision: number;
-  schema_version?: "1.0" | "1.1";
+  schema_version?: "1.0" | "1.1" | "1.2";
   status?: "draft";
   vehicle_spec?: VehicleSpec | null;
+}
+export interface GenerationGraph {
+  /**
+   * @maxItems 4096
+   */
+  nodes?: GraphNode[];
 }
 export interface CreateProject {
   creation_key: string;
@@ -293,4 +361,72 @@ export interface Finding {
   severity: "error" | "warning";
   subject_ids: string[];
   units?: ("mm" | "rad") | null;
+}
+/**
+ * All lists are topological, so dirty can be regenerated front to back.
+ *
+ * missing_outputs names the dirty nodes that were built but have lost an output file.
+ */
+export interface GraphStatus {
+  dirty: string[];
+  missing_outputs: string[];
+  order: string[];
+  revision: number;
+}
+/**
+ * succeeded, failed and cancelled are final. new_revision is set only if a job committed.
+ */
+export interface Job {
+  artifacts?: JobArtifact[];
+  attempts: number;
+  base_revision: number;
+  cancel_requested: boolean;
+  created_at: string;
+  error?: JobError | null;
+  finished_at?: string | null;
+  idempotency_key: string;
+  job_id: string;
+  job_type: string;
+  max_attempts: number;
+  new_revision?: number | null;
+  node_id?: string | null;
+  params: {
+    [k: string]: unknown;
+  };
+  project_id: string;
+  replayed?: boolean;
+  report?: {
+    [k: string]: unknown;
+  } | null;
+  started_at?: string | null;
+  status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+  timeout_s: number;
+}
+export interface JobArtifact {
+  artifact_id: string;
+  name: string;
+  size_bytes: number;
+}
+export interface JobError {
+  code: string;
+  message: string;
+}
+/**
+ * Queue one allowlisted job. A retry with the same key and input returns the same job.
+ *
+ * With node_id the job builds that graph node: its job type and parameters come from the node,
+ * and success marks the node clean. Without node_id, job_type is required.
+ */
+export interface JobRequest {
+  base_revision: number;
+  idempotency_key: string;
+  job_type?: string | null;
+  max_attempts?: number;
+  node_id?: string | null;
+  params?: {
+    [k: string]: unknown;
+  };
+  project_id: string;
+  schema_version?: "1.2";
+  timeout_s?: number;
 }

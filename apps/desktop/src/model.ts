@@ -132,6 +132,13 @@ export function describeChange(before: Project | null, after: Project): string {
     const old = a.joints.find((j) => j.joint_id === item.joint_id);
     if (!same(old, item)) notes.push(`${old ? 'Changed' : 'Defined'} joint ${item.slug}`);
   }
+  // Only a rollback removes parts or materials.
+  for (const [kind, old, now] of [
+    ['part', a.parts.map((p) => p.slug), b.parts.map((p) => p.slug)],
+    ['material', a.materials.map((m) => m.slug), b.materials.map((m) => m.slug)],
+  ] as const) {
+    for (const slug of old) if (!now.includes(slug)) notes.push(`Removed ${kind} ${slug}`);
+  }
   const name = (id: string) => b.instances.find((i) => i.instance_id === id)?.slug ?? 'unknown';
   for (const item of b.mates) {
     const old = a.mates.find((m) => m.mate_id === item.mate_id);
@@ -152,9 +159,22 @@ export function describeChange(before: Project | null, after: Project): string {
       notes.push(`Disconnected ${name(from)} from ${name(to)}`);
     }
   }
+  const steps = before.graph?.nodes ?? [];
+  const nextSteps = after.graph?.nodes ?? [];
+  for (const node of nextSteps) {
+    const old = steps.find((n) => n.node_id === node.node_id);
+    if (!same(old, node)) notes.push(`${old ? 'Changed' : 'Defined'} generation step ${node.node_id}`);
+  }
+  for (const node of steps) {
+    if (!nextSteps.some((n) => n.node_id === node.node_id)) {
+      notes.push(`Removed generation step ${node.node_id}`);
+    }
+  }
   for (const item of after.checkpoints.slice(before.checkpoints.length)) {
     notes.push(`Checkpoint: ${item.label}`);
   }
   if (!same(before.vehicle_spec, after.vehicle_spec)) notes.push('Set vehicle specification');
+  // One command changes one thing. A rollback can change everything at once.
+  if (notes.length > 6) notes.splice(5, Infinity, `${notes.length - 5} more changes`);
   return notes.join('. ') || 'No visible change';
 }

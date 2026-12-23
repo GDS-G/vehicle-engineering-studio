@@ -1,5 +1,6 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import type { ApiError, FindingData } from './api';
+import { Generation, Jobs } from './Generation';
 import { describeChange, EMPTY, findingKey, measured } from './model';
 import type { ProjectState } from './useProject';
 
@@ -9,31 +10,35 @@ const RULES: Record<string, string> = {
   'socket-open': 'Open socket',
 };
 const PAGE = 25;
+const TABS = [
+  ['findings', 'Findings'],
+  ['revisions', 'Revisions'],
+  ['generation', 'Generation'],
+  ['jobs', 'Jobs'],
+] as const;
 
 export function Dock({ state, selectedId, onSelect }: {
   state: ProjectState;
   selectedId: string | null;
   onSelect: (id: string) => void;
 }) {
-  const [tab, setTab] = useState<'findings' | 'revisions'>('findings');
+  const [tab, setTab] = useState<(typeof TABS)[number][0]>('findings');
   const { findings } = state.shown!;
   const errors = findings.filter((f) => f.severity === 'error').length;
   const warnings = findings.length - errors;
-  const tabs = [
-    ['findings', 'Findings'],
-    ['revisions', 'Revisions'],
-  ] as const;
   function onKeyDown(event: KeyboardEvent) {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-    const next = tab === 'findings' ? 'revisions' : 'findings';
+    const step = event.key === 'ArrowRight' ? 1 : -1;
+    const at = TABS.findIndex(([id]) => id === tab);
+    const next = TABS[(at + step + TABS.length) % TABS.length][0];
     setTab(next);
     document.getElementById(`tab-${next}`)?.focus();
   }
   return (
-    <section className="panel dock" aria-label="Findings and revisions">
+    <section className="panel dock" aria-label="Project records">
       <header>
         <div role="tablist" aria-label="Project records" onKeyDown={onKeyDown}>
-          {tabs.map(([id, name]) => (
+          {TABS.map(([id, name]) => (
             <button
               key={id}
               id={`tab-${id}`}
@@ -53,11 +58,10 @@ export function Dock({ state, selectedId, onSelect }: {
         </span>
       </header>
       <div className="scroll" id="dock-body" role="tabpanel" aria-labelledby={`tab-${tab}`}>
-        {tab === 'findings' ? (
-          <Findings state={state} selectedId={selectedId} onSelect={onSelect} />
-        ) : (
-          <Revisions state={state} />
-        )}
+        {tab === 'findings' && <Findings state={state} selectedId={selectedId} onSelect={onSelect} />}
+        {tab === 'revisions' && <Revisions state={state} />}
+        {tab === 'generation' && <Generation state={state} />}
+        {tab === 'jobs' && <Jobs state={state} />}
       </div>
     </section>
   );
