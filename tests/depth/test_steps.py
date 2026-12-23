@@ -290,7 +290,7 @@ def test_coarse_grain_does_not_make_the_part_larger(shape, tone):
     if shape == "ellipse":
         part = (columns / 160) ** 2 + (rows / 100) ** 2 < 1
     errors = []
-    for seed in range(5):
+    for seed in range(12):
         grain = ndimage.gaussian_filter(np.random.default_rng(seed).normal(size=rows.shape), 1)
         picture = ndimage.gaussian_filter(np.where(part, tone, 1.0), 1) + 0.03 * grain / grain.std()
         view = View("front", np.clip(picture, 0, 1), 1.0, (0.0, 0.0))
