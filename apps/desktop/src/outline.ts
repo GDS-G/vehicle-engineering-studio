@@ -1,5 +1,6 @@
 // A vehicle outline as a person traces it: a few points and which of them are corners. Everything
 // here is plain arithmetic. The curve follows src/ves/generators/curves.py, which decides.
+import type { OutlineData } from './api';
 import { flatten, raise, type Drawing, type FixedView, type Point } from './drawing';
 
 /** Millimetres in the project's own frame: X and Z from the side, X and Y in the plan. */
@@ -17,6 +18,9 @@ export const kindOf = (view: OutlineView): Kind => (view === 'left' || view === 
 
 export const EMPTY_OUTLINE: Outline = { points: [], corners: [], closed: false };
 export const MOST_POINTS = 500;
+const MOST_CORNERS = 200;
+const tooSharp = ({ corners }: Outline): Problem | null =>
+  corners.length > MOST_CORNERS ? { text: `More than ${MOST_CORNERS} corners. Untick some of them.` } : null;
 /** Straight pieces between two points of a smooth line. A few far points need more of them. */
 const fineness = (points: Point[]) => Math.min(Math.max(Math.ceil(800 / points.length), 8), 32);
 /** Closer neighbours are refused, as in the generator. */
@@ -147,7 +151,7 @@ export function problem(outline: Outline, line: Point[]): Problem | null {
   }
   const at = crossing(line, closed);
   if (at) return { text: `The line crosses itself near X ${Math.round(at[0])}, Z ${Math.round(at[1])}.`, at };
-  return closed ? null : { text: 'The line is not closed yet.' };
+  return tooSharp(outline) ?? (closed ? null : { text: 'The line is not closed yet.' });
 }
 
 /** Limits of the generator for a plan outline, in millimetres. */
@@ -159,12 +163,8 @@ const rearward = (points: Point[]) => (points[0][0] >= points[points.length - 1]
 export function halfWidths(outline: Outline, parts?: number): Point[] {
   const { points } = outline;
   if (points.length < 2) return points;
-  if (rearward(points) < 0) {
-    // What is cut depends on the direction, and the generator always goes from nose to tail.
-    const last = points.length - 1;
-    const corners = outline.corners.map((c) => last - c).reverse();
-    return halfWidths({ ...outline, points: [...points].reverse(), corners }, parts).reverse();
-  }
+  // What is cut depends on the direction, and the generator always goes from nose to tail.
+  if (rearward(points) < 0) return halfWidths(inOrder('plan', outline), parts).reverse();
   const kept = [points[0]];
   pieces(outline, parts).forEach((piece, i) => {
     const end = points[i + 1];
@@ -206,7 +206,7 @@ export function planProblem(outline: Outline, done: boolean): Problem | null {
       }
     }
   }
-  return done ? null : { text: 'The line is not finished yet.' };
+  return tooSharp(outline) ?? (done ? null : { text: 'The line is not finished yet.' });
 }
 
 /** A place on the line about halfway from a point to the next one. */
@@ -277,12 +277,10 @@ export function toggleCorner(outline: Outline, index: number): Outline {
 }
 
 /** How a picture lay when a point was placed on it. */
-export type Basis = { view: OutlineView } & Pick<Drawing, 'image' | 'width' | 'height' | 'turns' | 'scale' | 'at'>;
+export type Basis = { view: OutlineView } & Pick<Drawing, 'sha256' | 'turns' | 'scale' | 'at'>;
 export const basisOf = (view: OutlineView, d: Drawing): Basis => ({
   view,
-  image: d.image,
-  width: d.width,
-  height: d.height,
+  sha256: d.sha256,
   turns: d.turns,
   scale: d.scale,
   at: d.at,
@@ -291,7 +289,7 @@ export const basisOf = (view: OutlineView, d: Drawing): Basis => ({
 export const outdated = (was: Basis | null, now: Basis) =>
   was !== null &&
   was.view === now.view &&
-  was.image === now.image &&
+  was.sha256 === now.sha256 &&
   (was.turns !== now.turns || was.scale !== now.scale || was.at[0] !== now.at[0] || was.at[1] !== now.at[1]);
 
 /** Keep a point on the same spot of the picture after the picture was scaled, turned or moved. */
@@ -302,4 +300,68 @@ export function follow(point: Point, from: Basis, to: Basis): Point {
   const [r, u] = fromFlat(from.view, point);
   const [a, b] = [(r - from.at[0]) * k, (u - from.at[1]) * k];
   return toFlat(to.view, [to.at[0] + a * c - b * s, to.at[1] + a * s + b * c]);
+}
+
+/** The outline of a kind that the studio edits. A project may hold others. */
+export const storedOutlines = (all: OutlineData[] | undefined, kind: Kind) =>
+  (all ?? []).filter((o) => o.use === 'silhouette' && o.view === kind);
+
+/** Points and corners in the order that the project keeps: a plan outline runs from nose to tail. */
+export function inOrder<T extends Pick<Outline, 'points' | 'corners'>>(kind: Kind, line: T): T {
+  if (kind === 'side' || line.points.length < 2 || rearward(line.points) > 0) return line;
+  const last = line.points.length - 1;
+  return { ...line, points: [...line.points].reverse(), corners: line.corners.map((c) => last - c).reverse() };
+}
+
+/** Where the drawing lay, if all points that came from a drawing agree on it. */
+function drawingOf(on: (Basis | null)[]): OutlineData['drawing'] {
+  const [first, ...rest] = on.filter((b) => b !== null);
+  if (!first || rest.some((b) => b.view !== first.view || b.sha256 !== first.sha256 || outdated(b, first))) return null;
+  return {
+    sha256: first.sha256,
+    view: first.view,
+    mm_per_pixel: first.scale,
+    position_mm: [first.at[0], first.at[1]],
+    quarter_turns: first.turns,
+  };
+}
+export const basisFrom = (d: OutlineData['drawing']): Basis | null =>
+  d && { view: d.view as OutlineView, sha256: d.sha256, scale: d.mm_per_pixel, at: d.position_mm, turns: d.quarter_turns };
+
+type Traced = Pick<Outline, 'points' | 'corners'> & { on: (Basis | null)[] };
+type Shape = Pick<OutlineData, 'points' | 'corners' | 'drawing'>;
+/** What a person changes in an outline, as the project keeps it. */
+export const shapeOf = (kind: Kind, line: Traced): Shape => {
+  const { points, corners } = inOrder(kind, line);
+  return { points, corners, drawing: drawingOf(line.on) };
+};
+export function sameShape(a: Shape, b: Shape): boolean {
+  const [one, two] = [a, b].map(({ points, corners, drawing: d }) =>
+    JSON.stringify([points, corners, d && [d.sha256, d.view, d.mm_per_pixel, d.position_mm, d.quarter_turns]]),
+  );
+  return one === two;
+}
+
+/** A finished outline as the project stores it. It replaces `old`, or is new. */
+export function toStored(
+  kind: Kind,
+  line: Traced,
+  old: OutlineData | null,
+  all: OutlineData[] | undefined,
+  id: string,
+): OutlineData {
+  const taken = new Set(all?.map((o) => o.slug));
+  let slug = `${kind}-outline`;
+  for (let n = 2; taken.has(slug); n++) slug = `${kind}-outline-${n}`;
+  return {
+    outline_id: old?.outline_id ?? id,
+    slug: old?.slug ?? slug,
+    view: kind,
+    use: 'silhouette',
+    closed: kind === 'side',
+    x: null,
+    ...shapeOf(kind, line),
+    accuracy_mm: null, // Nobody has measured the line as it is now.
+    provenance: old?.provenance ?? 'Traced in the desktop studio.',
+  };
 }

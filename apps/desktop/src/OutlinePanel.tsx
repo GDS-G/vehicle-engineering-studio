@@ -12,14 +12,20 @@ type Props = {
   editor: OutlineEditor;
   editing: boolean;
   onEdit: (on: boolean) => void;
+  /** Outlines of this kind in the project. The studio edits one of them. */
+  total: number;
+  busy: boolean;
+  /** Why the last try to save failed. */
+  refused: string | undefined;
+  onSave: () => void;
 };
 
 /** A larger difference from the known size, as a share of it, points to a wrong scale or position. */
 const TOLERATED = 0.01;
 
 /** Trace and correct the outline of the vehicle from the side, or of its left half in the plan. */
-export function OutlinePanel({ view, drawing: d, spec, editor, editing, onEdit }: Props) {
-  const { kind, outline, done, on, line, wrong, selected, act } = editor;
+export function OutlinePanel({ view, drawing: d, spec, editor, editing, onEdit, total, busy, refused, onSave }: Props) {
+  const { kind, outline, done, on, line, wrong, selected, act, saved, changed, conflict } = editor;
   const { points, corners } = outline;
   const plan = kind === 'plan';
   const least = leastPoints(kind);
@@ -53,7 +59,7 @@ export function OutlinePanel({ view, drawing: d, spec, editor, editing, onEdit }
     <section className="group outline" aria-labelledby="outline-title">
       <h3 id="outline-title">
         {plan ? 'Plan outline' : 'Side outline'}
-        {n > 0 && <span className="badge">Not saved</span>}
+        {changed ? <span className="badge">Not saved</span> : n > 0 && <span className="muted">Saved</span>}
       </h3>
       <p className="hint">
         {!ready && !n && 'Set the scale and the position of A first.'}
@@ -82,6 +88,30 @@ export function OutlinePanel({ view, drawing: d, spec, editor, editing, onEdit }
           Redo
         </button>
       </div>
+      {conflict && (
+        <div className="notice">
+          <p className="warn">
+            {saved
+              ? 'Somebody else saved another version of this outline while you changed yours.'
+              : 'Somebody else removed this outline from the project.'}
+          </p>
+          <button onClick={() => act({ type: 'take', saved })}>{saved ? 'Use the saved version' : 'Remove mine too'}</button>
+          <button onClick={() => act({ type: 'rebase', saved })}>Keep mine</button>
+        </div>
+      )}
+      {changed && !conflict && (
+        <>
+          {n === 0 && <p>The project still has this outline. Undo brings it back here.</p>}
+          {refused && (
+            <p className="form-error" role="alert">
+              {refused}
+            </p>
+          )}
+          <button className="primary" disabled={busy || (n > 0 && wrong !== null)} onClick={onSave}>
+            {n > 0 ? 'Save outline' : 'Remove from project'}
+          </button>
+        </>
+      )}
       {d && old > 0 && (
         <div className="notice">
           <p className="warn">
@@ -197,13 +227,14 @@ export function OutlinePanel({ view, drawing: d, spec, editor, editing, onEdit }
               </tbody>
             </table>
           )}
-          <p className="unsaved">
-            Outlines cannot be saved in the project yet. This one is lost when you close the
-            project or the window.
-          </p>
-          <button onClick={() => act({ type: 'clear' })}>Clear outline</button>
+          {saved && (total > 1 || saved.slug !== `${kind}-outline`) && (
+            <p className="hint">
+              This is {saved.slug}.{total > 1 && ` The project has ${total} outlines of this kind. The studio edits only this one.`}
+            </p>
+          )}
         </>
       )}
+      {n > 0 && <button onClick={() => act({ type: 'clear' })}>Clear outline</button>}
     </section>
   );
 }
