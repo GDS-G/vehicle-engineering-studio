@@ -39,9 +39,6 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e
-      # Temporary, for the lost request seen once on Windows. Remove before review.
-      - if: always() && runner.os == 'Windows'
-        run: npm run e2e -- --trace off --repeat-each 12 drawing jobs
   native:
     name: Tauri shell (${{ matrix.os }})
     strategy:
