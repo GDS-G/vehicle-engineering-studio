@@ -17,6 +17,7 @@ RETRYABLE = {
     "internal_error": False,
     "invalid_axis": False,
     "invalid_profile": False,
+    "invalid_recess": False,
     "invalid_recipe": False,
     "invalid_report": False,
     "invalid_request": False,
