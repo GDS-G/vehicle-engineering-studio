@@ -1,10 +1,12 @@
 import hashlib
 import json
+import os
 import shutil
 import sqlite3
 import subprocess
 import sys
 import time
+import tracemalloc
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from uuid import uuid4
@@ -17,6 +19,7 @@ from ves.contracts import Command, CreateProject, VehicleSpec
 from ves.jobs import JOB_TYPES, JobService
 from ves.service import (
     ArtifactStore,
+    CheckedFile,
     DomainError,
     ProjectService,
     read_revision,
@@ -818,6 +821,72 @@ def test_a_refused_recipe_names_the_field_and_not_its_value(change, expected):
     message = validation_reasons(error.value)
     assert expected in message
     assert "secret-value" not in message and "Bad Slug" not in message
+
+
+def test_an_opened_artifact_is_checked_and_read_in_blocks(service):
+    store = service.artifacts
+    block = CheckedFile.BLOCK
+    for size in (0, 1, block - 1, block, block + 1, 3 * block + 7, store.LIMIT):
+        data = os.urandom(size)
+        file = store.open(store.put(data).artifact_id)
+        parts = list(file)
+        assert b"".join(parts) == data and file.size_bytes == size
+        assert all(0 < len(p) <= block for p in parts)
+        file.close()
+
+
+def test_an_opened_artifact_does_not_fill_the_memory(service):
+    artifact = service.artifacts.put(os.urandom(service.artifacts.LIMIT)).artifact_id
+    tracemalloc.start()
+    try:
+        file = service.artifacts.open(artifact)
+        assert sum(len(part) for part in file) == service.artifacts.LIMIT
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    file.close()
+    assert peak < 1024 * 1024
+
+
+@pytest.mark.parametrize("change", ["overwrite", "shorten"])
+def test_a_block_that_changed_after_the_check_is_never_handed_out(service, change):
+    block = CheckedFile.BLOCK
+    data = os.urandom(4 * block)
+    artifact = service.artifacts.put(data)
+    file = service.artifacts.open(artifact.artifact_id)
+    blocks = iter(file)
+    received = [next(blocks)]
+    with (service.artifacts.root / artifact.sha256).open("r+b") as stream:
+        if change == "shorten":
+            stream.truncate(2 * block + 5)
+        else:
+            stream.seek(2 * block + 5)
+            stream.write(bytes([data[2 * block + 5] ^ 1]))
+    with pytest.raises(DomainError) as error:
+        for part in blocks:
+            received.append(part)
+    assert error.value.code == "artifact_corrupt"
+    assert b"".join(received) == data[: 2 * block]
+    file.close()
+
+
+def test_a_refused_artifact_is_not_left_open(service):
+    artifact = service.artifacts.put(b"data")
+    path = service.artifacts.root / artifact.sha256
+    for content, code in (
+        (b"Data", "artifact_corrupt"),
+        (b"x" * (service.artifacts.LIMIT + 1), "artifact_limit"),
+    ):
+        path.write_bytes(content)
+        for read in (service.artifacts.open, service.artifacts.get):
+            with pytest.raises(DomainError) as error:
+                read(artifact.artifact_id)
+            assert error.value.code == code
+        # Python warns about an open file, and Windows refuses to delete one.
+        path.unlink()
+    with pytest.raises(DomainError) as error:
+        service.artifacts.open(artifact.artifact_id)
+    assert error.value.code == "not_found"
 
 
 def test_projects_are_listed_in_pages(service):
