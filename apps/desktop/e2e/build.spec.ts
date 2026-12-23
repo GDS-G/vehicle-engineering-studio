@@ -249,8 +249,15 @@ test('a computer that cannot build says why before anybody presses', async ({ pa
   expect(service.seen).toEqual([]); // The quick check would only say the same.
 });
 
-test('the service of today says that it cannot build yet', async ({ page }) => {
+test('the service without a vehicle generator says so', async ({ page }) => {
   const panel = await open(page, 'Today');
+  await expect(panel).toContainText('This computer cannot build vehicles. The vehicle generator is not part of this build of VES');
+  await expect(panel.getByRole('button', { name: 'Build revision 0' })).toBeDisabled();
+});
+
+test('an older service says that it cannot build yet', async ({ page }) => {
+  await page.route('**/v1/capabilities', (r) => r.fulfill({ json: { job_types: [] } }));
+  const panel = await open(page, 'Older');
   await expect(panel).toContainText('This version of the service cannot build vehicles yet.');
   await expect(panel.getByRole('button', { name: 'Build revision 0' })).toBeDisabled();
 });

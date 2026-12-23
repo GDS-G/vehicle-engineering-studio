@@ -212,7 +212,7 @@ Without it, the tab says so.
 1. Open the **Jobs** tab and press **New job**.
 2. Choose the job. **Build CAD part** needs a recipe file such as `fixtures/cad/box.json`. **Export to GLB**
    takes two tolerances; smaller values give smoother surfaces and larger files.
-3. Check the **Time limit**. It starts at the usual limit of the job and can be up to 60 minutes.
+3. Check the **Time limit**. It starts at 10 minutes and can be up to 60 minutes.
 4. Press **Start job**. The list shows its progress, and **Cancel** stops it.
 
 A job that reaches its time limit says so, and offers to try again with twice the time.
