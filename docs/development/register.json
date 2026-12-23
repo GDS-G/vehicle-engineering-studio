@@ -716,8 +716,7 @@
         "tests/test_core.py",
         "tests/test_adapters.py",
         "docs/adr/007-durable-jobs.md",
-        "docs/runbooks/cad.md",
-        "docs/runbooks/operators.md"
+        "docs/runbooks/cad.md"
       ],
       "protected_paths": [
         "uv.lock",
