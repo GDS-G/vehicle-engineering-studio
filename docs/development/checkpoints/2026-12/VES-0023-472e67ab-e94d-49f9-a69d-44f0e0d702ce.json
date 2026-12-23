@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Shared checkpoint VES-0023-PR18-20261223. PR 18 passes at e3d739924c30a6f9a2113e3847bf1e28212c607c once GitHub CI is green. L18-1 is low."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr18-review.md"
+  ],
+  "tests": [
+    {
+      "command": "Operator guide compared with REST routes, MCP tools and CLI output",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Copied data directory opened with equal revisions",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "GitHub CI was still running on PR 18."
+  ],
+  "next_action": "Lead merges PR 18 when CI is green. Reviewer tests the VES-0022 fix for C23-1 first when it arrives.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "472e67ab-e94d-49f9-a69d-44f0e0d702ce",
+  "timestamp_utc": "2026-12-23T06:18:27.620891+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "9cd69835a541c699604df9c8162c7ae9dbd91904",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

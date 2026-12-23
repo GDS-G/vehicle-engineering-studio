@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Shared checkpoint VES-0023-PR27-20261223. PR 27 at 4cb50b68dacc8c12a0ad80b1deeb99fea3fb5624 passes once CI is green, with no findings."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr27-review.md"
+  ],
+  "tests": [
+    {
+      "command": "PR 27: all Python tests with Blender, 455 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "PR 27: purpose changes on a store built by the PR 20 code, and removal of each safeguard",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "VES cannot tell whether a caller labels drawing-based geometry as synthetic."
+  ],
+  "next_action": "The lead merges PR 27 on green CI. The reviewer then takes the exact bounds change.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "56328c90-e61f-4984-98c5-ed69e09380d5",
+  "timestamp_utc": "2026-12-23T07:09:12.856406+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "9a509d4471d94553caf0cda0174246fe644130a2",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

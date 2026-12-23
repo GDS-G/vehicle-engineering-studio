@@ -1,0 +1,47 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Shared checkpoint VES-0023-PR20-20261223. PR 20 at 561584361b57cfce88f92ccef1b01bfacc7d9c94: the C23-1 fix works, changes requested.",
+    "K20-1, medium: stray material outside the inputs passes the new check. K20-2, low: volumes of elliptical shapes are 4e-7 off."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr20-review.md"
+  ],
+  "tests": [
+    {
+      "command": "477 random Boolean recipes against sampled volumes: no wrong shape accepted",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "The 11 reported recipes through the CAD worker",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Planted stray block in the result of each Boolean type: accepted",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Random recipes ran on Linux only.",
+    "Small errors in large parts can still pass."
+  ],
+  "next_action": "VES_CAD_Kernel closes K20-1 and K20-2, then the reviewer retests.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "66a7cd35-8921-449b-92a9-9565c3ba1d11",
+  "timestamp_utc": "2026-12-23T06:30:13.957661+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "705e319b34693e8ddec39e04828f6216e76e968a",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

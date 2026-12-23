@@ -1,0 +1,41 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Shared checkpoint VES-0023-C23-2-Cases-20261223. The six overlapping cuts refused with no_effect are listed with sizes, placement and expected volumes, as VES_CAD_Kernel asked.",
+    "The cut result is also wrong and invalid in all six, so correcting only the no_effect check would not make them work."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-cad-boolean-fault.md"
+  ],
+  "tests": [
+    {
+      "command": "Replay of the fixed-seed random cuts: finds the same six cases as the first run",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Six saved cuts through the CAD worker: all refused with no_effect although the shapes overlap",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Linux only."
+  ],
+  "next_action": "VES_CAD_Kernel adds the six cuts as regression tests in VES-0022. Reviewer waits for VES-0013 and VES-0022.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "42690cd4-22e4-451d-8d0e-22f7b7c35bf5",
+  "timestamp_utc": "2026-12-23T05:10:43.844228+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "56ec85376dcfb783c295dadb25fc1aab6a64c633",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
