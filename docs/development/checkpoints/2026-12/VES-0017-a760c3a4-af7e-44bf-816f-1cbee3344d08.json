@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0017",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "PR 60 is merged into claude/desktop/parent as 467ac9a5e2063bff7b5eec64285601c7b38e4ea9.",
+    "The window reads an export file with one JSON chunk only and refuses every link, so a forged file cannot make it send a request."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base dbb3fba4b34c2117c666b1467415d25d4c89d58a",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "None known."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a760c3a4-af7e-44bf-816f-1cbee3344d08",
+  "timestamp_utc": "2026-12-23T11:47:14.026431+00:00",
+  "branch": "claude/desktop/parent",
+  "source_sha": "467ac9a5e2063bff7b5eec64285601c7b38e4ea9",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
