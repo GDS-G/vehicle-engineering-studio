@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { api, jobBody, type ApiError, type JobType } from './api';
+import { useEffect, useRef, useState } from 'react';
+import { api, jobBody, type ApiError, type JobData, type JobType } from './api';
 import { parseMm } from './model';
 import type { ProjectState } from './useProject';
 
@@ -12,6 +12,15 @@ export type Offered = keyof typeof OFFERED;
 
 /** A recipe file as the user chose it. text is sent unchanged. */
 export type RecipeFile = { file: string; text: string; slug: string; revision: number; purpose: string };
+
+const LONGEST_MINUTES = 60; // The service's own limit for a job.
+
+/** Twice the time, for a job that its limit stopped. Null when no longer limit is possible. */
+export function longerLimit(job: JobData): number | null {
+  if (job.status !== 'failed' || job.error?.code !== 'timeout' || !(job.job_type in OFFERED)) return null;
+  const minutes = job.timeout_s / 60;
+  return minutes >= LONGEST_MINUTES ? null : Math.min(LONGEST_MINUTES, Math.max(1, Math.ceil(minutes * 2)));
+}
 
 const LARGEST_RECIPE = 1024 * 1024; // The service's own limit for recipe files.
 
@@ -50,6 +59,8 @@ export function useJobs(state: ProjectState) {
   const [error, setError] = useState('');
   // Sent, but no answer arrived. Resent unchanged, so it cannot start twice.
   const [pending, setPending] = useState<string | null>(null);
+  // Files sent from this window by job, because the job record does not keep a file's exact text.
+  const sent = useRef(new Map<string, RecipeFile>());
 
   async function load() {
     setError('');
@@ -82,6 +93,7 @@ export function useJobs(state: ProjectState) {
     setError('');
     try {
       const job = await api.startJob(state.latest!.project.project_id, body);
+      if (recipe) sent.current.set(job.job_id, recipe);
       setPending(null);
       setRecipe(null);
       setOpen(false);
@@ -112,6 +124,17 @@ export function useJobs(state: ProjectState) {
       setError((e as Error).message);
     }
   }
+  /** Opens the form with the settings of a job that ran out of time, and a longer limit. */
+  function retry(job: JobData) {
+    const { chordal_mm, angular_rad } = (job.params.tolerance ?? {}) as Record<string, number | undefined>;
+    if (chordal_mm !== undefined) setChordal(String(chordal_mm));
+    if (angular_rad !== undefined) setAngular(String(angular_rad));
+    setType(job.job_type as Offered);
+    setRecipe(sent.current.get(job.job_id) ?? null);
+    setMinutes(String(longerLimit(job)));
+    setError('');
+    setOpen(true);
+  }
   function close() {
     setOpen(false);
     setPending(null);
@@ -120,7 +143,7 @@ export function useJobs(state: ProjectState) {
 
   return {
     ...{ open, setOpen, types, kind, type, setType, recipe, choose, chordal, setChordal, angular, setAngular },
-    ...{ minutes, setMinutes, limit, tolerance, ready, busy, error, setError, pending, load, start, close },
+    ...{ minutes, setMinutes, limit, tolerance, ready, busy, error, setError, pending, load, start, retry, close },
   };
 }
 export type JobFormState = ReturnType<typeof useJobs>;

@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import { jobBody } from './api';
-import { readRecipe } from './useJobs';
+import { jobBody, type JobData } from './api';
+import { longerLimit, readRecipe } from './useJobs';
 
 const recipe = '{"schema_version": "ves.cad.recipe.v1", "slug": "box", "purpose": "synthetic_test", "size": 10.0}';
 
@@ -22,4 +22,13 @@ test('a file that is not a recipe is refused with a reason', async () => {
   }
   const large = new File([' '.repeat(1024 * 1024 + 1)], 'c.json');
   await expect(readRecipe(large)).rejects.toThrow('over 1 MiB');
+});
+
+test('only a job stopped by its time limit is offered a longer one, up to an hour', () => {
+  const job = (timeout_s: number, code = 'timeout', job_type = 'cad-recipe', status = 'failed') =>
+    longerLimit({ timeout_s, job_type, status, error: { code, message: '' } } as JobData);
+  expect([1, 45, 120, 600, 2400, 3599, 3600].map((s) => job(s))).toEqual([1, 2, 4, 20, 60, 60, null]);
+  expect(job(600, 'worker_crashed')).toBeNull();
+  expect(job(600, 'timeout', 'mock')).toBeNull();
+  expect(job(600, 'timeout', 'cad-recipe', 'queued')).toBeNull();
 });

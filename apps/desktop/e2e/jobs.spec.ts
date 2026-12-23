@@ -135,6 +135,27 @@ test('a refused job says why, and a changed project does not lose the form', asy
   await expect(notice(page)).toHaveText('Started Build CAD part on revision 1.');
 });
 
+test('a job stopped by its time limit offers a longer one', async ({ page }) => {
+  test.setTimeout(120_000);
+  const id = await openJobs(page, 'Time limit');
+  await page.getByRole('button', { name: 'New job' }).click();
+  await form(page).getByLabel('Recipe file').setInputFiles(BOX);
+  await form(page).getByLabel('Time limit in minutes').fill('0.02'); // One second, too short to load the CAD tools.
+  await form(page).getByRole('button', { name: 'Start job' }).click();
+  const stopped = page.getByRole('row', { name: /^Build CAD part synthetic-box Failed .*Stopped at its time limit of 1 second/ });
+  await expect(stopped).toBeVisible({ timeout: 30_000 });
+  await stopped.getByRole('button', { name: 'Try with 1 min' }).click();
+
+  // The same file is still there, so nothing has to be chosen again.
+  await expect(form(page)).toContainText('synthetic-box, revision 1.');
+  await expect(form(page).getByLabel('Time limit in minutes')).toHaveValue('1');
+  await form(page).getByRole('button', { name: 'Start job' }).click();
+  await expect(page.getByRole('row', { name: /^Build CAD part synthetic-box (Queued|Running|Succeeded)/ })).toBeVisible();
+  const [retried, first] = await jobs(page, id);
+  expect([first.timeout_s, retried.timeout_s]).toEqual([1, 60]);
+  expect(retried.params).toEqual(first.params);
+});
+
 test('a running job can be cancelled', async ({ page }) => {
   const id = await openJobs(page, 'Cancel');
   expect((await post(page, id, 0, '"job_type":"mock","params":{"seconds":90}')).status()).toBe(202);

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, type ApiError, type JobData, type Part } from './api';
 import { EMPTY, when } from './model';
-import { OFFERED, type JobFormState, type Offered } from './useJobs';
+import { longerLimit, OFFERED, type JobFormState, type Offered } from './useJobs';
 import { usePolled } from './usePolled';
 import type { ProjectState } from './useProject';
 
@@ -28,7 +28,12 @@ function jobStatus(job: JobData) {
   if (job.cancel_requested && active(job)) return 'Cancelling';
   return { queued: 'Queued', running: 'Running', succeeded: 'Succeeded', cancelled: 'Cancelled' }[job.status];
 }
+const duration = (seconds: number) => {
+  const [count, unit] = seconds % 60 ? [seconds, 'second'] : [seconds / 60, 'minute'];
+  return `${count} ${unit}${count === 1 ? '' : 's'}`;
+};
 function jobResult(job: JobData) {
+  if (job.error?.code === 'timeout') return `Stopped at its time limit of ${duration(job.timeout_s)}`;
   const files = job.artifacts.length;
   return [
     // A queued job keeps the error of the attempt before it.
@@ -118,6 +123,7 @@ export function Jobs({ state, form }: { state: ProjectState; form: JobFormState 
           <tbody>
             {data.map((job) => {
               const part = unplaced(job);
+              const longer = longerLimit(job);
               const recipe = job.params.recipe as { slug?: unknown } | undefined;
               return (
                 <tr key={job.job_id}>
@@ -137,6 +143,15 @@ export function Jobs({ state, form }: { state: ProjectState; form: JobFormState 
                     {active(job) && !job.cancel_requested && (
                       <button className="link" onClick={() => void cancel(job)}>
                         Cancel
+                      </button>
+                    )}
+                    {longer !== null && (
+                      <button
+                        className="link"
+                        disabled={form.busy || form.pending !== null}
+                        onClick={() => form.retry(job)}
+                      >
+                        Try with {longer} min
                       </button>
                     )}
                     {part && (

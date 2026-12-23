@@ -82,7 +82,10 @@ the window and kept in its memory. They are never uploaded or saved.
 1. Open the **Jobs** tab and press **New job**.
 2. Choose the job. **Build CAD part** needs a recipe file such as `fixtures/cad/box.json`. **Export to GLB**
    takes two tolerances; smaller values give smoother surfaces and larger files.
-3. Press **Start job**. The list shows its progress, and **Cancel** stops it.
+3. Check the **Time limit**. It starts at 10 minutes and can be up to 60.
+4. Press **Start job**. The list shows its progress, and **Cancel** stops it.
+
+A job that reaches its time limit says so, and offers to try again with twice the time.
 
 A finished recipe defines a part but does not place it. **Place at origin** puts one copy at the vehicle origin
 so that you can see it. That is a placement for viewing, not a fitted position.
