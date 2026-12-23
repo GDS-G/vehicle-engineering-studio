@@ -1117,7 +1117,9 @@ def test_recess_that_does_not_fit_is_refused_with_the_reason():
 
 
 def test_recess_that_takes_the_wrong_amount_is_refused(monkeypatch):
-    """A Boolean can return a valid solid of the wrong size, so the volume is worked out apart."""
+    """A Boolean can return a valid solid of the wrong size, so the depth is measured apart."""
+    from build123d import Plane, Solid
+
     from ves.cad import kernel
 
     combine = kernel._combine
@@ -1128,7 +1130,96 @@ def test_recess_that_takes_the_wrong_amount_is_refused(monkeypatch):
     monkeypatch.setattr(kernel, "_combine", lazy)
     monkeypatch.setattr(kernel, "_check_boolean", lambda *_: True)
     message = fails("boolean_mismatch", box(size=(40, 30, 10)), recess(), step_id="press")
-    assert "expected 600.000" in message
+    assert "0.000 mm deep" in message and "expected 3.000 mm" in message
+
+    def faulty(part):
+        def cut(op, target, tools):
+            result = combine(op, target, tools)
+            if abs(target[0].volume - 12000) < 1:  # the cut into the part, not the cutter
+                result = combine("cut", result, [part])
+            return result
+
+        monkeypatch.setattr(kernel, "_combine", cut)
+        return fails("boolean_mismatch", box(size=(40, 30, 10)), recess(), step_id="press")
+
+    assert "3.010 mm deep" in faulty(Solid.make_box(20, 10, 1, Plane((-10, -5, 6.99))))
+    # A strip of 0.1 mm beside the wall, outside the outline.
+    assert "expected 0.000 mm" in faulty(Solid.make_box(0.1, 10, 3, Plane((10, -5, 7))))
+
+
+def test_recess_does_not_open_into_a_hole_between_the_measured_lines():
+    block = box(size=(40, 30, 10))
+    for bottom, height in ((-1, 12), (-1, 9.5)):  # all the way through, and blind from behind
+        pin = {
+            "op": "extrude",
+            "id": "pin",
+            "profile": {"kind": "circle", "radius": 0.05},
+            "distance": height,
+            "placement": {"translation_mm": (1.3, 0.7, bottom)},
+        }
+        holed = {"op": "cut", "id": "holed", "target": "box", "tools": ["pin"]}
+        for angle in (PI / 2, 1.2):
+            step = recess(target="holed", wall_angle_rad=angle)
+            assert "floor opens into a hole" in fails("invalid_recess", block, pin, holed, step)
+
+
+def test_recess_names_a_plane_that_is_too_far_away_and_a_shared_wall():
+    block = box(size=(40, 30, 10))
+    far = {"translation_mm": (0, 0, 40), "rotation_xyzw": (1, 0, 0, 0)}
+    step = recess(wall_angle_rad=1.2, placement=far)
+    assert "Put the plane at the skin" in fails("invalid_recess", block, step)
+    beside = {"translation_mm": (5, 0, 10), "rotation_xyzw": (1, 0, 0, 0)}
+    second = recess("second", "press", (10, 6), 2, placement=beside)
+    message = fails("invalid_recess", block, recess(depth=2), second, step_id="second")
+    assert "a wall that is already there" in message
+
+
+def vehicle_sized_body() -> list[dict]:
+    """Two crossed lofts, about 4.6 by 1.8 by 1.3 m, with invented sizes."""
+
+    def closed(a, b, power, middle=0, count=32):
+        def bend(value):
+            return math.copysign(abs(value) ** (2 / power), value)
+
+        turns = [2 * PI * i / count + PI / 4 for i in range(count)]
+        ring = [(a * bend(math.cos(t)), middle + b * bend(math.sin(t))) for t in turns]
+        segments = []
+        for first in range(0, count, count // 4):
+            run = [ring[(first + i) % count] for i in range(1, count // 4 + 1)]
+            segments.append({"kind": "spline", "through": run[:-1], "to": run[-1]})
+        return {"kind": "curve", "start": ring[0], "segments": segments}
+
+    def loft(name, turn, axis, *sizes):
+        sections = []
+        for at, a, b, power in sizes:
+            shift = [0, 0, 0]
+            shift[axis] = at
+            place = {"translation_mm": shift, "rotation_xyzw": turn}
+            sections.append({"profile": closed(a, b, power, 700), "placement": place})
+        return {"op": "loft", "id": name, "sections": sections}
+
+    widths = [(-2400, 800), (-1600, 890), (0, 905), (1600, 880), (2400, 780)]
+    across = loft("across", (0.5, 0.5, 0.5, 0.5), 0, *((x, w, 900, 3.2) for x, w in widths))
+    lengths = [(-1000, 2250, 620), (0, 2320, 650), (1000, 2250, 620)]
+    along = loft("along", (H, 0, 0, H), 1, *((y, a, b, 3) for y, a, b in lengths))
+    outline = closed(750, 350, 4, count=48)
+    at = {"translation_mm": (0, 905, 750), "rotation_xyzw": (H, 0, 0, H)}
+    return [
+        across,
+        along,
+        {"op": "intersect", "id": "body", "target": "across", "tools": ["along"]},
+        recess("field", "body", depth=15, profile=outline, placement=at),
+    ]
+
+
+def test_recess_in_a_body_as_large_as_a_vehicle():
+    """Volumes of such a body are off by more than the recess may be."""
+    notes = {}
+    from ves.cad.kernel import evaluate
+
+    (part,) = evaluate(load_recipe(recipe(*vehicle_sized_body())), notes)
+    assert part.volume > 5e9
+    assert [found["depth_mm"] for found in notes["recesses"]] == [15]
 
 
 def test_kernel_failures_name_the_step_and_reason():

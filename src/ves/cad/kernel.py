@@ -114,7 +114,9 @@ ALONG_SHARES = tuple((i + 0.5) / 9 for i in range(9))
 ALONG_MM = 0.001
 RECESS_GRID = 12  # rays per direction over the outline
 RECESS_CLEAR_MM = 1.0  # how far the cutter reaches out of the skin
-RECESS_VOLUME_RELATIVE = 1e-5
+DEPTH_SPOTS = 600  # places inside and around a recess where its depth is measured
+DEPTH_BESIDE_MM = 0.05  # and as close as this to its walls, on both sides
+DEPTH_ERROR_MM = 1e-3
 
 
 _KNOWN_VOLUMES: deque = deque(maxlen=32)
@@ -1021,7 +1023,12 @@ def _recess_tool(step, body: Solid) -> tuple[Solid, list[Face], Vector]:
     ]
     spots = [spot for spot in spots if outline.is_inside(spot)]
     rim = outline.outer_wire()
-    spots += [rim.position_at(i / (8 * RECESS_GRID)) for i in range(8 * RECESS_GRID)]
+    # A ray in a wall that is already there would be read as the thickness, so stay just inside.
+    for index in range(8 * RECESS_GRID):
+        share = (index + 0.5) / (8 * RECESS_GRID)
+        at, along = rim.position_at(share), rim.tangent_at(share)
+        beside = Vector(along.Y, -along.X) * DEPTH_BESIDE_MM
+        spots += [spot for spot in (at + beside, at - beside) if outline.is_inside(spot)]
     rays = IntCurvesFace_ShapeIntersector()
     rays.Load(body.wrapped, 1e-7)
     walls = [_first_wall(rays, plane.from_local_coords(spot), inward) for spot in spots]
@@ -1043,7 +1050,15 @@ def _recess_tool(step, body: Solid) -> tuple[Solid, list[Face], Vector]:
     lean = math.pi / 2 - step.wall_angle_rad
     if lean > 1e-9:
         # The outline has its size at the placement's plane, so it is wider where the tool starts.
-        outline = Face(rim.offset_2d(-start * math.tan(lean), kind=Kind.INTERSECTION))
+        try:
+            outline = Face(rim.offset_2d(-start * math.tan(lean), kind=Kind.INTERSECTION))
+        except (RuntimeError, ValueError) as error:
+            raise CadError(
+                "invalid_recess",
+                f"Leaning walls change the outline by {abs(start * math.tan(lean)):.2f} mm between "
+                "the placement's plane and the skin, which the kernel cannot do here. Put the "
+                "plane at the skin, or use upright walls",
+            ) from error
     base = plane.from_local_coords(outline).moved(Location(inward * start))
     if lean > 1e-9:
         try:
@@ -1064,9 +1079,72 @@ def _recess_tool(step, body: Solid) -> tuple[Solid, list[Face], Vector]:
     return tool, sides, inward
 
 
+def _check_depth(plane: Plane, body: Solid, tool: Solid, depth: float, result: Solid):
+    """Measure along straight lines what the recess took away, inside its walls and around them.
+
+    A volume cannot show this on a vehicle body: its error, some millionths of the whole, is more
+    than a wrong recess would change.
+    """
+    rays = []
+    for solid in (body, tool, result):
+        rays.append(IntCurvesFace_ShapeIntersector())
+        rays[-1].Load(solid.wrapped, 1e-7)
+    local = tool.moved(plane.location.inverse())
+    low, size = local.bounding_box().min, local.bounding_box().size
+    rng = random.Random(CHECK_SEED)
+    spots = [
+        Vector(low.X + rng.uniform(-0.1, 1.1) * size.X, low.Y + rng.uniform(-0.1, 1.1) * size.Y)
+        for _ in range(DEPTH_SPOTS)
+    ]
+    rim = [edge for edge in local.edges() if abs(edge.center().Z - low.Z) < 1e-6]
+    for edge in rim:
+        for index in range(max(3, DEPTH_SPOTS // 4 // len(rim))):
+            share = (index + 0.5) / max(3, DEPTH_SPOTS // 4 // len(rim))
+            at, along = edge.position_at(share), edge.tangent_at(share)
+            beside = Vector(along.Y, -along.X) * DEPTH_BESIDE_MM
+            spots += [Vector(at.X, at.Y) + beside, Vector(at.X, at.Y) - beside]
+    for spot in spots:
+        at = plane.from_local_coords(spot)
+        before, cutter, after = (_first_wall(ray, at, plane.z_dir) for ray in rays)
+        expected = before
+        if before and cutter and cutter[0] < before[0] < cutter[1]:
+            expected = min(before[0] + depth, cutter[1]), before[1]
+        if (after is None) != (expected is None) or (
+            after and max(abs(a - b) for a, b in zip(after, expected, strict=True)) > DEPTH_ERROR_MM
+        ):
+            place = f"({spot.X:.2f}, {spot.Y:.2f}) of its plane"
+            if before and not after:
+                raise CadError("invalid_recess", f"The recess goes through the part at {place}")
+            deep = after[0] - before[0] if before else 0.0
+            wanted = expected[0] - before[0] if before else 0.0
+            raise CadError(
+                "boolean_mismatch",
+                f"The recess is {deep:.3f} mm deep at {place}; expected {wanted:.3f} mm",
+            )
+
+
 def _closed_line(edges: list[Edge]) -> bool:
     wires = Wire.combine(edges, ALONG_MM) if edges else []
     return len(wires) == 1 and wires[0].is_closed
+
+
+def _open_floor(solid: Solid, walls: Shape, floor: Shape, inward: Vector) -> tuple[list, list]:
+    """The faces of the floor that are seen from outside, and their edges with no wall or floor."""
+    rays, faces = IntCurvesFace_ShapeIntersector(), []
+    rays.Load(solid.wrapped, 1e-7)
+
+    def seen(place) -> bool:
+        wall = _first_wall(rays, Vector(*place), inward)
+        return wall is not None and abs(wall[0]) <= DEPTH_ERROR_MM
+
+    for face in solid.faces():
+        if all(_runs_along(edge, floor) for edge in face.edges()) and any(
+            seen(at) for at, _, _ in _round_places(face)
+        ):
+            faces.append(face)
+    edges = [edge for face in faces for edge in face.edges()]
+    alone = [edge for edge in edges if sum(edge.is_same(other) for other in edges) == 1]
+    return faces, [edge for edge in alone if not _runs_along(edge, walls)]
 
 
 def _is_walled(solid: Solid, foot: list[Edge], sides: list[Face], inward: Vector) -> bool:
@@ -1110,16 +1188,7 @@ def _recess(step, solids: list[Solid], notes: dict) -> list[Solid]:
     _check_boolean("cut", [body], cutter, result)
     if len(cutter) != 1 or len(result) != 1:
         raise CadError("invalid_recess", "The recess would cut the part into pieces")
-    removed = _volume([body]) - _volume(result)
-    if step.wall_angle_rad > math.pi / 2 - 1e-9:
-        expected = profile_face(step.profile).area * step.depth
-    else:
-        expected = _volume(_combine("intersect", [body], cutter))
-    if abs(removed - expected) > max(MIN_VOLUME_MM3, RECESS_VOLUME_RELATIVE * expected):
-        raise CadError(
-            "boolean_mismatch",
-            f"The recess took away {removed:.3f} mm3; expected {expected:.3f} mm3",
-        )
+    _check_depth(Plane(location(step.placement)), body, tool, step.depth, result[0])
     walls, skin, floor = Compound(sides), _skin([body]), _skin([moved])
 
     def lines(solid, other):
@@ -1131,11 +1200,18 @@ def _recess(step, solids: list[Solid], notes: dict) -> list[Solid]:
         and _closed_line(foot)
         and _is_walled(result[0], foot, sides, inward)
     ):
-        raise CadError("invalid_recess", "The recess has no closed rim and floor in the skin")
+        raise CadError(
+            "invalid_recess",
+            "The recess has no closed rim and floor in the skin. Its outline may touch the edge of "
+            "the part or a wall that is already there",
+        )
+    ground, gaps = _open_floor(result[0], walls, floor, inward)
+    if gaps:
+        at = ", ".join(f"{v:.2f}" for v in gaps[0].position_at(0.5))
+        raise CadError("invalid_recess", f"The floor opens into a hole of the part at ({at}) mm")
     slant = max(
         math.acos(min(1.0, abs(normal.dot(inward))))
-        for face in result[0].faces()
-        if all(_runs_along(edge, floor) for edge in face.edges())
+        for face in ground
         for _, _, normal in _round_places(face)
     )
     notes["recesses"].append(

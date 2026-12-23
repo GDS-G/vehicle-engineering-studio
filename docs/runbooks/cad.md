@@ -185,11 +185,16 @@ region and the count still apply. A step named only here does not count as used.
   narrower further in. The outline then has its stated size in the plane of the placement, so put that plane at the skin.
 - **Stepped frame of an opening** (return, flat flange, second return): two recesses, the second with a smaller outline and the first as
   its target. Its `depth` counts from the floor of the first.
-- **Checks:** the material taken away must equal outline area times depth; with leaning walls, the part of the cutter inside the
-  solid. Rim and foot must each be one closed line with material beside it. Rounds are measured like those of a `fillet`.
+- **Checks:** the depth is measured along straight lines at 600 places inside and around the outline and on both sides of every wall,
+  and must be right within 0.001 mm. Volumes are not used: on an invented body of 4.6 m the error of a volume, about 2 millionths,
+  was more than the check allowed, and correct recesses were refused. A wrong spot smaller than
+  the space between the lines can escape this check; on a door field of 1500 x 700 mm they are about 50 mm apart on average. The floor must not open
+  into a hole of the part. Rim and foot must each be one closed line with material beside it. Rounds are measured like those of a `fillet`.
 - **`invalid_recess`** means that the recess does not fit: it goes through the part, the outline reaches the edge of the skin, leaning
   walls meet above the floor, or a radius leaves nothing of a wall. The message says which.
 - **Known limit:** a rim or foot that crosses a **sharp** crease can often not be rounded. Give the crease a radius with a `corner`.
+- **Also refused, although possible in principle:** 6 mm rounds on a 20 mm deep recess across two creases of 20 and 30 mm radius, and
+  a second recess that shares a wall with the first.
 - Raised shapes are not covered yet.
 
 **Time:** two recesses with rounds on an invented skin with a rounded crease took about 110 s. About 45 s of that is the search for
