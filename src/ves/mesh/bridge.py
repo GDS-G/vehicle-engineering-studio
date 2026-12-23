@@ -20,7 +20,15 @@ from ves.mesh.job import MeshJob, Tolerance, write_job
 from ves.mesh.tessellate import PartShape, build_job
 from ves.mesh.toolchain import BLENDER_VERSION, ToolchainError, find_blender, find_validator
 
-WORKER = Path(__file__).resolve().parents[3] / "workers" / "blender_export.py"
+
+def _find_worker() -> Path:
+    """The wheel ships the script beside this module. A source checkout keeps it in workers/."""
+    here = Path(__file__).resolve()
+    packaged = here.with_name("blender_export.py")
+    return packaged if packaged.is_file() else here.parents[3] / "workers" / packaged.name
+
+
+WORKER = _find_worker()
 # Only what the process needs to start. Tokens and other settings never reach Blender.
 MEMORY_MB = 8192
 _PASSED = ("PATH", "SYSTEMROOT", "WINDIR", "LANG", "LD_LIBRARY_PATH", "NUMBER_OF_PROCESSORS")
@@ -133,7 +141,7 @@ def run_blender(
     if blender is None:
         raise ToolchainError("VES_BLENDER_PATH is not set. See docs/runbooks/blender.md")
     if not worker.is_file():
-        raise BridgeError("Blender worker not found; run from a source checkout")
+        raise BridgeError(f"Blender worker not found: {worker}")
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     job_path, glb = output / "job.json", output / "assembly.unverified.glb"

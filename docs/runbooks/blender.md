@@ -44,6 +44,10 @@ different axes. It exits with 1 if any check fails. The output folder must not e
 A run that fails after the folder is created still writes `report.json`, with `"status": "fail"` and
 either findings or an `error`. Use a new folder for each attempt; an existing one is never reused.
 
+`test_mesh_package.py` builds the wheel and installs it in a new environment with the locked
+dependencies, so it needs `uv` and either a filled cache or network access. The bridge tests also build
+the rim and loft from `fixtures/cad/` with the CAD worker and export them from their BREP files.
+
 Tests that need Blender skip when `VES_BLENDER_PATH` is unset. Set `VES_REQUIRE_BLENDER=1` to make
 that a failure, as CI does.
 
@@ -68,7 +72,8 @@ nothing proves that the right shape was supplied.
 2. `job.py` defines the job. It stays in millimetres, X forward, Y left, Z up, with parent-local
    transforms.
 3. `workers/blender_export.py` runs in a separate Blender process with a time limit, an empty user
-   profile and no VES tokens. It runs no code from the project.
+   profile and no VES tokens. It runs no code from the project. The wheel carries the same file as
+   `ves/mesh/blender_export.py`, and the bridge uses that copy when it is installed.
 4. The worker converts millimetres to metres. Blender's exporter converts Z-up to Y-up. Each happens
    once: a VES point `(x, y, z)` mm appears at `(x, z, -y) / 1000`.
 5. `check.py` reads the GLB with the Python standard library and compares it with the source.
@@ -114,5 +119,4 @@ unknown extensions or unused meshes, is a finding.
 - The job holds all geometry as JSON text. In the same trial
   325,656 triangles took 17.5 MB and about 30 s in all on Linux. A full vehicle is not measured.
 - Windows has no memory limit, only the time limit and cancellation.
-- The worker is found in a source checkout and is not part of the built Python package.
 - The synthetic assembly is not a vehicle, and a pass does not approve one.

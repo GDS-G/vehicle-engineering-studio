@@ -3,9 +3,12 @@ on:
   pull_request:
     paths:
       - 'src/ves/assembly.py'
+      - 'src/ves/cad/**'
       - 'src/ves/mesh/**'
       - 'workers/**'
       - 'tests/mesh/**'
+      - 'fixtures/cad/**'
+      - 'pyproject.toml'
       - 'uv.lock'
       - '.github/workflows/blender.yml'
   workflow_dispatch:

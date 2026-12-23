@@ -6,11 +6,21 @@ import json
 import math
 import os
 import sys
+from pathlib import Path
+from uuid import UUID
 
 import pytest
 from mesh_support import DAMAGE, UNREADABLE, damaged
 
-from ves.assembly import SourceArtifact, inspect_assembly, world_transforms
+from ves.assembly import (
+    Assembly,
+    PartInstance,
+    SourceArtifact,
+    Transform,
+    inspect_assembly,
+    world_transforms,
+)
+from ves.cad.worker import run_recipe
 from ves.mesh import bridge
 from ves.mesh.bridge import BridgeError, export_assembly, run_blender, run_validator
 from ves.mesh.check import GlbError, check_glb
@@ -25,14 +35,7 @@ pytestmark = [
     ),
 ]
 
-
-@pytest.fixture(scope="module")
-def blender():
-    if not os.environ.get("VES_BLENDER_PATH"):
-        # CI sets VES_REQUIRE_BLENDER, so a broken setup cannot pass as a skip.
-        if os.environ.get("VES_REQUIRE_BLENDER"):
-            pytest.fail("VES_REQUIRE_BLENDER is set but VES_BLENDER_PATH is not")
-        pytest.skip("VES_BLENDER_PATH is not set; see docs/runbooks/blender.md")
+CAD_FIXTURES = Path(__file__).parents[2] / "fixtures" / "cad"
 
 
 @pytest.fixture(scope="module")
@@ -172,6 +175,66 @@ def test_report_names_the_verified_brep(blender, tmp_path):
     sources = {s["slug"]: (s["brep"], s["verified"]) for s in report["cad_sources"]}
     assert sources["arm"] == (digest, True) and sources["hub"] == (None, False)
     assert digest in (tmp_path / "out" / "job.json").read_text("utf-8")
+
+
+@pytest.fixture(scope="module")
+def cad_parts(tmp_path_factory):
+    """The committed CAD fixtures, built by the CAD worker and read back from their BREP files."""
+    folder = tmp_path_factory.mktemp("cad")
+    results, shapes = {}, {}
+    for name in ("rim", "loft"):
+        result = run_recipe(CAD_FIXTURES / f"{name}.json", folder / name)
+        brep = next(a for a in result.report.artifacts if a.role == "brep")
+        shape = load_brep(result.part, result.output / brep.file)
+        assert shape.brep_sha256 == brep.sha256
+        results[name] = result
+        shapes[result.part.part_id, result.part.revision] = shape
+
+    def place(number, name, parent, translation, rotation):
+        part = results[name].part
+        return PartInstance(
+            instance_id=UUID(int=number),
+            slug=f"{name}-{number}",
+            part_id=part.part_id,
+            part_revision=part.revision,
+            parent_id=UUID(int=parent) if parent else None,
+            transform=Transform(translation_mm=translation, rotation_xyzw=rotation),
+        )
+
+    half = math.sqrt(0.5)
+    assembly = Assembly(
+        parts=[r.part for r in results.values()],
+        instances=[
+            place(1, "loft", None, (900, 0, 350), (0, 0, 0, 1)),
+            place(2, "rim", 1, (400, 700, -30), (0, 0, 0, 1)),
+            place(3, "rim", 1, (400, -700, -30), (0, 0, 1, 0)),  # Outboard faces -Y.
+            place(4, "loft", 2, (0, 150, 260), (half, 0, 0, half)),
+        ],
+    )
+    return assembly, shapes, results
+
+
+def test_cad_worker_parts_tessellate_to_their_reported_volume(cad_parts):
+    assembly, shapes, results = cad_parts
+    # Nothing is mated here, so open sockets are the only expected remark.
+    assert {f.rule for f in inspect_assembly(assembly)} == {"socket-open"}
+    parts = {p.slug: p for p in build_job(assembly, shapes).parts}
+    for result in results.values():
+        part = parts[result.part.slug]
+        assert volume(part) == pytest.approx(result.report.measured.volume_mm3, rel=0.01)
+
+
+def test_cad_worker_parts_export_as_verified_sources(blender, cad_parts, tmp_path):
+    assembly, shapes, results = cad_parts
+    report = export_assembly(assembly, shapes, tmp_path / "out")
+    assert report["findings"] == [] and report["status"] == "pass"
+    assert report["instances"] == 4 and report["meshes"] == 2
+    expected = {
+        r.part.slug: next(a.sha256 for a in r.report.artifacts if a.role == "brep")
+        for r in results.values()
+    }
+    assert {s["slug"]: s["brep"] for s in report["cad_sources"]} == expected
+    assert all(s["verified"] is True for s in report["cad_sources"])
 
 
 def failure(folder) -> dict:
