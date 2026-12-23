@@ -164,11 +164,16 @@ off on trimmed curved solids. On an invented 5.3 m ruled body with three holes, 
 1.8e-4 mm after read-back, so a good file was refused. It is now below 1e-6 mm, and the read-back limits are unchanged. A
 5 mm cavity in that body is still refused.
 
-**Bounds** come from the distance between the part and six planes outside it. The kernel's own box can be too
-large: a sphere of radius 5 mm with a second sphere cut from its top reported 8.34 mm, or 5.0 mm for another turn of
-the spheres, instead of 3.5 mm. Known cases are now within 1e-6 mm. On 232 random curved solids no
-sampled surface point lay more than 1e-5 mm outside. A run stops with `kernel_error` if any edge point does by 0.001 mm.
-Measuring takes up to about 0.6 s per solid.
+**Bounds** come from points on the part. A mesh with 0.05 mm deviation (0.01% of the size of a part over
+500 mm, 0.1% below 50 mm) finds the candidates, and each is moved uphill to its peak on the exact edge or face. The kernel's own
+answers were not good enough: its box was up to 4.8 mm too large on trimmed curved parts, and its distance
+search was 5.6 mm too small on a smooth loft. Limits:
+
+- Known answers are met within 1e-6 mm. On 179 random curved parts no sampled point lay more than 1e-5 mm outside.
+- A bump lower than the mesh deviation can be missed.
+- Where two curved faces meet, the kernel's edge is approximate, so the bounds there are too.
+- A run stops with `kernel_error` if a search does not settle, or a mesh point on a face lies over 0.01 mm outside.
+- Time: 0.1 to 0.8 s for the test parts, up to 1.8 s for random lofts, 3.4 s for a panel with 1,800 holes.
 
 ### Unions, cuts and intersections
 

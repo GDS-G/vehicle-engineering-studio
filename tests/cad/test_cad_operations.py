@@ -792,24 +792,118 @@ def test_bounds_of_tilted_curved_parts_are_exact():
         assert exact_extent((Rot(20, 30, 0) * shape).solid()) == [*(-h for h in half), *half]
 
 
-def test_bounds_that_leave_out_the_part_are_refused(monkeypatch):
-    from build123d import Box
+def smooth_loft(*sections):
+    """Sections as (profile, y, z, turn about x). A reviewer found both bodies below too small."""
+    placed = [
+        {
+            "profile": profile,
+            "placement": {
+                "translation_mm": (0, y, z),
+                "rotation_xyzw": (turn, 0, 0, math.sqrt(1 - turn * turn)),
+            },
+        }
+        for profile, y, z, turn in sections
+    ]
+    return solids({"op": "loft", "id": "body", "ruled": False, "sections": placed})[0]
 
-    from ves.cad import kernel
 
-    class Far:
-        def __init__(self, *_):
-            pass
+def arcs(*points):
+    pairs = zip(points[1::2], [*points[2::2], points[0]], strict=True)
+    segments = [{"kind": "arc", "through": a, "to": b} for a, b in pairs]
+    return {"kind": "curve", "start": points[0], "segments": segments}
 
-        def IsDone(self):
-            return True
 
-        def Value(self):
-            return kernel.BOUNDS_MARGIN_MM + 1
+def ellipse(x, y):
+    return {"kind": "ellipse", "x_radius": x, "y_radius": y}
 
-    monkeypatch.setattr(kernel, "BRepExtrema_DistShapeShape", Far)
-    with pytest.raises(CadError, match="leave out a point"):
-        kernel.exact_bounds(Box(10, 10, 10).solid())
+
+def reviewed_lofts():
+    turns = (-0.011009522, 0.005831593, -0.066953018, -0.054689568, -0.015889794)
+    rings = (
+        ((239, 0), (110, 128), (-100, 125), (-244, 0), (-101, -136), (115, -139)),
+        ((283, 0), (145, 175), (-159, 156), (-246, 0), (-144, -167), (132, -146)),
+        ((293, 0), (133, 188), (-162, 175), (-308, 0), (-169, -170), (138, -157)),
+        ((280, 0), (158, 157), (-129, 178), (-317, 0), (-133, -150), (154, -162)),
+        ((241, 0), (96, 150), (-119, 123), (-226, 0), (-123, -129), (101, -124)),
+    )
+    sides, heights = (-10, 24, -30, 22, -10), (0, 342, 685, 1027, 1370)
+    sections = zip([arcs(*ring) for ring in rings], sides, heights, turns, strict=True)
+    first = smooth_loft(*sections)
+    second = smooth_loft(
+        (ellipse(36, 30), 4, 0, -0.050358999),
+        (ellipse(46, 33), 0, 27, 0.064877281),
+        (ellipse(50, 30), 1, 55, 0.023037487),
+        (ellipse(46, 34), 1, 82, 0.011176749),
+        (ellipse(36, 21), -2, 109, -0.069042158),
+    )
+    return first, second
+
+
+def test_bounds_of_smooth_lofts_are_not_too_small():
+    """The kernel's distance search missed the farthest point by 5.6 mm and by 0.22 mm."""
+    from build123d import Box, Pos
+
+    from ves.cad.kernel import _combine, exact_bounds
+
+    for body, old in zip(reviewed_lofts(), (235.97, 35.14), strict=True):
+        top = exact_bounds(body)[1][1]
+        assert top > old + 0.2
+        # Cutting the part proves it: material just below the top, none just above.
+        size = 2000
+        for shift, found in ((-0.01, True), (0.001, False)):
+            slab = (Pos(0, top + shift + size / 2, 0) * Box(size, size, 2 * size)).solid()
+            assert bool(_combine("intersect", [body], [slab])) == found
+
+
+def test_bounds_find_the_top_of_an_edge_wherever_it_is_sampled():
+    """The same slanted cut through a cylinder, turned so that its top moves along the edge."""
+    from build123d import Box, Cylinder, Pos, Rot
+
+    from ves.cad.kernel import _combine, exact_bounds
+
+    for turn in range(0, 180, 9):
+        keep = (Rot(20, 0, 0) * Pos(0, 0, -20) * Box(60, 60, 40)).solid()
+        rod = (Rot(0, 0, turn) * Cylinder(5, 24)).solid()
+        low, high = exact_bounds(_combine("intersect", [rod], [keep])[0])
+        assert high[2] == pytest.approx(5 * math.tan(math.radians(20)), abs=1e-6)
+        assert [*low, *high[:2]] == pytest.approx([-5, -5, -12, 5, 5], abs=1e-6)
+
+
+def test_bounds_do_not_change_the_part():
+    """A mesh stored on the part would end up in part.brep."""
+    from OCP.BRep import BRep_Tool
+    from OCP.TopLoc import TopLoc_Location
+
+    from ves.cad.kernel import exact_bounds
+
+    body = solids(box())[0]
+    ball = smooth_loft(
+        (ellipse(9, 5), 0, 0, 0), (ellipse(7, 6), 0, 9, 0), (ellipse(5, 5), 1, 20, 0)
+    )
+    for shape in (body, ball):
+        exact_bounds(shape)
+        assert all(
+            BRep_Tool.Triangulation_s(f.wrapped, TopLoc_Location()) is None for f in shape.faces()
+        )
+
+
+def test_bounds_are_refused_when_a_climb_does_not_settle():
+    from OCP.gp import gp_Pnt
+
+    from ves.cad.kernel import _climb_face
+
+    class Endless:
+        """A plane that rises for ever, so no highest point exists."""
+
+        def Value(self, u, v):
+            return gp_Pnt(u, v, u)
+
+        def D2(self, u, v, point, du, dv, duu, dvv, duv):
+            du.SetCoord(1, 0, 1)
+            dv.SetCoord(0, 1, 0)
+
+    with pytest.raises(CadError, match="could not be measured"):
+        _climb_face(Endless(), lambda u, v: True, 3, 1, (0.0, 0.0))
 
 
 def long_ruled_body():
