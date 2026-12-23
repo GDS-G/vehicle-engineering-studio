@@ -12,7 +12,7 @@ from uuid import uuid4
 
 import pytest
 
-from ves.assembly import Assembly, MaterialSlot
+from ves.assembly import Assembly, Bounds, Finding, MaterialSlot
 from ves.cad.fixtures import fixture_text
 from ves.contracts import Command, CreateProject, JobRequest
 from ves.jobs import JobFailure, JobRunner, JobService
@@ -82,13 +82,14 @@ def test_only_an_unambiguous_assembly_is_exportable():
 
 
 def test_missing_tools_are_named(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)  # The relative path exists here, but not where workers start.
     tool = tmp_path / "tool"
     tool.touch()
     for name in job_type.TOOLS:
         monkeypatch.setenv(name, str(tool))
     assert job_type.check_ready() is None
     for name in job_type.TOOLS:
-        for value in ("", " ", str(tmp_path / "absent"), str(tmp_path)):
+        for value in ("", " ", str(tmp_path / "absent"), str(tmp_path), "tool"):
             monkeypatch.setenv(name, value)
             assert job_type.check_ready().startswith(name)
         monkeypatch.setenv(name, str(tool))
@@ -148,13 +149,16 @@ def test_each_export_error_becomes_a_job_error(context, monkeypatch, error, code
 
 
 def finding(number) -> dict:
-    return {"code": "position", "message": f"Part {number} moved", "subjects": []}
+    found = Finding(
+        rule="position", severity="error", subject_ids=[], message=f"Part {number} moved"
+    )
+    return found.model_dump(mode="json")
 
 
 @pytest.mark.parametrize(
     "report, code, message",
     [
-        ({"status": "fail", "findings": [finding(1)]}, "export_check_failed", "Part 1 moved"),
+        ({"status": "fail", "findings": [finding(1)]}, None, "position: Part 1 moved"),
         ({"status": "fail", "findings": [finding(n) for n in range(9)]}, None, "and 4 more"),
         ({"status": "fail", "findings": []}, None, "glTF Validator reported errors"),
         ({"status": "pass", "gltf_validator": "not_run"}, "toolchain_error", "did not run"),
@@ -185,6 +189,23 @@ def test_a_missing_or_damaged_brep_file_is_named(context):
     found = failure(context)
     assert found.code == "artifact_corrupt" and "block revision 1" in found.message
     assert not context.output.exists()
+
+
+@needs_cad
+def test_a_kernel_error_is_final(context, monkeypatch):
+    from OCP.Standard import Standard_NumericError
+
+    def fail(*_args, **_options):
+        raise error
+
+    monkeypatch.setattr(job_type, "load_shapes", fail)
+    error = Standard_NumericError("What happened")
+    found = failure(context)
+    assert (found.code, found.retryable) == ("invalid_geometry", False)
+    assert "Standard_NumericError" in found.message and "What happened" in found.message
+    error = KeyError("a mistake in VES")  # Never blamed on the geometry.
+    with pytest.raises(KeyError):
+        job_type.build(context)
 
 
 # --- Real exports --------------------------------------------------------------------------------
@@ -250,8 +271,8 @@ def test_what_cannot_be_exported_is_refused_at_submission(empty, monkeypatch):
     empty.edit("define_part", source)
     assert empty.refused().code == "not_exportable"
     empty.edit("attach_component", placed(source))
-    bad = {"tolerance": {"chordal_mm": 0}}
-    assert empty.refused(params=bad).code == "invalid_params"
+    for bad in ({"chordal_mm": 0}, {"chordal_mm": 1e-9}, {"angular_rad": 1e-9}):
+        assert empty.refused(params={"tolerance": bad}).code == "invalid_params"
     monkeypatch.delenv("VES_BLENDER_PATH")
     error = empty.refused()
     assert (error.code, error.status) == ("adapter_unavailable", 503)
@@ -299,6 +320,20 @@ def test_a_placed_cad_part_becomes_a_checked_glb(bench):
 
     fine = bench.run(params={"tolerance": {"chordal_mm": 0.05, "angular_rad": 0.05}})
     assert fine.report["triangles"] > done.report["triangles"]
+
+
+def test_a_real_export_that_fails_its_check(bench, context, monkeypatch):
+    def wrong(_shape):
+        return Bounds(minimum_mm=(0, 0, 0), maximum_mm=(1, 1, 1))
+
+    monkeypatch.setattr("ves.mesh.tessellate.exact_bounds", wrong)
+    context.assembly = bench.head.assembly
+    context.artifact_root = bench.service.artifacts.root
+    found = failure(context)
+    assert (found.code, found.retryable) == ("export_check_failed", False)
+    assert found.message.startswith("cad-bounds: ")
+    assert not (context.output / "assembly.glb").exists()
+    assert json.loads((context.output / "report.json").read_text("utf-8"))["status"] == "fail"
 
 
 def test_a_preliminary_part_is_named_in_the_report(bench):

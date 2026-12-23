@@ -4356,33 +4356,33 @@
     "blender-export": {
       "params": {
         "$defs": {
-          "Tolerance": {
+          "ExportTolerance": {
             "additionalProperties": false,
-            "description": "Requested tessellation limits: absolute chordal distance and angle between facets.",
+            "description": "Finer meshes than this only cost time, and the CAD kernel fails far below it.",
             "properties": {
               "angular_rad": {
                 "default": 0.2,
-                "exclusiveMinimum": 0,
                 "maximum": 1.5707963267948966,
+                "minimum": 0.01,
                 "title": "Angular Rad",
                 "type": "number"
               },
               "chordal_mm": {
                 "default": 0.5,
-                "exclusiveMinimum": 0,
                 "maximum": 100,
+                "minimum": 0.001,
                 "title": "Chordal Mm",
                 "type": "number"
               }
             },
-            "title": "Tolerance",
+            "title": "ExportTolerance",
             "type": "object"
           }
         },
         "additionalProperties": false,
         "properties": {
           "tolerance": {
-            "$ref": "#/$defs/Tolerance"
+            "$ref": "#/$defs/ExportTolerance"
           }
         },
         "title": "BlenderExportParams",

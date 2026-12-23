@@ -7,9 +7,11 @@ build runs only in a job worker process.
 from __future__ import annotations
 
 import json
+import math
 import os
 import tempfile
 from pathlib import Path
+from typing import Annotated
 
 from pydantic import Field
 
@@ -33,16 +35,24 @@ RETRYABLE = {
 }
 
 
+class ExportTolerance(Tolerance):
+    """Finer meshes than this only cost time, and the CAD kernel fails far below it."""
+
+    chordal_mm: Annotated[float, Field(ge=0.001, le=100, allow_inf_nan=False)] = 0.5
+    angular_rad: Annotated[float, Field(ge=0.01, le=math.pi / 2, allow_inf_nan=False)] = 0.2
+
+
 class BlenderExportParams(Contract):
-    tolerance: Tolerance = Field(default_factory=Tolerance)
+    tolerance: ExportTolerance = Field(default_factory=ExportTolerance)
 
 
 def check_ready() -> str | None:
     """What this computer still needs, or None. Versions are checked when the job runs."""
     for name in TOOLS:
         value = os.environ.get(name, "").strip()
-        if not value or not Path(value).is_file():
-            return f"{name} must point to the pinned tool. See docs/runbooks/blender.md"
+        # Workers start in another folder, where a relative path means something else.
+        if not value or not Path(value).is_absolute() or not Path(value).is_file():
+            return f"{name} must be the full path of the pinned tool. See docs/runbooks/blender.md"
     return None
 
 
@@ -93,7 +103,7 @@ def load_shapes(assembly: Assembly, artifact_root: Path) -> dict:
 
 
 def summarize(findings: list[dict]) -> str:
-    lines = [f"{f['code']}: {f['message']}" for f in findings[:SHOWN_FINDINGS]]
+    lines = [f"{f['rule']}: {f['message']}" for f in findings[:SHOWN_FINDINGS]]
     if len(findings) > SHOWN_FINDINGS:
         lines.append(f"and {len(findings) - SHOWN_FINDINGS} more in report.json")
     return "; ".join(lines) or "The glTF Validator reported errors. See report.json"
@@ -146,6 +156,12 @@ def build(context) -> dict:
         raise JobFailure("invalid_geometry", str(error)) from error
     except OSError as error:  # A full disk, or a file held open by another program.
         raise JobFailure("file_error", str(error), True) from error
+    except Exception as error:
+        # Kernel errors share no base class in Python. The same shape always fails the same way.
+        if not type(error).__module__.startswith("OCP."):
+            raise
+        message = f"The CAD kernel failed: {type(error).__name__} {error}".strip()
+        raise JobFailure("invalid_geometry", message) from error
     if report["status"] != "pass":
         raise JobFailure("export_check_failed", summarize(report["findings"]))
     if report["gltf_validator"] == "not_run":
