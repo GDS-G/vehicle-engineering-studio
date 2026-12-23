@@ -1096,7 +1096,7 @@
         "contracts/",
         "src/ves/jobs.py"
       ],
-      "next_action": "PR 66 fixes K53-1 (high) from PR 53. Both are judged together against main. PR 58 waits for that review."
+      "next_action": "PR 53 and PR 66 passed review together; K53-1 is closed. PR 58 brings them into main. Then the limit for very thin contacts goes into the CAD runbook."
     },
     {
       "id": "VES-0023",
