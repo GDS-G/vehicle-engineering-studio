@@ -1,0 +1,37 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 128 at 7fc5ee2: pass once CI is green. G128-1 to G128-3 are closed.",
+    "PR 129 (merged at 87452d1) contains only reviewed work."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr128-review.md"
+  ],
+  "tests": [
+    {
+      "command": "3600 rendered ridges read for their direction (PR 128 at 7fc5ee2)",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "On main, volume, area and centre of mass of plates with closed smooth outlines can be wrong by up to 62%.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Retest the next heads of PR 123 and 127",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "40c792b3-a95c-43d3-820c-e9200ed0950f",
+  "timestamp_utc": "2026-12-23T21:57:40.382408+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "f61a5e4fd5a24fccb0c4019f71d18bfb04132971",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
