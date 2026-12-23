@@ -5,13 +5,15 @@ After a wanted change of the curve, write its results again: python tests/test_o
 
 import json
 import math
+import random
+import time
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
 from ves.generators.curves import interpolate
-from ves.outline import Outline, check_line, curve, half_widths
+from ves.outline import Outline, check_line, crossing, curve, half_widths
 
 CURVES = Path(__file__).parents[1] / "fixtures/generators/invented-curves.json"
 SIDE = [[2200, 300], [2150, 700], [900, 950], [300, 1400], [-900, 1420], [-1900, 950], [-2300, 350]]
@@ -172,6 +174,46 @@ def test_plan_with_a_flat_nose_is_accepted_and_a_wild_bulge_is_not():
     with pytest.raises(ValidationError, match="add a point there"):
         Outline.model_validate(outline(**(PLAN_LINE | {"points": wild})))
     Outline.model_validate(outline(**(PLAN_LINE | {"points": wild, "corners": [1]})))
+
+
+def test_crossings_are_found_in_lines_of_any_direction():
+    def separate(line):
+        edges = list(zip(line, line[1:], strict=False))
+
+        def turn(a, b, c):
+            return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+        return not any(
+            turn(a, b, c) * turn(a, b, d) <= 0 and turn(c, d, a) * turn(c, d, b) <= 0
+            for i, (a, b) in enumerate(edges)
+            for c, d in edges[i + 2 :]
+        )
+
+    rng, seen = random.Random(3), set()
+    for _ in range(600):
+        wide, tall = rng.choice([(1, 9), (9, 1), (4, 4)])
+        line = [(i * wide + rng.uniform(-6, 6), i * tall + rng.uniform(-6, 6)) for i in range(9)]
+        found = crossing(line, False) is not None
+        assert found != separate(line)
+        assert found == (crossing([(y, x) for x, y in line], False) is not None)
+        seen.add(found)
+    assert seen == {True, False}
+
+
+def test_upright_lines_are_checked_as_fast_as_level_ones():
+    level = [(i * 1.0, 0.0) for i in range(4000)]
+    upright = [(y, x) for x, y in level]
+
+    def seconds(line):
+        spent = []
+        for _ in range(3):
+            start = time.perf_counter()
+            assert crossing(line, False) is None
+            spent.append(time.perf_counter() - start)
+        return min(spent)
+
+    # Comparing every piece with every other would take more than a hundred times as long.
+    assert seconds(upright) < 5 * seconds(level)
 
 
 def test_smooth_line_stays_on_the_left_half():

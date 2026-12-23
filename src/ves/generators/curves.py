@@ -86,6 +86,44 @@ def through(knots: Iterable[Knot]) -> Curve:
     return curve
 
 
+def spline(xs: Sequence[float], ys: Sequence[float], flat: bool = False) -> Curve:
+    """Cubic spline, straight on beyond its ends. Flat ends are what a smooth loft makes."""
+    last = len(xs) - 1
+    gaps = [b - a for a, b in zip(xs, xs[1:], strict=False)]
+    rise = [(b - a) / h for a, b, h in zip(ys, ys[1:], gaps, strict=False)]
+    # One row (below, middle, above, right side) for the curvature at each point.
+    rows = [(0.0, 2 * gaps[0], gaps[0], 6 * rise[0]) if flat else (0.0, 1.0, 0.0, 0.0)]
+    for i in range(1, last):
+        turn = 6 * (rise[i] - rise[i - 1])
+        rows.append((gaps[i - 1], 2 * (gaps[i - 1] + gaps[i]), gaps[i], turn))
+    rows.append((gaps[-1], 2 * gaps[-1], 0.0, -6 * rise[-1]) if flat else (0.0, 1.0, 0.0, 0.0))
+    share, value = [], []
+    for i, (below, middle, above, right) in enumerate(rows):
+        pivot = middle - (below * share[i - 1] if i else 0.0)
+        share.append(above / pivot)
+        value.append((right - (below * value[i - 1] if i else 0.0)) / pivot)
+    bend = [0.0] * last + [value[last]]
+    for i in range(last - 1, -1, -1):
+        bend[i] = value[i] - share[i] * bend[i + 1]
+    start = rise[0] - gaps[0] * (2 * bend[0] + bend[1]) / 6
+    end = rise[-1] + gaps[-1] * (bend[-2] + 2 * bend[-1]) / 6
+
+    def curve(x: float) -> float:
+        if x <= xs[0]:
+            return ys[0] + start * (x - xs[0])
+        if x >= xs[-1]:
+            return ys[-1] + end * (x - xs[-1])
+        i = bisect_right(xs, x) - 1
+        h, a, b = gaps[i], xs[i + 1] - x, x - xs[i]
+        return (
+            (bend[i] * a**3 + bend[i + 1] * b**3) / (6 * h)
+            + (ys[i] / h - bend[i] * h / 6) * a
+            + (ys[i + 1] / h - bend[i + 1] * h / 6) * b
+        )
+
+    return curve
+
+
 def spread(start: float, end: float, spacing: float, least: int, most: int) -> list[float]:
     """Evenly spaced stations including both ends. Uneven ones make a smooth loft overshoot."""
     count = min(max(math.ceil(abs(end - start) / spacing) + 1, least), most)
