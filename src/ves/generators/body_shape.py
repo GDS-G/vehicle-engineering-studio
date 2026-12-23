@@ -14,11 +14,15 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 from ves.generators.blueprint import FEATURE_LINES
 from ves.generators.curves import Curve, Knot, interpolate, spread, through
 from ves.generators.inputs import Inputs, MissingInput
 from ves.outline import chords
+
+if TYPE_CHECKING:
+    from ves.generators.outlines import Cut, Traced
 
 REGIONS = {
     "underside": ("rocker", "rocker"),
@@ -69,6 +73,10 @@ class BodyShape:
         default_factory=dict
     )  # On the skin.
     accents: dict[str, list[tuple[float, float, float]]] = field(default_factory=dict)  # Crests.
+    cuts: list[Cut] = field(default_factory=list)  # Traced openings.
+    room: dict[str, float] = field(default_factory=dict)  # From their middle to their edge.
+    uneven: dict[str, float] = field(default_factory=dict)  # Openings traced across the centre.
+    traced: Traced | None = None  # Set when a side outline shapes the body.
 
     def at(self, name: str, x: float) -> tuple[float, float]:
         """y and z of a line. Just past the nose or tail it runs straight on."""
@@ -93,9 +101,9 @@ def _traced(line) -> Line:
 def shape(inputs: Inputs) -> BodyShape:
     bp = inputs.blueprint
     step = "body"
-    wheelbase, front, rear, width, height, clearance = inputs.require(
+    front_axle, rear_axle = inputs.axles(step)
+    front, rear, width, height, clearance = inputs.require(
         step,
-        "wheelbase",
         "front_overhang",
         "rear_overhang",
         "body_width",
@@ -106,7 +114,7 @@ def shape(inputs: Inputs) -> BodyShape:
         raise MissingInput(step, ["body_type"])
     base_x, base_z = inputs.require(step, "windshield_base.x", "windshield_base.z")
     head_x, head_z = inputs.require(step, "a_pillar_top.x", "a_pillar_top.z")
-    nose, tail = front, -(wheelbase + rear)
+    nose, tail = front_axle + front, rear_axle - rear
     side_width = inputs.find("side_width")
     half = (side_width or width) / 2
 
@@ -181,8 +189,8 @@ def shape(inputs: Inputs) -> BodyShape:
         for x, value in (
             (nose, inputs.assume("nose_width_share", 0.90, SHAPE, "ratio")),
             (nose - 0.35 * front, inputs.assume("front_width_share", 0.965, SHAPE, "ratio")),
-            (min(nose - front, base_x + 1), 1.0),
-            (-wheelbase, 1.0),
+            (min(front_axle, base_x + 1), 1.0),
+            (rear_axle, 1.0),
             (tail + 0.35 * rear, inputs.assume("rear_width_share", 0.98, SHAPE, "ratio")),
             (tail, inputs.assume("tail_width_share", 0.93, SHAPE, "ratio")),
         )
@@ -262,7 +270,7 @@ def shape(inputs: Inputs) -> BodyShape:
         [
             Knot(nose, inputs.assume("nose_underside_lift", 60.0, SHAPE)),
             Knot(nose - 0.6 * front, 0.0),
-            Knot(-wheelbase - 0.3 * rear, 0.0),
+            Knot(rear_axle - 0.3 * rear, 0.0),
             Knot(tail, inputs.assume("tail_underside_lift", 90.0, SHAPE)),
         ]
     )
@@ -291,7 +299,7 @@ def shape(inputs: Inputs) -> BodyShape:
         lines[name] = _traced(line)
     breaks = [nose + OVERRUN, *(x for x, _, corner in top if corner), tail - OVERRUN]
     # Split a long loft where the lines run level, so that the joint does not show.
-    for level in (peak_x, -wheelbase):
+    for level in (peak_x, rear_axle):
         i = next((i for i, x in enumerate(breaks) if x < level), 0)
         if i and breaks[i - 1] - breaks[i] > LONGEST:
             if min(breaks[i - 1] - level, level - breaks[i]) > SPACING:
@@ -307,10 +315,24 @@ def shape(inputs: Inputs) -> BodyShape:
         cab_end=cab_end,
         roof_end=(hinge_x, hinge_z) if cab_end == tail else None,
     )
+    if bp.traced("silhouette", "side"):
+        from ves.generators import outlines
+
+        body = outlines.reshape(inputs, body)
+        base_x, nose = body.windshield[0][0], body.nose
+        narrow = through(
+            [Knot(x, body.traced.plan(x) / half) for x in spread(tail, nose, 100, 9, 60)]
+        )
     # The hood's own edge. It is not the crease that runs to the foot of the windshield pillar.
     edge = [(x, hood / 2 * narrow(x)) for x in spread(nose - 90, base_x + 5, 100, 5, 40)]
-    body.panels["hood_edge"] = [(x, y, skin_z(body, x, y)) for x, y in edge]
+    body.panels["hood_edge"] = [(x, y, _hood_z(body, x, y)) for x, y in edge]
     return body
+
+
+def _hood_z(body: BodyShape, x: float, y: float) -> float:
+    if body.traced is not None and y <= body.traced.width(x, z := body.traced.upper(x, y)):
+        return z
+    return skin_z(body, x, y)
 
 
 def skin_y(body: BodyShape, x: float, z: float) -> float:
@@ -331,6 +353,8 @@ def skin_z(body: BodyShape, x: float, y: float) -> float:
 
 def left_points(body: BodyShape, x: float) -> list[tuple[float, float]]:
     """(y, z) from the rocker up to the centre: each line, and one point between neighbours."""
+    if body.traced is not None:
+        return body.traced.left_points(x)
     lines = [body.at(name, x) for name in FEATURE_LINES]
     points = [lines[0]]
     for region, a, b in zip(SWELL, lines, lines[1:], strict=False):

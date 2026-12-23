@@ -33,6 +33,8 @@ export function axisOf(direction: Vec3): { name: 'X' | 'Y' | 'Z'; sign: number }
 export type Drawing = {
   name: string;
   image: HTMLCanvasElement;
+  /** Digest of the file. It stands for the picture in the project, which never stores it. */
+  sha256: string;
   /** Size in pixels of the original file. Marks use these pixels, from the top left. */
   width: number;
   height: number;
@@ -98,7 +100,10 @@ const LARGEST = 8192; // Bigger textures fail on some graphics cards.
 
 /** Read a picture inside this window. Nothing is sent anywhere. */
 export async function readDrawing(file: File, box: { low: Point; high: Point } | null): Promise<Drawing> {
-  const picture = await createImageBitmap(file);
+  const [picture, digest] = await Promise.all([
+    createImageBitmap(file),
+    file.arrayBuffer().then((bytes) => crypto.subtle.digest('SHA-256', bytes)),
+  ]);
   const { width, height } = picture;
   const shrink = Math.min(1, LARGEST / Math.max(width, height));
   const image = document.createElement('canvas');
@@ -112,6 +117,7 @@ export async function readDrawing(file: File, box: { low: Point; high: Point } |
   return {
     name: file.name,
     image,
+    sha256: `sha256:${Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')}`,
     width,
     height,
     turns: 0,

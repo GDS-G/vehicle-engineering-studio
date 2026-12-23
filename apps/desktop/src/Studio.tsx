@@ -16,12 +16,13 @@ import { shapeOf } from './exported';
 import { Inspector } from './Inspector';
 import { EMPTY, number, subtree, vector, worldMatrices, type Vec3 } from './model';
 import { OutlinePanel, outlineKey } from './OutlinePanel';
-import { basisOf, fromFlat, kindOf, outlineView, toFlat } from './outline';
+import { basisOf, fromFlat, kindOf, lineSize, outlineView, sameShape, storedOutlines, toFlat, toStored, type Outline } from './outline';
 import { remember } from './recent';
 import type { OutlineEvent, Pick, SceneState, StudioScene, View } from './scene';
+import { useSpec, type TracedSizes } from './SpecForm';
 import { Tree } from './Tree';
 import { useExport } from './useExport';
-import { undoKey, useOutline } from './useOutlines';
+import { drawn as drawnLine, undoKey, useOutline, useSave, type OutlineEditor } from './useOutlines';
 import { draftValue, useProject } from './useProject';
 import { Viewport } from './Viewport';
 
@@ -62,7 +63,14 @@ export function Studio({ projectId, hold, onClose }: Props) {
   const [drawingTask, setDrawingTask] = useState<DrawingTask>(null);
   const sheet = view ? drawings[view] : undefined;
   const drawn = sheet?.visible ? sheet : undefined;
-  const [sideOutline, planOutline] = [useOutline('side'), useOutline('plan')];
+  const [sideOutline, planOutline] = [
+    useOutline('side', latest?.project),
+    useOutline('plan', latest?.project),
+  ];
+  const saver = useSave(projectId, state);
+  const spec = useSpec(latest?.project, saver);
+  /** Why the last try to save an outline failed. It counts only for the line that was sent. */
+  const [refused, setRefused] = useState<{ line: Outline; why: string } | null>(null);
   const flatView = outlineView(view);
   const editor = flatView && kindOf(flatView) === 'plan' ? planOutline : sideOutline;
   const { outline, done, act } = editor;
@@ -70,7 +78,8 @@ export function Studio({ projectId, hold, onClose }: Props) {
   /** What to do if the person leaves without saving. */
   const [leaving, setLeaving] = useState<{ leave: () => void } | null>(null);
   const traced = outline.points.length > 0;
-  const unsaved = [sideOutline, planOutline].filter((e) => e.outline.points.length > 0).length;
+  const lines = [sideOutline, planOutline].filter((e) => e.changed).length;
+  const unsaved = lines + Number(spec.changed);
   const scene = useRef<StudioScene | null>(null);
   const asked = useRef<Partial<Record<FixedView, number>>>({});
 
@@ -97,6 +106,18 @@ export function Studio({ projectId, hold, onClose }: Props) {
     if (placed) scene.current?.fit();
   }, [placed]);
 
+  const tracedSizes = useMemo(() => {
+    const found: TracedSizes = {};
+    for (const { kind, line, wrong } of [sideOutline, planOutline]) {
+      if (wrong || !line.length) continue;
+      const from = kind === 'side' ? 'Side outline' : 'Plan outline';
+      const [length, across] = lineSize(kind, line);
+      (found.length_mm ??= []).push({ from, value: length });
+      found[kind === 'side' ? 'height_mm' : 'width_mm'] = [{ from, value: across }];
+    }
+    return found;
+  }, [sideOutline.line, sideOutline.wrong, planOutline.line, planOutline.wrong]);
+
   useEffect(() => {
     if (!unsaved) return setLeaving(null);
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -108,7 +129,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
     };
   }, [unsaved > 0, hold]);
 
-  useEffect(() => setDrawingTask(null), [view, drawn?.visible, drawn?.image]);
+  useEffect(() => setDrawingTask(null), [view, drawn?.visible, drawn?.image, past]);
 
   // Hiding and isolating are view choices for this window. They are never written to the project.
   const shown = useMemo(() => {
@@ -124,22 +145,33 @@ export function Studio({ projectId, hold, onClose }: Props) {
   const preview = !past && draft ? draftValue(draft) : null;
   const previewKey = preview?.join();
   const tracedLine = useMemo<SceneState['outline']>(() => {
-    if (!flatView || (!traced && !editing)) return undefined;
+    if (!flatView || !drawingOpen) return undefined;
     const flat = (p: Point) => fromFlat(flatView, p);
+    const both = (line: Point[]) => ({
+      line: line.map(flat),
+      mirror: editor.kind === 'plan' ? line.map(([x, y]) => flat([x, -y])) : [],
+    });
+    if (past) {
+      const all = storedOutlines(past.project.outlines, editor.kind);
+      const old = all.find((o) => o.outline_id === editor.saved?.outline_id) ?? all[0];
+      if (!old) return undefined;
+      const shape = { points: old.points.map(flat), corners: old.corners, done: true };
+      return { view: flatView, ...shape, ...both(drawnLine(editor.kind, old)), doubts: [], selected: null, editing: false };
+    }
+    if (!traced && !editing) return undefined;
     const at = editor.wrong?.at;
     return {
       view: flatView,
       points: outline.points.map(flat),
       corners: outline.corners,
       done,
-      line: editor.line.map(flat),
-      mirror: editor.kind === 'plan' ? editor.line.map(([x, y]) => flat([x, -y])) : [],
+      ...both(editor.line),
       wrong: at && flat(at),
       doubts: editing ? editor.bulges.map((b) => flat(b.at)) : [],
       selected: editing ? editor.selected : null,
       editing,
     };
-  }, [flatView, traced, editing, outline, done, editor.kind, editor.line, editor.wrong, editor.bulges, editor.selected]);
+  }, [flatView, drawingOpen, past, traced, editing, outline, done, editor.kind, editor.line, editor.wrong, editor.bulges, editor.selected]);
   const sceneState = useMemo<SceneState>(
     () => ({
       assembly,
@@ -216,7 +248,13 @@ export function Studio({ projectId, hold, onClose }: Props) {
     setReading((old) => ({ ...old, [of]: true }));
     try {
       const next = await readDrawing(file, scene.current?.extent(of) ?? null);
-      if (request === asked.current[of]) changeDrawing(of, next);
+      if (request !== asked.current[of]) return;
+      // The same picture as for a saved outline goes back to where it lay then.
+      const was = latest?.project.outlines?.find((o) => o.drawing?.view === of && o.drawing.sha256 === next.sha256)?.drawing;
+      if (!was) return changeDrawing(of, next);
+      const place = { scale: was.mm_per_pixel, at: was.position_mm, turns: was.quarter_turns, scaled: true, placed: true };
+      changeDrawing(of, { ...next, ...place });
+      state.setNotice({ text: 'The drawing has the scale and position that were saved with the outline.' });
     } catch (error) {
       if (request === asked.current[of]) throw error;
     } finally {
@@ -230,6 +268,22 @@ export function Studio({ projectId, hold, onClose }: Props) {
     askDrawing(of);
     setReading((old) => ({ ...old, [of]: false }));
     changeDrawing(of, null);
+  }
+  async function saveOutline({ kind, id, outline: line, on, saved, act: tell }: OutlineEditor) {
+    const next = line.points.length ? toStored(kind, { ...line, on }, saved, latest?.project.outlines, id) : null;
+    const key = next?.outline_id ?? saved!.outline_id;
+    tell({ type: 'sent', saved: next });
+    const result = await saver.save(
+      next ? { operation: 'define_outline', args: next } : { operation: 'remove_outline', args: { outline_id: key } },
+      `${next ? 'Saved' : 'Removed'} the ${kind} outline`,
+      ({ outlines }) => {
+        const there = outlines?.find((o) => o.outline_id === key);
+        return next ? there !== undefined && sameShape(there, next) : !there;
+      },
+    );
+    // The line may have changed again while it was sent. The version in the project is still this window's own.
+    if (typeof result === 'number') tell({ type: 'saved', id: key, saved: next, revision: result });
+    setRefused(typeof result === 'string' ? { line, why: result } : null);
   }
   function startDrawingTask(task: DrawingTask) {
     setMeasuring(false);
@@ -339,7 +393,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
         <button onClick={() => (unsaved ? setLeaving({ leave: onClose }) : onClose())}>All projects</button>
         {leaving && (
           <span className="past" role="alert">
-            {unsaved > 1 ? 'The outlines are' : 'The outline is'} not saved and will be lost.
+            {!spec.changed ? (lines > 1 ? 'The outlines are' : 'The outline is') : lines ? 'Outlines and sizes are' : 'The vehicle sizes are'} not saved and will be lost.
             <button onClick={leaving.leave}>Leave anyway</button>
             <button autoFocus onClick={() => setLeaving(null)}>
               Stay
@@ -499,7 +553,16 @@ export function Studio({ projectId, hold, onClose }: Props) {
               onChange={changeDrawing}
               onRemove={removeDrawing}
             >
-              {flatView && (sheet || traced) && (
+              {flatView && past && (
+                <section className="group">
+                  <h3>{editor.kind === 'plan' ? 'Plan outline' : 'Side outline'}</h3>
+                  <p className="hint">
+                    {tracedLine ? 'As it was saved in this revision.' : 'This revision has no such outline.'} Outlines are
+                    edited in the latest revision.
+                  </p>
+                </section>
+              )}
+              {flatView && !past && (sheet || traced || editor.saved) && (
                 <OutlinePanel
                   key={editor.kind}
                   view={flatView}
@@ -507,6 +570,10 @@ export function Studio({ projectId, hold, onClose }: Props) {
                   spec={project.vehicle_spec}
                   editor={editor}
                   editing={editing}
+                  total={storedOutlines(latest?.project.outlines, editor.kind).length}
+                  busy={saver.busy}
+                  refused={refused?.line === outline ? refused.why : undefined}
+                  onSave={() => void saveOutline(editor)}
                   onEdit={(on) => startDrawingTask(on ? 'outline' : null)}
                 />
               )}
@@ -548,7 +615,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
         )}
       </main>
 
-      <Inspector state={state} selectedId={selectedId} onSelect={setSelectedId} />
+      <Inspector state={state} selectedId={selectedId} onSelect={setSelectedId} spec={spec} traced={tracedSizes} />
       <Dock
         state={state}
         selectedId={selectedId}

@@ -1,6 +1,7 @@
 import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
 import type { AssemblyData, Instance, Project } from './api';
-import { degrees, localMatrix, number, parseMm, partOf, vector, worldMatrices, yawPitchRoll, type Vec3 } from './model';
+import { SpecForm, type SpecEditor, type TracedSizes } from './SpecForm';
+import { choiceName, CHOICES, choices, degrees, localMatrix, number, parseMm, partOf, reasonIn, sizeIn, SIZES, sizes, vector, worldMatrices, yawPitchRoll, type Vec3 } from './model';
 import { draftValue, type ProjectState } from './useProject';
 
 const Row = ({ name, children }: { name: string; children: ReactNode }) => (
@@ -185,19 +186,14 @@ function DraftStatus({ state, onSelect }: { state: ProjectState; onSelect: (id: 
   );
 }
 
-const SPEC: [string, string, string][] = [
-  ['Length', 'length_mm', 'mm'],
-  ['Width', 'width_mm', 'mm'],
-  ['Height', 'height_mm', 'mm'],
-  ['Wheelbase', 'wheelbase_mm', 'mm'],
-  ['Front overhang', 'front_overhang_mm', 'mm'],
-  ['Rear overhang', 'rear_overhang_mm', 'mm'],
-  ['Track', 'track_mm', 'mm'],
-  ['Rim diameter', 'rim_diameter_in', 'in'],
-];
+type SpecProps = { spec: SpecEditor; traced: TracedSizes };
 
-function ProjectDetails({ project, assembly }: { project: Project; assembly: AssemblyData }) {
-  const spec = project.vehicle_spec as Record<string, unknown> | null;
+function ProjectDetails({ project, assembly, past, spec: editor, traced }: SpecProps & {
+  project: Project;
+  assembly: AssemblyData;
+  past: boolean;
+}) {
+  const spec = past ? project.vehicle_spec : editor.saved;
   return (
     <>
       <div className="title">
@@ -218,22 +214,34 @@ function ProjectDetails({ project, assembly }: { project: Project; assembly: Ass
         </dl>
       </Section>
       <Section title="Vehicle specification">
-        {spec ? (
-          <dl>
-            <Row name="Name">{String(spec.name)}</Row>
-            {SPEC.map(([name, key, unit]) => (
-              <Row key={key} name={name}>
-                {spec[key] === null ? (
-                  <Unknown reason={(spec.unknown_reasons as Record<string, string>)[key]} />
-                ) : (
-                  `${number(spec[key] as number)} ${unit}`
-                )}
-              </Row>
-            ))}
-            <Row name="Provenance">{String(spec.provenance)}</Row>
-          </dl>
+        {editor.form && !past ? (
+          <SpecForm spec={editor} traced={traced} />
         ) : (
-          <p className="hint">No vehicle specification has been set.</p>
+          <>
+            {spec ? (
+              <dl>
+                <Row name="Name">{spec.name}</Row>
+                {choices.map((choice) => (
+                  <Row key={choice} name={CHOICES[choice].label}>
+                    {spec[choice] ? choiceName(choice, spec[choice]) : <span className="unknown">Not chosen</span>}
+                  </Row>
+                ))}
+                {sizes.map((size) => (
+                  <Row key={size} name={SIZES[size]}>
+                    {sizeIn(spec, size) === null ? (
+                      <Unknown reason={reasonIn(spec, size)} />
+                    ) : (
+                      `${number(sizeIn(spec, size)!)} ${size === 'rim_diameter_in' ? 'in' : 'mm'}`
+                    )}
+                  </Row>
+                ))}
+                <Row name="Provenance">{spec.provenance}</Row>
+              </dl>
+            ) : (
+              <p className="hint">No vehicle specification has been set.</p>
+            )}
+            {!past && <button onClick={editor.start}>{spec ? 'Edit sizes' : 'Set sizes'}</button>}
+          </>
         )}
       </Section>
       <p className="hint">Select a part in the tree or the view to inspect it.</p>
@@ -241,13 +249,13 @@ function ProjectDetails({ project, assembly }: { project: Project; assembly: Ass
   );
 }
 
-type Props = {
+type Props = SpecProps & {
   state: ProjectState;
   selectedId: string | null;
   onSelect: (id: string) => void;
 };
 
-export function Inspector({ state, selectedId, onSelect }: Props) {
+export function Inspector({ state, selectedId, onSelect, spec, traced }: Props) {
   const { project } = state.shown!;
   const assembly = project.assembly ?? { materials: [], parts: [], instances: [], joints: [], mates: [] };
   const item = assembly.instances.find((i) => i.instance_id === selectedId);
@@ -258,7 +266,7 @@ export function Inspector({ state, selectedId, onSelect }: Props) {
         {item ? (
           <InstanceDetails state={state} assembly={assembly} item={item} onSelect={onSelect} />
         ) : (
-          <ProjectDetails project={project} assembly={assembly} />
+          <ProjectDetails project={project} assembly={assembly} past={state.past !== null} spec={spec} traced={traced} />
         )}
       </div>
     </aside>

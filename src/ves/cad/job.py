@@ -32,6 +32,7 @@ RETRYABLE = {
     "solid_count": False,
     "timeout": False,
     "too_complex": False,
+    "wrong_round": False,
     "worker_crashed": True,  # Same rule as for a job worker that crashes.
 }
 
