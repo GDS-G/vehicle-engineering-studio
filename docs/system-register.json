@@ -12,6 +12,7 @@
     {"owner": "JobService and JobRunner", "source": "src/ves/jobs.py", "state": "implemented-local", "writes": ["jobs", "job directories"], "rules": "Allowlisted job types in separate processes; leased attempts; success commits once with its project command", "troubleshooting": "Read the job error and jobs/<job>/<attempt>/; submit again after a generator version change"},
     {"owner": "CAD recipes", "source": "src/ves/cad/", "state": "verified-synthetic-parts-only", "dependencies": ["build123d", "matching OCP wheels"], "troubleshooting": "docs/runbooks/cad.md"},
     {"owner": "Blender bridge", "source": ["src/ves/mesh/", "workers/blender_export.py"], "state": "verified-synthetic-assembly-only", "dependencies": ["Blender 4.5.9 LTS"], "troubleshooting": "docs/runbooks/blender.md"},
+    {"owner": "Desktop studio", "source": "apps/desktop/", "state": "verified-read-only-shell", "dependencies": ["Tauri 2", "Node", "Rust"], "troubleshooting": "docs/runbooks/desktop.md"},
     {"owner": "CAD smoke worker", "source": "src/ves/cad_worker.py", "state": "verified-synthetic-STEP-BREP-only", "dependencies": ["build123d", "matching OCP wheels"], "troubleshooting": "Run doctor, then fresh output directory; no arbitrary project code"}
   ],
   "fields": [
@@ -25,5 +26,5 @@
     {"name": "artifact_id / sha256", "type": "digest identifier / 64 lowercase hex", "writer": "ArtifactStore", "lifecycle": "immutable bytes", "compatibility": "Digest verification mandatory on read"}
   ],
   "origins_and_credits": "THIRD_PARTY.md; uv.lock pins actual distributions; P17/P17.1 mirrors identify requirement sources",
-  "future": "docs/roadmap.md; no desktop, source intake, full generators or engine adapters implemented"
+  "future": "docs/roadmap.md; no source intake, full generators or engine adapters implemented"
 }

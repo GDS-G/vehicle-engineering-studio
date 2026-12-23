@@ -256,7 +256,7 @@
         "M02",
         "M03"
       ],
-      "status": "review_pending",
+      "status": "merged",
       "contributor": "codex",
       "reviewer": null,
       "branch": "codex/tooling/ves-0001-production-foundation",
@@ -271,9 +271,18 @@
         "tests/",
         "contracts/",
         "docs/",
-        "tools/"
+        "tools/",
+        ".env.example",
+        ".gitattributes",
+        ".gitignore",
+        ".python-version",
+        "THIRD_PARTY.md",
+        "fixtures/kaito-lumi-planning.json",
+        "handoffs/VES-0001/",
+        "pyproject.toml",
+        "uv.lock"
       ],
-      "next_action": "Independent Claude/human review; actual two-client access remains unverified."
+      "next_action": "None. Merged to main through PR 13."
     },
     {
       "id": "VES-0002",
@@ -282,7 +291,7 @@
       "milestones": [
         "M00"
       ],
-      "status": "review_pending",
+      "status": "merged",
       "contributor": "codex",
       "reviewer": null,
       "branch": "codex/tooling/ves-0002-development-coordination",
@@ -318,7 +327,7 @@
         "tests/test_adapters.py",
         "tests/test_cad.py"
       ],
-      "next_action": "Independent Claude/human review; reconcile live claim before editing.",
+      "next_action": "None. Merged to main through PR 13.",
       "ci": "https://github.com/GDS-G/vehicle-engineering-studio/actions/runs/49196492806"
     },
     {
@@ -328,7 +337,7 @@
       "milestones": [
         "M00"
       ],
-      "status": "review_pending",
+      "status": "merged",
       "contributor": "codex",
       "reviewer": null,
       "branch": "codex/docs/ves-0003-build-entrypoints",
@@ -363,7 +372,7 @@
         "pyproject.toml",
         "uv.lock"
       ],
-      "next_action": "Independent reviewer to verify the live Drive requirement and interrupted-save procedure. Local provider qualification needs an actual scoped write and receiver readback."
+      "next_action": "None. Merged to main through PR 13."
     },
     {
       "id": "VES-0004",
@@ -372,7 +381,7 @@
       "milestones": [
         "M02"
       ],
-      "status": "review_pending",
+      "status": "merged",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/core/ves-0004-assembly-contracts",
@@ -399,7 +408,7 @@
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Owner acceptance. VES-0005 retest passed at e697b86.",
+      "next_action": "None. Merged to main through PR 13.",
       "handoff": "handoffs/VES-0004/2026-12-22-source-64b0f6c.json",
       "base_branch": "codex/docs/ves-0003-build-entrypoints"
     },
@@ -413,18 +422,18 @@
         "M02",
         "M03"
       ],
-      "status": "claimed",
+      "status": "merged",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/qa/ves-0005-foundation-review",
       "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
-      "source_sha": "22d52c77d82b04a9345bb5c41913fc28c8c630ab",
+      "source_sha": "e36aee7d08faf15f6d68437b39bcb1c3d6d007c6",
       "issue": null,
       "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/7",
       "dependencies": [
         "VES-0004"
       ],
-      "active_claim": true,
+      "active_claim": false,
       "claim_id": "CLAIM-VES-0005-CLAUDE-2026-12-23",
       "permitted_paths": [
         "docs/reviews/"
@@ -434,7 +443,7 @@
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Review VES-0011, then the next task branches.",
+      "next_action": "None. Merged to main through PR 13.",
       "base_branch": "claude/core/ves-0004-assembly-contracts"
     },
     {
@@ -444,7 +453,7 @@
       "milestones": [
         "M03"
       ],
-      "status": "review_pending",
+      "status": "merged",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/cad/ves-0006-cad-operations",
@@ -468,7 +477,7 @@
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Owner acceptance. Review passed at 375cced.",
+      "next_action": "None. Merged to main through PR 13.",
       "base_branch": "claude/core/ves-0004-assembly-contracts"
     },
     {
@@ -479,7 +488,7 @@
         "M01",
         "M03"
       ],
-      "status": "review_pending",
+      "status": "merged",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/mesh/ves-0007-blender-bridge",
@@ -504,7 +513,7 @@
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Owner acceptance. Review passed at 100cc58. Next: CAD part export test and packaging on VES-0011.",
+      "next_action": "None. Merged to main through PR 13.",
       "base_branch": "claude/core/ves-0004-assembly-contracts"
     },
     {
@@ -514,7 +523,7 @@
       "milestones": [
         "M02"
       ],
-      "status": "review_pending",
+      "status": "merged",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/core/ves-0008-durable-jobs",
@@ -551,7 +560,7 @@
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Owner acceptance. Review passed at 0b6ea4f. J11-7 goes to VES-0012.",
+      "next_action": "None. Merged to main through PR 13.",
       "base_branch": "claude/core/ves-0004-assembly-contracts"
     },
     {
@@ -561,19 +570,19 @@
       "milestones": [
         "M07"
       ],
-      "status": "in_progress",
+      "status": "merged",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/desktop/ves-0009-desktop-shell",
       "base_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
-      "source_sha": "7eae94f5d0ff389ebaf0a1f14c657a98b8de2c34",
+      "source_sha": "caeaeb525ee3e256853b54a7bd7f35b47c3b47ef",
       "issue": null,
       "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/12",
       "dependencies": [
         "VES-0004",
         "VES-0011"
       ],
-      "active_claim": true,
+      "active_claim": false,
       "claim_id": "CLAIM-VES-0009-CLAUDE-2026-12-23",
       "permitted_paths": [
         "apps/desktop/",
@@ -585,7 +594,7 @@
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Pass the Windows window test, then merge VES-0011 and regenerate types.",
+      "next_action": "None. Merged to main through PR 13.",
       "base_branch": "claude/tooling/ves-0011-integration"
     },
     {
@@ -595,7 +604,7 @@
       "milestones": [
         "M00"
       ],
-      "status": "review_pending",
+      "status": "merged",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/tooling/ves-0010-coordination-guard",
@@ -629,11 +638,11 @@
         "uv.lock",
         "pyproject.toml"
       ],
-      "next_action": "Owner acceptance. VES-0005 retest passed at 42199a8."
+      "next_action": "None. Merged to main through PR 13."
     },
     {
       "id": "VES-0011",
-      "title": "Combined base of reviewed tasks",
+      "title": "Reviewed foundation to main",
       "system": "tooling",
       "milestones": [
         "M01",
@@ -644,9 +653,9 @@
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/tooling/ves-0011-integration",
-      "base_branch": "claude/tooling/ves-0010-coordination-guard",
-      "base_sha": "42199a8339a7ceedf94d2ac9820a06a6847efca6",
-      "source_sha": "412d965b038a0b73410437f761dafd5bd129be19",
+      "base_branch": "main",
+      "base_sha": "c0cad12ff13e66a2d2a64591412d3dcc50af6577",
+      "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
       "issue": null,
       "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/13",
       "dependencies": [
@@ -656,9 +665,16 @@
         "VES-0010"
       ],
       "integrates": [
+        "VES-0001",
+        "VES-0002",
+        "VES-0003",
+        "VES-0004",
+        "VES-0005",
         "VES-0006",
         "VES-0007",
-        "VES-0008"
+        "VES-0008",
+        "VES-0009",
+        "VES-0010"
       ],
       "active_claim": true,
       "claim_id": "CLAIM-VES-0011-CLAUDE-2026-12-23",
@@ -670,32 +686,30 @@
         "HANDOFF.md",
         "WORK_STATE.json",
         "README.md",
-        "docs/roadmap.md"
+        "docs/roadmap.md",
+        "AGENTS.md",
+        "docs/runbooks/development-coordination.md"
       ],
-      "protected_paths": [
-        "uv.lock",
-        "pyproject.toml",
-        "fixtures/kaito-lumi-planning.json"
-      ],
-      "next_action": "Owner acceptance. Review passed at 412d965; follow-ups I13-3 to I13-5 fixed."
+      "protected_paths": [],
+      "next_action": "Merge PR 13 to main, then create the parent branches."
     },
     {
       "id": "VES-0012",
-      "title": "Worker limits, CAD and Blender job types, project lists",
+      "title": "Worker limits, CAD job type, project lists",
       "system": "core",
       "milestones": [
         "M02",
         "M03"
       ],
-      "status": "claimed",
+      "status": "in_progress",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/core/ves-0012-generator-jobs",
-      "base_branch": "claude/tooling/ves-0011-integration",
+      "base_branch": "claude/core/parent",
       "base_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
       "source_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
       "issue": null,
-      "pr": null,
+      "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/14",
       "dependencies": [
         "VES-0011"
       ],
@@ -727,7 +741,7 @@
         "workers/",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Waiting for permission to use the branch. Then worker limits, project lists, job types, J11-7 and I13-2."
+      "next_action": "Fix J14-1 to J14-6, then VES-0005 retest and merge into the parent."
     },
     {
       "id": "VES-0013",
@@ -741,7 +755,7 @@
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/mesh/ves-0013-bridge-packaging",
-      "base_branch": "claude/tooling/ves-0011-integration",
+      "base_branch": "claude/mesh/parent",
       "base_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
       "source_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
       "issue": null,
@@ -766,7 +780,334 @@
         "contracts/",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Ship the worker script in the wheel; export the CAD rim and loft from their BREP files."
+      "next_action": "Push the branch and open the pull request into the parent."
+    },
+    {
+      "id": "VES-0014",
+      "title": "Parent branch: VES lead",
+      "system": "tooling",
+      "milestones": [
+        "M00"
+      ],
+      "status": "in_progress",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/tooling/parent",
+      "base_branch": "main",
+      "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0011"
+      ],
+      "integrates": [],
+      "active_claim": false,
+      "claim_id": null,
+      "permitted_paths": [
+        "docs/architecture.md",
+        "docs/runbooks/operators.md",
+        "docs/system-register.json",
+        "docs/development/register.json",
+        "HANDOFF.md",
+        "WORK_STATE.json",
+        "README.md",
+        "docs/roadmap.md",
+        "AGENTS.md",
+        "docs/runbooks/development-coordination.md",
+        "tools/coordination.py",
+        "tests/test_coordination.py",
+        ".github/workflows/foundation.yml",
+        "codex.md",
+        "CLAUDE.md"
+      ],
+      "protected_paths": [],
+      "next_action": "Collect reviewed children, then merge to main."
+    },
+    {
+      "id": "VES-0015",
+      "title": "Parent branch: VES_Job_Engine",
+      "system": "core",
+      "milestones": [
+        "M02",
+        "M03"
+      ],
+      "status": "in_progress",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/core/parent",
+      "base_branch": "main",
+      "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0011"
+      ],
+      "integrates": [
+        "VES-0012",
+        "VES-0020"
+      ],
+      "active_claim": false,
+      "claim_id": null,
+      "permitted_paths": [],
+      "protected_paths": [],
+      "next_action": "Collect reviewed children, then merge to main."
+    },
+    {
+      "id": "VES-0016",
+      "title": "Parent branch: VES_Blender_Bridge",
+      "system": "mesh",
+      "milestones": [
+        "M01",
+        "M03"
+      ],
+      "status": "in_progress",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/mesh/parent",
+      "base_branch": "main",
+      "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0011"
+      ],
+      "integrates": [
+        "VES-0013"
+      ],
+      "active_claim": false,
+      "claim_id": null,
+      "permitted_paths": [],
+      "protected_paths": [],
+      "next_action": "Collect reviewed children, then merge to main."
+    },
+    {
+      "id": "VES-0017",
+      "title": "Parent branch: VES_Desktop_Studio",
+      "system": "desktop",
+      "milestones": [
+        "M02",
+        "M07"
+      ],
+      "status": "in_progress",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/desktop/parent",
+      "base_branch": "main",
+      "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0011"
+      ],
+      "integrates": [
+        "VES-0021"
+      ],
+      "active_claim": false,
+      "claim_id": null,
+      "permitted_paths": [],
+      "protected_paths": [],
+      "next_action": "Collect reviewed children, then merge to main."
+    },
+    {
+      "id": "VES-0018",
+      "title": "Parent branch: VES_CAD_Kernel",
+      "system": "cad",
+      "milestones": [
+        "M03"
+      ],
+      "status": "in_progress",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/cad/parent",
+      "base_branch": "main",
+      "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0011"
+      ],
+      "integrates": [
+        "VES-0022"
+      ],
+      "active_claim": false,
+      "claim_id": null,
+      "permitted_paths": [],
+      "protected_paths": [],
+      "next_action": "Collect reviewed children, then merge to main."
+    },
+    {
+      "id": "VES-0019",
+      "title": "Parent branch: VES_Foundation_Review",
+      "system": "qa",
+      "milestones": [
+        "M00"
+      ],
+      "status": "in_progress",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/qa/parent",
+      "base_branch": "main",
+      "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0011"
+      ],
+      "integrates": [
+        "VES-0023"
+      ],
+      "active_claim": false,
+      "claim_id": null,
+      "permitted_paths": [],
+      "protected_paths": [],
+      "next_action": "Collect reviewed children, then merge to main."
+    },
+    {
+      "id": "VES-0020",
+      "title": "Blender export job type",
+      "system": "core",
+      "milestones": [
+        "M02",
+        "M03"
+      ],
+      "status": "ready",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/core/ves-0020-blender-job",
+      "base_branch": "claude/core/parent",
+      "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0012",
+        "VES-0013"
+      ],
+      "active_claim": false,
+      "claim_id": null,
+      "permitted_paths": [
+        "src/ves/jobs.py",
+        "src/ves/capabilities.py",
+        "src/ves/mesh/job_type.py",
+        "contracts/",
+        "tests/test_jobs.py",
+        "tests/test_blender_jobs.py",
+        "docs/adr/007-durable-jobs.md",
+        "docs/runbooks/blender.md"
+      ],
+      "protected_paths": [
+        "uv.lock",
+        "fixtures/kaito-lumi-planning.json",
+        "src/ves/cad/"
+      ],
+      "next_action": "Start after VES-0012 and VES-0013 reach the core parent."
+    },
+    {
+      "id": "VES-0021",
+      "title": "Project picker and revision history",
+      "system": "desktop",
+      "milestones": [
+        "M02",
+        "M07"
+      ],
+      "status": "ready",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/desktop/ves-0021-project-picker",
+      "base_branch": "claude/desktop/parent",
+      "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0012"
+      ],
+      "active_claim": false,
+      "claim_id": null,
+      "permitted_paths": [
+        "apps/desktop/",
+        "docs/runbooks/desktop.md",
+        ".github/workflows/desktop.yml"
+      ],
+      "protected_paths": [
+        "uv.lock",
+        "fixtures/kaito-lumi-planning.json",
+        "src/",
+        "contracts/"
+      ],
+      "next_action": "Start after the VES-0012 lists reach the desktop parent."
+    },
+    {
+      "id": "VES-0022",
+      "title": "Clearance and interference checks between solids",
+      "system": "cad",
+      "milestones": [
+        "M02",
+        "M03"
+      ],
+      "status": "ready",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/cad/ves-0022-solid-fit-checks",
+      "base_branch": "claude/cad/parent",
+      "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0006"
+      ],
+      "active_claim": false,
+      "claim_id": null,
+      "permitted_paths": [
+        "src/ves/cad/fit.py",
+        "tests/cad/test_cad_fit.py",
+        "docs/runbooks/cad.md"
+      ],
+      "protected_paths": [
+        "uv.lock",
+        "fixtures/kaito-lumi-planning.json",
+        "contracts/",
+        "src/ves/jobs.py"
+      ],
+      "next_action": "Measure gaps and overlap between placed synthetic parts. Start after VES-0012 releases src/ves/cad/."
+    },
+    {
+      "id": "VES-0023",
+      "title": "Independent review, second round",
+      "system": "qa",
+      "milestones": [
+        "M00"
+      ],
+      "status": "claimed",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/qa/ves-0023-review-round-2",
+      "base_branch": "claude/qa/parent",
+      "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0005"
+      ],
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0023-CLAUDE-2026-12-23",
+      "permitted_paths": [
+        "docs/reviews/"
+      ],
+      "protected_paths": [
+        "uv.lock",
+        "fixtures/kaito-lumi-planning.json",
+        "src/"
+      ],
+      "next_action": "Retest VES-0012, then review the other children."
     }
   ]
 }

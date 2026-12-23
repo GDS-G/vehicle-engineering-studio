@@ -14,7 +14,10 @@ that route. Use dated mirrors for orientation and recovery only.
 Read HANDOFF.md, WORK_STATE.json, the task issue and relevant ADRs. Resolve actual full Git SHA,
 branch and dirty state. A coordination file is a pointer, never a lock or proof of ownership.
 
-Use short task branches from current main: `<contributor>/<system>/<task>` with `codex` or `claude`.
+Branches have two levels below main. Each chat owns one parent, `<contributor>/<system>/parent`, and creates
+one child per subtask from it, `<contributor>/<system>/<task>`, with `codex` or `claude`. Never branch from a
+child. Fix, retest and troubleshoot a subtask in its own child; open a new child only for different work.
+See "Branch levels" in docs/runbooks/development-coordination.md.
 Preserve source history, uncommitted work and approved artifacts. No force pushes, direct main
 feature commits or self-approved releases. One writer per task and shared contract; agree seams
 before parallel edits. Independent Claude/human review and Michael's acceptance precede merge.

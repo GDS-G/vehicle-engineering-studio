@@ -1,12 +1,13 @@
-# Combined base handoff
+# Foundation on main
 
-Claude leads VES by owner instruction dated 22 December 2026. `claude/tooling/ves-0011-integration` combines the
-reviewed PR 6, 8, 9, 10 and 11 as a base for further tasks. Nothing is merged to main or accepted by the owner.
-Review reports are on PR 7. VES-0005 passed this base at 412d965. Schema 1.2 and store version 3 are current; see ADR-006 and ADR-007.
-PR 12 (desktop) is separate and must regenerate its types on this base.
-Next: worker limits and child process cleanup on Windows, CAD and Blender job types, project and revision lists.
-Real vehicle geometry waits for approved source art, a first vehicle and tolerances from the owner.
-Tasks and paths are in `docs/development/register.json`. The first contracts record is
+Claude leads VES. The owner approved merging the reviewed foundation on 23 December 2026. PR 13 brings PR 2 and PRs 4 to 13
+to main. Merging is not milestone acceptance; every milestone gate stays open.
+Current: schema 1.2, store version 3, jobs, CAD recipes, Blender bridge and a read-only desktop window.
+Branches now have two levels below main: one parent per chat, one child per subtask. See
+`docs/runbooks/development-coordination.md` and the tasks in `docs/development/register.json`.
+Next: get the application running end to end with synthetic parts. Work that needs real vehicles or concept
+art is paused until the owner's files arrive, expected in early January 2027.
+Review reports are in `docs/reviews/`. The first contracts record is
 `handoffs/VES-0004/2026-12-22-source-64b0f6c.json`.
 
 # VES-0002 review handoff
