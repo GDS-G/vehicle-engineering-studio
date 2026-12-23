@@ -4,7 +4,8 @@ Claude review, 23 December 2026 UTC. The reviewer shares a model with the author
 
 Reviewed: VES-0029 at `e1a051e814dcc4808d9e6fad55dec7357b6fb366`, base `9092e79305a25b27ee729e3b1753b3ef9b4c5152`.
 
-**Verdict: changes requested, for D29-1.** The fix is small. Scale, position and privacy work, and D21-2 is fixed.
+**Verdict on `e1a051e`: changes requested, for D29-1.** Scale, position and privacy work, and D21-2 is fixed. **The retest at
+`0d2a3ac` below passes the code; the merge waits for green CI.**
 
 ## D29-1, medium: large drawings disappear
 
@@ -45,3 +46,23 @@ fault as D21-2, so the same fix fits: only the latest request for a view may cha
   browser storage passes.
 
 Not tested: macOS, the system file dialog, and Windows outside GitHub.
+
+## Retest at `0d2a3ac456a519c8370b43eacebc98ff9664ed4b`
+
+**Verdict: the code passes. One GitHub check failed because of an unreliable older test, D29-3, so do not merge yet.**
+
+- **D29-1 is fixed.** Drawings from 5 m to 1,000 m wide stay visible after Fit, in Left and Top. At 40 m, Behind also works and the model is
+  still drawn in front.
+- **D29-2 is fixed.** The small picture stays when the large one finishes later, and placed marks stay. A removed drawing does not return. A
+  late picture for Left goes to Left and does not stop marking in Top. A late broken file shows no error, while a broken file
+  on its own still does.
+- The build, 20 unit tests, the author's 15 browser tests and the reviewer's earlier checks pass.
+
+### D29-3, low: a test depends on how fast a job finishes
+
+"Studio in Chromium (ubuntu-latest)" failed in "generation steps, jobs and rollback from another client" with `stale_revision`. The
+test queues the `hull` job, then a second job with the same base revision. If `hull` finishes first, it saves a revision and the
+service rightly refuses the second job. This change did not touch that test. With a 3 s pause between the two requests, the reviewer got the same error.
+
+**Suggested fix:** queue the job that is meant to fail first. It saves no revision. With that order and the same pause, the test passed three times
+out of three. Rerunning CI alone would only hide the problem.

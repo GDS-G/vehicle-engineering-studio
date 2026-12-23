@@ -13,4 +13,5 @@ Reviewed: VES-0014 at `cf23872889783b712487681faca336d44cc2287a`, base `main` at
   PR 27 merges.
 - **Checks:** the coordination check and its 37 tests pass, and both GitHub checks are green. A trial merge with PR 30 has no conflicts.
 
-The lead plans to merge `main` into this branch before the merge. The reviewer then only needs to compare that result.
+**Final head `460fb426004dc632de564400fc39d9ee713b57d2`: pass.** It adds only `main` at `10ae129`, and its tree equals the reviewer's own trial
+merge. The reviewer confirmed this just after the lead had merged it.
