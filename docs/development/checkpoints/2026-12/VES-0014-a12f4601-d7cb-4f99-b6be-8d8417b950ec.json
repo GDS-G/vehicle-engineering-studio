@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "VES-0035 also covers the files for the Build button: a build panel, the job and export files of the finished VES-0032, and the desktop shell, which has to save the CAD file to disk."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 51e282d3ee3c99ecb9cc872b56b83e0fe323e9ff",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "The shell gets a command that writes files. It may only save an artifact of a job, by its id, and never overwrite."
+  ],
+  "next_action": "Merge into main after review and when CI is green.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a12f4601-d7cb-4f99-b6be-8d8417b950ec",
+  "timestamp_utc": "2026-12-23T16:23:36.981939+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "51e282d3ee3c99ecb9cc872b56b83e0fe323e9ff",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/development/register.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

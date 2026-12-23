@@ -1,0 +1,51 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Schema 1.4: the vehicle specification can hold construction, body type and separate front and rear tracks, and length may differ from wheelbase plus overhangs by up to 1 mm. Graph nodes can depend on the four new fields. A project is 1.4 only when it uses one of these. The example settings no longer name Build/projects (review finding F93-2).",
+  "design_refs": [
+    "docs/adr/007-durable-jobs.md"
+  ],
+  "changed_interfaces": [
+    "contracts/foundation-v1.json: schema 1.4, four optional fields of VehicleSpec, four more values of GraphNode.spec_fields and up to 12 of them per node"
+  ],
+  "tests": [
+    {
+      "command": "pytest, all test files, with Blender 4.5.9",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "785 passed, 1 skipped, 1 warning on Linux, on the state merged with claude/core/parent abfe9e5"
+    },
+    {
+      "command": "desktop types check, build, unit tests and browser tests",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "36 unit tests and 38 browser tests passed on Linux, on the state merged with claude/core/parent abfe9e5"
+    },
+    {
+      "command": "ruff, format, contract check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    }
+  ],
+  "risks": [
+    "Not yet verified on Windows; CI runs there",
+    "Older builds cannot open a project that uses schema 1.4",
+    "The studio form does not offer the new fields yet; VES-0035 adds them"
+  ],
+  "next_action": "Read CI, then review. Then VES_CAD_Kernel regenerates the contract snapshot, and the vehicle-build job follows.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "f0052028-68c6-488a-a7a8-13ab7742276b",
+  "timestamp_utc": "2026-12-23T16:25:28.710859+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "6ee856633410eb02af5b237358cfc16a7ae64899",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

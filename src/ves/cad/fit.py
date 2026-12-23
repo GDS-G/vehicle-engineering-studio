@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
@@ -27,7 +28,7 @@ from ves.cad.worker import (
 )
 from ves.cad.worker import check_timeout as _check_timeout
 
-FIT_VERSION = "ves.cad.fit.v1"
+FIT_VERSION = "ves.cad.fit.v2"
 # Skins closer than this count as touching. It equals the read-back limit of a stored part.
 TOUCH_MM = 1e-4
 
@@ -42,11 +43,72 @@ class FitPart(Contract):
     measured: Measurement
 
 
+class FaceSelector(Contract):
+    """Faces of part B lying wholly inside a box in the part's own frame, before its placement.
+
+    With facing, only faces that look that way: the outward normal at the middle of the face is
+    within 45 degrees of it. This tells the two sides of a thin sheet apart. expected_count makes
+    a changed part fail instead of silently measuring other faces.
+    """
+
+    minimum_mm: Vec3
+    maximum_mm: Vec3
+    facing: Vec3 | None = None
+    expected_count: Annotated[int, Field(ge=1, le=64, strict=True)]
+
+    @model_validator(mode="after")
+    def check_order(self):
+        if any(a > b for a, b in zip(self.minimum_mm, self.maximum_mm, strict=True)):
+            raise ValueError("Face region minimum cannot exceed maximum")
+        if self.facing is not None and math.hypot(*self.facing) < 1e-6:
+            raise ValueError("facing needs a direction")
+        return self
+
+
+class Seam(Contract):
+    """Where part B should follow the skin of part A. The caller states the limit."""
+
+    faces_b: FaceSelector
+    limit_mm: Length | None = None
+
+
 class FitRequest(Contract):
-    schema_version: Literal["ves.cad.fit.v1"] = FIT_VERSION
+    schema_version: Literal["ves.cad.fit.v2"] = FIT_VERSION
     purpose: Purpose
     a: FitPart
     b: FitPart
+    seam: Seam | None = None
+
+
+class SeamMeasurement(Contract):
+    """Distances from points on the chosen faces of B to the skin of A.
+
+    Every place on those faces lies within reach_mm of a measured point, so no distance there is
+    larger than largest_mm + reach_mm. within_limit speaks for the measured points only. It is
+    missing without a limit, and when a face could not be measured; reason then says why.
+    """
+
+    smallest_mm: Length | None = None
+    largest_mm: Length | None = None
+    largest_at_mm: Vec3 | None = None
+    points: Annotated[int, Field(ge=0)] = 0
+    reach_mm: Length | None = None
+    within_limit: bool | None = None
+    reason: str | None = None
+
+    @model_validator(mode="after")
+    def check_complete(self):
+        values = (self.smallest_mm, self.largest_mm, self.largest_at_mm, self.reach_mm)
+        known = [value is not None for value in values]
+        if any(known) != all(known) or all(known) != (self.points > 0):
+            raise ValueError("A seam has all of its distances or none")
+        if all(known) == (self.reason is not None):
+            raise ValueError("Only a seam without distances needs a reason")
+        if self.within_limit is not None and not all(known):
+            raise ValueError("within_limit needs measured distances")
+        if all(known) and self.smallest_mm > self.largest_mm:
+            raise ValueError("smallest_mm cannot exceed largest_mm")
+        return self
 
 
 class FitMeasurement(Contract):
@@ -62,6 +124,7 @@ class FitMeasurement(Contract):
     closest_mm: tuple[Vec3, Vec3]
     overlap_mm3: Length
     overlap_bounds: Bounds | None
+    seam: SeamMeasurement | None = None
 
     @model_validator(mode="after")
     def check_state(self):
@@ -73,6 +136,8 @@ class FitMeasurement(Contract):
             raise ValueError("Parts that stand apart need a gap")
         if self.state == "touching" and self.gap_mm > TOUCH_MM:
             raise ValueError("Touching parts have no gap")
+        if self.overlap_mm3 > 0 and self.seam and self.seam.within_limit:
+            raise ValueError("Overlapping parts are never within the limit of a seam")
         return self
 
 
@@ -80,6 +145,19 @@ class FitReport(FitRequest):
     touch_mm: Literal[1e-4] = TOUCH_MM
     kernel: str
     result: FitMeasurement
+
+    @model_validator(mode="after")
+    def check_seam(self):
+        seam = self.result.seam
+        if (self.seam is None) != (seam is None):
+            raise ValueError("A seam is measured when it was asked for, and only then")
+        if seam and seam.largest_mm is not None:
+            limit, expected = self.seam.limit_mm, None
+            if limit is not None:
+                expected = self.result.overlap_mm3 == 0 and seam.largest_mm <= limit
+            if seam.within_limit != expected:
+                raise ValueError("within_limit does not match the limit")
+        return self
 
 
 def _load_part(folder: Path, placement: Transform) -> tuple[FitPart, Purpose, bytes]:
@@ -109,6 +187,7 @@ def measure_fit(
     *,
     placement_a: Transform | None = None,
     placement_b: Transform | None = None,
+    seam: Seam | None = None,
     timeout_s: float = DEFAULT_TIMEOUT_S,
     cancelled: Callable[[], bool] | None = None,
 ) -> FitReport:
@@ -118,7 +197,7 @@ def measure_fit(
     second, purpose_b, brep_b = _load_part(b, placement_b or Transform())
     preliminary = "preliminary_test" in (purpose_a, purpose_b)
     purpose = "preliminary_test" if preliminary else "synthetic_test"
-    request = FitRequest(purpose=purpose, a=first, b=second)
+    request = FitRequest(purpose=purpose, a=first, b=second, seam=seam)
     try:
         # Windows can hold files for a moment after the worker ends; that must not hide a result.
         with tempfile.TemporaryDirectory(prefix="ves-fit-", ignore_cleanup_errors=True) as name:

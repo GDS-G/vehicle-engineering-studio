@@ -16,7 +16,7 @@ const { values } = parseArgs({
   options: {
     preview: { type: 'boolean', default: false },
     port: { type: 'string', default: '5173' },
-    'data-dir': { type: 'string', default: path.join(repo, 'Build/projects') },
+    'data-dir': { type: 'string' }, // Without it the service chooses the folder and says which.
   },
 });
 
@@ -29,11 +29,12 @@ if (!existsSync(python)) {
 }
 
 const token = randomBytes(32).toString('hex');
+const folder = values['data-dir'] ? ['--data-dir', path.resolve(values['data-dir'])] : [];
 // Port 0 lets the API bind any free port itself, so no other process can take it first.
 const sidecar = spawn(
   python,
-  [path.join(app, 'sidecar/serve.py'), '--data-dir', path.resolve(values['data-dir']), 'serve', '--port', '0'],
-  { cwd: repo, env: { ...process.env, VES_API_TOKEN: token }, stdio: ['pipe', 'ignore', 'pipe'] },
+  [path.join(app, 'sidecar/serve.py'), ...folder, 'serve', '--port', '0'],
+  { cwd: repo, env: { ...process.env, VES_API_TOKEN: token, PYTHONIOENCODING: 'utf-8' }, stdio: ['pipe', 'ignore', 'pipe'] },
 );
 let stopping = false;
 function stop(code = 0) {
@@ -52,6 +53,7 @@ const url = await new Promise((resolve) => {
     stop(1);
   }, 40_000);
   createInterface({ input: sidecar.stderr }).on('line', (line) => {
+    if (/^VES (note|projects): /.test(line)) console.log(line);
     const found = apiUrl(line);
     if (found) {
       clearTimeout(slow);
@@ -77,4 +79,4 @@ const options = { root: app, configFile: path.join(app, 'vite.config.ts') };
 const port = Number(values.port);
 if (values.preview) await preview({ ...options, preview: { port } });
 else await (await createServer({ ...options, server: { port } })).listen();
-console.log(`VES studio: http://127.0.0.1:${port}  (API ${url}, data ${path.resolve(values['data-dir'])})`);
+console.log(`VES studio: http://127.0.0.1:${port}  (API ${url})`);
