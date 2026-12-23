@@ -66,6 +66,11 @@ extra where the jobs run. Save a request as JSON and queue it with `ves submit-j
 - One part ID and revision can mean only one recipe. Another recipe under a used number is refused
   with `recipe_conflict` or `part_revision`, before anything is built. This is checked again when the
   job finishes, because another job can define the part meanwhile.
+- Queue the next recipe after the previous job has finished, and use the new project revision. Recipes
+  queued together from one revision cannot all succeed, even for different parts: the first one moves
+  the project, and the others are built and then fail with `stale_revision`.
+- `ves list-revisions` shows no command for a revision written by an early version 3 build after the
+  store already had its revision log. See ADR-007.
 - The same recipe again builds and succeeds without a new revision, while its part is in the project.
 - Failures keep the codes in the table above. `file_error` and `worker_crashed` are retried, and the
   rest are final. `memory_limit` can also come from the job itself.
@@ -124,8 +129,9 @@ Profiles: rectangle, circle, ellipse, polygon, or a closed chain of lines, arcs 
 | Memory | 4 GiB on Windows and Linux; not limited on macOS |
 | File size | 512 MiB on Linux; **not limited on Windows** |
 
-`memory_limit_bytes` in the report is null when no memory limit was applied. A worker that reaches the
-limit fails with `kernel_error`, `kernel_load_failed` or `worker_crashed`, depending on where it was.
+`memory_limit_bytes` in the report is the limit that applied, which can be lower than 4 GiB if one was
+set outside VES. It is null when there was none, and an outside limit on Windows is not visible. A
+worker that reaches the limit fails with `kernel_error`, `kernel_load_failed` or `worker_crashed`, depending on where it was.
 If the caller is killed, the worker is stopped too. See ADR-007.
 
 ## Checks and tolerances

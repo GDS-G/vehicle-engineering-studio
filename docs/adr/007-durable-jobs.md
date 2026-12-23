@@ -11,6 +11,9 @@ ADR-006 under "Compatibility". Its schema 1.0 and 1.1 rules still hold.
   `JOB_TYPES`. A request can never name a module, command or path.
 - Submission needs the current base revision and a unique key. The same key and input returns the
   same job, even after the project has moved on. Different input under a used key is a conflict.
+- Jobs queued from one base revision cannot all commit. The first one that commits moves the project,
+  and the others do their work and then fail with `stale_revision`. Queue the next committing job after
+  the previous one has finished.
 - A runner holds a 15 second lease and renews it. If the service dies, any runner requeues the job
   after the lease expires. Workers end when their service dies. Each attempt has its
   own lease token and directory, so a late runner cannot publish over a newer attempt.
@@ -88,8 +91,9 @@ reach thousands of parts or tens of thousands of commands.
   writing. A new store or an older one needs the lock once, to create or migrate its tables.
 - The `revision_log` table holds the command and UTC time of each revision for `list-revisions`. The
   first builds of version 3 did not have it. A current build adds and fills it on opening, and those
-  builds ignore it, so the version number stays 3. Revisions made by a build without the log have no
-  time, and the listing says so with a null.
+  builds ignore it, so the version number stays 3. Revisions made before the log existed have no time.
+  If one of those builds writes to a store that already has the log, its revisions have no command
+  either, because the log is filled only once. The listing shows null for whatever is missing.
 - Old revisions are kept byte for byte, and old retries replay. A receipt that disagrees with its
   revision keeps its own copy.
 - Damaged history stops the upgrade of the whole store: a revision that is missing, is not JSON or
@@ -136,6 +140,10 @@ so that one part ID and revision can mean only one recipe. See docs/runbooks/cad
 
 - `JobType.memory_bytes` sets the limit, 4 GiB by default. A type whose worker starts another limited
   process needs more than that process, because Windows counts both.
+- A lower limit set outside VES stays in force. On Linux, reports and `ves capabilities` show the limit
+  that applies. On Windows they show the limit VES set, because an outside one is not visible.
+- If a worker cannot be started, for example because its limit is refused, the job fails at once with
+  `worker_start_failed`.
 - A Python worker that runs out of memory fails with `memory_limit` and is not retried. If it dies
   first, for example inside a CAD library, the result is `worker_crashed`.
 - On Linux and macOS, a process that moves itself to a new session or group is not stopped. On Linux,
