@@ -1,0 +1,121 @@
+# Local operator runbook
+
+Use the same checkout/environment/data root for all local adapters. Specify a full absolute data
+root in client configuration so different working directories cannot silently create separate stores.
+
+## Draft planning command
+
+Create a project and use its returned UUID and current revision:
+
+```json
+{
+  "schema_version": "1.0",
+  "project_id": "<returned-project-uuid>",
+  "base_revision": 0,
+  "idempotency_key": "checkpoint-before-first-edit",
+  "operation": "create_checkpoint",
+  "args": {"label": "Before first edit"},
+  "dry_run": false
+}
+```
+
+`set_vehicle_spec` uses the same envelope and a VehicleSpec object as args. A planning example is
+`fixtures/kaito-lumi-planning.json`; it is not approved source input. All missing dimensions require
+unknown reasons. Retry identical commands with the same key after disconnect; on stale revision
+read the latest snapshot and replan with a new key. On key conflict do not blindly retry.
+
+Assembly edits use the same envelope with `"schema_version": "1.1"`: `define_part`,
+`define_material`, `attach_component`, `detach_component`, `define_joint`, `remove_joint`,
+`connect_sockets` and `disconnect_sockets`. One request may be up to 4 MiB. See ADR-006.
+
+Graph edits and rollback use `"schema_version": "1.2"`: `define_node`, `remove_node` and `rollback`.
+See ADR-007.
+
+## Jobs
+
+Queue a job with `ves submit-job <file>`, then read it with `ves get-job <id>`. Jobs run while the REST
+or MCP server is open, or with `ves run-jobs`. `ves list-jobs`, `ves cancel-job` and
+`ves graph-status` cover the rest. Use a new key for each new job; the same key and input returns the
+same job. `ves capabilities` lists the job types and their parameters. Example file:
+
+```json
+{
+  "schema_version": "1.2",
+  "project_id": "<returned-project-uuid>",
+  "base_revision": 0,
+  "idempotency_key": "first-cad-smoke",
+  "job_type": "cad-smoke"
+}
+```
+
+To build a graph node, give `node_id` instead of `job_type`.
+
+Graph status lists `dirty` nodes in build order. `missing_outputs` names nodes whose build lost an
+output file; build the node again to restore it.
+
+## Local MCP
+
+After `uv sync --locked`, use the absolute `.venv` Python executable. For clients supporting local
+stdio servers, the configuration shape is:
+
+```json
+{
+  "mcpServers": {
+    "ves": {
+      "command": "<absolute-venv-python-executable>",
+      "args": ["-m", "ves.cli", "--data-dir", "<absolute-private-data-root>", "mcp"]
+    }
+  }
+}
+```
+
+The actual tools are `list_capabilities`, `create_project`, `get_project`, `submit_command`,
+`inspect_assembly`, `get_graph_status`, `submit_job`, `get_job`, `list_jobs` and `cancel_job`.
+This is a local SDK transport test target, not proof of Claude Desktop or hosted ChatGPT access.
+Hosted clients cannot reach this localhost process without a separately implemented and authorized
+connection. No remote MCP server is exposed. Keep stdio stdout protocol-only; diagnostics go to stderr.
+
+## Local REST
+
+Generate a random token in the operator's environment (for example using Python secrets), set
+`VES_API_TOKEN` and run `uv run ves serve`. Do not commit or paste that token into a project or chat.
+All routes require `Authorization: Bearer <token>`:
+
+| Method/path | Behavior |
+| --- | --- |
+| GET /v1/capabilities | Actual operations, environment and missing features |
+| GET /v1/openapi.json | Native API contract |
+| POST /v1/projects | name and creation_key; idempotent initial draft |
+| GET /v1/projects/{uuid}/snapshot?revision=0 | Current snapshot or immutable historical revision |
+| GET /v1/projects/{uuid}/findings?revision=0 | Rest-pose socket and missing artifact findings |
+| GET /v1/projects/{uuid}/graph?revision=0 | Graph nodes, dirty nodes and missing outputs |
+| POST /v1/projects/{uuid}/jobs | Queue a job; returns 202 |
+| GET /v1/projects/{uuid}/jobs?limit=100 | Jobs, newest first |
+| GET /v1/jobs/{uuid} | One job |
+| POST /v1/jobs/{uuid}/cancel | Cancel a queued or running job |
+| POST /v1/projects/{uuid}/commands | Typed revisioned command |
+
+403 means authorization failed; 422 means invalid contract/dimensions; 404 means missing
+project/revision/job; 503 means the store is busy or failed, so retry later. 409 is a conflict, and an
+unchanged retry does not fix it. Read the code in the reply: `stale_revision` and `idempotency_conflict`
+are covered above, `inputs_dirty` means that the named input nodes must be built first, and
+`revision_corrupt` means that the stored revision is damaged. There are no export, artifact transfer, source upload, approval or publication endpoints. Local bearer access grants this OS user's full VES store;
+multi-project remote authorization is not implemented. Do not reverse proxy this prototype publicly.
+
+## Failure and recovery
+
+Keep failed CAD output and stderr as evidence. Re-run in a new Build directory after addressing the
+cause. A kernel timeout kills the fixture process and reports failure; it never updates a project.
+`doctor` reports installed packages and missing adapters; it does not certify CAD or Blender.
+Use read-only historical revisions to inspect a prior state. Use `rollback` to return a
+project to an earlier design. Do not copy a live database by copying only projects.sqlite.
+
+## Upgrade and restore a store
+
+Stop every VES process before starting a newer build. Opening a version 1 or 2 store writes
+`projects.v<version>.backup.sqlite`, then upgrades to version 3. Older builds then refuse the store.
+Damaged old history stops the upgrade, names the project and leaves the old store unchanged.
+
+Restoring the backup loses all work done after the upgrade. Follow the four steps under "Store version
+3" in [ADR-007](../adr/007-durable-jobs.md). Do not copy the backup over a store that still has its
+`-wal` file; that corrupts it.

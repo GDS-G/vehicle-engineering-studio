@@ -1,0 +1,37 @@
+{
+  "task_id": "VES-0005",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Shared checkpoint VES-0005-PR12-13-Retest-20261223. PR 13 passes at c98de9c. PR 12 passes at 6737168: D12-1 to D12-3 and I13-1 fixed; D12-4 to D12-6 low are new.",
+    "No reviewed branch was edited."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0005-addendum-pr12-pr13-retest.md"
+  ],
+  "tests": [
+    {
+      "command": "PR 12 build, 16 unit and 6 browser tests, 3 extra browser probes, CI window logs; PR 13 example job",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Same-model review; owner acceptance is open.",
+    "The desktop window was checked through CI logs, not run by the reviewer. D12-4 rests on Microsoft documentation."
+  ],
+  "next_action": "Authors handle D12-4 to D12-6 and I13-2. Reviewer waits for VES-0012 and VES-0013.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "1ac69ab1-28f0-4045-abdf-664edd150ab3",
+  "timestamp_utc": "2026-12-23T03:15:39.169845+00:00",
+  "branch": "claude/qa/ves-0005-foundation-review",
+  "source_sha": "b8a5a71dd6efba6e570c2f829fb03198575a96c1",
+  "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

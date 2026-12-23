@@ -1,0 +1,120 @@
+// Transport to the VES API. In a browser the dev proxy adds the token. In the desktop shell the
+// Rust side makes the request, so the token never reaches the page in either case.
+import { invoke, isTauri } from '@tauri-apps/api/core';
+import type {
+  Assembly,
+  Command,
+  CommandResult,
+  Finding,
+  GenerationGraph,
+  GraphStatus,
+  InstanceRef,
+  Job,
+  Joint,
+  JointRef,
+  Mate,
+  MateRef,
+  Material,
+  PartDefinition,
+  PartInstance,
+  Snapshot,
+} from './contracts.gen';
+
+/** Responses always carry defaulted fields, which the schema marks optional for requests. */
+export type Full<T> = T extends object ? { [K in keyof T]-?: Full<T[K]> } : T;
+export type AssemblyData = Full<Assembly>;
+/** The API leaves assembly and graph out until the first edit to them. */
+export type Project = Full<Omit<Snapshot, 'assembly' | 'graph'>> & {
+  assembly?: AssemblyData;
+  graph?: Full<GenerationGraph>;
+};
+export type Instance = Full<PartInstance>;
+export type Part = Full<PartDefinition>;
+export type FindingData = Full<Finding>;
+export type JobData = Full<Job>;
+
+export type Edit =
+  | { operation: 'define_material'; args: Material }
+  | { operation: 'define_part'; args: PartDefinition }
+  | { operation: 'attach_component'; args: PartInstance }
+  | { operation: 'detach_component'; args: InstanceRef }
+  | { operation: 'define_joint'; args: Joint }
+  | { operation: 'connect_sockets'; args: Mate }
+  | { operation: 'disconnect_sockets'; args: MateRef }
+  | { operation: 'remove_joint'; args: JointRef };
+
+/** status 0 means no answer arrived, so the outcome of a write is unknown. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function send(method: 'GET' | 'POST', path: string, body?: unknown) {
+  const payload = body === undefined ? undefined : JSON.stringify(body);
+  if (isTauri()) {
+    return invoke<{ status: number; body: string }>('api_request', { method, path, body: payload });
+  }
+  const response = await fetch(path, {
+    method,
+    body: payload,
+    headers: payload ? { 'content-type': 'application/json' } : undefined,
+    signal: AbortSignal.timeout(20_000),
+  });
+  return { status: response.status, body: await response.text() };
+}
+
+async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  let answer;
+  try {
+    answer = await send(method, path, body);
+  } catch (reason) {
+    // The desktop shell rejects with a sentence that says what went wrong.
+    const text = typeof reason === 'string' ? reason : 'The VES API did not answer.';
+    throw new ApiError(0, 'no_response', text);
+  }
+  let data;
+  try {
+    data = JSON.parse(answer.body);
+  } catch {
+    // A proxy that lost its upstream answers with plain text. The write may still have landed.
+    throw new ApiError(0, 'no_response', 'The VES API did not return a readable answer.');
+  }
+  if (answer.status >= 200 && answer.status < 300) return data as T;
+  if (data?.error?.code) throw new ApiError(answer.status, data.error.code, data.error.message);
+  const detail = Array.isArray(data?.detail)
+    ? data.detail.map((d: { msg: string }) => d.msg.replace(/^Value error, /, '')).join('; ')
+    : (data?.detail ?? data?.error ?? `Request failed with status ${answer.status}`);
+  throw new ApiError(answer.status, 'rejected', String(detail));
+}
+
+const at = (revision?: number) => (revision === undefined ? '' : `?revision=${revision}`);
+
+export const api = {
+  create: (name: string, creationKey: string) =>
+    request<Project>('POST', '/v1/projects', { name, creation_key: creationKey }),
+  snapshot: (id: string, revision?: number) =>
+    request<Project>('GET', `/v1/projects/${id}/snapshot${at(revision)}`),
+  findings: (id: string, revision?: number) =>
+    request<FindingData[]>('GET', `/v1/projects/${id}/findings${at(revision)}`),
+  graph: (id: string, revision: number) =>
+    request<GraphStatus>('GET', `/v1/projects/${id}/graph${at(revision)}`),
+  jobs: (id: string) => request<JobData[]>('GET', `/v1/projects/${id}/jobs`),
+  submit: (command: Command) =>
+    request<{ new_revision: CommandResult['new_revision'] }>('POST', `/v1/projects/${command.project_id}/commands`, command),
+};
+
+/** Build one command. Keep the object and resend it unchanged if the outcome is unknown. */
+export function toCommand(projectId: string, baseRevision: number, edit: Edit): Command {
+  return {
+    schema_version: '1.1',
+    project_id: projectId,
+    base_revision: baseRevision,
+    idempotency_key: crypto.randomUUID(),
+    ...edit,
+  };
+}

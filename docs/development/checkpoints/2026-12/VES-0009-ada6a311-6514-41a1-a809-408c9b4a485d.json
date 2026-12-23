@@ -1,0 +1,67 @@
+{
+  "task_id": "VES-0009",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "VES-0005 passed the PR 12 retest at 673716822304da87e6285ba662cc879a1d40f146. Fixed its three new low findings. D12-4: the app removes the WebView2 arguments variable at start on Windows, and the runbook states that a registry policy can still open a port. D12-5: the window-test build has its own target directory. D12-6: a refresh that fails after a job saves a revision is tried again on the next poll.",
+  "design_refs": [
+    "Work M07-01",
+    "docs/reviews/VES-0005-addendum-pr12-pr13-retest.md on PR 7"
+  ],
+  "tests": [
+    {
+      "command": "npm run e2e",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "6 tests on Linux; the changed test fails on the old code"
+    },
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "16 tests"
+    },
+    {
+      "command": "cargo test --locked",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "1 test on Linux"
+    },
+    {
+      "command": "npm run native:smoke",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux, from the separate target directory"
+    },
+    {
+      "command": "CI for this commit",
+      "result": "not_run",
+      "exit_code": null
+    }
+  ],
+  "risks": [
+    "No test shows that removing the variable closes the port on Windows",
+    "The desktop app has not run on macOS"
+  ],
+  "next_action": "Read CI, then report the head to VES-0005 and the lead.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "ada6a311-6514-41a1-a809-408c9b4a485d",
+  "timestamp_utc": "2026-12-23T03:19:16.783539+00:00",
+  "branch": "claude/desktop/ves-0009-desktop-shell",
+  "source_sha": "673716822304da87e6285ba662cc879a1d40f146",
+  "base_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
+  "working_tree_clean": false,
+  "changed_paths": [
+    ".github/workflows/desktop.yml",
+    "apps/desktop/e2e/studio.spec.ts",
+    "apps/desktop/scripts/native-build.mjs",
+    "apps/desktop/scripts/native-smoke.mjs",
+    "apps/desktop/src-tauri/src/main.rs",
+    "apps/desktop/src/Generation.tsx",
+    "docs/runbooks/desktop.md"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

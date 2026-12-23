@@ -1,0 +1,91 @@
+"""Plain-data results of a CAD run. Safe to import without the CAD kernel."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Annotated, Literal
+
+from pydantic import Field
+
+from ves.assembly import Bounds, Contract, Digest, Finite, PartDefinition, SourceArtifact, Vec3
+from ves.cad.recipe import RECIPE_VERSION, Recipe
+
+REPORT_VERSION = "ves.cad.report.v1"
+# Largest accepted change between the solid in memory and the file read back from disk.
+TOLERANCES = {
+    "volume_relative": 1e-6,
+    "area_relative": 1e-6,
+    "centroid_mm": 1e-4,
+    "bounds_mm": 1e-4,
+}
+
+Positive = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+Count = Annotated[int, Field(ge=1, strict=True)]
+
+
+class CadError(Exception):
+    """One failure type for the whole layer. evidence is a preserved folder, when one exists."""
+
+    def __init__(
+        self, code: str, message: str, step_id: str | None = None, evidence: Path | None = None
+    ):
+        self.code, self.message, self.step_id, self.evidence = code, message, step_id, evidence
+        super().__init__(f"{code}: {f'step {step_id}: ' if step_id else ''}{message}")
+
+
+class Measurement(Contract):
+    valid: Literal[True]
+    solids: Count
+    faces: Count
+    volume_mm3: Positive
+    area_mm2: Positive
+    centroid_mm: Vec3
+    bounds: Bounds
+
+
+class Deviation(Contract):
+    volume_relative: Finite
+    area_relative: Finite
+    centroid_mm: Finite
+    bounds_mm: Finite
+
+
+class Artifact(Contract):
+    role: Literal["step", "brep"]
+    file: Literal["part.step", "part.brep"]
+    sha256: Digest
+    size_bytes: Count
+    measured: Measurement
+    deviation: Deviation
+
+
+class CadReport(Contract):
+    schema_version: Literal["ves.cad.report.v1"] = REPORT_VERSION
+    status: Literal["pass"] = "pass"
+    recipe_digest: Digest
+    purpose: Literal["synthetic_test"]
+    build123d: str
+    kernel: str
+    memory_limit_bytes: int | None
+    tolerances: dict[str, float]
+    measured: Measurement
+    artifacts: Annotated[list[Artifact], Field(min_length=2, max_length=2)]
+
+
+def part_definition(recipe: Recipe, report: CadReport) -> PartDefinition:
+    """Map a verified run onto the shared part contract. Mass stays unknown: no material yet."""
+    return PartDefinition(
+        part_id=recipe.part_id,
+        revision=recipe.revision,
+        slug=recipe.slug,
+        family=recipe.family,
+        generator="ves.cad.recipe",
+        generator_version=f"{RECIPE_VERSION} build123d {report.build123d}",
+        parameters=recipe.parameters,
+        geometry_kind="cad",
+        artifacts=[SourceArtifact(role=a.role, artifact_id=a.sha256) for a in report.artifacts],
+        bounds=report.measured.bounds,
+        unknown_reasons={"mass_kg": "No material density is assigned to this part"},
+        sockets=recipe.sockets,
+        provenance=f"{recipe.provenance} Recipe {report.recipe_digest}.",
+    )

@@ -1,0 +1,131 @@
+# ADR-007: Durable jobs, generation graph, rollback and store version 3
+
+Status: implemented for M02-03; independent review pending. Supersedes the store version rules in
+ADR-006 under "Compatibility". Its schema 1.0 and 1.1 rules still hold.
+
+## Jobs
+
+- Jobs live in the project SQLite store. `JobService` submits, reads and cancels. `JobRunner` runs
+  them. REST and MCP servers start one runner; `ves run-jobs` drains the queue from the CLI.
+- Each attempt is a separate Python process that runs one function named by the allowlist
+  `JOB_TYPES`. A request can never name a module, command or path.
+- Submission needs the current base revision and a unique key. The same key and input returns the
+  same job, even after the project has moved on. Different input under a used key is a conflict.
+- A runner holds a 15 second lease and renews it. If the service dies, any runner requeues the job
+  after the lease expires. Workers stop themselves when their service is gone. Each attempt has its
+  own lease token and directory, so a late runner cannot publish over a newer attempt.
+- Job success, its project command and its graph build are one transaction. A failed, cancelled or
+  timed-out job never changes the project. If the project moved while a committing job ran, the job
+  fails with `stale_revision`. Its output is not merged.
+- A job records its job type version. It fails with `generator_version`, and nothing is built, if the
+  runner or worker that picks it up has another version. Submit it again after an upgrade.
+- Crashes and lost workers are retried, up to `max_attempts` (default 3, limit 5), with a growing
+  delay. A service crash uses an attempt, so a job that kills the service cannot loop. A clean stop
+  does not. Timeouts and failures reported by the worker are final, unless the worker marks the
+  failure retryable.
+- Cancel wins until the success transaction commits.
+- Output files become digest-addressed artifacts. Failed attempts keep their request, log and
+  partial output under `jobs/<job>/<attempt>/`. Successful and cancelled attempts are removed.
+
+### Adding a job type
+
+Add one `register(JobType(...))` call in `src/ves/jobs.py` with a name, version, a strict Pydantic
+parameter model and `"module:function"`. The function takes a `JobContext`, creates
+`context.output`, writes its files there and returns a JSON report. Raise `JobFailure` for a clear
+failure. The module is imported only in the worker, so CAD and Blender packages never load in the
+service. An optional `commit` function turns the result into one project command.
+Then regenerate `contracts/`.
+
+## Generation graph
+
+- The graph is project data (schema 1.2), revisioned with the snapshot and separate from the
+  transform tree and mates. Projects without a graph have no `graph` key, so they stay readable to
+  strict 1.0 and 1.1 clients. Cycles and unknown inputs are rejected.
+- A node names its generator, version, parameters, input nodes, and the vehicle dimensions and
+  materials it reads. Its fingerprint covers all of these and the fingerprints of its inputs.
+- Dirty is derived: a node is clean when a finished build exists for its current fingerprint and all
+  its output files are present. Graph status lists built nodes with a lost file in `missing_outputs`
+  too. Build the node again to restore the file. The check does not read the file contents. A
+  wheelbase change therefore reaches the body but not the rim. A rollback makes earlier builds
+  valid again without rebuilding.
+- A job with `node_id` takes its type and parameters from the node. Its inputs are frozen at
+  submission and must be clean. It may finish after the project moves, because the build counts only
+  for the inputs it used.
+- A rebuilt input with identical output still dirties the nodes after it.
+
+## Rollback
+
+- `rollback` restores the vehicle spec, assembly and graph of an earlier revision as a new
+  revision. Checkpoints and all history stay. Rolling back a rollback is the redo.
+- Part revision numbers and the vehicle ID are remembered outside the snapshot. After a rollback, a
+  part number that was already used cannot be given a second meaning.
+
+## Store version 3
+
+Every command used to store the full snapshot twice as text. A revision is now one zlib-compressed
+snapshot with a SHA-256 digest, checked on every read. A receipt refers to its revision and holds no
+snapshot. A damaged revision gives `revision_corrupt`, never a wrong vehicle, and does not affect
+other revisions.
+
+Measured on Linux with 300 synthetic parts, one instance each, built by 600 commands. Sizes are for
+snapshots with random UUIDs:
+
+| | 2 sockets per part | 8 sockets per part | 2 sockets, then 2,000 more edits |
+| --- | --- | --- | --- |
+| Version 2 | 222 MB | 513 MB | 1,709 MB |
+| Compressed snapshots (chosen) | 15 MB | 31 MB | 117 MB |
+| Deltas with a keyframe every 50 revisions | 0.5 MB | 0.9 MB | 3 MB |
+
+Compressed snapshots were chosen because they are simple, each revision stands alone, and the size is
+acceptable at 300 parts. Average time per command stayed at 12 ms, against 13 ms for version 2. Growth
+is still one compressed snapshot per command, about 50 KB at 300 parts. Reconsider deltas if projects
+reach thousands of parts or tens of thousands of commands.
+
+- Opening a version 1 or 2 store writes `projects.v<version>.backup.sqlite`, then migrates in one
+  transaction. A crash or full disk leaves the old store as it was. Several processes opening it at
+  once migrate it once. A 220 MB store written by the version 2 build took 7 seconds.
+- Opening a version 3 store takes no write lock, so it can be opened and read while another process is
+  writing. A new store or an older one needs the lock once, to create or migrate its tables.
+- Old revisions are kept byte for byte, and old retries replay. A receipt that disagrees with its
+  revision keeps its own copy.
+- Damaged history stops the upgrade of the whole store: a revision that is missing, is not JSON or
+  belongs to another row, a damaged receipt, or a latest revision that is not a valid snapshot. The
+  `revision_corrupt` error names the project and the revision or receipt. The old store is unchanged,
+  so an older build can still open it. Nothing is skipped or repaired automatically.
+- The backup is never deleted automatically and needs as much disk space as the old store.
+- Older builds refuse a version 3 store. Stop older servers before the upgrade, because they check the
+  version only at start.
+- Storage failures are reported as `store_busy` (503, retry), `store_error` (503) or `out_of_range`
+  (422).
+
+To go back to an older build, use the backup. All work done after the upgrade is lost.
+
+1. Stop every VES process that uses the data directory.
+2. Move `projects.sqlite`, `projects.sqlite-wal` and `projects.sqlite-shm` to another folder. The last
+   two may not exist. If an old `-wal` file stays, SQLite applies it to the backup and corrupts it.
+3. Copy `projects.v<version>.backup.sqlite` to `projects.sqlite`.
+4. Start the older build. A current build would upgrade the store again.
+
+## Artifact checks
+
+- A new part revision is rejected with `artifact_missing` unless every digest it names is in the
+  project's artifact store and intact.
+- Existing revisions, retries and rollbacks are never rejected for a missing artifact. `inspect`
+  reports each gap as an `artifact-missing` error instead. It checks presence only.
+- Artifacts live in `artifacts/` below the data directory and are shared by all its projects. Only
+  jobs and local Python code can add them; upload and download are not exposed yet.
+
+## Limits
+
+- Workers have a time limit but no CPU or memory cap, and run as the same OS user. Isolation
+  protects the service from crashes. It is not a security sandbox.
+- Workers receive only the environment variables listed in `PASSED_ENVIRONMENT`. A job type that needs
+  another one must add it there. Files the OS user can read are still readable.
+- Output is limited to 64 files of 16 MiB each, directly in the output directory.
+- A killed process or a crash of the operating system during a backup can leave `.backup-*` files,
+  which are safe to delete.
+- Leases use the wall clock. A large clock change can cause an extra attempt, but not a second
+  result.
+- Failed attempt directories, old jobs and unreferenced artifacts are not cleaned up.
+- On Windows, a child process started by a worker is not stopped if the worker crashes or the service
+  is killed.

@@ -1,0 +1,78 @@
+{
+  "task_id": "VES-0007",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Fixed review findings B10-1 to B10-6 from VES-0005 and merged base e697b86. The GLB check refuses NaN and infinite values, checks normal length and reports unexpected content. Reports list the verified BREP digest or say not verified. Every failed run leaves a report and log, and assembly.glb appears only after a pass. Blender has cancellation, and a memory limit on Linux. Shared live record ID: VES-0007-Kickoff-20261222.",
+  "design_refs": [
+    "docs/reviews/VES-0005-pr10-blender-review.md at 3a7e7fb",
+    "P17 sections 12 and 14",
+    "docs/runbooks/blender.md"
+  ],
+  "tests": [
+    {
+      "command": "New tests against the unfixed code at bea1bc6",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "18 check tests and 23 bridge tests failed, as intended"
+    },
+    {
+      "command": "pytest tests/mesh with Blender 4.5.9 and glTF Validator required",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "90 passed on Linux x64, none skipped"
+    },
+    {
+      "command": "test_mesh_check.py with the normal, bounds, normal length and finite checks disabled one at a time",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Matching tests failed in each of the four cases"
+    },
+    {
+      "command": "pytest tests --ignore=tests/mesh",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "87 passed on Linux x64"
+    },
+    {
+      "command": "One-off trial with VES-0006 rim and loft under the 8192 MB limit",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "0 findings at 9,602 and 325,656 triangles"
+    },
+    {
+      "command": ".github/workflows/blender.yml on Windows and Linux",
+      "result": "not_run",
+      "exit_code": null
+    }
+  ],
+  "risks": [
+    "Windows has no memory limit",
+    "A shape not loaded from its BREP can still pass, and is reported as not verified",
+    "Joints, sockets and collision are not exported",
+    "The worker is not in the built Python package"
+  ],
+  "next_action": "Read Windows and Linux CI, then ask VES-0005 to retest the full SHA.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "4c3ed3f1-d510-4439-8bcb-bbfcd3079075",
+  "timestamp_utc": "2026-12-23T02:36:26.884099+00:00",
+  "branch": "claude/mesh/ves-0007-blender-bridge",
+  "source_sha": "857b422651b9b57655e410d991d530a2ed11e9ee",
+  "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/blender.md",
+    "src/ves/mesh/bridge.py",
+    "src/ves/mesh/check.py",
+    "src/ves/mesh/job.py",
+    "src/ves/mesh/tessellate.py",
+    "tests/mesh/mesh_support.py",
+    "tests/mesh/test_mesh_bridge.py",
+    "tests/mesh/test_mesh_check.py",
+    "workers/blender_export.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

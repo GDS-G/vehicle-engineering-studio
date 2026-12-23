@@ -1,0 +1,61 @@
+from importlib.metadata import PackageNotFoundError, version
+
+from ves import __version__
+from ves.contracts import OPERATIONS, SCHEMA_VERSION
+from ves.jobs import JOB_TYPES
+
+
+def installed_version(name: str) -> str | None:
+    try:
+        return version(name)
+    except PackageNotFoundError:
+        return None
+
+
+def capabilities() -> dict:
+    cad = installed_version("build123d")
+    return {
+        "application": "Vehicle Engineering Studio",
+        "version": __version__,
+        "schema_version": SCHEMA_VERSION,
+        "stage": "production-foundation-prototype",
+        "operations": list(OPERATIONS),
+        "transports": ["cli", "local-rest-bearer", "local-mcp-stdio"],
+        "coordinates": {
+            "units": "mm",
+            "handedness": "right",
+            "forward": "+X",
+            "left": "+Y",
+            "up": "+Z",
+            "export_units": "not_implemented",
+        },
+        "cad_smoke": {
+            "installed": cad is not None,
+            "build123d": cad,
+            "qualification": "run ves cad-smoke; installation alone is not a pass",
+        },
+        "assembly_checks": ["socket-position", "socket-angle", "socket-open", "artifact-missing"],
+        "job_types": [
+            {
+                "name": kind.name,
+                "version": kind.version,
+                "summary": kind.summary,
+                "available": kind.available(),
+                "requires": kind.requires,
+                "params": kind.params.model_json_schema(),
+            }
+            for kind in JOB_TYPES.values()
+        ],
+        "unavailable": {
+            "fit_and_motion": "Solid interference, clearance and joint sweeps not implemented",
+            "vehicle_generation": "M04-M06 not implemented; approved images or AI CAD required",
+            "source_intake": "M04 image/CAD admission and provenance gates not implemented",
+            "desktop_viewport": "M07 not implemented",
+            "blender": "M03/M08 bridge not implemented or qualified",
+            "job_limits": "No CPU or memory caps on workers; timeouts and cancel only",
+            "artifact_transfer": "Artifact upload and download are not exposed",
+            "publication": "Human approval and G0-G6 validation not implemented",
+            "engine_adapters": "Neutral/engine/Common World export qualification pending",
+            "remote_mcp": "HTTPS/OAuth/project ACL deployment not implemented",
+        },
+    }

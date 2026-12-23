@@ -1,0 +1,19 @@
+{
+  "vehicle_id": "8be5d6ea-147b-455f-928d-3aec498466ba",
+  "vehicle_class": "passenger_car",
+  "name": "2026 Kaito Lumi — planning record only",
+  "length_mm": 4600,
+  "width_mm": 1800,
+  "height_mm": 1430,
+  "wheelbase_mm": 2700,
+  "rim_diameter_in": 17,
+  "front_overhang_mm": null,
+  "rear_overhang_mm": null,
+  "track_mm": null,
+  "unknown_reasons": {
+    "front_overhang_mm": "P17 supplies combined overhang only; owner must confirm split.",
+    "rear_overhang_mm": "P17 supplies combined overhang only; owner must confirm split.",
+    "track_mm": "Not supplied in P17; confirm against admitted reference/CAD."
+  },
+  "provenance": "P17 revision 0.1, section 16, 11 December 2026. Source: https://docs.google.com/document/d/1svbUWnXSPcOREguSeMYMYNiiv-Vg2HloP8FCyrNjRjo/edit . Design dimensions only. No approved reference bytes or production CAD admitted; generation blocked."
+}

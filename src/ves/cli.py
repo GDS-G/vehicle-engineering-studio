@@ -1,0 +1,164 @@
+"""JSON CLI for local operators. Generated outputs belong below ignored Build/."""
+
+import argparse
+import json
+import os
+import platform
+import subprocess
+import sys
+from pathlib import Path
+from uuid import UUID
+
+from pydantic import ValidationError
+
+from ves.capabilities import capabilities, installed_version
+from ves.contracts import (
+    MAX_REQUEST_BYTES,
+    Command,
+    CreateProject,
+    JobRequest,
+    contract_schema,
+)
+from ves.jobs import JobRunner, JobService
+from ves.service import DomainError, ProjectService
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="ves")
+    parser.add_argument(
+        "--data-dir", type=Path, default=Path(os.environ.get("VES_DATA_DIR", "Build/projects"))
+    )
+    sub = parser.add_subparsers(dest="verb", required=True)
+    sub.add_parser("doctor")
+    sub.add_parser("capabilities")
+    sub.add_parser("schema")
+    create = sub.add_parser("create-project")
+    create.add_argument("--name", required=True)
+    create.add_argument("--key", required=True)
+    show = sub.add_parser("get-project")
+    show.add_argument("project_id", type=UUID)
+    show.add_argument("--revision", type=int)
+    inspect = sub.add_parser("inspect")
+    inspect.add_argument("project_id", type=UUID)
+    inspect.add_argument("--revision", type=int)
+    command = sub.add_parser("command")
+    command.add_argument("file", type=Path)
+    graph = sub.add_parser("graph-status")
+    graph.add_argument("project_id", type=UUID)
+    graph.add_argument("--revision", type=int)
+    submit = sub.add_parser("submit-job", help="queue a job from a JSON file")
+    submit.add_argument("file", type=Path)
+    for verb in ("get-job", "cancel-job"):
+        sub.add_parser(verb).add_argument("job_id", type=UUID)
+    listing = sub.add_parser("list-jobs")
+    listing.add_argument("project_id", type=UUID)
+    listing.add_argument("--limit", type=int, default=100)
+    sub.add_parser("run-jobs", help="run queued jobs in this process until none are left")
+    sub.add_parser("mcp")
+    serve = sub.add_parser("serve")
+    serve.add_argument("--port", type=int, default=8765)
+    cad = sub.add_parser("cad-smoke")
+    cad.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        if args.verb == "doctor":
+            result = {
+                "python": platform.python_version(),
+                "os": platform.platform(),
+                "packages": {
+                    p: installed_version(p)
+                    for p in (
+                        "fastapi",
+                        "pydantic",
+                        "mcp",
+                        "build123d",
+                        "cadquery-ocp-novtk",
+                        "cadquery-ocp",
+                    )
+                },
+                "capabilities": capabilities(),
+                "cad_smoke_executed": False,
+            }
+        elif args.verb == "capabilities":
+            result = capabilities()
+        elif args.verb == "schema":
+            result = contract_schema()
+        elif args.verb == "cad-smoke":
+            output = args.output.resolve()
+            build = (Path.cwd() / "Build").resolve()
+            if build not in output.parents:
+                raise DomainError(
+                    "output_path", "CAD smoke output must be a new directory below Build/"
+                )
+            if not installed_version("build123d"):
+                raise DomainError("adapter_unavailable", "Install with uv sync --extra cad", 503)
+            completed = subprocess.run(
+                [sys.executable, "-m", "ves.cad_worker", "--output", str(output)],
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+            )
+            if completed.returncode:
+                raise DomainError("cad_smoke_failed", completed.stderr[-4000:], 503)
+            result = json.loads(completed.stdout.strip().splitlines()[-1])
+        elif args.verb == "mcp":
+            from ves.mcp import create_server
+
+            create_server(args.data_dir).run(transport="stdio")
+            return 0
+        elif args.verb == "serve":
+            import uvicorn
+
+            from ves.api import create_app
+
+            uvicorn.run(create_app(args.data_dir), host="127.0.0.1", port=args.port)
+            return 0
+        else:
+            service = ProjectService(args.data_dir)
+            jobs = JobService(service)
+            if args.verb == "create-project":
+                model = service.create_project(CreateProject(name=args.name, creation_key=args.key))
+            elif args.verb == "get-project":
+                model = service.get_project(args.project_id, args.revision)
+            elif args.verb == "inspect":
+                model = None
+                findings = service.inspect(args.project_id, args.revision)
+                result = {"findings": [f.model_dump(mode="json") for f in findings]}
+            elif args.verb == "graph-status":
+                model = service.graph_status(args.project_id, args.revision)
+            elif args.verb == "get-job":
+                model = jobs.get(args.job_id)
+            elif args.verb == "cancel-job":
+                model = jobs.cancel(args.job_id)
+            elif args.verb == "list-jobs":
+                model = None
+                found = jobs.list(args.project_id, args.limit)
+                result = {"jobs": [j.model_dump(mode="json") for j in found]}
+            elif args.verb == "run-jobs":
+                JobRunner(service).run_until_idle()
+                model, result = None, {"status": "idle"}
+            else:
+                if args.file.stat().st_size > MAX_REQUEST_BYTES:
+                    raise DomainError("command_limit", "Command file exceeds 4 MiB")
+                text = args.file.read_text("utf-8")
+                if args.verb == "submit-job":
+                    model = jobs.submit(JobRequest.model_validate_json(text))
+                else:
+                    model = service.submit(Command.model_validate_json(text))
+            if model is not None:
+                result = model.model_dump(mode="json")
+        print(json.dumps(result, indent=2, allow_nan=False))
+        return 0
+    except (DomainError, ValidationError, ValueError, OSError, subprocess.TimeoutExpired) as error:
+        detail = (
+            error.as_dict()
+            if isinstance(error, DomainError)
+            else {"code": type(error).__name__, "message": str(error)}
+        )
+        print(json.dumps({"error": detail}), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,55 @@
+{
+  "task_id": "VES-0008",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Checked review finding R6-8 on PR 11. A store at the current version already opens without the write lock, so no source change was needed. Added a test and a note in ADR 007.",
+  "design_refs": [
+    "Work M02-03",
+    "docs/adr/007-durable-jobs.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest, all test files",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "138 passed on Linux, Python 3.12.3"
+    },
+    {
+      "command": "ruff, format, contract check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    },
+    {
+      "command": "Open and read a store while another connection holds the write lock",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Opened at once on this branch; 4755b00 failed after 10 s with database is locked"
+    },
+    {
+      "command": "CI on f2ca8d4",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Run 51227930617 passed on Windows and Linux"
+    }
+  ],
+  "risks": [
+    "A new or older store still needs the write lock once, to create or migrate its tables",
+    "The simultaneous first open measurement was not repeated because the source did not change",
+    "No independent review yet"
+  ],
+  "next_action": "Check CI on the new head, then independent review of PR 11 by VES-0005.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "8e0d9b5c-0944-420c-8736-f6f1246616dd",
+  "timestamp_utc": "2026-12-23T02:31:57.723456+00:00",
+  "branch": "claude/core/ves-0008-durable-jobs",
+  "source_sha": "2fd915a0401c3499c556e01829212e39d5a3feaf",
+  "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

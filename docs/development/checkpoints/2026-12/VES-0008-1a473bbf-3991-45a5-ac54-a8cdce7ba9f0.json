@@ -1,0 +1,70 @@
+{
+  "task_id": "VES-0008",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Fixed review findings J11-1 to J11-6 on PR 11. Also fixed a defect found while checking an item the review left open: child processes of a crashed worker kept running on Linux. Graph status has a new missing_outputs list. The store layout did not change.",
+  "design_refs": [
+    "Work M02-03",
+    "docs/adr/007-durable-jobs.md",
+    "docs/reviews/VES-0005-pr11-jobs-review.md in PR 7 at d630e56"
+  ],
+  "tests": [
+    {
+      "command": "pytest, all test files",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "155 passed on Linux, Python 3.12.3"
+    },
+    {
+      "command": "New tests on the unfixed code",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "17 new cases failed before the fixes. The first backup journal test passed on the old code, so it was changed to a larger store, where a probe showed the leftover journal"
+    },
+    {
+      "command": "ruff, format, contract check, doctor, cad-smoke",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    },
+    {
+      "command": "contract check at the fix commit",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "The contract file was not regenerated in the fix commit; fixed in the next commit, where the check passes"
+    },
+    {
+      "command": "Restore a backup after killing a version 3 process",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "The documented steps gave an intact version 2 store; a plain copy over the leftover log gave a corrupt one"
+    },
+    {
+      "command": "Upgrade a 218 MB version 2 store",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "6.4 to 9.0 s, against 5.7 to 6.3 s before the fixes"
+    }
+  ],
+  "risks": [
+    "Windows is covered by CI only",
+    "On Windows, children of a crashed worker are not stopped",
+    "Jobs queued by an earlier head of this branch fail with generator_version",
+    "The check for lost outputs tests presence, not contents",
+    "The 37 runner kills were not repeated"
+  ],
+  "next_action": "Check CI, then VES-0005 retests PR 11.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "1a473bbf-3991-45a5-ac54-a8cdce7ba9f0",
+  "timestamp_utc": "2026-12-23T02:55:06.704603+00:00",
+  "branch": "claude/core/ves-0008-durable-jobs",
+  "source_sha": "2932fae5d0b3a6c7e1165c70d28fb4b4068da9a4",
+  "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

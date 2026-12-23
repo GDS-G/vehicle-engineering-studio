@@ -1,0 +1,51 @@
+{
+  "task_id": "VES-0007",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "Verified the Blender bridge on Windows x64 and Linux x64 in CI at 5c9e9d7 and recorded the platforms in the runbook. PR 10 is ready for independent review. Shared live record ID: VES-0007-Kickoff-20261222.",
+  "design_refs": [
+    "P17 sections 5, 12, 14",
+    "Work M01-02 and M03-03",
+    "docs/adr/002-units-frame.md",
+    "docs/adr/006-assembly-contracts.md",
+    "docs/runbooks/blender.md"
+  ],
+  "tests": [
+    {
+      "command": ".github/workflows/blender.yml, run 51226620527",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "47 passed on windows-2025-vs2026 and on ubuntu-26.04, no skips; Blender 4.5.9 smoke pass with 0 validator errors on both"
+    },
+    {
+      "command": ".github/workflows/foundation.yml, run 51226620567",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Windows and Linux jobs passed"
+    }
+  ],
+  "risks": [
+    "Joints, sockets and collision are not exported",
+    "Shared seams between parts are not matched",
+    "Validator hashes are self-computed because Khronos publishes none",
+    "The worker is not in the built Python package",
+    "The VES-0006 rim and loft trial is not an automated test",
+    "macOS and arm64 untested"
+  ],
+  "next_action": "Independent review of PR 10. After PR 8 and PR 10 merge, add the VES-0006 rim and loft to tests/mesh. The lead decides on packaging the worker.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "6dc56706-46f2-403d-80bf-ad5ba69c1552",
+  "timestamp_utc": "2026-12-23T02:19:32.678975+00:00",
+  "branch": "claude/mesh/ves-0007-blender-bridge",
+  "source_sha": "5c9e9d7a7160c022860e92d86781ca8c38786256",
+  "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/blender.md"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

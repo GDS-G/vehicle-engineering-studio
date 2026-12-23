@@ -1,0 +1,54 @@
+{
+  "task_id": "VES-0010",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Closed retest findings A9-1 to A9-4 and added a printed note for register scope changes.",
+    "CI also runs when a pull request is retargeted.",
+    "Merged the VES-0008 review fixes that now head PR 6.",
+    "Architecture, operator and system register documents now match the 1.1 commands and store versions (R6-7).",
+    "Commit 452fc9a was published before this receipt: the checkpoint was refused against an out-of-date base ref and the refusal was missed. The base ref was then fetched and the check rerun."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0005-foundation-review.md R6-7 (PR 7)"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/test_coordination.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "37 passed on Linux; five new or changed cases failed first"
+    },
+    {
+      "command": "pytest tests/test_core.py tests/test_assembly.py tests/test_adapters.py tests/test_cad.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "71 passed on Linux"
+    },
+    {
+      "command": "ruff check, ruff format --check, check_contracts.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "no findings"
+    }
+  ],
+  "risks": [
+    "The guard trusts the register on the branch under test, so register edits need review",
+    "Windows result pending CI",
+    "Confirmation of the follow-ups pending"
+  ],
+  "next_action": "Publish PR 9 and ask VES-0005 to confirm the follow-ups and retest PR 6.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "de0cdd35-9d19-4e7b-aaf1-7841467ac45d",
+  "timestamp_utc": "2026-12-23T02:24:35.891476+00:00",
+  "branch": "claude/tooling/ves-0010-coordination-guard",
+  "source_sha": "452fc9aa04ef10e4523fa73179793bf532a8d498",
+  "base_sha": "7801ed4da3cf33d29662ca39c8459e258749211e",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

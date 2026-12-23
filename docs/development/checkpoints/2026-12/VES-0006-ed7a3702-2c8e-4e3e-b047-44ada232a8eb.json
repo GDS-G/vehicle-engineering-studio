@@ -1,0 +1,50 @@
+{
+  "task_id": "VES-0006",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "Windows CI failed at baec8d88d174f260f5d56814ccc0100d434fb731: after a cancelled run the evidence folder kept its .partial name because Windows still held it. The worker now retries the rename for up to 5 seconds. Timeout and cancellation tests also check the evidence names.",
+  "design_refs": [
+    "Work M03-02",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "Windows CI at baec8d8",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "1 failed, 150 passed, 2 skipped; job 158237870596"
+    },
+    {
+      "command": "pytest tests",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "67 CAD and 87 other tests passed on Linux with the fix"
+    },
+    {
+      "command": "Windows CI with the fix",
+      "result": "not_run",
+      "exit_code": null
+    }
+  ],
+  "risks": [
+    "The Windows fix is unproven until CI passes at the new head"
+  ],
+  "next_action": "Push and read Windows CI, then tell the reviewer the new SHA.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "ed7a3702-2c8e-4e3e-b047-44ada232a8eb",
+  "timestamp_utc": "2026-12-23T02:35:47.358023+00:00",
+  "branch": "claude/cad/ves-0006-cad-operations",
+  "source_sha": "baec8d88d174f260f5d56814ccc0100d434fb731",
+  "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/cad.md",
+    "src/ves/cad/worker.py",
+    "tests/cad/test_cad_operations.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

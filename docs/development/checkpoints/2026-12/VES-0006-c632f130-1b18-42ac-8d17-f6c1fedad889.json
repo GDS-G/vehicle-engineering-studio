@@ -1,0 +1,63 @@
+{
+  "task_id": "VES-0006",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Fixed review findings C8-1 to C8-5 after merging the VES-0004 branch at e697b868585c4026f4fa86980226d0e3b4422775. Every run_recipe failure is now a CadError, with named evidence once a run folder exists. Text parameters over 500 and provenance over 1,900 characters are refused before building and never cut. Added tests for the read-back comparison, memory limit and file limit. New error codes: file_error, internal_error, cancel_check_failed, kernel_load_failed.",
+  "design_refs": [
+    "docs/reviews/VES-0005-pr8-cad-review.md at 3a7e7fb8673efbd23fa95cf21ec93e72e1c05b5b",
+    "Work M03-02",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/cad",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "66 passed on Linux"
+    },
+    {
+      "command": "pytest tests --ignore=tests/cad",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "87 passed on Linux"
+    },
+    {
+      "command": "Same CAD tests with one check disabled at a time in separate copies",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Disabling the tolerances, solid and face counts, the comparison call, the memory limit or the recipe size fix each fails at least one test"
+    },
+    {
+      "command": "Windows CI at the new head",
+      "result": "not_run",
+      "exit_code": null
+    }
+  ],
+  "risks": [
+    "Windows has no worker memory or file size limit",
+    "The job service must prevent two recipes sharing one part ID and revision",
+    "Owner acceptance pending"
+  ],
+  "next_action": "Push, check CI and send the full SHA to the reviewer and lead.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "c632f130-1b18-42ac-8d17-f6c1fedad889",
+  "timestamp_utc": "2026-12-23T02:33:03.338403+00:00",
+  "branch": "claude/cad/ves-0006-cad-operations",
+  "source_sha": "e7a2c9496916a407a57ff07a2eac55770f4a941e",
+  "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/cad.md",
+    "src/ves/cad/kernel.py",
+    "src/ves/cad/recipe.py",
+    "src/ves/cad/report.py",
+    "src/ves/cad/worker.py",
+    "tests/cad/test_cad_operations.py",
+    "tests/cad/test_cad_recipes.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

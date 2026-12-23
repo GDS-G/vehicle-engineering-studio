@@ -1,0 +1,37 @@
+{
+  "task_id": "VES-0009",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "designed",
+  "summary": "Started Work M07-01. Branch created from a05899bfc9ad595d89ca63735c2bdc67e3ee92f5. Backend installed from uv.lock. WebKitGTK 2.52.6 installs in this container, so a Tauri 2 build will be attempted after the web build.",
+  "design_refs": [
+    "P17 sections 5, 9, 10",
+    "Work M07-01",
+    "docs/adr/002-units-frame.md",
+    "docs/adr/006-assembly-contracts.md"
+  ],
+  "tests": [
+    {
+      "command": "No desktop checks exist yet",
+      "result": "not_run",
+      "exit_code": null
+    }
+  ],
+  "risks": [
+    "The API has no project-list endpoint",
+    "The API sends no CORS headers, so a dev proxy is needed"
+  ],
+  "next_action": "Build the web studio in apps/desktop against the real API.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "9e850b73-0f3b-4d06-9ba0-eb9d1b1274e5",
+  "timestamp_utc": "2026-12-23T02:07:15.172154+00:00",
+  "branch": "claude/desktop/ves-0009-desktop-shell",
+  "source_sha": "a05899bfc9ad595d89ca63735c2bdc67e3ee92f5",
+  "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

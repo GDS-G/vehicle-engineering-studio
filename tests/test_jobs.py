@@ -1,0 +1,457 @@
+"""Job lifecycle with real worker processes. The mock worker does no CAD."""
+
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+
+from ves.contracts import Command, CreateProject, JobRequest
+from ves.jobs import (
+    JOB_TYPES,
+    JobFailure,
+    JobRunner,
+    JobService,
+    kill_tree,
+    register,
+    work,
+    worker_environment,
+)
+from ves.service import DomainError, ProjectService
+
+
+class Bench:
+    def __init__(self, root):
+        self.service = ProjectService(root)
+        self.jobs = JobService(self.service)
+        self.runner = JobRunner(self.service, poll_s=0.02, backoff_s=0.01)
+        self.id = self.service.create_project(
+            CreateProject(name="Jobs", creation_key="j")
+        ).project_id
+
+    def request(self, key="job", base=0, limits=None, **params):
+        return JobRequest.model_validate(
+            {
+                "project_id": self.id,
+                "base_revision": base,
+                "idempotency_key": key,
+                "job_type": "mock",
+                "params": params,
+                **(limits or {}),
+            }
+        )
+
+    def submit(self, *args, **kwargs):
+        return self.jobs.submit(self.request(*args, **kwargs))
+
+    def checkpoint(self, base=0, key="edit"):
+        command = Command(
+            project_id=self.id,
+            base_revision=base,
+            idempotency_key=key,
+            operation="create_checkpoint",
+            args={"label": key},
+        )
+        return self.service.submit(command)
+
+    @property
+    def revision(self):
+        return self.service.get_project(self.id).revision
+
+    def wait(self, job_id, *statuses, seconds=20):
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            job = self.jobs.get(job_id)
+            if job.status in statuses:
+                return job
+            time.sleep(0.02)
+        raise AssertionError(f"Job stayed {job.status}: {job.error}")
+
+
+@pytest.fixture
+def bench(tmp_path):
+    return Bench(tmp_path / "projects")
+
+
+@pytest.fixture
+def live(bench):
+    bench.runner.start()
+    yield bench
+    bench.runner.stop()
+
+
+def test_success_stores_artifacts_and_report_without_a_revision(bench):
+    job = bench.submit(text="hello")
+    assert (job.status, job.attempts, job.replayed) == ("queued", 0, False)
+    bench.runner.run_until_idle()
+    done = bench.jobs.get(job.job_id)
+    assert done.status == "succeeded" and done.attempts == 1 and done.error is None
+    (artifact,) = done.artifacts
+    assert artifact.name == "mock.txt"
+    assert bench.service.artifacts.get(artifact.artifact_id) == b"hello"
+    assert done.new_revision is None and bench.revision == 0
+    assert list((bench.service.root / "jobs" / str(job.job_id)).iterdir()) == []
+
+
+def test_duplicate_submission_makes_one_job_and_one_revision(bench):
+    request = bench.request(checkpoint_label="From job")
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        jobs = list(pool.map(lambda _: bench.jobs.submit(request), range(4)))
+    assert len({j.job_id for j in jobs}) == 1 and sum(not j.replayed for j in jobs) == 1
+    bench.runner.run_until_idle()
+    replay = bench.jobs.submit(request)  # Its base revision is stale now, but it is a retry.
+    assert replay.replayed and replay.status == "succeeded" and replay.new_revision == 1
+    bench.runner.run_until_idle()
+    assert bench.revision == 1 and len(bench.jobs.list(bench.id)) == 1
+    with pytest.raises(DomainError) as reused:
+        bench.submit(text="other input")
+    assert reused.value.code == "idempotency_conflict"
+
+
+def test_stale_submission_is_rejected(bench):
+    bench.checkpoint()
+    with pytest.raises(DomainError) as stale:
+        bench.submit()
+    assert (stale.value.code, stale.value.status) == ("stale_revision", 409)
+    assert bench.jobs.list(bench.id) == []
+
+
+def test_commit_on_a_moved_project_fails_without_a_revision(bench):
+    job = bench.submit(checkpoint_label="Too late")
+    bench.checkpoint()
+    bench.runner.run_until_idle()
+    done = bench.jobs.get(job.job_id)
+    assert (done.status, done.error.code, done.attempts) == ("failed", "stale_revision", 1)
+    assert bench.revision == 1 and done.new_revision is None
+
+
+def test_reported_failure_is_final_and_keeps_its_log(bench):
+    job = bench.submit(fail=True, checkpoint_label="Never")
+    bench.runner.run_until_idle()
+    done = bench.jobs.get(job.job_id)
+    assert (done.status, done.error.code, done.attempts) == ("failed", "mock_failure", 1)
+    assert done.artifacts == [] and bench.revision == 0
+    (attempt,) = (bench.service.root / "jobs" / str(job.job_id)).iterdir()
+    assert (attempt / "worker.log").is_file() and (attempt / "request.json").is_file()
+
+
+def test_crash_is_retried_up_to_the_limit(bench):
+    recovers = bench.submit("a", crash_attempts=2, checkpoint_label="Third time")
+    exhausted = bench.submit("b", crash_attempts=5, limits={"max_attempts": 2})
+    bench.runner.run_until_idle()
+    good, bad = bench.jobs.get(recovers.job_id), bench.jobs.get(exhausted.job_id)
+    assert (good.status, good.attempts, good.new_revision) == ("succeeded", 3, 1)
+    assert (bad.status, bad.attempts, bad.error.code) == ("failed", 2, "worker_crashed")
+    assert bench.revision == 1
+
+
+def test_timeout_stops_the_worker(bench):
+    job = bench.submit(seconds=60, checkpoint_label="Never", limits={"timeout_s": 1})
+    started = time.monotonic()
+    bench.runner.run_until_idle()
+    done = bench.jobs.get(job.job_id)
+    assert (done.status, done.error.code, done.attempts) == ("failed", "timeout", 1)
+    assert time.monotonic() - started < 15 and bench.revision == 0
+
+
+def test_cancel_queued_and_finished_jobs(bench):
+    job = bench.submit(checkpoint_label="Never")
+    assert bench.jobs.cancel(job.job_id).status == "cancelled"
+    done = bench.submit("second")
+    bench.runner.run_until_idle()
+    assert bench.jobs.get(job.job_id).attempts == 0 and bench.revision == 0
+    assert bench.jobs.cancel(done.job_id).status == "succeeded"
+    with pytest.raises(DomainError) as missing:
+        bench.jobs.cancel(uuid4())
+    assert missing.value.status == 404
+
+
+def worker_pids(job_id):
+    """Linux only: processes whose command line names this job's work directory."""
+    found = []
+    for entry in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            if str(job_id).encode() in entry.read_bytes():
+                found.append(int(entry.parent.name))
+        except OSError:
+            pass
+    return found
+
+
+def test_cancel_during_a_run_kills_the_worker(live):
+    job = live.submit(seconds=60, checkpoint_label="Never")
+    live.wait(job.job_id, "running")
+    if sys.platform == "linux":
+        assert worker_pids(job.job_id)
+    assert live.jobs.cancel(job.job_id).cancel_requested
+    done = live.wait(job.job_id, "cancelled", seconds=10)
+    assert done.artifacts == [] and done.new_revision is None and live.revision == 0
+    assert worker_pids(job.job_id) == []
+    # The runner is free again.
+    assert live.wait(live.submit("next").job_id, "succeeded")
+
+
+def test_cancel_wins_over_a_finished_worker(bench, monkeypatch):
+    job = bench.submit(checkpoint_label="Never")
+    collect = bench.runner._collect
+
+    def cancel_first(output):
+        bench.jobs.cancel(job.job_id)
+        return collect(output)
+
+    monkeypatch.setattr(bench.runner, "_collect", cancel_first)
+    bench.runner.run_until_idle()
+    assert bench.jobs.get(job.job_id).status == "cancelled" and bench.revision == 0
+
+
+def test_clean_stop_requeues_without_using_an_attempt(bench):
+    job = bench.submit(seconds=60, limits={"max_attempts": 1})
+    bench.runner.start()
+    bench.wait(job.job_id, "running")
+    bench.runner.stop()
+    stopped = bench.jobs.get(job.job_id)
+    assert (stopped.status, stopped.attempts) == ("queued", 0)
+
+
+def test_killed_service_resumes_after_restart(bench):
+    job = bench.submit(seconds=2, checkpoint_label="Exactly once")
+    script = (
+        "import sys; from pathlib import Path; from ves.jobs import JobRunner; "
+        "from ves.service import ProjectService; "
+        "JobRunner(ProjectService(Path(sys.argv[1])), lease_s=1).run_until_idle()"
+    )
+    service = subprocess.Popen([sys.executable, "-c", script, str(bench.service.root)])
+    try:
+        bench.wait(job.job_id, "running")
+        time.sleep(0.5)
+        orphans = worker_pids(job.job_id) if sys.platform == "linux" else []
+    finally:
+        service.kill()
+        service.wait()
+    assert bench.jobs.get(job.job_id).status == "running" and bench.revision == 0
+    if sys.platform == "linux":
+        assert orphans
+    # Restart: a fresh service on the same store, with no memory of the first.
+    restarted = Bench.__new__(Bench)
+    restarted.service = ProjectService(bench.service.root)
+    JobRunner(restarted.service, poll_s=0.02, backoff_s=0.01).run_until_idle()
+    done = bench.jobs.get(job.job_id)
+    assert (done.status, done.attempts, done.new_revision) == ("succeeded", 2, 1)
+    snapshot = bench.service.get_project(bench.id)
+    assert [c.label for c in snapshot.checkpoints] == ["Exactly once"]
+    assert not set(orphans) & set(worker_pids(job.job_id))
+
+
+RUNNER = (
+    "import os, sys; from pathlib import Path; import ves.jobs as jobs; "
+    "from ves.service import ProjectService\n"
+    "def end(*_args, **_kwargs): os._exit(9)\n"
+    "real = ProjectService._apply\n"
+    "def apply_then_end(*args): real(*args); end()\n"
+    "point = sys.argv[2]\n"
+    "if point == 'before-commit': jobs.JobRunner._succeed = end\n"
+    "if point == 'inside-commit': ProjectService._apply = apply_then_end\n"
+    "if point == 'after-commit': jobs.shutil.rmtree = end\n"
+    "jobs.JobRunner(ProjectService(Path(sys.argv[1])), lease_s=1, poll_s=0.02, backoff_s=0.01)"
+    ".run_until_idle()"
+)
+
+
+@pytest.mark.parametrize(
+    ("point", "attempts"), [("before-commit", 2), ("inside-commit", 2), ("after-commit", 1)]
+)
+def test_runner_ends_at_an_exact_point_around_the_commit(bench, point, attempts):
+    job = bench.submit(checkpoint_label="Exactly once")
+    root = str(bench.service.root)
+    done = subprocess.run([sys.executable, "-c", RUNNER, root, point], timeout=60)
+    assert done.returncode == 9
+    committed = point == "after-commit"
+    assert bench.jobs.get(job.job_id).status == ("succeeded" if committed else "running")
+    assert bench.revision == int(committed)
+    bench.runner.run_until_idle()
+    done = bench.jobs.get(job.job_id)
+    assert (done.status, done.attempts, done.new_revision) == ("succeeded", attempts, 1)
+    assert bench.revision == 1
+
+
+def test_repeated_runner_kills_commit_each_job_exactly_once(bench):
+    """Kill the runner process at different moments. One project per job, so no job goes stale."""
+    jobs = []
+    for i in range(8):
+        pid = bench.service.create_project(CreateProject(name="Kill", creation_key=f"k{i}"))
+        request = bench.request(checkpoint_label="Once", limits={"max_attempts": 5})
+        request = request.model_copy(update={"project_id": pid.project_id})
+        jobs.append(bench.jobs.submit(request))
+    seen = set()
+
+    def new_lease():
+        with bench.service._connect() as db:
+            leases = {r[0] for r in db.execute("SELECT lease FROM jobs WHERE status='running'")}
+        return leases - seen
+
+    kills = 0
+    for i in range(8):
+        runner = subprocess.Popen(
+            [sys.executable, "-c", RUNNER, str(bench.service.root), "external"]
+        )
+        try:
+            deadline = time.monotonic() + 30
+            while not (found := new_lease()) and runner.poll() is None:
+                assert time.monotonic() < deadline
+                time.sleep(0.005)
+            seen |= found
+            time.sleep(i * 0.1)
+            kills += runner.poll() is None
+        finally:
+            runner.kill()
+            runner.wait()
+    assert kills >= 4
+    bench.runner.run_until_idle()
+    for job in jobs:
+        done = bench.jobs.get(job.job_id)
+        assert (done.status, done.new_revision) == ("succeeded", 1), done.error
+        snapshot = bench.service.get_project(job.project_id)
+        assert (snapshot.revision, len(snapshot.checkpoints)) == (1, 1)
+
+
+def test_lost_lease_cannot_publish(bench):
+    """A paused runner wakes after another runner has already finished the job."""
+    job = bench.submit(checkpoint_label="Exactly once")
+    late = bench.runner._claim_next()
+    with bench.service._connect() as db:
+        db.execute("UPDATE jobs SET lease_expires=0")
+    bench.runner.run_until_idle()
+    assert bench.jobs.get(job.job_id).attempts == 2 and bench.revision == 1
+    bench.runner._succeed(late, {}, [])
+    done = bench.jobs.get(job.job_id)
+    assert done.status == "succeeded" and done.new_revision == 1 and bench.revision == 1
+
+
+def test_lost_worker_uses_up_attempts_and_respects_cancel(bench):
+    lost = bench.submit("a", limits={"max_attempts": 1})
+    bench.runner._claim_next()
+    cancelled = bench.submit("b")
+    bench.runner._claim_next()
+    bench.jobs.cancel(cancelled.job_id)
+    with bench.service._connect() as db:
+        db.execute("UPDATE jobs SET lease_expires=0")
+    bench.runner.run_until_idle()
+    assert bench.jobs.get(lost.job_id).error.code == "worker_lost"
+    assert bench.jobs.get(cancelled.job_id).status == "cancelled"
+
+
+def test_two_runners_never_share_a_job(bench):
+    jobs = [bench.submit(f"k{i}", seconds=0.05) for i in range(6)]
+    other = JobRunner(ProjectService(bench.service.root), poll_s=0.02)
+    threads = [threading.Thread(target=r.run_until_idle) for r in (bench.runner, other)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert [bench.jobs.get(j.job_id).attempts for j in jobs] == [1] * 6
+
+
+def test_only_allowlisted_jobs_and_typed_params(bench):
+    for changes, code in (
+        ({"job_type": "run-python"}, "unsupported_job"),
+        ({"params": {"command": "rm"}}, "invalid_params"),
+        ({"params": {"seconds": -1}}, "invalid_params"),
+    ):
+        data = {**bench.request().model_dump(), **changes}
+        with pytest.raises(DomainError) as error:
+            bench.jobs.submit(JobRequest.model_validate(data))
+        assert error.value.code == code
+    with pytest.raises(ValueError, match="already registered"):
+        register(JOB_TYPES["mock"])
+
+
+def test_worker_environment_is_an_allowlist(monkeypatch):
+    for name in ("VES_API_TOKEN", "AWS_ACCESS_KEY_ID", "GH_PAT", "DATABASE_URL"):
+        monkeypatch.setenv(name, "secret")
+    environment = worker_environment()
+    assert "secret" not in environment.values()
+    assert "PATH" in {name.upper() for name in environment}
+
+
+def test_job_never_runs_at_another_version(bench, monkeypatch):
+    jobs = [bench.submit(key, checkpoint_label="Never") for key in ("a", "b")]
+    monkeypatch.setitem(JOB_TYPES, "mock", replace(JOB_TYPES["mock"], version="2"))
+    bench.runner.step()
+    monkeypatch.delitem(JOB_TYPES, "mock")
+    bench.runner.step()
+    for job in jobs:
+        done = bench.jobs.get(job.job_id)
+        assert (done.status, done.error.code) == ("failed", "generator_version")
+    assert bench.revision == 0
+
+
+def test_worker_refuses_a_job_from_another_version(bench, tmp_path):
+    """The worker is a new process, so it can load newer code than the service that starts it."""
+    request = {"job_type": "mock", "job_version": "0", "params": {}, "attempt": 1}
+    (tmp_path / "request.json").write_text(
+        json.dumps({**request, "artifact_root": str(tmp_path)}), encoding="utf-8"
+    )
+    assert work(tmp_path)["error"][0] == "generator_version"
+    assert not (tmp_path / "output").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows cannot find the children of a dead worker")
+def test_crashed_worker_leaves_no_children():
+    script = (
+        "import os, subprocess, sys; "
+        "print(subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'],"
+        " stdout=subprocess.DEVNULL).pid, flush=True); os._exit(70)"
+    )
+    process = subprocess.Popen(
+        [sys.executable, "-c", script], stdout=subprocess.PIPE, start_new_session=True
+    )
+    with process.stdout:
+        child = int(process.stdout.readline())
+    process.wait()
+    kill_tree(process)
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        status = subprocess.run(
+            ["ps", "-o", "stat=", "-p", str(child)], capture_output=True, text=True
+        ).stdout.strip()
+        if not status or status.startswith("Z"):
+            return
+        time.sleep(0.05)
+    raise AssertionError("The child process is still running")
+
+
+def test_unsafe_output_is_rejected(bench, tmp_path):
+    output = tmp_path / "output"
+    (output / "nested").mkdir(parents=True)
+    with pytest.raises(JobFailure, match="not a regular file"):
+        bench.runner._collect(output)
+    if os.name != "nt":
+        (output / "nested").rmdir()
+        (output / "link").symlink_to("/etc/hostname")
+        with pytest.raises(JobFailure, match="not a regular file"):
+            bench.runner._collect(output)
+
+
+@pytest.mark.cad
+@pytest.mark.skipif(
+    importlib.util.find_spec("build123d") is None, reason="Optional CAD extra absent"
+)
+def test_cad_smoke_job(bench):
+    data = {**bench.request().model_dump(), "job_type": "cad-smoke"}
+    job = bench.jobs.submit(JobRequest.model_validate(data))
+    bench.runner.run_until_idle()
+    done = bench.jobs.get(job.job_id)
+    assert done.status == "succeeded", done.error
+    assert done.report["status"] == "pass"
+    stored = {a.name: a.artifact_id for a in done.artifacts}
+    assert set(stored) == {"box.step", "box.brep", "report.json"}
+    assert bench.service.artifacts.get(stored["box.step"]).startswith(b"ISO-10303-21")
+    assert json.loads(bench.service.artifacts.get(stored["report.json"])) == done.report
