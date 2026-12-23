@@ -1,0 +1,56 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Finding G117-1 of the review fixed: coarse grain in the paper no longer counts as the end of the part. The runbook names what leads the scale astray and what lowers the edge error; the summary shows the size differences of each picture.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md",
+    "Message from VES_Foundation_Review, 2026-12-23 19:18 UTC",
+    "Message from the lead, 2026-12-23 19:14 UTC"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "86 passed, run in three parts. Two of the four new cases fail with the code before."
+    },
+    {
+      "command": "Box and ellipse with grain of one pixel and 0.03 spread, 12 drawings per case",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Median error -1.9 to 0.8 pixels, before up to 9.2; single drawings up to 8.5"
+    },
+    {
+      "command": "Pointed shape with the same grain",
+      "result": "fail",
+      "exit_code": 0,
+      "evidence": "Median 2 to 10 pixels too short, about as in the merged code"
+    },
+    {
+      "command": "25 invented bodies and 24 layouts of marks",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Same number found; largest depth error 2.9 mm, largest height error with corrected marks 2.8 mm"
+    }
+  ],
+  "risks": [
+    "Shadows, dots beside the part and thin parts that stick out still move the scale; the runbook says so.",
+    "Not repeated on real art after this change."
+  ],
+  "next_action": "VES_Foundation_Review retests PR 117; the lead repeats the real art once; then the ridges, which are built locally.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "611f3b2f-d8f3-44ec-9e97-dc7338a3a399",
+  "timestamp_utc": "2026-12-23T19:37:21.800122+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "d91d78046673bca541161659f81d8c8c1437586d",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
