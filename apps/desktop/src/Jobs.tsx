@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, type ApiError, type JobData, type Part } from './api';
 import { EMPTY, when } from './model';
+import { canShow, type ExportState } from './useExport';
 import { longerLimit, OFFERED, type JobFormState, type Offered } from './useJobs';
 import { usePolled } from './usePolled';
 import type { ProjectState } from './useProject';
@@ -45,7 +46,12 @@ function jobResult(job: JobData) {
     .join('. ');
 }
 
-export function Jobs({ state, form }: { state: ProjectState; form: JobFormState }) {
+export function Jobs({ state, form, onPlaced, exports }: {
+  state: ProjectState;
+  form: JobFormState;
+  onPlaced: () => void;
+  exports: ExportState;
+}) {
   const { project } = state.latest!;
   const { refresh } = state;
   const { data, error, reload } = usePolled(() => api.jobs(project.project_id), project.project_id);
@@ -145,6 +151,19 @@ export function Jobs({ state, form }: { state: ProjectState; form: JobFormState 
                         Cancel
                       </button>
                     )}
+                    {canShow(job) && (
+                      <button
+                        className="link"
+                        disabled={exports.loading !== null}
+                        onClick={() => (exports.opened?.jobId === job.job_id ? exports.close() : void exports.show(job))}
+                      >
+                        {exports.loading === job.job_id
+                          ? 'Loading'
+                          : exports.opened?.jobId === job.job_id
+                            ? 'Show placeholders'
+                            : 'Show in view'}
+                      </button>
+                    )}
                     {longer !== null && (
                       <button
                         className="link"
@@ -159,7 +178,7 @@ export function Jobs({ state, form }: { state: ProjectState; form: JobFormState 
                         className="link"
                         disabled={state.busy || state.draft !== null || state.past !== null}
                         title="A placement for viewing, not a fitted position"
-                        onClick={() => void state.place(part)}
+                        onClick={() => void state.place(part).then((done) => done && onPlaced())}
                       >
                         Place at origin
                         <span className="sr"> {part.slug}, for viewing only</span>

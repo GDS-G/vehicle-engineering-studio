@@ -96,6 +96,41 @@ test('a recipe file becomes a part, which is then placed to be seen', async ({ p
   expect(assembly.instances[0].transform).toEqual({ translation_mm: [0, 0, 0], rotation_xyzw: [0, 0, 0, 1] });
 });
 
+test('placing a part that surrounds the view moves the view back to show it', async ({ page }) => {
+  test.setTimeout(120_000);
+  const id = await openJobs(page, 'Fit after placing');
+  const rim = readFileSync(path.resolve(import.meta.dirname, '../../../fixtures/cad/rim.json'), 'utf8');
+  const small = box.replace(/\b(400|800|1200)\.0\b/g, (size) => `${Number(size) / 40}.0`);
+  for (const [base, recipe] of [small, rim].entries()) {
+    const sent = await post(page, id, base, `"job_type":"cad-recipe","params":{"recipe":${recipe}}`);
+    expect(sent.status(), await sent.text()).toBe(202);
+    await expect(page.getByRole('row', { name: new RegExp(`Succeeded .*Saved revision ${base + 1}`) })).toBeVisible(QUEUE);
+  }
+  // The first part of a project is always fitted, so only the second placement shows anything.
+  await page.getByRole('button', { name: /^Place at origin synthetic-box/ }).click();
+  await expect(page.getByRole('treeitem', { name: /^synthetic-box/ })).toBeVisible();
+  await page.getByRole('button', { name: /^Place at origin synthetic-rim/ }).click();
+  await expect(notice(page)).toContainText('Placed synthetic-rim at the origin');
+
+  const canvas = page.locator('canvas');
+  const rimRow = page.getByRole('treeitem', { name: /^synthetic-rim/ });
+  // The notice can appear a frame before the view moves, so measure again until it has.
+  await expect(async () => {
+    await page.mouse.move(0, 0);
+    const shown = await canvas.screenshot();
+    await rimRow.locator('.eye').click();
+    await page.mouse.move(0, 0);
+    const hidden = await canvas.screenshot();
+    await rimRow.locator('.eye').click();
+    const seen = await difference(page, shown, hidden);
+    const size = (await canvas.boundingBox())!;
+    expect(seen.x[0]).toBeGreaterThan(5);
+    expect(seen.y[0]).toBeGreaterThan(5);
+    expect(seen.x[1]).toBeLessThan(size.width - 5);
+    expect(seen.y[1]).toBeLessThan(size.height - 5);
+  }).toPass({ timeout: 10_000 });
+});
+
 test('a lost answer never starts a job twice', async ({ page }) => {
   const id = await openJobs(page, 'Lost answer');
   await page.getByRole('button', { name: 'New job' }).click();
@@ -133,7 +168,10 @@ test('a refused job says why, and a changed project does not lose the form', asy
   expect(bad).not.toBe(box);
   await form(page).getByLabel('Recipe file').setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from(bad) });
   await start.click();
-  await expect(form(page).getByRole('alert')).toContainText('The job was not started. String should match');
+  // VES-0030 adds the name of the field. Require it once that is merged.
+  await expect(form(page).getByRole('alert')).toContainText(
+    /The job was not started\. (recipe\.steps\.0\.extrude\.id: )?String should match/,
+  );
   await expect(form(page).getByRole('alert')).not.toContainText('may have started');
 
   await form(page).getByLabel('Recipe file').setInputFiles(BOX);
