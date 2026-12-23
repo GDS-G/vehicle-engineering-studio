@@ -1,13 +1,32 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
-import type { ApiError, FindingData } from './api';
+import { api, type ApiError, type FindingData } from './api';
+import type { RevisionSummary } from './contracts.gen';
 import { Generation, Jobs } from './Generation';
-import { describeChange, EMPTY, findingKey, measured } from './model';
+import { concerns, describeChange, EMPTY, findingKey, measured, when } from './model';
+import { usePolled } from './usePolled';
 import type { ProjectState } from './useProject';
 
 const RULES: Record<string, string> = {
   'socket-position': 'Socket position',
   'socket-angle': 'Socket angle',
   'socket-open': 'Open socket',
+  'artifact-missing': 'Missing file',
+};
+const COMMANDS: Record<string, string> = {
+  create_project: 'Create project',
+  set_vehicle_spec: 'Set specification',
+  create_checkpoint: 'Create checkpoint',
+  define_material: 'Define material',
+  define_part: 'Define part',
+  attach_component: 'Attach or move',
+  detach_component: 'Detach',
+  define_joint: 'Define joint',
+  connect_sockets: 'Connect sockets',
+  disconnect_sockets: 'Disconnect sockets',
+  remove_joint: 'Remove joint',
+  define_node: 'Define step',
+  remove_node: 'Remove step',
+  rollback: 'Roll back',
 };
 const PAGE = 25;
 const TABS = [
@@ -74,7 +93,7 @@ function Findings({ state, selectedId, onSelect }: {
 }) {
   const { project, findings } = state.shown!;
   const instances = (project.assembly ?? EMPTY).instances;
-  const subjects = (f: FindingData) => instances.filter((i) => f.subject_ids.includes(i.instance_id));
+  const subjects = (f: FindingData) => instances.filter((i) => concerns(f, i));
   if (!findings.length) {
     return (
       <p className="empty">
@@ -127,41 +146,67 @@ function Findings({ state, selectedId, onSelect }: {
 }
 
 function Revisions({ state }: { state: ProjectState }) {
-  const head = state.latest!.project.revision;
+  const { project } = state.latest!;
+  const id = project.project_id;
   const open = state.shown!.project.revision;
   const [count, setCount] = useState(PAGE);
   const [notes, setNotes] = useState<Map<number, string>>(new Map());
-  const [error, setError] = useState('');
-  const { revision } = state;
-  const last = Math.max(0, head - count + 1);
+  const [noteError, setNoteError] = useState('');
+  const { revision, refresh } = state;
+  const { data, error } = usePolled(() => api.revisions(id, count), `${id}/${count}`);
+  // Asking for more must not empty the list while the longer answer loads.
+  const [rows, setRows] = useState<RevisionSummary[] | null>(null);
+  useEffect(() => {
+    if (data) setRows(data);
+  }, [data]);
 
+  // Another client can save while this is open. Each poll tries again if the refresh failed.
+  const head = data?.[0]?.revision ?? 0;
+  useEffect(() => {
+    if (head > project.revision) void refresh();
+  }, [data, head, project.revision, refresh]);
+
+  const newest = rows?.[0]?.revision ?? -1;
+  const oldest = rows?.[rows.length - 1]?.revision ?? 0;
   useEffect(() => {
     let live = true;
     (async () => {
+      // Each description compares a revision with the one before it.
+      const first = Math.max(0, oldest - 1);
+      const numbers = Array.from({ length: newest - first + 1 }, (_, i) => first + i);
       try {
-        const numbers = Array.from({ length: head - Math.max(0, last - 1) + 1 }, (_, i) => head - i);
         const loaded = new Map(
           await Promise.all(numbers.map(async (n) => [n, await revision(n)] as const)),
         );
         if (!live) return;
         const next = new Map<number, string>();
-        for (let n = head; n >= last; n--) next.set(n, describeChange(loaded.get(n - 1) ?? null, loaded.get(n)!));
+        for (let n = oldest; n <= newest; n++) next.set(n, describeChange(loaded.get(n - 1) ?? null, loaded.get(n)!));
         setNotes(next);
-        setError('');
+        setNoteError('');
       } catch (e) {
-        if (live) setError((e as ApiError).message);
+        if (live) setNoteError((e as ApiError).message);
       }
     })();
     return () => void (live = false);
-  }, [head, last, revision]);
+  }, [newest, oldest, revision]);
 
+  if (!rows) {
+    return error ? (
+      <p className="form-error">Revisions could not be loaded. {error}</p>
+    ) : (
+      <p className="empty">Loading revisions</p>
+    );
+  }
   return (
     <>
-      {error && <p className="form-error">Revisions could not be loaded. {error}</p>}
+      {error && <p className="form-error">Newer revisions could not be loaded. {error}</p>}
+      {noteError && <p className="form-error">Changes could not be described. {noteError}</p>}
       <table className="grid">
         <thead>
           <tr>
             <th className="num">Revision</th>
+            <th>Saved</th>
+            <th>Command</th>
             <th>Change</th>
             <th>
               <span className="sr">Actions</span>
@@ -169,16 +214,23 @@ function Revisions({ state }: { state: ProjectState }) {
           </tr>
         </thead>
         <tbody>
-          {Array.from({ length: head - last + 1 }, (_, i) => head - i).map((n) => (
+          {rows.map(({ revision: n, operation, created_at }) => (
             <tr key={n} className={n === open ? 'related' : ''}>
               <td className="num">{n}</td>
-              <td>{notes.get(n) ?? <span className="muted">Loading</span>}</td>
-              <td className="num">
+              <td className="tab-num nowrap">
+                {created_at ? when(created_at) : <span className="muted">Not recorded</span>}
+              </td>
+              <td className="nowrap">
+                {operation ? (COMMANDS[operation] ?? operation) : <span className="muted">Not recorded</span>}
+              </td>
+              <td>{notes.get(n) ?? <span className="muted">{noteError ? 'Unknown' : 'Loading'}</span>}</td>
+              <td className="num nowrap">
                 {n === open ? (
                   <span className="muted">Shown</span>
                 ) : (
                   <button className="link" onClick={() => void state.view(n)}>
-                    {n === head ? 'Return to latest' : 'View'}
+                    {n === project.revision ? 'Return to latest' : 'View'}
+                    <span className="sr">{n === project.revision ? '' : ` revision ${n}`}</span>
                   </button>
                 )}
               </td>
@@ -186,7 +238,7 @@ function Revisions({ state }: { state: ProjectState }) {
           ))}
         </tbody>
       </table>
-      {last > 0 && (
+      {oldest > 0 && (
         <button className="more" onClick={() => setCount((c) => c + PAGE)}>
           Show older revisions
         </button>

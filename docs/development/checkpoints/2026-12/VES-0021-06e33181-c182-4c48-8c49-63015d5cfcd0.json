@@ -1,0 +1,48 @@
+{
+  "task_id": "VES-0021",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "The start page lists every project, recently opened ones first, with search and paging, and opens one with a click. The Revisions tab shows the time, command and change of each revision, follows other clients, and opens older ones read-only. Missing-file findings now mark every instance of the part. No backend change.",
+  "design_refs": [
+    "Work M07-01-a"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "17 unit tests"
+    },
+    {
+      "command": "npm run e2e -- --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "9 browser tests: no projects, 502 projects, damaged name, missing times, another client's save, a project that disappears, unreachable service"
+    },
+    {
+      "command": "npm run native:build && npm run native:smoke",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux window reopens a saved project from the list"
+    }
+  ],
+  "risks": [
+    "Windows is checked by CI only and macOS is untested.",
+    "The API has no delete operation, so the browser test simulates a deleted project with 404 answers.",
+    "The start page loads all pages of the project list at once so that search covers every project."
+  ],
+  "next_action": "CI, then independent review by VES_Foundation_Review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "06e33181-c182-4c48-8c49-63015d5cfcd0",
+  "timestamp_utc": "2026-12-23T06:21:26.119288+00:00",
+  "branch": "claude/desktop/ves-0021-project-picker",
+  "source_sha": "0915eb9b415118185e48e1877d280429d8736dfc",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

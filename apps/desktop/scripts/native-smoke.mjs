@@ -133,12 +133,10 @@ try {
     "return window.__TAURI_INTERNALS__.invoke('plugin:app|version').then(() => 'allowed', String)",
   );
   assert.match(core, /not allowed/, 'the window cannot call Tauri core commands');
-  const id = await window.script("return JSON.parse(localStorage.getItem('ves.recent-projects'))[0]");
   await stops('closed', window.close);
 
   window = await start();
-  await window.type('//*[@id="project-id"]', id);
-  await window.click('//button[.="Open project"]');
+  await window.click('//button[.="Native window"]'); // From the project list.
   await window.click(wheel);
   await until('the saved position', async () => (await window.value(y)) === '51.5');
   console.log('Opened the saved project again.');

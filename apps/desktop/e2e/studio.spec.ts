@@ -70,7 +70,9 @@ test('move a part, watch findings, recover from a stale edit', async ({ page }) 
 
   // History shows every change, and an old revision opens read-only with its own findings.
   await page.getByRole('tab', { name: 'Revisions' }).click();
-  await expect(page.getByRole('row', { name: `${start + 3} Moved wheel-fl by 0, −5, 0 mm` })).toBeVisible();
+  await expect(
+    page.getByRole('row', { name: new RegExp(`^${start + 3} .*20\\d\\d.* Attach or move Moved wheel-fl by 0, −5, 0 mm`) }),
+  ).toBeVisible();
   await page.getByRole('row', { name: new RegExp(`^${start + 1} `) }).getByRole('button', { name: 'View' }).click();
   await expect(page.getByText('Read-only.')).toBeVisible();
   await expect(counts(page)).toContainText('2 errors');
@@ -208,8 +210,102 @@ test('generation steps, jobs and rollback from another client', async ({ page })
   await expect(page.getByText('No generation steps.')).toBeVisible();
   await page.getByRole('tab', { name: 'Revisions' }).click();
   await expect(
-    page.getByRole('row', { name: `${start + 4} Removed generation step hull. Removed generation step skin` }),
+    page.getByRole('row', {
+      name: new RegExp(`^${start + 4} .* Roll back Removed generation step hull. Removed generation step skin`),
+    }),
   ).toBeVisible();
+});
+
+test('the start page lists every project and opens one without its ID', async ({ page }) => {
+  const create = async (name: string) => {
+    const data = { name, creation_key: crypto.randomUUID() };
+    return (await (await page.request.post('/v1/projects', { data })).json()).project_id as string;
+  };
+  // Made by another client, so this window has never opened them.
+  const id = await create('Picker sample');
+  await create('Picker other');
+  await page.goto('/');
+  await page.getByLabel('Search projects').fill('picker');
+  await expect(page.getByRole('row')).toHaveCount(3); // The heading and two projects.
+  await page.getByLabel('Search projects').fill(id);
+  await expect(page.getByRole('row')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Picker sample' }).click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 0');
+  // Opened projects come first from now on.
+  await page.getByRole('button', { name: 'All projects' }).click();
+  await expect(page.getByRole('row').nth(1)).toContainText('Picker sample');
+});
+
+test('the start page with no projects, many projects, a damaged name and no service', async ({ page }) => {
+  const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  let total = 0;
+  let down = false;
+  await page.route('**/v1/projects?*', (route) => {
+    if (down) return route.abort();
+    const query = new URL(route.request().url()).searchParams;
+    const all = Array.from({ length: total }, (_, n) => ({
+      project_id: id(n),
+      name: n === 501 ? null : `Project ${n}`,
+      revision: n,
+    }));
+    const after = query.get('after');
+    return route.fulfill({
+      json: all.filter((p) => !after || p.project_id > after).slice(0, Number(query.get('limit'))),
+    });
+  });
+  await page.goto('/');
+  await expect(page.getByText('No projects yet.')).toBeVisible();
+
+  total = 502; // Two pages of the API.
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByRole('row')).toHaveCount(101);
+  await page.getByRole('button', { name: 'Show more (402 left)' }).click();
+  await expect(page.getByRole('row')).toHaveCount(201);
+  await page.getByLabel('Search projects').fill(id(501));
+  await expect(page.getByRole('row', { name: `${id(501)} Name cannot be read` })).toBeVisible();
+  await expect(page.getByRole('button', { name: id(501) })).toBeVisible();
+
+  down = true;
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  const alert = page.getByRole('alert').filter({ hasText: 'Projects could not be loaded.' });
+  await expect(alert).toContainText('This list is from earlier.');
+  down = false;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(alert).toBeHidden();
+});
+
+test('revision history follows other clients and survives a project that disappears', async ({ page }) => {
+  const id = await openSample(page, 'History');
+  const start = (await snapshot(page, id)).revision;
+  // Revisions made by older builds have no time or command.
+  await page.route('**/revisions?*', async (route) => {
+    const answer = await route.fetch();
+    const rows = await answer.json();
+    for (const row of rows) if (row.revision === start - 1) row.created_at = row.operation = null;
+    return route.fulfill({ json: rows });
+  });
+  await page.getByRole('tab', { name: 'Revisions' }).click();
+  await expect(page.getByRole('row', { name: new RegExp(`^${start - 1} Not recorded Not recorded `) })).toBeVisible();
+  await expect(page.getByRole('row')).toHaveCount(26);
+  await page.getByRole('button', { name: 'Show older revisions' }).click();
+  await expect(page.getByRole('row')).toHaveCount(51);
+
+  // Another client saves. The list and the window follow without a manual refresh.
+  await moveElsewhere(page, id, 'wheel-fl', [0, 55, 0]);
+  await expect(page.getByTestId('revision')).toHaveText(`Revision ${start + 1}`);
+  await expect(page.getByRole('row', { name: new RegExp(`^${start + 1} .* Moved wheel-fl by 0, 5, 0 mm`) })).toBeVisible();
+
+  // The project disappears. What was loaded stays readable and says that it is old.
+  const gone = { status: 404, json: { error: { code: 'not_found', message: 'Project does not exist' } } };
+  await page.route(`**/v1/projects/${id}/**`, (route) => route.fulfill(gone));
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByRole('alert')).toContainText(`Showing revision ${start + 1} from earlier.`);
+  await expect(page.getByText('Newer revisions could not be loaded. Project does not exist')).toBeVisible();
+  await expect(row(page, 'frame')).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'This project could not be opened' })).toBeVisible();
+  await page.getByRole('button', { name: 'All projects' }).click();
+  await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible();
 });
 
 test('the proxy refuses other websites and the page never sees the token', async ({ page }) => {
