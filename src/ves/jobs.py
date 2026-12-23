@@ -561,15 +561,18 @@ class JobRunner:
             **inputs,
         }
         (directory / "request.json").write_text(canonical(request), encoding="utf-8")
-        with (directory / "worker.log").open("wb") as log:
-            worker = Worker(
-                # -P keeps the work directory off sys.path, so its files are never imported.
-                [sys.executable, "-P", "-m", "ves.jobs", str(directory)],
-                cwd=directory,
-                env=worker_environment(),
-                log=log,
-                memory_bytes=kind.memory_bytes,
-            )
+        try:
+            with (directory / "worker.log").open("wb") as log:
+                worker = Worker(
+                    # -P keeps the work directory off sys.path, so its files are never imported.
+                    [sys.executable, "-P", "-m", "ves.jobs", str(directory)],
+                    cwd=directory,
+                    env=worker_environment(),
+                    log=log,
+                    memory_bytes=kind.memory_bytes,
+                )
+        except OSError as error:
+            return self._fail(job, JobFailure("worker_start_failed", f"No worker started: {error}"))
         with worker:
             outcome = self._watch(job, worker)
         if outcome == "exited":

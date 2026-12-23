@@ -430,6 +430,19 @@ def test_memory_error_in_a_worker_is_final(tmp_path, monkeypatch):
     assert (code, retryable) == ("memory_limit", False)
 
 
+def test_worker_that_cannot_start_fails_the_job_at_once(bench, monkeypatch):
+    def refuse(*_args, **_options):
+        raise OSError("No memory limit could be set")
+
+    monkeypatch.setattr("ves.jobs.Worker", refuse)
+    job = bench.submit(checkpoint_label="Never")
+    bench.runner.run_until_idle()
+    done = bench.jobs.get(job.job_id)
+    assert (done.status, done.attempts, done.error.code) == ("failed", 1, "worker_start_failed")
+    assert "No memory limit could be set" in done.error.message
+    assert bench.revision == 0
+
+
 def test_unsafe_output_is_rejected(bench, tmp_path):
     output = tmp_path / "output"
     (output / "nested").mkdir(parents=True)
