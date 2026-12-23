@@ -27,3 +27,13 @@ reaches y = -85 mm.
 ## O72-3, low: the drawing may show another view
 
 A side outline traced on a top or front drawing is accepted.
+
+## Retest at `b42805006c2aea9cedf2a125c494b1c8aaab7ee2`
+
+**Verdict: pass, no open findings.** O72-1, O72-2 and O72-3 are closed.
+
+- 224 rounded plan silhouettes, some with 1 or 3 mm of hand error: only 20 are refused, and their points really do not run rearward.
+- On 33,600 random accepted lines the cut line runs rearward, keeps every point and never crosses itself or the centre plane.
+- The largest bulge on ordinary shapes is 55 mm, against a limit of 100 mm. The largest accepted reach across the centre plane is
+  8 mm in five usual lines, against a limit of 10 mm. Neither limit was measured on real drawings.
+- `curve` and the blueprint rules did not change.
