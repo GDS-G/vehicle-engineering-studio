@@ -121,11 +121,14 @@ def test_size_that_was_read_from_the_drawing_moves_nothing(car):
     assert fitted(given) == (given, [])
 
 
-def test_outline_far_from_the_written_size_is_reported(car):
+def test_outline_far_from_the_written_size_is_listed_and_no_fault(car):
+    """The written size counts, so the vehicle is right and only the drawing is off."""
     car["dimensions"]["length"]["value"] = 5180.0
-    checks = build._change_checks(build.plan(Blueprint.model_validate(car)))
-    failed = [c for c in checks if c["result"] == "fail"]
-    assert {c["written_size"] for c in failed} == {"length"}
+    made = build.plan(Blueprint.model_validate(car))
+    far = [m for m in made.moved if abs(m.used_mm - m.drawn_mm) > build.CHANGE_LIMIT_MM]
+    assert {(m.view, m.size) for m in far} == {("side", "length"), ("plan", "length")}
+    assert [c for c in build._change_checks(made) if "nose" in c["check"]] == []
+    assert len(made.record()["moved_to_written_sizes"]) >= len(far)
 
 
 @pytest.mark.cad

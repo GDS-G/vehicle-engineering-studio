@@ -423,19 +423,17 @@ def _near(name: str, measured: float, expected: float, limit: float) -> dict:
 
 
 def _change_checks(made: Plan) -> list[dict]:
-    """Whether the vehicle still has the values of its blueprint, apart from small corrections."""
+    """Whether the vehicle still has the values of its blueprint, apart from small corrections.
+
+    An outline that was moved to a written size is listed and never a fault: the size counts.
+    """
     changed = {c.name: c for inputs in made.inputs.values() for c in inputs.changed}
-    limit = CHANGE_LIMIT_MM
     return [
         _near(f"blueprint: {name} used as given", c.used, c.given, CHANGE_LIMIT_MM)
         | {"cause": c.cause}
         for name, c in sorted(changed.items())
         # How far down an opening is cut is no measure of the vehicle; it is listed as changed.
         if not (name.startswith("opening-") and name.endswith("_depth"))
-    ] + [
-        _near(f"{m.outline}: {m.place} moved to the written size", m.used_mm, m.drawn_mm, limit)
-        | {"written_size": m.size, "scale": m.scale}
-        for m in made.moved
     ]
 
 

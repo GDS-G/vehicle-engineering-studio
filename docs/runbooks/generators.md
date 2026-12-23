@@ -177,9 +177,10 @@ Written sizes stand above drawings. Before anything is planned, `fit.py` moves t
 the vehicle meets its length, overhangs, width, height and ground clearance. The wheels stay where
 the wheelbase puts them: only what lies ahead of the front axle and behind the rear axle is stretched
 or shortened. Openings move with their view. If the length is written and the views disagree about
-nose or tail, both use the places that the side view gives. The report lists every movement with its scale under
-`moved_to_written_sizes`; one of more than 100 mm fails. A size whose basis is `derived` or `traced`
-was read from a drawing itself and moves nothing.
+nose or tail, both use the places that the side view gives. The report lists every movement with its
+scale under `moved_to_written_sizes`. However large, it is no failed check: the written size counts,
+and the drawing is what is off. A size whose basis is `derived` or `traced` was read from a drawing
+itself and moves nothing.
 
 A built body must meet written sizes within 1 mm. Where openings take away its ends, 3 mm count.
 
