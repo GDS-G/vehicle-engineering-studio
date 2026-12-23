@@ -89,9 +89,13 @@ export function parseMm(text: string): number | null {
 export const findingKey = (f: FindingData) =>
   [f.rule, ...f.subject_ids, f.rule === 'artifact-missing' ? f.message : ''].join(':');
 
-/** Most findings name instances. A missing file names a part, so it concerns every instance of it. */
+/**
+ * Most findings name instances. A missing file names a part, so it concerns every instance of it, or only those
+ * of one part revision if the finding has one.
+ */
 export const concerns = (f: FindingData, item: Instance) =>
-  f.subject_ids.includes(item.instance_id) || f.subject_ids.includes(item.part_id);
+  f.subject_ids.includes(item.instance_id) ||
+  (f.subject_ids.includes(item.part_id) && (f.part_revision ?? item.part_revision) === item.part_revision);
 
 export const when = (utc: string) =>
   new Date(utc).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
