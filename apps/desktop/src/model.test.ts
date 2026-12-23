@@ -49,7 +49,10 @@ it.each([
 
 it('formats without trailing zeros or a negative zero', () => {
   expect(number(100)).toBe('100');
+  expect(number(3000, 0)).toBe('3000');
   expect(number(1.5)).toBe('1.5');
+  expect(number(1.204, 3)).toBe('1.204');
+  expect(number(1.2, 3)).toBe('1.2');
   expect(number(-0.001)).toBe('0');
 });
 

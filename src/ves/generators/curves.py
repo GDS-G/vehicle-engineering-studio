@@ -7,6 +7,8 @@ from bisect import bisect_right
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 
+from ves.outline import hermite
+
 Curve = Callable[[float], float]
 
 
@@ -45,20 +47,6 @@ def _slopes(xs: Sequence[float], ys: Sequence[float]) -> list[float]:
     return slopes
 
 
-def _hermite(x, x0, x1, y0, y1, m0, m1) -> tuple[float, float]:
-    """Value and slope."""
-    h = x1 - x0
-    t = (x - x0) / h
-    value = (
-        (1 + 2 * t) * (1 - t) ** 2 * y0
-        + t * (1 - t) ** 2 * h * m0
-        + t * t * (3 - 2 * t) * y1
-        + t * t * (t - 1) * h * m1
-    )
-    slope = 6 * t * (t - 1) * (y0 - y1) / h + (1 - t) * (1 - 3 * t) * m0 + t * (3 * t - 2) * m1
-    return value, slope
-
-
 def through(knots: Iterable[Knot]) -> Curve:
     """Curve through every knot. Smooth between corners; each corner is rounded within its blend."""
     knots = sorted(knots, key=lambda k: k.x)
@@ -74,7 +62,7 @@ def through(knots: Iterable[Knot]) -> Curve:
     def raw(x: float, run) -> tuple[float, float]:
         rx, ry, rm = run
         i = min(max(bisect_right(rx, x) - 1, 0), len(rx) - 2)
-        return _hermite(x, rx[i], rx[i + 1], ry[i], ry[i + 1], rm[i], rm[i + 1])
+        return hermite(x, rx[i], rx[i + 1], ry[i], ry[i + 1], rm[i], rm[i + 1])
 
     corners = []
     for i, index in enumerate(breaks[1:-1]):
@@ -90,9 +78,9 @@ def through(knots: Iterable[Knot]) -> Curve:
             if abs(x - cx) < reach:
                 if x <= cx:
                     y0, m0 = raw(cx - reach, left)
-                    return _hermite(x, cx - reach, cx, y0, value, m0, slope)[0]
+                    return hermite(x, cx - reach, cx, y0, value, m0, slope)[0]
                 y1, m1 = raw(cx + reach, right)
-                return _hermite(x, cx, cx + reach, value, y1, slope, m1)[0]
+                return hermite(x, cx, cx + reach, value, y1, slope, m1)[0]
         return raw(x, runs[min(max(bisect_right(starts, x) - 1, 0), len(runs) - 1)])[0]
 
     return curve
@@ -143,33 +131,6 @@ def _normal(a, b):
     dx, dy = b[0] - a[0], b[1] - a[1]
     size = math.hypot(dx, dy) or 1.0
     return -dy / size, dx / size
-
-
-def chords(points: Sequence[tuple[float, float]], parts: int = 8) -> list[tuple[float, float]]:
-    """Close-set points on a smooth plane curve through the given points."""
-    if len(points) < 3:
-        return list(points)
-    at = [0.0]
-    for a, b in zip(points, points[1:], strict=False):
-        at.append(at[-1] + math.dist(a, b))
-    columns = []
-    for i in range(2):
-        v = [p[i] for p in points]
-        rise = [(v[k + 1] - v[k]) / (at[k + 1] - at[k]) for k in range(len(v) - 1)]
-        slopes = [0.0] * len(v)
-        for k in range(1, len(v) - 1):
-            h0, h1 = at[k] - at[k - 1], at[k + 1] - at[k]
-            slopes[k] = (rise[k - 1] * h1 + rise[k] * h0) / (h0 + h1)
-        slopes[0], slopes[-1] = 2 * rise[0] - slopes[1], 2 * rise[-1] - slopes[-2]
-        column = []
-        for k in range(len(v) - 1):
-            for part in range(parts):
-                x = at[k] + (at[k + 1] - at[k]) * part / parts
-                column.append(
-                    _hermite(x, at[k], at[k + 1], v[k], v[k + 1], slopes[k], slopes[k + 1])[0]
-                )
-        columns.append([*column, v[-1]])
-    return list(zip(*columns, strict=True))
 
 
 def corners(

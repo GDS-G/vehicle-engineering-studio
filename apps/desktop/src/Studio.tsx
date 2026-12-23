@@ -14,10 +14,13 @@ import { DrawingPanel, type DrawingTask } from './DrawingPanel';
 import { shapeOf } from './exported';
 import { Inspector } from './Inspector';
 import { EMPTY, number, subtree, vector, worldMatrices, type Vec3 } from './model';
+import { OutlinePanel, outlineKey } from './OutlinePanel';
+import { basisOf, fromSide, sideView, toSide } from './outline';
 import { remember } from './recent';
-import type { Pick, SceneState, StudioScene, View } from './scene';
+import type { OutlineEvent, Pick, SceneState, StudioScene, View } from './scene';
 import { Tree } from './Tree';
 import { useExport } from './useExport';
+import { undoKey, useOutline } from './useOutlines';
 import { draftValue, useProject } from './useProject';
 import { Viewport } from './Viewport';
 
@@ -51,6 +54,12 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
   const [drawingTask, setDrawingTask] = useState<DrawingTask>(null);
   const sheet = view ? drawings[view] : undefined;
   const drawn = sheet?.visible ? sheet : undefined;
+  const editor = useOutline();
+  const { outline, act } = editor;
+  const side = sideView(view);
+  const editing = drawingTask === 'outline';
+  const [leaving, setLeaving] = useState(false);
+  const traced = outline.points.length > 0;
   const scene = useRef<StudioScene | null>(null);
   const asked = useRef<Partial<Record<FixedView, number>>>({});
 
@@ -77,6 +86,13 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
     if (placed) scene.current?.fit();
   }, [placed]);
 
+  useEffect(() => {
+    if (!traced) return setLeaving(false);
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [traced]);
+
   useEffect(() => setDrawingTask(null), [view, drawn?.visible, drawn?.image]);
 
   // Hiding and isolating are view choices for this window. They are never written to the project.
@@ -92,6 +108,22 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
 
   const preview = !past && draft ? draftValue(draft) : null;
   const previewKey = preview?.join();
+  const tracedLine = useMemo<SceneState['outline']>(() => {
+    if (!side || (!traced && !editing)) return undefined;
+    const flat = (p: Point) => fromSide(side, p);
+    const at = editor.wrong?.at;
+    return {
+      view: side,
+      points: outline.points.map(flat),
+      corners: outline.corners,
+      closed: outline.closed,
+      line: editor.line.map(flat),
+      wrong: at && flat(at),
+      doubts: editing ? editor.bulges.map((b) => flat(b.at)) : [],
+      selected: editing ? editor.selected : null,
+      editing,
+    };
+  }, [side, traced, editing, outline, editor.line, editor.wrong, editor.bulges, editor.selected]);
   const sceneState = useMemo<SceneState>(
     () => ({
       assembly,
@@ -104,9 +136,10 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
       aiming: measuring || drawingTask === 'place',
       points,
       drawing: view && drawn ? { view, sheet: drawn, marking: drawingTask === 'mark' } : undefined,
+      outline: tracedLine,
     }),
     // eslint-disable-next-line -- previewKey stands for the preview values
-    [assembly, opened, selectedId, shown, explode, ortho, previewKey, draft?.instanceId, measuring, points, view, drawn, drawingTask],
+    [assembly, opened, selectedId, shown, explode, ortho, previewKey, draft?.instanceId, measuring, points, view, drawn, drawingTask, tracedLine],
   );
 
   const onPick = useCallback(
@@ -128,6 +161,30 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
       if (drawn.marks.length === 1) setDrawingTask(null);
     },
     [view, drawn],
+  );
+  const onOutline = useCallback(
+    (event: OutlineEvent) => {
+      if (!side) return;
+      if (event.type === 'point') {
+        const last = outline.points.length - 1;
+        if (!outline.closed && event.index === 0 && last >= 2) act({ type: 'close' });
+        else act({ type: 'select', index: event.index });
+      } else if (event.type === 'drag') {
+        act({
+          type: 'move',
+          index: event.index,
+          at: toSide(side, event.at),
+          tag: `drag ${event.index}`,
+          on: drawn ? basisOf(side, drawn) : null,
+        });
+        if (event.done) act({ type: 'settle' });
+      } else if (event.type === 'double') {
+        const spot = outline.closed ? editor.nearest(toSide(side, event.at)) : null;
+        if (spot && spot.gap <= event.reach) act({ type: 'insert', index: spot.after + 1, at: spot.at });
+      } else if (outline.closed) act({ type: 'select', index: null });
+      else if (drawn) act({ type: 'add', at: toSide(side, event.at), on: basisOf(side, drawn) });
+    },
+    [side, drawn, outline, act, editor.nearest],
   );
   function changeDrawing(of: FixedView, next: Drawing | null) {
     setDrawings((old) => ({ ...old, [of]: next ?? undefined }));
@@ -198,7 +255,13 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
   const keys = useRef<(event: KeyboardEvent) => void>(() => {});
   keys.current = (event) => {
     const target = event.target as HTMLElement;
-    if (event.ctrlKey || event.metaKey || event.altKey || target.closest('input, textarea, select, dialog')) return;
+    if (event.defaultPrevented || target.closest('input:not([type=checkbox]), textarea, select, dialog')) return;
+    const step = editing && undoKey(event);
+    if (step) {
+      act({ type: step });
+      return event.preventDefault();
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey || target.closest('input')) return;
     const view = VIEWS.find(([, , key]) => key === event.key);
     if (view) look(view[0]);
     else if (event.key === 'f') fit();
@@ -248,7 +311,16 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
   return (
     <div className="studio">
       <header className="topbar">
-        <button onClick={onClose}>All projects</button>
+        <button onClick={() => (traced ? setLeaving(true) : onClose())}>All projects</button>
+        {leaving && (
+          <span className="past" role="alert">
+            The outline is not saved and will be lost.
+            <button onClick={onClose}>Leave anyway</button>
+            <button autoFocus onClick={() => setLeaving(false)}>
+              Stay
+            </button>
+          </span>
+        )}
         <h1>{project.name}</h1>
         <span className="revision" data-testid="revision">
           Revision {project.revision}
@@ -326,6 +398,8 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
               sceneRef={scene}
               onPick={onPick}
               onMark={onMark}
+              onOutline={onOutline}
+              onKey={(event) => Boolean(side && editing && outlineKey(event, side, editor))}
               onView={setView}
               onBroken={exports.fail}
               nameOf={nameOf}
@@ -398,7 +472,18 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
               onLoad={loadDrawing}
               onChange={changeDrawing}
               onRemove={removeDrawing}
-            />
+            >
+              {side && (sheet || traced) && (
+                <OutlinePanel
+                  view={side}
+                  drawing={sheet}
+                  spec={project.vehicle_spec}
+                  editor={editor}
+                  editing={editing}
+                  onEdit={(on) => startDrawingTask(on ? 'outline' : null)}
+                />
+              )}
+            </DrawingPanel>
           )}
         </div>
         {instances.length === 0 && !past && !drawn && (

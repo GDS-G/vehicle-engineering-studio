@@ -16,8 +16,9 @@ import math
 from dataclasses import dataclass, field
 
 from ves.generators.blueprint import FEATURE_LINES
-from ves.generators.curves import Curve, Knot, chords, interpolate, spread, through
+from ves.generators.curves import Curve, Knot, interpolate, spread, through
 from ves.generators.inputs import Inputs, MissingInput
+from ves.outline import chords
 
 REGIONS = {
     "underside": ("rocker", "rocker"),

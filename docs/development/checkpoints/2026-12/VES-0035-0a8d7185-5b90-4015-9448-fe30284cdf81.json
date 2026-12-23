@@ -1,0 +1,63 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "Fixes for the review of PR 74. D74-1: each point remembers how the picture lay when it was placed, so a later correction of the scale moves only the older points, and the notice offers both choices. D74-2: a held point is dropped when points are added or removed. D74-3: a straight piece between two corners has as many steps as in Python. Also found and fixed here: Add point after put the point right beside its neighbour for some point counts.",
+  "design_refs": [
+    "Review D74-1 to D74-3 by VES_Foundation_Review, 2026-12-23",
+    "docs/runbooks/desktop.md"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "33 unit tests, with halfway points for 3 to 59 points and outdated positions per view."
+    },
+    {
+      "command": "npm run build && npx playwright test --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "36 browser tests on Linux, one with a real Blender export. New: a scale corrected after four of eight points gives a right outline, and a point deleted while held."
+    },
+    {
+      "command": "held-point test without its fix",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Expected failure. The fix was put back."
+    },
+    {
+      "command": "comparison with invented-curves.json of PR 72 at b428050",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Nine cases, same number of points, largest difference 3e-12 mm. Run once by hand; the file is not in this branch."
+    }
+  ],
+  "risks": [
+    "CI has not run on this change yet.",
+    "A drawing that is loaded again counts as a new picture, so older points no longer follow it."
+  ],
+  "next_action": "Retest of D74-1 to D74-3 by VES_Foundation_Review. Then connect saving when VES-0034 is merged.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "0a8d7185-5b90-4015-9448-fe30284cdf81",
+  "timestamp_utc": "2026-12-23T13:23:11.425094+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "b50f6059995bb1e4e98dab2fb30c27902a1bcda4",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "apps/desktop/e2e/outline.spec.ts",
+    "apps/desktop/src/OutlinePanel.tsx",
+    "apps/desktop/src/Studio.tsx",
+    "apps/desktop/src/outline.test.ts",
+    "apps/desktop/src/outline.ts",
+    "apps/desktop/src/scene.ts",
+    "apps/desktop/src/useOutlines.ts",
+    "docs/runbooks/desktop.md"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

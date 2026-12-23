@@ -1,0 +1,30 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "designed",
+  "summary": "Start of the outline editor. Agreed with the lead and VES_Vehicle_Generator: the project keeps only the person's points and the corner list, in the ADR-002 frame; the line is chords() between corners; a closed line without corners is wrapped. First part: the closed side outline, with saving marked as not available until VES-0034 is merged. No code yet.",
+  "design_refs": [
+    "Outline editor plan and decisions, messages between VES_Desktop_Studio, VES_Vehicle_Generator and the lead, 2026-12-23",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/desktop.md"
+  ],
+  "tests": [],
+  "risks": [
+    "The shared curve numbers (fixtures/generators/invented-curves.json) do not exist yet.",
+    "Outlines are lost when the window closes until VES-0034 is merged."
+  ],
+  "next_action": "Build the curve rule and the editor for the closed side outline, with accuracy tests on invented drawings.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "8267c785-24b9-422a-9fb0-97d9366696c2",
+  "timestamp_utc": "2026-12-23T12:54:20.038919+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "5fa81b3ccdad7bb4d746a73f8bb329c2f35de4eb",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
