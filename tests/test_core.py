@@ -195,6 +195,95 @@ def test_overhang_sum():
     )
 
 
+def sizes(length):
+    return {
+        "length_mm": length,
+        "wheelbase_mm": 2700,
+        "front_overhang_mm": 900,
+        "rear_overhang_mm": 1000,
+    }
+
+
+TRACKS = {"front_track_mm": 1500, "rear_track_mm": 1520}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"construction": "ladder"},
+        {"construction": "unibody", "body_type": "van"},
+        TRACKS,
+        {"rear_track_mm": 1520},
+        sizes(4601),
+        sizes(4599.5),
+        {**sizes(4500.1), "wheelbase_mm": 2599.1},  # Not exactly 1 mm in binary.
+    ],
+)
+def test_new_vehicle_details_need_schema_1_4(service, change):
+    initial = project(service)
+
+    def save(version, base, key, args):
+        fields = {"operation": "set_vehicle_spec", "schema_version": version, "args": args}
+        return service.submit(checkpoint(initial.project_id, base, key, **fields)).snapshot
+
+    plain = spec().model_dump(mode="json")
+    detailed = spec(vehicle_id=plain["vehicle_id"], **change).model_dump(mode="json")
+    with pytest.raises(ValidationError, match="need schema_version 1.4"):
+        save("1.3", 0, "old", detailed)
+    saved = save("1.4", 0, "new", detailed)
+    assert saved.schema_version == "1.4"
+    assert service.get_project(initial.project_id) == saved
+    assert saved.vehicle_spec.model_dump(mode="json") == detailed
+    # Without the new details, older builds can read the project again.
+    assert save("1.4", 1, "plain", plain).schema_version == "1.0"
+    back = checkpoint(
+        initial.project_id,
+        2,
+        "back",
+        operation="rollback",
+        schema_version="1.2",
+        args={"revision": 1},
+    )
+    restored = service.submit(back).snapshot
+    assert restored.schema_version == "1.4" and restored.vehicle_spec == saved.vehicle_spec
+
+
+def test_older_specs_keep_their_exact_content(service):
+    old = spec(**sizes(4600.005), track_mm=1500).model_dump(mode="json")
+    assert not {"construction", "body_type", *TRACKS} & set(old)
+    initial = project(service)
+    fields = {"operation": "set_vehicle_spec", "args": old}
+    command = checkpoint(initial.project_id, **fields)
+    assert service.submit(command).snapshot.schema_version == "1.0"
+    assert service.submit(checkpoint(initial.project_id, **fields)).replayed
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"construction": "monocoque"},
+        {"body_type": "sedan"},
+        {"track_mm": 1500, **TRACKS},
+        {"track_mm": 1500, "front_track_mm": 1500},
+        {"width_mm": 1510, **TRACKS},
+        {"front_track_mm": 0},
+        sizes(4601.1),
+        sizes(4598.9),
+    ],
+)
+def test_wrong_vehicle_details_are_refused(change):
+    with pytest.raises(ValidationError):
+        spec(**change)
+
+
+def test_both_tracks_replace_the_single_one():
+    reasons = dict(spec().unknown_reasons)
+    del reasons["track_mm"]
+    assert spec(unknown_reasons=reasons, **TRACKS).track_mm is None
+    with pytest.raises(ValidationError, match="track_mm needs an explicit unknown reason"):
+        spec(unknown_reasons=reasons, front_track_mm=1500)
+
+
 def test_no_arbitrary_operations_or_schema(service):
     initial = project(service)
     for fields in ({"operation": "run_python"}, {"schema_version": "2.0"}, {"base_revision": True}):

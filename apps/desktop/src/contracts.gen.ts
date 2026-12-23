@@ -1,4 +1,4 @@
-// Generated from contracts/foundation-v1.json, schema 1.3. Do not edit.
+// Generated from contracts/foundation-v1.json, schema 1.4. Do not edit.
 // Run `npm run types` after a contract change.
 
 export interface Contracts {
@@ -257,15 +257,19 @@ export interface Command {
     | "define_outline"
     | "remove_outline";
   project_id: string;
-  schema_version?: "1.0" | "1.1" | "1.2" | "1.3";
+  schema_version?: "1.0" | "1.1" | "1.2" | "1.3" | "1.4";
 }
 export interface VehicleSpec {
+  body_type?: ("three_box" | "two_box" | "van" | "pickup") | null;
+  construction?: ("ladder" | "unibody") | null;
   front_overhang_mm?: number | null;
+  front_track_mm?: number | null;
   height_mm?: number | null;
   length_mm?: number | null;
   name: string;
   provenance: string;
   rear_overhang_mm?: number | null;
+  rear_track_mm?: number | null;
   rim_diameter_in?: number | null;
   track_mm?: number | null;
   unknown_reasons: {
@@ -309,7 +313,7 @@ export interface GraphNode {
     [k: string]: boolean | number | string | null;
   };
   /**
-   * @maxItems 8
+   * @maxItems 12
    */
   spec_fields?: (
     | "length_mm"
@@ -320,6 +324,10 @@ export interface GraphNode {
     | "rear_overhang_mm"
     | "track_mm"
     | "rim_diameter_in"
+    | "front_track_mm"
+    | "rear_track_mm"
+    | "construction"
+    | "body_type"
   )[];
 }
 export interface NodeRef {
@@ -400,7 +408,7 @@ export interface Snapshot {
   outlines?: Outline[] | null;
   project_id: string;
   revision: number;
-  schema_version?: "1.0" | "1.1" | "1.2" | "1.3";
+  schema_version?: "1.0" | "1.1" | "1.2" | "1.3" | "1.4";
   status?: "draft";
   vehicle_spec?: VehicleSpec | null;
 }
