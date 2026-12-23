@@ -98,6 +98,14 @@ export function readReport(value: unknown): Report {
   };
 }
 
+/** What a running build does now. Its steps differ in length, so this is no share of the time. */
+export function progressOf(job: JobData): string {
+  const { done, total, step } = record((job as { progress?: unknown }).progress);
+  const [is, all] = [count(done), count(total)];
+  const steps = is !== null && all !== null && all > 0 ? `${is} of ${all} steps done` : null;
+  return [text(step) ?? 'Building', steps].filter(Boolean).join(', ');
+}
+
 /** One sentence on a finished build. Only a build whose checks all passed says so. */
 export function verdict(job: JobData, report: Report): { result: Result | null; words: string } {
   const result = known((job as { checks?: unknown }).checks);

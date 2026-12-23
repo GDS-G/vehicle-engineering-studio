@@ -1,4 +1,4 @@
-import { filesOf, readReport, verdict } from './useBuild';
+import { filesOf, progressOf, readReport, verdict } from './useBuild';
 import { describe, expect, it, test } from 'vitest';
 import { jobBody, type JobData } from './api';
 import { longerLimit, readRecipe } from './useJobs';
@@ -55,6 +55,13 @@ describe('the report of a build', () => {
     expect(verdict(job('fail'), readReport({})).words).toBe('Built, but a check failed.');
     expect(verdict(job('incomplete'), readReport({})).result).toBe('incomplete');
     expect(verdict(job('pass'), readReport({})).result).toBe('pass');
+  });
+
+  it('names the step of a running build, whatever the service leaves out', () => {
+    const words = (progress?: unknown) => progressOf({ progress } as unknown as JobData);
+    expect(words({ done: 1, total: 4, step: 'Building the body' })).toBe('Building the body, 1 of 4 steps done');
+    expect(words({ done: 0, total: 0, step: 'Planning' })).toBe('Planning');
+    expect([words(), words(null), words({ step: 5 })]).toEqual(['Building', 'Building', 'Building']);
   });
 
   it('puts the CAD file of the whole vehicle first, and keeps files it does not know', () => {

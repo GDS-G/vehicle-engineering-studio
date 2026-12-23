@@ -83,6 +83,8 @@ test('a build with a failed check is shown part by part, and never as passed', a
   expect(JSON.parse(service.bodies[0])).toMatchObject({ job_type: 'vehicle-build', base_revision: 0, params: {} });
   expect(JSON.parse(service.bodies[0])).not.toHaveProperty('timeout_s');
 
+  service.finish({ status: 'running', progress: { done: 1, total: 4, step: 'Building the body' }, checks: undefined, report: null, artifacts: [] });
+  await expect(panel).toContainText('Building the body, 1 of 4 steps done');
   service.finish();
   await expect(panel).toContainText('Built, 1 check failed and 1 part was not built.');
   await expect(panel).toContainText('PRELIMINARY TEST');

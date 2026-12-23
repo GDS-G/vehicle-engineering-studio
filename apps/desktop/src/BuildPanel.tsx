@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { api, type ApiError, type JobData } from './api';
 import { Mark } from './Jobs';
 import { number, when } from './model';
-import { filesOf, readReport, useQuickCheck, verdict, BUILD, type BuildState, type Check, type Item, type Lists, type Result } from './useBuild';
+import { filesOf, progressOf, readReport, useQuickCheck, verdict, BUILD, type BuildState, type Check, type Item, type Lists, type Result } from './useBuild';
 import { usePolled } from './usePolled';
 import type { ProjectState } from './useProject';
 
@@ -132,7 +132,7 @@ export function BuildPanel({ state, build, selectedId, onSelect, unsaved, onFiel
             )}
             {active(job) && (
               <>
-                <span>{job.cancel_requested ? 'Cancelling' : job.status === 'queued' ? 'Waiting to start' : 'Building'}</span>
+                <span>{job.cancel_requested ? 'Cancelling' : job.status === 'queued' ? 'Waiting to start' : progressOf(job)}</span>
                 {!job.cancel_requested && <button onClick={() => void cancel(job.job_id)}>Cancel build</button>}
               </>
             )}
