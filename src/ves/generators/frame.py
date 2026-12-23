@@ -234,10 +234,14 @@ def _unibody(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
         "floor_kick_up.x",
         min(max(kick, -wheelbase + 80), bulkhead - 600),
         "The floor runs level for at least 600 mm and rises at least 80 mm ahead of the rear axle",
+        "generator_limit",
     )
     kick_end = inputs.get("floor_kick_end.x", kick - 220, SHAPE)
     kick_end = inputs.fit(
-        "floor_kick_end.x", min(kick_end, kick - 80), "The rise needs at least 80 mm"
+        "floor_kick_end.x",
+        min(kick_end, kick - 80),
+        "The rise needs at least 80 mm",
+        "generator_limit",
     )
     raised = inputs.assume("rear_floor_height", max(rolling[2].radius + 130, floor + 80), SHAPE)
     stern = body.tail + 260
@@ -254,13 +258,20 @@ def _unibody(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
     x0, x1 = -reach, -wheelbase + reach
     limit = min(body.at("rocker", x)[0] for x in (x0, (x0 + x1) / 2, x1)) - 1.6 * wall - gap
     wide = inputs.get("sill_half_width", limit, SHAPE)
-    wide = inputs.fit("sill_half_width", min(wide, limit), "The sill must fit in the body")
+    wide = inputs.fit(
+        "sill_half_width",
+        min(wide, limit),
+        "The sill must fit in the body",
+        "blueprint_contradiction",
+    )
     bottom = inputs.get("sill_bottom_height", clearance + 20, SHAPE)
     crest = inputs.get("sill_top_height", floor + 70, SHAPE)
     if bottom < clearance or crest < floor + 3 * sheet or crest - bottom < 60:
         why = "The sill heights do not fit the floor and the ground clearance"
-        bottom = inputs.fit("sill_bottom_height", clearance, why)
-        crest = inputs.fit("sill_top_height", max(floor + 70, clearance + 90), why)
+        bottom = inputs.fit("sill_bottom_height", clearance, why, "blueprint_contradiction")
+        crest = inputs.fit(
+            "sill_top_height", max(floor + 70, clearance + 90), why, "blueprint_contradiction"
+        )
     sill_width = inputs.assume("sill_width", 90.0, SHAPE)
     pan_low, pan_high = floor, floor + sheet
     for side, label in ((1, "left"), (-1, "right")):

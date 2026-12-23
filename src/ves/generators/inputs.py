@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field
 
 from ves.assembly import Contract, Finite, Slug
 from ves.generators.blueprint import Blueprint
+
+# Whose problem a changed value is: the generator cannot build it, or the blueprint's values
+# cannot all be true.
+Cause = Literal["generator_limit", "blueprint_contradiction"]
 
 
 class Assumption(Contract):
@@ -24,6 +28,7 @@ class Changed(Contract):
     name: Slug
     given: Finite
     used: Finite
+    cause: Cause
     reason: Annotated[str, Field(min_length=1, max_length=500)]
 
 
@@ -83,12 +88,16 @@ class Inputs:
         value = self.find(name)
         return self.assume(name, fallback, reason) if value is None else value
 
-    def fit(self, name: str, value: float, reason: str) -> float:
+    def fit(self, name: str, value: float, reason: str, cause: Cause) -> float:
         """Use another value than `get` returned, and write that down."""
         if name in self.used:
             if abs(value - self.used[name]) > 0.05:
                 self._changed[name] = Changed(
-                    name=name, given=self.used[name], used=round(value, 2), reason=reason
+                    name=name,
+                    given=self.used[name],
+                    used=round(value, 2),
+                    cause=cause,
+                    reason=reason,
                 )
         elif name in self._assumed:
             self.assume(name, value, self._assumed[name].reason)

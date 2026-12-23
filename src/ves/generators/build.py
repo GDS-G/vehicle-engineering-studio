@@ -219,6 +219,10 @@ def _surface_points(made: Plan) -> dict[str, dict]:
                 points[f"{line}@{x:.0f}"] = {"part": "body", "at": list(at)}
         if _on_roof(body, x):
             points[f"roof@{x:.0f}"] = {"part": "body", "at": [x, 0.0, body.at("centre", x)[1]]}
+    for name, line in body.panels.items():
+        for i, at in enumerate(line):
+            if _clear(made, at):
+                points[f"{name}@{i}"] = {"part": "body", "at": list(at)}
     for name, crests in body.accents.items():
         # The ends sink into the skin, so only the middle of an extra line is a fixed place.
         for i in (8, 12, 16):
@@ -276,6 +280,7 @@ def _change_checks(made: Plan) -> list[dict]:
     changed = {c.name: c for inputs in made.inputs.values() for c in inputs.changed}
     return [
         _near(f"blueprint: {name} used as given", c.used, c.given, CHANGE_LIMIT_MM)
+        | {"cause": c.cause}
         for name, c in sorted(changed.items())
     ]
 

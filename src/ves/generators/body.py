@@ -180,7 +180,12 @@ def _floor(inputs: Inputs, body: BodyShape, thickness: float) -> Curve:
         wall = inputs.find("firewall.x") or body.windshield[0][0] + 110
         rear = inputs.find("front_door_rear.x") or wall - 1200
         cabin = [z for x, z in zip(xs, held, strict=True) if rear <= x <= wall]
-        inputs.fit("floor_height", max(cabin) + thickness, f"{why}; this is its front cabin height")
+        inputs.fit(
+            "floor_height",
+            max(cabin) + thickness,
+            f"{why}; this is its front cabin height",
+            "blueprint_contradiction",
+        )
         inputs.assume("floor_highest", round(max(held) + thickness, 1), why)
     return lambda x: interpolate(xs, held, x)
 
