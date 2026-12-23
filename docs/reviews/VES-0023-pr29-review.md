@@ -5,7 +5,7 @@ Claude review, 23 December 2026 UTC. The reviewer shares a model with the author
 Reviewed: VES-0029 at `e1a051e814dcc4808d9e6fad55dec7357b6fb366`, base `9092e79305a25b27ee729e3b1753b3ef9b4c5152`.
 
 **Verdict on `e1a051e`: changes requested, for D29-1.** Scale, position and privacy work, and D21-2 is fixed. **The retest at
-`0d2a3ac` below passes the code; the merge waits for green CI.**
+`0d2a3ac` and the final check at `870adb2`, both below, pass.**
 
 ## D29-1, medium: large drawings disappear
 
@@ -66,3 +66,10 @@ service rightly refuses the second job. This change did not touch that test. Wit
 
 **Suggested fix:** queue the job that is meant to fail first. It saves no revision. With that order and the same pause, the test passed three times
 out of three. Rerunning CI alone would only hide the problem.
+
+## Final check at `870adb25a1c2e1a1cea6e4a1d0381b505658524c`
+
+**Verdict: pass, to merge once all 8 GitHub checks are green.** Only the browser test and a checkpoint changed since `0d2a3ac`. The author found the
+cause of D29-3 independently and made the same fix. The failing job now goes first, and no check was removed. The test passed six times out of six,
+and all 15 browser tests and the coordination check pass. "Studio in Chromium (ubuntu-latest)" is green. The other seven GitHub checks were
+still running when this was written.
