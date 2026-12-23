@@ -1075,15 +1075,19 @@
         "docs/runbooks/cad.md",
         "src/ves/cad/kernel.py",
         "tests/cad/test_cad_operations.py",
-        "src/ves/cad/job.py"
-      ],
-      "protected_paths": [
-        "uv.lock",
-        "fixtures/kaito-lumi-planning.json",
+        "src/ves/cad/job.py",
+        "src/ves/cad/recipe.py",
+        "src/ves/cad/report.py",
+        "src/ves/cad/worker.py",
+        "tests/cad/test_cad_recipes.py",
         "contracts/",
         "src/ves/jobs.py"
       ],
-      "next_action": "Fix K20-1 and K20-2, scale the read-back limits to size with evidence, then measure gaps and overlap."
+      "protected_paths": [
+        "uv.lock",
+        "fixtures/kaito-lumi-planning.json"
+      ],
+      "next_action": "Pass the PR 20 retest. Then add a marked preliminary-test purpose, exact bounds, read-back limits that scale with size, and fit.py. In jobs.py change only the recipe description."
     },
     {
       "id": "VES-0023",
@@ -1203,7 +1207,8 @@
       "issue": null,
       "pr": null,
       "dependencies": [
-        "VES-0006"
+        "VES-0006",
+        "VES-0022"
       ],
       "active_claim": true,
       "claim_id": "CLAIM-VES-0026-CLAUDE-2026-12-23",
@@ -1211,20 +1216,18 @@
         "src/ves/generators/",
         "tests/generators/",
         "docs/runbooks/generators.md",
-        "fixtures/generators/",
-        "src/ves/cad/recipe.py",
-        "src/ves/cad/report.py",
-        "contracts/"
+        "fixtures/generators/"
       ],
       "protected_paths": [
         "uv.lock",
         "pyproject.toml",
-        "src/ves/cad/kernel.py",
+        "src/ves/cad/",
+        "contracts/",
         "src/ves/cli.py",
         "src/ves/jobs.py",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Add a preliminary-test purpose, then build a frame and a closed body from typed blueprint data. Synthetic fixtures only in the repository."
+      "next_action": "Start with the blueprint importer and generators on synthetic fixtures. Build through the CAD kernel once the VES-0022 purpose and join fixes reach the generator parent."
     },
     {
       "id": "VES-0027",
@@ -1244,7 +1247,8 @@
       "issue": null,
       "pr": null,
       "dependencies": [
-        "VES-0026"
+        "VES-0026",
+        "VES-0028"
       ],
       "active_claim": false,
       "claim_id": null,
