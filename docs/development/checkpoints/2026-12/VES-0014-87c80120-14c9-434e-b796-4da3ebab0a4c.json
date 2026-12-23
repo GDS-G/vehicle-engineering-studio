@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "PR 63 is in main as 06d630fdfed2c3b0817f0b8e75c2f96cb3d3077e, so VES-0033 can start when this change is in main.",
+    "The register change was reviewed at 06a6e49152d87f470f70d461abfc57a282742eaa: pass. Only a merge of main and this checkpoint are new."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 06d630fdfed2c3b0817f0b8e75c2f96cb3d3077e",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "None known."
+  ],
+  "next_action": "Merge into main when CI is green, then start VES-0033.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "87c80120-14c9-434e-b796-4da3ebab0a4c",
+  "timestamp_utc": "2026-12-23T12:06:43.680455+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "050cec5724a421269a51628d56d4fbb1454c437a",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
