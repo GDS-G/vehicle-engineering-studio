@@ -1,0 +1,49 @@
+# Reference drawings
+
+`ves.references` traces lines from drawings and measures how far a rendered body is from them.
+
+```
+uv sync --locked --extra cad
+uv run python -m ves.references --sheet FOLDER/sheet.json --output FOLDER/run-1 --render RENDER/left.json
+```
+
+Drawings, sheets and results are private. The command refuses folders inside a Git checkout. Tests
+use invented drawings only.
+
+## Steps
+
+1. Write a sheet (`ves.tracing.v1`, see `src/ves/references/sheet.py`). For each view it names the
+   image and its SHA-256, two points with their real distance, and the vehicle origin. Instead of a
+   point, mark at least five points around a wheel arch; its centre is used. For a bare body shell
+   take the wheelbase, because its length lacks the bumpers.
+2. For each line, give its name, its kind and a few points along it. The program follows the stroke
+   between them. It never chooses a name.
+3. Look at `<view>.overlay.png`. Move or add marks where a traced line leaves the drawing.
+4. When a line is right, a person puts their name in `confirmed_by`. Until then it is `proposed`.
+
+A second known length in another direction shows whether the drawing is stretched or in perspective.
+A drawing in perspective cannot be measured. For a stretched one, give `vertical_scale` as well; the
+report then says that both scales are used.
+
+If two views disagree, name the view to trust for lengths, widths or heights in `governs`. The
+conflict stays in the report.
+
+## Result
+
+`traced.json` holds each line in vehicle axes with its accuracy in mm. It also lists what was
+refused, and lengths or heights on which two views disagree. Nothing is averaged.
+
+With `--render`, every line is compared with the edges of the same kind in the `ves.view.v1` image.
+
+| Check | Limit |
+| --- | --- |
+| 95% of the line lies near an edge of its kind | 5 mm plus the accuracy of the line |
+| Part of the line without such an edge within 60 mm | 5% |
+| Closed outline, from drawing to render and back | 5 mm plus the accuracy of the line |
+| Control: the line moved sideways by 10 mm plus its accuracy is measured as moved, and fails | 2 mm |
+
+## Known limits
+
+- The nearest edge of the same kind is used. It can belong to another line that runs close by.
+- Traced lines are not written into a blueprint yet.
+- Closed outlines have no control yet.
