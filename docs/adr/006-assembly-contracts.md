@@ -16,8 +16,14 @@ Status: implemented for M02-02; independent review pending.
   and the tighter one applies. P17's 1 mm and 1 degree are fixture values, not defaults.
 - Misfit is a finding, not a rejected edit. Work in progress must be saveable. Broken references
   are rejected.
+- `disconnect_sockets` and `remove_joint` delete a mate or joint by ID. Use them before swapping
+  partners or moving an instance to a part revision without the old socket.
+- The 1,000,000 mm range applies to stored input. Computed poses may exceed it.
 - Joint limits are radians or millimetres by joint kind. A joint moves an instance relative to its
   transform parent, about an axis in the parent frame.
+- REST and CLI input is limited to 4 MiB, which fits the largest valid part. Text parameters are
+  limited to 500 characters to keep that bounded.
+- A quaternion may be up to 1e-6 off unit length. It is normalised when used, and stored as sent.
 - Unknown bounds, mass or parameters stay null and need a reason.
 
 ## Compatibility
@@ -27,8 +33,10 @@ Status: implemented for M02-02; independent review pending.
 - A project stays at 1.0 until its first assembly edit. Older revisions remain readable.
 - The first 1.1 write raises the store version to 2 in the same transaction. Older builds then refuse
   the store. There is no downgrade.
-- Snapshots now include an `assembly` key, which is null for 1.0 projects. A strict 1.0 client must
-  allow that key.
+- Snapshots of 1.0 projects have no `assembly` key in storage, receipts or responses. PR 5 builds and
+  strict 1.0 clients can therefore read them.
+- An older build that is already running when a store moves to version 2 gets validation errors until
+  it restarts. One 1.1 write locks older builds out of every project in that store.
 
 ## Limits
 
