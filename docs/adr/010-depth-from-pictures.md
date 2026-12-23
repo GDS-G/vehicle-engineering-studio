@@ -54,6 +54,18 @@ lines merged, with errors up to 160 mm.
 
 Thirteen more heights lie on pieces of lines without an exact counterpart, so they are not judged here.
 
+## Result on real art
+
+The automatic search does not work on soft painted renderings. The lead tried it on one real set of
+four views, about 1000 pixels long. The fit to the written sizes worked. But none of ten places that
+the lead had read by hand got a height, and the few heights that came out lay on scraps of lines and
+could not be confirmed, some of them with a confidence of 0.98. Highlight strips along the edges,
+gradual shading and many small holes break the closed lines up. The confidence is therefore not valid
+for such art. The results above hold for line drawings only.
+
+The next step is a guided mode: a person or an AI marks a feature roughly in each view, and the tool
+finds the exact edge near the mark and measures it.
+
 ## Limits
 
 - Pictures without perspective only. The view from below is not supported.

@@ -3,6 +3,10 @@
 `ves.depth` finds the closed lines of a top picture and reads their heights from side and end
 pictures. [ADR-010](../adr/010-depth-from-pictures.md) has the reasons, the results and the limits.
 
+**It works on line drawings only.** On soft painted renderings, with highlight strips and gradual
+shading, it finds practically no usable height. It was tried on one real set. Do not trust the few
+heights it gives there, whatever their confidence. The scales in `pictures` are still useful.
+
 It needs the CAD packages: `uv sync --locked --extra cad`.
 
 ## Pictures
