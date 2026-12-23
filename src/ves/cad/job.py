@@ -18,6 +18,7 @@ RETRYABLE = {
     "invalid_axis": False,
     "invalid_profile": False,
     "invalid_recess": False,
+    "invalid_bead": False,
     "invalid_recipe": False,
     "invalid_report": False,
     "invalid_request": False,

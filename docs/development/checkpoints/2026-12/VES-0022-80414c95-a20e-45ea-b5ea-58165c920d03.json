@@ -1,0 +1,56 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "PR 127 was red: the new volume measurement gave 246 instead of 390 million mm3 for an invented car body (K127-1). Each face is now divided on its own and its area compared with a mesh. Also fixed: the area of elliptical sides (up to 0.8% off, an older fault), a bead with a right angle and long legs (K127-2), and K127-3.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "fail",
+      "exit_code": 1,
+      "command": "CI at 5b09364, Linux and Windows",
+      "evidence": "tests/generators/test_build.py [traced-doors]: roundtrip_mismatch, volume off by 0.587."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/generators/test_build.py (Linux)",
+      "evidence": "4 passed, traced-doors included, before the last change to the integration setting."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad -k 'ellip or many_points or strong or loses or agree' (Linux)",
+      "evidence": "36 passed with the last change; the traced-doors body builds."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "Whole test suite with the last change, and Windows",
+      "evidence": "Running on Linux at the time of this record; Windows is left to CI."
+    }
+  ],
+  "risks": [
+    "A measurement that loses less than 1% of the area would not be noticed.",
+    "Measuring takes about 8 s for each measurement of an invented car body with 122 faces.",
+    "A bead must lie on one smooth face.",
+    "Rounds across the line where two lofts meet are still refused.",
+    "Volumes, areas and centroids in reports made before this change can be wrong for parts with spline or elliptical outlines."
+  ],
+  "next_action": "CI, independent review and merge; then the seam check with edge smoothness, rounds across the line between two lofts, body creases, the sheet step and a body and door recipe pair as a test.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "80414c95-a20e-45ea-b5ea-58165c920d03",
+  "timestamp_utc": "2026-12-23T21:25:27.300769+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "d14d2d7bf6b0552ef6f4c92b23d9656335162a50",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
