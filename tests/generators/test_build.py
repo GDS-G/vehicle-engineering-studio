@@ -42,7 +42,8 @@ def test_frame_and_body_match_the_blueprint_and_clear_each_other(name, tmp_path,
     if name in ("traced-sedan", "open-bays"):
         assert "body: distance to the side outline, average" in names
         assert "body: distance to the plan outline, average" in names
-        assert "body: distance to the trunk outline, average" in names
+        for section in ("cabin", "hood") if name == "traced-sedan" else ("cabin", "hood", "trunk"):
+            assert f"body: distance to the {section} outline, average" in names
         if name == "traced-sedan":
             _finds_a_part_on_one_side(tmp_path / "out/body/part.brep")
         return  # Its frame differs from the first sedan's only in width.

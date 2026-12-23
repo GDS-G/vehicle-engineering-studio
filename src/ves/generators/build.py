@@ -543,6 +543,10 @@ def _strip_checks(made: Plan) -> list[dict]:
         name = f"body: material between {bay} and {other}, least at y = {y:.0f}"
         values = {"measured": round(left, 1), "at_least": LEAST_WALL_MM, "joined": joined}
         checks.append(_check(name, joined or left >= LEAST_WALL_MM, **values))
+    for c in made.inputs["body"].changed:
+        if c.name.startswith("opening-") and c.name.endswith("_depth"):
+            name = f"body: {c.name.removesuffix('_depth')} is cut less deep than the drawing asks"
+            checks.append(_check(name, True, asked=c.given, used=c.used, reason=c.reason))
     for (bay, window), apart in sorted(made.body.joined.items()):
         # The window is not cut on its own, so no skin is left between the two to be measured.
         name = f"body: {bay} and {window} are one opening"

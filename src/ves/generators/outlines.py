@@ -1002,6 +1002,10 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
         if points[0] == points[-1]:
             points.pop()
         step = f"opening-{name}"
+        side = {"plan": 1, "front": 0, "rear": 0}.get(line.view)
+        if side is not None and max(p[side] for p in points) <= 0:
+            # Drawn on the right side alone. It is the same opening as its mirror image.
+            points = [(p[0], -p[1]) if side else (-p[0], p[1]) for p in reversed(points)]
         if len(points) > 200:
             points = [points[len(points) * i // 200] for i in range(200)]
         a = sum(p[0] for p in points) / len(points)

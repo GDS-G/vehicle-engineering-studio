@@ -851,6 +851,23 @@ def test_bodies_without_outlines_have_their_pillars_checked(name):
     assert {c["result"] for c in checks} == {"pass"}
 
 
+def test_opening_drawn_on_the_right_side_is_mirrored(car_with_doors):
+    kept = {k: v for k, v in car_with_doors["outlines"]["windshield"].items() if k != "drawing"}
+    left = {
+        "vent": ("plan", [[300, 200], [300, 500], [500, 480], [500, 220]]),
+        "lamp": ("front", [[540, 480], [680, 480], [670, 590], [540, 590]]),
+    }
+    found = []
+    for sign in (1, -1):
+        for name, (view, points) in left.items():
+            points = [[a, sign * b] if view == "plan" else [sign * a, b] for a, b in points]
+            car_with_doors["outlines"][name] = kept | {"view": view, "points": points}
+        made = build.plan(Blueprint.model_validate(car_with_doors))
+        cuts = [c for c in made.body.cuts if c.name in ("opening-vent", "opening-lamp")]
+        found.append([(c.name, c.low, {(p[0], p[1]) for p in c.ring}) for c in cuts])
+    assert len(found[0]) == 4 and found[0] == found[1]
+
+
 def test_deep_opening_does_not_cut_through_a_nose_that_draws_in_below(open_car):
     open_car["outlines"]["engine-bay"]["depth"] = 550
     side = open_car["outlines"]["side"]
@@ -864,6 +881,8 @@ def test_deep_opening_does_not_cut_through_a_nose_that_draws_in_below(open_car):
     [rim] = [c for n, c in checks.items() if n.startswith("body: rim around opening-engine-bay")]
     assert rim["result"] == "pass" and rim["measured"] >= 30
     assert not [c for c in build._change_checks(made) if "engine-bay" in c["check"]]
+    line = checks["body: opening-engine-bay is cut less deep than the drawing asks"]
+    assert (line["asked"], line["used"]) == (550, changed.used)
     # The rear window lies in the opening from above, which has a line of its own.
     joined = checks["body: opening-rear-bay and opening-backlight are one opening"]
     assert joined["joined"] and 0 < joined["largest_sideways_distance"] < 100
