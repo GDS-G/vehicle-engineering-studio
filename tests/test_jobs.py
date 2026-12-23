@@ -405,7 +405,7 @@ def test_worker_refuses_a_job_from_another_version(bench, tmp_path):
 
 @pytest.mark.skipif(not MEMORY_LIMITED, reason="No memory limit on this system")
 def test_job_type_memory_limit_reaches_the_worker(bench, monkeypatch):
-    low = replace(JOB_TYPES["mock"], memory_bytes=24 * 1024**2)  # Too little to start.
+    low = replace(JOB_TYPES["mock"], memory_bytes=8 * 1024**2)  # Too little to start.
     monkeypatch.setitem(JOB_TYPES, "mock", low)
     job = bench.submit(checkpoint_label="Never", limits={"max_attempts": 1})
     bench.runner.run_until_idle()
