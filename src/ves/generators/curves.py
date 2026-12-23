@@ -170,3 +170,46 @@ def chords(points: Sequence[tuple[float, float]], parts: int = 8) -> list[tuple[
                 )
         columns.append([*column, v[-1]])
     return list(zip(*columns, strict=True))
+
+
+def corners(
+    points: Sequence[tuple[float, float]], closed: bool, reach: float = 40.0, degrees: float = 25.0
+) -> list[int]:
+    """Points where a line turns sharply, seen over `reach` to both sides.
+
+    A rounded corner spreads its turn over several points; only its sharpest one is returned.
+    """
+    ring = list(points)
+    if closed and ring[0] == ring[-1]:
+        ring.pop()
+    count = len(ring)
+
+    def away(i, step):
+        """The place on the line at the distance `reach` from point i."""
+        left, here = reach, ring[i]
+        for _ in range(count):
+            i += step
+            if not closed and not 0 <= i < count:
+                return here if left < reach else None
+            there = ring[i % count]
+            size = math.dist(here, there)
+            if size >= left:
+                share = left / size
+                return tuple(a + (b - a) * share for a, b in zip(here, there, strict=True))
+            left, here = left - size, there
+        return None
+
+    turns = []
+    for i, at in enumerate(ring):
+        before, after = away(i, -1), away(i, 1)
+        if before is None or after is None:
+            turns.append(0.0)
+            continue
+        a = math.atan2(at[1] - before[1], at[0] - before[0])
+        b = math.atan2(after[1] - at[1], after[0] - at[0])
+        turns.append(abs(math.degrees(math.remainder(b - a, math.tau))))
+    found = []
+    for i in sorted((i for i, t in enumerate(turns) if t >= degrees), key=lambda i: -turns[i]):
+        if all(math.dist(ring[i], ring[j]) >= reach for j in found):
+            found.append(i)
+    return sorted(found)

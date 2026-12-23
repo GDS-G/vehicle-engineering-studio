@@ -49,8 +49,9 @@ Most of the body's shape is an assumption until drawings are traced. `plan.json`
 list for each part:
 
 - `used`: blueprint values that the part depends on;
-- `changed`: blueprint values that could not be used as given, with the given and the used value
-  and the reason;
+- `changed`: blueprint values that could not be used as given, with the given and the used value,
+  the reason and the cause: `generator_limit` when the generator cannot build the value,
+  `blueprint_contradiction` when the blueprint's own values cannot all be true;
 - `assumptions`: each value that the generator chose, with the reason;
 - `missing` and `skipped`: parts and steps left out, with the fields they need;
 - `feature_lines`: whether each line was traced or assumed.
@@ -78,6 +79,31 @@ that lies on the surface fades out there. A line that cannot be built is listed 
 Extra lines never change the surface around them. With flares, `body_width` is the width over the
 flares and `side_width` the width of the body sides.
 
+### Hood edge
+
+`hood_width` is the width of the hood at its rear. The hood edge is a line of its own on the skin. It
+is separate from the crease that runs to the foot of the windshield pillar, and does not cut the
+body yet.
+
+### Traced outlines
+
+The blueprint can hold flat outlines from drawings. They are checked when the file is read, but **do
+not shape the body yet**.
+
+| `use` | View | Meaning |
+| --- | --- | --- |
+| `silhouette` | side, plan | The whole side outline, closed; or half the width along the car |
+| `section` | front, rear | Half width from bottom to top at the station `x` |
+| `opening` | any | A closed line that is to cut through the body |
+| `panel` | any | An edge between panels that does not cut |
+| `reference` | any | Kept only |
+
+`corners` lists the points where the drawing has a sharp corner; without it, corners are to be found
+from the bend. `accuracy_mm` says how well a line is known. `width_basis` and `height_basis` are for
+lines where one of the two was not seen in the view. `drawings` holds scale and size of each view.
+Views that give different sizes are reported as conflicts and never averaged. A line that crosses
+itself is refused.
+
 The body is one closed solid with a 30 mm wall, wheel arches, housings and window openings. In
 ladder vehicles it carries its own floor. In unibody vehicles the floor is part of the frame.
 
@@ -90,13 +116,14 @@ beside each size.
 | --- | --- |
 | Each part is one valid solid, also when read back from its files | CAD kernel |
 | Length, width, height, ground clearance and front overhang of the body | 3 mm |
-| Frame: both ends, rails or sills along their length, every crossmember and mount, firewall, floor and tunnel are in place | 3 mm |
+| Frame: both ends, rails or sills along their length, every crossmember and mount, firewall, floor, its rear edges and tunnel are in place, and tubes are hollow | 3 mm |
+| Blueprint values are used as given, or changed only a little | 100 mm |
 | Left and right mirror each other, at about 200 points on each part | 0.05 mm |
 | No waves between sections, at five places in each gap along the side, shoulder and roof | 3 mm |
 | Control: a wave of twice the limit is reported | 3 mm |
 | The middle of each extra line lies on the body | 5 mm |
 | Windshield base, roof peak and A-pillar base lie on the body | 3 mm |
-| Feature lines lie on the body, halfway between sections | 5 mm |
+| Feature lines and the hood edge lie on the body, halfway between sections | 5 mm |
 | The middle of each window is open | 40 mm |
 | Frame, body and tyres do not touch or overlap | gap above 0 |
 | Control: a tyre moved into the frame, and one moved into the body, is reported | 1000 mm³ |
@@ -106,7 +133,8 @@ part or step was left out for missing data; `left_out` names what is needed. Onl
 code 0.
 
 The frame is compared with the smoothed rail, not with the traced one. The report gives the largest
-difference between the two as `rail_moved_sideways_by` and `rail_moved_in_height_by`.
+difference between the two as `rail_moved_sideways_by` and `rail_moved_in_height_by`. Ladder rails
+have straight faces with a section at each bend, and follow the smoothed line within 0.5 mm.
 
 Not checked: feature lines within 250 mm of the nose and tail or beside a wheel arch, waves next to
 an extra line, the ends of extra lines, steering and suspension travel, engine and seat space, door

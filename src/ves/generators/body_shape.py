@@ -64,6 +64,9 @@ class BodyShape:
     cab_end: float  # Rearmost station of the cabin.
     roof_end: tuple[float, float] | None = None  # (x, z), only when the cabin ends at the tail.
     openings: dict[str, tuple[float, float, float]] = field(default_factory=dict)  # On the skin.
+    panels: dict[str, list[tuple[float, float, float]]] = field(
+        default_factory=dict
+    )  # On the skin.
     accents: dict[str, list[tuple[float, float, float]]] = field(default_factory=dict)  # Crests.
 
     def at(self, name: str, x: float) -> tuple[float, float]:
@@ -113,7 +116,10 @@ def shape(inputs: Inputs) -> BodyShape:
     foot_y = inputs.get("a_pillar_base.y", 0.86 * half, SHAPE)
     foot_z = inputs.get("a_pillar_base.z", base_z, "Level with the windshield base")
     foot_z = inputs.fit(
-        "a_pillar_base.z", min(foot_z, base_z), "It cannot lie above the windshield base"
+        "a_pillar_base.z",
+        min(foot_z, base_z),
+        "It cannot lie above the windshield base",
+        "blueprint_contradiction",
     )
     roof_y = inputs.get("roof_width", 1.5 * half, SHAPE) / 2
     hinge_x = inputs.get("rear_closure_hinge.x", tail + 150, SHAPE)
@@ -144,6 +150,7 @@ def shape(inputs: Inputs) -> BodyShape:
             head_x - end_x,
             "The roof ends at least 150 mm behind its highest point and, if there is room, "
             "200 mm ahead of the rear hinge",
+            "blueprint_contradiction" if head_x - length < hinge_x else "generator_limit",
         )
         end_z = inputs.assume("roof_end_z", peak_z - 45, SHAPE)
         if bp.body_type == "pickup":
@@ -203,12 +210,15 @@ def shape(inputs: Inputs) -> BodyShape:
     glass = Line(lambda x: side(x) * ratio, foot_line_z, True, False)
     rail_foot = ratio * half - inputs.assume("pillar_foot_step", 55.0, SHAPE)
     hood_y = inputs.get("hood_width", 1.4 * half, SHAPE) / 2
-    hood_y *= inputs.assume("hood_line_share", 0.86, SHAPE, "ratio")
-    inputs.fit(
+    crease_share = inputs.assume("hood_line_share", 0.86, SHAPE, "ratio")
+    hood = inputs.fit(
         "hood_width",
-        2 * max(0.9 * hood_y, rail_foot),
-        "The hood lines run to the corners of the windshield. The given width sets only where "
-        "they start at the nose",
+        min(2 * hood_y, 2 * 0.97 * side(base_x)),
+        "The hood must be narrower than the body",
+        "blueprint_contradiction",
+    )
+    inputs.assume(
+        "hood_crease", "from the nose to the foot of the windshield pillar", SHAPE, "text"
     )
     inputs.assume("roof_line_shares", "nose 0.9, roof end 0.96, tail 0.93 to 0.95", SHAPE, "text")
     inputs.assume(
@@ -220,7 +230,7 @@ def shape(inputs: Inputs) -> BodyShape:
     swell = ", ".join(f"{name} {share:g}" for name, share in SWELL.items())
     inputs.assume("section_swell", f"{swell}; roof 0.45", "Share of the strip's width", "text")
     rail = [
-        (nose, hood_y * 0.9, False),
+        (nose, hood_y * crease_share * 0.9, False),
         (base_x, rail_foot, True),
         (head_x, roof_y, True),
         (peak_x, roof_y, False),
@@ -286,7 +296,7 @@ def shape(inputs: Inputs) -> BodyShape:
             if min(breaks[i - 1] - level, level - breaks[i]) > SPACING:
                 breaks.insert(i, level)
     spans = [spread(a, b, SPACING, 5, 9) for a, b in zip(breaks, breaks[1:], strict=False)]
-    return BodyShape(
+    body = BodyShape(
         lines=lines,
         nose=nose,
         tail=tail,
@@ -296,6 +306,10 @@ def shape(inputs: Inputs) -> BodyShape:
         cab_end=cab_end,
         roof_end=(hinge_x, hinge_z) if cab_end == tail else None,
     )
+    # The hood's own edge. It is not the crease that runs to the foot of the windshield pillar.
+    edge = [(x, hood / 2 * narrow(x)) for x in spread(nose - 90, base_x + 5, 100, 5, 40)]
+    body.panels["hood_edge"] = [(x, y, skin_z(body, x, y)) for x, y in edge]
+    return body
 
 
 def skin_y(body: BodyShape, x: float, z: float) -> float:
@@ -303,6 +317,15 @@ def skin_y(body: BodyShape, x: float, z: float) -> float:
     points = left_points(body, x)
     side = [p for p in points if p[1] <= body.at("roof_rail", x)[1]]
     return interpolate([p[1] for p in side], [p[0] for p in side], z)
+
+
+def skin_z(body: BodyShape, x: float, y: float) -> float:
+    """Height of the upper surface at one distance from the centre plane."""
+    curve = section_curve(body, x)[::-1]
+    for (y0, z0), (y1, z1) in zip(curve, curve[1:], strict=False):
+        if y0 <= y <= y1:
+            return z0 + (z1 - z0) * (y - y0) / (y1 - y0) if y1 > y0 else z0
+    raise ValueError(f"The body is narrower than {y:.0f} mm at x = {x:.0f}")
 
 
 def left_points(body: BodyShape, x: float) -> list[tuple[float, float]]:
