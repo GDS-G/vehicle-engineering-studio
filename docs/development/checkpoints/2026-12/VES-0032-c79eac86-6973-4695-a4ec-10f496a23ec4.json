@@ -1,0 +1,34 @@
+{
+  "task_id": "VES-0032",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "designed",
+  "summary": "Kickoff. The lead approved the design for starting CAD and Blender jobs from the studio window and viewing the results. This session builds the start and follow part first: a New job form for cad-recipe and blender-export, driven by /v1/capabilities, plus cancel and full error text. Showing results waits for VES-0020 and VES-0031.",
+  "design_refs": [
+    "VES-0032 design and decisions, messages between VES_Desktop_Studio and the lead, 2026-12-23"
+  ],
+  "tests": [
+    {
+      "command": "git fetch origin claude/desktop/parent",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Branch created from 4337822d69fcc6e1ee7b56e36952dec3c0d0dea4"
+    }
+  ],
+  "risks": [
+    "VES-0020 has an open blocking finding and VES-0031 is not reviewed, so both can still change."
+  ],
+  "next_action": "Build the start and follow part with tests.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "c79eac86-6973-4695-a4ec-10f496a23ec4",
+  "timestamp_utc": "2026-12-23T08:25:04.944976+00:00",
+  "branch": "claude/desktop/ves-0032-job-window",
+  "source_sha": "4337822d69fcc6e1ee7b56e36952dec3c0d0dea4",
+  "base_sha": "b43918ffb9570e3c54a7feba5a92ee09d0769068",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
