@@ -1,20 +1,25 @@
-"""Blender worker: build a scene from one VES mesh job and export it as GLB.
+"""Blender worker: build a scene from one VES mesh job, then export it as GLB or render views.
 
 Run by ves.mesh.bridge inside Blender's own Python. It reads only the given JSON job and evaluates
 nothing from it. Conversion happens once each: millimetres to metres in this file (MM_TO_M), and
-Z-up to Y-up in Blender's glTF exporter (export_yup).
+Z-up to Y-up in Blender's glTF exporter (export_yup). Views keep the VES axes.
 """
 
 import argparse
 import hashlib
 import json
 import os
+import struct
 import sys
+import tempfile
+import zlib
 
 import bpy
-from mathutils import Quaternion
+import numpy as np
+from mathutils import Matrix, Quaternion
 
 SCHEMA = "ves.mesh-job.v1"
+VIEWS_SCHEMA = "ves.view-settings.v1"
 MM_TO_M = 0.001
 
 
@@ -91,20 +96,169 @@ def build_scene(job, digest):
     bpy.context.view_layer.update()
 
 
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--job", required=True)
-    parser.add_argument("--output", required=True)
-    args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
-    if os.path.exists(args.output):
-        raise SystemExit("Output already exists")
-    with open(args.job, "rb") as stream:
-        data = stream.read()
-    job = json.loads(data)
-    if job.get("schema_version") != SCHEMA or job.get("units") != "mm":
-        raise SystemExit("Unsupported mesh job")
-    build_scene(job, hashlib.sha256(data).hexdigest())
-    partial = args.output + ".partial.glb"
+def write_png(path, image):
+    """8-bit grey (H, W) or RGB (H, W, 3), top row first, without any colour management."""
+    height, width = image.shape[:2]
+
+    def chunk(kind, data):
+        return (
+            struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+        )
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 2 if image.ndim == 3 else 0, 0, 0, 0)
+    rows = image.reshape(height, -1)
+    filtered = np.hstack([np.zeros((height, 1), np.uint8), rows])
+    with open(path, "xb") as stream:
+        stream.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header))
+        stream.write(chunk(b"IDAT", zlib.compress(filtered.tobytes(), 6)) + chunk(b"IEND", b""))
+
+
+def prepare_render(folder):
+    """Cycles on the CPU with one ray through each pixel centre. It needs no graphics card."""
+    scene = bpy.context.scene
+    for number, node in enumerate(scene.objects, 1):
+        node.pass_index = number  # Blender keeps this in 16 bits. render.py refuses more.
+        node.hide_render = not node["ves_visible"]
+    for material in bpy.data.materials:  # Every surface is solid here, glass and metal too.
+        shader = next(n for n in material.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+        shader.inputs["Alpha"].default_value = 1.0
+        shader.inputs["Metallic"].default_value = 0.0
+        shader.inputs["Transmission Weight"].default_value = 0.0
+    scene.render.engine = "CYCLES"
+    scene.cycles.device = "CPU"
+    scene.cycles.samples = 1
+    scene.cycles.use_adaptive_sampling = False
+    scene.cycles.use_denoising = False
+    scene.cycles.max_bounces = 0
+    scene.cycles.pixel_filter_type = "BOX"
+    scene.cycles.filter_width = 0.01
+    scene.render.film_transparent = True
+    scene.render.resolution_percentage = 100
+    layer = bpy.context.view_layer
+    layer.use_pass_position = layer.use_pass_normal = True
+    layer.use_pass_object_index = layer.use_pass_diffuse_color = True
+    scene.use_nodes = True
+    tree = scene.node_tree
+    tree.nodes.clear()
+    source = tree.nodes.new("CompositorNodeRLayers")
+    target = tree.nodes.new("CompositorNodeOutputFile")
+    target.base_path = folder
+    target.format.file_format = "OPEN_EXR"
+    target.format.color_mode = "RGB"
+    target.format.color_depth = "32"
+    target.format.exr_codec = "NONE"
+    target.file_slots.clear()
+    for name in ("Position", "Normal", "IndexOB", "DiffCol"):
+        target.file_slots.new(name)
+        tree.links.new(source.outputs[name], target.inputs[name])
+    camera = bpy.data.cameras.new("view")
+    camera.type = "ORTHO"
+    camera.sensor_fit = "HORIZONTAL"
+    scene.camera = bpy.data.objects.new("view", camera)
+    scene.collection.objects.link(scene.camera)
+
+
+def read_pass(folder, name, width, height):
+    path = os.path.join(folder, f"{name}{bpy.context.scene.frame_current:04d}.exr")
+    image = bpy.data.images.load(path)
+    if tuple(image.size) != (width, height):
+        raise SystemExit(f"{name} has the wrong size")
+    values = np.empty(width * height * 4, np.float32)
+    image.pixels.foreach_get(values)
+    bpy.data.images.remove(image)
+    os.remove(path)
+    return values.reshape(height, width, 4)[::-1, :, :3]  # Blender stores the bottom row first.
+
+
+def find_edges(ids, position, normal, back, crease_deg, step_mm):
+    """Mark the nearer pixel of each neighbouring pair that the surface does not join smoothly."""
+    depth = np.where(ids > 0, position @ back, -np.inf)
+    edges = np.zeros(ids.shape, bool)
+    limit = np.cos(np.radians(crease_deg))
+    for axis in (0, 1):
+        a = tuple(slice(None, -1) if i == axis else slice(None) for i in (0, 1))
+        b = tuple(slice(1, None) if i == axis else slice(None) for i in (0, 1))
+        both = (ids[a] > 0) & (ids[b] > 0)
+        crease = np.einsum("ijk,ijk->ij", normal[a], normal[b]) < limit
+        # On a smooth surface the chord between two points is square to their mean normal.
+        chord = position[b] - position[a]
+        middle = normal[a] + normal[b]
+        middle /= np.maximum(np.linalg.norm(middle, axis=2, keepdims=True), 1e-6)
+        rise = np.abs(np.einsum("ijk,ijk->ij", chord, middle))
+        step = rise > np.maximum(step_mm, 0.3 * np.linalg.norm(chord, axis=2))
+        found = (ids[a] != ids[b]) | (both & (crease | step))
+        nearer = depth[a] >= depth[b]
+        edges[a] |= found & nearer
+        edges[b] |= found & ~nearer
+    return edges
+
+
+def shade(colour, normal, back, up):
+    light = back + 0.6 * up
+    light = light / np.linalg.norm(light)
+    linear = np.clip(colour * (0.25 + 0.75 * np.clip(normal @ light, 0, 1))[..., None], 0, 1)
+    return np.where(linear <= 0.0031308, 12.92 * linear, 1.055 * linear ** (1 / 2.4) - 0.055)
+
+
+def render_view(view, settings, folder, output):
+    scene, camera = bpy.context.scene, bpy.context.scene.camera
+    scale, width, height = settings["mm_per_pixel"], view["width_px"], view["height_px"]
+    right, down = np.array(view["right"], float), np.array(view["down"], float)
+    back = np.cross(right, -down)  # From the vehicle towards the viewer.
+    column, row = view["origin_px"]
+    near, far = view["depth_mm"]  # Along back: the closest and the most distant point.
+    centre = (width / 2 - column) * scale * right + (height / 2 - row) * scale * down
+    place = np.eye(4)
+    place[:3, :3] = np.stack([right, -down, back], axis=1)
+    place[:3, 3] = (centre + (near + 1000) * back) * MM_TO_M
+    camera.matrix_world = Matrix(place.tolist())
+    camera.data.ortho_scale = width * scale * MM_TO_M
+    camera.data.clip_start = 0.1
+    camera.data.clip_end = (near - far + 2000) * MM_TO_M
+    scene.render.resolution_x, scene.render.resolution_y = width, height
+    bpy.ops.render.render()
+
+    ids = np.rint(read_pass(folder, "IndexOB", width, height)[..., 0]).astype(np.int32)
+    position = read_pass(folder, "Position", width, height) / np.float32(MM_TO_M)
+    normal = read_pass(folder, "Normal", width, height).copy()
+    normal /= np.maximum(np.linalg.norm(normal, axis=2, keepdims=True), 1e-6)
+    normal[normal @ back < 0] *= -1
+    colour = read_pass(folder, "DiffCol", width, height)
+    hit = ids > 0
+    result = {"pixels": int(hit.sum()), "bounds_px": None, "mapping_error_px": None}
+    if hit.any():
+        # The surface point under each pixel must be where the stated scale and origin put it.
+        across = position @ right / scale + column - (np.arange(width) + 0.5)
+        along = position @ down / scale + row - (np.arange(height) + 0.5)[:, None]
+        error = np.maximum(np.abs(across), np.abs(along))[hit]
+        result["mapping_error_px"] = float(error.max())
+        columns, rows_hit = np.flatnonzero(hit.any(axis=0)), np.flatnonzero(hit.any(axis=1))
+        result["bounds_px"] = [int(columns[0]), int(rows_hit[0])]
+        result["bounds_px"] += [int(columns[-1]) + 1, int(rows_hit[-1]) + 1]
+    edges = find_edges(ids, position, normal, back, settings["crease_deg"], settings["step_mm"])
+    shaded = np.where(hit[..., None], shade(colour, normal, back, -down), 1.0)
+    base = os.path.join(output, view["view"])
+    write_png(base + ".shaded.png", np.rint(shaded * 255).astype(np.uint8))
+    write_png(base + ".mask.png", hit.astype(np.uint8) * 255)
+    write_png(base + ".edges.png", edges.astype(np.uint8) * 255)
+    return result
+
+
+def render_views(settings, output):
+    if settings.get("schema_version") != VIEWS_SCHEMA or settings.get("units") != "mm":
+        raise SystemExit("Unsupported view settings")
+    with tempfile.TemporaryDirectory() as folder:
+        prepare_render(folder)
+        measured = {
+            v["view"]: render_view(v, settings, folder, os.path.dirname(output))
+            for v in settings["views"]
+        }
+    with open(output, "x", encoding="utf-8") as stream:
+        json.dump(measured, stream, allow_nan=False)
+
+
+def export_glb(output):
+    partial = output + ".partial.glb"
     bpy.ops.export_scene.gltf(
         filepath=partial,
         export_format="GLB",
@@ -121,7 +275,28 @@ def main():
         export_lights=False,
         export_apply=False,
     )
-    os.replace(partial, args.output)
+    os.replace(partial, output)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--job", required=True)
+    parser.add_argument("--output", required=True)
+    parser.add_argument("--views")
+    args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
+    if os.path.exists(args.output):
+        raise SystemExit("Output already exists")
+    with open(args.job, "rb") as stream:
+        data = stream.read()
+    job = json.loads(data)
+    if job.get("schema_version") != SCHEMA or job.get("units") != "mm":
+        raise SystemExit("Unsupported mesh job")
+    build_scene(job, hashlib.sha256(data).hexdigest())
+    if args.views:
+        with open(args.views, encoding="utf-8") as stream:
+            render_views(json.load(stream), args.output)
+    else:
+        export_glb(args.output)
     print("VES_BLENDER_VERSION " + bpy.app.version_string)
 
 
