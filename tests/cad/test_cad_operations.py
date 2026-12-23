@@ -1203,6 +1203,87 @@ def test_right_cuts_that_were_refused_are_accepted():
     assert parts and all(part.is_valid for part in parts)
 
 
+@pytest.mark.parametrize("shape", ["corner", "ridge"])
+@pytest.mark.parametrize("holes", [0, 6])
+def test_a_corner_or_ridge_that_the_kernel_lost_is_found(shape, holes, monkeypatch):
+    """The lost tool is simulated: the result of the union is the two bodies left as they were."""
+    import math
+
+    from build123d import Box, Cylinder, Pos, Rot
+
+    from ves.cad import kernel
+
+    size = 300
+    block = Box(size, size, size)
+    for i in range(holes):
+        for j in range(holes):
+            block -= Pos(-125 + 50 * i, -125 + 50 * j, -size / 2) * Cylinder(8, 40)
+    if shape == "corner":
+        tool = Rot(45, math.degrees(math.atan(1 / math.sqrt(2))), 0) * Box(size, size, size)
+    else:
+        tool = Rot(0, 45, 0) * Box(40, 200, 40)
+    low = tool.bounding_box().min.Z
+    for depth in (0.1, 0.75, 3):
+        bodies = [block.solid()], [(Pos(39, 21, size / 2 - low - depth) * tool).solid()]
+        for seed in range(5):
+            monkeypatch.setattr(kernel, "CHECK_SEED", seed)
+            with pytest.raises(CadError) as error:
+                kernel._check_boolean("union", *bodies, [*bodies[0], *bodies[1]])
+            assert error.value.code == "boolean_mismatch"
+
+
+@pytest.mark.parametrize(
+    ("outline", "expected"),
+    [
+        ([[-300, -300], [300, -300], [300, 300]], 500_000),
+        ([[50, 50], [-300, -300], [-300, 300], [50, 300]], 500_000),
+    ],
+)
+def test_a_cut_from_corner_to_corner_is_accepted(outline, expected):
+    """The tool's face runs through two edges, halfway between the faces beside them."""
+    cube = {
+        "op": "extrude",
+        "id": "cube",
+        "profile": {"kind": "rectangle", "width": 100, "height": 100},
+        "distance": 100,
+    }
+    tool = {
+        "op": "extrude",
+        "id": "tool",
+        "profile": {"kind": "polygon", "points": outline},
+        "distance": 300,
+        "placement": {"translation_mm": [0, 0, -100]},
+    }
+    cut = {"op": "cut", "id": "body", "target": "cube", "tools": ["tool"]}
+    assert volume(cube, tool, cut) == pytest.approx(expected, rel=1e-9)
+
+
+@pytest.mark.parametrize("name", ["shaft", "tube", "cone", "ball", "ring"])
+def test_a_cut_through_the_seam_of_a_round_part_is_accepted(name, monkeypatch):
+    """The kernel starts a round face at a seam, which counts as an edge."""
+    from types import SimpleNamespace
+
+    from build123d import Box, Cone, Cylinder, Pos, Rot, Sphere, Torus
+
+    from ves.cad import kernel
+
+    part = {
+        "shaft": Cylinder(20, 90),
+        "tube": Cylinder(30, 60) - Cylinder(20, 60),
+        "cone": Cone(30, 10, 50),
+        "ball": Sphere(30),
+        "ring": Torus(40, 9),
+    }[name]
+    step = SimpleNamespace(op="cut", id="cut", target="part", tools=["half"])
+    for turn in (Rot(0, 0, 0), Rot(20, 31, 47)):
+        half = (turn * Pos(0, 200, 0) * Box(400, 400, 400)).solid()
+        bodies = {"part": [(turn * part).solid()], "half": [half]}
+        for seed in range(4):
+            monkeypatch.setattr(kernel, "CHECK_SEED", seed)
+            left = kernel._boolean(step, bodies)
+            assert sum(s.volume for s in left) == pytest.approx(part.volume / 2, rel=1e-6)
+
+
 def turned_shapes(rng):
     """One of each kind of face, whole and trimmed, turned at random."""
     import math
