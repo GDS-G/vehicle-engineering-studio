@@ -1,0 +1,75 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Review findings G35-1 to G35-5 fixed. The finished frame is compared with its ends, rails or sills, members, firewall, floor and tunnel. A vehicle with a part or step left out is incomplete, not a pass. Blueprint values that are not used as given are listed with both numbers. The importer explains values it cannot use. Parent 4e33858 merged.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests -m 'not cad' without test_build.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "357 passed, 1 skipped on Linux"
+    },
+    {
+      "command": "pytest tests/generators/test_build.py -k pickup",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Includes a frame without its rear half, which the checks refuse"
+    },
+    {
+      "command": "pytest tests/generators/test_build.py -k sedan",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Body refused with boolean_mismatch at 1 of 3832 points, the known false refusal by the CAD point check"
+    },
+    {
+      "command": "New frame checks on finished frames of four invented vehicles and on three wrong frames of each",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Four real frames pass, twelve wrong ones fail"
+    },
+    {
+      "command": "ruff check, ruff format --check, check_contracts, coordination check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    }
+  ],
+  "risks": [
+    "The CAD point check can refuse a correct body by chance; the sedan build test fails until VES-0022 changes it",
+    "Most of the body shape is assumed until drawings are traced",
+    "Waves are not checked next to an extra line, and the ends of extra lines are not checked"
+  ],
+  "next_action": "VES_CAD_Kernel changes the point check; merge it through the parent, run test_build.py, then VES_Foundation_Review reviews.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "6548bea4-2e6c-40f9-884d-2a31c9f08bdb",
+  "timestamp_utc": "2026-12-23T08:44:52.199659+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "d503e0dfe3d59627ddd6d519b7e2e385b8609706",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/generators.md",
+    "src/ves/generators/__main__.py",
+    "src/ves/generators/blueprint.py",
+    "src/ves/generators/body.py",
+    "src/ves/generators/body_shape.py",
+    "src/ves/generators/build.py",
+    "src/ves/generators/commonworlds.py",
+    "src/ves/generators/frame.py",
+    "src/ves/generators/inputs.py",
+    "tests/generators/test_blueprint.py",
+    "tests/generators/test_build.py",
+    "tests/generators/test_plan.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
