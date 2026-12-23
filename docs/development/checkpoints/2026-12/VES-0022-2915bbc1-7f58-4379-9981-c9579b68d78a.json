@@ -1,0 +1,49 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "Each union, cut and intersect is compared with its inputs at sample points and refused with boolean_mismatch on a difference. Face merging runs on a copy. no_effect no longer uses the faulty intersection. The gap and overlap check (fit.py) has not started; it waits for review of this fix.",
+  "design_refs": [
+    "docs/runbooks/cad.md",
+    "docs/reviews/VES-0023-cad-boolean-fault.md on PR 15"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad (Linux, fresh install, 141 tests in two parallel parts)",
+      "evidence": "42 and 99 passed. 41 of the new tests fail on the previous kernel."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests --ignore=tests/cad (Linux)",
+      "evidence": "253 passed, 42 skipped; the Blender tests need VES_BLENDER_PATH."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "tests/cad on Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "A wrong region smaller than about 1% of an input's bounds can pass.",
+    "Some valid steps on equal or tangent curved shapes are refused.",
+    "A full rim run takes about 9 s instead of 6 s."
+  ],
+  "next_action": "Push and open the PR into claude/cad/parent, then independent review by VES_Foundation_Review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "2915bbc1-7f58-4379-9981-c9579b68d78a",
+  "timestamp_utc": "2026-12-23T06:18:13.008478+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "9776a1da64868e85d5fa7c5bd58d326c1013d878",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
