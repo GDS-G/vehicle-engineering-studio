@@ -17,9 +17,10 @@ not implemented services. See ADR-005.
 | cli.py | JSON operator commands, doctor, process launch | No arbitrary code tools |
 | mcp.py | Local stdio MCP using the same ProjectService | Twelve actual tools; no remote transport |
 | cad_worker.py | Allowlisted 10×20×30 mm box, STEP/BREP roundtrip and hashes | Separate bounded subprocess, not an OS sandbox |
-| cad/ | Typed recipes built in a separate process, STEP and BREP read-back | Synthetic test parts only; also the `cad-recipe` job type. Known fault C23-1: some unions, cuts and intersections of curved shapes are wrong but accepted |
+| cad/ | Typed recipes built in a separate process, STEP and BREP read-back | Synthetic and preliminary test parts only; also the `cad-recipe` job type. Booleans are checked against their inputs. Reported bounds can be too large for some cut curved shapes |
 | mesh/ and workers/ | Assembly to GLB through pinned Blender, checked without Blender | Rest pose only; the worker ships in the wheel; not a job type yet |
 | apps/desktop/ | Tauri window over the REST API; starts and stops it | Project picker and revision history; edits position only |
+| backup.py | Backs up, checks and restores the whole store with one command each | Does not yet report every damaged record |
 | capabilities.py | Actual installed versions and unavailable reasons | Installation is not qualification |
 
 `BEGIN IMMEDIATE` serializes project writers across local processes. A command checks its persisted
@@ -39,8 +40,9 @@ operation. Readers validate digest and size. The prototype trusts the local OS a
 it is not hardened against a malicious process already running as that user.
 
 Job success, its project command and its graph build are one transaction, so a failed, cancelled or
-interrupted job never changes the project. The `cad-recipe` job type builds a synthetic recipe and
-defines its part in one revision. Blender still runs from its own command and is not a job type yet.
+interrupted job never changes the project. The `cad-recipe` job type builds a synthetic or
+preliminary test recipe and defines its part in one revision. Blender still runs from its own command and
+is not a job type yet.
 
 A store keeps the command and UTC time of each revision. Revisions made before that change have no time.
 
