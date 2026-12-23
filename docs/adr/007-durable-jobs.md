@@ -144,6 +144,7 @@ is sent.
 - 404 `artifact_missing`: the job lists the file, but it is no longer in the store.
 - 409 `artifact_corrupt`: the stored bytes do not match their digest.
 - 422 `artifact_limit`: the stored file has grown past the limit, so it is damaged.
+- 422 `unsafe_artifact`: the stored file is a link, which is never followed.
 - 503 `store_error`: the file cannot be read now.
 
 ## Worker processes

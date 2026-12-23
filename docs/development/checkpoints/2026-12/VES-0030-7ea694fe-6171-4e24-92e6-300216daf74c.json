@@ -1,0 +1,67 @@
+{
+  "task_id": "VES-0030",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Merged claude/core/parent at dad0709, whose desktop browser test accepts the field name in a refusal message. Fixed J54-1 and J54-2 from the PR 54 review: jobs whose text is not valid Unicode are named, and no longer stop the backup or go unnoticed.",
+  "design_refs": [
+    "docs/runbooks/backup.md",
+    "docs/adr/007-durable-jobs.md"
+  ],
+  "tests": [
+    {
+      "command": "CI job Studio in Chromium on 4a6f3d9, Windows and Linux",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "One test expected the old refusal text. The desktop task updated it in PR 51"
+    },
+    {
+      "command": "new backup tests with the previous backup.py",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Expected: 4 fail, so the tests detect J54-1 and J54-2"
+    },
+    {
+      "command": "broken Unicode submitted through the REST service in six fields",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Each request was refused with 422"
+    },
+    {
+      "command": "pytest, all test files, with Blender 4.5.9",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "637 passed on Linux"
+    },
+    {
+      "command": "desktop browser tests with real Blender",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "exit 0 on Linux"
+    },
+    {
+      "command": "desktop unit tests, tsc, types check, ruff, format, contract check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "26 desktop unit tests passed on Linux"
+    }
+  ],
+  "risks": [
+    "Not yet verified on Windows",
+    "The desktop does not use part_revision yet, so it still marks every revision of the part",
+    "A backup from an older build with such a job is now reported as damaged and needs --allow-damaged to restore"
+  ],
+  "next_action": "Read CI on Windows and Linux, then VES_Foundation_Review reviews.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "7ea694fe-6171-4e24-92e6-300216daf74c",
+  "timestamp_utc": "2026-12-23T11:41:43.111876+00:00",
+  "branch": "claude/core/ves-0030-damage-findings",
+  "source_sha": "1d1ab9bee546f64b4464dc798eecf8cffbc2d8eb",
+  "base_sha": "589551a094f74579f84267e247c46ae56c1d4ca9",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
