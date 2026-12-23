@@ -25,3 +25,10 @@ Reviewed: VES-0022 at `4cb50b68dacc8c12a0ad80b1deeb99fea3fb5624`, base `claude/c
 - `capabilities.py` line 54 and `operators.md` line 58 still say "synthetic". Both files are outside this task's paths.
 
 Not tested: Windows outside GitHub. Some GitHub checks were still running at review time.
+
+## PR 30: this change into `main`
+
+PR 30 (`claude/cad/parent` into `main` at `9092e79305a25b27ee729e3b1753b3ef9b4c5152`), head
+`485d6a904fc9ab6436c25e55287079296c8e4b92`: **pass, once CI is green.** Its merge commit `9db2044` has the same tree as the
+reviewer's own trial merge of `4cb50b6` into `main`. After it comes one checkpoint file and nothing else. The bounds commit
+`bfa2635` is not included. On this head 153 CAD, 97 Blender and 237 other tests pass.
