@@ -219,6 +219,39 @@ and said so. In 24 pictures that look up, four comparisons were left, so there w
 correction. In a calculation with one mark 60 mm wrong a straight view was never corrected; at 3.5
 degrees single heights were still up to 62 mm off with six marks, and 28 mm with eleven.
 
+## Ridges and pressed beads
+
+A ridge is marked by its middle line and its rough width. Both sides are found as edges, and the pair
+whose distance fits the marked width is taken. If two pairs fit about equally, the ridge stays open.
+
+- **Direction.** A raised ridge is brighter on the side toward the light, a pressed one on the other
+  side. The request has to say where the light comes from in that picture. The ridge is judged in up to
+  twelve pieces after even shading of the surface around it is taken off. At least 80% of the pieces must
+  agree and the mean must be clear of their spread. Otherwise the direction stays open, because a wrong
+  one is worse. A ridge that runs along the light has no direction either.
+- **Height.** It is always open. The same shading fits a low ridge in strong light and a high one in weak
+  light, and nothing in the picture tells how strong the light is.
+
+Results on 32 invented bodies, twelve of them used while the method was built, with six ridges each that
+are 18 to 45 mm wide and 5 to 12 mm high or deep, marks up to 2 pixels off: 183 of 192 were found. Their
+middle lines were at most 5.6 mm off, their widths at most 6.8 mm. The direction was given for 178, all
+of them right. Of 160 painted beads without any shading, none got a direction. All these pictures have
+one even light; a painter may shade one part differently, so the stated light has to fit the place.
+
+## Unclear places
+
+Whatever is not settled is also listed in `concerns`, with the picture, a box in the pixels of its file,
+the place in millimetres and the reason. It does not stop the part: the generator may go on with a value
+that it marks as assumed, and a person looks at the place. Where pictures disagree, both values stay in
+the result and the front view is named as the preferred one, as the owner decided.
+
+A place in three directions needs two views. In a pilot model a bar that only the rear view showed was
+built at the tail, although it lies far ahead of it. So the distance of a mark, step or ridge that one
+direction shows is null, with the range in which it can lie, and never that of the nearest surface.
+
+Where a surface changes its depth by more than twice the change of height, as at a roof rail, an error of
+5 mm in height is one of 10 mm in depth. Such places count as unknown.
+
 ## Limits
 
 - The tilt was not tried on real art yet. It is taken to be the same everywhere, without perspective.

@@ -199,6 +199,47 @@ each other, such as two parts that meet. `error_mm` also holds the disagreement 
 or a pressed square. `straightened` means that an edge lies on the smooth course too, so the line was
 laid there. Otherwise it was left as found. Compare both kinds with the picture.
 
+### Ridges and pressed beads
+
+```json
+"lights": [{"view": "left", "comes_from": "above-right", "source": "Upper right sides are bright"}],
+"ridges": [
+  {"name": "pillar-bead", "view": "left", "means": "bead that runs up the pillar",
+   "source": "Marked by an AI", "points": [[402, 300], [401, 380], [403, 460]], "width_px": 14}
+]
+```
+
+- `points` follow the middle of the ridge, `width_px` is its width from one outer edge to the other.
+- `lights` says where the light comes from as seen in the picture. Take it from a shape near the ridge
+  whose direction is known. **A wrong light turns every direction round.** Leave it out if unsure.
+- `direction` is `raised`, `pressed` or null; `direction_unread` says why it is null.
+  Without a direction the generator may take `raised`, marked as assumed; the place is in `concerns`.
+- `height_mm` is always null. Shading does not show it.
+- One picture does not show how far away a ridge lies. Give `depth_mm`, two project coordinates along the
+  direction of view, if it is known. Otherwise its distance is unknown.
+
+### Places to look at
+
+`concerns` lists everything about marks, steps and ridges that is open: `box` is the part of the picture
+file to show, `place_mm` its middle with null for the axis that the picture does not show, `reason` what
+is wrong. `preferred_view` is `front` where pictures disagree and the front view is one of them.
+
+**A feature has a place in all three directions only if two views show it.** A bar in the rear view needs its
+distance along the vehicle from the top or side view. Without one, `x` or `y` of a mark is null, the
+reason is `unknown_distance` (`unknown_depth` for a side of a step), and `possible_mm` is the range in
+which it can lie at all. Do not put it on the nearest surface.
+
+| Reason | What to do |
+|---|---|
+| `unknown_distance`, `unknown_depth` | Mark the same edge in a second view, or give `depth_mm` |
+| `tangent` | The surface runs nearly along the direction of view there; take its depth from another view |
+| `far_side` | The mark lies on the outline of the far side; mark the edge of the near side |
+| `tilt` | The mark does not fit the tilt that the others give; check whether both lines mean one edge |
+| `unknown_direction`, `unknown_height` | A person decides whether a ridge is raised, and how high |
+| the others | As for `status` and `open` above |
+
+### What the result holds
+
 In `depth.json` each step has its `outline` in the plane of the view, and `surfaces` with a `profile`:
 places along the outline and the project coordinate of the surface there. For the left side Y is
 positive. `conflict` means that two pictures give one side different depths;

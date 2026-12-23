@@ -201,6 +201,8 @@ def straighten(marks, snaps, known: DepthPoints, fitted: dict[str, Placed], stat
         raise DepthError("A tilt is stated once for a side view that is given")
     tilts = []
     z = known.sizes.z
+    if given and z is None:
+        raise DepthError("A stated tilt needs the written height of the vehicle")
     y = known.sizes.y or fitted["top"].fitted.size[1]
     end = next((v for v in ("front", "rear") if v in fitted and fitted[v].fitted.used), None)
     for view in ("left", "right"):
@@ -490,6 +492,27 @@ def even_out(marked: list, features: list) -> tuple[list, list]:
     return list(settled.values()), kept
 
 
+def shown_places(mark: Mark, snaps: dict, fitted: dict[str, Placed]):
+    """Ranges along the axes of each picture that shows the mark, the top picture first."""
+    lines = {line.view: line for line in mark.lines}
+    for view in ("top", *lines):
+        snap = snaps.get((mark.name, view))
+        if snap is None or snap.best is None:
+            continue
+        placed = fitted[view].to_mm(snap.best.points)
+        yield {
+            axis: (float(values.min()), float(values.max()))
+            for (axis, _), values in zip(FRAMES[view][:2], placed.T, strict=True)
+        }
+    for view, line in lines.items():
+        if line.depth_mm:
+            yield {FRAMES[view][2][0]: line.depth_mm}
+
+
+def span(ranges: list) -> tuple[float, float] | None:
+    return ranges[0] if ranges else None
+
+
 def tilt_error(found) -> float:
     lines = found.lines if isinstance(found, result.Marked) else [found]
     return max((line.tilt_error_mm or 0.0 for line in lines), default=0.0)
@@ -571,7 +594,13 @@ def measure(mark: Mark, snaps: dict, fitted: dict[str, Placed], agreement_mm: fl
                 basis="marked", confidence=None,
                 seen_in=seen, source=mark.source,
             )  # fmt: skip
+    lying = {
+        axis: span([places[axis] for places in shown_places(mark, snaps, fitted) if axis in places])
+        for axis in (0, 1)
+    }
     found = result.Marked(
+        x=lying[0],
+        y=lying[1],
         name=mark.name,
         means=mark.means,
         side=mark.side,

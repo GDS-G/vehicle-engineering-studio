@@ -1,0 +1,118 @@
+"""Places that the pictures leave unclear, so that a person can look at each one."""
+
+from __future__ import annotations
+
+import numpy as np
+
+from .result import Concern, DepthPoints
+from .views import FRAMES
+
+AROUND = 30  # Pixels shown around the marks.
+
+
+def find_concerns(points: DepthPoints, marks, steps, ridges, fitted) -> list[Concern]:
+    """Boxes are counted in the pixels of each view."""
+    found = []
+
+    def possible(axis):
+        """Within the vehicle, along an axis that no picture settles."""
+        written = (points.sizes.x, points.sizes.y)[axis]
+        top = fitted["top"].fitted
+        return written or tuple(sorted(float(v) for v in top.axes[axis].move(top.size[axis])))
+
+    def add(name, kind, view, spots, reason, side=None, preferred=None, along=None):
+        if not spots:
+            return
+        picture = fitted[view]
+        height, width = picture.view.picture.shape
+        low, high = np.min(spots, axis=0), np.max(spots, axis=0)
+        place: list[float | None] = [None] * 3
+        if picture.fitted.used:
+            middle = picture.to_mm(((low + high) / 2)[None])[0]
+            for (axis, _), value in zip(FRAMES[view][:2], middle, strict=True):
+                place[axis] = float(value)
+        found.append(
+            Concern(
+                name=name,
+                kind=kind,
+                view=view,
+                box=(
+                    max(int(low[0]) - AROUND, 0),
+                    max(int(low[1]) - AROUND, 0),
+                    min(int(np.ceil(high[0])) + AROUND + 1, width),
+                    min(int(np.ceil(high[1])) + AROUND + 1, height),
+                ),
+                place_mm=tuple(place),
+                reason=reason,
+                side=side,
+                possible_mm=None if along is None else possible(along),
+                preferred_view=preferred[0] if preferred else None,
+                preferred_mm=preferred[1] if preferred else None,
+            )
+        )
+
+    def front(pairs):
+        """The front view counts where pictures disagree."""
+        return next(((v, z) for v, z in pairs if v == "front"), None)
+
+    for mark, result in zip(marks, points.marks, strict=True):
+        lines = {line.view: line for line in mark.lines}
+        if mark.outline and result.outline != "snapped":
+            add(mark.name, "mark", "top", mark.outline, result.outline)
+        for line in result.lines:
+            if line.status in ("ambiguous", "faint"):
+                add(mark.name, "mark", line.view, lines[line.view].points, line.status)
+        if result.open and result.open != "unmeasured":
+            known = [(line.view, line.z_mm) for line in result.lines if line.z_mm is not None]
+            preferred = front(known) if result.open == "conflict" else None
+            for view, _ in known:
+                add(mark.name, "mark", view, lines[view].points, result.open, preferred=preferred)
+        for line in result.lines:
+            if line.far_side:
+                add(mark.name, "mark", line.view, lines[line.view].points, "far_side")
+        for axis, place in enumerate((result.x, result.y)):
+            # Something that was not found anywhere is listed for that already.
+            if place is None and result.z_mm is not None:
+                view = next(line.view for line in result.lines if line.z_mm is not None)
+                add(mark.name, "mark", view, lines[view].points, "unknown_distance", along=axis)
+        if result.open and not lines:
+            add(mark.name, "mark", "top", mark.outline, "unknown_height")
+    for step, result in zip(steps, points.steps, strict=True):
+        if result.open == "unmeasured":
+            add(step.name, "step", step.view, step.outline, result.status)
+        elif result.open:
+            seen = [(s.view, None) for s in result.surfaces if s.open is None]
+            preferred = front(seen) if result.open == "conflict" else None
+            add(step.name, "step", step.view, step.outline, result.open, preferred=preferred)
+        for line, surface in zip(step.depths, result.surfaces, strict=True):
+            if surface.open:
+                reason = surface.status if surface.open == "unmeasured" else surface.open
+                add(step.name, "step", line.view, line.points, reason, line.side)
+        for side in result.unknown:
+            axis = FRAMES[step.view][2][0]
+            add(step.name, "step", step.view, step.outline, "unknown_depth", side, along=axis)
+        if not result.open and any(s.steep and s.open is None for s in result.surfaces):
+            add(step.name, "step", step.view, step.outline, "tangent")
+    for mark, result in zip(ridges, points.ridges, strict=True):
+        if result.open:
+            reason = "ambiguous" if result.open == "ambiguous" else "faint"
+            add(mark.name, "ridge", mark.view, mark.points, reason)
+        else:
+            if result.direction is None:
+                add(mark.name, "ridge", mark.view, mark.points, "unknown_direction")
+            add(mark.name, "ridge", mark.view, mark.points, "unknown_height")
+            axis = FRAMES[mark.view][2][0]
+            if mark.depth_mm is None and axis != 2:  # In the top picture that is its height.
+                add(mark.name, "ridge", mark.view, mark.points, "unknown_distance", along=axis)
+    rough_lines = {(m.name, line.view): line.points for m in marks for line in m.lines}
+    for tilt in points.tilts:
+        for name in tilt.left_out:
+            add(name, "mark", tilt.view, rough_lines[name, tilt.view], "tilt")
+    for kind, results in (("step", points.steps), ("ridge", points.ridges)):
+        rough = {s.name: (s.view, s.outline) for s in steps}
+        rough |= {r.name: (r.view, r.points) for r in ridges} if kind == "ridge" else {}
+        for result in results:
+            if result.swerves:
+                view, spots = rough[result.name]
+                add(result.name, kind, view, spots, "swerve")
+    return found

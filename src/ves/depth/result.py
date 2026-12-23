@@ -166,6 +166,10 @@ class Marked(Contract):
     # How far away other outlines within reach lie, if the outline was snapped.
     outline_others_mm: list[Size]
     lines: list[MarkedLine]
+    # Where the marks lie along and across the vehicle. Null: no picture shows it, so the distance
+    # is unknown. Never put the feature on the nearest surface then.
+    x: Range | None = None
+    y: Range | None = None
     z_mm: Coordinate | None
     edge_error_mm: Size | None
     error_mm: Size | None
@@ -211,8 +215,11 @@ class StepSurface(Contract):
     beside_paper: bool
     others_mm: list[Coordinate]  # Mean depth of the other edges within reach.
     swerves: list[Swerve]
-    # misplaced: no point of the outline lies beside this edge.
-    open: Literal["unmeasured", "misplaced"] | None
+    # Ranges at the outline where the surface runs nearly along the direction of view. A small error
+    # of the height is a large one of the depth there, so they do not count in `covers`.
+    steep: list[Range] = []
+    # misplaced: no point of the outline lies beside this edge. tangent: all of it is steep.
+    open: Literal["unmeasured", "misplaced", "tangent"] | None
 
 
 class Step(Contract):
@@ -250,6 +257,63 @@ class Step(Contract):
     # far_side: the line is the outer edge of a picture that looks down or up, so it belongs to the
     # far side of the vehicle, unless the step is known to lie in the middle.
     open: Literal["unmeasured", "crosses", "conflict", "far_side"] | None
+
+
+class Ridge(Contract):
+    """A ridge or pressed bead, as one picture shows it."""
+
+    name: Slug
+    means: Text
+    source: Text
+    view: Name
+    plane: Literal["xy", "xz", "yz"]
+    line: list[tuple[Coordinate, Coordinate]]  # Its middle, in that plane.
+    # Between which project coordinates it lies along the direction of view, as the mark says. One
+    # picture does not show it. Null: unknown.
+    depth_mm: Range | None = None
+    # In a side view that looks down or up: the error of the corrected heights, part of `error_mm`.
+    tilt_error_mm: Size | None = None
+    width_mm: Size | None  # From one side to the other, the middle value along the line.
+    width_range_mm: Range | None  # All but the narrowest and widest twentieth of it.
+    edge_error_mm: Size | None  # Of each side.
+    error_mm: Size | None  # The same with the stated disagreement of the pictures.
+    support: Unit
+    swerves: list[Swerve]
+    light: Text | None  # Where the light comes from, as the request says.
+    direction: Literal["raised", "pressed"] | None  # From the shading.
+    direction_support: Unit | None  # Share of the ridge that shows that direction.
+    # Why there is no direction. light: the request does not say where the light comes from.
+    # light_along: it runs along the ridge. unclear: too little or mixed shading. sides: no sides.
+    direction_unread: Literal["light", "light_along", "unclear", "sides"] | None
+    height_mm: None  # Shading alone does not show it.
+    # ambiguous: more than one pair of edges fits the marked width.
+    open: Literal["unmeasured", "ambiguous"] | None
+
+
+class Concern(Contract):
+    """One thing that the pictures leave unclear, and where to look at it."""
+
+    name: Slug
+    kind: Literal["mark", "step", "ridge"]
+    view: Name
+    box: tuple[int, int, int, int]  # Left, top, right and bottom pixel in the picture file.
+    # Middle of the marks: X, Y and Z. Null for the axis that this picture does not show.
+    place_mm: tuple[Coordinate | None, Coordinate | None, Coordinate | None]
+    # The first three are those of a status.
+    reason: Literal[
+        "ambiguous", "faint", "missing", "conflict", "misplaced", "uneven", "crosses",
+        "swerve", "unknown_depth", "unknown_height", "unknown_direction",
+        # Seen in one direction only, so nobody knows how far along or across the vehicle it lies.
+        "unknown_distance",
+        # Seen nearly edge-on; on the outline that belongs to the far side; does not fit the tilt.
+        "tangent", "far_side", "tilt",
+    ]  # fmt: skip
+    # For an unknown depth or distance: between which project coordinates it can lie at all.
+    possible_mm: Range | None = None
+    side: StepSide | None
+    # Where pictures disagree, the front view counts, if it is one of them.
+    preferred_view: Name | None
+    preferred_mm: Coordinate | None  # The height of a mark there.
 
 
 class Fit(Contract):
@@ -315,3 +379,5 @@ class DepthPoints(Contract):
     marks: list[Marked] = []
     steps: list[Step] = []
     tilts: list[Tilt] = []
+    ridges: list[Ridge] = []
+    concerns: list[Concern] = []  # Everything about marks, steps and ridges that is not settled.

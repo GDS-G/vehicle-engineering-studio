@@ -13,10 +13,11 @@ from parts import scene  # noqa: E402
 from PIL import Image  # noqa: E402
 
 from ves.depth.guided import Mark, MarkLine  # noqa: E402
+from ves.depth.marked import find_all  # noqa: E402
 from ves.depth.match import DepthError  # noqa: E402
 from ves.depth.request import run  # noqa: E402
 from ves.depth.result import DepthPoints, Sizes  # noqa: E402
-from ves.depth.steps import DepthLine, StepMark, find_all  # noqa: E402
+from ves.depth.steps import DepthLine, StepMark  # noqa: E402
 from ves.depth.tilt import Seen, StatedTilt, find_tilt  # noqa: E402
 from ves.depth.views import FRAMES  # noqa: E402
 

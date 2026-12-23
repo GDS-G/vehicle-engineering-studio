@@ -13,6 +13,7 @@ from typing import Annotated, Literal
 
 import numpy as np
 from pydantic import Field, model_validator
+from scipy import ndimage
 
 from ves.assembly import Contract, Slug, Text
 
@@ -25,19 +26,16 @@ from .guided import (
     Pixels,
     Placed,
     Spot,
-    fit_marked,
     inside_picture,
-    measure_marks,
-    snap_marks,
-    straighten,
 )
 from .match import SAME, DepthError
 from .result import Name, Range, StepSide
-from .snap import APART, Edges, Snap, pick, snap_curve, snap_level, snap_outline, steady
+from .snap import APART, Edges, Place, Snap, pick, snap_curve, snap_level, snap_outline, steady
 from .tilt import paper_beyond, toward
 from .views import FRAMES
 
 SAMPLES = 9  # Most points of a depth profile.
+STEEP = 2.0  # Change of depth over height from which the view hardly shows how deep a line lies.
 
 
 class DepthLine(Contract):
@@ -157,18 +155,6 @@ def snap_open(edges: Edges, points: np.ndarray, reach: float, upright: bool, wan
     )
 
 
-def find_all(views, marks, steps, sizes=None, agreement_mm=0.0, stations=(), stated=()):
-    """Marks and steps on the same fitted pictures, and what was found for the check pictures."""
-    if {mark.name for mark in marks} & {step.name for step in steps}:
-        raise DepthError("A mark and a step need different names")
-    known, fitted, edges = fit_marked(views, sizes, agreement_mm, stations)
-    snaps = snap_marks(marks, fitted, edges)
-    known, fitted = straighten(marks, snaps, known, fitted, stated)
-    points, snaps = measure_marks(marks, snaps, known, fitted)
-    found, shown = find_steps(steps, fitted, edges, agreement_mm)
-    return points.model_copy(update={"steps": found}), snaps, shown
-
-
 def find_steps(
     steps: Sequence[StepMark],
     fitted: dict[str, Placed],
@@ -252,7 +238,7 @@ def lifted(step: StepMark, picture: Placed, surfaces, points: np.ndarray):
         depths = [
             sign * np.interp(placed[:, axes.index(s.along)], *np.array(s.profile).T)
             for s in surfaces
-            if s.open is None
+            if s.open in (None, "tangent")
         ]
         if step.depth_mm:
             low, high = toward(step.view, *step.depth_mm)
@@ -285,7 +271,7 @@ def surface(step, line, snap, fitted, ring, agreement_mm) -> result.StepSurface:
     data = dict(
         side=line.side, view=line.view, along="xyz"[along], status="missing", chosen_by=None,
         profile=[], edge_error_mm=None, error_mm=None, support=0, beside_paper=False, others_mm=[],
-        swerves=[], between=None, covers=0, open="unmeasured",
+        swerves=[], between=None, covers=0, steep=[], open="unmeasured",
     )  # fmt: skip
     if snap is None:
         return result.StepSurface(**data)
@@ -313,7 +299,7 @@ def surface(step, line, snap, fitted, ring, agreement_mm) -> result.StepSurface:
         edge_error_mm=exact,
         error_mm=float(np.hypot(exact, agreement_mm)),
         beside_paper=snap.best.beside_paper,
-        swerves=swerves(snap, picture.to_mm, scale),
+        swerves=swerves(snap.best, picture.to_mm, scale),
         open=None,
     )
     if ring is None:
@@ -324,12 +310,29 @@ def surface(step, line, snap, fitted, ring, agreement_mm) -> result.StepSurface:
     holds = (shared >= places.min() - slack) & (shared <= places.max() + slack)
     if data["between"]:
         holds &= (ring[:, 0] >= data["between"][0]) & (ring[:, 0] <= data["between"][1])
-    data["covers"] = float(holds.mean())
+    places, depths = np.array(data["profile"]).T
+    slopes = abs(np.diff(depths) / np.diff(places))
+    beside = np.clip(np.searchsorted(places, shared) - 1, 0, len(slopes) - 1)
+    clear = holds & (slopes[beside] <= STEEP)
+    data["covers"] = float(clear.mean())
     if not holds.any():
         data["open"] = "misplaced"
-    else:  # Only what lies at the outline itself counts.
+    elif not clear.any():
+        data["open"] = "tangent"
+    if holds.any():  # Only what lies at the outline itself counts.
+        ends = shared[holds].min(), shared[holds].max()
+        ranges = joined(places, slopes > STEEP)
+        data["steep"] = [r for r in ranges if r[0] <= ends[1] and r[1] >= ends[0]]
         data["profile"] = clipped(data["profile"], shared[holds].min(), shared[holds].max(), scale)
     return result.StepSurface(**data)
+
+
+def joined(places: np.ndarray, chosen: np.ndarray) -> list[tuple[float, float]]:
+    """The chosen pieces between neighbouring places, as ranges."""
+    runs, _ = ndimage.label(chosen)
+    return [
+        (float(places[r[0].start]), float(places[r[0].stop])) for r in ndimage.find_objects(runs)
+    ]
 
 
 def clipped(values: list, low: float, high: float, scale: float) -> list[tuple[float, float]]:
@@ -415,7 +418,7 @@ def measured(step, snap, picture: Placed, surfaces, agreement_mm: float) -> resu
             float(np.linalg.norm([OUTLINE * scale, agreement_mm, lean or 0])) if outline else None
         ),
         tilt_error_mm=lean if outline else None,
-        swerves=swerves(snap, place, scale),
+        swerves=swerves(snap.best if snap else None, place, scale),
         within=step.within,
         within_gap_mm=None,
         surfaces=surfaces,
@@ -432,14 +435,14 @@ def measured(step, snap, picture: Placed, surfaces, agreement_mm: float) -> resu
     )
 
 
-def swerves(snap: Snap | None, place, scale: float) -> list[result.Swerve]:
+def swerves(found: Place | None, place, scale: float) -> list[result.Swerve]:
     return [
         result.Swerve(
             ends=[tuple(p) for p in place(s.ends).tolist()],
             away_mm=s.away * scale,
             straightened=s.straightened,
         )
-        for s in (snap.best.swerves if snap and snap.best else ())
+        for s in (found.swerves if found else ())
     ]
 
 
