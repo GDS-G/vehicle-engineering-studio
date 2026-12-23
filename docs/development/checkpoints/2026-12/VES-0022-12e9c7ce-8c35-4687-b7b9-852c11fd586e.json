@@ -1,0 +1,61 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "Part bounds now come from points on the part instead of the kernel's distance search, which missed the farthest point of smooth lofts by up to 5.6 mm (review K27-1) and was slow on many faces (K27-2). A mesh finds the candidates and each is moved to its peak on the exact edge or face. A run stops if a search does not settle or a mesh point stays over 0.01 mm outside.",
+  "design_refs": [
+    "docs/runbooks/cad.md",
+    "docs/reviews/VES-0023-pr27-bounds-review.md on PR 15"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad (Linux, two parts)",
+      "evidence": "93 and 67 passed, with both reviewed lofts, a turned slanted cut with a known top and a check that the part is not changed."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests --ignore=tests/cad (Linux)",
+      "evidence": "287 passed, 47 skipped (no Blender)."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local sweep of 179 random curved solids against sampled surface points",
+      "evidence": "No sampled point more than 1e-5 mm outside the bounds."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local sweep of 63 random smooth lofts, half with a hole, against a mesh four times finer",
+      "evidence": "Same bounds within 1e-12 mm; no sampled point outside."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "A bump lower than the mesh deviation (0.05 mm, or 0.01% of the size of a part over 500 mm) can be missed.",
+    "A panel with 1,800 holes takes about 3.4 s to measure.",
+    "The Boolean point check can still refuse a good loft by chance; fixed next."
+  ],
+  "next_action": "Review of this commit in PR 27, then the false refusal of the Boolean point check.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "12e9c7ce-8c35-4687-b7b9-852c11fd586e",
+  "timestamp_utc": "2026-12-23T08:02:14.721445+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "d2f1f80ce12fd25329ee954813412b4f56c17ab2",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
