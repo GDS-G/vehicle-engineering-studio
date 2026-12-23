@@ -12,7 +12,7 @@
     "historical_foundation_log": "https://docs.google.com/document/d/1la1u2iZ5Ukqm0HShbnZi2m_RDPjhLlUNKnL4yO3KN_g/edit"
   },
   "repository": "GDS-G/vehicle-engineering-studio",
-  "accepted_main": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "accepted_main": "9092e79305a25b27ee729e3b1753b3ef9b4c5152",
   "contributors": [
     "codex",
     "claude"
@@ -848,13 +848,14 @@
       "integrates": [
         "VES-0012",
         "VES-0020",
-        "VES-0024"
+        "VES-0024",
+        "VES-0030"
       ],
       "active_claim": true,
       "claim_id": "CLAIM-VES-0015-CLAUDE-2026-12-23",
       "permitted_paths": [],
       "protected_paths": [],
-      "next_action": "Collect VES-0024 and VES-0020, then merge to main."
+      "next_action": "Collect VES-0020 and VES-0030, then merge to main."
     },
     {
       "id": "VES-0016",
@@ -980,21 +981,21 @@
         "M02",
         "M03"
       ],
-      "status": "ready",
+      "status": "claimed",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/core/ves-0020-blender-job",
       "base_branch": "claude/core/parent",
-      "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
-      "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "base_sha": "9092e79305a25b27ee729e3b1753b3ef9b4c5152",
+      "source_sha": "9092e79305a25b27ee729e3b1753b3ef9b4c5152",
       "issue": null,
       "pr": null,
       "dependencies": [
         "VES-0012",
         "VES-0013"
       ],
-      "active_claim": false,
-      "claim_id": null,
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0020-CLAUDE-2026-12-23",
       "permitted_paths": [
         "src/ves/jobs.py",
         "src/ves/capabilities.py",
@@ -1003,14 +1004,15 @@
         "tests/test_jobs.py",
         "tests/test_blender_jobs.py",
         "docs/adr/007-durable-jobs.md",
-        "docs/runbooks/blender.md"
+        "docs/runbooks/blender-jobs.md",
+        ".github/workflows/blender.yml"
       ],
       "protected_paths": [
         "uv.lock",
         "fixtures/kaito-lumi-planning.json",
         "src/ves/cad/"
       ],
-      "next_action": "Start after VES-0013 reaches the core parent through main and VES-0024 is done."
+      "next_action": "Add the blender-export job type. Run its real exports in blender.yml and retry the Blender download there."
     },
     {
       "id": "VES-0021",
@@ -1063,7 +1065,7 @@
       "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
       "source_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
       "issue": null,
-      "pr": 20,
+      "pr": 27,
       "dependencies": [
         "VES-0006"
       ],
@@ -1080,15 +1082,15 @@
         "src/ves/cad/report.py",
         "src/ves/cad/worker.py",
         "tests/cad/test_cad_recipes.py",
-        "contracts/",
-        "src/ves/jobs.py",
         "tests/cad/test_cad_jobs.py"
       ],
       "protected_paths": [
         "uv.lock",
-        "fixtures/kaito-lumi-planning.json"
+        "fixtures/kaito-lumi-planning.json",
+        "contracts/",
+        "src/ves/jobs.py"
       ],
-      "next_action": "Pass the PR 20 retest. Then add a marked preliminary-test purpose, exact bounds, read-back limits that scale with size, and fit.py. In jobs.py change only the recipe description."
+      "next_action": "Fix K27-1 and K27-2 in PR 27. Then the false refusal near the skin, the faster check between steps, and fit.py."
     },
     {
       "id": "VES-0023",
@@ -1129,19 +1131,19 @@
         "M02",
         "M12"
       ],
-      "status": "claimed",
+      "status": "merged",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/core/ves-0024-store-backup",
       "base_branch": "claude/core/parent",
       "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
-      "source_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+      "source_sha": "03b5aa3aad6dd294a8da09cdeb584b925aa374cb",
       "issue": null,
-      "pr": null,
+      "pr": 25,
       "dependencies": [
         "VES-0012"
       ],
-      "active_claim": true,
+      "active_claim": false,
       "claim_id": "CLAIM-VES-0024-CLAUDE-2026-12-23",
       "permitted_paths": [
         "src/ves/backup.py",
@@ -1158,7 +1160,7 @@
         "apps/desktop/",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Add ves backup, ves verify-backup and ves restore, tested on a store in use and on damaged copies."
+      "next_action": "In main through PR 28. J25-1 moves to VES-0030."
     },
     {
       "id": "VES-0025",
@@ -1292,10 +1294,17 @@
       "claim_id": "CLAIM-VES-0028-CLAUDE-2026-12-23",
       "permitted_paths": [
         "workers/",
-        "src/ves/mesh/",
         "tests/mesh/",
         "docs/runbooks/blender.md",
-        ".github/workflows/blender.yml"
+        "src/ves/mesh/__init__.py",
+        "src/ves/mesh/__main__.py",
+        "src/ves/mesh/bridge.py",
+        "src/ves/mesh/check.py",
+        "src/ves/mesh/fixture.py",
+        "src/ves/mesh/job.py",
+        "src/ves/mesh/tessellate.py",
+        "src/ves/mesh/toolchain.py",
+        "src/ves/mesh/render.py"
       ],
       "protected_paths": [
         "uv.lock",
@@ -1303,7 +1312,9 @@
         "src/ves/jobs.py",
         "src/ves/cad/",
         "contracts/",
-        "fixtures/kaito-lumi-planning.json"
+        "fixtures/kaito-lumi-planning.json",
+        ".github/workflows/blender.yml",
+        "src/ves/mesh/job_type.py"
       ],
       "next_action": "Render side, front, rear and top views at a known scale for comparison with drawings. Fix M19-1."
     },
@@ -1341,6 +1352,48 @@
         "fixtures/kaito-lumi-planning.json"
       ],
       "next_action": "Show a local drawing behind the model at a set scale, with fixed side, front, rear and top views. Fix D21-2."
+    },
+    {
+      "id": "VES-0030",
+      "title": "Backup and missing-file findings name what is damaged",
+      "system": "core",
+      "milestones": [
+        "M02",
+        "M12"
+      ],
+      "status": "ready",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/core/ves-0030-damage-findings",
+      "base_branch": "claude/core/parent",
+      "base_sha": "9092e79305a25b27ee729e3b1753b3ef9b4c5152",
+      "source_sha": "9092e79305a25b27ee729e3b1753b3ef9b4c5152",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0020",
+        "VES-0024"
+      ],
+      "active_claim": false,
+      "claim_id": null,
+      "permitted_paths": [
+        "src/ves/backup.py",
+        "tests/test_backup.py",
+        "docs/runbooks/backup.md",
+        "src/ves/service.py",
+        "src/ves/assembly.py",
+        "tests/test_assembly.py",
+        "tests/test_core.py",
+        "contracts/"
+      ],
+      "protected_paths": [
+        "uv.lock",
+        "pyproject.toml",
+        "src/ves/cad/",
+        "apps/desktop/",
+        "fixtures/kaito-lumi-planning.json"
+      ],
+      "next_action": "Start after VES-0020 releases contracts/. J25-1: name unreadable job rows. D21-1: give the part revision in a missing-file finding."
     }
   ]
 }

@@ -1,0 +1,49 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": [
+    "Brought the shared documents up to date: Booleans are checked (C23-1 closed), preliminary test recipes, and backup and restore.",
+    "Register: VES-0024 merged; VES-0020 claimed and now owns contracts/, jobs.py and blender.yml; VES-0022 releases contracts/ and jobs.py; VES-0028 lists its mesh files one by one; new VES-0030 for J25-1 and D21-1."
+  ],
+  "design_refs": [
+    "docs/architecture.md",
+    "docs/runbooks/operators.md",
+    "docs/roadmap.md",
+    "docs/development/register.json"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/test_coordination.py, Linux: 37 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "The text on preliminary test recipes is true only once PR 30 is in main, so this merges after PR 30"
+  ],
+  "next_action": "Merge after PR 30, then update every parent.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "04fbd9e9-ec57-48a9-b13e-307b844c22dd",
+  "timestamp_utc": "2026-12-23T07:29:35.861915+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "9092e79305a25b27ee729e3b1753b3ef9b4c5152",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "WORK_STATE.json",
+    "docs/architecture.md",
+    "docs/development/register.json",
+    "docs/roadmap.md",
+    "docs/runbooks/operators.md"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
