@@ -1,0 +1,36 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "ADR-010 and the runbook now say that the automatic search works on line drawings only. The lead's private run on one set of soft painted renderings gave no height at any of ten places read by hand. No code change.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md",
+    "Message from the lead, 2026-12-23"
+  ],
+  "tests": [
+    {
+      "command": "python -m ves.depth on one private set of four views, run by the lead at 4cfa2ae",
+      "result": "fail",
+      "exit_code": null,
+      "evidence": "0 of 10 hand-read places got a height. The few settled heights lie on scraps of lines and could not be confirmed. The fit to the written sizes worked. Reported by the lead, not seen by this task."
+    }
+  ],
+  "risks": [
+    "The confidence is not valid for painted art."
+  ],
+  "next_action": "Review of PR 102. Then a guided mode: marks from a person or an AI, snapped to the exact edges, before shading.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "35595063-1469-451d-9e08-c211f15f6386",
+  "timestamp_utc": "2026-12-23T16:47:49.175357+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "2e2f18931e51348fc8fde6a51c70df8080f037f5",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

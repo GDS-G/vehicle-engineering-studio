@@ -1,0 +1,47 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Fixed: a height beside the paper could settle some pixels in the white without a warning. The edge was found, but JPEG traces beside it were taken for the start of the paper. Now only a clear drop in brightness counts as the boundary.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "Message from the lead, 2026-12-23 17:22 UTC"
+  ],
+  "tests": [
+    {
+      "command": "Guided mode at 86cf798 on the rear of one private set, run by the lead with eleven marks",
+      "result": "fail",
+      "exit_code": null,
+      "evidence": "9 right, 1 open, 1 wrong without a warning by about 3 pixels. Reported by the lead, not seen by this task."
+    },
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "57 passed, run in two parts. The new test fails without the fix."
+    },
+    {
+      "command": "384 invented edges beside white at four JPEG qualities",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Before 10 were more than 1 pixel off, up to 4.9; now none is more than 0.2 pixels off."
+    }
+  ],
+  "risks": [
+    "The fix is not tried on real art yet."
+  ],
+  "next_action": "The lead repeats the rear trial; independent review of PR 102.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "8e2732c4-a061-4a58-b50c-c949d76f06c2",
+  "timestamp_utc": "2026-12-23T17:28:16.117266+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "4bcbd30dd84534c8bdb9c79cb8a0b5a545ee10ea",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
