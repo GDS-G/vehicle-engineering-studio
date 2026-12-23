@@ -135,7 +135,7 @@ so that one part ID and revision can mean only one recipe. See docs/runbooks/cad
 
 `GET /v1/jobs/{job_id}/artifacts/{name}` returns one output file of a job, with the same bearer token as
 every other route. `name` is only compared with the files in the job record, so a request can never give
-a path. The whole file is read and checked against its digest and the 16 MiB limit before the first byte
+a path. The whole file is read and checked against its digest and the 64 MiB limit before the first byte
 is sent.
 
 The file is then sent in blocks of 64 KiB, so a slow or stalled download does not hold all of it in
@@ -186,7 +186,11 @@ no time limit. On Windows an open file cannot be deleted.
   Isolation protects the service from crashes. It is not a security sandbox.
 - Workers receive only the environment variables listed in `PASSED_ENVIRONMENT`. A job type that needs
   another one must add it there. Files the OS user can read are still readable.
-- Output is limited to 64 files of 16 MiB each, directly in the output directory.
+- Output is limited to 64 files, directly in the output directory. Each may have 16 MiB, or what the job type
+  allows with `JobType.artifact_bytes`, 64 MiB at most. Download, backup and restore accept files up to
+  64 MiB. Builds from before VES-0036 refuse files over 16 MiB, also in a backup.
+- A request without `timeout_s` gets the time limit of its job type, `JobType.timeout_s`, 120 s by default.
+- `ves capabilities` shows both limits for each job type, and in `missing` why a type is not available.
 - A killed process or a crash of the operating system during a backup can leave `.backup-*` files,
   which are safe to delete.
 - Leases use the wall clock. A large clock change can cause an extra attempt, but not a second

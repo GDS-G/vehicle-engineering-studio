@@ -819,6 +819,9 @@
         "tools/coordination.py",
         "tests/test_coordination.py",
         ".github/workflows/foundation.yml",
+        ".github/workflows/toolchain.yml",
+        ".github/workflows/desktop.yml",
+        ".github/workflows/blender.yml",
         "codex.md",
         "CLAUDE.md"
       ],
@@ -1089,12 +1092,12 @@
         "src/ves/cad/worker.py",
         "tests/cad/test_cad_recipes.py",
         "tests/cad/test_cad_jobs.py",
-        "src/ves/cad/fit_kernel.py"
+        "src/ves/cad/fit_kernel.py",
+        "contracts/foundation-v1.json"
       ],
       "protected_paths": [
         "uv.lock",
         "fixtures/kaito-lumi-planning.json",
-        "contracts/",
         "src/ves/jobs.py"
       ],
       "next_action": "In main through PR 58. Next: check points along edges and corners for thin contacts, then a recipe with a fading crease, a door gap and rounded edges."
@@ -1710,7 +1713,6 @@
         "src/ves/capabilities.py",
         "src/ves/backup.py",
         "src/ves/vehicle_job.py",
-        "contracts/",
         "apps/desktop/src/contracts.gen.ts",
         "apps/desktop/scripts/studio.mjs",
         "tests/test_core.py",

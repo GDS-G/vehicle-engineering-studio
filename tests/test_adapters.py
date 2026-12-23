@@ -194,7 +194,7 @@ def test_a_damaged_or_lost_job_file_is_an_error(client, job_files, tmp_path):
         path.write_bytes(damaged)
         reply = client.get(file_url(job))
         assert (reply.status_code, reply.json()["error"]["code"]) == (409, "artifact_corrupt")
-    path.write_bytes(b"x" * (ProjectService(tmp_path / "projects").artifacts.LIMIT + 1))
+    path.write_bytes(b"x" * (ProjectService(tmp_path / "projects").artifacts.MAX + 1))
     reply = client.get(file_url(job))
     assert (reply.status_code, reply.json()["error"]["code"]) == (422, "artifact_limit")
     path.unlink()
@@ -366,6 +366,7 @@ def test_real_local_mcp_stdio_uses_same_store(tmp_path):
                     "submit_command",
                     "inspect_assembly",
                     "get_graph_status",
+                    "check_vehicle",
                     "submit_job",
                     "get_job",
                     "list_jobs",

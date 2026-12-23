@@ -1,0 +1,54 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "Review of PR 99 answered. K99-1 and K99-2: every edge the kernel runs a round along is checked, not only the chosen ones, and a face counted for the next edge is measured too; a round without any measurable place is refused. K99-3: the runbook states which usable rounds are refused, with numbers.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad (Linux)",
+      "evidence": "227 passed."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "uv run pytest tests --ignore=tests/cad (Linux)",
+      "evidence": "Not repeated after the review fix; it passed at b72f56b and CI runs it."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local survey: about 27,000 single rounds on random parts",
+      "evidence": "344 of 26,462 on a box with a tilted block refused; a second sample of 274 refusals was refused by the earlier check as well. At most 0.5 s per round."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "Chamfers are not checked in this way.",
+    "A crumpled corner is only reported, not refused.",
+    "About 1 to 7% of rounds at skew blocks and steep slanted holes are refused although most are close to right."
+  ],
+  "next_action": "CI, second review and merge; then the crease, recess and sheet trials, and choosing edges by named steps.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "8d44fd41-b63c-449f-a1e8-b75ad4b5e6b6",
+  "timestamp_utc": "2026-12-23T16:59:08.933427+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "aeda8010fa17cec3764ef4fd724171dc8d2b70b1",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
