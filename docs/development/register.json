@@ -1655,7 +1655,15 @@
         "docs/runbooks/desktop.md",
         "apps/desktop/src/App.tsx",
         "apps/desktop/src/Inspector.tsx",
-        "apps/desktop/src/SpecForm.tsx"
+        "apps/desktop/src/SpecForm.tsx",
+        "apps/desktop/src/BuildPanel.tsx",
+        "apps/desktop/src/useBuild.ts",
+        "apps/desktop/src/useJobs.ts",
+        "apps/desktop/src/jobs.test.ts",
+        "apps/desktop/src/exported.ts",
+        "apps/desktop/src/exported.test.ts",
+        "apps/desktop/src/useExport.ts",
+        "apps/desktop/src-tauri/"
       ],
       "protected_paths": [
         "uv.lock",
@@ -1664,7 +1672,7 @@
         "fixtures/",
         "apps/desktop/src/contracts.gen.ts"
       ],
-      "next_action": "PR 74 and PR 80 are in main. Next: saving outlines (goes to main after PR 82), then a form for the vehicle sizes, then the Build button on top of VES-0036."
+      "next_action": "Outlines and vehicle sizes are in the desktop parent and go to main after PR 82. Next: the Build button on top of VES-0036, with a list of parts and the CAD file saved to disk."
     },
     {
       "id": "VES-0036",
@@ -1711,7 +1719,10 @@
         "tests/test_data_folder.py",
         "docs/adr/007-durable-jobs.md",
         "docs/adr/009-vehicle-build.md",
-        "docs/runbooks/backup.md"
+        "docs/runbooks/backup.md",
+        "src/ves/graph.py",
+        "tests/test_graph.py",
+        ".env.example"
       ],
       "protected_paths": [
         "uv.lock",
