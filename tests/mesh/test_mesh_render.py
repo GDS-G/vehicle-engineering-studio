@@ -39,10 +39,13 @@ def read_png(path: Path):
             width, height, bits, colour = struct.unpack(">IIBB", body[:10])
         packed += body if kind == b"IDAT" else b""
         at += size + 12
-    assert bits == 8
+    assert bits == 8 or (bits, colour) == (16, 0)
     channels = {0: 1, 2: 3}[colour]
-    rows = np.frombuffer(zlib.decompress(packed), np.uint8).reshape(height, 1 + width * channels)
+    rows = np.frombuffer(zlib.decompress(packed), np.uint8).reshape(height, -1)
+    assert rows.shape[1] == 1 + width * channels * bits // 8
     assert not rows[:, 0].any()  # Unfiltered rows.
+    if bits == 16:
+        return rows[:, 1:].copy().view(">u2")
     pixels = rows[:, 1:].reshape(height, width, channels)
     return pixels[..., 0] if channels == 1 else pixels
 
@@ -223,6 +226,116 @@ def test_folds_of_a_turned_block_are_creases_and_not_steps(blender, tmp_path):
             assert set(np.unique(read_png(out / f"{name}.edges.png"))) == {0, 85, 255}, name
 
 
+def pixel_at(folder, name, kind, point):
+    """The view document and the pixel under a point in the VES frame."""
+    view = json.loads((folder / f"{name}.json").read_text("utf-8"))
+    column, row = (
+        origin + sum(a * b for a, b in zip(point, view[axis], strict=True)) / view["mm_per_pixel"]
+        for origin, axis in zip(view["origin_px"], ("right", "down"), strict=True)
+    )
+    return view, read_png(folder / view["images"][kind]["file"])[int(row), int(column)]
+
+
+def test_depth_gives_the_place_of_the_surface(blender, tmp_path):
+    out = tmp_path / "block"
+    assembly, shapes = scene(block(*PLATE) + block(*POST))
+    render_views(assembly, shapes, out, views=tuple(VIEWS))
+    # A point on the outer face in each view, and the coordinate that the depth must give.
+    seen = {
+        "left": ((-100, 165, 100), 165),
+        "right": ((-100, -75, 100), 75),
+        "front": ((190, 0, 100), 190),
+        "rear": ((-310, 0, 100), 310),
+        "top": ((160, 135, 260), 260),
+        "underside": ((0, 0, 40), -40),
+    }
+    for name, (point, expected) in seen.items():
+        view, value = pixel_at(out, name, "depth", point)
+        coding = view["depth"]
+        assert coding["mm_per_step"] == 0.01
+        toward = sum(a * b for a, b in zip(point, coding["toward_viewer"], strict=True))
+        assert toward == expected
+        found = coding["offset_mm"] + int(value) * coding["mm_per_step"]
+        assert found == pytest.approx(expected, abs=0.01), name
+        depth = read_png(out / f"{name}.depth.png")
+        assert ((depth > 0) == (read_png(out / f"{name}.mask.png") > 0)).all()
+    view, value = pixel_at(out, "top", "depth", (-100, 0, 170))  # The plate below the post.
+    assert view["depth"]["offset_mm"] + int(value) * 0.01 == pytest.approx(170, abs=0.01)
+
+
+def test_depth_of_a_curved_part_matches_its_triangles(blender, tmp_path):
+    import numpy as np
+    from build123d import Sphere
+
+    # Too deep for steps of 0.01 mm. Each triangle is intersected here without Blender.
+    out, scale = tmp_path / "ball", 4
+    assembly, shapes = scene(Sphere(800))
+    render_views(assembly, shapes, out, views=["front"], mm_per_pixel=scale)
+    view = json.loads((out / "front.json").read_text("utf-8"))
+    (part,) = json.loads((out / "job.json").read_text("utf-8"))["parts"]
+    axes = np.array([view["right"], view["down"], view["depth"]["toward_viewer"]], float)
+    points = np.array(part["positions_mm"]).reshape(-1, 3) @ axes.T
+    points[:, :2] = points[:, :2] / scale + view["origin_px"]
+    expected = np.full((view["height_px"], view["width_px"]), -np.inf)
+    facing = np.zeros(expected.shape)
+    for a, b, c in points[np.array(part["triangles"]).reshape(-1, 3)]:
+        u, v = b - a, c - a
+        area = u[0] * v[1] - u[1] * v[0]
+        if abs(area) < 1e-9:
+            continue
+        low = np.floor(np.minimum(np.minimum(a, b), c)[:2]).astype(int)
+        high = np.ceil(np.maximum(np.maximum(a, b), c)[:2]).astype(int)
+        x = np.arange(low[0], high[0]) + 0.5 - a[0]
+        y = (np.arange(low[1], high[1]) + 0.5 - a[1])[:, None]
+        s, t = (x * v[1] - y * v[0]) / area, (y * u[0] - x * u[1]) / area
+        depth = np.where((s >= 0) & (t >= 0) & (s + t <= 1), a[2] + s * u[2] + t * v[2], -np.inf)
+        place = expected[low[1] : high[1], low[0] : high[0]]
+        normal = np.cross(u * (scale, scale, 1), v * (scale, scale, 1))
+        nearest = depth > place
+        place[nearest] = depth[nearest]
+        turned = abs(normal[2]) / np.linalg.norm(normal)
+        facing[low[1] : high[1], low[0] : high[0]][nearest] = turned
+
+    values, coding = read_png(out / "front.depth.png"), view["depth"]
+    assert coding["mm_per_step"] == 0.05
+    both = (values > 0) & np.isfinite(expected)
+    assert (both != (values > 0)).sum() + (both != np.isfinite(expected)).sum() <= 5
+    found = coding["offset_mm"] + values * coding["mm_per_step"]
+    # Square to the surface: half a step, and Blender's 0.005 pixel around each centre.
+    error = np.abs(found - expected)[both] * facing[both]
+    assert both.sum() > 120_000 and error.max() < 0.025 + 0.005 * 2**0.5 * scale + 0.002
+
+
+def test_wrong_depth_is_refused(blender, tmp_path):
+    good = 'position[hit] @ back - coding["offset_mm"]'
+    source = WORKER.read_text("utf-8")
+    assert source.count(good) == 1
+    worker = tmp_path / "worker.py"
+    worker.write_text(source.replace(good, good.replace("@ back", "@ -back")), encoding="utf-8")
+    assembly, shapes = scene(block(*PLATE))
+    report = render_views(assembly, shapes, tmp_path / "out", views=["left"], worker=worker)
+    assert [f["rule"] for f in report["findings"]] == ["depth"]
+
+
+def test_light_direction_moves_the_shading(blender, tmp_path):
+    from build123d import Rot
+
+    # Seen from above, a roof whose slopes face image left (+X) and image right (-X).
+    roof = Rot(0, 45, 0) * block((-50, -50, -50), (50, 50, 50))
+    assembly, shapes = scene(roof)
+    found = {}
+    for name, light in (("left", (-3, 0, 3)), ("right", (3, 0, 3)), ("up", (0, 0.6, 1))):
+        out = tmp_path / name
+        render_views(assembly, shapes, out, views=["top"], light=light)
+        found[name] = [int(pixel_at(out, "top", "shaded", (x, 0, 0))[1][0]) for x in (30, -30)]
+        view = pixel_at(out, "top", "shaded", (0, 0, 0))[0]
+        if name == "left":  # Image left is +X in the top view.
+            assert view["light"] == pytest.approx([0.5**0.5, 0, 0.5**0.5])
+    assert found["left"][0] > found["left"][1] + 50
+    assert found["right"][1] > found["right"][0] + 50
+    assert abs(found["up"][0] - found["up"][1]) <= 1
+
+
 def test_same_input_gives_the_same_files(blender, tmp_path):
     runs = []
     for name in ("one", "two"):
@@ -274,6 +387,9 @@ def test_unusable_requests_are_refused_before_blender_starts(tmp_path, monkeypat
         ({"mm_per_pixel": 0.01}, "Use more mm_per_pixel"),
         ({"crease_deg": 0}, "crease_deg"),
         ({"step_mm": -1}, "step_mm"),
+        ({"light": (0, 0, 0)}, "light"),
+        ({"light": (0, float("nan"), 1)}, "light"),
+        ({"light": (0, 1)}, "light"),
         ({"views": []}, "views"),
         ({"views": ["left", "left"]}, "views"),
         ({"views": ["../left"]}, "views"),

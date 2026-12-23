@@ -6,6 +6,7 @@ A view maps a point P in the VES frame, in millimetres, to the image with
     row    = origin_px[1] + dot(P, down) / mm_per_pixel
 
 counted from the top left corner of the image, so the centre of the first pixel is (0.5, 0.5).
+The depth image adds dot(P, toward_viewer) = offset_mm + value * mm_per_step where value is not 0.
 """
 
 from __future__ import annotations
@@ -35,7 +36,8 @@ VIEWS = {
     "underside": ((-1, 0, 0), (0, -1, 0)),
 }
 DEFAULT_VIEWS = ("left", "front", "rear", "top", "underside")
-IMAGES = ("shaded", "mask", "edges")
+IMAGES = ("shaded", "mask", "edges", "depth")
+DEFAULT_LIGHT = (0.0, 0.6, 1.0)
 # Grey values in the edge image, highest first where kinds share a pixel.
 EDGE_VALUES = {"outline": 255, "boundary": 170, "crease": 85}
 MARGIN_PX = 8
@@ -65,7 +67,21 @@ def _visible_points(assembly: Assembly, job: MeshJob):
     return np.concatenate(placed)
 
 
-def _frame(name: str, points, scale: float) -> tuple[dict, list[float]]:
+def _depth_coding(low: float, high: float) -> tuple[float, float]:
+    """Offset and step in mm so that every depth is one of the values 1 to 65535.
+
+    The step is 0.01 mm, or the next of 0.02, 0.05, 0.1 and so on that covers the whole mesh.
+    """
+    power = -2
+    while True:
+        for digit in (1, 2, 5):
+            step = float(f"{digit}e{power}")
+            if (high - low) / step <= 65_000:
+                return round((math.floor(low / step) - 10) * step, 6), step
+        power += 1
+
+
+def _frame(name: str, points, scale: float, light: Sequence[float]) -> tuple[dict, list[float]]:
     """The smallest frame around the mesh whose pixel corners include the vehicle origin.
 
     Also returns the extent of the mesh in pixels: left, top, right, bottom.
@@ -83,6 +99,8 @@ def _frame(name: str, points, scale: float) -> tuple[dict, list[float]]:
         raise ValueError(
             f"The {name} view would be {width} x {height} pixels. Use more mm_per_pixel"
         )
+    offset, step = _depth_coding(float(depth.min()), float(depth.max()))
+    toward = light[0] * right - light[1] * down + light[2] * back
     view = {
         "view": name,
         "width_px": width,
@@ -90,6 +108,12 @@ def _frame(name: str, points, scale: float) -> tuple[dict, list[float]]:
         "origin_px": [-low[0], -low[1]],
         "right": list(VIEWS[name][0]),
         "down": list(VIEWS[name][1]),
+        "depth": {
+            "toward_viewer": [int(v) for v in back],
+            "offset_mm": offset,
+            "mm_per_step": step,
+        },
+        "light": [float(v) for v in toward / np.linalg.norm(toward)],
         "depth_mm": [float(depth.max()), float(depth.min())],
     }
     extent = [across.min() - low[0], along.min() - low[1]]
@@ -108,6 +132,8 @@ def _check(measured: dict, extent: list[float]) -> list[str]:
     over = max(extent[0] - left, extent[1] - top, right - extent[2], bottom - extent[3])
     if over > 0.5 + MAPPING_LIMIT_PX:
         rules.append("outside-mesh")
+    if not 1 <= measured["depth_steps"][0] <= measured["depth_steps"][1] <= 65_535:
+        rules.append("depth")
     return rules
 
 
@@ -120,13 +146,16 @@ def render_views(
     views: Sequence[str] = DEFAULT_VIEWS,
     crease_deg: float = 20.0,
     step_mm: float | None = None,
+    light: Sequence[float] = DEFAULT_LIGHT,
     tolerance: Tolerance | None = None,
     timeout: float = 300,
     cancelled: Callable[[], bool] | None = None,
     memory_mb: int = MEMORY_MB,
     worker: Path = WORKER,
 ) -> dict:
-    """Render a shaded image, a mask and an edge image of each view into a new folder.
+    """Render a shaded, mask, edge and depth image of each view into a new folder.
+
+    light points from the vehicle to the light, as (image right, image up, towards the viewer).
 
     Edges are outlines, instance boundaries, steps of at least step_mm (one pixel by default) and
     creases sharper than crease_deg. EDGE_VALUES tells them apart. The folder always receives
@@ -140,6 +169,8 @@ def render_views(
     step_mm = mm_per_pixel if step_mm is None else step_mm
     if not (math.isfinite(step_mm) and step_mm > 0):
         raise ValueError("step_mm must be a positive number")
+    if len(light) != 3 or not all(map(math.isfinite, light)) or not math.hypot(*light) > 1e-6:
+        raise ValueError("light must be three numbers that give a direction")
     if not views or len(set(views)) != len(views) or not set(views) <= set(VIEWS):
         raise ValueError(f"views must be different names from {', '.join(VIEWS)}")
     if len(assembly.instances) > MAX_INSTANCES:
@@ -148,7 +179,7 @@ def render_views(
     points = _visible_points(assembly, job)
     frames, extents = {}, {}
     for name in views:
-        frames[name], extents[name] = _frame(name, points, mm_per_pixel)
+        frames[name], extents[name] = _frame(name, points, mm_per_pixel, light)
     settings = {
         "schema_version": "ves.view-settings.v1",
         "units": "mm",

@@ -76,14 +76,15 @@ the export, and the same `timeout`, `cancelled` and `memory_mb`. It needs no gra
 
 `views` selects from `left`, `right`, `front`, `rear`, `top` and `underside`. All but `right` are
 rendered by default. The front of the vehicle is on the left of the image in `left`, `top` and
-`underside`, and on the right in `right`. Each view gives four files:
+`underside`, and on the right in `right`. Each view gives five files:
 
 | File | Content |
 | --- | --- |
 | `<view>.shaded.png` | RGB image to look at. Glass and metal are drawn as solid, plain colours |
 | `<view>.mask.png` | 255 where the vehicle covers the pixel centre, otherwise 0 |
 | `<view>.edges.png` | 255 outline, 170 boundary or step, 85 crease, otherwise 0. Lines are about one pixel wide |
-| `<view>.json` | Scale, origin and axes for the three images. Present only after every view has passed |
+| `<view>.depth.png` | 16-bit grey: distance towards the viewer, and 0 where there is no vehicle |
+| `<view>.json` | Scale, origin and axes for the images. Present only after every view has passed |
 
 A point P in the VES frame, in millimetres, is at this place, counted from the top left corner of the
 image. The centre of the first pixel is (0.5, 0.5).
@@ -93,19 +94,36 @@ column = origin_px[0] + dot(P, right) / mm_per_pixel
 row    = origin_px[1] + dot(P, down) / mm_per_pixel
 ```
 
+Where the depth image has a value above 0, the third coordinate of the surface point is:
+
+```
+dot(P, toward_viewer) = offset_mm + value * mm_per_step
+```
+
+A greater value is closer to the viewer. A step is 0.01 mm for a mesh up to 650 mm deep, and at most
+0.1 mm up to 6.5 m. The depth is read on the mesh, within 0.005 pixel of the pixel centre. On a
+surface seen almost edge-on, that small shift changes the depth noticeably.
+
+`light=(right, up, toward)` sets the direction from the vehicle to the light, relative to the image, for all
+views. The default `(0, 0.6, 1)` is in front and above. The shaded image has one light at a great distance,
+an even base light and no cast shadows or reflections: linear brightness is
+`colour * (0.25 + 0.75 * max(0, dot(normal, light)))`, stored as sRGB.
+
 `<view>.json` has the format `ves.view.v1`. Any change to the meaning of a field needs a new version.
 
 | Field | Meaning |
 | --- | --- |
 | `schema_version` | `ves.view.v1` |
 | `view` | One of the six view names |
-| `width_px`, `height_px` | Size of all three images |
+| `width_px`, `height_px` | Size of all images |
 | `origin_px` | Column and row of the vehicle origin, whole numbers. It can lie outside the image |
 | `right`, `down` | Directions of image right and image down, as unit vectors in the VES frame |
 | `mm_per_pixel` | Scale, the same in both directions |
 | `crease_deg`, `step_mm` | Limits used for the edge image |
+| `depth` | `toward_viewer`, a unit vector in the VES frame, `offset_mm` and `mm_per_step` |
+| `light` | Direction to the light in the shaded image, as a unit vector in the VES frame |
 | `edge_values` | Grey value of `outline`, `boundary` and `crease` in the edge image |
-| `images` | File name and SHA-256 of `shaded`, `mask` and `edges` |
+| `images` | File name and SHA-256 of `shaded`, `mask`, `edges` and `depth` |
 | `job_sha256` | SHA-256 of the `job.json` that was rendered |
 
 The scale is an input and is never fitted. The frame is the rendered mesh plus at least 8 pixels, moved
@@ -122,8 +140,8 @@ creases. Steps have the same value as boundaries. Where kinds share a pixel, the
 - Normals come from the CAD surfaces, so the facets of the mesh are not drawn.
 
 `report.json` compares the surface point under every covered pixel with the stated scale and origin.
-More than 0.05 pixels of difference fails as `scale`. The other findings are `outside-mesh` and
-`empty`. A failed run keeps its images but has no `<view>.json`.
+More than 0.05 pixels of difference fails as `scale`. The other findings are `outside-mesh`,
+`empty` and `depth`, for a depth outside the range that the image can hold. A failed run keeps its images but has no `<view>.json`.
 
 A view is limited to 16 million pixels and 16,384 pixels a side. Hidden instances are not drawn.
 
