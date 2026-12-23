@@ -13,7 +13,7 @@ import math
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, StrictBool, StrictInt, model_validator
+from pydantic import Field, StrictBool, StrictInt, model_serializer, model_validator
 
 from ves.assembly import Contract, Finite, ParameterText, Revision, Slug, Socket, Transform
 
@@ -259,18 +259,30 @@ class EdgeSelector(Contract):
     """Edges lying wholly inside a part-frame box. Kernel edge indices are never used.
 
     expected_count makes a changed topology fail instead of silently selecting other edges.
+    on names one or two earlier steps: an edge then counts only if it runs along the skin of each.
     """
 
     minimum_mm: Point3
     maximum_mm: Point3
     curve: Literal["any", "line", "circle"] = "any"
     expected_count: Annotated[int, Field(ge=1, le=512, strict=True)]
+    on: Annotated[list[StepId], Field(min_length=1, max_length=2)] | None = None
 
     @model_validator(mode="after")
     def check_order(self):
+        if self.on and len(set(self.on)) != len(self.on):
+            raise ValueError("Edge region names the same step twice")
         if any(a > b for a, b in zip(self.minimum_mm, self.maximum_mm, strict=True)):
             raise ValueError("Edge region minimum cannot exceed maximum")
         return self
+
+    @model_serializer(mode="wrap")
+    def leave_out_unused(self, handler):
+        """on came later. Without it a recipe is written, and digested, as it was before."""
+        content = handler(self)
+        if self.on is None:
+            content.pop("on", None)
+        return content
 
 
 class EdgeTreatment(Contract):
@@ -281,6 +293,26 @@ class EdgeTreatment(Contract):
     target: StepId
     edges: EdgeSelector
     size: Length
+
+
+class Recess(Contract):
+    """Press an outline into the skin. The floor is the skin itself, moved straight in by depth.
+
+    The placement's local +Z points into the part. The outline has its stated size in the
+    placement's plane; walls that lean make the recess narrower further in.
+    """
+
+    op: Literal["recess"]
+    id: StepId
+    target: StepId
+    profile: Profile
+    placement: Transform = Transform()
+    depth: Length
+    wall_angle_rad: Annotated[float, Field(ge=0.35, le=math.pi / 2, allow_inf_nan=False)] = (
+        math.pi / 2
+    )
+    rim_radius: Length | None = None
+    foot_radius: Length | None = None
 
 
 class Place(Contract):
@@ -301,7 +333,7 @@ class PolarArray(Contract):
 
 
 Step = Annotated[
-    Extrude | Revolve | Loft | Sweep | Boolean | EdgeTreatment | Place | PolarArray,
+    Extrude | Revolve | Loft | Sweep | Boolean | EdgeTreatment | Recess | Place | PolarArray,
     Field(discriminator="op"),
 ]
 
@@ -358,6 +390,9 @@ class Recipe(Contract):
             for name in references:
                 if name not in known:
                     raise ValueError(f"Step {step.id} uses {name}, which is not an earlier step")
+            for name in (step.edges.on or ()) if hasattr(step, "edges") else ():
+                if name not in known:
+                    raise ValueError(f"Step {step.id} looks for edges on {name}, no earlier step")
             known.add(step.id)
             used.update(references)
             if step.op == "loft":

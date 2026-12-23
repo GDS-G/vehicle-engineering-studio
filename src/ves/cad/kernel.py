@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import math
 import random
+from collections import deque
 from importlib.metadata import PackageNotFoundError, version
 from itertools import chain
 from pathlib import Path
@@ -15,6 +16,7 @@ from build123d import (
     Edge,
     Face,
     GeomType,
+    Kind,
     Location,
     Plane,
     Shape,
@@ -97,6 +99,14 @@ CHECK_EDGE_POINTS = 2
 CHECK_OFFSET_MM = 0.0137
 CHECK_RAY_START_MM = 1.0
 CHECK_CONFIRM_RAYS = 15
+ALONG_SHARES = tuple((i + 0.5) / 9 for i in range(9))
+ALONG_MM = 0.001
+RECESS_GRID = 12  # rays per direction over the outline
+RECESS_CLEAR_MM = 1.0  # how far the cutter reaches out of the skin
+RECESS_VOLUME_RELATIVE = 1e-5
+
+
+_KNOWN_VOLUMES: deque = deque(maxlen=32)
 
 
 def location(transform) -> Location:
@@ -176,9 +186,16 @@ def _sweep(step) -> Solid:
 
 
 def _volume_properties(solid: Solid) -> GProp_GProps:
-    """Adaptive integration: the default one is up to 0.05% off on some trimmed curved solids."""
+    """Adaptive integration: the default one is up to 0.05% off on some trimmed curved solids.
+
+    It takes seconds on a skin with many knots, and several checks ask for the same solid.
+    """
+    for shape, props in _KNOWN_VOLUMES:
+        if shape.IsEqual(solid.wrapped):
+            return props
     props = GProp_GProps()
     BRepGProp.VolumeProperties_s(solid.wrapped, props, INTEGRATION_PRECISION, False, False)
+    _KNOWN_VOLUMES.append((solid.wrapped, props))
     return props
 
 
@@ -701,7 +718,191 @@ def _round_edges(radius: float, body: Solid, edges: list) -> tuple[list[Solid], 
     return list(Shape.cast(builder.Shape()).solids()), min(corners, default=None)
 
 
-def _treat_edges(step, solids: list[Solid], rounds: list | None) -> list[Solid]:
+def _note_rounds(notes: dict, step, radius: float, sharpest: float | None):
+    if sharpest is not None:
+        note = {"step": step.id, "radius_mm": radius, "sharpest_corner_mm": sharpest}
+        notes["rounds"].append(note)
+
+
+def _runs_along(edge: Edge, skin: Shape) -> bool:
+    """Whether the edge lies on these faces all along."""
+    return all(Vertex(*edge.position_at(s)).distance_to(skin) <= ALONG_MM for s in ALONG_SHARES)
+
+
+def _skin(solids) -> Compound:
+    """Only the faces: a point inside a solid has no distance to it."""
+    return Compound([face for solid in solids for face in solid.faces()])
+
+
+def _first_wall(rays, start: Vector, inward: Vector) -> tuple[float, float] | None:
+    """Where a ray enters the part for the first time, and where it leaves it again."""
+    rays.Perform(gp_Lin(gp_Pnt(*start), gp_Dir(*inward)), -1e7, 1e7)
+    hits = sorted(rays.WParameter(i + 1) for i in range(rays.NbPnt()))
+    if not hits:
+        return None
+    return hits[0], next((h for h in hits if h - hits[0] > ALONG_MM), hits[0])
+
+
+def _recess_tool(step, body: Solid) -> tuple[Solid, list[Face], Vector]:
+    """The outline as a solid that starts outside the skin and ends inside the part's floor."""
+    plane = Plane(location(step.placement))
+    inward, outline = plane.z_dir, profile_face(step.profile)
+    box = outline.bounding_box()
+    shares = [(i + 0.5) / RECESS_GRID for i in range(RECESS_GRID)]
+    spots = [
+        Vector(box.min.X + a * box.size.X, box.min.Y + b * box.size.Y, 0)
+        for a in shares
+        for b in shares
+    ]
+    spots = [spot for spot in spots if outline.is_inside(spot)]
+    rim = outline.outer_wire()
+    spots += [rim.position_at(i / (8 * RECESS_GRID)) for i in range(8 * RECESS_GRID)]
+    rays = IntCurvesFace_ShapeIntersector()
+    rays.Load(body.wrapped, 1e-7)
+    walls = [_first_wall(rays, plane.from_local_coords(spot), inward) for spot in spots]
+    if None in walls:
+        raise CadError("invalid_recess", "The outline reaches past the edge of the part")
+    near, far = [w[0] for w in walls], [w[1] for w in walls]
+    thinnest = min(b - a for a, b in walls)
+    if thinnest <= step.depth:
+        raise CadError(
+            "invalid_recess",
+            f"The recess is {step.depth:g} mm deep, but the part only {thinnest:.2f} mm there",
+        )
+    if max(near) >= min(far):
+        raise CadError("invalid_recess", "The skin falls off too far inside the outline")
+    # Rays can miss the highest and lowest place of the skin, so leave some room at both ends.
+    room = RECESS_CLEAR_MM + 0.1 * (max(near) - min(near))
+    start = min(near) - room
+    end = max(near) + step.depth + min(room, (min(far) - max(near)) / 2)
+    lean = math.pi / 2 - step.wall_angle_rad
+    if lean > 1e-9:
+        # The outline has its size at the placement's plane, so it is wider where the tool starts.
+        outline = Face(rim.offset_2d(-start * math.tan(lean), kind=Kind.INTERSECTION))
+    base = plane.from_local_coords(outline).moved(Location(inward * start))
+    if lean > 1e-9:
+        try:
+            tool = Solid.extrude_taper(base, inward * (end - start), math.degrees(lean))
+        except RuntimeError as error:
+            raise CadError("invalid_recess", "The leaning walls meet above the floor") from error
+    else:
+        tool = Solid.extrude(base, inward * (end - start))
+    caps = [Plane(plane.origin + inward * at, z_dir=inward) for at in (start, end)]
+    sides = [
+        face
+        for face in tool.faces()
+        if not any(
+            all(abs(cap.to_local_coords(v.center()).Z) < 1e-6 for v in face.vertices())
+            for cap in caps
+        )
+    ]
+    return tool, sides, inward
+
+
+def _closed_line(edges: list[Edge]) -> bool:
+    wires = Wire.combine(edges, ALONG_MM) if edges else []
+    return len(wires) == 1 and wires[0].is_closed
+
+
+def _is_walled(solid: Solid, foot: list[Edge], sides: list[Face], inward: Vector) -> bool:
+    """Whether material stands beside the floor all along. At the edge of a part it would not."""
+    probe, rng = _Probe([solid]), random.Random(CHECK_SEED)
+    for edge in foot:
+        for share in ALONG_SHARES:
+            at = Vertex(*edge.position_at(share))
+            side = min(sides, key=at.distance_to)
+            beside = Vector(*at) + (side.normal_at(Vector(*at)) - inward) * CHECK_OFFSET_MM
+            if not probe.holders(beside, rng, CHECK_CONFIRM_RAYS):
+                return False
+    return True
+
+
+def _keeps_walls(solid: Solid, walls: Shape, sides: list[Face]) -> bool:
+    """Whether every wall still has a straight strip between the rounds of its rim and foot."""
+    strips = [
+        edge
+        for face in solid.faces()
+        if all(_runs_along(edge, walls) for edge in face.edges())
+        for edge in face.edges()
+    ]
+    middles = [Vertex(*edge.position_at(0.5)) for edge in strips]
+    return all(any(m.distance_to(side) <= ALONG_MM for m in middles) for side in sides)
+
+
+def _recess(step, solids: list[Solid], notes: dict) -> list[Solid]:
+    """Cut away what lies between the skin and a copy of it that is moved straight in.
+
+    A floor set in square to the skin would fold over itself below a crease; a moved copy cannot.
+    """
+    if len(solids) != 1:
+        raise CadError("invalid_target", "A recess needs a target with exactly one solid")
+    body = solids[0]
+    tool, sides, inward = _recess_tool(step, body)
+    moved = body.moved(Location(inward * step.depth))
+    cutter = _combine("cut", [tool], [moved])
+    _check_boolean("cut", [tool], [moved], cutter)
+    result = _combine("cut", [body], cutter)
+    _check_boolean("cut", [body], cutter, result)
+    if len(cutter) != 1 or len(result) != 1:
+        raise CadError("invalid_recess", "The recess would cut the part into pieces")
+    removed = _volume([body]) - _volume(result)
+    if step.wall_angle_rad > math.pi / 2 - 1e-9:
+        expected = profile_face(step.profile).area * step.depth
+    else:
+        expected = _volume(_combine("intersect", [body], cutter))
+    if abs(removed - expected) > max(MIN_VOLUME_MM3, RECESS_VOLUME_RELATIVE * expected):
+        raise CadError(
+            "boolean_mismatch",
+            f"The recess took away {removed:.3f} mm3; expected {expected:.3f} mm3",
+        )
+    walls, skin, floor = Compound(sides), _skin([body]), _skin([moved])
+
+    def lines(solid, other):
+        return [e for e in solid.edges() if _runs_along(e, walls) and _runs_along(e, other)]
+
+    foot = lines(result[0], floor)
+    if not (
+        _closed_line(lines(result[0], skin))
+        and _closed_line(foot)
+        and _is_walled(result[0], foot, sides, inward)
+    ):
+        raise CadError("invalid_recess", "The recess has no closed rim and floor in the skin")
+    slant = max(
+        math.acos(min(1.0, abs(normal.dot(inward))))
+        for face in result[0].faces()
+        if all(_runs_along(edge, floor) for edge in face.edges())
+        for _, _, normal in _round_places(face)
+    )
+    notes["recesses"].append(
+        {
+            "step": step.id,
+            "depth_mm": step.depth,
+            "steepest_slant_rad": slant,
+            "square_depth_mm": step.depth * math.cos(slant),
+        }
+    )
+    for name, radius, other in (
+        ("rim", step.rim_radius, skin),
+        ("foot", step.foot_radius, floor),
+    ):
+        if radius is None:
+            continue
+        try:
+            result, sharpest = _round_edges(radius, result[0], lines(result[0], other))
+        except CadError:
+            raise
+        except Exception as error:
+            raise CadError(
+                "invalid_recess", f"The {name} radius of {radius:g} mm does not fit the recess"
+            ) from error
+        _note_rounds(notes, step, radius, sharpest)
+        if not _keeps_walls(result[0], walls, sides):
+            raise CadError("invalid_recess", f"The {name} radius leaves nothing of a wall")
+    return result
+
+
+def _treat_edges(step, bodies, notes: dict) -> list[Solid]:
+    solids = bodies[step.target]
     if len(solids) != 1:
         raise CadError("invalid_target", f"A {step.op} needs a target with exactly one solid")
     rule, chosen, slack = step.edges, [], 1e-4
@@ -715,6 +916,9 @@ def _treat_edges(step, solids: list[Solid], rounds: list | None) -> list[Solid]:
             v <= b + slack for b, v in zip(rule.maximum_mm, high, strict=True)
         ):
             chosen.append(edge)
+    for name in rule.on or ():
+        skin = _skin(bodies[name])
+        chosen = [edge for edge in chosen if _runs_along(edge, skin)]
     if len(chosen) != rule.expected_count:
         raise CadError(
             "edge_selection", f"Selected {len(chosen)} edges; expected {rule.expected_count}"
@@ -722,13 +926,12 @@ def _treat_edges(step, solids: list[Solid], rounds: list | None) -> list[Solid]:
     body = solids[0]
     if step.op == "fillet":
         result, sharpest = _round_edges(step.size, body, chosen)
-        if rounds is not None and sharpest is not None:
-            rounds.append({"step": step.id, "radius_mm": step.size, "sharpest_corner_mm": sharpest})
+        _note_rounds(notes, step, step.size, sharpest)
         return result
     return list(body.chamfer(step.size, None, chosen).solids())
 
 
-def _evaluate(step, bodies, rounds: list | None = None) -> list[Solid]:
+def _evaluate(step, bodies, notes: dict) -> list[Solid]:
     if step.op == "extrude":
         placed = location(step.placement)
         face = profile_face(step.profile).moved(placed)
@@ -745,7 +948,9 @@ def _evaluate(step, bodies, rounds: list | None = None) -> list[Solid]:
     if step.op in ("union", "cut", "intersect"):
         return _boolean(step, bodies)
     if step.op in ("fillet", "chamfer"):
-        return _treat_edges(step, bodies[step.target], rounds)
+        return _treat_edges(step, bodies, notes)
+    if step.op == "recess":
+        return _recess(step, bodies[step.target], notes)
     if step.op == "place":
         return [s.moved(location(step.transform)) for s in bodies[step.target]]
     axis = Axis(step.axis.origin, step.axis.direction)
@@ -775,12 +980,14 @@ def check_solids(solids: list[Solid], checked: list[Solid] = ()):
         raise CadError("self_intersection", "The solid intersects itself or another solid")
 
 
-def evaluate(recipe: Recipe, rounds: list | None = None) -> list[Solid]:
-    """The solids of the last step. rounds collects what is known about each fillet's corners."""
+def evaluate(recipe: Recipe, notes: dict | None = None) -> list[Solid]:
+    """The solids of the last step. notes collects the report's rounds and recesses."""
+    notes = {} if notes is None else notes
+    notes.update(rounds=[], recesses=[])
     bodies: dict[str, list[Solid]] = {}
     for step in recipe.steps:
         try:
-            solids = _evaluate(step, bodies, rounds)
+            solids = _evaluate(step, bodies, notes)
             # The last step gets the full check; it is the slow part of a large body.
             last = step is recipe.steps[-1]
             check_solids(solids, () if last else bodies.get(getattr(step, "target", None), ()))
@@ -1023,8 +1230,8 @@ def _kernel_version() -> str:
 
 
 def build(recipe: Recipe, output: Path) -> dict:
-    rounds: list[dict] = []
-    solids = evaluate(recipe, rounds)
+    notes: dict = {}
+    solids = evaluate(recipe, notes)
     shape = solids[0] if len(solids) == 1 else Compound(solids)
     shape.label = recipe.slug
     source = measure(shape)
@@ -1059,6 +1266,6 @@ def build(recipe: Recipe, output: Path) -> dict:
         "build123d": version("build123d"),
         "kernel": _kernel_version(),
         "measured": source,
-        "rounds": rounds,
+        **notes,
         "artifacts": artifacts,
     }

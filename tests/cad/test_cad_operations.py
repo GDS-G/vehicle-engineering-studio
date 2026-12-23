@@ -925,6 +925,126 @@ def test_crumpled_corner_is_reported(tmp_path):
     assert found.sharpest_corner_mm < 0.2
 
 
+def test_edges_chosen_by_the_skins_they_lie_on():
+    """A box region alone also takes the crease; the rim is where panel and skin meet."""
+    region = {"minimum_mm": (-700, 400, 250), "maximum_mm": (700, 1000, 1100)}
+    rim = {"op": "fillet", "id": "rim", "target": "door", "size": 1}
+    fails("edge_selection", *door_steps(), {**rim, "edges": {**region, "expected_count": 10}})
+    edges = {**region, "expected_count": 10, "on": ["panel", "skin"]}
+    assert len(solids(*door_steps(), {**rim, "edges": edges})) == 1
+
+
+def recess(name="press", target="box", size=(20, 10), depth=3, **changes) -> dict:
+    """Into the top of a box that is 10 mm high."""
+    return {
+        "op": "recess",
+        "id": name,
+        "target": target,
+        "profile": {"kind": "rectangle", "width": size[0], "height": size[1]},
+        "placement": {"translation_mm": (0, 0, 10), "rotation_xyzw": (1, 0, 0, 0)},
+        "depth": depth,
+        **changes,
+    }
+
+
+def test_recess_has_the_stated_size_depth_and_wall_angle():
+    block = box(size=(40, 30, 10))
+    assert volume(block, recess()) == pytest.approx(12000 - 600, rel=1e-9)
+    # The outline has its size in the plane of the placement, here the top of the block.
+    lean = math.radians(60)
+    inset = 3 / math.tan(lean)
+
+    def area(z):
+        return (20 - 2 * z * inset / 3) * (10 - 2 * z * inset / 3)
+
+    leaning = volume(block, recess(wall_angle_rad=lean))
+    assert leaning == pytest.approx(12000 - simpson(area, 0, 3), rel=1e-9)
+    # Where the plane of the outline lies matters only for leaning walls.
+    deeper = {"translation_mm": (0, 0, 4), "rotation_xyzw": (1, 0, 0, 0)}
+    assert volume(block, recess(placement=deeper)) == pytest.approx(11400, rel=1e-9)
+
+
+def test_recess_rounds_its_rim_and_foot():
+    circle = {"kind": "circle", "radius": 8}
+    step = recess(profile=circle, rim_radius=1, foot_radius=0.5)
+
+    def ring_volume(r, out):
+        """The corner between a square and its quarter circle, turned about the axis (Pappus)."""
+        area = (1 - PI / 4) * r * r
+        centroid = r * (1 / 6) / (1 - PI / 4)  # from the far side; the sharp edge is at r
+        return area * 2 * PI * (8 + out * (r - centroid))
+
+    expected = 12000 - PI * 64 * 3 - ring_volume(1, 1) + ring_volume(0.5, -1)
+    assert volume(box(size=(40, 30, 10)), step) == pytest.approx(expected, rel=1e-7)
+
+
+def test_two_recesses_make_the_stepped_frame_of_an_opening(tmp_path):
+    """A return, a flat flange and a second return, across the crease of a curved skin."""
+
+    def frame(name, target, inset, depth):
+        w, h, r = 250 - inset, 150 - inset, 60 - inset
+        k = r * (1 - H)
+        corners = [(1, -1), (1, 1), (-1, 1), (-1, -1)]
+        segments = []
+        for index, (a, b) in enumerate(corners):
+            along = [(a * (w - r), b * h), (a * w, b * (h - r))]
+            first, last = along if index % 2 == 0 else along[::-1]
+            segments.append({"kind": "line", "to": first})
+            middle = (a * (w - k), b * (h - k))
+            segments.append({"kind": "arc", "through": middle, "to": last})
+        profile = {"kind": "curve", "start": segments[-1]["to"], "segments": segments}
+        at = {"translation_mm": (0, 850, 650), "rotation_xyzw": (H, 0, 0, H)}
+        changes = {"profile": profile, "placement": at}
+        return recess(name, target, depth=depth, **changes)
+
+    def area(inset):
+        r = 60 - inset
+        return (500 - 2 * inset) * (300 - 2 * inset) - (4 - PI) * r * r
+
+    steps = (crease_skin(), frame("flange", "skin", 0, 8), frame("frame", "flange", 20, 18))
+    result = run_recipe(load_recipe(recipe(*steps)), tmp_path / "frame", timeout_s=600)
+    removed = volume(crease_skin()) - result.report.measured.volume_mm3
+    assert removed == pytest.approx(8 * area(0) + 18 * area(20), rel=1e-5)
+    first, second = result.report.recesses
+    assert (first.step, first.depth_mm, second.step, second.depth_mm) == ("flange", 8, "frame", 18)
+    # Straight in is 8 mm; square to the skin, which leans here, it is a little less.
+    assert 0.1 < first.steepest_slant_rad < 0.3
+    assert first.square_depth_mm == pytest.approx(8 * math.cos(first.steepest_slant_rad))
+
+
+def test_recess_that_does_not_fit_is_refused_with_the_reason():
+    block = box(size=(40, 30, 10))
+    assert "only 10.00 mm" in fails("invalid_recess", block, recess(depth=10), step_id="press")
+    assert "past the edge" in fails("invalid_recess", block, recess(size=(50, 10)))
+    assert "closed rim" in fails("invalid_recess", block, recess(size=(40, 10)))
+    assert "meet above" in fails("invalid_recess", block, recess(size=(3, 3), wall_angle_rad=0.5))
+    rounds = recess(rim_radius=2, foot_radius=2)
+    assert "nothing of a wall" in fails("invalid_recess", block, rounds)
+    assert "does not fit" in fails("invalid_recess", block, recess(foot_radius=6))
+    assert "exactly one solid" in fails(
+        "invalid_target",
+        block,
+        box("far", at=(100, 0, 0)),
+        {"op": "union", "id": "two", "target": "box", "tools": ["far"]},
+        recess(target="two"),
+    )
+
+
+def test_recess_that_takes_the_wrong_amount_is_refused(monkeypatch):
+    """A Boolean can return a valid solid of the wrong size, so the volume is worked out apart."""
+    from ves.cad import kernel
+
+    combine = kernel._combine
+
+    def lazy(op, target, tools):
+        return target if abs(target[0].volume - 12000) < 1 else combine(op, target, tools)
+
+    monkeypatch.setattr(kernel, "_combine", lazy)
+    monkeypatch.setattr(kernel, "_check_boolean", lambda *_: True)
+    message = fails("boolean_mismatch", box(size=(40, 30, 10)), recess(), step_id="press")
+    assert "expected 600.000" in message
+
+
 def test_kernel_failures_name_the_step_and_reason():
     axis = {"direction": (0, 1, 0)}
     turn = {"op": "revolve", "id": "r", "profile": SQUARE, "axis": axis}

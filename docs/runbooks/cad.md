@@ -48,10 +48,10 @@ Every failure raises `CadError` with `code`, `message`, `step_id` and `evidence`
 | Codes | Meaning |
 | --- | --- |
 | `invalid_recipe`, `invalid_request`, `output_exists` | Rejected before the worker started |
-| `invalid_profile`, `invalid_axis`, `edge_selection`, `face_selection`, `invalid_target` | A step's input does not fit its geometry |
+| `invalid_profile`, `invalid_axis`, `edge_selection`, `face_selection`, `invalid_target`, `invalid_recess` | A step's input does not fit its geometry |
 | `no_effect`, `empty_result`, `solid_count` | A step ran but gave the wrong kind of result |
-| `boolean_mismatch` | A Boolean gave a valid solid of the wrong shape, so the step was refused |
-| `wrong_round` | A fillet gave a valid solid, but a round does not have the stated radius |
+| `boolean_mismatch` | A Boolean or a recess gave a valid solid of the wrong shape, so the step was refused |
+| `wrong_round` | A fillet or a recess gave a valid solid, but a round does not have the stated radius |
 | `invalid_solid`, `self_intersection`, `too_complex`, `kernel_error` | The kernel failed or its result was rejected |
 | `export_failed`, `roundtrip_mismatch`, `invalid_report` | Files or measurements could not be trusted |
 | `timeout`, `cancelled`, `cancel_check_failed`, `worker_crashed` | The process did not finish |
@@ -123,7 +123,8 @@ geometry. Placements use the assembly `Transform`, and profiles lie in its local
 | `loft` | 2 to 32 sections with the same profile kind and segment layout; `ruled` for flat sides |
 | `sweep` | Polyline with mitred corners, or spline. The profile sits on the path start; `x_axis` sets roll |
 | `union`, `cut`, `intersect` | A cut tool that misses its target, or that the kernel ignored, is an error |
-| `fillet`, `chamfer` | Edges chosen by a box region and curve type, with a required exact count |
+| `fillet`, `chamfer` | Edges chosen by a box region, curve type and the steps they lie on, with a required exact count |
+| `recess` | Presses an outline into a curved skin; see below |
 | `place`, `polar_array` | Rigid move; 2 to 64 even copies over a full turn |
 
 Profiles: rectangle, circle, ellipse, polygon, or a closed chain of lines, arcs and splines.
@@ -136,6 +137,43 @@ choice for a single loft that has no neighbour.
 **What works instead: place the points at equal shares.** If the points of a spline divide its chord length in the same shares in
 every section, the loft gets few knots and neighbours still meet exactly. VES_Vehicle_Generator reported 12 knots instead of 242
 and a traced body in 161 s instead of 496 s.
+
+### Choosing edges by the steps they lie on
+
+A box region alone often takes too much: on an invented door it also held the crease. `"on": ["panel", "skin"]` in `edges` keeps
+only edges that run along the skin of both steps, checked at nine places within 0.001 mm. Name one or two earlier steps. The box
+region and the count still apply. A step named only here does not count as used. Recipes without `on` keep their digest.
+
+### Recesses, returns and flanges
+
+`recess` presses an outline into the skin of a solid: a panel, a rib, or the return of a door opening.
+
+```json
+{"op": "recess", "id": "flange", "target": "skin", "profile": {"kind": "rectangle", "width": 500, "height": 300},
+ "placement": {"translation_mm": [0, 850, 650], "rotation_xyzw": [0.7071067811865476, 0, 0, 0.7071067811865476]},
+ "depth": 8, "wall_angle_rad": 1.5707963267948966, "rim_radius": 2.5, "foot_radius": 2.5}
+```
+
+- **Direction:** local +Z of the placement points into the part. The example looks at the left side of a vehicle.
+- **The floor is the skin itself, moved straight in by `depth`.** It keeps the curve and the crease. A floor set in square to the skin
+  would fold over itself where it is deeper than the radius of a crease; this one cannot.
+- **On a skin that leans, the depth square to the skin is smaller than the written one**, by the cosine of the lean: 1.5% at
+  10 degrees, 6% at 20 degrees, 13% at 30 degrees. In the same way a flange measured along the skin is wider than in the outline.
+  `report.json` lists for each recess the steepest lean found on the floor and the depth square to the skin there.
+- **Walls:** `wall_angle_rad` is the angle between wall and outline, a right angle by default. A smaller angle makes the recess
+  narrower further in. The outline then has its stated size in the plane of the placement, so put that plane at the skin.
+- **Stepped frame of an opening** (return, flat flange, second return): two recesses, the second with a smaller outline and the first as
+  its target. Its `depth` counts from the floor of the first.
+- **Checks:** the material taken away must equal outline area times depth; with leaning walls, the part of the cutter inside the
+  solid. Rim and foot must each be one closed line with material beside it. Rounds are measured like those of a `fillet`.
+- **`invalid_recess`** means that the recess does not fit: it goes through the part, the outline reaches the edge of the skin, leaning
+  walls meet above the floor, or a radius leaves nothing of a wall. The message says which.
+- **Known limit:** a rim or foot that crosses a **sharp** crease can often not be rounded. Give the crease a radius in the loft sections.
+- Raised shapes are not covered yet.
+
+**Time:** two recesses with rounds on an invented skin with a rounded crease took about 110 s. About 45 s of that is the search for
+self-intersections, 28 s exact volumes, 17 s the Booleans and 12 s finding rim and foot. The same frame on a skin with a sharp
+crease and no rounds took 9 s. Ask for a `timeout_s` of 600 or more for a body with several openings; that has not been tried yet.
 
 ## Limits
 

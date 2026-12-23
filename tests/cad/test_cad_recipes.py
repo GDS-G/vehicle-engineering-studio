@@ -56,6 +56,39 @@ def test_digest_ignores_formatting_but_not_content():
     assert recipe_digest(Recipe.model_validate(data)) != recipe_digest(FIXTURES["rim"]())
 
 
+def test_new_fields_leave_stored_digests_alone():
+    """This digest was made before edges could be chosen by the skin they lie on."""
+    old = "sha256:0239e34aae71fb65e2bb7458be79b71d6ddae8626a1e8324ef5156e5053b98ba"
+    assert recipe_digest(FIXTURES["rim"]()) == old
+    data = json.loads(fixture_text("rim"))
+    step = next(s for s in data["steps"] if "edges" in s)
+    step["edges"]["on"] = [step["target"]]
+    assert recipe_digest(Recipe.model_validate(data)) != old
+
+
+def test_edges_are_looked_for_only_on_earlier_steps():
+    def chosen(on):
+        edges = {"minimum_mm": (-9,) * 3, "maximum_mm": (9,) * 3, "expected_count": 4, "on": on}
+        return {"op": "fillet", "id": "f", "target": "box", "size": 1, "edges": edges}
+
+    assert load_recipe(recipe(box(), chosen(["box"]))).steps[1].edges.on == ["box"]
+    rejects(recipe(box(), chosen(["later"])), "no earlier step")
+    rejects(recipe(box(), chosen(["f"])), "no earlier step")
+    rejects(recipe(box(), chosen(["box", "box"])), "twice")
+    rejects(recipe(box(), chosen([])), "at least 1")
+    # Being looked at is not enough: every step must still add to the result.
+    rejects(recipe(box(), box("spare"), chosen(["box", "spare"])), "never reach the result")
+
+
+@pytest.mark.parametrize(
+    "change", [{"depth": 0}, {"wall_angle_rad": 1.6}, {"wall_angle_rad": 0.1}, {"rim_radius": 0}]
+)
+def test_recess_limits(change):
+    step = {"op": "recess", "id": "r", "target": "box", "profile": SQUARE, "depth": 3}
+    assert load_recipe(recipe(box(), step)).steps[1].wall_angle_rad == math.pi / 2
+    rejects(recipe(box(), {**step, **change}), next(iter(change)))
+
+
 @pytest.mark.parametrize("purpose", ["vehicle_part", "approved", "Preliminary_test", "", None])
 def test_vehicle_geometry_is_not_accepted(purpose):
     rejects(recipe(purpose=purpose), "purpose")
