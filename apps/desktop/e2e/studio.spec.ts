@@ -107,6 +107,28 @@ test('a lost answer never applies a move twice', async ({ page }) => {
   expect((await snapshot(page, id)).revision).toBe(start + 1);
 });
 
+test('sample loading continues after a lost answer without repeating a command', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('New project').fill('Interrupted sample');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('revision')).toHaveText('Revision 0');
+  let commands = 0;
+  await page.route('**/commands', async (route) => {
+    // The service saves this command, but its answer never arrives.
+    if (++commands !== 50) return route.fallback();
+    await route.fetch();
+    await route.abort('connectionreset');
+  });
+  await page.getByRole('button', { name: 'Load synthetic sample' }).click();
+  await expect(notice(page)).toHaveText('Sample loading stopped. The VES API did not answer.');
+  await expect(page.getByText(/The sample is incomplete: 49 of \d+ commands were saved/)).toBeVisible();
+  await page.getByRole('button', { name: 'Continue loading' }).click();
+  await expect(notice(page)).toContainText('Loaded the synthetic sample', { timeout: 30_000 });
+  // One more request than commands, and still one revision for each command.
+  await expect(page.getByTestId('revision')).toHaveText(`Revision ${commands - 1}`);
+  await expect(counts(page)).toHaveText(/1 error\s+2 warnings/);
+});
+
 test('tree, visibility, picking and measuring', async ({ page }) => {
   await openSample(page, 'View tools');
 
