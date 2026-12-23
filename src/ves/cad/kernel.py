@@ -638,13 +638,14 @@ def _round_places(face):
             yield Vector(*_xyz(local.Value())), bends, Vector(*_xyz(local.Normal()))
 
 
-def _round_miss(radius: float, place, sides) -> float:
+def _round_miss(radius: float, place, pairs) -> float:
     """How far a place is from a true round, as a share of the radius.
 
     A ball of the radius rolls along both sides of the edge. One main curvature is then 1 / radius,
     and the centre of the ball is one radius away from both sides. The kernel only approximates
     some rounds, so their curvature is off by up to 5% although the shape is right; and at a sharp
     end the ball leaves the sides although the round is right. So one of the two has to hold.
+    Each pair holds the two sides of one edge that the round runs along.
     """
     point, bends, normal = place
     miss = min(abs(bend * radius - 1) for bend in bends)
@@ -652,12 +653,16 @@ def _round_miss(radius: float, place, sides) -> float:
         return miss
     for sign in (1, -1):
         center = Vertex(*(point + normal * (sign * radius)))
-        miss = min(miss, max(abs(center.distance_to(side) / radius - 1) for side in sides))
+        for sides in pairs:
+            miss = min(miss, max(abs(center.distance_to(side) / radius - 1) for side in sides))
     return miss
 
 
 def _round_edges(radius: float, body: Solid, edges: list) -> tuple[list[Solid], float | None]:
     """Round the edges and check each round. The second value is the sharpest radius in a corner.
+
+    The kernel continues a round along every edge that joins smoothly, and may count the face of
+    one such edge as made by its neighbour. So the whole run of edges is checked together.
 
     Where rounds meet, the kernel fills the corner with a patch. No limit tells a good patch from
     a crumpled one: between inner and outer corners nearly sharp patches are common.
@@ -672,10 +677,15 @@ def _round_edges(radius: float, body: Solid, edges: list) -> tuple[list[Solid], 
     def made_by(part):
         return [Face(f) for f in builder.Generated(part.wrapped) if f.ShapeType() == TopAbs_FACE]
 
-    for edge in edges:
-        sides = [f for f in body.faces() if any(e.is_same(edge) for e in f.edges())]
-        for place in (p for face in made_by(edge) for p in _round_places(face)):
-            miss = _round_miss(radius, place, sides)
+    borders = [(face, face.edges()) for face in body.faces()]
+    for index in range(1, builder.NbContours() + 1):
+        run = [Edge(builder.Edge(index, i + 1)) for i in range(builder.NbEdges(index))]
+        pairs = [[f for f, own in borders if any(e.is_same(edge) for e in own)] for edge in run]
+        places = [p for edge in run for face in made_by(edge) for p in _round_places(face)]
+        if not places:
+            raise CadError("wrong_round", "A round has no place where it can be measured")
+        for place in places:
+            miss = _round_miss(radius, place, pairs)
             if miss > ROUND_TOLERANCE:
                 at = ", ".join(f"{v:.2f}" for v in place[0])
                 raise CadError(

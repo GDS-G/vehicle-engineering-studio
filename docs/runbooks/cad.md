@@ -201,9 +201,14 @@ search was 5.6 mm too small on a smooth loft. Limits:
 
 After a `fillet` VES looks at up to 36 places on every round along an edge. At each, the curvature must fit the stated radius,
 or a ball of that radius must touch both old faces. Beyond 5% of the radius the step stops with `wrong_round`.
+The kernel carries a round on along every edge that joins smoothly, also past the chosen ones. All of them are checked.
 
-- None of 107 rounded parts, random and chosen ones, was refused by this check. One of them is a hole at a slant, where the
-  kernel approximates the round and the curvature is up to 5% off.
+- Why 5% and not less: the kernel only approximates some rounds. On a good round of 3 mm at a hole of radius 6 mm,
+  tilted by 35 degrees, the curvature is up to 5% off. In the trials a radius that is 10% wrong was refused on a straight edge and at tilted holes.
+  At a very obtuse edge it can pass, because the shape hardly changes there.
+- **Some usable rounds are refused too.** In a survey of 2,661 rounds at holes tilted by 20 to 55 degrees, 197 were refused, although
+  most were less than 5% out of place (0.05 to 0.13 mm). In another, 344 of 26,462 rounds on a box joined with a tilted block were
+  refused. In a sample of 274 such rounds, half were less than 0.03 mm out of place and the worst 0.5 mm. Try another radius.
 - On one more part a patch of 0.5 mm² at the end of a round had a radius of 0.17 instead of 1.5 mm. It had passed every
   other check and is refused now.
 - **Corners are not refused.** Where rounds meet, the kernel fills the corner with a patch. Nearly sharp patches are

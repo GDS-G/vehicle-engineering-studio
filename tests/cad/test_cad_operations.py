@@ -793,8 +793,73 @@ def test_round_with_another_radius_is_noticed():
         faces = part.fillet(radius, [edge]).faces().filter_by(GeomType.CYLINDER)
         places = [place for face in faces for place in _round_places(face)]
         assert len(places) == 36
-        worst = max(_round_miss(2, place, sides) for place in places)
+        worst = max(_round_miss(2, place, [sides]) for place in places)
         assert (worst <= ROUND_TOLERANCE) == right
+
+
+def split_edge(shape, edge):
+    """The same solid, with the edge cut into two halves that join smoothly."""
+    from build123d import Shape, Wire
+    from OCP.BRepTools import BRepTools_ReShape
+    from OCP.ShapeFix import ShapeFix_Shape
+
+    swap = BRepTools_ReShape()
+    swap.Replace(edge.wrapped, Wire([edge.trim(0, 0.5), edge.trim(0.5, 1)]).wrapped)
+    fix = ShapeFix_Shape(swap.Apply(shape.wrapped))
+    fix.Perform()
+    (solid,) = Shape.cast(fix.Shape()).solids()
+    assert solid.is_valid and len(solid.edges()) == len(shape.edges()) + 1
+    halves = [e for e in solid.edges() if edge.distance_to(e.center()) < 1e-3]
+    return solid, [e for e in halves if abs(e.length - edge.length / 2) < 1e-3]
+
+
+def test_round_is_checked_along_every_edge_it_runs_on():
+    """The kernel carries a round on along smooth joins, past the edges that were chosen."""
+    from build123d import Box, Pos, Rot
+
+    block = Pos(7.28, 9.89, 0.47) * Rot(11.78, 18.52, 5.11) * Box(36.89, 22.84, 32.38)
+    whole = (Box(40, 30, 20) + block).solid()
+    bad = min(whole.edges(), key=lambda e: math.dist(tuple(e.center()), (13.39, -4.31, 12.86)))
+    part, halves = split_edge(whole, bad)
+    assert len(halves) == 2
+    for half in halves:  # the crumpled patch lies at the end of only one of them
+        with pytest.raises(CadError) as caught:
+            rounded(1.5, part, half.is_same)
+        assert caught.value.code == "wrong_round"
+
+
+def test_round_whose_face_belongs_to_the_next_edge_is_measured(monkeypatch):
+    from build123d import Box, Cylinder, GeomType, Pos, Rot
+    from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
+
+    from ves.cad import kernel
+
+    hole = Pos(2, 1, 6) * Rot(0, 30, 0) * Cylinder(3.5, 90)
+    whole = (Pos(0, 0, 6) * Box(40, 30, 12) - hole).solid()
+    rim = next(e for e in whole.edges() if e.geom_type == GeomType.ELLIPSE and e.center().Z > 6)
+    part, halves = split_edge(whole, rim)
+
+    def faces(edge):
+        builder = BRepFilletAPI_MakeFillet(part.wrapped)
+        builder.Add(0.7, edge.wrapped)
+        builder.Build()
+        return len(list(builder.Generated(edge.wrapped)))
+
+    assert sorted(faces(half) for half in halves) == [0, 1]
+    for share, right in ((1, True), (0.9, False), (1.1, False)):
+
+        class Scaled(BRepFilletAPI_MakeFillet):
+            def Add(self, radius, edge, share=share):
+                super().Add(radius * share, edge)
+
+        monkeypatch.setattr(kernel, "BRepFilletAPI_MakeFillet", Scaled)
+        for half in halves:
+            if right:
+                rounded(0.7, part, half.is_same)
+                continue
+            with pytest.raises(CadError) as caught:
+                rounded(0.7, part, half.is_same)
+            assert caught.value.code == "wrong_round"
 
 
 def crease_skin(inset=0) -> dict:
