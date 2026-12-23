@@ -1,0 +1,42 @@
+{
+  "task_id": "VES-0008",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Fixed review findings R6-1 to R6-6 for PR 6 in two commits directly on 7801ed4, before any jobs work. 1.0 data no longer mentions assembly, computed poses may exceed the input range, disconnect_sockets and remove_joint exist, the request limit is 4 MiB with text parameters capped at 500 characters, store opening holds one write lock, and rotation no longer scales.",
+  "design_refs": [
+    "docs/reviews/VES-0005-foundation-review.md in PR 7",
+    "docs/adr/006-assembly-contracts.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest, all test files",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "87 passed on Linux, Python 3.12. Each new test failed before its fix."
+    },
+    {
+      "command": "Replay and edit a new 1.0 store with the real e97f3e1 build",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Replayed, then wrote revision 2"
+    }
+  ],
+  "risks": [
+    "Windows not run locally",
+    "Text parameters over 500 characters are now rejected; schema 1.1 is not merged yet"
+  ],
+  "next_action": "Lead takes the two fix commits into PR 6. VES-0008 continues with jobs, graph, rollback and store version 3.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "775499d7-7ee4-46b8-8ad2-3fef931d3d8b",
+  "timestamp_utc": "2026-12-23T02:19:54.914080+00:00",
+  "branch": "claude/core/ves-0008-durable-jobs",
+  "source_sha": "4755b00322f7ad3aba9d494b36ceefbde55ca657",
+  "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
