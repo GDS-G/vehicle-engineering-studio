@@ -43,6 +43,12 @@ def upsert(items: list, item, field: str) -> list:
     return [*items, item]
 
 
+def remove(items: list, key, field: str, label: str) -> list:
+    if not any(getattr(i, field) == key for i in items):
+        raise DomainError("not_found", f"{label} does not exist", 404)
+    return [i for i in items if getattr(i, field) != key]
+
+
 def edit_assembly(assembly: Assembly, command: Command) -> Assembly:
     """Apply one typed edit. The whole result is revalidated, so references cannot dangle."""
     args, changes = command.args, {}
@@ -59,11 +65,9 @@ def edit_assembly(assembly: Assembly, command: Command) -> Assembly:
         changes["instances"] = upsert(assembly.instances, args, "instance_id")
     elif command.operation == "detach_component":
         target = args.instance_id
-        if not any(i.instance_id == target for i in assembly.instances):
-            raise DomainError("not_found", "Instance does not exist", 404)
+        changes["instances"] = remove(assembly.instances, target, "instance_id", "Instance")
         if any(i.parent_id == target for i in assembly.instances):
             raise DomainError("has_children", "Detach or move child instances first", 409)
-        changes["instances"] = [i for i in assembly.instances if i.instance_id != target]
         changes["joints"] = [j for j in assembly.joints if j.child_instance_id != target]
         changes["mates"] = [
             m for m in assembly.mates if target not in (m.a.instance_id, m.b.instance_id)
@@ -72,6 +76,10 @@ def edit_assembly(assembly: Assembly, command: Command) -> Assembly:
         changes["joints"] = upsert(assembly.joints, args, "joint_id")
     elif command.operation == "connect_sockets":
         changes["mates"] = upsert(assembly.mates, args, "mate_id")
+    elif command.operation == "disconnect_sockets":
+        changes["mates"] = remove(assembly.mates, args.mate_id, "mate_id", "Mate")
+    elif command.operation == "remove_joint":
+        changes["joints"] = remove(assembly.joints, args.joint_id, "joint_id", "Joint")
     else:
         raise DomainError("unsupported_operation", f"{command.operation} is not an assembly edit")
     fields = {name: getattr(assembly, name) for name in Assembly.model_fields}

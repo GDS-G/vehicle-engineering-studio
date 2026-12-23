@@ -260,6 +260,14 @@ class InstanceRef(Contract):
     instance_id: UUID
 
 
+class JointRef(Contract):
+    joint_id: UUID
+
+
+class MateRef(Contract):
+    mate_id: UUID
+
+
 class Finding(Contract):
     rule: Slug
     severity: Literal["error", "warning"]
@@ -268,6 +276,13 @@ class Finding(Contract):
     measured: float | None = None
     allowed: float | None = None
     units: Literal["mm", "rad"] | None = None
+
+
+class Pose(Contract):
+    """A computed transform. Only stored input is held to the Coordinate range."""
+
+    translation_mm: tuple[Finite, Finite, Finite]
+    rotation_xyzw: Quaternion
 
 
 def rotate(q: Quaternion, v: Vec3) -> tuple[float, float, float]:
@@ -292,21 +307,21 @@ def multiply(a: Quaternion, b: Quaternion) -> tuple[float, float, float, float]:
     )
 
 
-def compose(outer: Transform, inner: Transform) -> Transform:
+def compose(outer: Transform | Pose, inner: Transform | Pose) -> Pose:
     """Return the transform that applies inner first, then outer."""
     moved = rotate(outer.rotation_xyzw, inner.translation_mm)
     q = multiply(outer.rotation_xyzw, inner.rotation_xyzw)
     norm = math.hypot(*q)  # Stops unit drift building up through deep hierarchies.
-    return Transform(
+    return Pose(
         translation_mm=tuple(a + b for a, b in zip(outer.translation_mm, moved, strict=True)),
         rotation_xyzw=tuple(c / norm for c in q),
     )
 
 
-def world_transforms(assembly: Assembly) -> dict[UUID, Transform]:
+def world_transforms(assembly: Assembly) -> dict[UUID, Transform | Pose]:
     """Rest-pose transform of every instance in the vehicle frame."""
     instances = {i.instance_id: i for i in assembly.instances}
-    world: dict[UUID, Transform] = {}
+    world: dict[UUID, Transform | Pose] = {}
     for item in assembly.instances:
         chain, current = [], item
         while current is not None and current.instance_id not in world:

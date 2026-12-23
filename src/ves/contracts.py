@@ -14,7 +14,9 @@ from ves.assembly import (
     Finding,
     InstanceRef,
     Joint,
+    JointRef,
     Mate,
+    MateRef,
     Material,
     PartDefinition,
     PartInstance,
@@ -98,6 +100,8 @@ OPERATIONS: dict[str, tuple[type[Contract], SchemaVersion]] = {
     "detach_component": (InstanceRef, "1.1"),
     "define_joint": (Joint, "1.1"),
     "connect_sockets": (Mate, "1.1"),
+    "disconnect_sockets": (MateRef, "1.1"),
+    "remove_joint": (JointRef, "1.1"),
 }
 
 
@@ -115,6 +119,8 @@ class Command(Contract):
         "detach_component",
         "define_joint",
         "connect_sockets",
+        "disconnect_sockets",
+        "remove_joint",
     ]
     args: (
         VehicleSpec
@@ -125,6 +131,8 @@ class Command(Contract):
         | InstanceRef
         | Joint
         | Mate
+        | MateRef
+        | JointRef
     )
     dry_run: bool = False
 
@@ -154,7 +162,8 @@ class Snapshot(Contract):
     frame: Literal["right-handed:X-forward,Y-left,Z-up"] = "right-handed:X-forward,Y-left,Z-up"
     vehicle_spec: VehicleSpec | None = None
     checkpoints: list[Checkpoint] = Field(default_factory=list)
-    assembly: Assembly | None = None
+    # Left out when null, so 1.0 builds and strict 1.0 clients can read 1.0 projects.
+    assembly: Assembly | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def check_version(self):
