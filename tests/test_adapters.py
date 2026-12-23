@@ -110,7 +110,7 @@ def test_rest_jobs_graph_and_rollback(client):
     }
     assert client.post(f"/v1/projects/{pid}/commands", json=rollback).json()["new_revision"] == 2
     graph = client.get(f"/v1/projects/{pid}/graph").json()
-    assert graph == {"revision": 2, "order": [], "dirty": []}
+    assert graph == {"revision": 2, "order": [], "dirty": [], "missing_outputs": []}
     assert client.get(f"/v1/jobs/{pid}").status_code == 404
 
 
@@ -232,7 +232,12 @@ def test_real_local_mcp_stdio_uses_same_store(tmp_path):
                 findings = await session.call_tool("inspect_assembly", {"project_id": pid})
                 assert not findings.isError and findings.structuredContent == {"result": []}
                 graph = await session.call_tool("get_graph_status", {"project_id": pid})
-                assert graph.structuredContent == {"revision": 1, "order": [], "dirty": []}
+                assert graph.structuredContent == {
+                    "revision": 1,
+                    "order": [],
+                    "dirty": [],
+                    "missing_outputs": [],
+                }
                 request = job_request(pid, 1, checkpoint_label="From MCP job")
                 job = (
                     await session.call_tool("submit_job", {"request": request})

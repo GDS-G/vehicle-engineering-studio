@@ -17,6 +17,8 @@ ADR-006 under "Compatibility". Its schema 1.0 and 1.1 rules still hold.
 - Job success, its project command and its graph build are one transaction. A failed, cancelled or
   timed-out job never changes the project. If the project moved while a committing job ran, the job
   fails with `stale_revision`. Its output is not merged.
+- A job records its job type version. It fails with `generator_version`, and nothing is built, if the
+  runner or worker that picks it up has another version. Submit it again after an upgrade.
 - Crashes and lost workers are retried, up to `max_attempts` (default 3, limit 5), with a growing
   delay. A service crash uses an attempt, so a job that kills the service cannot loop. A clean stop
   does not. Timeouts and failures reported by the worker are final, unless the worker marks the
@@ -41,7 +43,9 @@ Then regenerate `contracts/`.
   strict 1.0 and 1.1 clients. Cycles and unknown inputs are rejected.
 - A node names its generator, version, parameters, input nodes, and the vehicle dimensions and
   materials it reads. Its fingerprint covers all of these and the fingerprints of its inputs.
-- Dirty is derived: a node is clean when a finished build exists for its current fingerprint. A
+- Dirty is derived: a node is clean when a finished build exists for its current fingerprint and all
+  its output files are present. Graph status lists built nodes with a lost file in `missing_outputs`
+  too. Build the node again to restore the file. The check does not read the file contents. A
   wheelbase change therefore reaches the body but not the rim. A rollback makes earlier builds
   valid again without rebuilding.
 - A job with `node_id` takes its type and parameters from the node. Its inputs are frozen at
@@ -84,11 +88,24 @@ reach thousands of parts or tens of thousands of commands.
   writing. A new store or an older one needs the lock once, to create or migrate its tables.
 - Old revisions are kept byte for byte, and old retries replay. A receipt that disagrees with its
   revision keeps its own copy.
+- A damaged old revision does not stop the upgrade. It is copied as it is and gives `revision_corrupt`
+  when read. If the damaged or missing revision is a project's latest, that project cannot be read or
+  edited at its current revision, but its earlier revisions and all other projects work. The upgrade
+  stops, with an error that names the project and revision, only when a project's last intact JSON is
+  not a valid snapshot.
 - The backup is never deleted automatically and needs as much disk space as the old store.
-- Older builds refuse a version 3 store. To go back, restore the backup file; later work is lost.
-  Stop older servers before the upgrade, because they check the version only at start.
+- Older builds refuse a version 3 store. Stop older servers before the upgrade, because they check the
+  version only at start.
 - Storage failures are reported as `store_busy` (503, retry), `store_error` (503) or `out_of_range`
   (422).
+
+To go back to an older build, use the backup. All work done after the upgrade is lost.
+
+1. Stop every VES process that uses the data directory.
+2. Move `projects.sqlite`, `projects.sqlite-wal` and `projects.sqlite-shm` to another folder. The last
+   two may not exist. If an old `-wal` file stays, SQLite applies it to the backup and corrupts it.
+3. Copy `projects.v<version>.backup.sqlite` to `projects.sqlite`.
+4. Start the older build. A current build would upgrade the store again.
 
 ## Artifact checks
 
@@ -103,10 +120,13 @@ reach thousands of parts or tens of thousands of commands.
 
 - Workers have a time limit but no CPU or memory cap, and run as the same OS user. Isolation
   protects the service from crashes. It is not a security sandbox.
-- Variables that look like credentials are removed from the worker environment by name only.
+- Workers receive only the environment variables listed in `PASSED_ENVIRONMENT`. A job type that needs
+  another one must add it there. Files the OS user can read are still readable.
 - Output is limited to 64 files of 16 MiB each, directly in the output directory.
-- A crash of the operating system during a backup can leave a `.backup-*` file, which is safe to delete.
+- A killed process or a crash of the operating system during a backup can leave `.backup-*` files,
+  which are safe to delete.
 - Leases use the wall clock. A large clock change can cause an extra attempt, but not a second
   result.
 - Failed attempt directories, old jobs and unreferenced artifacts are not cleaned up.
-- If a worker's own child process outlives a killed service on Windows, it is not stopped.
+- On Windows, a child process started by a worker is not stopped if the worker crashes or the service
+  is killed.

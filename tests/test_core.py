@@ -433,6 +433,80 @@ def test_full_disk_during_backup(old_root, monkeypatch):
     assert_untouched(root, pid)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Uses a POSIX file size limit")
+def test_file_size_limit_during_backup_leaves_nothing(old_root):
+    root, pid = old_root
+    db = sqlite3.connect(root / "projects.sqlite")
+    # Large enough that SQLite has to spill its cache, which leaves a journal behind.
+    db.execute("CREATE TABLE filler (x)")
+    db.executemany("INSERT INTO filler VALUES (randomblob(1000))", [()] * 4000)
+    db.commit()
+    db.close()
+    script = (
+        "import resource, sys, pathlib; from ves.service import DomainError, ProjectService\n"
+        "resource.setrlimit(resource.RLIMIT_FSIZE, (200000, 200000))\n"
+        "try: ProjectService(pathlib.Path(sys.argv[1]))\n"
+        "except DomainError as error: sys.exit(5 if error.code == 'store_error' else 6)"
+    )
+    done = subprocess.run([sys.executable, "-c", script, str(root)], timeout=30)
+    assert done.returncode == 5
+    assert_untouched(root, pid)
+
+
+DAMAGE = {
+    "truncated": "UPDATE revisions SET snapshot=substr(snapshot,1,40) WHERE revision=?",
+    "not-utf8": "UPDATE revisions SET snapshot=CAST(x'7bff7d' AS TEXT) WHERE revision=?",
+    "not-a-snapshot": "UPDATE revisions SET snapshot='{}' WHERE revision=?",
+    "wrong-row": "UPDATE revisions SET snapshot=(SELECT snapshot FROM revisions) WHERE revision=?",
+    "missing": "DELETE FROM revisions WHERE revision=?",
+}
+
+
+@pytest.mark.parametrize("revision", [1, 2], ids=["old", "latest"])
+@pytest.mark.parametrize("damage", DAMAGE)
+def test_damaged_old_revision_does_not_block_migration(service, tmp_path, damage, revision):
+    healthy = service.create_project(CreateProject(name="Healthy", creation_key="healthy"))
+    pid = project(service).project_id
+    commands = [checkpoint(pid), checkpoint(pid, 1, "second")]
+    expected = [service.submit(c).snapshot for c in commands]
+    root = tmp_path / "old"
+    old_store(service, root, 1)
+    with sqlite3.connect(root / "projects.sqlite") as db:
+        before = db.execute(
+            "SELECT CAST(snapshot AS BLOB) FROM revisions WHERE project_id=? AND revision=0",
+            (str(pid),),
+        ).fetchone()[0]
+        db.execute(f"{DAMAGE[damage]} AND project_id=?", (revision, str(pid)))
+    db.close()
+
+    opened = ProjectService(root)
+    assert store_version(root)[0] == 3
+    assert opened.get_project(healthy.project_id) == healthy
+    with opened._connect() as db:
+        assert read_revision(db, str(pid), 0).encode() == before
+    with pytest.raises(DomainError) as error:
+        opened.get_project(pid, revision)
+    assert error.value.code == ("not_found" if damage == "missing" else "revision_corrupt")
+    assert opened.get_project(pid, 3 - revision) == expected[2 - revision]
+    # The receipt still has its own copy, so an old retry replays the right result.
+    replay = opened.submit(commands[revision - 1])
+    assert replay.replayed and replay.snapshot == expected[revision - 1]
+
+
+def test_unreadable_latest_snapshot_names_its_project(old_root):
+    """Valid JSON for the right row, but not a valid snapshot, so its identities are unknown."""
+    root, pid = old_root
+    db = sqlite3.connect(root / "projects.sqlite")
+    db.execute("UPDATE revisions SET snapshot=json_set(snapshot,'$.name',7) WHERE revision=1")
+    db.commit()
+    db.close()
+    with pytest.raises(DomainError, match=f"{pid} revision 1") as error:
+        ProjectService(root)
+    assert error.value.code == "revision_corrupt"
+    found, tables = store_version(root)
+    assert found == 1 and "revisions" in tables
+
+
 def open_together(root, count):
     """Real processes, released at the same moment."""
     script = (

@@ -1,6 +1,7 @@
 """Synthetic generation graph. Values are test inputs, not a vehicle design."""
 
 import typing
+from dataclasses import replace
 from uuid import uuid4
 
 import pytest
@@ -8,7 +9,7 @@ from pydantic import ValidationError
 
 from ves.contracts import Command, CreateProject, JobRequest, VehicleSpec
 from ves.graph import GenerationGraph, GraphNode, SpecField, topological_order
-from ves.jobs import JobRunner, JobService
+from ves.jobs import JOB_TYPES, JobRunner, JobService
 from ves.service import DomainError, ProjectService
 
 DIMENSIONS = typing.get_args(SpecField)
@@ -219,3 +220,38 @@ def test_failed_node_job_stays_dirty_and_version_must_match(studio):
         with pytest.raises(DomainError) as error:
             studio.jobs.submit(JobRequest.model_validate(studio.node_job(node_id)))
         assert error.value.code == code
+
+
+def test_queued_node_job_cannot_build_with_a_newer_generator(studio, monkeypatch):
+    studio.do("define_node", node("body"))
+    job = studio.jobs.submit(JobRequest.model_validate(studio.node_job("body")))
+    monkeypatch.setitem(JOB_TYPES, "mock", replace(JOB_TYPES["mock"], version="2"))
+    studio.runner.run_until_idle()
+    done = studio.jobs.get(job.job_id)
+    assert (done.status, done.error.code) == ("failed", "generator_version")
+    assert studio.dirty() == ["body"]
+
+
+def test_missing_output_makes_a_node_dirty_again(studio):
+    studio.do("define_node", node("body", parameters={"text": "body"}))
+    studio.do("define_node", node("export", "body", parameters={"text": "export"}))
+
+    def build(node_id):
+        job = studio.jobs.submit(JobRequest.model_validate(studio.node_job(node_id)))
+        studio.runner.run_until_idle()
+        return studio.jobs.get(job.job_id)
+
+    (body,) = build("body").artifacts
+    build("export")
+    status = studio.service.graph_status(studio.id)
+    assert (status.dirty, status.missing_outputs) == ([], [])
+    (studio.service.artifacts.root / body.artifact_id.removeprefix("sha256:")).unlink()
+    status = studio.service.graph_status(studio.id)
+    assert (status.dirty, status.missing_outputs) == (["body"], ["body"])
+    with pytest.raises(DomainError) as error:
+        studio.jobs.submit(JobRequest.model_validate(studio.node_job("export")))
+    assert error.value.code == "inputs_dirty"
+    # Rebuilding the same inputs restores the file, and the node after it stays valid.
+    assert build("body").status == "succeeded"
+    status = studio.service.graph_status(studio.id)
+    assert (status.dirty, status.missing_outputs) == ([], [])

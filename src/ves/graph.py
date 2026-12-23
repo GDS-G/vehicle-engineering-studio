@@ -2,7 +2,7 @@
 
 Dirty state is derived, not stored. Each node has a fingerprint over its generator, version,
 parameters, the vehicle dimensions and materials it reads, and the fingerprints of its inputs.
-A node is clean only when a finished build exists for its current fingerprint.
+A node is clean only when a finished build exists for its current fingerprint and its files exist.
 """
 
 from __future__ import annotations
@@ -72,11 +72,15 @@ class GenerationGraph(Contract):
 
 
 class GraphStatus(Contract):
-    """order and dirty are both topological, so dirty can be regenerated front to back."""
+    """All lists are topological, so dirty can be regenerated front to back.
+
+    missing_outputs names the dirty nodes that were built but have lost an output file.
+    """
 
     revision: int
     order: list[Slug]
     dirty: list[Slug]
+    missing_outputs: list[Slug]
 
 
 def topological_order(graph: GenerationGraph) -> list[str]:

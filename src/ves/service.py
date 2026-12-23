@@ -74,11 +74,24 @@ TABLES = """
 """
 
 
-def write_revision(db, project_id: str, revision: int, text: str):
-    data = text.encode()
+def write_revision(db, project_id: str, revision: int, data: bytes, intact: bool = True):
+    """Damaged old data is kept without a digest, so every read reports revision_corrupt."""
+    digest = hashlib.sha256(data).hexdigest() if intact else ""
     db.execute(
         "INSERT INTO revision_data VALUES (?,?,?,?)",
-        (project_id, revision, zlib.compress(data), hashlib.sha256(data).hexdigest()),
+        (project_id, revision, zlib.compress(data), digest),
+    )
+
+
+def is_snapshot_of(data: bytes, project_id: str, revision: int) -> bool:
+    """Whether data is a JSON object for this row. Its contents are not judged."""
+    try:
+        value = json.loads(data)
+    except ValueError:
+        return False
+    return isinstance(value, dict) and (value.get("project_id"), value.get("revision")) == (
+        project_id,
+        revision,
     )
 
 
@@ -220,31 +233,48 @@ class ProjectService:
                 source.close()
             os.replace(staging, target)
         finally:
-            staging.unlink(missing_ok=True)
+            for suffix in ("", "-journal"):  # A failed write can leave its journal behind.
+                staging.with_name(staging.name + suffix).unlink(missing_ok=True)
 
     @staticmethod
     def _migrate_project(db, project_id: str):
+        """Copy every revision byte for byte. A damaged one stays damaged and blocks no other."""
         latest = None
-        for revision, text in db.execute(
-            "SELECT revision,snapshot FROM revisions WHERE project_id=? ORDER BY revision",
+        for revision, data in db.execute(
+            """SELECT revision,CAST(snapshot AS BLOB) FROM revisions
+               WHERE project_id=? ORDER BY revision""",
             (project_id,),
         ):
-            write_revision(db, project_id, revision, text)
-            latest = text
+            intact = is_snapshot_of(data, project_id, revision)
+            write_revision(db, project_id, revision, data, intact)
+            if intact:
+                latest = revision, data
         for key, text in db.execute(
             "SELECT key,result FROM receipts WHERE project_id=?", (project_id,)
         ).fetchall():
-            result = json.loads(text)
-            snapshot = canonical(result.pop("snapshot"))
-            stored = json.loads(read_revision(db, project_id, result["new_revision"]))
-            # A receipt that disagrees with its revision keeps its own copy.
+            # A receipt that disagrees with its revision, or is all that is left, keeps its copy.
+            try:
+                result = json.loads(text)
+                snapshot = canonical(result.pop("snapshot"))
+                stored = json.loads(read_revision(db, project_id, result["new_revision"]))
+            except (DomainError, ValueError):
+                continue
             if snapshot == canonical(stored):
                 db.execute(
                     "UPDATE receipts SET result=? WHERE project_id=? AND key=?",
                     (canonical(result), project_id, key),
                 )
+        if latest is None:
+            return
         # Parts were never removed before version 3, so the last revision holds every number used.
-        snapshot = Snapshot.model_validate_json(latest)
+        try:
+            snapshot = Snapshot.model_validate_json(latest[1])
+        except ValidationError as error:
+            raise DomainError(
+                "revision_corrupt",
+                f"Store not upgraded: project {project_id} revision {latest[0]} is not valid",
+                409,
+            ) from error
         for part in snapshot.assembly.parts if snapshot.assembly else []:
             ProjectService._claim(db, project_id, "part", part.part_id, part.revision)
         if snapshot.vehicle_spec:
@@ -299,7 +329,7 @@ class ProjectService:
                 "INSERT INTO projects VALUES (?,?,?,?)",
                 (str(snapshot.project_id), 0, request.creation_key, encoded),
             )
-            write_revision(db, str(snapshot.project_id), 0, snapshot.model_dump_json())
+            write_revision(db, str(snapshot.project_id), 0, snapshot.model_dump_json().encode())
             return snapshot
 
     @staticmethod
@@ -339,20 +369,36 @@ class ProjectService:
         graph = snapshot.graph or GenerationGraph()
         return fingerprints(graph, snapshot.vehicle_spec, materials)
 
-    @staticmethod
-    def _built(db, project_id: UUID) -> dict[str, str]:
-        """Fingerprint to the job that built it."""
-        query = "SELECT fingerprint,job_id FROM builds WHERE project_id=?"
-        return dict(db.execute(query, (str(project_id),)).fetchall())
+    def _built(self, db, project_id: UUID, prints: dict[str, str]) -> tuple[dict, list[str]]:
+        """Job ID by fingerprint for usable builds, and the nodes whose build lost a file."""
+        rows = db.execute(
+            """SELECT b.fingerprint,b.job_id,j.artifacts FROM builds b
+               LEFT JOIN jobs j ON j.id=b.job_id WHERE b.project_id=?""",
+            (str(project_id),),
+        )
+        builds = {digest: (job_id, artifacts) for digest, job_id, artifacts in rows}
+        built, missing = {}, []
+        for node_id, digest in prints.items():
+            if digest not in builds:
+                continue
+            job_id, artifacts = builds[digest]
+            if all(self.artifacts.exists(a["artifact_id"]) for a in json.loads(artifacts or "[]")):
+                built[digest] = job_id
+            else:
+                missing.append(node_id)
+        return built, missing
 
     def graph_status(self, project_id: UUID, revision: int | None = None) -> GraphStatus:
         with self._connect() as db:
             db.execute("BEGIN")
             snapshot = self._snapshot(db, project_id, revision)
-            built = self._built(db, project_id)
-        prints = self._fingerprints(snapshot)
+            prints = self._fingerprints(snapshot)
+            built, missing = self._built(db, project_id, prints)
         return GraphStatus(
-            revision=snapshot.revision, order=list(prints), dirty=dirty_nodes(prints, built)
+            revision=snapshot.revision,
+            order=list(prints),
+            dirty=dirty_nodes(prints, built),
+            missing_outputs=missing,
         )
 
     def submit(self, command: Command) -> CommandResult:
@@ -471,7 +517,7 @@ class ProjectService:
             new_revision=candidate.revision,
             snapshot=candidate,
         )
-        write_revision(db, project_id, candidate.revision, candidate.model_dump_json())
+        write_revision(db, project_id, candidate.revision, candidate.model_dump_json().encode())
         if command.operation == "define_part":
             self._claim(db, project_id, "part", command.args.part_id, command.args.revision)
         elif command.operation == "set_vehicle_spec":

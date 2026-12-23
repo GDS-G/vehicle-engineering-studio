@@ -8,6 +8,7 @@ import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
@@ -19,7 +20,9 @@ from ves.jobs import (
     JobFailure,
     JobRunner,
     JobService,
+    kill_tree,
     register,
+    work,
     worker_environment,
 )
 from ves.service import DomainError, ProjectService
@@ -298,10 +301,59 @@ def test_only_allowlisted_jobs_and_typed_params(bench):
         register(JOB_TYPES["mock"])
 
 
-def test_worker_environment_has_no_credentials(monkeypatch):
-    monkeypatch.setenv("VES_API_TOKEN", "x" * 40)
+def test_worker_environment_is_an_allowlist(monkeypatch):
+    for name in ("VES_API_TOKEN", "AWS_ACCESS_KEY_ID", "GH_PAT", "DATABASE_URL"):
+        monkeypatch.setenv(name, "secret")
     environment = worker_environment()
-    assert "VES_API_TOKEN" not in environment and "PATH" in {k.upper() for k in environment}
+    assert "secret" not in environment.values()
+    assert "PATH" in {name.upper() for name in environment}
+
+
+def test_job_never_runs_at_another_version(bench, monkeypatch):
+    jobs = [bench.submit(key, checkpoint_label="Never") for key in ("a", "b")]
+    monkeypatch.setitem(JOB_TYPES, "mock", replace(JOB_TYPES["mock"], version="2"))
+    bench.runner.step()
+    monkeypatch.delitem(JOB_TYPES, "mock")
+    bench.runner.step()
+    for job in jobs:
+        done = bench.jobs.get(job.job_id)
+        assert (done.status, done.error.code) == ("failed", "generator_version")
+    assert bench.revision == 0
+
+
+def test_worker_refuses_a_job_from_another_version(bench, tmp_path):
+    """The worker is a new process, so it can load newer code than the service that starts it."""
+    request = {"job_type": "mock", "job_version": "0", "params": {}, "attempt": 1}
+    (tmp_path / "request.json").write_text(
+        json.dumps({**request, "artifact_root": str(tmp_path)}), encoding="utf-8"
+    )
+    assert work(tmp_path)["error"][0] == "generator_version"
+    assert not (tmp_path / "output").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows cannot find the children of a dead worker")
+def test_crashed_worker_leaves_no_children():
+    script = (
+        "import os, subprocess, sys; "
+        "print(subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'],"
+        " stdout=subprocess.DEVNULL).pid, flush=True); os._exit(70)"
+    )
+    process = subprocess.Popen(
+        [sys.executable, "-c", script], stdout=subprocess.PIPE, start_new_session=True
+    )
+    with process.stdout:
+        child = int(process.stdout.readline())
+    process.wait()
+    kill_tree(process)
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        status = subprocess.run(
+            ["ps", "-o", "stat=", "-p", str(child)], capture_output=True, text=True
+        ).stdout.strip()
+        if not status or status.startswith("Z"):
+            return
+        time.sleep(0.05)
+    raise AssertionError("The child process is still running")
 
 
 def test_unsafe_output_is_rejected(bench, tmp_path):

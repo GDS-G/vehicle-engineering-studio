@@ -96,6 +96,15 @@ class JobType:
 JOB_TYPES: dict[str, JobType] = {}
 
 
+def current_type(name: str, submitted: str | None) -> JobType:
+    """A queued job never runs at another version than it was submitted for."""
+    kind = JOB_TYPES.get(name)
+    found = kind.version if kind else None
+    if kind is None or found != submitted:
+        raise JobFailure("generator_version", f"{name} was queued at {submitted}, now {found}")
+    return kind
+
+
 def register(kind: JobType):
     if kind.name in JOB_TYPES:
         raise ValueError(f"Job type {kind.name} is already registered")
@@ -276,7 +285,7 @@ class JobService:
                     encoded,
                     job_type,
                     canonical(params),
-                    canonical(inputs),
+                    canonical({**inputs, "job_version": kind.version}),
                     request.node_id,
                     fingerprint,
                     request.base_revision,
@@ -295,13 +304,14 @@ class JobService:
         if node is None:
             raise DomainError("not_found", "Graph node does not exist", 404)
         prints = self.projects._fingerprints(snapshot)
-        built = self.projects._built(db, snapshot.project_id)
-        waiting = dirty_nodes({i: prints[i] for i in node.inputs}, built)
+        sources = {i: prints[i] for i in node.inputs}
+        built, _missing = self.projects._built(db, snapshot.project_id, sources)
+        waiting = dirty_nodes(sources, built)
         if waiting:
             raise DomainError("inputs_dirty", f"Build these inputs first: {waiting}", 409)
         upstream = {
-            i: [a.model_dump() for a in self._get(db, built[prints[i]]).artifacts]
-            for i in node.inputs
+            i: [a.model_dump() for a in self._get(db, built[digest]).artifacts]
+            for i, digest in sources.items()
         }
         materials = snapshot.assembly.materials if snapshot.assembly else []
         inputs = {
@@ -333,26 +343,31 @@ class JobService:
 # --- Runner --------------------------------------------------------------------------------------
 
 
+# Workers need no secrets, so only these names are passed on. Compared in upper case.
+PASSED_ENVIRONMENT = {
+    "APPDATA", "COMSPEC", "HOME", "LANG", "LC_ALL", "LD_LIBRARY_PATH", "LOCALAPPDATA",
+    "NUMBER_OF_PROCESSORS", "PATH", "PATHEXT", "SYSTEMDRIVE", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR",
+    "USERPROFILE", "WINDIR",
+}  # fmt: skip
+
+
 def worker_environment() -> dict[str, str]:
-    """The parent environment without anything that looks like a credential."""
-    secret = ("TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "API_KEY", "PRIVATE_KEY")
-    return {k: v for k, v in os.environ.items() if not any(s in k.upper() for s in secret)}
+    return {k: v for k, v in os.environ.items() if k.upper() in PASSED_ENVIRONMENT}
 
 
 def kill_tree(process: subprocess.Popen):
-    """Stop the worker and anything it started."""
+    """Stop the worker and anything it started, also when the worker itself has already ended."""
+    if os.name != "nt":
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass  # The group is empty. macOS reports that as a permission error.
+    elif process.poll() is None:
+        subprocess.run(
+            ["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, check=False
+        )
     if process.poll() is None:
-        if os.name == "nt":
-            subprocess.run(
-                ["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, check=False
-            )
-        else:
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-        if process.poll() is None:
-            process.kill()
+        process.kill()
     process.wait()
 
 
@@ -498,6 +513,11 @@ class JobRunner:
         )
 
     def _run(self, job: Claimed):
+        inputs = json.loads(job.inputs)
+        try:
+            current_type(job.job_type, inputs.get("job_version"))
+        except JobFailure as error:
+            return self._fail(job, error)
         directory = self.work / job.job_id / job.lease
         directory.mkdir(parents=True)
         request = {
@@ -505,7 +525,7 @@ class JobRunner:
             "params": json.loads(job.params),
             "attempt": job.attempts,
             "artifact_root": str(self.projects.artifacts.root),
-            **json.loads(job.inputs),
+            **inputs,
         }
         (directory / "request.json").write_text(canonical(request), encoding="utf-8")
         with (directory / "worker.log").open("wb") as log:
@@ -583,13 +603,16 @@ class JobRunner:
             artifacts = self._collect(directory / "output")
             self._succeed(job, report, artifacts)
         except JobFailure as error:
-            detail = (error.code, error.message)
-            with self.projects._connect() as db:
-                db.execute("BEGIN IMMEDIATE")
-                limit = job.max_attempts if error.retryable else 0
-                self._retry_or_fail(db, job.job_id, job.lease, job.attempts, limit, detail)
+            self._fail(job, error)
         else:
             shutil.rmtree(directory, ignore_errors=True)
+
+    def _fail(self, job: Claimed, error: JobFailure):
+        detail = (error.code, error.message)
+        with self.projects._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            limit = job.max_attempts if error.retryable else 0
+            self._retry_or_fail(db, job.job_id, job.lease, job.attempts, limit, detail)
 
     @staticmethod
     def _read_result(directory: Path, returncode: int) -> dict:
@@ -705,18 +728,18 @@ def exit_with_service(service_pid: int):
 
 def work(directory: Path) -> dict:
     request = json.loads((directory / "request.json").read_text("utf-8"))
-    kind = JOB_TYPES[request["job_type"]]
-    module, function = kind.worker.split(":")
-    context = JobContext(
-        params=kind.params.model_validate(request["params"]),
-        output=directory / "output",
-        attempt=request["attempt"],
-        spec=request.get("spec", {}),
-        materials=request.get("materials", []),
-        upstream=request.get("upstream", {}),
-        artifact_root=Path(request["artifact_root"]),
-    )
     try:
+        kind = current_type(request["job_type"], request.get("job_version"))
+        module, function = kind.worker.split(":")
+        context = JobContext(
+            params=kind.params.model_validate(request["params"]),
+            output=directory / "output",
+            attempt=request["attempt"],
+            spec=request.get("spec", {}),
+            materials=request.get("materials", []),
+            upstream=request.get("upstream", {}),
+            artifact_root=Path(request["artifact_root"]),
+        )
         return {"report": getattr(importlib.import_module(module), function)(context)}
     except JobFailure as error:
         return {"error": [error.code, error.message, error.retryable]}
