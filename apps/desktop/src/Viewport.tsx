@@ -5,10 +5,12 @@ type Props = {
   state: SceneState;
   sceneRef: RefObject<StudioScene | null>;
   onPick: StudioScene['onPick'];
+  onMark: StudioScene['onMark'];
+  onView: StudioScene['onView'];
   nameOf: (id: string) => string;
 };
 
-export function Viewport({ state, sceneRef, onPick, nameOf }: Props) {
+export function Viewport({ state, sceneRef, onPick, onMark, onView, nameOf }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -17,6 +19,7 @@ export function Viewport({ state, sceneRef, onPick, nameOf }: Props) {
     try {
       const scene = new StudioScene(canvas.current!);
       scene.onHover = setHovered;
+      scene.onView = onView;
       sceneRef.current = scene;
       return () => {
         scene.dispose();
@@ -25,11 +28,11 @@ export function Viewport({ state, sceneRef, onPick, nameOf }: Props) {
     } catch {
       setFailed(true);
     }
-  }, [sceneRef]);
+  }, [sceneRef, onView]);
   useEffect(() => sceneRef.current?.update(state), [state, sceneRef]);
   useEffect(() => {
-    if (sceneRef.current) sceneRef.current.onPick = onPick;
-  }, [onPick, sceneRef]);
+    if (sceneRef.current) Object.assign(sceneRef.current, { onPick, onMark });
+  }, [onPick, onMark, sceneRef]);
 
   function onKeyDown(event: KeyboardEvent) {
     const scene = sceneRef.current;
@@ -52,7 +55,7 @@ export function Viewport({ state, sceneRef, onPick, nameOf }: Props) {
         ref={canvas}
         tabIndex={0}
         role="application"
-        aria-label="3D viewport. Arrow keys orbit, plus and minus zoom. Select parts in the assembly tree."
+        aria-label="3D viewport. Arrow keys orbit, or pan while a drawing is shown. Plus and minus zoom. Select parts in the assembly tree."
         onKeyDown={onKeyDown}
       />
       {failed && <p className="viewport-error">This computer could not start WebGL, so the 3D view is off.</p>}
