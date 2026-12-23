@@ -24,6 +24,7 @@ Unit = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 Slug = Annotated[str, Field(pattern=r"^[a-z0-9]+(?:[-_.][a-z0-9]+)*$", max_length=96)]
 Text = Annotated[str, Field(min_length=1, max_length=2000)]
 Reason = Annotated[str, Field(min_length=1, max_length=500)]
+ParameterText = Annotated[StrictStr, Field(max_length=500)]
 Digest = Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")]
 Vec3 = tuple[Coordinate, Coordinate, Coordinate]
 Quaternion = tuple[Finite, Finite, Finite, Finite]
@@ -103,7 +104,7 @@ class PartDefinition(Contract):
     generator: Slug
     generator_version: Annotated[str, Field(min_length=1, max_length=64)]
     parameters: Annotated[
-        dict[Slug, StrictBool | StrictInt | Finite | StrictStr | None], Field(max_length=256)
+        dict[Slug, StrictBool | StrictInt | Finite | ParameterText | None], Field(max_length=256)
     ] = Field(default_factory=dict)
     geometry_kind: Literal["cad", "mesh_native"]
     artifacts: Annotated[list[SourceArtifact], Field(max_length=32)] = Field(default_factory=list)
@@ -260,6 +261,14 @@ class InstanceRef(Contract):
     instance_id: UUID
 
 
+class JointRef(Contract):
+    joint_id: UUID
+
+
+class MateRef(Contract):
+    mate_id: UUID
+
+
 class Finding(Contract):
     rule: Slug
     severity: Literal["error", "warning"]
@@ -270,10 +279,19 @@ class Finding(Contract):
     units: Literal["mm", "rad"] | None = None
 
 
+class Pose(Contract):
+    """A computed transform. Only stored input is held to the Coordinate range."""
+
+    translation_mm: tuple[Finite, Finite, Finite]
+    rotation_xyzw: Quaternion
+
+
 def rotate(q: Quaternion, v: Vec3) -> tuple[float, float, float]:
     x, y, z, w = q
-    # t = 2 * cross(q.xyz, v); v' = v + w * t + cross(q.xyz, t)
-    tx, ty, tz = 2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])
+    # Dividing by the squared norm stops an almost-unit quaternion from scaling the result.
+    s = 2 / (x * x + y * y + z * z + w * w)
+    # t = s * cross(q.xyz, v); v' = v + w * t + cross(q.xyz, t)
+    tx, ty, tz = s * (y * v[2] - z * v[1]), s * (z * v[0] - x * v[2]), s * (x * v[1] - y * v[0])
     return (
         v[0] + w * tx + y * tz - z * ty,
         v[1] + w * ty + z * tx - x * tz,
@@ -292,21 +310,21 @@ def multiply(a: Quaternion, b: Quaternion) -> tuple[float, float, float, float]:
     )
 
 
-def compose(outer: Transform, inner: Transform) -> Transform:
+def compose(outer: Transform | Pose, inner: Transform | Pose) -> Pose:
     """Return the transform that applies inner first, then outer."""
     moved = rotate(outer.rotation_xyzw, inner.translation_mm)
     q = multiply(outer.rotation_xyzw, inner.rotation_xyzw)
     norm = math.hypot(*q)  # Stops unit drift building up through deep hierarchies.
-    return Transform(
+    return Pose(
         translation_mm=tuple(a + b for a, b in zip(outer.translation_mm, moved, strict=True)),
         rotation_xyzw=tuple(c / norm for c in q),
     )
 
 
-def world_transforms(assembly: Assembly) -> dict[UUID, Transform]:
+def world_transforms(assembly: Assembly) -> dict[UUID, Transform | Pose]:
     """Rest-pose transform of every instance in the vehicle frame."""
     instances = {i.instance_id: i for i in assembly.instances}
-    world: dict[UUID, Transform] = {}
+    world: dict[UUID, Transform | Pose] = {}
     for item in assembly.instances:
         chain, current = [], item
         while current is not None and current.instance_id not in world:

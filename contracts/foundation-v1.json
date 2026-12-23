@@ -258,6 +258,21 @@
           "title": "Joint",
           "type": "object"
         },
+        "JointRef": {
+          "additionalProperties": false,
+          "properties": {
+            "joint_id": {
+              "format": "uuid",
+              "title": "Joint Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "joint_id"
+          ],
+          "title": "JointRef",
+          "type": "object"
+        },
         "Mate": {
           "additionalProperties": false,
           "properties": {
@@ -279,6 +294,21 @@
             "b"
           ],
           "title": "Mate",
+          "type": "object"
+        },
+        "MateRef": {
+          "additionalProperties": false,
+          "properties": {
+            "mate_id": {
+              "format": "uuid",
+              "title": "Mate Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "mate_id"
+          ],
+          "title": "MateRef",
           "type": "object"
         },
         "Material": {
@@ -496,6 +526,7 @@
                       "type": "number"
                     },
                     {
+                      "maxLength": 500,
                       "type": "string"
                     },
                     {
@@ -993,6 +1024,12 @@
             },
             {
               "$ref": "#/$defs/Mate"
+            },
+            {
+              "$ref": "#/$defs/MateRef"
+            },
+            {
+              "$ref": "#/$defs/JointRef"
             }
           ],
           "title": "Args"
@@ -1022,7 +1059,9 @@
             "attach_component",
             "detach_component",
             "define_joint",
-            "connect_sockets"
+            "connect_sockets",
+            "disconnect_sockets",
+            "remove_joint"
           ],
           "title": "Operation",
           "type": "string"
@@ -1565,6 +1604,7 @@
                       "type": "number"
                     },
                     {
+                      "maxLength": 500,
                       "type": "string"
                     },
                     {
@@ -2775,6 +2815,7 @@
                       "type": "number"
                     },
                     {
+                      "maxLength": 500,
                       "type": "string"
                     },
                     {
