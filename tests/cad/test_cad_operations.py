@@ -748,6 +748,183 @@ def test_fillet_and_chamfer_on_selected_edges():
     fails("kernel_error", base, {**step, "size": 25, "edges": corner}, step_id="t")
 
 
+def rounded(radius, shape, choose=lambda edge: True):
+    from ves.cad.kernel import _round_edges, check_solids
+
+    result, sharpest = _round_edges(radius, shape, [e for e in shape.edges() if choose(e)])
+    check_solids(result)
+    return result, sharpest
+
+
+def test_right_rounds_pass_the_check_and_corners_are_measured():
+    from build123d import Box, Cylinder, GeomType, Pos, Rot
+
+    assert rounded(3, Box(20, 20, 20).solid())[1] == pytest.approx(3, rel=1e-6)
+    # At the foot of a pin the round is sharper around the pin than its own radius.
+    pin = (Box(40, 40, 10) + Pos(0, 0, 15) * Cylinder(2, 20)).solid()
+    foot = rounded(5, pin, lambda e: e.geom_type == GeomType.CIRCLE and e.center().Z < 6)
+    assert foot[1] is None
+    # Here the kernel only approximates the round: its curvature is up to 5% off.
+    slanted = (Box(40, 40, 10) - Rot(35, 0, 0) * Cylinder(6, 60)).solid()
+    rounded(3, slanted, lambda e: e.geom_type != GeomType.LINE)
+    pipes = (Cylinder(10, 60) + Rot(90, 0, 0) * Cylinder(7, 60)).solid()
+    rounded(3, pipes, lambda e: e.geom_type not in (GeomType.LINE, GeomType.CIRCLE))
+
+
+def test_round_that_ends_in_a_crumpled_patch_is_refused():
+    from build123d import Box, Pos, Rot
+
+    block = Pos(7.28, 9.89, 0.47) * Rot(11.78, 18.52, 5.11) * Box(36.89, 22.84, 32.38)
+    part = (Box(40, 30, 20) + block).solid()
+    with pytest.raises(CadError) as caught:
+        rounded(1.5, part, lambda e: math.dist(tuple(e.center()), (13.39, -4.31, 12.86)) < 0.02)
+    assert caught.value.code == "wrong_round"
+
+
+def test_round_with_another_radius_is_noticed():
+    from build123d import Box, GeomType
+
+    from ves.cad.kernel import ROUND_TOLERANCE, _round_miss, _round_places
+
+    part = Box(20, 20, 20).solid()
+    edge = part.edges()[0]
+    sides = [f for f in part.faces() if any(e.is_same(edge) for e in f.edges())]
+    for radius, right in ((2.0, True), (2.2, False), (1.8, False)):
+        faces = part.fillet(radius, [edge]).faces().filter_by(GeomType.CYLINDER)
+        places = [place for face in faces for place in _round_places(face)]
+        assert len(places) == 36
+        worst = max(_round_miss(2, place, [sides]) for place in places)
+        assert (worst <= ROUND_TOLERANCE) == right
+
+
+def split_edge(shape, edge):
+    """The same solid, with the edge cut into two halves that join smoothly."""
+    from build123d import Shape, Wire
+    from OCP.BRepTools import BRepTools_ReShape
+    from OCP.ShapeFix import ShapeFix_Shape
+
+    swap = BRepTools_ReShape()
+    swap.Replace(edge.wrapped, Wire([edge.trim(0, 0.5), edge.trim(0.5, 1)]).wrapped)
+    fix = ShapeFix_Shape(swap.Apply(shape.wrapped))
+    fix.Perform()
+    (solid,) = Shape.cast(fix.Shape()).solids()
+    assert solid.is_valid and len(solid.edges()) == len(shape.edges()) + 1
+    halves = [e for e in solid.edges() if edge.distance_to(e.center()) < 1e-3]
+    return solid, [e for e in halves if abs(e.length - edge.length / 2) < 1e-3]
+
+
+def test_round_is_checked_along_every_edge_it_runs_on():
+    """The kernel carries a round on along smooth joins, past the edges that were chosen."""
+    from build123d import Box, Pos, Rot
+
+    block = Pos(7.28, 9.89, 0.47) * Rot(11.78, 18.52, 5.11) * Box(36.89, 22.84, 32.38)
+    whole = (Box(40, 30, 20) + block).solid()
+    bad = min(whole.edges(), key=lambda e: math.dist(tuple(e.center()), (13.39, -4.31, 12.86)))
+    part, halves = split_edge(whole, bad)
+    assert len(halves) == 2
+    for half in halves:  # the crumpled patch lies at the end of only one of them
+        with pytest.raises(CadError) as caught:
+            rounded(1.5, part, half.is_same)
+        assert caught.value.code == "wrong_round"
+
+
+def test_round_whose_face_belongs_to_the_next_edge_is_measured(monkeypatch):
+    from build123d import Box, Cylinder, GeomType, Pos, Rot
+    from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
+
+    from ves.cad import kernel
+
+    hole = Pos(2, 1, 6) * Rot(0, 30, 0) * Cylinder(3.5, 90)
+    whole = (Pos(0, 0, 6) * Box(40, 30, 12) - hole).solid()
+    rim = next(e for e in whole.edges() if e.geom_type == GeomType.ELLIPSE and e.center().Z > 6)
+    part, halves = split_edge(whole, rim)
+
+    def faces(edge):
+        builder = BRepFilletAPI_MakeFillet(part.wrapped)
+        builder.Add(0.7, edge.wrapped)
+        builder.Build()
+        return len(list(builder.Generated(edge.wrapped)))
+
+    assert sorted(faces(half) for half in halves) == [0, 1]
+    for share, right in ((1, True), (0.9, False), (1.1, False)):
+
+        class Scaled(BRepFilletAPI_MakeFillet):
+            def Add(self, radius, edge, share=share):
+                super().Add(radius * share, edge)
+
+        monkeypatch.setattr(kernel, "BRepFilletAPI_MakeFillet", Scaled)
+        for half in halves:
+            if right:
+                rounded(0.7, part, half.is_same)
+                continue
+            with pytest.raises(CadError) as caught:
+                rounded(0.7, part, half.is_same)
+            assert caught.value.code == "wrong_round"
+
+
+def crease_skin(inset=0) -> dict:
+    """An invented body side along x, whose crease at z = 600 fades out towards the back."""
+    sections = []
+    slopes = [math.tan(math.radians(angle / 2)) for angle in (25, 25, 20, 10, 3, 0, 0)]
+    for x, slope in zip(range(-1500, 1501, 500), slopes, strict=True):
+
+        def at(z, slope=slope):
+            return (850 - inset - (z - 600) ** 2 / 9000 - slope * abs(z - 600), z)
+
+        low, high = 200 + inset, 1200 - inset
+        lower = [at(low + (600 - low) * i / 4) for i in range(5)]
+        upper = [at(600 + (high - 600) * i / 4) for i in range(5)]
+        segments = [
+            {"kind": "line", "to": lower[0]},
+            {"kind": "spline", "through": lower[1:-1], "to": lower[-1]},
+            {"kind": "spline", "through": upper[1:-1], "to": upper[-1]},
+            {"kind": "line", "to": (0, high)},
+            {"kind": "line", "to": (0, low)},
+        ]
+        place = {"translation_mm": (x, 0, 0), "rotation_xyzw": (0.5, 0.5, 0.5, 0.5)}
+        profile = {"kind": "curve", "start": (0, low), "segments": segments}
+        sections.append({"profile": profile, "placement": place})
+    return {"op": "loft", "id": "skin", "sections": sections}
+
+
+def door_steps() -> list[dict]:
+    x0, x1, z0, z1, r = -518, 478, 302, 1048, 78
+    k = r * (1 - H)
+    segments = [
+        {"kind": "line", "to": (x1 - r, z0)},
+        {"kind": "arc", "through": (x1 - k, z0 + k), "to": (x1, z0 + r)},
+        {"kind": "line", "to": (x1, z1 - r)},
+        {"kind": "arc", "through": (x1 - k, z1 - k), "to": (x1 - r, z1)},
+        {"kind": "line", "to": (x0 + r, z1)},
+        {"kind": "arc", "through": (x0 + k, z1 - k), "to": (x0, z1 - r)},
+        {"kind": "line", "to": (x0, z0 + r)},
+        {"kind": "arc", "through": (x0 + k, z0 + k), "to": (x0 + r, z0)},
+    ]
+    panel = {
+        "op": "extrude",
+        "id": "panel",
+        "profile": {"kind": "curve", "start": (x0 + r, z0), "segments": segments},
+        "distance": 1300,
+        "placement": {"translation_mm": (0, 1200, 0), "rotation_xyzw": (H, 0, 0, H)},
+    }
+    return [
+        crease_skin(),
+        panel,
+        {"op": "intersect", "id": "door", "target": "skin", "tools": ["panel"]},
+    ]
+
+
+def test_crumpled_corner_is_reported(tmp_path):
+    """Where a crease runs into a rounded rim, the kernel's corner patch is crumpled."""
+    region = {"minimum_mm": (-700, 400, 250), "maximum_mm": (700, 1000, 1100)}
+    rim = {"op": "fillet", "id": "rim", "target": "door", "size": 2}
+    rim["edges"] = {**region, "expected_count": 11}
+    result = run_recipe(load_recipe(recipe(*door_steps(), rim)), tmp_path / "door")
+    (found,) = result.report.rounds
+    assert (found.step, found.radius_mm) == ("rim", 2)
+    assert found.sharpest_corner_mm < 0.2
+
+
 def test_kernel_failures_name_the_step_and_reason():
     axis = {"direction": (0, 1, 0)}
     turn = {"op": "revolve", "id": "r", "profile": SQUARE, "axis": axis}

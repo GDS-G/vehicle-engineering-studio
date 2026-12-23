@@ -27,9 +27,11 @@ from ves.contracts import (
     ProjectSummary,
     RevisionSummary,
     Snapshot,
+    VehicleCheck,
 )
 from ves.jobs import JobRunner, JobService
 from ves.service import CheckedFile, DomainError, ProjectService, default_folder
+from ves.vehicle_job import vehicle_check
 
 # SQLite integers are signed 64-bit.
 StoredInt = Annotated[int, Query(ge=0, le=2**63 - 1)]
@@ -162,6 +164,11 @@ def create_app(
     @app.get("/v1/projects/{project_id}/graph", response_model=GraphStatus)
     def graph_status(project_id: UUID, revision: StoredInt | None = None):
         return store.graph_status(project_id, revision)
+
+    @app.get("/v1/projects/{project_id}/vehicle-check", response_model=VehicleCheck)
+    def check_vehicle(project_id: UUID, revision: StoredInt | None = None, plan: bool = False):
+        """What a vehicle build would lack or assume. plan=true finds more and takes seconds."""
+        return vehicle_check(store, project_id, revision, plan)
 
     @app.post("/v1/projects/{project_id}/jobs", response_model=Job, status_code=202)
     def submit_job(project_id: UUID, request: JobRequest):
