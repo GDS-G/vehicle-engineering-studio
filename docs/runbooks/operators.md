@@ -31,6 +31,9 @@ Assembly edits use the same envelope with `"schema_version": "1.1"`: `define_par
 Graph edits and rollback use `"schema_version": "1.2"`: `define_node`, `remove_node` and `rollback`.
 See ADR-007.
 
+Traced outlines use `"schema_version": "1.3"`: `define_outline` and `remove_outline`. An outline traced
+from a private drawing is private too. See ADR-008.
+
 ## Projects and revisions
 
 `ves list-projects` and `ves list-revisions <project id>` show 100 entries by default and up to 500 with
