@@ -24,6 +24,7 @@ Unit = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 Slug = Annotated[str, Field(pattern=r"^[a-z0-9]+(?:[-_.][a-z0-9]+)*$", max_length=96)]
 Text = Annotated[str, Field(min_length=1, max_length=2000)]
 Reason = Annotated[str, Field(min_length=1, max_length=500)]
+ParameterText = Annotated[StrictStr, Field(max_length=500)]
 Digest = Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")]
 Vec3 = tuple[Coordinate, Coordinate, Coordinate]
 Quaternion = tuple[Finite, Finite, Finite, Finite]
@@ -103,7 +104,7 @@ class PartDefinition(Contract):
     generator: Slug
     generator_version: Annotated[str, Field(min_length=1, max_length=64)]
     parameters: Annotated[
-        dict[Slug, StrictBool | StrictInt | Finite | StrictStr | None], Field(max_length=256)
+        dict[Slug, StrictBool | StrictInt | Finite | ParameterText | None], Field(max_length=256)
     ] = Field(default_factory=dict)
     geometry_kind: Literal["cad", "mesh_native"]
     artifacts: Annotated[list[SourceArtifact], Field(max_length=32)] = Field(default_factory=list)
@@ -287,8 +288,10 @@ class Pose(Contract):
 
 def rotate(q: Quaternion, v: Vec3) -> tuple[float, float, float]:
     x, y, z, w = q
-    # t = 2 * cross(q.xyz, v); v' = v + w * t + cross(q.xyz, t)
-    tx, ty, tz = 2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])
+    # Dividing by the squared norm stops an almost-unit quaternion from scaling the result.
+    s = 2 / (x * x + y * y + z * z + w * w)
+    # t = s * cross(q.xyz, v); v' = v + w * t + cross(q.xyz, t)
+    tx, ty, tz = s * (y * v[2] - z * v[1]), s * (z * v[0] - x * v[2]), s * (x * v[1] - y * v[0])
     return (
         v[0] + w * tx + y * tz - z * ty,
         v[1] + w * ty + z * tx - x * tz,

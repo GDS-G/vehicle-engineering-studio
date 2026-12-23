@@ -526,6 +526,7 @@
                       "type": "number"
                     },
                     {
+                      "maxLength": 500,
                       "type": "string"
                     },
                     {
@@ -1603,6 +1604,7 @@
                       "type": "number"
                     },
                     {
+                      "maxLength": 500,
                       "type": "string"
                     },
                     {
@@ -2813,6 +2815,7 @@
                       "type": "number"
                     },
                     {
+                      "maxLength": 500,
                       "type": "string"
                     },
                     {

@@ -99,12 +99,14 @@ class ProjectService:
         self.db_path = self.root / "projects.sqlite"
         with self._connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
+            # The version is read and set under one write lock, so a slow opener cannot lower it.
+            db.execute("BEGIN IMMEDIATE")
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version not in (0, 1, 2):
                 raise DomainError(
                     "unsupported_store", f"Store version {version} is unsupported", 503
                 )
-            db.executescript("""
+            tables = """
                 CREATE TABLE IF NOT EXISTS projects (
                     id TEXT PRIMARY KEY, revision INTEGER NOT NULL,
                     creation_key TEXT UNIQUE NOT NULL, create_request TEXT NOT NULL);
@@ -113,8 +115,10 @@ class ProjectService:
                     snapshot TEXT NOT NULL, PRIMARY KEY(project_id, revision));
                 CREATE TABLE IF NOT EXISTS receipts (
                     project_id TEXT NOT NULL REFERENCES projects(id), key TEXT NOT NULL,
-                    request TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY(project_id, key));
-                """)
+                    request TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY(project_id, key))
+                """
+            for statement in tables.split(";"):
+                db.execute(statement)
             if version == 0:
                 db.execute("PRAGMA user_version=1")
 

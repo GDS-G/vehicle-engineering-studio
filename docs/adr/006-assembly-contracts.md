@@ -21,6 +21,9 @@ Status: implemented for M02-02; independent review pending.
 - The 1,000,000 mm range applies to stored input. Computed poses may exceed it.
 - Joint limits are radians or millimetres by joint kind. A joint moves an instance relative to its
   transform parent, about an axis in the parent frame.
+- REST and CLI input is limited to 4 MiB, which fits the largest valid part. Text parameters are
+  limited to 500 characters to keep that bounded.
+- A quaternion may be up to 1e-6 off unit length. It is normalised when used, and stored as sent.
 - Unknown bounds, mass or parameters stay null and need a reason.
 
 ## Compatibility

@@ -1,6 +1,9 @@
 """Synthetic wheel-on-hub fixture. Dimensions are test values, not a vehicle design."""
 
+import json
 import math
+import sqlite3
+import threading
 from typing import Literal
 from uuid import UUID, uuid4
 
@@ -8,7 +11,7 @@ import pytest
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from ves.assembly import Transform, compose, world_transforms
-from ves.contracts import OPERATIONS, Command, CreateProject
+from ves.contracts import MAX_REQUEST_BYTES, OPERATIONS, Command, CreateProject
 from ves.service import DomainError, ProjectService
 
 QUARTER = math.sqrt(0.5)
@@ -433,3 +436,77 @@ def test_removing_an_unknown_link_is_404(editor, wheel, operation, field):
         editor.do(operation, {field: str(uuid4())})
     assert (error.value.code, error.value.status) == ("not_found", 404)
     assert editor.service.get_project(editor.id).revision == before
+
+
+def largest_part():
+    """Every list, slug and text at its limit, with text that needs 12 bytes per character."""
+    wide = "\U0001f697"
+
+    def slug(prefix, n):
+        return f"{prefix}{n}".ljust(96, "x")
+
+    full = socket("s", "r", "m", (-123456.789012345,) * 3, YAW_90)
+    sockets = [
+        {
+            **full,
+            "socket_id": str(uuid4()),
+            "name": slug("n", n),
+            "role": slug("r", n),
+            "interface_type": slug("i", n),
+            "mates_with": [slug("m", k) for k in range(16)],
+        }
+        for n in range(256)
+    ]
+    return part(
+        slug("p", 0),
+        sockets,
+        family=slug("f", 0),
+        generator=slug("g", 0),
+        generator_version=wide * 64,
+        parameters={slug("p", n): wide * 500 for n in range(256)},
+        unknown_reasons={"bounds": wide * 500, "mass_kg": wide * 500},
+        artifacts=[{"role": "step", "artifact_id": "sha256:" + "0" * 64}] * 32,
+        material_slots=[{"name": slug("m", n)} for n in range(64)],
+        provenance=wide * 2000,
+    )
+
+
+def test_transport_limit_fits_the_largest_part(editor):
+    definition = largest_part()
+    command = editor.command("define_part", definition)
+    encoded = json.dumps(command.model_dump(mode="json"), indent=2).encode()
+    assert 2_000_000 < len(encoded) < MAX_REQUEST_BYTES
+    with pytest.raises(ValidationError):
+        editor.command("define_part", {**definition, "parameters": {"note": "x" * 501}})
+
+
+def test_slow_first_open_cannot_lower_the_store_version(tmp_path, monkeypatch):
+    """Another writer tries to make a 1.1 edit just after this opener reads the version."""
+    root = tmp_path / "projects"
+    connect = sqlite3.connect
+    raced = []
+
+    def other_writer():
+        Editor(root).do("define_part", part("rim"))
+
+    class Slow(sqlite3.Connection):
+        def execute(self, sql, *args):
+            result = super().execute(sql, *args)
+            if sql == "PRAGMA user_version" and not raced:
+                raced.append(threading.Thread(target=other_writer))
+                raced[0].start()
+                raced[0].join(1)  # A correct opener holds the lock, so the writer must wait.
+            return result
+
+    monkeypatch.setattr(sqlite3, "connect", lambda *a, **k: connect(*a, factory=Slow, **k))
+    service = ProjectService(root)
+    raced[0].join()
+    assert store_version(service) == 2
+
+
+def test_rotation_does_not_scale():
+    """A norm error inside the accepted tolerance must not move a distant child."""
+    loose = Transform(rotation_xyzw=tuple(c * (1 + 0.99e-6) for c in YAW_90))
+    result = compose(loose, Transform(translation_mm=(1_000_000, 0, 0)))
+    assert result.translation_mm == pytest.approx((0, 1_000_000, 0), abs=1e-6)
+    assert math.hypot(*result.rotation_xyzw) == pytest.approx(1, abs=1e-12)

@@ -25,6 +25,8 @@ from ves.assembly import (
 # Newest supported version. Requests that omit a version still mean 1.0, so old retries replay.
 SCHEMA_VERSION = "1.1"
 SchemaVersion = Literal["1.0", "1.1"]
+# Fits the largest valid part, even indented and ASCII-escaped. REST and the CLI share it.
+MAX_REQUEST_BYTES = 4 * 1024 * 1024
 PositiveMM = Annotated[float, Field(gt=0, le=100_000, allow_inf_nan=False)]
 Label = Annotated[str, Field(min_length=1, max_length=160)]
 
