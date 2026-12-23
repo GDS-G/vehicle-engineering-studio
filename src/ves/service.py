@@ -5,7 +5,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sqlite3
+import time
+import zlib
 from contextlib import contextmanager
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -14,6 +17,7 @@ from pydantic import ValidationError
 
 from ves.assembly import Assembly, Finding, inspect_assembly
 from ves.contracts import (
+    OPERATIONS,
     Artifact,
     Checkpoint,
     Command,
@@ -21,6 +25,7 @@ from ves.contracts import (
     CreateProject,
     Snapshot,
 )
+from ves.graph import GenerationGraph, GraphStatus, dirty_nodes, fingerprints
 
 
 class DomainError(Exception):
@@ -36,6 +41,64 @@ def canonical(value) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
+STORE_VERSION = 3
+LOCK_TIMEOUT_S = 10
+
+TABLES = """
+    CREATE TABLE IF NOT EXISTS projects (
+        id TEXT PRIMARY KEY, revision INTEGER NOT NULL,
+        creation_key TEXT UNIQUE NOT NULL, create_request TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS receipts (
+        project_id TEXT NOT NULL REFERENCES projects(id), key TEXT NOT NULL,
+        request TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY(project_id, key));
+    CREATE TABLE IF NOT EXISTS revision_data (
+        project_id TEXT NOT NULL REFERENCES projects(id), revision INTEGER NOT NULL,
+        data BLOB NOT NULL, sha256 TEXT NOT NULL, PRIMARY KEY(project_id, revision));
+    CREATE TABLE IF NOT EXISTS identities (
+        project_id TEXT NOT NULL REFERENCES projects(id), kind TEXT NOT NULL, id TEXT NOT NULL,
+        latest INTEGER NOT NULL, PRIMARY KEY(project_id, kind, id)) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS builds (
+        project_id TEXT NOT NULL REFERENCES projects(id), fingerprint TEXT NOT NULL,
+        job_id TEXT NOT NULL, PRIMARY KEY(project_id, fingerprint)) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS jobs (
+        id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id), key TEXT NOT NULL,
+        request TEXT NOT NULL, job_type TEXT NOT NULL, params TEXT NOT NULL,
+        inputs TEXT NOT NULL, node_id TEXT, fingerprint TEXT, base_revision INTEGER NOT NULL,
+        status TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL,
+        timeout_s INTEGER NOT NULL, cancel_requested INTEGER NOT NULL DEFAULT 0,
+        next_run REAL NOT NULL, lease TEXT, lease_expires REAL,
+        created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT,
+        error TEXT, report TEXT, artifacts TEXT, new_revision INTEGER,
+        UNIQUE(project_id, key));
+    CREATE INDEX IF NOT EXISTS jobs_by_status ON jobs(status, next_run)
+"""
+
+
+def write_revision(db, project_id: str, revision: int, text: str):
+    data = text.encode()
+    db.execute(
+        "INSERT INTO revision_data VALUES (?,?,?,?)",
+        (project_id, revision, zlib.compress(data), hashlib.sha256(data).hexdigest()),
+    )
+
+
+def read_revision(db, project_id: str, revision: int) -> str:
+    """Return the exact stored JSON text. Every read checks the digest."""
+    row = db.execute(
+        "SELECT data,sha256 FROM revision_data WHERE project_id=? AND revision=?",
+        (project_id, revision),
+    ).fetchone()
+    if not row:
+        raise DomainError("not_found", "Revision does not exist", 404)
+    try:
+        data = zlib.decompress(row[0])
+    except zlib.error:
+        data = b""
+    if hashlib.sha256(data).hexdigest() != row[1]:
+        raise DomainError("revision_corrupt", f"Revision {revision} failed its digest", 409)
+    return data.decode()
+
+
 def upsert(items: list, item, field: str) -> list:
     key = getattr(item, field)
     if any(getattr(i, field) == key for i in items):
@@ -49,17 +112,16 @@ def remove(items: list, key, field: str, label: str) -> list:
     return [i for i in items if getattr(i, field) != key]
 
 
+def validation_reasons(error: ValidationError) -> str:
+    return "; ".join(e["msg"].removeprefix("Value error, ") for e in error.errors())
+
+
 def edit_assembly(assembly: Assembly, command: Command) -> Assembly:
     """Apply one typed edit. The whole result is revalidated, so references cannot dangle."""
     args, changes = command.args, {}
     if command.operation == "define_material":
         changes["materials"] = upsert(assembly.materials, args, "material_id")
     elif command.operation == "define_part":
-        latest = max((p.revision for p in assembly.parts if p.part_id == args.part_id), default=0)
-        if args.revision != latest + 1:
-            raise DomainError(
-                "part_revision", f"Part revisions are immutable; next is {latest + 1}", 409
-            )
         changes["parts"] = [*assembly.parts, args]
     elif command.operation == "attach_component":
         changes["instances"] = upsert(assembly.instances, args, "instance_id")
@@ -86,8 +148,7 @@ def edit_assembly(assembly: Assembly, command: Command) -> Assembly:
     try:
         return Assembly(**{**fields, **changes})
     except ValidationError as error:
-        reasons = "; ".join(e["msg"].removeprefix("Value error, ") for e in error.errors())
-        raise DomainError("invalid_assembly", reasons) from error
+        raise DomainError("invalid_assembly", validation_reasons(error)) from error
 
 
 class ProjectService:
@@ -97,43 +158,127 @@ class ProjectService:
         self.root = root.resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.db_path = self.root / "projects.sqlite"
+        self.artifacts = ArtifactStore(self.root / "artifacts")
+        deadline = time.monotonic() + LOCK_TIMEOUT_S
+        while True:
+            try:
+                return self._open()
+            except DomainError as error:
+                # SQLite does not wait for its lock while a new file switches to WAL.
+                if error.code != "store_busy" or time.monotonic() > deadline:
+                    raise
+            time.sleep(0.05)
+
+    def _open(self):
         with self._connect() as db:
-            db.execute("PRAGMA journal_mode=WAL")
-            # The version is read and set under one write lock, so a slow opener cannot lower it.
-            db.execute("BEGIN IMMEDIATE")
-            version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (0, 1, 2):
-                raise DomainError(
-                    "unsupported_store", f"Store version {version} is unsupported", 503
+            if db.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
+                db.execute("PRAGMA journal_mode=WAL")
+            if self._version(db) < STORE_VERSION:
+                self._migrate(db)
+
+    @staticmethod
+    def _version(db) -> int:
+        version = db.execute("PRAGMA user_version").fetchone()[0]
+        if version not in range(STORE_VERSION + 1):
+            raise DomainError("unsupported_store", f"Store version {version} is unsupported", 503)
+        return version
+
+    def _migrate(self, db):
+        """Move any older store to version 3 in one transaction, after a full backup."""
+        db.execute("BEGIN IMMEDIATE")
+        version = self._version(db)
+        if version == STORE_VERSION:  # Another process finished first.
+            return
+        # Version 0 is a new file, or an old build stopped before it recorded version 1.
+        old = db.execute("SELECT 1 FROM sqlite_master WHERE name='revisions'").fetchone()
+        if old:
+            self._backup(version)
+        for statement in TABLES.split(";"):
+            db.execute(statement)
+        if old:
+            for (project_id,) in db.execute("SELECT id FROM projects").fetchall():
+                self._migrate_project(db, project_id)
+            db.execute("DROP TABLE revisions")
+        db.execute(f"PRAGMA user_version={STORE_VERSION}")
+        db.commit()
+        if old:
+            try:
+                db.execute("VACUUM")
+            except sqlite3.OperationalError:
+                pass  # Another reader is open. The free pages are reused by later writes.
+
+    def _backup(self, version: int):
+        """Replacing an earlier backup is safe: the live store is still complete and older."""
+        target = self.root / f"projects.v{version}.backup.sqlite"
+        staging = self.root / f".backup-{uuid4()}"
+        source, copy = sqlite3.connect(self.db_path), sqlite3.connect(staging)
+        try:
+            try:
+                source.backup(copy)
+            finally:
+                copy.close()
+                source.close()
+            os.replace(staging, target)
+        finally:
+            staging.unlink(missing_ok=True)
+
+    @staticmethod
+    def _migrate_project(db, project_id: str):
+        latest = None
+        for revision, text in db.execute(
+            "SELECT revision,snapshot FROM revisions WHERE project_id=? ORDER BY revision",
+            (project_id,),
+        ):
+            write_revision(db, project_id, revision, text)
+            latest = text
+        for key, text in db.execute(
+            "SELECT key,result FROM receipts WHERE project_id=?", (project_id,)
+        ).fetchall():
+            result = json.loads(text)
+            snapshot = canonical(result.pop("snapshot"))
+            stored = json.loads(read_revision(db, project_id, result["new_revision"]))
+            # A receipt that disagrees with its revision keeps its own copy.
+            if snapshot == canonical(stored):
+                db.execute(
+                    "UPDATE receipts SET result=? WHERE project_id=? AND key=?",
+                    (canonical(result), project_id, key),
                 )
-            tables = """
-                CREATE TABLE IF NOT EXISTS projects (
-                    id TEXT PRIMARY KEY, revision INTEGER NOT NULL,
-                    creation_key TEXT UNIQUE NOT NULL, create_request TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS revisions (
-                    project_id TEXT NOT NULL REFERENCES projects(id), revision INTEGER NOT NULL,
-                    snapshot TEXT NOT NULL, PRIMARY KEY(project_id, revision));
-                CREATE TABLE IF NOT EXISTS receipts (
-                    project_id TEXT NOT NULL REFERENCES projects(id), key TEXT NOT NULL,
-                    request TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY(project_id, key))
-                """
-            for statement in tables.split(";"):
-                db.execute(statement)
-            if version == 0:
-                db.execute("PRAGMA user_version=1")
+        # Parts were never removed before version 3, so the last revision holds every number used.
+        snapshot = Snapshot.model_validate_json(latest)
+        for part in snapshot.assembly.parts if snapshot.assembly else []:
+            ProjectService._claim(db, project_id, "part", part.part_id, part.revision)
+        if snapshot.vehicle_spec:
+            ProjectService._claim(db, project_id, "vehicle", snapshot.vehicle_spec.vehicle_id, 1)
+
+    @staticmethod
+    def _claim(db, project_id: str, kind: str, identifier: UUID, latest: int):
+        """Remember identities across rollback, so a number never gets a second meaning."""
+        db.execute(
+            """INSERT INTO identities VALUES (?,?,?,?) ON CONFLICT(project_id,kind,id)
+               DO UPDATE SET latest=max(latest,excluded.latest)""",
+            (project_id, kind, str(identifier), latest),
+        )
 
     @contextmanager
     def _connect(self):
-        db = sqlite3.connect(self.db_path, timeout=10)
-        db.execute("PRAGMA foreign_keys=ON")
         try:
-            yield db
-            db.commit()
-        except BaseException:
-            db.rollback()
-            raise
-        finally:
-            db.close()
+            db = sqlite3.connect(self.db_path, timeout=LOCK_TIMEOUT_S)
+            try:
+                db.execute("PRAGMA foreign_keys=ON")
+                yield db
+                db.commit()
+            except BaseException:
+                db.rollback()
+                raise
+            finally:
+                db.close()
+        except OverflowError as error:
+            raise DomainError("out_of_range", "A number is too large for the store") from error
+        except sqlite3.Error as error:
+            code = getattr(error, "sqlite_errorcode", 0) & 0xFF
+            if code in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise DomainError("store_busy", "Another writer is active; retry", 503) from error
+            raise DomainError("store_error", f"Project store failed: {error}", 503) from error
 
     def create_project(self, request: CreateProject) -> Snapshot:
         encoded = canonical(request.model_dump(mode="json"))
@@ -154,10 +299,7 @@ class ProjectService:
                 "INSERT INTO projects VALUES (?,?,?,?)",
                 (str(snapshot.project_id), 0, request.creation_key, encoded),
             )
-            db.execute(
-                "INSERT INTO revisions VALUES (?,?,?)",
-                (str(snapshot.project_id), 0, snapshot.model_dump_json()),
-            )
+            write_revision(db, str(snapshot.project_id), 0, snapshot.model_dump_json())
             return snapshot
 
     @staticmethod
@@ -168,13 +310,7 @@ class ProjectService:
         if not project:
             raise DomainError("not_found", "Project does not exist", 404)
         revision = project[0] if revision is None else revision
-        row = db.execute(
-            "SELECT snapshot FROM revisions WHERE project_id=? AND revision=?",
-            (str(project_id), revision),
-        ).fetchone()
-        if not row:
-            raise DomainError("not_found", "Revision does not exist", 404)
-        return Snapshot.model_validate_json(row[0])
+        return Snapshot.model_validate_json(read_revision(db, str(project_id), revision))
 
     def get_project(self, project_id: UUID, revision: int | None = None) -> Snapshot:
         with self._connect() as db:
@@ -182,77 +318,175 @@ class ProjectService:
 
     def inspect(self, project_id: UUID, revision: int | None = None) -> list[Finding]:
         snapshot = self.get_project(project_id, revision)
-        return inspect_assembly(snapshot.assembly) if snapshot.assembly else []
+        if snapshot.assembly is None:
+            return []
+        missing = [
+            Finding(
+                rule="artifact-missing",
+                severity="error",
+                subject_ids=[part.part_id],
+                message=f"{part.slug} revision {part.revision} needs {source.artifact_id}",
+            )
+            for part in snapshot.assembly.parts
+            for source in part.artifacts
+            if not self.artifacts.exists(source.artifact_id)
+        ]
+        return [*inspect_assembly(snapshot.assembly), *missing]
+
+    @staticmethod
+    def _fingerprints(snapshot: Snapshot) -> dict[str, str]:
+        materials = snapshot.assembly.materials if snapshot.assembly else ()
+        graph = snapshot.graph or GenerationGraph()
+        return fingerprints(graph, snapshot.vehicle_spec, materials)
+
+    @staticmethod
+    def _built(db, project_id: UUID) -> dict[str, str]:
+        """Fingerprint to the job that built it."""
+        query = "SELECT fingerprint,job_id FROM builds WHERE project_id=?"
+        return dict(db.execute(query, (str(project_id),)).fetchall())
+
+    def graph_status(self, project_id: UUID, revision: int | None = None) -> GraphStatus:
+        with self._connect() as db:
+            db.execute("BEGIN")
+            snapshot = self._snapshot(db, project_id, revision)
+            built = self._built(db, project_id)
+        prints = self._fingerprints(snapshot)
+        return GraphStatus(
+            revision=snapshot.revision, order=list(prints), dirty=dirty_nodes(prints, built)
+        )
 
     def submit(self, command: Command) -> CommandResult:
-        request = canonical(command.model_dump(mode="json"))
-        project_id = str(command.project_id)
         with self._connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            prior = db.execute(
-                "SELECT request,result FROM receipts WHERE project_id=? AND key=?",
-                (project_id, command.idempotency_key),
+            return self._apply(db, command)
+
+    def _replay(self, db, project_id: str, result: str) -> CommandResult:
+        value = json.loads(result)
+        if "snapshot" not in value:
+            value["snapshot"] = json.loads(read_revision(db, project_id, value["new_revision"]))
+        return CommandResult.model_validate_json(json.dumps({**value, "replayed": True}))
+
+    def _candidate(self, db, current: Snapshot, command: Command) -> Snapshot:
+        """Build and validate the next snapshot without writing anything."""
+        args, project_id = command.args, str(command.project_id)
+        changes = {}
+        if command.operation == "set_vehicle_spec":
+            known = db.execute(
+                "SELECT id FROM identities WHERE project_id=? AND kind='vehicle'", (project_id,)
             ).fetchone()
-            if prior:
-                if prior[0] != request:
+            if known and known[0] != str(args.vehicle_id):
+                raise DomainError("identity_change", "A vehicle ID cannot be replaced")
+            # Checked here and not in the contract, so specs saved by older builds stay readable.
+            known_mm = [args.wheelbase_mm, args.front_overhang_mm, args.rear_overhang_mm]
+            if args.length_mm and None in known_mm:
+                if sum(v or 0 for v in known_mm) >= args.length_mm:
                     raise DomainError(
-                        "idempotency_conflict", "Key reused with different command", 409
+                        "invalid_dimensions", "Wheelbase and known overhang leave no length"
                     )
-                return CommandResult.model_validate_json(prior[1]).model_copy(
-                    update={"replayed": True}
-                )
-            current = self._snapshot(db, project_id)
-            if current.revision != command.base_revision:
-                raise DomainError("stale_revision", f"Current revision is {current.revision}", 409)
-            changes = {"revision": current.revision + 1}
-            if command.operation == "set_vehicle_spec":
-                old = current.vehicle_spec
-                if old and old.vehicle_id != command.args.vehicle_id:
-                    raise DomainError("identity_change", "A vehicle ID cannot be replaced")
-                changes["vehicle_spec"] = command.args
-            elif command.operation == "create_checkpoint":
-                if len(current.checkpoints) >= 256:
-                    raise DomainError("checkpoint_limit", "This prototype allows 256 checkpoints")
-                changes["checkpoints"] = [
-                    *current.checkpoints,
-                    Checkpoint(
-                        checkpoint_id=uuid4(),
-                        label=command.args.label,
-                        source_revision=current.revision,
-                    ),
-                ]
+            changes["vehicle_spec"] = args
+        elif command.operation == "create_checkpoint":
+            if len(current.checkpoints) >= 256:
+                raise DomainError("checkpoint_limit", "This prototype allows 256 checkpoints")
+            changes["checkpoints"] = [
+                *current.checkpoints,
+                Checkpoint(
+                    checkpoint_id=uuid4(), label=args.label, source_revision=current.revision
+                ),
+            ]
+        elif command.operation == "rollback":
+            if args.revision >= current.revision:
+                raise DomainError("rollback_target", "Roll back to an earlier revision")
+            target = self._snapshot(db, project_id, args.revision)
+            for name in ("schema_version", "vehicle_spec", "assembly", "graph"):
+                changes[name] = getattr(target, name)
+        elif command.operation in ("define_node", "remove_node"):
+            nodes = current.graph.nodes if current.graph else []
+            if command.operation == "define_node":
+                nodes = upsert(nodes, args, "node_id")
             else:
-                changes["schema_version"] = "1.1"
-                changes["assembly"] = edit_assembly(current.assembly or Assembly(), command)
-            candidate = Snapshot.model_validate({**current.model_dump(), **changes})
-            if command.dry_run:
-                return CommandResult(
-                    status="dry_run",
-                    project_id=command.project_id,
-                    new_revision=current.revision,
-                    snapshot=current,
-                )
-            result = CommandResult(
-                status="applied",
+                nodes = remove(nodes, args.node_id, "node_id", "Graph node")
+            changes["graph"] = {"nodes": [n.model_dump() for n in nodes]}
+        else:
+            if command.operation == "define_part":
+                used = db.execute(
+                    "SELECT latest FROM identities WHERE project_id=? AND kind='part' AND id=?",
+                    (project_id, str(args.part_id)),
+                ).fetchone()
+                latest = used[0] if used else 0
+                if args.revision != latest + 1:
+                    raise DomainError(
+                        "part_revision", f"Part revisions are immutable; next is {latest + 1}", 409
+                    )
+                self._require_artifacts(args)
+            changes["assembly"] = edit_assembly(current.assembly or Assembly(), command)
+        if command.operation != "rollback":
+            changes["schema_version"] = max(
+                current.schema_version, OPERATIONS[command.operation][1]
+            )
+        try:
+            return Snapshot.model_validate(
+                {**current.model_dump(), **changes, "revision": current.revision + 1}
+            )
+        except ValidationError as error:
+            raise DomainError("invalid_graph", validation_reasons(error)) from error
+
+    def _require_artifacts(self, part):
+        """New part revisions need every artifact present and intact. Old revisions never do."""
+        for source in part.artifacts:
+            try:
+                self.artifacts.get(source.artifact_id)
+            except DomainError as error:
+                if error.code != "not_found":
+                    raise
+                raise DomainError(
+                    "artifact_missing", f"{part.slug} needs {source.artifact_id}"
+                ) from error
+
+    def _apply(self, db, command: Command) -> CommandResult:
+        """Run one command inside the caller's write transaction."""
+        request = canonical(command.model_dump(mode="json"))
+        project_id = str(command.project_id)
+        prior = db.execute(
+            "SELECT request,result FROM receipts WHERE project_id=? AND key=?",
+            (project_id, command.idempotency_key),
+        ).fetchone()
+        if prior:
+            if prior[0] != request:
+                raise DomainError("idempotency_conflict", "Key reused with different command", 409)
+            return self._replay(db, project_id, prior[1])
+        current = self._snapshot(db, project_id)
+        if current.revision != command.base_revision:
+            raise DomainError("stale_revision", f"Current revision is {current.revision}", 409)
+        candidate = self._candidate(db, current, command)
+        if command.dry_run:
+            return CommandResult(
+                status="dry_run",
                 project_id=command.project_id,
-                new_revision=candidate.revision,
-                snapshot=candidate,
+                new_revision=current.revision,
+                snapshot=current,
             )
-            db.execute(
-                "INSERT INTO revisions VALUES (?,?,?)",
-                (project_id, candidate.revision, candidate.model_dump_json()),
-            )
-            if candidate.assembly is not None:
-                # Older builds cannot read 1.1 snapshots, so they must refuse this store.
-                db.execute("PRAGMA user_version=2")
-            db.execute(
-                "UPDATE projects SET revision=? WHERE id=?", (candidate.revision, project_id)
-            )
-            db.execute(
-                "INSERT INTO receipts VALUES (?,?,?,?)",
-                (project_id, command.idempotency_key, request, result.model_dump_json()),
-            )
-            return result
+        result = CommandResult(
+            status="applied",
+            project_id=command.project_id,
+            new_revision=candidate.revision,
+            snapshot=candidate,
+        )
+        write_revision(db, project_id, candidate.revision, candidate.model_dump_json())
+        if command.operation == "define_part":
+            self._claim(db, project_id, "part", command.args.part_id, command.args.revision)
+        elif command.operation == "set_vehicle_spec":
+            self._claim(db, project_id, "vehicle", command.args.vehicle_id, 1)
+        db.execute("UPDATE projects SET revision=? WHERE id=?", (candidate.revision, project_id))
+        db.execute(
+            "INSERT INTO receipts VALUES (?,?,?,?)",
+            (
+                project_id,
+                command.idempotency_key,
+                request,
+                canonical(result.model_dump(mode="json", exclude={"snapshot"})),
+            ),
+        )
+        return result
 
 
 class ArtifactStore:
@@ -284,9 +518,12 @@ class ArtifactStore:
             temporary.unlink(missing_ok=True)
         return Artifact(artifact_id=f"sha256:{digest}", sha256=digest, size_bytes=len(data))
 
-    def get(self, artifact_id: str) -> bytes:
-        import re
+    def exists(self, artifact_id: str) -> bool:
+        """Presence only. get() also verifies the digest."""
+        path = self.root / artifact_id.removeprefix("sha256:")
+        return path.is_file() and not path.is_symlink()
 
+    def get(self, artifact_id: str) -> bytes:
         if not re.fullmatch(r"sha256:[0-9a-f]{64}", artifact_id):
             raise DomainError("invalid_artifact_id", "Expected a SHA-256 artifact identifier")
         path = self.root / artifact_id[7:]

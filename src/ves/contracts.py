@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import math
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import Field, model_validator
@@ -11,6 +12,7 @@ from pydantic import Field, model_validator
 from ves.assembly import (
     Assembly,
     Contract,
+    Digest,
     Finding,
     InstanceRef,
     Joint,
@@ -20,11 +22,13 @@ from ves.assembly import (
     Material,
     PartDefinition,
     PartInstance,
+    Slug,
 )
+from ves.graph import GenerationGraph, GraphNode, GraphStatus, NodeRef
 
 # Newest supported version. Requests that omit a version still mean 1.0, so old retries replay.
-SCHEMA_VERSION = "1.1"
-SchemaVersion = Literal["1.0", "1.1"]
+SCHEMA_VERSION = "1.2"
+SchemaVersion = Literal["1.0", "1.1", "1.2"]
 # Fits the largest valid part, even indented and ASCII-escaped. REST and the CLI share it.
 MAX_REQUEST_BYTES = 4 * 1024 * 1024
 PositiveMM = Annotated[float, Field(gt=0, le=100_000, allow_inf_nan=False)]
@@ -93,6 +97,12 @@ class CreateCheckpoint(Contract):
     args: CheckpointArgs
 
 
+class RollbackArgs(Contract):
+    """Restore the design of an earlier revision as a new revision. History is kept."""
+
+    revision: Annotated[int, Field(ge=0, strict=True)]
+
+
 OPERATIONS: dict[str, tuple[type[Contract], SchemaVersion]] = {
     "set_vehicle_spec": (VehicleSpec, "1.0"),
     "create_checkpoint": (CheckpointArgs, "1.0"),
@@ -104,6 +114,9 @@ OPERATIONS: dict[str, tuple[type[Contract], SchemaVersion]] = {
     "connect_sockets": (Mate, "1.1"),
     "disconnect_sockets": (MateRef, "1.1"),
     "remove_joint": (JointRef, "1.1"),
+    "define_node": (GraphNode, "1.2"),
+    "remove_node": (NodeRef, "1.2"),
+    "rollback": (RollbackArgs, "1.2"),
 }
 
 
@@ -123,6 +136,9 @@ class Command(Contract):
         "connect_sockets",
         "disconnect_sockets",
         "remove_joint",
+        "define_node",
+        "remove_node",
+        "rollback",
     ]
     args: (
         VehicleSpec
@@ -135,6 +151,9 @@ class Command(Contract):
         | Mate
         | MateRef
         | JointRef
+        | GraphNode
+        | NodeRef
+        | RollbackArgs
     )
     dry_run: bool = False
 
@@ -164,13 +183,20 @@ class Snapshot(Contract):
     frame: Literal["right-handed:X-forward,Y-left,Z-up"] = "right-handed:X-forward,Y-left,Z-up"
     vehicle_spec: VehicleSpec | None = None
     checkpoints: list[Checkpoint] = Field(default_factory=list)
-    # Left out when null, so 1.0 builds and strict 1.0 clients can read 1.0 projects.
+    # Left out when null, so older builds and strict clients can read older projects.
     assembly: Assembly | None = Field(default=None, exclude_if=lambda value: value is None)
+    graph: GenerationGraph | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def check_version(self):
-        if (self.assembly is not None) != (self.schema_version == "1.1"):
-            raise ValueError("Assembly data and schema_version 1.1 go together")
+        needed = "1.2" if self.graph is not None else "1.1" if self.assembly is not None else "1.0"
+        if self.schema_version != needed:
+            raise ValueError(f"This snapshot content needs schema_version {needed}")
+        if self.graph is not None:
+            known = {m.material_id for m in self.assembly.materials} if self.assembly else set()
+            for node in self.graph.nodes:
+                if not known.issuperset(node.material_ids):
+                    raise ValueError(f"{node.node_id} uses an unknown material")
         return self
 
 
@@ -189,9 +215,81 @@ class Artifact(Contract):
     size_bytes: int
 
 
+class JobRequest(Contract):
+    """Queue one allowlisted job. A retry with the same key and input returns the same job.
+
+    With node_id the job builds that graph node: its job type and parameters come from the node,
+    and success marks the node clean. Without node_id, job_type is required.
+    """
+
+    schema_version: Literal["1.2"] = "1.2"
+    project_id: UUID
+    base_revision: Annotated[int, Field(ge=0, strict=True)]
+    idempotency_key: Annotated[str, Field(min_length=1, max_length=128)]
+    job_type: Slug | None = None
+    params: dict[str, Any] = Field(default_factory=dict)
+    node_id: Slug | None = None
+    timeout_s: Annotated[int, Field(ge=1, le=3600, strict=True)] = 120
+    max_attempts: Annotated[int, Field(ge=1, le=5, strict=True)] = 3
+
+    @model_validator(mode="after")
+    def check_source(self):
+        if (self.job_type is None) == (self.node_id is None):
+            raise ValueError("Give exactly one of job_type or node_id")
+        if self.node_id is not None and self.params:
+            raise ValueError("A node job takes its parameters from the node")
+        try:
+            json.dumps(self.params, allow_nan=False, ensure_ascii=False).encode()
+        except ValueError as error:
+            raise ValueError("params must be finite, valid UTF-8 JSON") from error
+        return self
+
+
+class JobError(Contract):
+    code: str
+    message: str
+
+
+class JobArtifact(Contract):
+    name: str
+    artifact_id: Digest
+    size_bytes: int
+
+
+class Job(Contract):
+    """succeeded, failed and cancelled are final. new_revision is set only if a job committed."""
+
+    job_id: UUID
+    project_id: UUID
+    job_type: Slug
+    node_id: Slug | None = None
+    base_revision: int
+    idempotency_key: str
+    params: dict[str, Any]
+    status: Literal["queued", "running", "succeeded", "failed", "cancelled"]
+    cancel_requested: bool
+    attempts: int
+    max_attempts: int
+    timeout_s: int
+    created_at: str
+    started_at: str | None = None
+    finished_at: str | None = None
+    error: JobError | None = None
+    report: dict[str, Any] | None = None
+    artifacts: list[JobArtifact] = Field(default_factory=list)
+    new_revision: int | None = None
+    replayed: bool = False
+
+
 def contract_schema() -> dict:
+    from ves.jobs import JOB_TYPES
+
     return {
         "schema_version": SCHEMA_VERSION,
+        "job_types": {
+            name: {"version": kind.version, "params": kind.params.model_json_schema()}
+            for name, kind in sorted(JOB_TYPES.items())
+        },
         "contracts": {
             model.__name__: model.model_json_schema()
             for model in (
@@ -202,6 +300,9 @@ def contract_schema() -> dict:
                 CommandResult,
                 Artifact,
                 Finding,
+                GraphStatus,
+                JobRequest,
+                Job,
             )
         },
     }

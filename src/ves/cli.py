@@ -12,7 +12,14 @@ from uuid import UUID
 from pydantic import ValidationError
 
 from ves.capabilities import capabilities, installed_version
-from ves.contracts import MAX_REQUEST_BYTES, Command, CreateProject, contract_schema
+from ves.contracts import (
+    MAX_REQUEST_BYTES,
+    Command,
+    CreateProject,
+    JobRequest,
+    contract_schema,
+)
+from ves.jobs import JobRunner, JobService
 from ves.service import DomainError, ProjectService
 
 
@@ -36,6 +43,17 @@ def main() -> int:
     inspect.add_argument("--revision", type=int)
     command = sub.add_parser("command")
     command.add_argument("file", type=Path)
+    graph = sub.add_parser("graph-status")
+    graph.add_argument("project_id", type=UUID)
+    graph.add_argument("--revision", type=int)
+    submit = sub.add_parser("submit-job", help="queue a job from a JSON file")
+    submit.add_argument("file", type=Path)
+    for verb in ("get-job", "cancel-job"):
+        sub.add_parser(verb).add_argument("job_id", type=UUID)
+    listing = sub.add_parser("list-jobs")
+    listing.add_argument("project_id", type=UUID)
+    listing.add_argument("--limit", type=int, default=100)
+    sub.add_parser("run-jobs", help="run queued jobs in this process until none are left")
     sub.add_parser("mcp")
     serve = sub.add_parser("serve")
     serve.add_argument("--port", type=int, default=8765)
@@ -98,6 +116,7 @@ def main() -> int:
             return 0
         else:
             service = ProjectService(args.data_dir)
+            jobs = JobService(service)
             if args.verb == "create-project":
                 model = service.create_project(CreateProject(name=args.name, creation_key=args.key))
             elif args.verb == "get-project":
@@ -106,10 +125,27 @@ def main() -> int:
                 model = None
                 findings = service.inspect(args.project_id, args.revision)
                 result = {"findings": [f.model_dump(mode="json") for f in findings]}
+            elif args.verb == "graph-status":
+                model = service.graph_status(args.project_id, args.revision)
+            elif args.verb == "get-job":
+                model = jobs.get(args.job_id)
+            elif args.verb == "cancel-job":
+                model = jobs.cancel(args.job_id)
+            elif args.verb == "list-jobs":
+                model = None
+                found = jobs.list(args.project_id, args.limit)
+                result = {"jobs": [j.model_dump(mode="json") for j in found]}
+            elif args.verb == "run-jobs":
+                JobRunner(service).run_until_idle()
+                model, result = None, {"status": "idle"}
             else:
                 if args.file.stat().st_size > MAX_REQUEST_BYTES:
                     raise DomainError("command_limit", "Command file exceeds 4 MiB")
-                model = service.submit(Command.model_validate_json(args.file.read_text("utf-8")))
+                text = args.file.read_text("utf-8")
+                if args.verb == "submit-job":
+                    model = jobs.submit(JobRequest.model_validate_json(text))
+                else:
+                    model = service.submit(Command.model_validate_json(text))
             if model is not None:
                 result = model.model_dump(mode="json")
         print(json.dumps(result, indent=2, allow_nan=False))

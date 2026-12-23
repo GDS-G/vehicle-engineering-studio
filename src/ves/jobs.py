@@ -1,0 +1,738 @@
+"""Durable jobs: SQLite state, isolated worker processes and an allowlist of job types.
+
+A job is claimed under a lease. If the service dies, the lease expires and any runner on the same
+store requeues the job. Every attempt has its own lease token and work directory, so a late worker
+can never publish over a newer attempt. Project changes and job success share one transaction.
+
+Add a job type with one register() call at the end of the job type section below.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
+from typing import Annotated, Any
+from uuid import UUID, uuid4
+
+from pydantic import Field, StrictBool, ValidationError
+
+from ves.assembly import Contract
+from ves.contracts import Command, GraphNode, Job, JobArtifact, JobRequest, Label
+from ves.service import (
+    ArtifactStore,
+    DomainError,
+    ProjectService,
+    canonical,
+    dirty_nodes,
+    validation_reasons,
+)
+
+MAX_OUTPUT_FILES = 64
+MAX_REPORT_BYTES = 256 * 1024
+
+
+class JobFailure(Exception):
+    """Raised by a worker to report a clear failure. Not retried unless retryable is true."""
+
+    def __init__(self, code: str, message: str, retryable: bool = False):
+        super().__init__(message)
+        self.code, self.message, self.retryable = code, message, retryable
+
+
+@dataclass
+class JobContext:
+    """What a worker receives. Write result files directly into output, which must be created."""
+
+    params: Any
+    output: Path
+    attempt: int
+    spec: dict[str, float | None] = field(default_factory=dict)
+    materials: list[dict] = field(default_factory=list)
+    upstream: dict[str, list[dict]] = field(default_factory=dict)
+    artifact_root: Path | None = None
+
+    def artifact(self, artifact_id: str) -> bytes:
+        return ArtifactStore(self.artifact_root).get(artifact_id)
+
+
+@dataclass(frozen=True)
+class JobType:
+    """worker is "module:function" taking a JobContext and returning a JSON report dict.
+
+    It is imported only in the worker process, so heavy packages never load in the service.
+    commit may turn a finished job into one project command: (operation, args) or None.
+    """
+
+    name: str
+    version: str
+    params: type[Contract]
+    worker: str
+    summary: str
+    requires: str | None = None
+    commit: Callable[[Any, dict, list[JobArtifact]], tuple[str, dict] | None] | None = None
+
+    def available(self) -> bool:
+        if self.requires is None:
+            return True
+        try:
+            return bool(version(self.requires))
+        except PackageNotFoundError:
+            return False
+
+
+JOB_TYPES: dict[str, JobType] = {}
+
+
+def register(kind: JobType):
+    if kind.name in JOB_TYPES:
+        raise ValueError(f"Job type {kind.name} is already registered")
+    JOB_TYPES[kind.name] = kind
+
+
+# --- Job types -----------------------------------------------------------------------------------
+
+
+class MockParams(Contract):
+    """Test worker. checkpoint_label makes success commit one checkpoint to the project."""
+
+    seconds: Annotated[float, Field(ge=0, le=600, allow_inf_nan=False)] = 0
+    crash_attempts: Annotated[int, Field(ge=0, le=10, strict=True)] = 0
+    fail: StrictBool = False
+    text: Annotated[str, Field(max_length=1000)] = "mock"
+    checkpoint_label: Label | None = None
+
+
+def mock_worker(context: JobContext) -> dict:
+    params = context.params
+    context.output.mkdir()
+    (context.output / "partial.txt").write_text("unfinished", encoding="utf-8")
+    time.sleep(params.seconds)
+    if context.attempt <= params.crash_attempts:
+        os._exit(70)
+    if params.fail:
+        raise JobFailure("mock_failure", "The mock job was asked to fail")
+    (context.output / "partial.txt").unlink()
+    (context.output / "mock.txt").write_text(params.text, encoding="utf-8")
+    return {"attempt": context.attempt, "spec": context.spec, "upstream": context.upstream}
+
+
+def mock_commit(params: MockParams, _report: dict, _artifacts: list[JobArtifact]):
+    if params.checkpoint_label is None:
+        return None
+    return "create_checkpoint", {"label": params.checkpoint_label}
+
+
+class NoParams(Contract):
+    pass
+
+
+def cad_smoke_worker(context: JobContext) -> dict:
+    from ves.cad_worker import smoke
+
+    return smoke(context.output)
+
+
+register(
+    JobType(
+        "mock", "1", MockParams, "ves.jobs:mock_worker", "Test worker, no CAD", commit=mock_commit
+    )
+)
+register(
+    JobType(
+        "cad-smoke",
+        "1",
+        NoParams,
+        "ves.jobs:cad_smoke_worker",
+        "Synthetic box STEP/BREP round trip",
+        requires="build123d",
+    )
+)
+
+
+# --- Requests ------------------------------------------------------------------------------------
+
+
+def now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+class JobService:
+    """Submit, query and cancel. Shares the project store and never runs a worker itself."""
+
+    COLUMNS = (
+        "id,project_id,key,job_type,params,node_id,base_revision,status,attempts,max_attempts,"
+        "timeout_s,cancel_requested,created_at,started_at,finished_at,error,report,artifacts,"
+        "new_revision"
+    )
+
+    def __init__(self, projects: ProjectService):
+        self.projects = projects
+
+    @staticmethod
+    def _view(row, replayed=False) -> Job:
+        def load(value):
+            return None if value is None else json.loads(value)
+
+        return Job(
+            job_id=row[0],
+            project_id=row[1],
+            idempotency_key=row[2],
+            job_type=row[3],
+            params=load(row[4]),
+            node_id=row[5],
+            base_revision=row[6],
+            status=row[7],
+            attempts=row[8],
+            max_attempts=row[9],
+            timeout_s=row[10],
+            cancel_requested=bool(row[11]),
+            created_at=row[12],
+            started_at=row[13],
+            finished_at=row[14],
+            error=load(row[15]),
+            report=load(row[16]),
+            artifacts=load(row[17]) or [],
+            new_revision=row[18],
+            replayed=replayed,
+        )
+
+    def _get(self, db, job_id: UUID, replayed=False) -> Job:
+        row = db.execute(f"SELECT {self.COLUMNS} FROM jobs WHERE id=?", (str(job_id),)).fetchone()
+        if not row:
+            raise DomainError("not_found", "Job does not exist", 404)
+        return self._view(row, replayed)
+
+    def get(self, job_id: UUID) -> Job:
+        with self.projects._connect() as db:
+            return self._get(db, job_id)
+
+    def list(self, project_id: UUID, limit: int = 100) -> list[Job]:
+        """Newest first."""
+        with self.projects._connect() as db:
+            if not db.execute("SELECT 1 FROM projects WHERE id=?", (str(project_id),)).fetchone():
+                raise DomainError("not_found", "Project does not exist", 404)
+            rows = db.execute(
+                f"SELECT {self.COLUMNS} FROM jobs WHERE project_id=? "
+                "ORDER BY created_at DESC,id LIMIT ?",
+                (str(project_id), max(1, min(limit, 500))),
+            ).fetchall()
+        return [self._view(row) for row in rows]
+
+    def submit(self, request: JobRequest) -> Job:
+        encoded = canonical(request.model_dump(mode="json"))
+        project_id = str(request.project_id)
+        with self.projects._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            prior = db.execute(
+                "SELECT id,request FROM jobs WHERE project_id=? AND key=?",
+                (project_id, request.idempotency_key),
+            ).fetchone()
+            if prior:
+                if prior[1] != encoded:
+                    raise DomainError("idempotency_conflict", "Key reused with different job", 409)
+                return self._get(db, prior[0], replayed=True)
+            current = self.projects._snapshot(db, project_id)
+            if current.revision != request.base_revision:
+                raise DomainError("stale_revision", f"Current revision is {current.revision}", 409)
+            job_type, params, fingerprint, inputs = request.job_type, request.params, None, {}
+            if request.node_id is not None:
+                node, fingerprint, inputs = self._node_inputs(db, current, request.node_id)
+                job_type, params = node.generator, node.parameters
+            kind = JOB_TYPES.get(job_type)
+            if kind is None:
+                raise DomainError("unsupported_job", f"{job_type} is not an allowed job type")
+            if request.node_id is not None and node.generator_version != kind.version:
+                raise DomainError(
+                    "generator_version", f"{job_type} is at version {kind.version}", 409
+                )
+            try:
+                params = kind.params.model_validate(params).model_dump(mode="json")
+            except ValidationError as error:
+                raise DomainError("invalid_params", validation_reasons(error)) from error
+            if not kind.available():
+                raise DomainError("adapter_unavailable", f"Install {kind.requires}", 503)
+            job_id = str(uuid4())
+            db.execute(
+                """INSERT INTO jobs (id,project_id,key,request,job_type,params,inputs,node_id,
+                   fingerprint,base_revision,status,max_attempts,timeout_s,next_run,created_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,'queued',?,?,?,?)""",
+                (
+                    job_id,
+                    project_id,
+                    request.idempotency_key,
+                    encoded,
+                    job_type,
+                    canonical(params),
+                    canonical(inputs),
+                    request.node_id,
+                    fingerprint,
+                    request.base_revision,
+                    request.max_attempts,
+                    request.timeout_s,
+                    time.time(),
+                    now(),
+                ),
+            )
+            return self._get(db, job_id)
+
+    def _node_inputs(self, db, snapshot, node_id: str) -> tuple[GraphNode, str, dict]:
+        """Freeze everything the node reads, so later edits cannot change a queued job."""
+        nodes = {n.node_id: n for n in snapshot.graph.nodes} if snapshot.graph else {}
+        node = nodes.get(node_id)
+        if node is None:
+            raise DomainError("not_found", "Graph node does not exist", 404)
+        prints = self.projects._fingerprints(snapshot)
+        built = self.projects._built(db, snapshot.project_id)
+        waiting = dirty_nodes({i: prints[i] for i in node.inputs}, built)
+        if waiting:
+            raise DomainError("inputs_dirty", f"Build these inputs first: {waiting}", 409)
+        upstream = {
+            i: [a.model_dump() for a in self._get(db, built[prints[i]]).artifacts]
+            for i in node.inputs
+        }
+        materials = snapshot.assembly.materials if snapshot.assembly else []
+        inputs = {
+            "spec": {name: getattr(snapshot.vehicle_spec, name, None) for name in node.spec_fields},
+            "materials": [
+                m.model_dump(mode="json") for m in materials if m.material_id in node.material_ids
+            ],
+            "upstream": upstream,
+        }
+        return node, prints[node_id], inputs
+
+    def cancel(self, job_id: UUID) -> Job:
+        """A queued job stops now, a running job as soon as its runner sees the request.
+        A finished job is returned unchanged."""
+        with self.projects._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._get(db, job_id)
+            db.execute(
+                "UPDATE jobs SET cancel_requested=1 WHERE id=? AND status IN ('queued','running')",
+                (str(job_id),),
+            )
+            db.execute(
+                "UPDATE jobs SET status='cancelled',finished_at=? WHERE id=? AND status='queued'",
+                (now(), str(job_id)),
+            )
+            return self._get(db, job_id)
+
+
+# --- Runner --------------------------------------------------------------------------------------
+
+
+def worker_environment() -> dict[str, str]:
+    """The parent environment without anything that looks like a credential."""
+    secret = ("TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "API_KEY", "PRIVATE_KEY")
+    return {k: v for k, v in os.environ.items() if not any(s in k.upper() for s in secret)}
+
+
+def kill_tree(process: subprocess.Popen):
+    """Stop the worker and anything it started."""
+    if process.poll() is None:
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, check=False
+            )
+        else:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        if process.poll() is None:
+            process.kill()
+    process.wait()
+
+
+@dataclass
+class Claimed:
+    job_id: str
+    project_id: str
+    key: str
+    job_type: str
+    params: str
+    inputs: str
+    fingerprint: str | None
+    base_revision: int
+    attempts: int
+    max_attempts: int
+    timeout_s: int
+    lease: str
+
+
+class JobRunner:
+    """Runs queued jobs. Several runners, in one or many processes, may share a store."""
+
+    def __init__(
+        self,
+        projects: ProjectService,
+        workers: int = 1,
+        lease_s: float = 15,
+        poll_s: float = 0.1,
+        backoff_s: float = 1,
+    ):
+        self.projects, self.workers = projects, workers
+        self.lease_s, self.poll_s, self.backoff_s = lease_s, poll_s, backoff_s
+        self.work = projects.root / "jobs"
+        self._stop = threading.Event()
+        self._threads: list[threading.Thread] = []
+
+    def start(self):
+        self._stop.clear()
+        self._threads = [
+            threading.Thread(target=self._loop, name=f"ves-job-{i}", daemon=True)
+            for i in range(self.workers)
+        ]
+        for thread in self._threads:
+            thread.start()
+
+    def stop(self):
+        """Stop workers and requeue their jobs without using up an attempt."""
+        self._stop.set()
+        for thread in self._threads:
+            thread.join()
+        self._threads = []
+
+    def _loop(self):
+        while not self._stop.is_set():
+            try:
+                if self.step():
+                    continue
+            except Exception as error:  # A runner must outlive one bad job or a busy store.
+                print(f"ves job runner: {type(error).__name__}: {error}", file=sys.stderr)
+            self._stop.wait(self.poll_s)
+
+    def run_until_idle(self):
+        """Finish all queued work, including retries and jobs whose runner died."""
+        while not self._stop.is_set():
+            if self.step():
+                continue
+            with self.projects._connect() as db:
+                query = "SELECT 1 FROM jobs WHERE status IN ('queued','running') LIMIT 1"
+                if not db.execute(query).fetchone():
+                    return
+            self._stop.wait(self.poll_s)
+
+    def step(self) -> bool:
+        """Run at most one job to the end of one attempt."""
+        job = self._claim_next()
+        if job is None:
+            return False
+        self._run(job)
+        return True
+
+    def _claim_next(self) -> Claimed | None:
+        with self.projects._connect() as db:
+            due = "(status='queued' AND next_run<=:t) OR (status='running' AND lease_expires<:t)"
+            # Checked without the write lock first, so idle polling never blocks an editor.
+            if not db.execute(
+                f"SELECT 1 FROM jobs WHERE {due} LIMIT 1", {"t": time.time()}
+            ).fetchone():
+                return None
+            db.commit()
+            db.execute("BEGIN IMMEDIATE")
+            self._recover(db)
+            row = db.execute(
+                """SELECT id,project_id,key,job_type,params,inputs,fingerprint,base_revision,
+                   attempts+1,max_attempts,timeout_s FROM jobs
+                   WHERE status='queued' AND next_run<=? ORDER BY next_run,created_at LIMIT 1""",
+                (time.time(),),
+            ).fetchone()
+            if not row:
+                return None
+            job = Claimed(*row, lease=str(uuid4()))
+            db.execute(
+                """UPDATE jobs SET status='running',attempts=attempts+1,lease=?,lease_expires=?,
+                   started_at=coalesce(started_at,?) WHERE id=?""",
+                (job.lease, time.time() + self.lease_s, now(), job.job_id),
+            )
+            return job
+
+    def _recover(self, db):
+        """Requeue, fail or cancel jobs whose runner stopped renewing its lease."""
+        rows = db.execute(
+            """SELECT id,lease,attempts,max_attempts FROM jobs
+               WHERE status='running' AND lease_expires<?""",
+            (time.time(),),
+        ).fetchall()
+        error = ("worker_lost", "The service stopped while this job was running")
+        for job_id, lease, attempts, limit in rows:
+            self._retry_or_fail(db, job_id, lease, attempts, limit, error)
+
+    @staticmethod
+    def _finish(db, job_id: str, lease: str, status: str, error: tuple | None = None):
+        encoded = error and canonical({"code": error[0], "message": error[1][-4000:]})
+        db.execute(
+            """UPDATE jobs SET status=?,error=?,finished_at=?,lease=NULL,lease_expires=NULL
+               WHERE id=? AND lease=? AND status='running'""",
+            (status, encoded, now(), job_id, lease),
+        )
+
+    def _retry_or_fail(self, db, job_id, lease, attempts, limit, error):
+        query = "SELECT 1 FROM jobs WHERE id=? AND lease=? AND cancel_requested=1"
+        if db.execute(query, (job_id, lease)).fetchone():
+            return self._finish(db, job_id, lease, "cancelled")
+        if attempts >= limit:
+            return self._finish(db, job_id, lease, "failed", error)
+        db.execute(
+            """UPDATE jobs SET status='queued',error=?,next_run=?,lease=NULL,lease_expires=NULL
+               WHERE id=? AND lease=? AND status='running'""",
+            (
+                canonical({"code": error[0], "message": error[1][-4000:]}),
+                time.time() + self.backoff_s * 2 ** (attempts - 1),
+                job_id,
+                lease,
+            ),
+        )
+
+    def _run(self, job: Claimed):
+        directory = self.work / job.job_id / job.lease
+        directory.mkdir(parents=True)
+        request = {
+            "job_type": job.job_type,
+            "params": json.loads(job.params),
+            "attempt": job.attempts,
+            "artifact_root": str(self.projects.artifacts.root),
+            **json.loads(job.inputs),
+        }
+        (directory / "request.json").write_text(canonical(request), encoding="utf-8")
+        with (directory / "worker.log").open("wb") as log:
+            process = subprocess.Popen(
+                # -P keeps the work directory off sys.path, so its files are never imported.
+                [sys.executable, "-P", "-m", "ves.jobs", str(directory), str(os.getpid())],
+                cwd=directory,
+                env=worker_environment(),
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                start_new_session=os.name != "nt",
+                creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+            )
+        try:
+            outcome = self._watch(job, process)
+        finally:
+            kill_tree(process)
+        if outcome == "exited":
+            self._settle(job, directory, process.returncode)
+        elif outcome == "cancelled":
+            with self.projects._connect() as db:
+                self._finish(db, job.job_id, job.lease, "cancelled")
+        elif outcome == "timeout":
+            with self.projects._connect() as db:
+                message = f"Stopped after {job.timeout_s} s"
+                self._finish(db, job.job_id, job.lease, "failed", ("timeout", message))
+        elif outcome == "stopping":
+            with self.projects._connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                query = "SELECT 1 FROM jobs WHERE id=? AND lease=? AND cancel_requested=1"
+                if db.execute(query, (job.job_id, job.lease)).fetchone():
+                    self._finish(db, job.job_id, job.lease, "cancelled")
+                db.execute(
+                    """UPDATE jobs SET status='queued',attempts=attempts-1,next_run=?,lease=NULL,
+                       lease_expires=NULL WHERE id=? AND lease=? AND status='running'""",
+                    (time.time(), job.job_id, job.lease),
+                )
+        if outcome in ("cancelled", "stopping"):
+            shutil.rmtree(directory, ignore_errors=True)
+
+    def _watch(self, job: Claimed, process: subprocess.Popen) -> str:
+        deadline = time.monotonic() + job.timeout_s
+        renew = time.monotonic() + self.lease_s / 4
+        while True:
+            try:
+                process.wait(self.poll_s)
+                return "exited"
+            except subprocess.TimeoutExpired:
+                pass
+            if self._stop.is_set():
+                return "stopping"
+            if time.monotonic() >= deadline:
+                return "timeout"
+            with self.projects._connect() as db:
+                row = db.execute(
+                    "SELECT cancel_requested FROM jobs WHERE id=? AND lease=?",
+                    (job.job_id, job.lease),
+                ).fetchone()
+                if row is None:
+                    return "lost"  # Another runner took over. Its attempt is the real one.
+                if row[0]:
+                    return "cancelled"
+                if time.monotonic() >= renew:
+                    db.execute(
+                        "UPDATE jobs SET lease_expires=? WHERE id=? AND lease=?",
+                        (time.time() + self.lease_s, job.job_id, job.lease),
+                    )
+                    renew = time.monotonic() + self.lease_s / 4
+
+    def _settle(self, job: Claimed, directory: Path, returncode: int):
+        """Record the end of an attempt. Success and any project change commit together."""
+        try:
+            report = self._read_result(directory, returncode)
+            artifacts = self._collect(directory / "output")
+            self._succeed(job, report, artifacts)
+        except JobFailure as error:
+            detail = (error.code, error.message)
+            with self.projects._connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                limit = job.max_attempts if error.retryable else 0
+                self._retry_or_fail(db, job.job_id, job.lease, job.attempts, limit, detail)
+        else:
+            shutil.rmtree(directory, ignore_errors=True)
+
+    @staticmethod
+    def _read_result(directory: Path, returncode: int) -> dict:
+        path = directory / "result.json"
+        if returncode or not path.is_file():
+            with (directory / "worker.log").open("rb") as log:
+                log.seek(max(0, log.seek(0, os.SEEK_END) - 2000))
+                tail = log.read().decode("utf-8", "replace")
+            raise JobFailure("worker_crashed", f"Exit code {returncode}. {tail}".strip(), True)
+        if path.stat().st_size > MAX_REPORT_BYTES:
+            raise JobFailure("report_limit", "The worker report is too large")
+        result = json.loads(path.read_text("utf-8"))
+        if "error" in result:
+            raise JobFailure(*result["error"])
+        if not isinstance(result["report"], dict):
+            raise JobFailure("invalid_report", "The worker report must be a JSON object")
+        return result["report"]
+
+    def _collect(self, output: Path) -> list[JobArtifact]:
+        files = sorted(output.iterdir()) if output.is_dir() else []
+        if len(files) > MAX_OUTPUT_FILES:
+            raise JobFailure("output_limit", f"More than {MAX_OUTPUT_FILES} output files")
+        artifacts = []
+        for path in files:
+            if path.is_symlink() or not path.is_file():
+                raise JobFailure("invalid_output", f"{path.name} is not a regular file")
+            if path.stat().st_size > ArtifactStore.LIMIT:
+                raise JobFailure("artifact_limit", f"{path.name} is over the artifact size limit")
+            try:
+                stored = self.projects.artifacts.put(path.read_bytes())
+            except DomainError as error:
+                raise JobFailure(error.code, error.message) from error
+            artifacts.append(
+                JobArtifact(
+                    name=path.name, artifact_id=stored.artifact_id, size_bytes=stored.size_bytes
+                )
+            )
+        return artifacts
+
+    def _succeed(self, job: Claimed, report: dict, artifacts: list[JobArtifact]):
+        kind = JOB_TYPES[job.job_type]
+        edit = None
+        if kind.commit:
+            params = kind.params.model_validate_json(job.params)
+            try:
+                edit = kind.commit(params, report, artifacts)
+            except Exception as error:
+                raise JobFailure("invalid_commit", f"{type(error).__name__}: {error}") from error
+        try:
+            with self.projects._connect() as db:
+                db.execute("BEGIN IMMEDIATE")
+                row = db.execute(
+                    "SELECT cancel_requested FROM jobs WHERE id=? AND lease=?",
+                    (job.job_id, job.lease),
+                ).fetchone()
+                if row is None:
+                    return
+                if row[0]:  # Cancelled after the worker ended but before this commit.
+                    self._finish(db, job.job_id, job.lease, "cancelled")
+                    return
+                revision = None
+                if edit:
+                    command = Command(
+                        schema_version="1.2",
+                        project_id=job.project_id,
+                        base_revision=job.base_revision,
+                        idempotency_key=f"job:{job.job_id}",
+                        operation=edit[0],
+                        args=edit[1],
+                    )
+                    revision = self.projects._apply(db, command).new_revision
+                if job.fingerprint:
+                    db.execute(
+                        "INSERT OR REPLACE INTO builds VALUES (?,?,?)",
+                        (job.project_id, job.fingerprint, job.job_id),
+                    )
+                db.execute(
+                    "UPDATE jobs SET report=?,artifacts=?,new_revision=? WHERE id=?",
+                    (
+                        canonical(report),
+                        canonical([a.model_dump() for a in artifacts]),
+                        revision,
+                        job.job_id,
+                    ),
+                )
+                self._finish(db, job.job_id, job.lease, "succeeded")
+        except (DomainError, ValidationError) as error:
+            if isinstance(error, DomainError) and error.code.startswith("store_"):
+                raise  # Not the job's fault. The lease expires and the attempt runs again.
+            code = error.code if isinstance(error, DomainError) else "invalid_commit"
+            raise JobFailure(code, str(error)) from error
+
+
+# --- Worker process ------------------------------------------------------------------------------
+
+
+def exit_with_service(service_pid: int):
+    """End this worker if the service that started it is gone, so no orphan keeps running."""
+    if os.name == "nt":
+        import ctypes
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.restype = ctypes.c_void_p
+        kernel.WaitForSingleObject.argtypes = (ctypes.c_void_p, ctypes.c_uint32)
+        handle = kernel.OpenProcess(0x00100000, False, service_pid)  # SYNCHRONIZE
+        if handle:
+            kernel.WaitForSingleObject(handle, 0xFFFFFFFF)
+        os._exit(75)
+    while os.getppid() == service_pid:
+        time.sleep(0.5)
+    os.killpg(0, signal.SIGKILL)
+
+
+def work(directory: Path) -> dict:
+    request = json.loads((directory / "request.json").read_text("utf-8"))
+    kind = JOB_TYPES[request["job_type"]]
+    module, function = kind.worker.split(":")
+    context = JobContext(
+        params=kind.params.model_validate(request["params"]),
+        output=directory / "output",
+        attempt=request["attempt"],
+        spec=request.get("spec", {}),
+        materials=request.get("materials", []),
+        upstream=request.get("upstream", {}),
+        artifact_root=Path(request["artifact_root"]),
+    )
+    try:
+        return {"report": getattr(importlib.import_module(module), function)(context)}
+    except JobFailure as error:
+        return {"error": [error.code, error.message, error.retryable]}
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Internal worker entry point")
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("service_pid", type=int)
+    args = parser.parse_args()
+    threading.Thread(target=exit_with_service, args=(args.service_pid,), daemon=True).start()
+    staging = args.directory / "result.staging"
+    staging.write_text(json.dumps(work(args.directory), allow_nan=False), encoding="utf-8")
+    os.replace(staging, args.directory / "result.json")
+
+
+if __name__ == "__main__":
+    # Delegate to the imported module so classes and the registry exist only once.
+    importlib.import_module("ves.jobs").main()

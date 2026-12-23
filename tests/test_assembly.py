@@ -304,32 +304,6 @@ def test_assembly_operations_need_1_1(editor):
         editor.command("define_part", part("rim"), schema_version="1.0")
 
 
-def store_version(service):
-    with service._connect() as db:
-        return db.execute("PRAGMA user_version").fetchone()[0]
-
-
-def test_1_0_store_and_receipt_still_work(editor):
-    command = editor.command("create_checkpoint", {"label": "Old"}, schema_version="1.0")
-    editor.service.submit(command)
-    reopened = ProjectService(editor.service.root)
-    assert store_version(reopened) == 1
-    assert reopened.submit(command).replayed
-    assert reopened.get_project(editor.id).schema_version == "1.0"
-    editor.revision = 1
-    snapshot = editor.do("define_part", part("rim"))
-    assert snapshot.schema_version == "1.1" and len(snapshot.checkpoints) == 1
-    assert reopened.get_project(editor.id, 1).assembly is None
-    assert store_version(ProjectService(editor.service.root)) == 2
-
-
-def test_failed_and_dry_edits_do_not_upgrade_store(editor):
-    editor.do("define_part", part("rim"), dry_run=True)
-    with pytest.raises(DomainError):
-        editor.do("attach_component", instance("x", part("none")))
-    assert store_version(editor.service) == 1
-
-
 class Strict(BaseModel):
     """Frozen copy of the 1.0 models at e97f3e1. Never update these to match new code."""
 
@@ -358,18 +332,12 @@ class Result10(Strict):
 
 
 def test_1_0_data_never_mentions_assembly(editor):
-    """A 1.0 client reads responses, and a 1.0 build reads stored rows."""
+    """A strict 1.0 client must be able to read every response for a 1.0 project."""
     command = editor.command("create_checkpoint", {"label": "Old"}, schema_version="1.0")
     result = editor.service.submit(command)
     Result10.model_validate_json(result.model_dump_json())
     Result10.model_validate_json(editor.service.submit(command).model_dump_json())
     Snapshot10.model_validate_json(editor.service.get_project(editor.id).model_dump_json())
-    with editor.service._connect() as db:
-        for (text,) in db.execute("SELECT snapshot FROM revisions"):
-            Snapshot10.model_validate_json(text)
-        for (text,) in db.execute("SELECT result FROM receipts"):
-            Result10.model_validate_json(text)
-    assert store_version(editor.service) == 1
 
 
 def test_computed_pose_may_leave_the_input_range(editor):
@@ -480,7 +448,7 @@ def test_transport_limit_fits_the_largest_part(editor):
         editor.command("define_part", {**definition, "parameters": {"note": "x" * 501}})
 
 
-def test_slow_first_open_cannot_lower_the_store_version(tmp_path, monkeypatch):
+def test_slow_first_open_keeps_the_other_writer(tmp_path, monkeypatch):
     """Another writer tries to make a 1.1 edit just after this opener reads the version."""
     root = tmp_path / "projects"
     connect = sqlite3.connect
@@ -501,7 +469,9 @@ def test_slow_first_open_cannot_lower_the_store_version(tmp_path, monkeypatch):
     monkeypatch.setattr(sqlite3, "connect", lambda *a, **k: connect(*a, factory=Slow, **k))
     service = ProjectService(root)
     raced[0].join()
-    assert store_version(service) == 2
+    with service._connect() as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 3
+    assert service.create_project(CreateProject(name="Assembly", creation_key="a"))
 
 
 def test_rotation_does_not_scale():

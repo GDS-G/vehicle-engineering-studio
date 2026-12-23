@@ -1,19 +1,35 @@
 """Local REST adapter. No separate rules and no arbitrary file/shell endpoints."""
 
+import json
 import os
 import secrets
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from ves.assembly import Finding
 from ves.capabilities import capabilities
-from ves.contracts import MAX_REQUEST_BYTES, Command, CommandResult, CreateProject, Snapshot
+from ves.contracts import (
+    MAX_REQUEST_BYTES,
+    Command,
+    CommandResult,
+    CreateProject,
+    GraphStatus,
+    Job,
+    JobRequest,
+    Snapshot,
+)
+from ves.jobs import JobRunner, JobService
 from ves.service import DomainError, ProjectService
+
+# SQLite integers are signed 64-bit.
+StoredInt = Annotated[int, Query(ge=0, le=2**63 - 1)]
 
 
 class BodyLimit:
@@ -45,11 +61,22 @@ class BodyLimit:
         return await self.app(scope, replay, send)
 
 
-def create_app(root: Path | None = None, token: str | None = None) -> FastAPI:
+def create_app(
+    root: Path | None = None, token: str | None = None, run_jobs: bool = True
+) -> FastAPI:
     token = token or os.environ.get("VES_API_TOKEN")
     if not token or len(token) < 32:
         raise ValueError("VES_API_TOKEN must contain at least 32 characters")
     store = ProjectService(root or Path(os.environ.get("VES_DATA_DIR", "Build/projects")))
+    jobs, runner = JobService(store), JobRunner(store)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        if run_jobs:
+            runner.start()
+        yield
+        runner.stop()
+
     bearer = HTTPBearer(auto_error=False)
 
     def authorize(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]):
@@ -65,12 +92,19 @@ def create_app(root: Path | None = None, token: str | None = None) -> FastAPI:
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
+        lifespan=lifespan,
     )
     app.add_middleware(BodyLimit)
 
     @app.exception_handler(DomainError)
     async def domain_error(_request: Request, error: DomainError):
         return JSONResponse(status_code=error.status, content={"error": error.as_dict()})
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(_request: Request, error: RequestValidationError):
+        # The rejected value is left out: NaN and lone surrogates cannot be encoded.
+        detail = [{"loc": e["loc"], "msg": e["msg"], "type": e["type"]} for e in error.errors()]
+        return Response(json.dumps({"detail": detail}), 422, media_type="application/json")
 
     @app.get("/v1/capabilities")
     def get_capabilities():
@@ -85,11 +119,11 @@ def create_app(root: Path | None = None, token: str | None = None) -> FastAPI:
         return store.create_project(request)
 
     @app.get("/v1/projects/{project_id}/snapshot", response_model=Snapshot)
-    def get_project(project_id: UUID, revision: int | None = Query(default=None, ge=0)):
+    def get_project(project_id: UUID, revision: StoredInt | None = None):
         return store.get_project(project_id, revision)
 
     @app.get("/v1/projects/{project_id}/findings", response_model=list[Finding])
-    def inspect_assembly(project_id: UUID, revision: int | None = Query(default=None, ge=0)):
+    def inspect_assembly(project_id: UUID, revision: StoredInt | None = None):
         return store.inspect(project_id, revision)
 
     @app.post("/v1/projects/{project_id}/commands", response_model=CommandResult)
@@ -97,5 +131,27 @@ def create_app(root: Path | None = None, token: str | None = None) -> FastAPI:
         if project_id != command.project_id:
             raise DomainError("project_mismatch", "Route and command project IDs differ")
         return store.submit(command)
+
+    @app.get("/v1/projects/{project_id}/graph", response_model=GraphStatus)
+    def graph_status(project_id: UUID, revision: StoredInt | None = None):
+        return store.graph_status(project_id, revision)
+
+    @app.post("/v1/projects/{project_id}/jobs", response_model=Job, status_code=202)
+    def submit_job(project_id: UUID, request: JobRequest):
+        if project_id != request.project_id:
+            raise DomainError("project_mismatch", "Route and job project IDs differ")
+        return jobs.submit(request)
+
+    @app.get("/v1/projects/{project_id}/jobs", response_model=list[Job])
+    def list_jobs(project_id: UUID, limit: int = Query(default=100, ge=1, le=500)):
+        return jobs.list(project_id, limit)
+
+    @app.get("/v1/jobs/{job_id}", response_model=Job)
+    def get_job(job_id: UUID):
+        return jobs.get(job_id)
+
+    @app.post("/v1/jobs/{job_id}/cancel", response_model=Job)
+    def cancel_job(job_id: UUID):
+        return jobs.cancel(job_id)
 
     return app
