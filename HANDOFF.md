@@ -2,7 +2,7 @@
 
 Claude leads VES by owner instruction dated 22 December 2026. `claude/tooling/ves-0011-integration` combines the
 reviewed PR 6, 8, 9, 10 and 11 as a base for further tasks. Nothing is merged to main or accepted by the owner.
-Review reports are on PR 7. Schema 1.2 and store version 3 are current; see ADR-006 and ADR-007.
+Review reports are on PR 7. The PR 11 upgrade change after 0cf1133 awaits retest. Schema 1.2 and store version 3 are current; see ADR-006 and ADR-007.
 PR 12 (desktop) is separate and must regenerate its types on this base.
 Next: worker limits and child process cleanup on Windows, CAD and Blender job types, project and revision lists.
 Real vehicle geometry waits for approved source art, a first vehicle and tolerances from the owner.

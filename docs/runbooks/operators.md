@@ -100,6 +100,7 @@ project to an earlier design. Do not copy a live database by copying only projec
 
 Stop every VES process before starting a newer build. Opening a version 1 or 2 store writes
 `projects.v<version>.backup.sqlite`, then upgrades to version 3. Older builds then refuse the store.
+Damaged old history stops the upgrade, names the project and leaves the old store unchanged.
 
 Restoring the backup loses all work done after the upgrade. Follow the four steps under "Store version
 3" in [ADR-007](../adr/007-durable-jobs.md). Do not copy the backup over a store that still has its

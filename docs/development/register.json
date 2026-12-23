@@ -377,7 +377,7 @@
       "reviewer": null,
       "branch": "claude/core/ves-0004-assembly-contracts",
       "base_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
-      "source_sha": "4755b00322f7ad3aba9d494b36ceefbde55ca657",
+      "source_sha": "e697b868585c4026f4fa86980226d0e3b4422775",
       "issue": null,
       "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/6",
       "dependencies": [
@@ -519,7 +519,7 @@
       "reviewer": null,
       "branch": "claude/core/ves-0008-durable-jobs",
       "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
-      "source_sha": "0cf1133205f921d73a539c724187e9f01102eb9d",
+      "source_sha": "0b6ea4f3bc46d20b0a5c46864e84d15545bf72f9",
       "issue": null,
       "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/11",
       "dependencies": [
@@ -551,7 +551,7 @@
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Owner acceptance. Review passed at 0cf1133. Next: worker limits, CAD and Blender job types and project lists on VES-0011.",
+      "next_action": "VES-0005 retest of the upgrade change after 0cf1133. Next: worker limits, CAD and Blender job types and project lists on VES-0011.",
       "base_branch": "claude/core/ves-0004-assembly-contracts"
     },
     {
@@ -565,12 +565,13 @@
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/desktop/ves-0009-desktop-shell",
-      "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+      "base_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
       "source_sha": "7eae94f5d0ff389ebaf0a1f14c657a98b8de2c34",
       "issue": null,
       "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/12",
       "dependencies": [
-        "VES-0004"
+        "VES-0004",
+        "VES-0011"
       ],
       "active_claim": true,
       "claim_id": "CLAIM-VES-0009-CLAUDE-2026-12-23",
@@ -585,7 +586,7 @@
         "fixtures/kaito-lumi-planning.json"
       ],
       "next_action": "Pass the Windows window test, then merge VES-0011 and regenerate types.",
-      "base_branch": "claude/core/ves-0004-assembly-contracts"
+      "base_branch": "claude/tooling/ves-0011-integration"
     },
     {
       "id": "VES-0010",
@@ -600,7 +601,7 @@
       "branch": "claude/tooling/ves-0010-coordination-guard",
       "base_branch": "claude/core/ves-0004-assembly-contracts",
       "base_sha": "7801ed4da3cf33d29662ca39c8459e258749211e",
-      "source_sha": "92b2581c6c1d041536413c30c625343d42a05871",
+      "source_sha": "42199a8339a7ceedf94d2ac9820a06a6847efca6",
       "issue": null,
       "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/9",
       "dependencies": [
@@ -645,9 +646,9 @@
       "branch": "claude/tooling/ves-0011-integration",
       "base_branch": "claude/tooling/ves-0010-coordination-guard",
       "base_sha": "42199a8339a7ceedf94d2ac9820a06a6847efca6",
-      "source_sha": "7e66a69ad4fd2e82e563c91ea7a4c4c26d0ee097",
+      "source_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
       "issue": null,
-      "pr": null,
+      "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/13",
       "dependencies": [
         "VES-0006",
         "VES-0007",
@@ -675,6 +676,96 @@
         "fixtures/kaito-lumi-planning.json"
       ],
       "next_action": "Independent review of the combined tree."
+    },
+    {
+      "id": "VES-0012",
+      "title": "Worker limits, CAD and Blender job types, project lists",
+      "system": "core",
+      "milestones": [
+        "M02",
+        "M03"
+      ],
+      "status": "claimed",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/core/ves-0012-generator-jobs",
+      "base_branch": "claude/tooling/ves-0011-integration",
+      "base_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
+      "source_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0011"
+      ],
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0012-CLAUDE-2026-12-23",
+      "permitted_paths": [
+        "src/ves/process.py",
+        "src/ves/jobs.py",
+        "src/ves/service.py",
+        "src/ves/contracts.py",
+        "src/ves/api.py",
+        "src/ves/cli.py",
+        "src/ves/mcp.py",
+        "src/ves/capabilities.py",
+        "src/ves/cad/",
+        "contracts/",
+        "tests/cad/",
+        "tests/test_process.py",
+        "tests/test_jobs.py",
+        "tests/test_core.py",
+        "tests/test_adapters.py",
+        "docs/adr/007-durable-jobs.md",
+        "docs/runbooks/cad.md",
+        "docs/runbooks/operators.md"
+      ],
+      "protected_paths": [
+        "uv.lock",
+        "pyproject.toml",
+        "src/ves/mesh/",
+        "workers/",
+        "fixtures/kaito-lumi-planning.json"
+      ],
+      "next_action": "Worker limits and child process cleanup first, then project lists and job types."
+    },
+    {
+      "id": "VES-0013",
+      "title": "Package the Blender worker and test CAD parts end to end",
+      "system": "mesh",
+      "milestones": [
+        "M01",
+        "M03"
+      ],
+      "status": "claimed",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/mesh/ves-0013-bridge-packaging",
+      "base_branch": "claude/tooling/ves-0011-integration",
+      "base_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
+      "source_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0011"
+      ],
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0013-CLAUDE-2026-12-23",
+      "permitted_paths": [
+        "workers/",
+        "src/ves/mesh/",
+        "tests/mesh/",
+        "docs/runbooks/blender.md",
+        ".github/workflows/blender.yml",
+        "pyproject.toml"
+      ],
+      "protected_paths": [
+        "uv.lock",
+        "src/ves/jobs.py",
+        "src/ves/cad/",
+        "contracts/",
+        "fixtures/kaito-lumi-planning.json"
+      ],
+      "next_action": "Ship the worker script in the wheel; export the CAD rim and loft from their BREP files."
     }
   ]
 }
