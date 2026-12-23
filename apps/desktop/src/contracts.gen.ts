@@ -39,6 +39,8 @@ export interface Contracts {
   SocketRef: SocketRef;
   SourceArtifact: SourceArtifact;
   Transform: Transform;
+  VehicleCheck: VehicleCheck;
+  VehicleItem: VehicleItem;
   VehicleSpec: VehicleSpec;
 }
 export interface Artifact {
@@ -448,12 +450,15 @@ export interface GraphStatus {
 }
 /**
  * succeeded, failed and cancelled are final. new_revision is set only if a job committed.
+ *
+ * checks is only there for a finished job that checks what it built. Nothing but pass is passed.
  */
 export interface Job {
   artifacts?: JobArtifact[];
   attempts: number;
   base_revision: number;
   cancel_requested: boolean;
+  checks?: ("pass" | "incomplete" | "fail") | null;
   created_at: string;
   error?: JobError | null;
   finished_at?: string | null;
@@ -522,4 +527,28 @@ export interface RevisionSummary {
   created_at: string | null;
   operation: string | null;
   revision: number;
+}
+/**
+ * What a vehicle build of one revision would lack or assume, without building anything.
+ *
+ * complete is false for the quick answer: planning can find more, above all assumptions.
+ */
+export interface VehicleCheck {
+  assumptions?: VehicleItem[];
+  buildable: boolean;
+  complete: boolean;
+  conflicts?: VehicleItem[];
+  left_out?: VehicleItem[];
+  missing?: VehicleItem[];
+  revision: number;
+  unsuitable_folder?: string | null;
+}
+/**
+ * One thing a vehicle build lacks, assumes or finds. The sentence is ready to show.
+ */
+export interface VehicleItem {
+  code: string;
+  field?: string | null;
+  part?: string | null;
+  sentence: string;
 }

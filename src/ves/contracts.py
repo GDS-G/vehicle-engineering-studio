@@ -340,6 +340,31 @@ class JobRequest(Contract):
         return self
 
 
+class VehicleItem(Contract):
+    """One thing a vehicle build lacks, assumes or finds. The sentence is ready to show."""
+
+    code: str
+    sentence: str
+    field: str | None = None  # A key of the vehicle specification, or for example outline:side.
+    part: str | None = None
+
+
+class VehicleCheck(Contract):
+    """What a vehicle build of one revision would lack or assume, without building anything.
+
+    complete is false for the quick answer: planning can find more, above all assumptions.
+    """
+
+    revision: int
+    buildable: bool
+    complete: bool
+    unsuitable_folder: str | None = None
+    missing: list[VehicleItem] = Field(default_factory=list)
+    assumptions: list[VehicleItem] = Field(default_factory=list)
+    conflicts: list[VehicleItem] = Field(default_factory=list)
+    left_out: list[VehicleItem] = Field(default_factory=list)
+
+
 class JobError(Contract):
     code: str
     message: str
@@ -352,7 +377,10 @@ class JobArtifact(Contract):
 
 
 class Job(Contract):
-    """succeeded, failed and cancelled are final. new_revision is set only if a job committed."""
+    """succeeded, failed and cancelled are final. new_revision is set only if a job committed.
+
+    checks is only there for a finished job that checks what it built. Nothing but pass is passed.
+    """
 
     job_id: UUID
     project_id: UUID
@@ -374,6 +402,9 @@ class Job(Contract):
     artifacts: list[JobArtifact] = Field(default_factory=list)
     new_revision: int | None = None
     replayed: bool = False
+    checks: Literal["pass", "incomplete", "fail"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 def contract_schema() -> dict:
@@ -400,6 +431,7 @@ def contract_schema() -> dict:
                 GraphStatus,
                 JobRequest,
                 Job,
+                VehicleCheck,
             )
         },
     }

@@ -1,0 +1,313 @@
+"""The vehicle-build job against a stand-in for the generator of VES-0026.
+
+The stand-in has the agreed functions and writes small text files. It proves how the job, its check
+and its files behave, and nothing about real geometry.
+"""
+
+import json
+import subprocess
+import sys
+import time
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+
+import ves.generators
+from ves import jobs as module
+from ves.api import create_app
+from ves.backup import create_backup, restore_backup
+from ves.capabilities import capabilities
+from ves.contracts import Command, CreateProject, JobRequest
+from ves.jobs import JobRunner, JobService
+from ves.service import DomainError, ProjectService
+from ves.vehicle_job import slug, vehicle_check
+
+# The name of the vehicle chooses how the stand-in behaves.
+STAND_IN = """
+import json, time
+from types import SimpleNamespace as Record
+from pydantic import BaseModel
+from ves.generators.build import GeneratorError
+
+class Item(BaseModel):
+    code: str
+    field: str | None = None
+    part: str | None = None
+    sentence: str
+
+def project_blueprint(spec, outlines, slug):
+    return Record(purpose="preliminary_test", spec=spec, outlines=outlines, slug=slug)
+
+def quick_check(blueprint, plan=True):
+    missing = []
+    if blueprint.spec.wheelbase_mm is None:
+        missing = [Item(code="missing", field="wheelbase_mm", sentence="The wheelbase is missing")]
+    assumed = [Item(code="assumed", part="body", sentence="The glass angle is assumed")]
+    return Record(buildable=not missing, missing=missing, assumptions=assumed if plan else [],
+                  conflicts=[], left_out=[])
+
+def unsuitable_folder(purpose, folder):
+    if any((f / "git-stand-in").exists() for f in (folder, *folder.parents)):
+        return "Keep real vehicles outside any Git checkout"
+
+def build_vehicle(blueprint, output, timeout_s):
+    output.mkdir()
+    name = blueprint.slug
+    if name == "refused":
+        raise GeneratorError("purpose_refused", "Not this one")
+    if name == "slow":
+        time.sleep(60)
+    parts = ["frame"] if name == "fail" else ["frame", "body"]
+    for part in parts:
+        (output / f"{part}.step").write_text(part)
+    for file in ("assembly.step", "vehicle.glb"):
+        (output / file).write_text(" ".join(parts))
+    spec = blueprint.spec
+    report = {"result": name if name in ("fail", "incomplete", "odd") else "pass", "parts": parts,
+              "tracks": [spec.front_track_mm, spec.rear_track_mm], "timeout_s": timeout_s,
+              "outlines": len(blueprint.outlines), "lost": name == "lost"}
+    (output / "report.json").write_text(json.dumps(report))
+    return report
+
+def summary(report):
+    files = {"assembly": "assembly.step", "glb": "vehicle.glb", "report": "report.json"}
+    if report["lost"]:
+        files["blueprint"] = "blueprint.json"
+    parts = [{"name": p, "files": {"step": f"{p}.step" if p in report["parts"] else None}}
+             for p in ("frame", "body")]
+    return {**report, "parts": parts, "files": files}
+"""
+SIZES = (
+    "length_mm", "width_mm", "height_mm", "wheelbase_mm", "front_overhang_mm", "rear_overhang_mm",
+    "track_mm", "rim_diameter_in",
+)  # fmt: skip
+TOKEN = "t" * 32
+
+
+class Vehicle:
+    def __init__(self, root):
+        self.service = ProjectService(root)
+        self.jobs = JobService(self.service)
+        self.id = self.service.create_project(CreateProject(name="V", creation_key="v")).project_id
+        self.revision, self.vehicle_id = 0, str(uuid4())
+
+    def save(self, name="Invented", **values):
+        values = {"wheelbase_mm": 2700, "front_track_mm": 1500, "rear_track_mm": 1520, **values}
+        spec = {
+            "vehicle_id": self.vehicle_id,
+            "name": name,
+            "unknown_reasons": dict.fromkeys(SIZES, "Not supplied"),
+            "provenance": "Invented for a test",
+            **values,
+        }
+        command = {
+            "schema_version": "1.4",
+            "project_id": self.id,
+            "base_revision": self.revision,
+            "idempotency_key": str(uuid4()),
+            "operation": "set_vehicle_spec",
+            "args": spec,
+        }
+        self.revision = self.service.submit(Command.model_validate(command)).new_revision
+
+    def submit(self, key="build", **changes):
+        request = {
+            "project_id": self.id,
+            "base_revision": self.revision,
+            "idempotency_key": key,
+            "job_type": "vehicle-build",
+            **changes,
+        }
+        return self.jobs.submit(JobRequest.model_validate(request))
+
+    def build(self, **changes):
+        job = self.submit(**changes)
+        JobRunner(self.service, poll_s=0.02).run_until_idle()
+        return self.jobs.get(job.job_id)
+
+
+@pytest.fixture
+def stand_in(tmp_path, monkeypatch):
+    """Puts the stand-in where the generator will be, here and in the worker process."""
+    folder = tmp_path / "stand-in"
+    folder.mkdir()
+    (folder / "vehicle.py").write_text(STAND_IN, encoding="utf-8")
+    line = f"import ves.generators\nves.generators.__path__.insert(0, {str(folder)!r})\n"
+    (folder / "sitecustomize.py").write_text(line, encoding="utf-8")
+    monkeypatch.setattr(ves.generators, "__path__", [str(folder), *ves.generators.__path__])
+    monkeypatch.delitem(sys.modules, "ves.generators.vehicle", raising=False)
+    environment = module.worker_environment
+    monkeypatch.setattr(
+        module, "worker_environment", lambda: {**environment(), "PYTHONPATH": str(folder)}
+    )
+    yield
+    sys.modules.pop("ves.generators.vehicle", None)
+    if hasattr(ves.generators, "vehicle"):
+        del ves.generators.vehicle
+
+
+@pytest.fixture
+def vehicle(tmp_path, stand_in):
+    return Vehicle(tmp_path / "projects")
+
+
+def refused(code, call, *args, **changes):
+    with pytest.raises(DomainError) as error:
+        call(*args, **changes)
+    assert error.value.code == code, error.value.message
+    return error.value.message
+
+
+def listed():
+    return next(k for k in capabilities()["job_types"] if k["name"] == "vehicle-build")
+
+
+def test_the_job_has_its_own_limits(stand_in):
+    kind = listed()
+    assert (kind["timeout_s"], kind["file_limit_bytes"]) == (900, 64 * 1024**2)
+
+
+def test_a_missing_generator_makes_the_job_unavailable(tmp_path, monkeypatch):
+    monkeypatch.setattr("ves.vehicle_job.GENERATOR", "ves.generators.not_there")
+    vehicle = Vehicle(tmp_path / "projects")
+    vehicle.save()
+    assert listed()["available"] is False and "generator" in listed()["missing"]
+    refused("adapter_unavailable", vehicle.submit)
+    refused("adapter_unavailable", vehicle_check, vehicle.service, vehicle.id)
+
+
+@pytest.mark.parametrize("name", ["pass", "incomplete", "fail"])
+def test_every_finished_build_delivers_its_files(vehicle, name):
+    vehicle.save(name)
+    job = vehicle.build()
+    assert (job.status, job.checks, job.error) == ("succeeded", name, None)
+    files = {"assembly.step", "vehicle.glb", "report.json", "frame.step", "body.step"}
+    assert {a.name for a in job.artifacts} == (files - {"body.step"} if name == "fail" else files)
+    assert job.new_revision is None
+    assert vehicle.service.get_project(vehicle.id).revision == vehicle.revision
+
+
+def test_the_worker_gets_the_saved_revision_and_not_a_later_one(vehicle):
+    vehicle.save()
+    job = vehicle.submit()
+    vehicle.save(front_track_mm=1600)
+    JobRunner(vehicle.service, poll_s=0.02).run_until_idle()
+    report = vehicle.jobs.get(job.job_id).report
+    assert (report["tracks"], report["timeout_s"]) == ([1500, 1520], 900)
+
+
+@pytest.mark.parametrize(
+    ("name", "code"),
+    [("refused", "purpose_refused"), ("odd", "invalid_report"), ("lost", "invalid_output")],
+)
+def test_a_broken_build_fails_without_files(vehicle, name, code):
+    vehicle.save(name)
+    job = vehicle.build()
+    assert (job.status, job.error.code, job.artifacts) == ("failed", code, [])
+    assert job.checks is None and "checks" not in job.model_dump()
+
+
+def test_a_slow_build_can_be_stopped(vehicle):
+    vehicle.save("slow")
+    assert vehicle.build(key="limit", timeout_s=3).error.code == "timeout"
+    runner = JobRunner(vehicle.service, poll_s=0.02)
+    job = vehicle.submit("cancel")
+    runner.start()
+    try:
+        deadline = time.monotonic() + 20
+        while vehicle.jobs.get(job.job_id).status == "queued" and time.monotonic() < deadline:
+            time.sleep(0.02)
+        vehicle.jobs.cancel(job.job_id)
+        while vehicle.jobs.get(job.job_id).status == "running" and time.monotonic() < deadline:
+            time.sleep(0.02)
+    finally:
+        runner.stop()
+    assert vehicle.jobs.get(job.job_id).status == "cancelled"
+
+
+def test_a_job_that_can_only_fail_is_refused_at_once(vehicle, tmp_path):
+    assert "no vehicle specification" in refused("nothing_to_build", vehicle.submit)
+    vehicle.save(wheelbase_mm=None)
+    assert "wheelbase" in refused("nothing_to_build", vehicle.submit)
+    vehicle.save()
+    job = vehicle.submit()
+    (tmp_path / "git-stand-in").mkdir()
+    assert "Git" in refused("unsuitable_folder", vehicle.submit, "other")
+    assert vehicle.submit().job_id == job.job_id  # A retry still finds its job.
+    with pytest.raises(ValidationError):
+        vehicle.submit("params", params=None)
+    (tmp_path / "git-stand-in").rmdir()
+    refused("invalid_params", vehicle.submit, "params", params={"colour": "red"})
+
+
+def test_a_graph_node_cannot_build_a_vehicle(vehicle):
+    vehicle.save()
+    node = {"node_id": "all", "kind": "cad", "generator": "vehicle-build", "generator_version": "1"}
+    command = {
+        "schema_version": "1.2",
+        "project_id": vehicle.id,
+        "base_revision": vehicle.revision,
+        "idempotency_key": "node",
+        "operation": "define_node",
+        "args": node,
+    }
+    vehicle.service.submit(Command.model_validate(command))
+    vehicle.revision += 1
+    refused("unsupported_job", vehicle.submit, job_type=None, node_id="all")
+
+
+def test_the_check_answers_over_every_route(vehicle, tmp_path):
+    vehicle.save(wheelbase_mm=None)
+    vehicle.save()
+    url = f"/v1/projects/{vehicle.id}/vehicle-check"
+    with TestClient(create_app(tmp_path / "projects", TOKEN, run_jobs=False)) as client:
+        assert client.get(url).status_code == 403
+        client.headers["Authorization"] = f"Bearer {TOKEN}"
+        quick = client.get(url).json()
+        assert (quick["revision"], quick["buildable"], quick["complete"]) == (2, True, False)
+        assert quick["assumptions"] == [] and quick["unsuitable_folder"] is None
+        planned = client.get(url, params={"plan": True}).json()
+        assert planned["complete"] and planned["assumptions"][0]["part"] == "body"
+        old = client.get(url, params={"revision": 1}).json()
+        assert not old["buildable"] and old["missing"][0]["field"] == "wheelbase_mm"
+        assert client.get(url, params={"revision": 9}).status_code == 404
+    assert vehicle.jobs.list(vehicle.id) == []
+
+
+def test_an_unsuitable_folder_is_named_by_the_check(vehicle, tmp_path):
+    vehicle.save()
+    (tmp_path / "git-stand-in").mkdir()
+    found = vehicle_check(vehicle.service, vehicle.id)
+    assert found.buildable and "Git" in found.unsuitable_folder
+
+
+def test_an_empty_project_needs_a_specification(vehicle):
+    found = vehicle_check(vehicle.service, vehicle.id)
+    assert (found.buildable, found.missing[0].code) == (False, "no_specification")
+
+
+def test_the_command_line_check(tmp_path):
+    vehicle = Vehicle(tmp_path / "projects")
+    command = [sys.executable, "-m", "ves.cli", "--data-dir", str(tmp_path / "projects")]
+    done = subprocess.run(
+        [*command, "vehicle-check", str(vehicle.id)], capture_output=True, text=True, check=True
+    )
+    assert json.loads(done.stdout)["missing"][0]["code"] == "no_specification"
+
+
+def test_a_finished_build_survives_a_backup(vehicle, tmp_path):
+    vehicle.save("incomplete")
+    job = vehicle.build()
+    create_backup(vehicle.service.root, tmp_path / "saved.zip")
+    restore_backup(tmp_path / "saved.zip", tmp_path / "restored")
+    assert JobService(ProjectService(tmp_path / "restored")).get(job.job_id) == job
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("Kombi 200 L", "kombi-200-l"), ("Ärger", "rger"), ("車", "vehicle"), ("a" * 200, "a" * 80)],
+)
+def test_any_name_gives_a_slug(name, expected):
+    assert slug(name) == expected

@@ -27,6 +27,7 @@ from uuid import UUID, uuid4
 
 from pydantic import Field, StrictBool, ValidationError
 
+from ves import vehicle_job
 from ves.assembly import Assembly, Contract
 from ves.cad import CadReport, Recipe, part_definition, part_provenance
 from ves.contracts import Command, GraphNode, Job, JobArtifact, JobRequest, Label, Snapshot
@@ -70,6 +71,8 @@ class JobContext:
     artifact_root: Path | None = None
     assembly: Assembly | None = None
     base_revision: int | None = None
+    project: Snapshot | None = None
+    timeout_s: int | None = None
 
     def artifact(self, artifact_id: str) -> bytes:
         return ArtifactStore(self.artifact_root).get(artifact_id)
@@ -86,6 +89,8 @@ class JobType:
     the project already holds the result, and raises DomainError when the job can never commit.
     With uses_assembly the worker gets the assembly of the job's base revision, and check_assembly
     may refuse it at submission. check_ready names what this computer lacks, beyond requires.
+    With uses_project the worker gets the whole project at that revision, and check_project gets it
+    with the store folder. reports_checks takes Job.checks from "result" in the report.
     timeout_s applies when the request names none. artifact_bytes limits each output file.
     """
 
@@ -103,6 +108,9 @@ class JobType:
     uses_assembly: bool = False
     check_assembly: Callable[[Assembly | None], None] | None = None
     check_ready: Callable[[], str | None] | None = None
+    uses_project: bool = False
+    check_project: Callable[[Snapshot, Path], None] | None = None
+    reports_checks: bool = False
 
     def missing(self) -> str | None:
         if self.requires is not None:
@@ -246,6 +254,24 @@ register(
     )
 )
 
+register(
+    JobType(
+        "vehicle-build",
+        "1",
+        NoParams,
+        "ves.vehicle_job:build",
+        "Build and check the vehicle of one project revision from its sizes and outlines",
+        requires="build123d",
+        memory_bytes=5 * GIB,  # The parts are built one after the other, each with up to 4 GiB.
+        timeout_s=900,
+        artifact_bytes=ArtifactStore.MAX,
+        check_ready=vehicle_job.check_ready,
+        uses_project=True,
+        check_project=vehicle_job.check_project,
+        reports_checks=True,
+    )
+)
+
 
 # --- Requests ------------------------------------------------------------------------------------
 
@@ -267,6 +293,7 @@ class JobService:
         def load(value):
             return None if value is None else json.loads(value)
 
+        report, kind = load(row[16]), JOB_TYPES.get(row[3])
         return Job(
             job_id=row[0],
             project_id=row[1],
@@ -284,10 +311,11 @@ class JobService:
             started_at=row[13],
             finished_at=row[14],
             error=load(row[15]),
-            report=load(row[16]),
+            report=report,
             artifacts=load(row[17]) or [],
             new_revision=row[18],
             replayed=replayed,
+            checks=report.get("result") if report and kind and kind.reports_checks else None,
         )
 
     def _get(self, db, job_id: UUID, replayed=False) -> Job:
@@ -354,8 +382,8 @@ class JobService:
             kind = JOB_TYPES.get(job_type)
             if kind is None:
                 raise DomainError("unsupported_job", f"{job_type} is not an allowed job type")
-            if request.node_id is not None and kind.uses_assembly:
-                # A node's fingerprint does not cover the assembly, so it would stay clean too long.
+            if request.node_id is not None and (kind.uses_assembly or kind.uses_project):
+                # A node's fingerprint does not cover the project, so it would stay clean too long.
                 raise DomainError("unsupported_job", f"{job_type} cannot build a graph node")
             if request.node_id is not None and node.generator_version != kind.version:
                 raise DomainError(
@@ -373,6 +401,8 @@ class JobService:
             missing = kind.missing()
             if missing:
                 raise DomainError("adapter_unavailable", missing, 503)
+            if kind.check_project:
+                kind.check_project(current, self.projects.root)
             chosen = "timeout_s" in request.model_fields_set
             timeout_s = request.timeout_s if chosen else kind.timeout_s
             job_id = str(uuid4())
@@ -611,12 +641,17 @@ class JobRunner:
             "params": json.loads(job.params),
             "attempt": job.attempts,
             "base_revision": job.base_revision,
+            "timeout_s": job.timeout_s,
             "artifact_root": str(self.projects.artifacts.root),
             **inputs,
         }
-        if kind.uses_assembly:  # Revisions never change, so this is what the job was queued for.
+        if kind.uses_assembly or kind.uses_project:
+            # Revisions never change, so this is what the job was queued for.
             source = self.projects.get_project(UUID(job.project_id), job.base_revision)
-            request["assembly"] = source.assembly and source.assembly.model_dump(mode="json")
+            if kind.uses_project:
+                request["project"] = source.model_dump(mode="json")
+            else:
+                request["assembly"] = source.assembly and source.assembly.model_dump(mode="json")
         (directory / "request.json").write_text(canonical(request), encoding="utf-8")
         try:
             with (directory / "worker.log").open("wb") as log:
@@ -815,6 +850,8 @@ def work(directory: Path) -> dict:
             artifact_root=Path(request["artifact_root"]),
             base_revision=request.get("base_revision"),
             assembly=(a := request.get("assembly")) and Assembly.model_validate(a),
+            project=(p := request.get("project")) and Snapshot.model_validate(p),
+            timeout_s=request.get("timeout_s"),
         )
         return {"report": getattr(importlib.import_module(module), function)(context)}
     except JobFailure as error:
