@@ -1,0 +1,377 @@
+"""Typed, bounded CAD recipes. Data only: no expressions, code, file paths or commands.
+
+Units and frame follow ADR-002: millimetres, radians, right-handed X forward, Y left, Z up.
+Profiles are drawn in the local XY plane of their placement. Placements use the assembly
+Transform convention, so no second rotation convention exists in VES.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import Field, StrictBool, StrictInt, StrictStr, model_validator
+
+from ves.assembly import Contract, Finite, Revision, Slug, Socket, Text, Transform
+
+RECIPE_VERSION = "ves.cad.recipe.v1"
+MAX_COORDINATE_MM = 50_000.0
+MIN_LENGTH_MM = 0.01
+MAX_STEPS = 128
+MAX_POINTS = 256  # Per profile or path.
+MAX_TOTAL_POINTS = 4096
+MAX_SECTIONS = 32
+MAX_TOOLS = 64
+MAX_COPIES = 64
+MAX_RECIPE_BYTES = 1024 * 1024
+
+StepId = Annotated[str, Field(pattern=r"^[a-z0-9]+(?:[-_][a-z0-9]+)*$", max_length=64)]
+Position = Annotated[float, Field(ge=-MAX_COORDINATE_MM, le=MAX_COORDINATE_MM, allow_inf_nan=False)]
+Length = Annotated[float, Field(ge=MIN_LENGTH_MM, le=MAX_COORDINATE_MM, allow_inf_nan=False)]
+Point2 = tuple[Position, Position]
+Point3 = tuple[Position, Position, Position]
+Direction = tuple[Finite, Finite, Finite]
+
+
+def _check_unit(vector: Direction, label: str):
+    if not math.isclose(math.hypot(*vector), 1.0, abs_tol=1e-6):
+        raise ValueError(f"{label} must be a unit vector")
+
+
+def _check_spacing(points, label: str):
+    for index, (a, b) in enumerate(zip(points, points[1:], strict=False)):
+        if math.dist(a, b) < MIN_LENGTH_MM:
+            raise ValueError(f"{label} points {index} and {index + 1} are closer than 0.01 mm")
+
+
+def _cross(o, a, b) -> float:
+    return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+
+def _segments_touch(a, b, c, d) -> bool:
+    def on(p, q, r):
+        return min(p[0], q[0]) <= r[0] <= max(p[0], q[0]) and min(p[1], q[1]) <= r[1] <= max(
+            p[1], q[1]
+        )
+
+    d1, d2, d3, d4 = _cross(c, d, a), _cross(c, d, b), _cross(a, b, c), _cross(a, b, d)
+    if ((d1 > 0) != (d2 > 0)) and ((d3 > 0) != (d4 > 0)) and 0 not in (d1, d2, d3, d4):
+        return True
+    return (
+        (d1 == 0 and on(c, d, a))
+        or (d2 == 0 and on(c, d, b))
+        or (d3 == 0 and on(a, b, c))
+        or (d4 == 0 and on(a, b, d))
+    )
+
+
+class Rectangle(Contract):
+    kind: Literal["rectangle"]
+    width: Length
+    height: Length
+    center: Point2 = (0.0, 0.0)
+
+
+class Circle(Contract):
+    kind: Literal["circle"]
+    radius: Length
+    center: Point2 = (0.0, 0.0)
+
+
+class Ellipse(Contract):
+    kind: Literal["ellipse"]
+    x_radius: Length
+    y_radius: Length
+    center: Point2 = (0.0, 0.0)
+
+
+class Polygon(Contract):
+    """Closed automatically from the last point to the first."""
+
+    kind: Literal["polygon"]
+    points: Annotated[list[Point2], Field(min_length=3, max_length=MAX_POINTS)]
+
+    @model_validator(mode="after")
+    def check_shape(self):
+        ring = [*self.points, self.points[0]]
+        _check_spacing(ring, "Polygon")
+        area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:], strict=False)) / 2
+        if abs(area) < MIN_LENGTH_MM**2:
+            raise ValueError("Polygon encloses no area")
+        count = len(self.points)
+        for i in range(count):
+            for j in range(i + 2, count):
+                if i == 0 and j == count - 1:
+                    continue
+                if _segments_touch(ring[i], ring[i + 1], ring[j], ring[j + 1]):
+                    raise ValueError(f"Polygon edges {i} and {j} cross or touch")
+        return self
+
+
+class LineTo(Contract):
+    kind: Literal["line"]
+    to: Point2
+
+
+class ArcTo(Contract):
+    kind: Literal["arc"]
+    through: Point2
+    to: Point2
+
+
+class SplineTo(Contract):
+    """Interpolating curve through each point in order, ending at `to`."""
+
+    kind: Literal["spline"]
+    through: Annotated[list[Point2], Field(min_length=1, max_length=MAX_POINTS)]
+    to: Point2
+
+
+class CurveProfile(Contract):
+    """Open chain of segments that must return exactly to `start`."""
+
+    kind: Literal["curve"]
+    start: Point2
+    segments: Annotated[
+        list[Annotated[LineTo | ArcTo | SplineTo, Field(discriminator="kind")]],
+        Field(min_length=2, max_length=MAX_POINTS),
+    ]
+
+    @model_validator(mode="after")
+    def check_chain(self):
+        current = self.start
+        for index, segment in enumerate(self.segments):
+            points = [current, segment.to]
+            if segment.kind == "arc":
+                points = [current, segment.through, segment.to]
+                if abs(_cross(*points)) < MIN_LENGTH_MM**2:
+                    raise ValueError(f"Arc segment {index} has three points on one line")
+            elif segment.kind == "spline":
+                points = [current, *segment.through, segment.to]
+            _check_spacing(points, f"Segment {index}")
+            current = segment.to
+        if current != self.start:
+            raise ValueError("Curve profile must end exactly at its start point")
+        return self
+
+
+Profile = Annotated[
+    Rectangle | Circle | Ellipse | Polygon | CurveProfile, Field(discriminator="kind")
+]
+
+
+class Axis(Contract):
+    origin: Point3 = (0.0, 0.0, 0.0)
+    direction: Direction
+
+    @model_validator(mode="after")
+    def check_axis(self):
+        _check_unit(self.direction, "Axis direction")
+        return self
+
+
+class Extrude(Contract):
+    """Extrude along the placement's local +Z."""
+
+    op: Literal["extrude"]
+    id: StepId
+    profile: Profile
+    placement: Transform = Transform()
+    distance: Length
+
+
+class Revolve(Contract):
+    """The axis is in the part frame, must lie in the profile plane and must not cross it."""
+
+    op: Literal["revolve"]
+    id: StepId
+    profile: Profile
+    placement: Transform = Transform()
+    axis: Axis
+    angle_rad: Annotated[float, Field(gt=1e-3, le=2 * math.pi, allow_inf_nan=False)] = 2 * math.pi
+
+
+class Section(Contract):
+    profile: Profile
+    placement: Transform
+
+
+def _signature(profile: Profile):
+    if profile.kind == "polygon":
+        return "polygon", len(profile.points)
+    if profile.kind == "curve":
+        return "curve", *(s.kind for s in profile.segments)
+    return (profile.kind,)
+
+
+class Loft(Contract):
+    op: Literal["loft"]
+    id: StepId
+    sections: Annotated[list[Section], Field(min_length=2, max_length=MAX_SECTIONS)]
+    ruled: StrictBool = False
+
+    @model_validator(mode="after")
+    def check_sections(self):
+        if len({_signature(s.profile) for s in self.sections}) != 1:
+            raise ValueError("Loft sections must share one profile kind and segment layout")
+        return self
+
+
+class Path3(Contract):
+    kind: Literal["polyline", "spline"]
+    points: Annotated[list[Point3], Field(min_length=2, max_length=MAX_POINTS)]
+
+    @model_validator(mode="after")
+    def check_points(self):
+        _check_spacing(self.points, "Path")
+        if self.points[0] == self.points[-1]:
+            raise ValueError("Closed sweep paths are not supported")
+        return self
+
+
+class Sweep(Contract):
+    """The profile origin sits on the path start, facing along it. x_axis fixes its roll."""
+
+    op: Literal["sweep"]
+    id: StepId
+    profile: Profile
+    path: Path3
+    x_axis: Direction
+
+    @model_validator(mode="after")
+    def check_roll(self):
+        _check_unit(self.x_axis, "x_axis")
+        return self
+
+
+class Boolean(Contract):
+    op: Literal["union", "cut", "intersect"]
+    id: StepId
+    target: StepId
+    tools: Annotated[list[StepId], Field(min_length=1, max_length=MAX_TOOLS)]
+
+
+class EdgeSelector(Contract):
+    """Edges lying wholly inside a part-frame box. Kernel edge indices are never used.
+
+    expected_count makes a changed topology fail instead of silently selecting other edges.
+    """
+
+    minimum_mm: Point3
+    maximum_mm: Point3
+    curve: Literal["any", "line", "circle"] = "any"
+    expected_count: Annotated[int, Field(ge=1, le=512, strict=True)]
+
+    @model_validator(mode="after")
+    def check_order(self):
+        if any(a > b for a, b in zip(self.minimum_mm, self.maximum_mm, strict=True)):
+            raise ValueError("Edge region minimum cannot exceed maximum")
+        return self
+
+
+class EdgeTreatment(Contract):
+    """size is the fillet radius or the equal chamfer setback."""
+
+    op: Literal["fillet", "chamfer"]
+    id: StepId
+    target: StepId
+    edges: EdgeSelector
+    size: Length
+
+
+class Place(Contract):
+    op: Literal["place"]
+    id: StepId
+    target: StepId
+    transform: Transform
+
+
+class PolarArray(Contract):
+    """Evenly spaced copies over a full turn, joined into one step. Copy 0 is the target."""
+
+    op: Literal["polar_array"]
+    id: StepId
+    target: StepId
+    axis: Axis
+    count: Annotated[int, Field(ge=2, le=MAX_COPIES, strict=True)]
+
+
+Step = Annotated[
+    Extrude | Revolve | Loft | Sweep | Boolean | EdgeTreatment | Place | PolarArray,
+    Field(discriminator="op"),
+]
+
+
+def inputs(step: Step) -> list[str]:
+    if step.op in ("union", "cut", "intersect"):
+        return [step.target, *step.tools]
+    return [step.target] if hasattr(step, "target") else []
+
+
+def _points(profile: Profile) -> int:
+    if profile.kind == "polygon":
+        return len(profile.points)
+    if profile.kind == "curve":
+        return sum(len(getattr(s, "through", ())) + 1 for s in profile.segments)
+    return 1
+
+
+class Recipe(Contract):
+    """One part. The last step is the result.
+
+    purpose admits synthetic tests only. Vehicle geometry stays blocked until the owner approves
+    source references, and that gate must be added here deliberately with its evidence.
+    parameters record what a generator was given. They do not drive the steps.
+    """
+
+    schema_version: Literal["ves.cad.recipe.v1"] = RECIPE_VERSION
+    purpose: Literal["synthetic_test"]
+    part_id: UUID
+    revision: Revision = 1
+    slug: Slug
+    family: Slug
+    provenance: Text
+    parameters: Annotated[
+        dict[Slug, StrictBool | StrictInt | Finite | StrictStr], Field(max_length=256)
+    ] = Field(default_factory=dict)
+    steps: Annotated[list[Step], Field(min_length=1, max_length=MAX_STEPS)]
+    expected_solids: Annotated[int, Field(ge=1, le=64, strict=True)] = 1
+    sockets: Annotated[list[Socket], Field(max_length=256)] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def check_graph(self):
+        known, used, points = set(), set(), 0
+        for step in self.steps:
+            if step.id in known:
+                raise ValueError(f"Duplicate step ID: {step.id}")
+            references = inputs(step)
+            if len(set(references)) != len(references):
+                raise ValueError(f"Step {step.id} uses the same input twice")
+            for name in references:
+                if name not in known:
+                    raise ValueError(f"Step {step.id} uses {name}, which is not an earlier step")
+            known.add(step.id)
+            used.update(references)
+            if step.op == "loft":
+                points += sum(_points(s.profile) for s in step.sections)
+            elif hasattr(step, "profile"):
+                points += _points(step.profile)
+                points += len(step.path.points) if step.op == "sweep" else 0
+        unused = [s.id for s in self.steps[:-1] if s.id not in used]
+        if unused:
+            raise ValueError(f"Steps never reach the result: {unused}")
+        if points > MAX_TOTAL_POINTS:
+            raise ValueError(f"Recipe has {points} points; the limit is {MAX_TOTAL_POINTS}")
+        for field in ("socket_id", "name"):
+            if len({getattr(s, field) for s in self.sockets}) != len(self.sockets):
+                raise ValueError(f"Duplicate socket {field}")
+        return self
+
+
+def recipe_digest(recipe: Recipe) -> str:
+    """Digest of the validated content, independent of source formatting and key order."""
+    text = json.dumps(recipe.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()

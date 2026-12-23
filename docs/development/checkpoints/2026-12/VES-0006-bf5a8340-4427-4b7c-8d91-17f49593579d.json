@@ -1,0 +1,66 @@
+{
+  "task_id": "VES-0006",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Added src/ves/cad: typed bounded recipes, an isolated subprocess worker (ves.cad.worker.run_recipe), verified STEP and BREP read-back, PartDefinition output, and synthetic box, rim and loft fixtures. No shared contract, dependency or existing module changed.",
+  "design_refs": [
+    "P17 sections 3, 5, 7, 8, 14",
+    "Work M03-02",
+    "docs/adr/002-units-frame.md",
+    "docs/adr/006-assembly-contracts.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/cad",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "49 passed on Linux, Python 3.12, build123d 0.14.0, cadquery-ocp-novtk 8.0.1.1.0. An earlier run failed 1 of 49 on a wrong test input, since corrected"
+    },
+    {
+      "command": "pytest tests --ignore=tests/cad",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "78 passed on Linux"
+    },
+    {
+      "command": "Windows CI",
+      "result": "not_run",
+      "exit_code": null
+    }
+  ],
+  "risks": [
+    "Windows has no worker memory or file size limit",
+    "build123d 0.14 tessellate uses relative deflection, so consumers must mesh with absolute deflection",
+    "Outside STEP and BREP files cannot be imported yet",
+    "Independent review pending"
+  ],
+  "next_action": "Publish the branch, open a pull request against VES-0004, check Windows CI and report to the lead.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "bf5a8340-4427-4b7c-8d91-17f49593579d",
+  "timestamp_utc": "2026-12-23T02:14:28.966476+00:00",
+  "branch": "claude/cad/ves-0006-cad-operations",
+  "source_sha": "a05899bfc9ad595d89ca63735c2bdc67e3ee92f5",
+  "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/cad.md",
+    "fixtures/cad/box.json",
+    "fixtures/cad/loft.json",
+    "fixtures/cad/rim.json",
+    "src/ves/cad/__init__.py",
+    "src/ves/cad/__main__.py",
+    "src/ves/cad/fixtures.py",
+    "src/ves/cad/kernel.py",
+    "src/ves/cad/recipe.py",
+    "src/ves/cad/report.py",
+    "src/ves/cad/worker.py",
+    "tests/cad/test_cad_operations.py",
+    "tests/cad/test_cad_recipes.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

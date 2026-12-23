@@ -1,0 +1,155 @@
+"""Recipe schema tests. None of these need the CAD kernel."""
+
+import copy
+import json
+import math
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from ves.cad import CadError, Recipe, recipe_digest
+from ves.cad.fixtures import FIXTURES, NOTE, fixture_text
+from ves.cad.worker import load_recipe
+
+ROOT = Path(__file__).resolve().parents[2]
+FOLDER = ROOT / "fixtures" / "cad"
+SQUARE = {"kind": "rectangle", "width": 10, "height": 10}
+
+
+def recipe(*steps, **changes) -> dict:
+    data = json.loads(fixture_text("box"))
+    return {**data, "steps": list(steps) or data["steps"], **changes}
+
+
+def box(name="box", **changes) -> dict:
+    return {"op": "extrude", "id": name, "profile": SQUARE, "distance": 10, **changes}
+
+
+def rejects(data, text):
+    with pytest.raises(CadError) as caught:
+        load_recipe(data)
+    assert caught.value.code == "invalid_recipe"
+    assert text in caught.value.message, caught.value.message
+
+
+@pytest.mark.parametrize("name", FIXTURES)
+def test_committed_fixture_matches_its_generator_and_is_labelled_synthetic(name):
+    text = (FOLDER / f"{name}.json").read_text("utf-8")
+    assert text == fixture_text(name)
+    loaded = load_recipe(FOLDER / f"{name}.json")
+    assert loaded.purpose == "synthetic_test"
+    assert loaded.provenance == NOTE and "SYNTHETIC" in NOTE
+
+
+def test_fixtures_are_distinct_parts():
+    parts = [build() for build in FIXTURES.values()]
+    assert len({p.part_id for p in parts}) == len({recipe_digest(p) for p in parts}) == 3
+
+
+def test_digest_ignores_formatting_but_not_content():
+    data = json.loads(fixture_text("rim"))
+    shuffled = dict(reversed(data.items()))
+    assert recipe_digest(Recipe.model_validate(shuffled)) == recipe_digest(FIXTURES["rim"]())
+    data["steps"][1]["distance"] += 0.001
+    assert recipe_digest(Recipe.model_validate(data)) != recipe_digest(FIXTURES["rim"]())
+
+
+def test_vehicle_geometry_is_not_accepted():
+    rejects(recipe(purpose="vehicle_part"), "purpose")
+
+
+@pytest.mark.parametrize(
+    ("steps", "text"),
+    [
+        ([{"op": "python", "id": "x", "code": "import os"}], "op"),
+        ([box(code="1")], "Extra inputs"),
+        ([box(distance=0)], "greater than or equal to 0.01"),
+        ([box(distance=1e9)], "less than or equal to 50000"),
+        ([box(distance=math.nan)], "finite"),
+        ([box("Bad Id")], "pattern"),
+        ([box(), box()], "Duplicate step ID"),
+        ([box("a"), box("b")], "never reach the result"),
+        ([box("a"), {"op": "union", "id": "b", "target": "a", "tools": ["z"]}], "not an earlier"),
+        ([box("a"), {"op": "union", "id": "b", "target": "a", "tools": ["a"]}], "same input twice"),
+        ([box(f"s{i}") for i in range(129)], "at most 128"),
+        (
+            [box(profile={"kind": "polygon", "points": [(0, 0), (9, 9), (9, 0), (0, 5)]})],
+            "cross or touch",
+        ),
+        ([box(profile={"kind": "polygon", "points": [(0, 0), (5, 0), (9, 0)]})], "no area"),
+        (
+            [box(profile={"kind": "polygon", "points": [(0, 0), (0, 0), (9, 9)]})],
+            "closer than 0.01 mm",
+        ),
+        (
+            [
+                box(
+                    profile={
+                        "kind": "curve",
+                        "start": (0, 0),
+                        "segments": [
+                            {"kind": "line", "to": (9, 0)},
+                            {"kind": "line", "to": (9, 9)},
+                        ],
+                    }
+                )
+            ],
+            "end exactly at its start",
+        ),
+        (
+            [{"op": "revolve", "id": "r", "profile": SQUARE, "axis": {"direction": (0, 2, 0)}}],
+            "unit vector",
+        ),
+        (
+            [
+                {
+                    "op": "loft",
+                    "id": "l",
+                    "sections": [
+                        {"profile": SQUARE, "placement": {}},
+                        {"profile": {"kind": "circle", "radius": 5}, "placement": {}},
+                    ],
+                }
+            ],
+            "share one profile kind",
+        ),
+    ],
+)  # fmt: skip
+def test_bad_recipes_fail_with_a_clear_reason(steps, text):
+    rejects(recipe(*steps), text)
+
+
+def test_total_point_limit():
+    ring = [
+        (100 * math.cos(2 * math.pi * i / 256), 100 * math.sin(2 * math.pi * i / 256))
+        for i in range(256)
+    ]
+    sections = [
+        {"profile": {"kind": "polygon", "points": ring}, "placement": {"translation_mm": (0, 0, z)}}
+        for z in range(17)
+    ]
+    rejects(recipe({"op": "loft", "id": "l", "sections": sections}), "4352 points")
+
+
+def test_recipe_file_errors(tmp_path):
+    rejects(tmp_path / "absent.json", "Cannot read")
+    path = tmp_path / "recipe.json"
+    path.write_text("{", "utf-8")
+    rejects(path, "Invalid JSON")
+    path.write_text(" " * (1024 * 1024 + 1), "utf-8")
+    rejects(path, "larger than 1 MiB")
+
+
+def test_validation_does_not_change_the_input():
+    data = recipe()
+    before = copy.deepcopy(data)
+    load_recipe(data)
+    assert data == before
+
+
+def test_importing_the_package_does_not_load_the_kernel():
+    code = "import sys, ves.cad, ves.cad.worker, ves.cad.fixtures; print('OCP' in sys.modules)"
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    assert done.stdout.strip() == "False", done.stderr
