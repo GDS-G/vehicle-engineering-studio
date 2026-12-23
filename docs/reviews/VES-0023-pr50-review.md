@@ -32,3 +32,8 @@ For a sedan with a hood of 800 to 1000 mm, no `hood_edge` point near the extra l
 ## Not a finding
 
 A real sideways jog in a rail, up to 400 mm long and 100 mm deep, is smoothed away. The report lists the change.
+
+## Missed by this review: the vehicle origin
+
+ADR-002 puts the vehicle origin midway between the axles. The generators put it below the front axle, although `blueprint.py` says
+that it follows the ADR. The lead found this later. The reviews of PR 35 and PR 50 did not check it. Later geometry reviews will.
