@@ -387,7 +387,7 @@ def read_manifest(archive: zipfile.ZipFile) -> Manifest:
     if len(files) != len(manifest.artifacts) + 1 or entries.keys() != {MANIFEST, *files}:
         raise invalid("its files are not the ones in the manifest")
     for name, stored in files.items():
-        too_large = name != DATABASE and stored.size_bytes > ArtifactStore.LIMIT
+        too_large = name != DATABASE and stored.size_bytes > ArtifactStore.MAX
         if entries[name].file_size != stored.size_bytes or too_large:
             raise invalid(f"{name} has the wrong size")
     return manifest

@@ -748,15 +748,16 @@ class CheckedFile:
 class ArtifactStore:
     """Immutable digest-addressed bytes; transport upload is intentionally not exposed yet."""
 
-    LIMIT = 16 * 1024 * 1024
+    LIMIT = 16 * 1024 * 1024  # For new files, unless the caller allows more.
+    MAX = 64 * 1024 * 1024  # No stored file is larger.
 
     def __init__(self, root: Path):
         self.root = root.resolve()
         self.root.mkdir(parents=True, exist_ok=True)
 
-    def put(self, data: bytes) -> Artifact:
-        if len(data) > self.LIMIT:
-            raise DomainError("artifact_limit", "Prototype artifact exceeds 16 MiB")
+    def put(self, data: bytes, limit: int = LIMIT) -> Artifact:
+        if len(data) > min(limit, self.MAX):
+            raise DomainError("artifact_limit", f"Artifact exceeds {limit // 1024**2} MiB")
         digest = hashlib.sha256(data).hexdigest()
         path = self.root / digest
         temporary = self.root / f".staging-{uuid4()}"
@@ -795,7 +796,7 @@ class ArtifactStore:
         except FileNotFoundError as error:
             raise DomainError("not_found", "Artifact does not exist", 404) from error
         try:
-            return CheckedFile(stream, artifact_id[7:], self.LIMIT)
+            return CheckedFile(stream, artifact_id[7:], self.MAX)
         except BaseException:
             stream.close()
             raise
@@ -803,7 +804,7 @@ class ArtifactStore:
     def get(self, artifact_id: str) -> bytes:
         path = self._path(artifact_id)
         try:
-            if path.stat().st_size > self.LIMIT:
+            if path.stat().st_size > self.MAX:
                 raise DomainError("artifact_limit", "Stored artifact exceeds the prototype limit")
             data = path.read_bytes()
         except FileNotFoundError as error:

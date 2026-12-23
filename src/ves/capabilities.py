@@ -44,6 +44,8 @@ def capabilities() -> dict:
                 "available": kind.available(),
                 "requires": kind.requires,
                 "memory_limit_bytes": applied_memory_limit(kind.memory_bytes),
+                "timeout_s": kind.timeout_s,
+                "file_limit_bytes": kind.artifact_bytes,
                 "params": kind.params.model_json_schema(),
             }
             for kind in JOB_TYPES.values()

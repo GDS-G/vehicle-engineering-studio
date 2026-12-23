@@ -86,6 +86,7 @@ class JobType:
     the project already holds the result, and raises DomainError when the job can never commit.
     With uses_assembly the worker gets the assembly of the job's base revision, and check_assembly
     may refuse it at submission. check_ready names what this computer lacks, beyond requires.
+    timeout_s applies when the request names none. artifact_bytes limits each output file.
     """
 
     name: str
@@ -95,6 +96,8 @@ class JobType:
     summary: str
     requires: str | None = None
     memory_bytes: int = 4 * GIB
+    timeout_s: int = 120
+    artifact_bytes: int = ArtifactStore.LIMIT
     commit: Callable[[Any, dict, list[JobArtifact]], tuple[str, dict] | None] | None = None
     needs_commit: Callable[[Any, Any, Snapshot], bool] | None = None
     uses_assembly: bool = False
@@ -373,6 +376,8 @@ class JobService:
             missing = kind.missing()
             if missing:
                 raise DomainError("adapter_unavailable", missing, 503)
+            chosen = "timeout_s" in request.model_fields_set
+            timeout_s = request.timeout_s if chosen else kind.timeout_s
             job_id = str(uuid4())
             db.execute(
                 """INSERT INTO jobs (id,project_id,key,request,job_type,params,inputs,node_id,
@@ -390,7 +395,7 @@ class JobService:
                     fingerprint,
                     request.base_revision,
                     request.max_attempts,
-                    request.timeout_s,
+                    timeout_s,
                     time.time(),
                     now(),
                 ),
@@ -686,7 +691,7 @@ class JobRunner:
         """Record the end of an attempt. Success and any project change commit together."""
         try:
             report = self._read_result(directory, returncode)
-            artifacts = self._collect(directory / "output")
+            artifacts = self._collect(directory / "output", JOB_TYPES[job.job_type].artifact_bytes)
             self._succeed(job, report, artifacts)
         except JobFailure as error:
             self._fail(job, error)
@@ -717,7 +722,7 @@ class JobRunner:
             raise JobFailure("invalid_report", "The worker report must be a JSON object")
         return result["report"]
 
-    def _collect(self, output: Path) -> list[JobArtifact]:
+    def _collect(self, output: Path, limit: int) -> list[JobArtifact]:
         files = sorted(output.iterdir()) if output.is_dir() else []
         if len(files) > MAX_OUTPUT_FILES:
             raise JobFailure("output_limit", f"More than {MAX_OUTPUT_FILES} output files")
@@ -725,10 +730,10 @@ class JobRunner:
         for path in files:
             if path.is_symlink() or not path.is_file():
                 raise JobFailure("invalid_output", f"{path.name} is not a regular file")
-            if path.stat().st_size > ArtifactStore.LIMIT:
+            if path.stat().st_size > limit:
                 raise JobFailure("artifact_limit", f"{path.name} is over the artifact size limit")
             try:
-                stored = self.projects.artifacts.put(path.read_bytes())
+                stored = self.projects.artifacts.put(path.read_bytes(), limit)
             except DomainError as error:
                 raise JobFailure(error.code, error.message) from error
             artifacts.append(
