@@ -1,0 +1,47 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Shared checkpoint VES-0023-PR24-20261223. PR 24 at d4dc631319669da9301fdc32e3664556c9205616: changes requested in the register only.",
+    "T24-1 and T24-2 (medium): VES-0022 and VES-0026 lack files they need. T24-3 (low): two dependencies are missing.",
+    "PR 22 and PR 23 hold only reviewed code but each needs a new checkpoint."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr24-review.md"
+  ],
+  "tests": [
+    {
+      "command": "Trial of a second recipe purpose: contract rewrite, 141 tests and desktop type check",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "tools/coordination.py check on PR 24",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "tools/coordination.py check on PR 22 and PR 23",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Drawings must stay out of the public repository."
+  ],
+  "next_action": "The lead corrects the register, then the reviewer confirms it and retests PR 20.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "177e8359-6d73-4a65-8e81-8a332e6f44c6",
+  "timestamp_utc": "2026-12-23T06:46:15.728638+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "2020e32a11c8b422aba33eb32bea0370d0b91006",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
