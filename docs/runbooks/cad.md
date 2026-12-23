@@ -97,9 +97,12 @@ Profiles: rectangle, circle, ellipse, polygon, or a closed chain of lines, arcs 
 | Recipe input file | 1 MiB |
 | Provenance / each text parameter | 1,900 / 500 characters |
 | Time | 120 s default, 3,600 s maximum |
-| Memory and file size | 4 GiB and 512 MiB on Linux; **not limited on Windows** |
+| Memory | 4 GiB on Windows and Linux; not limited on macOS |
+| File size | 512 MiB on Linux; **not limited on Windows** |
 
-`memory_limit_bytes` in the report is null when no memory limit was applied.
+`memory_limit_bytes` in the report is null when no memory limit was applied. A worker that reaches the
+limit fails with `kernel_error`, `kernel_load_failed` or `worker_crashed`, depending on where it was.
+If the caller is killed, the worker is stopped too. See ADR-007.
 
 ## Checks and tolerances
 

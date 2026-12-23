@@ -14,7 +14,6 @@ import importlib
 import json
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import threading
@@ -31,6 +30,7 @@ from pydantic import Field, StrictBool, ValidationError
 
 from ves.assembly import Contract
 from ves.contracts import Command, GraphNode, Job, JobArtifact, JobRequest, Label
+from ves.process import Worker
 from ves.service import (
     ArtifactStore,
     DomainError,
@@ -42,6 +42,7 @@ from ves.service import (
 
 MAX_OUTPUT_FILES = 64
 MAX_REPORT_BYTES = 256 * 1024
+GIB = 1024**3
 
 
 class JobFailure(Exception):
@@ -73,6 +74,7 @@ class JobType:
     """worker is "module:function" taking a JobContext and returning a JSON report dict.
 
     It is imported only in the worker process, so heavy packages never load in the service.
+    memory_bytes covers the worker and its children on Windows, and each process alone on Linux.
     commit may turn a finished job into one project command: (operation, args) or None.
     """
 
@@ -82,6 +84,7 @@ class JobType:
     worker: str
     summary: str
     requires: str | None = None
+    memory_bytes: int = 4 * GIB
     commit: Callable[[Any, dict, list[JobArtifact]], tuple[str, dict] | None] | None = None
 
     def available(self) -> bool:
@@ -355,22 +358,6 @@ def worker_environment() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if k.upper() in PASSED_ENVIRONMENT}
 
 
-def kill_tree(process: subprocess.Popen):
-    """Stop the worker and anything it started, also when the worker itself has already ended."""
-    if os.name != "nt":
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass  # The group is empty. macOS reports that as a permission error.
-    elif process.poll() is None:
-        subprocess.run(
-            ["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, check=False
-        )
-    if process.poll() is None:
-        process.kill()
-    process.wait()
-
-
 @dataclass
 class Claimed:
     job_id: str
@@ -515,7 +502,7 @@ class JobRunner:
     def _run(self, job: Claimed):
         inputs = json.loads(job.inputs)
         try:
-            current_type(job.job_type, inputs.get("job_version"))
+            kind = current_type(job.job_type, inputs.get("job_version"))
         except JobFailure as error:
             return self._fail(job, error)
         directory = self.work / job.job_id / job.lease
@@ -529,23 +516,18 @@ class JobRunner:
         }
         (directory / "request.json").write_text(canonical(request), encoding="utf-8")
         with (directory / "worker.log").open("wb") as log:
-            process = subprocess.Popen(
+            worker = Worker(
                 # -P keeps the work directory off sys.path, so its files are never imported.
-                [sys.executable, "-P", "-m", "ves.jobs", str(directory), str(os.getpid())],
+                [sys.executable, "-P", "-m", "ves.jobs", str(directory)],
                 cwd=directory,
                 env=worker_environment(),
-                stdin=subprocess.DEVNULL,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                start_new_session=os.name != "nt",
-                creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
+                log=log,
+                memory_bytes=kind.memory_bytes,
             )
-        try:
-            outcome = self._watch(job, process)
-        finally:
-            kill_tree(process)
+        with worker:
+            outcome = self._watch(job, worker)
         if outcome == "exited":
-            self._settle(job, directory, process.returncode)
+            self._settle(job, directory, worker.returncode)
         elif outcome == "cancelled":
             with self.projects._connect() as db:
                 self._finish(db, job.job_id, job.lease, "cancelled")
@@ -567,12 +549,12 @@ class JobRunner:
         if outcome in ("cancelled", "stopping"):
             shutil.rmtree(directory, ignore_errors=True)
 
-    def _watch(self, job: Claimed, process: subprocess.Popen) -> str:
+    def _watch(self, job: Claimed, worker: Worker) -> str:
         deadline = time.monotonic() + job.timeout_s
         renew = time.monotonic() + self.lease_s / 4
         while True:
             try:
-                process.wait(self.poll_s)
+                worker.wait(self.poll_s)
                 return "exited"
             except subprocess.TimeoutExpired:
                 pass
@@ -709,23 +691,6 @@ class JobRunner:
 # --- Worker process ------------------------------------------------------------------------------
 
 
-def exit_with_service(service_pid: int):
-    """End this worker if the service that started it is gone, so no orphan keeps running."""
-    if os.name == "nt":
-        import ctypes
-
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel.OpenProcess.restype = ctypes.c_void_p
-        kernel.WaitForSingleObject.argtypes = (ctypes.c_void_p, ctypes.c_uint32)
-        handle = kernel.OpenProcess(0x00100000, False, service_pid)  # SYNCHRONIZE
-        if handle:
-            kernel.WaitForSingleObject(handle, 0xFFFFFFFF)
-        os._exit(75)
-    while os.getppid() == service_pid:
-        time.sleep(0.5)
-    os.killpg(0, signal.SIGKILL)
-
-
 def work(directory: Path) -> dict:
     request = json.loads((directory / "request.json").read_text("utf-8"))
     try:
@@ -743,14 +708,14 @@ def work(directory: Path) -> dict:
         return {"report": getattr(importlib.import_module(module), function)(context)}
     except JobFailure as error:
         return {"error": [error.code, error.message, error.retryable]}
+    except MemoryError:
+        return {"error": ["memory_limit", "The worker reached its memory limit", False]}
 
 
 def main():
     parser = argparse.ArgumentParser(description="Internal worker entry point")
     parser.add_argument("directory", type=Path)
-    parser.add_argument("service_pid", type=int)
     args = parser.parse_args()
-    threading.Thread(target=exit_with_service, args=(args.service_pid,), daemon=True).start()
     staging = args.directory / "result.staging"
     staging.write_text(json.dumps(work(args.directory), allow_nan=False), encoding="utf-8")
     os.replace(staging, args.directory / "result.json")

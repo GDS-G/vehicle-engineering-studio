@@ -3,6 +3,7 @@ from importlib.metadata import PackageNotFoundError, version
 from ves import __version__
 from ves.contracts import OPERATIONS, SCHEMA_VERSION
 from ves.jobs import JOB_TYPES
+from ves.process import MEMORY_LIMITED
 
 
 def installed_version(name: str) -> str | None:
@@ -42,6 +43,7 @@ def capabilities() -> dict:
                 "summary": kind.summary,
                 "available": kind.available(),
                 "requires": kind.requires,
+                "memory_limit_bytes": kind.memory_bytes if MEMORY_LIMITED else None,
                 "params": kind.params.model_json_schema(),
             }
             for kind in JOB_TYPES.values()
@@ -52,7 +54,7 @@ def capabilities() -> dict:
             "source_intake": "M04 image/CAD admission and provenance gates not implemented",
             "desktop_viewport": "M07 not implemented",
             "blender": "M03/M08 bridge not implemented or qualified",
-            "job_limits": "No CPU or memory caps on workers; timeouts and cancel only",
+            "job_limits": "No CPU cap on workers. Memory caps on Windows and Linux only",
             "artifact_transfer": "Artifact upload and download are not exposed",
             "publication": "Human approval and G0-G6 validation not implemented",
             "engine_adapters": "Neutral/engine/Common World export qualification pending",

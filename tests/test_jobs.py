@@ -20,11 +20,11 @@ from ves.jobs import (
     JobFailure,
     JobRunner,
     JobService,
-    kill_tree,
     register,
     work,
     worker_environment,
 )
+from ves.process import MEMORY_LIMITED
 from ves.service import DomainError, ProjectService
 
 
@@ -403,29 +403,28 @@ def test_worker_refuses_a_job_from_another_version(bench, tmp_path):
     assert not (tmp_path / "output").exists()
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Windows cannot find the children of a dead worker")
-def test_crashed_worker_leaves_no_children():
-    script = (
-        "import os, subprocess, sys; "
-        "print(subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'],"
-        " stdout=subprocess.DEVNULL).pid, flush=True); os._exit(70)"
+@pytest.mark.skipif(not MEMORY_LIMITED, reason="No memory limit on this system")
+def test_job_type_memory_limit_reaches_the_worker(bench, monkeypatch):
+    low = replace(JOB_TYPES["mock"], memory_bytes=24 * 1024**2)  # Too little to start.
+    monkeypatch.setitem(JOB_TYPES, "mock", low)
+    job = bench.submit(checkpoint_label="Never", limits={"max_attempts": 1})
+    bench.runner.run_until_idle()
+    done = bench.jobs.get(job.job_id)
+    assert (done.status, done.error.code) == ("failed", "worker_crashed")
+    assert bench.revision == 0
+
+
+def test_memory_error_in_a_worker_is_final(tmp_path, monkeypatch):
+    def exhaust(_context):
+        raise MemoryError
+
+    monkeypatch.setattr("ves.jobs.mock_worker", exhaust)
+    request = {"job_type": "mock", "job_version": "1", "params": {}, "attempt": 1}
+    (tmp_path / "request.json").write_text(
+        json.dumps({**request, "artifact_root": str(tmp_path)}), encoding="utf-8"
     )
-    process = subprocess.Popen(
-        [sys.executable, "-c", script], stdout=subprocess.PIPE, start_new_session=True
-    )
-    with process.stdout:
-        child = int(process.stdout.readline())
-    process.wait()
-    kill_tree(process)
-    deadline = time.monotonic() + 10
-    while time.monotonic() < deadline:
-        status = subprocess.run(
-            ["ps", "-o", "stat=", "-p", str(child)], capture_output=True, text=True
-        ).stdout.strip()
-        if not status or status.startswith("Z"):
-            return
-        time.sleep(0.05)
-    raise AssertionError("The child process is still running")
+    code, _message, retryable = work(tmp_path)["error"]
+    assert (code, retryable) == ("memory_limit", False)
 
 
 def test_unsafe_output_is_rejected(bench, tmp_path):

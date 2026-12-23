@@ -12,7 +12,7 @@ ADR-006 under "Compatibility". Its schema 1.0 and 1.1 rules still hold.
 - Submission needs the current base revision and a unique key. The same key and input returns the
   same job, even after the project has moved on. Different input under a used key is a conflict.
 - A runner holds a 15 second lease and renews it. If the service dies, any runner requeues the job
-  after the lease expires. Workers stop themselves when their service is gone. Each attempt has its
+  after the lease expires. Workers end when their service dies. Each attempt has its
   own lease token and directory, so a late runner cannot publish over a newer attempt.
 - Job success, its project command and its graph build are one transaction. A failed, cancelled or
   timed-out job never changes the project. If the project moved while a committing job ran, the job
@@ -115,10 +115,30 @@ To go back to an older build, use the backup. All work done after the upgrade is
 - Artifacts live in `artifacts/` below the data directory and are shared by all its projects. Only
   jobs and local Python code can add them; upload and download are not exposed yet.
 
+## Worker processes
+
+`ves.process.Worker` starts every worker. Jobs and CAD recipes use it.
+
+| | Windows | Linux | macOS |
+| --- | --- | --- | --- |
+| Means | Job object | Process group with a small guard process | As Linux |
+| Memory limit | Worker and children together | Address space of each process | None |
+| Worker ends, crashes, times out or is cancelled | Its children are stopped | Same | Same |
+| Service is killed | Worker and children are stopped | Same | Same |
+
+- `JobType.memory_bytes` sets the limit, 4 GiB by default. A type whose worker starts another limited
+  process needs more than that process, because Windows counts both.
+- A Python worker that runs out of memory fails with `memory_limit` and is not retried. If it dies
+  first, for example inside a CAD library, the result is `worker_crashed`.
+- On Linux and macOS, a process that moves itself to a new session or group is not stopped. On Linux,
+  a worker with several children can use the limit once per process. A shared limit would need cgroup
+  rights that a normal user often lacks.
+- A Windows worker starts suspended and joins its job object before it runs, so no child can escape.
+
 ## Limits
 
-- Workers have a time limit but no CPU or memory cap, and run as the same OS user. Isolation
-  protects the service from crashes. It is not a security sandbox.
+- Workers have a time limit and a memory limit but no CPU cap, and run as the same OS user.
+  Isolation protects the service from crashes. It is not a security sandbox.
 - Workers receive only the environment variables listed in `PASSED_ENVIRONMENT`. A job type that needs
   another one must add it there. Files the OS user can read are still readable.
 - Output is limited to 64 files of 16 MiB each, directly in the output directory.
@@ -127,5 +147,3 @@ To go back to an older build, use the backup. All work done after the upgrade is
 - Leases use the wall clock. A large clock change can cause an extra attempt, but not a second
   result.
 - Failed attempt directories, old jobs and unreferenced artifacts are not cleaned up.
-- On Windows, a child process started by a worker is not stopped if the worker crashes or the service
-  is killed.

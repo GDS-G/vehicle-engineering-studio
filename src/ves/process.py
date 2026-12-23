@@ -1,0 +1,211 @@
+"""Start a worker process with a memory limit, and never leave it or its children behind.
+
+    with Worker(command, cwd=folder, env=environment, log=stream, memory_bytes=limit) as worker:
+        worker.wait(timeout_s)  # subprocess.TimeoutExpired when it is still running
+
+Leaving the block stops the worker and every process it started, also when the worker has already
+crashed. If this process dies, even by a kill, the operating system or a small guard does the same.
+
+Windows uses one job object: the memory limit covers the worker and its children together, and
+closing the last handle ends them all. Linux limits the address space of each process separately,
+and a process that moves itself to another group or session is not stopped. Other systems have the
+clean-up but no memory limit. See ADR-007.
+"""
+
+from __future__ import annotations
+
+import os
+import signal
+import subprocess
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+from typing import BinaryIO
+
+MEMORY_LIMITED = sys.platform in ("linux", "win32")
+
+# The guard leads the worker's process group, so the group ID stays reserved while it lives. Only
+# this process holds the other end of its input, which closes however this process ends.
+_GUARD = ["/bin/sh", "-c", "read _; kill -KILL 0"]
+# Set before the program starts, so nothing it runs can escape the limit.
+_LIMITED = ["/bin/sh", "-c", 'ulimit -v "$0" || exit 126; exec "$@"']
+
+
+class Worker:
+    """command[0] must be the path of an existing program. Output and errors go to log."""
+
+    def __init__(
+        self,
+        command: Sequence[str],
+        *,
+        cwd: Path,
+        env: dict[str, str],
+        log: BinaryIO,
+        memory_bytes: int | None = None,
+    ):
+        options = {
+            "cwd": cwd,
+            "env": env,
+            "stdin": subprocess.DEVNULL,
+            "stdout": log,
+            "stderr": subprocess.STDOUT,
+        }
+        start = _start_windows if os.name == "nt" else _start_posix
+        self._process, self._owner = start([str(part) for part in command], options, memory_bytes)
+        self._stopped = False
+
+    @property
+    def pid(self) -> int:
+        return self._process.pid
+
+    @property
+    def returncode(self) -> int | None:
+        return self._process.poll()
+
+    def wait(self, timeout: float | None = None) -> int:
+        return self._process.wait(timeout)
+
+    def stop(self):
+        """End the worker and everything it started. The exit code of a finished worker is kept."""
+        if self._stopped:
+            return
+        self._stopped = True
+        self._owner.stop()
+        self._process.wait()
+
+    def __enter__(self) -> Worker:
+        return self
+
+    def __exit__(self, *_error):
+        self.stop()
+
+
+# --- Linux and macOS -----------------------------------------------------------------------------
+
+
+class _Group:
+    def __init__(self):
+        self.guard = subprocess.Popen(
+            _GUARD,
+            cwd="/",
+            env={},
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            process_group=0,
+        )
+
+    def stop(self):
+        # The guard is not reaped yet, so its group ID cannot belong to anything else.
+        os.killpg(self.guard.pid, signal.SIGKILL)
+        self.guard.wait()
+        self.guard.stdin.close()
+
+
+def _start_posix(command: list[str], options: dict, memory_bytes: int | None):
+    if memory_bytes and MEMORY_LIMITED:
+        import resource
+
+        hard = resource.getrlimit(resource.RLIMIT_AS)[1]
+        if hard != resource.RLIM_INFINITY:  # A lower limit set outside stays in force.
+            memory_bytes = min(memory_bytes, hard)
+        command = [*_LIMITED, str(memory_bytes // 1024), *command]
+    group = _Group()
+    try:
+        return subprocess.Popen(command, process_group=group.guard.pid, **options), group
+    except BaseException:
+        group.stop()
+        raise
+
+
+# --- Windows -------------------------------------------------------------------------------------
+
+
+class _JobObject:
+    def __init__(self, memory_bytes: int | None):
+        import ctypes
+        from ctypes import c_int, c_int64, c_size_t, c_uint32, c_uint64, c_void_p
+
+        class Basic(ctypes.Structure):
+            _fields_ = [
+                ("PerProcessUserTimeLimit", c_int64),
+                ("PerJobUserTimeLimit", c_int64),
+                ("LimitFlags", c_uint32),
+                ("MinimumWorkingSetSize", c_size_t),
+                ("MaximumWorkingSetSize", c_size_t),
+                ("ActiveProcessLimit", c_uint32),
+                ("Affinity", c_size_t),
+                ("PriorityClass", c_uint32),
+                ("SchedulingClass", c_uint32),
+            ]
+
+        class Extended(ctypes.Structure):
+            _fields_ = [
+                ("BasicLimitInformation", Basic),
+                ("IoInfo", c_uint64 * 6),
+                ("ProcessMemoryLimit", c_size_t),
+                ("JobMemoryLimit", c_size_t),
+                ("PeakProcessMemoryUsed", c_size_t),
+                ("PeakJobMemoryUsed", c_size_t),
+            ]
+
+        self.kernel = kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.CreateJobObjectW.argtypes = (c_void_p, c_void_p)
+        kernel.CreateJobObjectW.restype = c_void_p
+        kernel.SetInformationJobObject.argtypes = (c_void_p, c_int, c_void_p, c_uint32)
+        kernel.AssignProcessToJobObject.argtypes = (c_void_p, c_void_p)
+        kernel.TerminateJobObject.argtypes = (c_void_p, c_uint32)
+        kernel.CloseHandle.argtypes = (c_void_p,)
+        self.system = ctypes.WinDLL("ntdll")
+        self.system.NtResumeProcess.argtypes = (c_void_p,)
+
+        limits = Extended()
+        limits.BasicLimitInformation.LimitFlags = 0x2000  # KILL_ON_JOB_CLOSE
+        if memory_bytes:
+            limits.BasicLimitInformation.LimitFlags |= 0x200  # JOB_MEMORY
+            limits.JobMemoryLimit = memory_bytes
+        # The handle is not inheritable, so no other process can keep the job open.
+        self.handle = kernel.CreateJobObjectW(None, None)
+        self.check(self.handle)
+        try:
+            size = ctypes.sizeof(limits)
+            self.check(kernel.SetInformationJobObject(self.handle, 9, ctypes.byref(limits), size))
+        except OSError:
+            kernel.CloseHandle(self.handle)
+            raise
+
+    @staticmethod
+    def check(result):
+        if not result:
+            import ctypes
+
+            raise ctypes.WinError(ctypes.get_last_error())
+
+    def adopt(self, process: subprocess.Popen):
+        """The process is still suspended, so it cannot start a child outside the job."""
+        handle = int(process._handle)
+        self.check(self.kernel.AssignProcessToJobObject(self.handle, handle))
+        status = self.system.NtResumeProcess(handle)
+        if status:
+            raise OSError(f"The worker could not be resumed: status {status & 0xFFFFFFFF:#x}")
+
+    def stop(self):
+        self.kernel.TerminateJobObject(self.handle, 1)
+        self.kernel.CloseHandle(self.handle)
+
+
+def _start_windows(command: list[str], options: dict, memory_bytes: int | None):
+    job = _JobObject(memory_bytes)
+    process = None
+    try:
+        create_suspended = 0x4
+        flags = subprocess.CREATE_NEW_PROCESS_GROUP | create_suspended
+        process = subprocess.Popen(command, creationflags=flags, **options)
+        job.adopt(process)
+        return process, job
+    except BaseException:
+        if process:
+            process.kill()
+            process.wait()
+        job.stop()
+        raise
