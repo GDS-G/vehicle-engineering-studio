@@ -1,11 +1,14 @@
-import { useMemo, useReducer } from 'react';
+import { useEffect, useMemo, useReducer, useState } from 'react';
+import type { OutlineData } from './api';
 import type { Point } from './drawing';
 import {
+  basisFrom,
   bulges,
   curve,
   EMPTY_OUTLINE,
   follow,
   halfWidths,
+  inOrder,
   insertPoint,
   MOST_POINTS,
   movePoint,
@@ -26,7 +29,10 @@ import {
  * that the person has finished the line. A plan outline still has two ends then.
  */
 type Step = Outline & { on: (Basis | null)[] };
+type Saved = OutlineData | null;
 type State = {
+  /** The outline in the project that this one started from. */
+  base: Saved;
   kind: Kind;
   past: Step[];
   now: Step;
@@ -46,9 +52,37 @@ export type Action =
   | { type: 'close' | 'reopen' | 'clear' | 'undo' | 'redo' }
   /** After the picture was scaled or moved: take its older points along, or leave them where they are. */
   | { type: 'follow' | 'keep'; to: Basis }
-  | { type: 'select'; index: number | null };
+  | { type: 'select'; index: number | null }
+  /** From the project. `load` starts again with it, `take` can be undone, `rebase` keeps the line here. */
+  | { type: 'load' | 'take' | 'rebase'; saved: Saved };
 
-const start = (kind: Kind): State => ({ kind, past: [], now: { ...EMPTY_OUTLINE, on: [] }, future: [], selected: null, tag: '' });
+/** The project says how the drawing lay, but not which points were typed. */
+const opened = (saved: Saved): Step =>
+  saved
+    ? { points: saved.points, corners: saved.corners, closed: true, on: saved.points.map(() => basisFrom(saved.drawing)) }
+    : { ...EMPTY_OUTLINE, on: [] };
+const load = (kind: Kind, saved: Saved): State => ({
+  kind,
+  base: saved,
+  past: [],
+  now: opened(saved),
+  future: [],
+  selected: null,
+  tag: '',
+});
+const start = (kind: Kind) => load(kind, null);
+
+/** Whether the line in the window is another one than in the project. */
+function differs(kind: Kind, now: Step, saved: Saved): boolean {
+  if (!now.points.length || !saved) return now.points.length > 0 || saved !== null;
+  const { points, corners } = inOrder(kind, now);
+  return (
+    !now.closed ||
+    points.length !== saved.points.length ||
+    corners.join() !== saved.corners.join() ||
+    points.some((p, i) => p[0] !== saved.points[i][0] || p[1] !== saved.points[i][1])
+  );
+}
 const UNDO_STEPS = 200;
 export const leastPoints = (kind: Kind) => (kind === 'side' ? 3 : 2);
 
@@ -105,6 +139,12 @@ function reduce(state: State, action: Action): State {
       const points = now.points.map((p, i) => (old[i] && action.type === 'follow' ? follow(p, now.on[i]!, to) : p));
       return step({ points, on: now.on.map((was, i) => (old[i] ? to : was)) });
     }
+    case 'load':
+      return load(state.kind, action.saved);
+    case 'take':
+      return { ...step(opened(action.saved), null), base: action.saved };
+    case 'rebase':
+      return { ...state, base: action.saved };
     case 'select':
       return { ...state, selected: action.index, tag: '' };
     case 'undo':
@@ -124,16 +164,33 @@ function reduce(state: State, action: Action): State {
   }
 }
 
-/** One outline of this window. It is not part of the project until it can be saved. */
-export function useOutline(kind: Kind) {
+/** The line as it is drawn. */
+export const drawn = (kind: Kind, outline: Outline) => (kind === 'side' ? curve(outline) : halfWidths(outline));
+
+/** One outline of this window. `saved` is the project's own, which changes only when the person saves. */
+export function useOutline(kind: Kind, saved: Saved) {
   const [state, act] = useReducer(reduce, kind, start);
-  const { now, selected } = state;
+  const [id] = useState(() => crypto.randomUUID());
+  const { now, base, selected } = state;
+  const changed = useMemo(
+    () => differs(kind, now, base) && differs(kind, now, saved),
+    [kind, now, base, saved],
+  );
+  // Someone else saved another line while this one has changes. The person decides, not the window.
+  const conflict = useMemo(
+    () => changed && (base && saved ? base.outline_id !== saved.outline_id || differs(kind, opened(base), saved) : base !== saved),
+    [kind, changed, base, saved],
+  );
+  useEffect(() => {
+    if (saved === base || conflict) return;
+    act({ type: differs(kind, now, saved) && !changed ? 'load' : 'rebase', saved });
+  }, [kind, saved, base, now, changed, conflict]);
   const done = now.closed;
   const outline = useMemo<Outline>(
     () => ({ points: now.points, corners: now.corners, closed: done && kind === 'side' }),
     [now, done, kind],
   );
-  const line = useMemo(() => (kind === 'side' ? curve(outline) : halfWidths(outline)), [outline, kind]);
+  const line = useMemo(() => drawn(kind, outline), [outline, kind]);
   const wrong = useMemo(
     () => (kind === 'side' ? problem(outline, line) : planProblem(outline, done)),
     [outline, line, kind, done],
@@ -141,6 +198,11 @@ export function useOutline(kind: Kind) {
   const past = useMemo(() => (wrong ? [] : bulges(outline, kind)), [outline, wrong, kind]);
   return {
     kind,
+    /** For an outline that the project does not have yet. */
+    id,
+    saved,
+    changed,
+    conflict,
     outline,
     /** The person has finished the line. */
     done,

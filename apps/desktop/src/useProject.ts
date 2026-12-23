@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, ApiError, toCommand, type FindingData, type Instance, type Part, type Project } from './api';
+import { api, ApiError, toCommand, type Edit, type FindingData, type Instance, type Part, type Project } from './api';
 import type { Command } from './contracts.gen';
 import { findingKey, parseMm, type Vec3 } from './model';
 import { sampleEdits } from './sample';
@@ -163,6 +163,35 @@ export function useProject(projectId: string) {
     }
   }
 
+  /**
+   * Send one edit on the latest revision. Returns why it was not saved, or an empty text. It needs no
+   * resend after a lost answer: if the edit arrived, the next try is refused as out of date.
+   */
+  async function change(edit: Edit, done: string, arrived: (project: Project) => boolean): Promise<string> {
+    if (!latest || busy) return 'The window is busy. Try again in a moment.';
+    setBusy(true);
+    try {
+      const result = await api.submit(toCommand(projectId, latest.project.revision, edit));
+      await refresh();
+      setNotice({ text: `${done} in revision ${result.new_revision}.` });
+      return '';
+    } catch (e) {
+      const { status, code, message } = e as ApiError;
+      const unknown = status === 0 || status >= 500;
+      if (code !== 'stale_revision' && !unknown) return message;
+      const now = await refresh();
+      if (now && arrived(now.project)) {
+        setNotice({ text: `${done}. The project is at revision ${now.project.revision}.` });
+        return '';
+      }
+      return unknown
+        ? `${message.replace(/\.?$/, '.')} It is not certain that this was saved. Try again.`
+        : 'The project has changed in the meantime, so nothing was saved. Look at it and try again.';
+    } finally {
+      setBusy(false);
+    }
+  }
+
   // A placement that got no answer. Asking again for the same part resends it unchanged.
   const unplaced = useRef<{ part: string; command: Command } | null>(null);
   /** Put a new part at the vehicle origin, so it can be seen. It is not a fitted position. True when done. */
@@ -265,6 +294,7 @@ export function useProject(projectId: string) {
     },
     loadSample,
     place,
+    change,
     setNotice,
   };
 }

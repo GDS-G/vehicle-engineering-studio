@@ -129,17 +129,30 @@ with these differences:
 - Click the last point again, or press **Finish line**, to finish. **Continue line** goes on after the last point.
 - A click within 20 mm of the centre plane counts as on it.
 - Each place along the vehicle has one width, so the line may not turn back. For a flat nose, start at its left end.
-- You can also trace from tail to nose. The studio will turn the line round when it saves it, because the project
-  keeps it from nose to tail.
+- You can also trace from tail to nose. The studio turns the line round when it saves it.
 - The smooth line is cut at the X of its points, as in the generator. The panel names a line that swings more than
   100 mm past two points, or more than 10 mm across the centre plane.
 - The panel compares length and width with the vehicle specification.
 
-### Not saved yet
+### Save an outline
 
-**Outlines cannot be saved yet.** Saving follows with VES-0034. Until then an outline is lost when you close the
-project or the window. **All projects** and the Back button ask first, and so does a browser when you close the tab.
-The desktop app's own window does not ask.
+Press **Save outline** once the line is finished and nothing is wrong with it. Each save is one new revision, and
+the outline keeps its ID. Nothing is saved without that press: **Not saved** stands beside the title until then, and
+**All projects**, the Back button and a browser that closes the tab ask first. The desktop app's own window does not
+ask.
+
+- The project keeps the points, the corners, and where the drawing lay. It does not keep the picture or its file
+  name, only a digest. Load the same file again, and it goes back to its scale and position by itself.
+- If all points come from one place of one drawing, that place is saved. Otherwise the project names no drawing.
+- After a restart, the points you had typed count as placed on the drawing too, so **Move them with the drawing**
+  moves them as well.
+- A plan outline is kept from nose to tail, whichever way you traced it.
+- **Clear outline** clears it in the window only. **Remove from project** then removes it there too.
+- If somebody else saved another version while you changed yours, the panel asks which one to use. **Use the saved
+  version** can be undone. **Keep mine** lets you save over it.
+- If no answer arrives, press **Save outline** again. That cannot save it twice.
+- An earlier revision shows the outline as it was then. You can edit only in the latest revision.
+- The studio edits one side outline and one plan outline: the first ones in the project with the use `silhouette`.
 
 The curve is the one the generator uses, `chords()` between corners. The points decide how well it fits: on an
 invented arch 4.2 m long and 1.15 m high, 17 evenly spread points leave 1.4 mm between the points. Traced by a
@@ -229,7 +242,8 @@ It is in `src-tauri/target/window-test`, apart from the normal build.
 - Position is the only editable value. Rotation, parameters, sockets and joints are read-only.
 - Drawings must be loaded again each time a project is opened. PDF files, mirroring and an automatic match
   score are not supported. Placeholder solids show only the bounds of a part. Show an export to compare its shape.
-- Only the closed side outline can be traced, one per window, with at most 500 points, and it cannot be saved yet.
+- Only the side outline and the plan outline can be traced, one of each, with at most 500 points. Front sections,
+  openings and panel lines cannot be traced yet.
 - Findings cover socket fit at rest, not clearance, collision or motion.
 - Joint axes and limits are shown, but joints do not move.
 - The Generation tab is read-only. Steps, and jobs that build a step, are added through the command line or
