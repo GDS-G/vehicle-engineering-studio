@@ -43,6 +43,6 @@ size of each picture is from the written one.
 - Strongly darkened corners give a size that is far too large, before and after this change.
 - Dots 2 pixels beside the part and dimension lines up to 8 pixels beside it still count as part, as the runbook says.
 - The invented cars give the same right results.
-- Noise of 0.045 was not finished here. The author reports errors up to 10 pixels in single drawings, about as before this PR.
+- Noise of 0.045: boxes are within 1.1 pixels. Very light ellipses are 3.7 pixels too small at worst, and very light pointed ends 7.7.
 
 **G117-2 stays open, low.**
