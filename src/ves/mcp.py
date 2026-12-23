@@ -74,11 +74,11 @@ def create_server(root: Path | None = None) -> FastMCP:
 
     @server.tool()
     def submit_command(command: Command) -> CommandResult:
-        """Edit the draft spec, checkpoint, assembly or generation graph, or roll back.
+        """Edit the draft spec, checkpoint, assembly, generation graph or outlines, or roll back.
 
         Needs the base revision and a unique replay key. Units are mm, kg and rad. Assembly
-        operations need schema_version 1.1; graph and rollback need 1.2. Rollback restores an
-        earlier design as a new revision and keeps all history.
+        operations need schema_version 1.1; graph and rollback need 1.2; outlines need 1.3.
+        Rollback restores an earlier design as a new revision and keeps all history.
 
         Rejects stale writes. No vehicle generation, source upload, approval or shell access.
         """

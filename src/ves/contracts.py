@@ -23,14 +23,19 @@ from ves.assembly import (
     PartDefinition,
     PartInstance,
     Slug,
+    _unique,
 )
 from ves.graph import GenerationGraph, GraphNode, GraphStatus, NodeRef
+from ves.outline import Outline
 
 # Newest supported version. Requests that omit a version still mean 1.0, so old retries replay.
-SCHEMA_VERSION = "1.2"
-SchemaVersion = Literal["1.0", "1.1", "1.2"]
+SCHEMA_VERSION = "1.3"
+SchemaVersion = Literal["1.0", "1.1", "1.2", "1.3"]
 # Fits the largest valid part, even indented and ASCII-escaped. REST and the CLI share it.
 MAX_REQUEST_BYTES = 4 * 1024 * 1024
+# Each revision stores every outline.
+MAX_OUTLINES = 128
+MAX_OUTLINE_POINTS = 32_000
 PositiveMM = Annotated[float, Field(gt=0, le=100_000, allow_inf_nan=False)]
 Label = Annotated[str, Field(min_length=1, max_length=160)]
 
@@ -103,6 +108,10 @@ class RollbackArgs(Contract):
     revision: Annotated[int, Field(ge=0, strict=True)]
 
 
+class OutlineRef(Contract):
+    outline_id: UUID
+
+
 OPERATIONS: dict[str, tuple[type[Contract], SchemaVersion]] = {
     "set_vehicle_spec": (VehicleSpec, "1.0"),
     "create_checkpoint": (CheckpointArgs, "1.0"),
@@ -117,6 +126,8 @@ OPERATIONS: dict[str, tuple[type[Contract], SchemaVersion]] = {
     "define_node": (GraphNode, "1.2"),
     "remove_node": (NodeRef, "1.2"),
     "rollback": (RollbackArgs, "1.2"),
+    "define_outline": (Outline, "1.3"),
+    "remove_outline": (OutlineRef, "1.3"),
 }
 
 
@@ -139,6 +150,8 @@ class Command(Contract):
         "define_node",
         "remove_node",
         "rollback",
+        "define_outline",
+        "remove_outline",
     ]
     args: (
         VehicleSpec
@@ -154,6 +167,8 @@ class Command(Contract):
         | GraphNode
         | NodeRef
         | RollbackArgs
+        | Outline
+        | OutlineRef
     )
     dry_run: bool = False
 
@@ -186,10 +201,16 @@ class Snapshot(Contract):
     # Left out when null, so older builds and strict clients can read older projects.
     assembly: Assembly | None = Field(default=None, exclude_if=lambda value: value is None)
     graph: GenerationGraph | None = Field(default=None, exclude_if=lambda value: value is None)
+    outlines: Annotated[list[Outline], Field(max_length=MAX_OUTLINES)] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="after")
     def check_version(self):
-        needed = "1.2" if self.graph is not None else "1.1" if self.assembly is not None else "1.0"
+        needed = "1.0"
+        for version, part in (("1.1", self.assembly), ("1.2", self.graph), ("1.3", self.outlines)):
+            if part is not None:
+                needed = version
         if self.schema_version != needed:
             raise ValueError(f"This snapshot content needs schema_version {needed}")
         if self.graph is not None:
@@ -197,6 +218,17 @@ class Snapshot(Contract):
             for node in self.graph.nodes:
                 if not known.issuperset(node.material_ids):
                     raise ValueError(f"{node.node_id} uses an unknown material")
+        return self
+
+    @model_validator(mode="after")
+    def check_outlines(self):
+        outlines = self.outlines or []
+        _unique((o.outline_id for o in outlines), "outline ID")
+        _unique((o.slug for o in outlines), "outline slug")
+        if (count := sum(len(o.points) for o in outlines)) > MAX_OUTLINE_POINTS:
+            raise ValueError(
+                f"All outlines together have {count} points, over {MAX_OUTLINE_POINTS}"
+            )
         return self
 
 
