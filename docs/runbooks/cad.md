@@ -486,6 +486,7 @@ counts the sharp corners of the design, and `inward_bends` its rounded bends to 
 - **Limits:** a wave on a tight curve that only weakens the bend, and never turns it round, is not a dent; if the other side has
   no such wave, the gap shows it. Only B's outline is checked for smoothness: swap the parts for the other side. A dent between
   two places can be missed by the gap, not by the smoothness, which is measured every 2 mm.
+- At a rounded corner of 1 mm radius the gap reads up to 0.06 mm too large; from 5 mm on, less than 0.004 mm.
 - Tried on an invented door of 1,000 by 750 mm: a gap of 3 mm was found within 0.001 mm, a wave of 0.2 mm within 0.002 mm,
   and a door 0.3 mm too far out within 0.01 mm. It took 8 to 28 s.
 

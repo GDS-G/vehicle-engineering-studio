@@ -517,19 +517,30 @@ def kinds(line) -> set:
     [
         ({}, {}),
         ({"corner": 0}, {"corners": 4}),
+        ({"corner": 1}, {}),
         ({"rounds": 2}, {}),
         ({"sheet": True}, {"depth_mm": 0.5}),
     ],
-    ids=["rounded corners", "sharp corners", "round edges", "sheet of 1 mm"],
+    ids=["rounded corners", "sharp corners", "tight corners", "round edges", "sheet of 1 mm"],
 )
 def test_line_of_a_good_door_has_no_faults(pair, rule):
     line = line_of(*door_pair(**pair), **rule)
     assert line.faults == []
     assert line.gap_smallest.value == pytest.approx(3, abs=0.01)
-    assert line.gap_largest.value == pytest.approx(3, abs=0.01)
+    assert line.gap_largest.value == pytest.approx(3, abs=0.1 if pair.get("corner") == 1 else 0.01)
     assert line.flush_lowest.value == pytest.approx(0, abs=0.02)
     assert line.flush_highest.value == pytest.approx(0, abs=0.02)
     assert line.spacing_mm <= 10
+
+
+def test_line_of_parts_that_touch_or_cross():
+    from ves.cad.fit_kernel import measure_solids
+
+    for shift, wrong in ((3, set()), (3.5, {"overlap", "no_neighbour"})):
+        opening, door = door_pair(shift=shift)
+        line = line_of(opening, door, measure_solids([opening], [door]))
+        assert kinds(line) == {"gap_too_small", "gap_too_large"} | wrong
+        assert line.gap_smallest.value == pytest.approx(0, abs=0.01)
 
 
 def test_line_names_what_is_wrong_and_where():

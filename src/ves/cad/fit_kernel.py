@@ -522,10 +522,10 @@ class _Line:
         if isinstance(wall, str):
             return {**found, "fault": wall}
         reach, normal, apart, other = wall
-        # A little deeper both walls must look the same way, or this is still inside a round.
+        # A little deeper both walls must lean the same way, or this is still inside a round.
         deeper = self.walls(at - up * (self.depth + LINE_DEEPER_MM), out)
         if not isinstance(deeper, str) and any(
-            before.get_angle(after) > LINE_TURN_DEGREES
+            abs(before.get_angle(up) - after.get_angle(up)) > LINE_TURN_DEGREES
             for before, after in ((normal, deeper[1]), (other, deeper[3]))
         ):
             return {**found, "fault": "in_round"}
