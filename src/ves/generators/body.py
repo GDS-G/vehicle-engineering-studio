@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from ves.generators import accents, steps
+from ves.generators import accents, outlines, steps
 from ves.generators.blueprint import FEATURE_LINES
 from ves.generators.body_shape import (
     DESIGN,
@@ -140,12 +140,13 @@ class Wheel:
 
 
 def wheels(inputs: Inputs) -> list[Wheel]:
-    base, diameter, width, front, rear = inputs.require(
-        "wheels", "wheelbase", "tyre_diameter", "tyre_width", "front_track", "rear_track"
+    ahead, behind = inputs.axles("wheels")
+    diameter, width, front, rear = inputs.require(
+        "wheels", "tyre_diameter", "tyre_width", "front_track", "rear_track"
     )
     return [
         Wheel(f"{end}-{label}", x, side, side * track / 2, diameter / 2, width)
-        for end, x, track in (("front", 0.0, front), ("rear", -base, rear))
+        for end, x, track in (("front", ahead, front), ("rear", behind, rear))
         for label, side in (("left", 1), ("right", -1))
     ]
 
@@ -179,6 +180,14 @@ def _floor(inputs: Inputs, body: BodyShape, thickness: float) -> Curve:
         why = "The floor must clear the top of the frame"
         wall = inputs.find("firewall.x") or body.windshield[0][0] + 110
         rear = inputs.find("front_door_rear.x") or wall - 1200
+        if rear > wall - 200:
+            # Without this the front cabin has no length, so no height either.
+            rear = inputs.fit(
+                "front_door_rear.x",
+                wall - 1200,
+                f"The front door must end behind the firewall, which is at x = {wall:.0f}",
+                "blueprint_contradiction",
+            )
         cabin = [z for x, z in zip(xs, held, strict=True) if rear <= x <= wall]
         inputs.fit(
             "floor_height",
@@ -217,10 +226,14 @@ def _partition(inputs: Inputs, body: BodyShape, half: float) -> tuple[list[dict]
 
 def _windows(inputs: Inputs, body: BodyShape, half: float) -> list[dict]:
     """Openings that meet no other part of the body than the skin they pass through."""
-    made = []
+    made, done = [], set()
+    if body.traced is not None:
+        made, done = outlines.cut_openings(inputs, body)
     pillar = inputs.assume("pillar_width", 75.0, SHAPE)
     edge = inputs.assume("glass_edge_margin", 60.0, SHAPE)
     for name, plate in (("windshield", body.windshield), ("backlight", body.backlight)):
+        if {"windshield": "front", "backlight": "rear"}[name] in done:
+            continue
         if plate is None:
             inputs.skip(f"{name}-opening", ["this body type has none"], needed=False)
             continue
@@ -242,6 +255,8 @@ def _windows(inputs: Inputs, body: BodyShape, half: float) -> list[dict]:
         t = (a + b) / 2 / size
         body.openings[f"{name}-opening"] = (x0 + (x1 - x0) * t, 0.0, z0 + (z1 - z0) * t)
 
+    if "side" in done:
+        return made
     foot, head = body.windshield
     belt = body.at("glass_base", head[0])[1] + 30
 
@@ -297,19 +312,13 @@ def _joined(name: str, tools: list[str], made: list[dict]) -> list[str]:
     return tools
 
 
-def recipe_steps(inputs: Inputs) -> tuple[BodyShape, list[dict]]:
-    body = shape(inputs)
-    half, height = inputs.find("body_width") / 2, inputs.find("height")
-    wall = inputs.assume("wall_thickness", WALL, DESIGN)
-    bow = inputs.assume("end_bow", 110.0, SHAPE)
+def _assumed(inputs, body: BodyShape, half, wall, bow, lean) -> list[dict]:
+    """Outer skin and room inside it, both from the feature lines."""
     made = lofts("skin", body.spans, lambda x: _profile(body, left_points(body, x)))
-    lean = inputs.assume("end_lean", 60.0, SHAPE)
     made.append(_ends("ends", body, half, bow, lean, 0))
     extra, skin = accents.recipe_steps(inputs, body, "skin")
     made += extra
     made.append(steps.combine("intersect", "outer", skin, ["ends"]))
-
-    # Cavity: the same lines moved inward, less the floor plate and the wheel housings.
     ends = body.nose - wall + OVERRUN, body.tail + wall - OVERRUN
     breaks = [span[0] for span in body.spans[1:]]
     breaks = [ends[0], *(x for x in breaks if ends[1] + 40 < x < ends[0] - 40), ends[1]]
@@ -317,6 +326,23 @@ def recipe_steps(inputs: Inputs) -> tuple[BodyShape, list[dict]]:
     made += lofts("hollow", spans, lambda x: _inner_profile(body, x, wall))
     made.append(_ends("inner-ends", body, half, bow, lean, wall))
     made.append(steps.combine("intersect", "room", "hollow", ["inner-ends"]))
+    return made
+
+
+def recipe_steps(inputs: Inputs) -> tuple[BodyShape, list[dict]]:
+    body = shape(inputs)
+    half, height = inputs.find("body_width") / 2, inputs.find("height")
+    wall = inputs.assume("wall_thickness", WALL, DESIGN)
+    if body.traced is not None:
+        bow, lean = max(body.traced.bows), 0.0
+        made = outlines.volumes(body.traced, "skin")
+        extra, outer = accents.recipe_steps(inputs, body, "skin")
+        made += extra + outlines.volumes(body.traced, "room", wall)
+    else:
+        bow = inputs.assume("end_bow", 110.0, SHAPE)
+        lean = inputs.assume("end_lean", 60.0, SHAPE)
+        made, outer = _assumed(inputs, body, half, wall, bow, lean), "outer"
+    # The cavity is the room less the floor plate and the wheel housings.
     kept, arches, bed = [], [], None
     if inputs.blueprint.construction == "ladder":
         plate, bed = _partition(inputs, body, half)
@@ -343,7 +369,18 @@ def recipe_steps(inputs: Inputs) -> tuple[BodyShape, list[dict]]:
             arches.append(
                 steps.axle_cylinder(f"arch-{w.name}", w.x, w.radius, radius, w.side * inner, far)
             )
-    if kept:
+    whole = "cavity" if kept else "room"
+    if body.traced is not None:
+        # Carving the housings out of the room leaves imprecise seams on its curved wall. Adding
+        # them to the hollow shell does not.
+        made.append(steps.combine("cut", "shell", outer, ["room"]))
+        outer = "shell"
+        if kept:
+            (inner,) = _joined("kept", kept, made)
+            made.append(steps.combine("intersect", "kept-inside", inner, ["skin"]))
+            made.append(steps.combine("union", "lined", "shell", ["kept-inside"]))
+            outer = "lined"
+    elif kept:
         made.append(steps.combine("cut", "cavity", "room", _joined("kept", kept, made)))
     cutters = arches + _windows(inputs, body, half)
     if bed is not None:
@@ -357,9 +394,11 @@ def recipe_steps(inputs: Inputs) -> tuple[BodyShape, list[dict]]:
             )
         )
     made += cutters
-    inside = "cavity" if kept else "room"
+    last = "body" if body.traced is not None else "opened"
     if cutters:
         joined = _joined("openings", [c["id"] for c in cutters], made)
-        made.append(steps.combine("cut", "opened", "outer", joined))
-    made.append(steps.combine("cut", "body", "opened" if cutters else "outer", [inside]))
+        made.append(steps.combine("cut", last, outer, joined))
+        outer = last
+    if body.traced is None:
+        made.append(steps.combine("cut", "body", outer, [whole]))
     return body, made

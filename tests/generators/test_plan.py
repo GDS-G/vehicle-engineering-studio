@@ -10,7 +10,7 @@ import pytest
 from ves.cad.recipe import Recipe
 from ves.generators import body_shape, build, frame, steps
 from ves.generators.__main__ import main
-from ves.generators.blueprint import FEATURE_LINES, Blueprint, load_blueprint
+from ves.generators.blueprint import FEATURE_LINES, Blueprint, _shifted, load_blueprint, placed
 from ves.generators.curves import (
     Knot,
     corners,
@@ -21,6 +21,8 @@ from ves.generators.curves import (
     through,
 )
 from ves.generators.inputs import Inputs
+from ves.generators.outlines import apart
+from ves.outline import chords
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures/generators"
 NAMES = ["ladder-wagon", "ladder-pickup", "unibody-sedan", "unibody-van"]
@@ -35,6 +37,11 @@ def without(data, *names):
         data["dimensions"].pop(name, None)
         data["points"].pop(name, None)
     return Blueprint.model_validate(data)
+
+
+def ahead(made):
+    """From the front axle, the origin of the blueprint, to the origin of the project."""
+    return made.blueprint.size("wheelbase") / 2
 
 
 def assumed(made, part):
@@ -89,7 +96,7 @@ def test_traced_line_replaces_only_its_own_assumption():
     }
     plain = build.plan(Blueprint.model_validate(data)).body
     made = build.plan(Blueprint.model_validate(data | {"feature_lines": {"shoulder": line}}))
-    assert made.body.at("shoulder", -1400) == (915, 800)
+    assert made.body.at("shoulder", ahead(made) - 1400) == pytest.approx((915, 800))
     for name in set(FEATURE_LINES) - {"shoulder"}:
         assert made.body.at(name, -1400) == plain.at(name, -1400)
     lines = made.record()["parts"]["body"]["feature_lines"]
@@ -103,7 +110,9 @@ def test_regions_cover_the_section_between_neighbouring_lines():
 
 
 def test_sections_keep_every_break_of_the_profile():
-    shape = body_shape.shape(Inputs(load_blueprint(FIXTURES / "invented-unibody-sedan.json")))
+    shape = body_shape.shape(
+        Inputs(placed(load_blueprint(FIXTURES / "invented-unibody-sedan.json")))
+    )
     stations = {x for span in shape.spans for x in span}
     assert {shape.windshield[0][0], shape.windshield[1][0], shape.cab_end} <= stations
     assert max(stations) > shape.nose and min(stations) < shape.tail
@@ -127,8 +136,8 @@ def test_checks_fail_on_wrong_sizes_and_overlaps():
         return {"minimum_mm": minimum, "maximum_mm": maximum, "mirror_mm": mirror}
 
     good = {
-        "body": part((-3850, -920, 145), (930, 920, 1440)),
-        "frame": part((-3000, -700, 145), (0, 0, 0)),
+        "body": part((-3850 + 1395, -920, 145), (930 + 1395, 920, 1440)),
+        "frame": part((-1600, -700, 145), (1400, 0, 0)),
     }
 
     def failed(checks):
@@ -137,7 +146,7 @@ def test_checks_fail_on_wrong_sizes_and_overlaps():
     checks = build._size_checks(made.blueprint, good)
     assert failed(checks) == set()
     assert all(c["mesh_tolerance"] == 0.2 for c in checks if "mirror" not in c["check"])
-    long = good | {"body": part((-3850, -920, 145), (940, 920, 1440))}
+    long = good | {"body": part((-3850 + 1395, -920, 145), (940 + 1395, 920, 1440))}
     assert failed(build._size_checks(made.blueprint, long)) == {
         "body: length",
         "body: front_overhang",
@@ -146,16 +155,17 @@ def test_checks_fail_on_wrong_sizes_and_overlaps():
     assert failed(build._size_checks(made.blueprint, low)) == {
         "frame: not below the ground clearance"
     }
-    crooked = good | {"body": part((-3850, -920, 145), (930, 920, 1440), 0.4)}
+    crooked = good | {"body": part((-3850 + 1395, -920, 145), (930 + 1395, 920, 1440), 0.4)}
     assert failed(build._size_checks(made.blueprint, crooked)) == {"body: left and right mirror"}
     clear, touching = {"gap_mm": 4.0, "overlap_mm3": 0.0}, {"gap_mm": 0.0, "overlap_mm3": 0.0}
     deep = {"gap_mm": 0.0, "overlap_mm3": 5e5}
     found = {
         "heights": {"top-3": [0.0, 0.4, 5.0, 0.2, 0.1], "side_panel-3": [0.0, 1.0, 2.0, 3.0, 4.0]},
+        "walls": {},
         "points": {"windshield_base": 0.1, "windshield-opening": 2.0, "roof@-1500": 9.0},
         "pairs": {"frame/body": touching, "body/tyre": deep, "body/ok": clear, "body/moved": clear},
     }
-    assert failed(build._fit_checks(made, found, {"body/moved": "must overlap"})) == {
+    assert failed(build._fit_checks(made, found, {}, {"body/moved": "must overlap"})) == {
         "body: no waves between stations, worst at top-3",
         "body: windshield-opening is open",
         "body: feature lines, worst at roof@-1500",
@@ -297,8 +307,9 @@ def test_value_that_cannot_be_used_is_recorded(part, name, axis, value, used):
     made = build.plan(Blueprint.model_validate(data))
     label = f"{name}.{axis}" if axis else name
     (found,) = (c for c in made.inputs[part].changed if c.name == label)
-    assert found.given == value and abs(found.used - value) > 0.05 and found.reason
-    assert used is None or found.used == used
+    move = ahead(made) if axis == "x" else 0
+    assert found.given == value + move and abs(found.used - found.given) > 0.05 and found.reason
+    assert used is None or found.used == used + move
     assert f"changed.{label}" in made.recipes[part]["parameters"]
     assert made.record()["parts"][part]["changed"]
     if name == "roof_length":
@@ -434,3 +445,270 @@ def test_corners_are_found_from_the_bend():
     # A corner drawn with a small radius counts once.
     arc = [(100 + 10 * math.sin(a / 5), 10 - 10 * math.cos(a / 5)) for a in range(9)]
     assert len(corners([(0, 0), (50, 0), *arc, (110, 60), (110, 120)], closed=False)) == 1
+
+
+def test_firewall_behind_the_front_door_names_both_values():
+    data = read("ladder-pickup")
+    data["dimensions"]["floor_height"]["value"] = 480
+    data["points"]["firewall"]["x"] = -1700.0
+    made = build.plan(Blueprint.model_validate(data))
+    assert not made.failed
+    (found,) = (c for c in made.inputs["body"].changed if c.name == "front_door_rear.x")
+    assert found.cause == "blueprint_contradiction" and "firewall" in found.reason
+    assert f"{ahead(made) - 1700:.0f}" in found.reason
+
+
+def test_line_without_a_place_to_measure_is_reported():
+    data = read("unibody-sedan")
+    counts = {}
+    for width in (900.0, 1500.0):
+        data["dimensions"]["hood_width"] = {
+            "value": width,
+            "source": "invented",
+            "basis": "proposed",
+        }
+        made = build.plan(Blueprint.model_validate(data))
+        counts[width] = build._unmeasured(made)["hood_edge"]
+        measured = sum(n.startswith("hood_edge@") for n in build._surface_points(made))
+        assert measured == counts[width]["places"] - counts[width]["not_measured"]
+    assert counts[900.0]["not_measured"] == counts[900.0]["places"]  # Below the hood ridge.
+    assert counts[1500.0]["not_measured"] < counts[1500.0]["places"]
+
+
+def traced(change=None):
+    data = read("traced-sedan")
+    if change:
+        change(data["outlines"])
+    return build.plan(Blueprint.model_validate(data))
+
+
+def test_traced_outlines_shape_the_body():
+    made = traced()
+    body, corners_found = made.body, made.record()["parts"]["body"]["outline_corners"]
+    side = [tuple(p) for p in made.placed.outlines["side"].points]
+    for x, z in side:
+        if body.tail + 100 < x < body.nose - 100 and z > 700:
+            assert body.at("centre", x) == pytest.approx((0, z), abs=1.5)
+    plan = made.placed.outlines["plan"].points
+    for x, y in plan:
+        if body.tail + 300 < x < body.nose - 300:
+            assert body.traced.plan(x) == pytest.approx(y, abs=1.5)
+    # Corners that were found must never read as traced.
+    assert corners_found["traced"] == [] and len(corners_found["derived"]) >= 7
+    assert body.windshield[0][0] == pytest.approx(ahead(made) - 580, abs=5)
+    ids = [s["id"] for s in made.recipes["body"]["steps"]]
+    assert {"opening-front-window", "opening-rear-window", "opening-windshield"} <= set(ids)
+    assert "windshield-opening" not in ids and "side-opening-1" not in ids
+    conflicts = {c["subject"] for c in made.record()["conflicts"]}
+    assert {"drawing-length", "drawing-width"} <= conflicts
+
+
+def test_marked_corners_overrule_the_detection():
+    found = traced().body.traced.derived
+    points = [tuple(p) for p in traced().placed.outlines["side"].points]
+    marks = [points.index(p) for p in found[:7]]
+    made = traced(lambda o: o["side"].update(corners=marks))
+    assert sorted(made.body.traced.marked) == sorted(found[:7])
+    assert set(made.body.traced.derived).isdisjoint(found[:7])
+
+
+def test_either_direction_gives_the_same_body():
+    first = traced()
+    second = traced(lambda o: o["side"]["points"].reverse())
+    for x in (600.0, -900.0, -3000.0):
+        assert second.body.at("roof_rail", x) == pytest.approx(first.body.at("roof_rail", x), abs=1)
+
+
+@pytest.mark.parametrize("missing", ["plan", "cabin", "hood", "all"])
+def test_missing_views_are_assumed_and_listed(missing):
+    def drop(outlines):
+        for name in ("plan", "cabin", "hood") if missing == "all" else (missing,):
+            del outlines[name]
+
+    made = traced(drop)
+    assert not made.failed
+    names = {a.name for a in made.inputs["body"].assumptions}
+    assert ("end_bow" in names) == (missing in ("plan", "all"))
+    assert ("section" in names) == (missing == "all")
+
+
+def test_sections_share_the_places_of_their_points():
+    """Points at other shares of each section make the kernel's surface twenty times larger."""
+    made = {s["id"]: s for s in traced().recipes["body"]["steps"]}
+    for name in ("skin-width", "room-width"):
+        found = []
+        for section in made[name]["sections"]:
+            profile = section["profile"]
+            side = profile["segments"][0]
+            line, at = [profile["start"], *side["through"], side["to"]], [0.0]
+            for a, b in zip(line, line[1:], strict=False):
+                at.append(at[-1] + math.dist(a, b))
+            found.append([v / at[-1] for v in at])
+        assert len(found) > 12
+        for shares in found:
+            assert shares == pytest.approx(found[0], abs=5e-10)
+
+
+def test_cavity_stays_inside_the_skin_below_the_bumpers():
+    made = traced()
+    outline = made.body.traced
+    steps = {s["id"]: s for s in made.recipes["body"]["steps"]}
+
+    def middle(name):
+        """Side section on the centre plane, as close-set points (x, z)."""
+        (section,) = (
+            s for s in steps[name]["sections"] if s["placement"]["translation_mm"][1] == 0
+        )
+        profile, line = section["profile"], []
+        at = profile["start"]
+        for piece in profile["segments"]:
+            line += chords([at, *piece["through"], piece["to"]])
+            at = piece["to"]
+        return [(x, -z) for x, z in line]
+
+    def ends(line, z):
+        found = [
+            a[0] + (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1])
+            for a, b in zip(line, line[1:], strict=False)
+            if (a[1] - z) * (b[1] - z) < 0
+        ]
+        return min(found), max(found)
+
+    skin, room = middle("skin-side"), middle("room-side")
+    for z in range(round(outline.floor_line) + 40, 700, 30):
+        (rear, front), (inner_rear, inner_front) = ends(skin, z), ends(room, z)
+        assert front - inner_front > 20 and inner_rear - rear > 20, z
+
+
+def world(recipe):
+    """Every point that a recipe places, in the vehicle's axes."""
+    found = []
+
+    def place(profile, placement):
+        x, y, z, w = placement["rotation_xyzw"]
+        dx, dy, dz = placement["translation_mm"]
+        points = profile.get("points") or [profile.get("center", (0, 0))]
+        if profile["kind"] == "curve":
+            points = [profile["start"]]
+            for piece in profile["segments"]:
+                inner = piece.get("through", [])
+                points += [inner] if piece["kind"] == "arc" else inner
+                points.append(piece["to"])
+        for a, b in points:
+            found.append(
+                (
+                    (1 - 2 * (y * y + z * z)) * a + 2 * (x * y - z * w) * b + dx,
+                    2 * (x * y + z * w) * a + (1 - 2 * (x * x + z * z)) * b + dy,
+                    2 * (x * z - y * w) * a + 2 * (y * z + x * w) * b + dz,
+                )
+            )
+
+    for step in recipe["steps"]:
+        for item in step.get("sections", [step]):
+            if "profile" in item:
+                place(item["profile"], item["placement"])
+    return found
+
+
+def with_wheelbase(name, wheelbase):
+    """A fixture whose rear axle, and all that lies behind it, has moved."""
+    data = read(name)
+    longer = wheelbase - data["dimensions"]["wheelbase"]["value"]
+    data["dimensions"]["wheelbase"]["value"] = wheelbase
+    data["dimensions"]["length"]["value"] += longer
+    points = data["points"].values()
+    lines = [data["rail_path"]] if data.get("rail_path") else []
+    middle = -data["dimensions"]["wheelbase"]["value"] * 0.6
+    for point in points:
+        if point["x"] is not None and point["x"] < middle:
+            point["x"] -= longer
+    for line in lines:
+        line["points"] = [[x - longer if x < middle else x, *rest] for x, *rest in line["points"]]
+    return data
+
+
+@pytest.mark.parametrize("wheelbase", [2350, 3710])
+@pytest.mark.parametrize("name", NAMES)
+def test_axles_lie_half_the_wheelbase_from_the_origin(name, wheelbase):
+    made = build.plan(Blueprint.model_validate(with_wheelbase(name, wheelbase)))
+    assert not made.failed
+    tyres = build._tyres(made)
+    assert {t["centre"][0] for k, t in tyres.items() if "front" in k} == {wheelbase / 2}
+    assert {t["centre"][0] for k, t in tyres.items() if "rear" in k} == {-wheelbase / 2}
+    arches = {
+        round(s["placement"]["translation_mm"][0], 3)
+        for s in made.recipes["body"]["steps"]
+        if s["id"].startswith("arch-")
+    }
+    assert arches == {wheelbase / 2, -wheelbase / 2}
+    size = made.blueprint.size
+    assert made.body.nose == wheelbase / 2 + size("front_overhang")
+    assert made.body.tail == -wheelbase / 2 - size("rear_overhang")
+
+
+@pytest.mark.parametrize("name", [*NAMES, "traced-sedan"])
+def test_no_place_in_the_generators_expects_an_axle_at_zero(name, monkeypatch):
+    """Move the axles and the blueprint by one metre: everything that is made must follow."""
+    original = load_blueprint(FIXTURES / f"invented-{name}.json")
+    here = build.plan(original)
+    surface = build._surface_points(here)
+    axles = Inputs.axles
+    monkeypatch.setattr(Inputs, "axles", lambda *a: tuple(x + 1000 for x in axles(*a)))
+    monkeypatch.setattr(build, "placed", lambda bp: _shifted(bp, bp.size("wheelbase") / 2 + 1000))
+    there = build.plan(original)
+    for part in ("frame", "body"):
+        first, second = world(here.recipes[part]), world(there.recipes[part])
+        assert len(first) == len(second)
+        for a, b in zip(first, second, strict=True):
+            assert b == pytest.approx((a[0] + 1000, a[1], a[2]), abs=1e-3)
+    marks = here.frame.marks
+    assert len(marks) == len(there.frame.marks)
+    for (x, y, z), at in zip(marks.values(), there.frame.marks.values(), strict=True):
+        assert at == pytest.approx((x + 1000, y, z), abs=1e-3)
+    first, second = surface, build._surface_points(there)
+    assert len(first) == len(second)
+    for a, b in zip(first.values(), second.values(), strict=True):
+        assert b["at"] == pytest.approx([a["at"][0] + 1000, *a["at"][1:]], abs=1e-3)
+
+
+def test_blueprint_is_placed_once_and_only_with_a_wheelbase():
+    blueprint = load_blueprint(FIXTURES / "invented-ladder-pickup.json")
+    with pytest.raises(TypeError, match="already"):
+        placed(placed(blueprint))
+    with pytest.raises(TypeError, match="project frame"):
+        Inputs(blueprint)
+    made = build.plan(without(read("ladder-pickup"), "wheelbase"))
+    assert made.recipes == {} and made.failed == {"frame": ["wheelbase"], "body": ["wheelbase"]}
+
+
+def test_least_distance_between_two_openings():
+    square = [(0, 0), (100, 0), (100, 100), (0, 100)]
+
+    def moved(dx, dy, size=1.0):
+        return [(x * size + dx, y * size + dy) for x, y in square]
+
+    assert apart(square, moved(130, 0)) == pytest.approx(30)
+    assert apart(square, moved(130, 140)) == pytest.approx(50)
+    assert apart(square, moved(25, 25, 0.5)) == 0  # One inside the other.
+    assert apart(square, [(-50, 40), (150, 40), (150, 60), (-50, 60)]) == 0  # A cross.
+
+
+def test_missing_and_thin_walls_are_reported():
+    good = build._wall_check({"nose@0, 300": 31.0, "shoulder-1@0": 28.0})
+    assert good["result"] == "pass" and good["measured"] == 28.0
+    thin = build._wall_check({"nose@0, 300": 12.0, "shoulder-1@0": 28.0})
+    assert thin["result"] == "fail" and "nose@0, 300" in thin["check"]
+    gone = build._wall_check({"nose@0, 300": None, "shoulder-1@0": 28.0})
+    assert gone["result"] == "fail" and gone["measured"] == 0
+
+
+def test_windows_that_almost_meet_are_reported():
+    assert {c["result"] for c in build._strip_checks(traced())} == {"pass"}
+
+    def closer(outlines):
+        points = outlines["rear-window"]["points"]
+        move = apart(points, outlines["front-window"]["points"]) - 8
+        outlines["rear-window"]["points"] = [[x + move, z] for x, z in points]
+
+    (found,) = (c for c in build._strip_checks(traced(closer)) if c["result"] == "fail")
+    assert found["check"] == "body: material between front-window and rear-window"

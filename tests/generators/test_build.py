@@ -20,7 +20,7 @@ pytestmark = [
 
 
 # One of each construction; the body types share their code and are planned in test_plan.py.
-@pytest.mark.parametrize("name", ["unibody-sedan", "ladder-pickup"])
+@pytest.mark.parametrize("name", ["unibody-sedan", "ladder-pickup", "traced-sedan"])
 def test_frame_and_body_match_the_blueprint_and_clear_each_other(name, tmp_path):
     report = build(load_blueprint(FIXTURES / f"invented-{name}.json"), tmp_path / "out")
     assert {k: v["result"] for k, v in report["build"].items()} == {"frame": "pass", "body": "pass"}
@@ -30,9 +30,15 @@ def test_frame_and_body_match_the_blueprint_and_clear_each_other(name, tmp_path)
     assert sum(n.startswith("no overlap") for n in names) == 9
     assert sum(n.startswith("control") for n in names) == 3
     assert {"frame: left and right mirror", "body: left and right mirror"} <= names
+    assert any(n.startswith("body: wall thickness") for n in names)
     assert any(n.startswith("body: no waves") for n in names)
     assert sum(n.endswith("is open") for n in names) >= 4
     assert report["result"] == "pass"
+    if name == "traced-sedan":
+        assert "body: distance to the side outline, average" in names
+        assert "body: distance to the plan outline, average" in names
+        assert "body: distance to the cabin outline, average" in names
+        return  # Its frame differs from the first sedan's only in width.
 
     # Damaged frames, measured with the same request, must not pass.
     from build123d import Box, Pos, export_brep, import_brep
@@ -52,11 +58,27 @@ def test_frame_and_body_match_the_blueprint_and_clear_each_other(name, tmp_path)
         for side in (1, -1):
             cut -= Pos(x + 190, side * y, z) * Box(400, 400, 400)
         cases["corners"] = max(cut.solids(), key=lambda s: s.volume)
+        for case, group in (
+            ("strips", "side-floor"),
+            ("hole", "floor"),
+            ("rear hole", "rear-floor"),
+        ):
+            marks = [p for k, p in made.frame.marks.items() if k.startswith(f"{group}@")]
+            x, y, z = marks[len(marks) // 2]
+            cut = whole
+            for side in (1, -1):
+                cut -= Pos(x + 60, side * (y + 20), z) * Box(
+                    400, 150 if case == "strips" else 300, 60
+                )
+            cases[case] = max(cut.solids(), key=lambda s: s.volume)
     expected = {
         "whole": set(),
         "half": {"frame: rear end"},
         "solid": {"frame: rail-hollow" if name == "ladder-pickup" else "frame: sill-hollow"},
         "corners": {"frame: rear-floor-edge"},
+        "strips": {"frame: side-floor"},
+        "hole": {"frame: floor"},
+        "rear hole": {"frame: rear-floor"},
     }
     for case, solid in cases.items():
         (tmp_path / case / "frame").mkdir(parents=True)

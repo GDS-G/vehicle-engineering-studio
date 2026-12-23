@@ -1,7 +1,9 @@
 """Typed vehicle blueprint, `ves.blueprint.v1`.
 
-Axes follow ADR-002: X forward, Y left, Z up, millimetres. The origin is on the ground below the
-front axle, on the centre plane, so the rear axle is at x = -wheelbase.
+X forward, Y left, Z up, millimetres. The origin is on the ground below the front axle, on the
+centre plane, so the rear axle is at x = -wheelbase. Drawings and data sheets measure from there.
+This is not the project frame of ADR-002, whose origin lies midway between the axles; `placed`
+converts.
 
 Every value names its source and how it was obtained. A value may be unknown, but then it states a
 reason. There is no basis for an assumed value: a generator that assumes something records it in
@@ -317,6 +319,46 @@ class Blueprint(Contract):
     def coordinate(self, name: str, axis: Literal["x", "y", "z"]) -> float | None:
         found = self.points.get(name)
         return getattr(found, axis) if found else None
+
+
+class PlacedBlueprint(Blueprint):
+    """The same blueprint in the project frame: the axles lie half the wheelbase from its origin.
+
+    The generators accept nothing else, so all that they make lies in the project frame.
+    """
+
+
+def placed(blueprint: Blueprint) -> PlacedBlueprint:
+    """The only change from the blueprint's origin to the one of the project (ADR-002)."""
+    if isinstance(blueprint, PlacedBlueprint):
+        raise TypeError("This blueprint already lies in the project frame")
+    # Without a wheelbase no part is generated.
+    return _shifted(blueprint, (blueprint.size("wheelbase") or 0.0) / 2)
+
+
+def _shifted(blueprint: Blueprint, ahead: float) -> PlacedBlueprint:
+    def moved(line, along: bool = True):
+        change = {"points": [(p[0] + ahead, *p[1:]) for p in line.points]} if along else {}
+        if getattr(line, "x", None) is not None:
+            change["x"] = line.x + ahead
+        return line.model_copy(update=change)
+
+    def shifted(item):
+        return item if item.x is None else item.model_copy(update={"x": item.x + ahead})
+
+    values = {name: getattr(blueprint, name) for name in Blueprint.model_fields}
+    values |= {
+        "points": {k: shifted(p) for k, p in blueprint.points.items()},
+        "members": [shifted(m) for m in blueprint.members],
+        "rail_path": blueprint.rail_path and moved(blueprint.rail_path),
+        "feature_lines": {k: moved(v) for k, v in blueprint.feature_lines.items()},
+        "accent_lines": {k: moved(v) for k, v in blueprint.accent_lines.items()},
+        # Front and rear views show no x; only the station of a section moves.
+        "outlines": {
+            k: moved(v, v.view in ("side", "plan")) for k, v in blueprint.outlines.items()
+        },
+    }
+    return PlacedBlueprint.model_construct(**values)
 
 
 def find_conflicts(blueprint: Blueprint) -> list[Conflict]:

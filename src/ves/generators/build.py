@@ -14,10 +14,16 @@ from ves.cad.recipe import Recipe
 from ves.cad.report import CadError
 from ves.cad.worker import load_recipe, run_recipe
 from ves.generators import body as body_generator
-from ves.generators import body_shape
+from ves.generators import body_shape, outlines
 from ves.generators import frame as frame_generator
 from ves.generators.accents import outward
-from ves.generators.blueprint import Blueprint, blueprint_text, find_conflicts
+from ves.generators.blueprint import (
+    Blueprint,
+    PlacedBlueprint,
+    blueprint_text,
+    find_conflicts,
+    placed,
+)
 from ves.generators.inputs import Inputs, MissingInput
 from ves.generators.measure import MESH_MM, measure
 
@@ -30,6 +36,9 @@ SURFACE_TOLERANCE_MM = 5.0  # Between sections, a loft may leave the feature lin
 WAVE_MM = 3.0  # Highest wave between stations that the blueprint does not have.
 MIRROR_MM = 0.05
 CHANGE_LIMIT_MM = 100.0  # A blueprint value changed by more is no longer that blueprint's vehicle.
+OUTLINE_AVERAGE_MM = 2.0
+OUTLINE_LARGEST_MM = 10.0
+LEAST_WALL_MM = 20.0  # The body is planned with 30 mm; no cavity or opening may leave less.
 OPENING_MM = 40.0  # The middle of a window must be at least this far from the body.
 MINIMUM_OVERLAP_MM3 = 1000.0  # A control must find at least this much.
 
@@ -44,7 +53,8 @@ class GeneratorError(RuntimeError):
 class Plan:
     """What one blueprint gives, before any geometry is built."""
 
-    blueprint: Blueprint
+    blueprint: Blueprint  # As given, with its own origin.
+    placed: PlacedBlueprint  # In the project frame, like everything below.
     recipes: dict[str, dict] = field(default_factory=dict)
     inputs: dict[str, Inputs] = field(default_factory=dict)
     failed: dict[str, list[str]] = field(default_factory=dict)  # Part to its missing inputs.
@@ -73,19 +83,27 @@ class Plan:
         if self.body is not None:
             parts["body"]["feature_lines"] = {
                 name: {
-                    "origin": self.blueprint.feature_lines[name].basis
+                    "origin": "outline"
+                    if self.body.traced
+                    else self.blueprint.feature_lines[name].basis
                     if line.traced
                     else "assumed",
                     "crease": line.crease,
                 }
                 for name, line in self.body.lines.items()
             }
+            if (traced := self.body.traced) is not None:
+                parts["body"]["outline_corners"] = {
+                    "traced": [list(p) for p in traced.marked],
+                    "derived": [list(p) for p in traced.derived],
+                }
             parts["body"]["regions"] = {k: list(v) for k, v in body_shape.REGIONS.items()}
         return {
             "schema_version": REPORT_VERSION,
             "generator_version": GENERATOR_VERSION,
             "purpose": self.blueprint.purpose,
             "vehicle": self.blueprint.slug,
+            "frame": "X forward, Y left, Z up, mm; origin on the ground midway between the axles",
             "conflicts": [c.model_dump() for c in find_conflicts(self.blueprint)],
             "not_imported": self.blueprint.not_imported,
             "left_out": self.left_out(),
@@ -116,10 +134,11 @@ def _recipe(blueprint: Blueprint, part: str, inputs: Inputs, steps: list[dict]) 
 
 def plan(blueprint: Blueprint) -> Plan:
     """Pure Python. A part whose inputs are missing is left out and says what it needs."""
-    result = Plan(blueprint)
+    result = Plan(blueprint, placed(blueprint))
     for part in ("frame", "body"):
-        inputs = result.inputs[part] = Inputs(blueprint)
+        inputs = result.inputs[part] = Inputs(result.placed)
         try:
+            inputs.axles(part)  # Without the wheelbase nothing can be placed in a project.
             if part == "frame":
                 result.frame, steps = frame_generator.recipe_steps(inputs)
             else:
@@ -171,7 +190,7 @@ def write_plan(made: Plan, output: Path) -> dict:
 
 def _tyres(made: Plan) -> dict[str, dict]:
     try:
-        found = body_generator.wheels(Inputs(made.blueprint))
+        found = body_generator.wheels(Inputs(made.placed))
     except MissingInput:
         return {}
     return {
@@ -196,7 +215,7 @@ def _clear(made: Plan, point) -> bool:
         room = t["radius"] + 60
         if abs(x - t["centre"][0]) < room and z < t["radius"] + room:
             return False
-    lines = made.blueprint.accent_lines
+    lines = made.placed.accent_lines
     return all(
         math.dist(point, crest) > lines[name].reach + 80
         for name, crests in body.accents.items()
@@ -211,23 +230,36 @@ def _on_roof(body: body_shape.BodyShape, x: float) -> bool:
 
 def _surface_points(made: Plan) -> dict[str, dict]:
     """Places halfway between sections where the skin must meet the feature lines."""
+    return {n: {"part": "body", "at": at} for n, at in _line_points(made).items() if at}
+
+
+def _unmeasured(made: Plan) -> dict[str, dict[str, int]]:
+    """Lines with places that cannot be measured, because something else changes the skin there."""
+    counts: dict[str, dict[str, int]] = {}
+    for name, at in _line_points(made).items():
+        count = counts.setdefault(name.partition("@")[0], {"places": 0, "not_measured": 0})
+        count["places"] += 1
+        count["not_measured"] += at is None
+    return {name: c for name, c in counts.items() if c["not_measured"]}
+
+
+def _line_points(made: Plan) -> dict[str, list[float] | None]:
+    """Every place that belongs to a line; None where it cannot be measured."""
     body, points = made.body, {}
     for x in [(a + b) / 2 for s in body.spans for a, b in zip(s, s[1:], strict=False)]:
         for line in ("lower_crease", "shoulder", "glass_base"):
             at = (x, *body.at(line, x))
-            if _clear(made, at):
-                points[f"{line}@{x:.0f}"] = {"part": "body", "at": list(at)}
+            points[f"{line}@{x:.0f}"] = list(at) if _clear(made, at) else None
         if _on_roof(body, x):
-            points[f"roof@{x:.0f}"] = {"part": "body", "at": [x, 0.0, body.at("centre", x)[1]]}
+            points[f"roof@{x:.0f}"] = [x, 0.0, body.at("centre", x)[1]]
     for name, line in body.panels.items():
         for i, at in enumerate(line):
-            if _clear(made, at):
-                points[f"{name}@{i}"] = {"part": "body", "at": list(at)}
+            points[f"{name}@{i}"] = list(at) if _clear(made, at) else None
     for name, crests in body.accents.items():
         # The ends sink into the skin, so only the middle of an extra line is a fixed place.
         for i in (8, 12, 16):
-            if body.tail + END_MM < crests[i][0] < body.nose - END_MM:
-                points[f"{name}@{i}"] = {"part": "body", "at": list(crests[i])}
+            inside = body.tail + END_MM < crests[i][0] < body.nose - END_MM
+            points[f"{name}@{i}"] = list(crests[i]) if inside else None
     return points
 
 
@@ -249,8 +281,29 @@ def _surface_lines(made: Plan) -> dict[str, list]:
     return lines
 
 
+def _wall_rays(made: Plan) -> dict[str, list]:
+    """Rays through the skin along the sides and roof, and straight into the nose and the tail."""
+    body, rays = made.body, {}
+    for line, samples in _surface_lines(made).items():
+        for (x, *rest), direction in samples[::3]:
+            rays[f"{line}@{x:.0f}"] = [[x, *rest], direction]
+    for end, sign in (("nose", 1), ("tail", -1)):
+        tip = body.nose if sign > 0 else body.tail
+        near = tip - sign * 150
+        low, high = body.at("rocker", near)[1] + 60, body.at("shoulder", near)[1]
+        half = body.at("shoulder", near)[0]
+        for share in (0.0, 0.35, 0.7):
+            for i in range(5):
+                z = low + (high - low) * i / 4
+                at = [tip - sign * 100, share * half, z]
+                rays[f"{end}@{share * half:.0f}, {z:.0f}"] = [at, [float(sign), 0.0, 0.0]]
+    return rays
+
+
 def _stated_points(made: Plan) -> dict[str, dict]:
-    bp, points = made.blueprint, {}
+    bp, points = made.placed, {}
+    if made.body.traced is not None:
+        return {}  # The outline is what the body follows; differences are listed as changed.
     for name in ("windshield_base", "roof_peak"):
         x, z = bp.coordinate(name, "x"), bp.coordinate(name, "z")
         if None not in (x, z) and "centre" not in bp.feature_lines:
@@ -296,7 +349,7 @@ def _size_checks(blueprint: Blueprint, parts: dict[str, dict]) -> list[dict]:
             ("body_width", high[1] - low[1]),
             ("height", high[2]),
             ("ground_clearance", low[2]),
-            ("front_overhang", high[0]),
+            ("front_overhang", high[0] - (size("wheelbase") or 0.0) / 2),
         ):
             if size(name) is not None:
                 found = _near(f"body: {name}", measured, size(name), SIZE_TOLERANCE_MM)
@@ -362,8 +415,37 @@ def _wave_checks(heights: dict[str, list[float | None]]) -> list[dict]:
     return checks
 
 
-def _fit_checks(made: Plan, found: dict, controls: dict[str, str]) -> list[dict]:
+def _wall_check(walls: dict[str, float | None]) -> dict:
+    """A place without a wall counts as thickness 0."""
+    worst = min(walls, key=lambda name: walls[name] or 0.0)
+    least = walls[worst] or 0.0
+    return _check(
+        f"body: wall thickness, least at {worst}",
+        least >= LEAST_WALL_MM,
+        measured=round(least, 3),
+        at_least=LEAST_WALL_MM,
+    )
+
+
+def _strip_checks(made: Plan) -> list[dict]:
+    """Material that stays between two traced openings of one view."""
+    checks = []
+    lines = sorted(made.placed.traced("opening").items())
+    for i, (first, a) in enumerate(lines):
+        for second, b in lines[i + 1 :]:
+            if a.view == b.view:
+                left = outlines.apart(a.points, b.points)
+                name = f"body: material between {first} and {second}"
+                good = left >= LEAST_WALL_MM
+                checks.append(_check(name, good, measured=round(left, 3), at_least=LEAST_WALL_MM))
+    return checks
+
+
+def _fit_checks(made: Plan, found: dict, request: dict, controls: dict[str, str]) -> list[dict]:
     checks, points = _wave_checks(found["heights"]), found["points"]
+    if found["walls"]:
+        checks.append(_wall_check(found["walls"]))
+        checks += _strip_checks(made)
     stated = _stated_points(made) if made.body else {}
     openings = made.body.openings if made.body else {}
     for name in sorted(stated.keys() & points.keys()):
@@ -379,12 +461,26 @@ def _fit_checks(made: Plan, found: dict, controls: dict[str, str]) -> list[dict]
             )
         )
     surface = {
-        k: v for k, v in points.items() if k not in stated | openings and not k.startswith("frame ")
+        k: v
+        for k, v in points.items()
+        if k not in stated | openings and not k.startswith(("frame ", "outline "))
     }
     if surface:
         worst = max(surface, key=surface.get)
         name = f"body: feature lines, worst at {worst}"
         checks.append(_near(name, surface[worst], 0.0, SURFACE_TOLERANCE_MM))
+    followed: dict[str, dict[str, float]] = {}
+    for name, value in points.items():
+        if name.startswith("outline "):
+            followed.setdefault(name[8:].rpartition("@")[0], {})[name] = value
+    for outline, values in sorted(followed.items()):
+        name = f"body: distance to the {outline} outline"
+        average = math.fsum(values.values()) / len(values)
+        checks.append(_near(f"{name}, average", average, 0.0, OUTLINE_AVERAGE_MM))
+        worst = max(values, key=values.get)
+        place = [round(v, 1) for v in request["points"][worst]["at"]]
+        largest = _near(f"{name}, largest", values[worst], 0.0, OUTLINE_LARGEST_MM)
+        checks.append({**largest, "at": place})
     for pair, value in found["pairs"].items():
         gap, overlap = value["gap_mm"], value["overlap_mm3"]
         if pair in controls:
@@ -420,6 +516,12 @@ def _request(made: Plan, output: Path) -> tuple[dict, dict[str, str]]:
     if "body" in parts:
         openings = {k: {"part": "body", "at": list(v)} for k, v in made.body.openings.items()}
         points = {**_surface_points(made), **_stated_points(made), **openings}
+        if made.body.traced is not None:
+            for outline, places in outlines.comparison(made.placed, made.body).items():
+                for i, at in places.items():
+                    # Arches change the sides; the rounded ends are part of the side outline.
+                    if outline == "side" or _clear(made, at):
+                        points[f"outline {outline}@{i}"] = {"part": "body", "at": list(at)}
     if "frame" in parts:
         points |= {
             f"frame {name}": {"part": "frame", "at": list(at)}
@@ -431,6 +533,7 @@ def _request(made: Plan, output: Path) -> tuple[dict, dict[str, str]]:
         "points": points,
         "pairs": pairs,
         "lines": _surface_lines(made) if "body" in parts else {},
+        "walls": _wall_rays(made) if "body" in parts else {},
     }
     return request, controls
 
@@ -463,6 +566,12 @@ def build(blueprint: Blueprint, output: Path, timeout_s: float = DEFAULT_TIMEOUT
     built = {n for n, r in results.items() if not isinstance(r, CadError)}
     made.recipes = {n: r for n, r in made.recipes.items() if n in built}
     record["checks"] = _change_checks(made)
+    if "body" in built:
+        # A check without anything to measure must not read as passed.
+        record["not_measured"] = _unmeasured(made)
+        for name, count in record["not_measured"].items():
+            if count["not_measured"] == count["places"]:
+                record["left_out"][f"check: {name}"] = ["a place clear of arches and extra lines"]
     if built:
         request, controls = _request(made, output)
         try:
@@ -474,7 +583,7 @@ def build(blueprint: Blueprint, output: Path, timeout_s: float = DEFAULT_TIMEOUT
             record["checks"] += _size_checks(blueprint, found["parts"])
             if "frame" in built:
                 record["checks"] += _frame_checks(made, found)
-            record["checks"] += _fit_checks(made, found, controls)
+            record["checks"] += _fit_checks(made, found, request, controls)
     good = (
         "measured" in record
         and all(b["result"] == "pass" for b in record["build"].values())

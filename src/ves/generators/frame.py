@@ -218,7 +218,8 @@ def _soften(values: list[float], rounds: int) -> list[float]:
 
 def _unibody(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
     body: BodyShape = shape(inputs)
-    wheelbase, clearance = inputs.require("unibody-floor", "wheelbase", "ground_clearance")
+    front_axle, rear_axle = inputs.axles("unibody-floor")
+    (clearance,) = inputs.require("unibody-floor", "ground_clearance")
     rolling = wheels(inputs)
     gap = inputs.assume("body_gap", 12.0, DESIGN)
     wall = WALL
@@ -229,10 +230,10 @@ def _unibody(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
     bulkhead = inputs.get("firewall.x", body.windshield[0][0] + 110, SHAPE)
     reach = max(w.radius for w in rolling) + 40 + 20 + gap  # Housing radius plus the gap.
     inside = min(abs(w.centre_y) - w.width / 2 for w in rolling) - 40 - 20 - gap
-    kick = inputs.get("floor_kick_up.x", -wheelbase + reach + 60, SHAPE)
+    kick = inputs.get("floor_kick_up.x", rear_axle + reach + 60, SHAPE)
     kick = inputs.fit(
         "floor_kick_up.x",
-        min(max(kick, -wheelbase + 80), bulkhead - 600),
+        min(max(kick, rear_axle + 80), bulkhead - 600),
         "The floor runs level for at least 600 mm and rises at least 80 mm ahead of the rear axle",
         "generator_limit",
     )
@@ -255,7 +256,7 @@ def _unibody(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
     joined = ["pan"]
 
     # Sills run between the wheel housings, inside the body side.
-    x0, x1 = -reach, -wheelbase + reach
+    x0, x1 = front_axle - reach, rear_axle + reach
     limit = min(body.at("rocker", x)[0] for x in (x0, (x0 + x1) / 2, x1)) - 1.6 * wall - gap
     wide = inputs.get("sill_half_width", limit, SHAPE)
     wide = inputs.fit(
@@ -365,8 +366,24 @@ def _unibody(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
         marks[f"sill-outside@{x:.0f}"] = (x, wide, (bottom + crest) / 2)
         marks[f"sill-bottom@{x:.0f}"] = (x, wide - sill_width / 2, bottom)
         marks[f"sill-hollow@{x:.0f}"] = (x, wide - sheet, (bottom + crest) / 2)
+    # No place on the floor is farther than 150 mm from a mark in x or in y.
+    tunnel = inputs.find("tunnel_half_width")
+    middle = tunnel + sheet + 15 if tunnel is not None and tunnel <= inside - 60 else 0.0
     for x in spread(bulkhead - 40, kick + 40, 300, 3, 20):
-        marks[f"floor@{x:.0f}"] = (x, 0.9 * inside, floor)
+        for y in spread(middle, 0.98 * inside, 300, 2, 10):
+            marks[f"floor@{x:.0f}, {y:.0f}"] = (x, y, floor)
+    # The strip between the floor and the sill.
+    strip = (inside + wide - sill_width) / 2
+    if wide - sill_width > inside + 10:
+        for x in spread(min(x0, bulkhead) - 40, max(x1, kick) + 40, 300, 3, 20):
+            marks[f"side-floor@{x:.0f}"] = (x, strip, pan_low)
+    for x in spread(kick, kick_end, 150, 3, 10)[1:-1]:
+        for y in spread(0.0, 0.98 * inside, 300, 2, 10):
+            z = floor + (raised - floor) * (x - kick) / (kick_end - kick)
+            marks[f"floor-rise@{x:.0f}, {y:.0f}"] = (x, y, z)
+    for x in spread(kick_end - 10, stern + 60, 300, 3, 20):
+        for y in spread(0.0, 0.98 * inside, 300, 2, 10):
+            marks[f"rear-floor@{x:.0f}, {y:.0f}"] = (x, y, raised + sheet)
     for x in spread(kick_end - 10, stern + 10, 200, 3, 20):
         marks[f"rear-floor-edge@{x:.0f}"] = (x, inside, raised + sheet / 2)
     for name, near, far, z in (
@@ -377,7 +394,6 @@ def _unibody(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
             marks[f"{name}-outside@{x:.0f}"] = (x, centre + rail_w / 2, z)
             marks[f"{name}-hollow@{x:.0f}"] = (x, centre + rail_w / 2 - sheet, z)
 
-    tunnel = inputs.find("tunnel_half_width")
     if tunnel is None:
         inputs.skip("tunnel", ["tunnel_half_width"])
     elif tunnel > inside - 60:

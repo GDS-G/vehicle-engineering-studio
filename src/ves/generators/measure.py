@@ -19,6 +19,7 @@ from ves.process import Worker
 MESH_MM = 0.2  # Largest distance between the measuring mesh and the surface.
 MIRROR_POINTS = 200
 MEMORY_LIMIT_BYTES = 4 * 1024**3
+WALL_REACH_MM = 200.0  # Rays through a wall run this far to both sides of the skin.
 ENVIRONMENT = {
     "APPDATA", "HOME", "LANG", "LC_ALL", "LD_LIBRARY_PATH", "LOCALAPPDATA", "PATH", "SYSTEMROOT",
     "TEMP", "TMP", "TMPDIR", "USERPROFILE", "WINDIR",
@@ -96,6 +97,27 @@ def _heights(shape, lines: dict) -> dict:
     return result
 
 
+def _walls(shape, rays: dict) -> dict:
+    """Thickness of the first wall that a ray meets when it comes from outside."""
+    from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
+    from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
+
+    finder = IntCurvesFace_ShapeIntersector()
+    finder.Load(shape.wrapped, 1e-6)
+    result = {}
+    for name, (at, outward) in rays.items():
+        finder.Perform(gp_Lin(gp_Pnt(*at), gp_Dir(*outward)), -WALL_REACH_MM, WALL_REACH_MM)
+        hits = []
+        for place in sorted(finder.WParameter(i) for i in range(1, finder.NbPnt() + 1)):
+            # A ray through an edge meets both faces beside it.
+            if not hits or place - hits[-1] > 0.01:
+                hits.append(place)
+        # With one hit the wall is thicker than the ray is long; without any there is no wall.
+        inner = hits[-2] if len(hits) > 1 else -WALL_REACH_MM
+        result[name] = hits[-1] - inner if hits else None
+    return result
+
+
 def _gap(a, b) -> float:
     from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 
@@ -121,7 +143,7 @@ def _shared_volume(a, b) -> float:
 def run(request: dict) -> dict:
     from build123d import Plane, Solid, Vertex, import_brep
 
-    shapes, result = {}, {"points": {}, "pairs": {}, "parts": {}, "heights": {}}
+    shapes, result = {}, {"points": {}, "pairs": {}, "parts": {}, "heights": {}, "walls": {}}
     for name, file in request["parts"].items():
         solids = import_brep(Path(file)).solids()
         if len(solids) != 1:
@@ -142,6 +164,8 @@ def run(request: dict) -> dict:
         result["points"][name] = _gap(shell, Vertex(*point["at"]))
     if request["lines"]:
         result["heights"] = _heights(shapes["body"], request["lines"])
+    if request["walls"]:
+        result["walls"] = _walls(shapes["body"], request["walls"])
     for a, b in request["pairs"]:
         gap = _gap(shapes[a], shapes[b])
         # The distance does not depend on the kernel's intersections, which have failed before.
