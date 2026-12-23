@@ -545,7 +545,7 @@ class ProjectService:
             if args.revision >= current.revision:
                 raise DomainError("rollback_target", "Roll back to an earlier revision")
             target = self._snapshot(db, project_id, args.revision)
-            for name in ("schema_version", "vehicle_spec", "assembly", "graph"):
+            for name in ("schema_version", "vehicle_spec", "assembly", "graph", "outlines"):
                 changes[name] = getattr(target, name)
         elif command.operation in ("define_node", "remove_node"):
             nodes = current.graph.nodes if current.graph else []
@@ -554,6 +554,12 @@ class ProjectService:
             else:
                 nodes = remove(nodes, args.node_id, "node_id", "Graph node")
             changes["graph"] = {"nodes": [n.model_dump() for n in nodes]}
+        elif command.operation == "define_outline":
+            changes["outlines"] = upsert(current.outlines or [], args, "outline_id")
+        elif command.operation == "remove_outline":
+            changes["outlines"] = remove(
+                current.outlines or [], args.outline_id, "outline_id", "Outline"
+            )
         else:
             if command.operation == "define_part":
                 self._require_next_revision(db, project_id, args.part_id, args.revision)
@@ -563,12 +569,13 @@ class ProjectService:
             changes["schema_version"] = max(
                 current.schema_version, OPERATIONS[command.operation][1]
             )
+        # Outlines go in as they are: checking the lines of a stored outline again takes long.
+        fields = {**current.model_dump(exclude={"outlines"}), "outlines": current.outlines}
         try:
-            return Snapshot.model_validate(
-                {**current.model_dump(), **changes, "revision": current.revision + 1}
-            )
+            return Snapshot.model_validate({**fields, **changes, "revision": current.revision + 1})
         except ValidationError as error:
-            raise DomainError("invalid_graph", validation_reasons(error)) from error
+            code = "invalid_outline" if command.operation == "define_outline" else "invalid_graph"
+            raise DomainError(code, validation_reasons(error)) from error
 
     @staticmethod
     def _require_next_revision(db, project_id: str, part_id: UUID, revision: int):
