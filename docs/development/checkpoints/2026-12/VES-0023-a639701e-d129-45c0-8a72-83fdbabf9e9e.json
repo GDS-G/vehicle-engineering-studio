@@ -1,0 +1,36 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 97 at abfe9e5 passes once its CI is green: PR 93 as passed, with main merged in."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr97-review.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/test_data_folder.py tests/test_backup.py tests/test_outlines.py (PR 97): 69 passed, 1 skipped",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "CI of PR 97 had not finished at the review.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the next head of PR 82",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a639701e-d129-45c0-8a72-83fdbabf9e9e",
+  "timestamp_utc": "2026-12-23T16:11:05.528116+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "d7fba4442a3785c7e8fd26518eca908fb031a86a",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
