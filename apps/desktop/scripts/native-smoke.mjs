@@ -204,25 +204,20 @@ try {
   console.log('Showed an exported file.');
   await window.click('//summary[starts-with(normalize-space(.),"Save files")]');
   const saved = [];
-  try {
-    for (const _ of [1, 2]) {
-      await window.click('//button[normalize-space(.)="Save assembly.glb"]');
-      const last = saved.length ? saved[0] : null;
-      saved.push(
-        await until('the saved file', async () => {
-          const text = await window.text('//*[@data-testid="notice"]');
-          return text.startsWith('Saved ') && text.slice(6) !== last && text.slice(6);
-        }),
-      );
-    }
-    for (const each of saved) {
-      assert.ok(path.isAbsolute(each), 'the window shows the full path');
-      if (!windows) assert.equal(path.dirname(each), downloads);
-      assert.ok(readFileSync(each).equals(file), 'the saved file is the one of the job');
-    }
-  } finally {
-    for (const each of saved) rmSync(each);
+  for (const _ of [1, 2]) {
+    await window.click('//button[normalize-space(.)="Save assembly.glb"]');
+    const each = await until('the saved file', async () => {
+      const text = await window.text('//*[@data-testid="notice"]');
+      return text.startsWith('Saved ') && text.slice(6) !== saved[0] && text.slice(6);
+    });
+    assert.ok(path.isAbsolute(each), `the window shows the full path, not ${each}`);
+    if (!windows) assert.equal(path.dirname(each), downloads);
+    assert.ok(readFileSync(each).equals(file), `${each} is the file of the job`);
+    saved.push(each);
   }
+  // Both are still there, and only files that proved to be this test's own are removed.
+  for (const each of saved) assert.ok(readFileSync(each).equals(file), `${each} was not changed`);
+  for (const each of saved) rmSync(each);
   console.log('Saved a file twice without overwriting it.');
   await window.click('//button[.="Drawing"]');
   await window.click('//button[.="Left"]');

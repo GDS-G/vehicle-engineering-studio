@@ -13,6 +13,7 @@ export type Offered = keyof typeof OFFERED;
 /** A recipe file as the user chose it. text is sent unchanged. */
 export type RecipeFile = { file: string; text: string; slug: string; revision: number; purpose: string };
 
+const USUAL_SECONDS = 600; // The service names 2 minutes for a CAD job, which is short for a large part.
 const LONGEST_MINUTES = 60; // The service's own limit for a job.
 
 /** Twice the time, for a job that its limit stopped. Null when no longer limit is possible. */
@@ -70,7 +71,7 @@ export function useJobs(state: ProjectState) {
   const [recipe, setRecipe] = useState<RecipeFile | null>(null);
   const [chordal, setChordal] = useState('0.5');
   const [angular, setAngular] = useState('0.2');
-  /** null until somebody types a limit. Then each job type has its own. */
+  /** null until somebody types a limit. Then a job gets 10 minutes, or more if the service gives its type more. */
   const [typed, setMinutes] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -94,7 +95,7 @@ export function useJobs(state: ProjectState) {
   }, [open]);
 
   const kind = types?.find((t) => t.name === type);
-  const minutes = typed ?? String(Math.ceil((kind?.timeout_s ?? 600) / 60));
+  const minutes = typed ?? String(Math.ceil(Math.max(kind?.timeout_s ?? 0, USUAL_SECONDS) / 60));
   const limit = parseMm(minutes);
   const tolerance = { chordal_mm: parseMm(chordal), angular_rad: parseMm(angular) };
   const filled =

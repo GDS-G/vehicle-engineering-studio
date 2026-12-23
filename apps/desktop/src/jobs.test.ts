@@ -85,6 +85,20 @@ describe('the report of a build', () => {
     expect(verdict(job('fail'), readReport(good)).words).toBe('Built, but a check failed.');
   });
 
+  it('counts concerns, reads what it can of them, and still says passed', () => {
+    const box_mm = [0, 0, 0, 100, 50, 20];
+    const full = {
+      ...{ id: '1', kind: 'design', title: 'Tyre touches the arch', part: 'a', field: 'tyre_width_mm', view: 'side', box_mm },
+      ...{ unclear: 'u', assumed: 'b', settle: 'c', value: { amount: 12.345, unit: 'mm' }, picture: { sha256: 'sha256:x' } },
+    };
+    const bad = [null, 'x', { kind: 'new', box_mm: [1, 2, 3, 0, 5, 6], view: 'top', value: { amount: 'much' } }, { box_mm: [1, 2, null, 4, 5, 6] }];
+    const report = readReport({ ...good, concerns: [full, ...bad] });
+    expect(verdict(job('pass'), report)).toEqual({ result: 'pass', words: 'Built, and its checks passed. 5 quality concerns.' });
+    expect(report.concerns[0]).toMatchObject({ kind: 'design', value: '12.35 mm', box: box_mm, view: 'side', sha256: 'sha256:x' });
+    for (const c of report.concerns.slice(1)) expect(c).toMatchObject({ kind: 'unclear', box: null, view: null, value: null });
+    expect(report.concerns[2].title).toBe('x');
+  });
+
   it('takes a part with a file as built when the report does not say', () => {
     const parts = [{ name: 'a', files: { step: 'a.step' } }, { files: { step: null } }, { name: 'c', built: false, files: { step: 'c.step' } }];
     expect(readReport({ parts }).parts.map((p) => [p.title, p.built])).toEqual([['a', true], ['Part 2, without a name', null], ['c', false]]);
