@@ -1,0 +1,59 @@
+{
+  "task_id": "VES-0013",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "The wheel ships the Blender worker script and the bridge finds it after installation. The committed CAD rim and loft are built by the CAD worker, loaded from their BREP files and exported in one assembly through real Blender, listed as verified. Shared live record ID: VES-0013-Kickoff-20261222.",
+  "design_refs": [
+    "P17 sections 12 and 14",
+    "docs/runbooks/blender.md"
+  ],
+  "tests": [
+    {
+      "command": "test_mesh_package.py before the packaging change",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Both tests failed because the installed package had no worker script, as intended"
+    },
+    {
+      "command": "pytest tests/mesh with Blender 4.5.9 and glTF Validator required",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "94 passed on Linux x64, none skipped"
+    },
+    {
+      "command": "pytest tests --ignore=tests/mesh",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "249 passed on Linux x64"
+    },
+    {
+      "command": "ruff check, ruff format --check, check_contracts.py, ves doctor",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": ".github/workflows/blender.yml on Windows and Linux",
+      "result": "not_run",
+      "exit_code": null
+    }
+  ],
+  "risks": [
+    "Not tested on Windows",
+    "The Blender process does not use src/ves/process.py yet, which VES-0012 has not published",
+    "An editable install also places an unused copy of the script in site-packages"
+  ],
+  "next_action": "Push the branch and open the PR once the owner allows this session to use it, then read Windows and Linux CI.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "33a21336-4d8b-4345-83a9-dbd338e01b58",
+  "timestamp_utc": "2026-12-23T03:07:10.031423+00:00",
+  "branch": "claude/mesh/ves-0013-bridge-packaging",
+  "source_sha": "0978d27888f35533a82f9a5b702490e08734d10c",
+  "base_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
