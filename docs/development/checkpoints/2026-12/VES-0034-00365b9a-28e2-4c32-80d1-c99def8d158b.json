@@ -1,0 +1,61 @@
+{
+  "task_id": "VES-0034",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Projects store traced outlines (schema 1.3): define_outline, remove_outline and a list of at most 128 outlines with 32,000 points together. Rollback, backup, REST and MCP carry them. Projects without outlines keep their version and content.",
+  "design_refs": [
+    "docs/adr/008-outlines.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest, all test files, with Blender 4.5.9",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "739 passed on Linux"
+    },
+    {
+      "command": "desktop build, unit tests and browser tests",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "26 unit tests and 27 browser tests passed on Linux"
+    },
+    {
+      "command": "tests/test_outlines.py with rollback or other edits made to lose the outlines",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "The tests failed as wanted for both mistakes; the mistakes were removed again"
+    },
+    {
+      "command": "one command in a project with 70 outlines of 30 points",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "0.115 s on Linux"
+    },
+    {
+      "command": "ruff, format, contract check, desktop type check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    }
+  ],
+  "risks": [
+    "Not yet verified on Windows",
+    "The crossing check in src/ves/outline.py is slow for exactly upright lines, 0.4 s for 500 points, and runs on every read. VES_Vehicle_Generator changes it",
+    "Builds before schema 1.3 cannot open a revision with outlines",
+    "docs/architecture.md and docs/runbooks/operators.md still name schema 1.2; they are outside the permitted paths"
+  ],
+  "next_action": "Read CI on Windows and Linux, then VES_Foundation_Review reviews. VES_Desktop_Studio connects saving.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "00365b9a-28e2-4c32-80d1-c99def8d158b",
+  "timestamp_utc": "2026-12-23T13:58:39.335203+00:00",
+  "branch": "claude/core/ves-0034-outlines",
+  "source_sha": "9ebdd144f3e06f796df457f3cbd9459e302ec682",
+  "base_sha": "24f533b5a6a6dcda85b54a3d24efc2d82aac0982",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
