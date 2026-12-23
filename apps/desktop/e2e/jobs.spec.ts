@@ -168,7 +168,10 @@ test('a refused job says why, and a changed project does not lose the form', asy
   expect(bad).not.toBe(box);
   await form(page).getByLabel('Recipe file').setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from(bad) });
   await start.click();
-  await expect(form(page).getByRole('alert')).toContainText('The job was not started. String should match');
+  // VES-0030 adds the name of the field. Require it once that is merged.
+  await expect(form(page).getByRole('alert')).toContainText(
+    /The job was not started\. (recipe\.steps\.0\.extrude\.id: )?String should match/,
+  );
   await expect(form(page).getByRole('alert')).not.toContainText('may have started');
 
   await form(page).getByLabel('Recipe file').setInputFiles(BOX);
