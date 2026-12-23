@@ -212,6 +212,7 @@
  "rail_path": null,
  "members": [],
  "feature_lines": {},
+ "accent_lines": {},
  "outlines": {},
  "conflicts": [],
  "not_imported": []

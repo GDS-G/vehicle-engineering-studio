@@ -143,3 +143,30 @@ def _normal(a, b):
     dx, dy = b[0] - a[0], b[1] - a[1]
     size = math.hypot(dx, dy) or 1.0
     return -dy / size, dx / size
+
+
+def chords(points: Sequence[tuple[float, float]], parts: int = 8) -> list[tuple[float, float]]:
+    """Close-set points on a smooth plane curve through the given points."""
+    if len(points) < 3:
+        return list(points)
+    at = [0.0]
+    for a, b in zip(points, points[1:], strict=False):
+        at.append(at[-1] + math.dist(a, b))
+    columns = []
+    for i in range(2):
+        v = [p[i] for p in points]
+        rise = [(v[k + 1] - v[k]) / (at[k + 1] - at[k]) for k in range(len(v) - 1)]
+        slopes = [0.0] * len(v)
+        for k in range(1, len(v) - 1):
+            h0, h1 = at[k] - at[k - 1], at[k + 1] - at[k]
+            slopes[k] = (rise[k - 1] * h1 + rise[k] * h0) / (h0 + h1)
+        slopes[0], slopes[-1] = 2 * rise[0] - slopes[1], 2 * rise[-1] - slopes[-2]
+        column = []
+        for k in range(len(v) - 1):
+            for part in range(parts):
+                x = at[k] + (at[k + 1] - at[k]) * part / parts
+                column.append(
+                    _hermite(x, at[k], at[k + 1], v[k], v[k + 1], slopes[k], slopes[k + 1])[0]
+                )
+        columns.append([*column, v[-1]])
+    return list(zip(*columns, strict=True))

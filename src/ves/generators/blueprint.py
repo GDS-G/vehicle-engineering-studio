@@ -29,7 +29,8 @@ Positive = Annotated[float, Field(gt=0, le=50_000, allow_inf_nan=False)]
 # Sizes and heights above the ground. Positions along the vehicle are points, not dimensions.
 DIMENSIONS = {
     "length": "Overall length",
-    "body_width": "Largest width without mirrors",
+    "body_width": "Largest width without mirrors, wheel-arch flares included",
+    "side_width": "Largest width between the body sides, without flares",
     "height": "Overall height",
     "wheelbase": "Front to rear axle",
     "front_track": "Distance between front tyre centre planes",
@@ -140,6 +141,28 @@ class FeatureLine(Path3):
     crease: bool = True  # False blends the surface smoothly across the line.
 
 
+class AccentLine(Sourced):
+    """Extra ridge or groove on the left half, in any direction and of any length.
+
+    The points are the crest. Where they lie outside the body the line is raised, where they lie
+    inside it is sunk. A line that ends on the surface fades out there.
+    """
+
+    points: Annotated[
+        list[tuple[Coordinate, Coordinate, Coordinate]], Field(min_length=2, max_length=1000)
+    ]
+    reach: Annotated[float, Field(ge=5, le=400, allow_inf_nan=False)]  # Slope width to each side.
+
+    @model_validator(mode="after")
+    def check(self):
+        self._check_reason(False)
+        if any(math.dist(a, b) < 1 for a, b in zip(self.points, self.points[1:], strict=False)):
+            raise ValueError("Neighbouring points must be at least 1 mm apart")
+        if any(p[1] < 0 for p in self.points):
+            raise ValueError("Points must lie on the left half; the right half is mirrored")
+        return self
+
+
 class Outline(Sourced):
     """Flat curve in one view. Side is (x, z), plan is (x, y), front and rear are (y, z)."""
 
@@ -187,6 +210,9 @@ class Blueprint(Contract):
     rail_path: Path3 | None = None  # Centre line of the left ladder rail.
     members: Annotated[list[Member], Field(max_length=64)] = Field(default_factory=list)
     feature_lines: dict[Slug, FeatureLine] = Field(default_factory=dict)
+    accent_lines: Annotated[dict[Slug, AccentLine], Field(max_length=24)] = Field(
+        default_factory=dict
+    )
     outlines: dict[Slug, Outline] = Field(default_factory=dict)
     conflicts: Annotated[list[Conflict], Field(max_length=64)] = Field(default_factory=list)
     not_imported: Annotated[list[str], Field(max_length=256)] = Field(default_factory=list)
@@ -207,6 +233,7 @@ class Blueprint(Contract):
             *self.dimensions.values(),
             *self.points.values(),
             *self.feature_lines.values(),
+            *self.accent_lines.values(),
             *self.outlines.values(),
             *self.members,
             *([self.rail_path] if self.rail_path else []),

@@ -89,10 +89,10 @@ def through_plate(name: str, bottom, top, outline, depth: float) -> dict:
     # Columns of the rotation: sketch x to +Y, sketch y up the slope, normal square to both.
     m = [[0, ux, uz], [1, 0, 0], [0, uz, -ux]]
     origin = (bottom[0] - uz * depth, 0, bottom[1] + ux * depth)
-    return _extrude(name, polygon(outline), origin, _quaternion(m), 2 * depth)
+    return _extrude(name, polygon(outline), origin, quaternion(m), 2 * depth)
 
 
-def _quaternion(m) -> list[float]:
+def quaternion(m) -> list[float]:
     """Unit quaternion of a rotation matrix; the largest part is found first for accuracy."""
     squares = [
         1 + m[0][0] - m[1][1] - m[2][2],

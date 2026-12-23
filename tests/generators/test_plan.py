@@ -1,13 +1,14 @@
 """Recipes, assumptions and curves, without the CAD kernel. All data is invented."""
 
 import json
+import math
 import tempfile
 from pathlib import Path
 
 import pytest
 
 from ves.cad.recipe import Recipe
-from ves.generators import body, build, steps
+from ves.generators import body_shape, build, steps
 from ves.generators.__main__ import main
 from ves.generators.blueprint import FEATURE_LINES, Blueprint, load_blueprint
 from ves.generators.curves import Knot, interpolate, offset_inward, running_median, spread, through
@@ -89,12 +90,12 @@ def test_traced_line_replaces_only_its_own_assumption():
 
 def test_regions_cover_the_section_between_neighbouring_lines():
     pairs = list(zip(FEATURE_LINES, FEATURE_LINES[1:], strict=False))
-    assert body.REGIONS["underside"] == ("rocker", "rocker")
-    assert list(body.REGIONS.values())[1:] == pairs
+    assert body_shape.REGIONS["underside"] == ("rocker", "rocker")
+    assert list(body_shape.REGIONS.values())[1:] == pairs
 
 
 def test_sections_keep_every_break_of_the_profile():
-    shape = body.shape(Inputs(load_blueprint(FIXTURES / "invented-unibody-sedan.json")))
+    shape = body_shape.shape(Inputs(load_blueprint(FIXTURES / "invented-unibody-sedan.json")))
     stations = {x for span in shape.spans for x in span}
     assert {shape.windshield[0][0], shape.windshield[1][0], shape.cab_end} <= stations
     assert max(stations) > shape.nose and min(stations) < shape.tail
@@ -113,28 +114,41 @@ def test_private_output_stays_out_of_a_checkout(tmp_path):
 
 def test_checks_fail_on_wrong_sizes_and_overlaps():
     made = build.plan(load_blueprint(FIXTURES / "invented-unibody-sedan.json"))
-    good = {"body": ((-3850, -920, 145), (930, 920, 1440)), "frame": ((-3000, -700, 145), (0,) * 3)}
+
+    def part(minimum, maximum, mirror=0.01):
+        return {"minimum_mm": minimum, "maximum_mm": maximum, "mirror_mm": mirror}
+
+    good = {
+        "body": part((-3850, -920, 145), (930, 920, 1440)),
+        "frame": part((-3000, -700, 145), (0, 0, 0)),
+    }
 
     def failed(checks):
         return {c["check"] for c in checks if c["result"] == "fail"}
 
-    assert failed(build._size_checks(made.blueprint, good)) == set()
-    long = good | {"body": ((-3850, -920, 145), (940, 920, 1440))}
+    checks = build._size_checks(made.blueprint, good)
+    assert failed(checks) == set()
+    assert all(c["mesh_tolerance"] == 0.2 for c in checks if "mirror" not in c["check"])
+    long = good | {"body": part((-3850, -920, 145), (940, 920, 1440))}
     assert failed(build._size_checks(made.blueprint, long)) == {
         "body: length",
         "body: front_overhang",
     }
-    low = good | {"frame": ((-3000, -700, 120), (0,) * 3)}
+    low = good | {"frame": part((-3000, -700, 120), (0, 0, 0))}
     assert failed(build._size_checks(made.blueprint, low)) == {
         "frame: not below the ground clearance"
     }
+    crooked = good | {"body": part((-3850, -920, 145), (930, 920, 1440), 0.4)}
+    assert failed(build._size_checks(made.blueprint, crooked)) == {"body: left and right mirror"}
     clear, touching = {"gap_mm": 4.0, "overlap_mm3": 0.0}, {"gap_mm": 0.0, "overlap_mm3": 0.0}
     deep = {"gap_mm": 0.0, "overlap_mm3": 5e5}
     found = {
+        "heights": {"top-3": [0.0, 0.4, 5.0, 0.2, 0.1], "side_panel-3": [0.0, 1.0, 2.0, 3.0, 4.0]},
         "points": {"windshield_base": 0.1, "windshield-opening": 2.0, "roof@-1500": 9.0},
         "pairs": {"frame/body": touching, "body/tyre": deep, "body/ok": clear, "body/moved": clear},
     }
     assert failed(build._fit_checks(made, found, {"body/moved": "must overlap"})) == {
+        "body: no waves between stations, worst at top-3",
         "body: windshield-opening is open",
         "body: feature lines, worst at roof@-1500",
         "no overlap: frame/body",
@@ -148,6 +162,60 @@ def outside():
     """A folder outside this checkout, where imported blueprints may be written."""
     with tempfile.TemporaryDirectory() as folder:
         yield Path(folder)
+
+
+def test_wave_height_ignores_a_steady_slope():
+    assert build.wave_height([0, 2, 4, 6]) == 0
+    assert build.wave_height([0, 4, 0, 1]) == 4
+    assert build.wave_height([3, 0, 2]) == 2
+    checks = build._wave_checks({"top-1": [0.0, 0.1, 0.0], "top-2": [0.0, None, 0.0]})
+    assert [c["result"] for c in checks] == ["fail", "pass", "pass"]
+
+
+def test_waves_are_measured_on_side_shoulder_and_roof():
+    for name in ("unibody-sedan", "ladder-pickup"):
+        lines = build._surface_lines(build.plan(load_blueprint(FIXTURES / f"invented-{name}.json")))
+        assert {n.rsplit("-", 1)[0] for n in lines} == {"side_panel", "shoulder", "top"}
+        for samples in lines.values():
+            assert all(abs(math.hypot(*direction) - 1) < 1e-9 for _, direction in samples)
+
+
+def test_extra_lines_become_ridges_and_grooves_on_both_sides():
+    data = read("unibody-sedan")
+    plain = build.plan(Blueprint.model_validate(data | {"accent_lines": {}})).recipes["body"]
+    made = build.plan(Blueprint.model_validate(data)).recipes["body"]
+    added = {s["id"]: s for s in made["steps"] if s["id"].startswith("accent-")}
+    names = {n for n in data["accent_lines"] if any(i.startswith(f"accent-{n}") for i in added)}
+    assert names == {"hood-ridge", "side-groove", "front-flare", "rear-flare"}
+    by_id = {s["id"]: s for s in made["steps"]}
+    assert all("groove" not in t for t in by_id["skin-ridged"]["tools"])
+    assert all("groove" in t for t in by_id["skin-lined"]["tools"])
+    lefts = [s for i, s in added.items() if i.endswith("left")]
+    assert len(lefts) * 2 == len(added)
+    for left in lefts:
+        number = int(left["id"].split("-")[-2]) + 1
+        right = added[f"accent-{'-'.join(left['id'].split('-')[1:-2])}-{number}-right"]
+        for a, b in zip(left["sections"], right["sections"], strict=True):
+            (x, y, z), mirrored = (s["placement"]["translation_mm"] for s in (a, b))
+            assert mirrored == [x, -y, z]
+    # The main surface does not change when lines are added.
+    main = [s for s in plain["steps"] if s["id"].startswith("skin")]
+    assert all(by_id[s["id"]] == s for s in main)
+
+
+def test_extra_line_that_cannot_be_built_is_skipped():
+    data = read("unibody-sedan")
+    line = data["accent_lines"]["side-groove"]
+    deep = [[x, y - 30, z] for x, y, z in line["points"]]
+    data["accent_lines"] = {"deep": line | {"points": deep}}
+    made = build.plan(Blueprint.model_validate(data))
+    assert [s.step for s in made.inputs["body"].skipped] == ["accent-deep"]
+    assert not any(s["id"].startswith("accent") for s in made.recipes["body"]["steps"])
+    refused = data | {
+        "accent_lines": {"right": line | {"points": [[0, -900, 500], [9, -900, 500]]}}
+    }
+    with pytest.raises(ValueError, match="left half"):
+        Blueprint.model_validate(refused)
 
 
 def test_command_line(outside, capsys, monkeypatch):

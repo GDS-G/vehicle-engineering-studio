@@ -65,26 +65,47 @@ other lines stay as they were. With `crease` true the line is a sharp edge, othe
 runs smoothly across it. The strips between lines have names in `REGIONS`, so that panels can be
 split from the master later.
 
+### Extra lines
+
+`accent_lines` holds up to 24 more lines with names of your choice, such as a hood ridge, a second
+side crease or a wheel-arch flare. A line may run in any direction and may start and end part-way
+along the car. Give its crest on the left half as points, and in `reach` how far the slope runs to
+each side. Points outside the body make a ridge, points inside it a groove of at most 18 mm. An end
+that lies on the surface fades out there. A line that cannot be built is listed under `skipped`.
+
+Extra lines never change the surface around them. With flares, `body_width` is the width over the
+flares and `side_width` the width of the body sides.
+
 The body is one closed solid with a 30 mm wall, wheel arches, housings and window openings. In
 ladder vehicles it carries its own floor. In unibody vehicles the floor is part of the frame.
 
 ## Checks
 
+Sizes are measured on a mesh that follows the surface within 0.2 mm; the report gives this value
+beside each size.
+
 | Check | Limit |
 | --- | --- |
 | Each part is one valid solid, also when read back from its files | CAD kernel |
 | Length, width, height, ground clearance and front overhang of the body | 3 mm |
+| Left and right mirror each other, at about 200 points on each part | 0.05 mm |
+| No waves between sections, at five places in each gap along the side, shoulder and roof | 3 mm |
+| Control: a wave of twice the limit is reported | 3 mm |
+| The middle of each extra line lies on the body | 5 mm |
 | Windshield base, roof peak and A-pillar base lie on the body | 3 mm |
 | Feature lines lie on the body, halfway between sections | 5 mm |
 | The middle of each window is open | 40 mm |
 | Frame, body and tyres do not touch or overlap | gap above 0 |
 | Control: a tyre moved into the frame, and one moved into the body, is reported | 1000 mm³ |
 
-Not checked: feature lines within 250 mm of the nose and tail or beside a wheel arch, steering and
-suspension travel, engine and seat space, door edges, and likeness to a drawing.
+Not checked: feature lines within 250 mm of the nose and tail or beside a wheel arch, waves next to
+an extra line, the ends of extra lines, steering and suspension travel, engine and seat space, door
+edges, and likeness to a drawing.
 
 ## Known limits
 
+- The CAD kernel can refuse a correct body by chance, with `boolean_mismatch` at one sample point.
+  The invented sedan with its extra lines meets this. VES-0022 is changing that check.
 - Assumed shapes are plain. They show that the method works, not what a vehicle looks like.
 - Nose and tail are single rounded surfaces without lamps, grille or bumpers.
 - Doors, hood and other panels are not separate parts yet.

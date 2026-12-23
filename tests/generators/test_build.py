@@ -26,6 +26,8 @@ def test_frame_and_body_match_the_blueprint_and_clear_each_other(name, tmp_path)
     names = {c["check"] for c in report["checks"]}
     assert {"body: length", "body: height", "no overlap: frame/body"} <= names
     assert sum(n.startswith("no overlap") for n in names) == 9
-    assert sum(n.startswith("control") for n in names) == 2
+    assert sum(n.startswith("control") for n in names) == 3
+    assert {"frame: left and right mirror", "body: left and right mirror"} <= names
+    assert any(n.startswith("body: no waves") for n in names)
     assert sum(n.endswith("is open") for n in names) >= 4
     assert report["result"] == "pass"

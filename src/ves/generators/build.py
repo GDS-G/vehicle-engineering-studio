@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -13,10 +14,12 @@ from ves.cad.recipe import Recipe
 from ves.cad.report import CadError
 from ves.cad.worker import load_recipe, run_recipe
 from ves.generators import body as body_generator
+from ves.generators import body_shape
 from ves.generators import frame as frame_generator
+from ves.generators.accents import outward
 from ves.generators.blueprint import Blueprint, blueprint_text, find_conflicts
 from ves.generators.inputs import Inputs, MissingInput
-from ves.generators.measure import measure
+from ves.generators.measure import MESH_MM, measure
 
 REPORT_VERSION = "ves.generators.report.v1"
 GENERATOR_VERSION = "1"
@@ -24,6 +27,8 @@ NAMESPACE = UUID("5a3f3f0e-0f0b-5b0c-9a53-6f6d1c0a7e26")
 DEFAULT_TIMEOUT_S = 600.0
 SIZE_TOLERANCE_MM = 3.0
 SURFACE_TOLERANCE_MM = 5.0  # Between sections, a loft may leave the feature lines this far.
+WAVE_MM = 3.0  # Highest wave between stations that the blueprint does not have.
+MIRROR_MM = 0.05
 OPENING_MM = 40.0  # The middle of a window must be at least this far from the body.
 MINIMUM_OVERLAP_MM3 = 1000.0  # A control must find at least this much.
 
@@ -42,7 +47,7 @@ class Plan:
     recipes: dict[str, dict] = field(default_factory=dict)
     inputs: dict[str, Inputs] = field(default_factory=dict)
     failed: dict[str, list[str]] = field(default_factory=dict)  # Part to its missing inputs.
-    body: body_generator.BodyShape | None = None
+    body: body_shape.BodyShape | None = None
 
     def record(self) -> dict:
         parts = {}
@@ -64,7 +69,7 @@ class Plan:
                 }
                 for name, line in self.body.lines.items()
             }
-            parts["body"]["regions"] = {k: list(v) for k, v in body_generator.REGIONS.items()}
+            parts["body"]["regions"] = {k: list(v) for k, v in body_shape.REGIONS.items()}
         return {
             "schema_version": REPORT_VERSION,
             "generator_version": GENERATOR_VERSION,
@@ -166,27 +171,65 @@ def _tyres(made: Plan) -> dict[str, dict]:
     }
 
 
+END_MM = 250.0  # The rounded nose and tail cut the lines off here.
+
+
+def _clear(made: Plan, point) -> bool:
+    """Whether no wheel arch, rounded end or extra line changes the skin at a point."""
+    body, (x, _, z) = made.body, point
+    if not body.tail + END_MM < x < body.nose - END_MM:
+        return False
+    for t in _tyres(made).values():
+        room = t["radius"] + 60
+        if abs(x - t["centre"][0]) < room and z < t["radius"] + room:
+            return False
+    lines = made.blueprint.accent_lines
+    return all(
+        math.dist(point, crest) > lines[name].reach + 80
+        for name, crests in body.accents.items()
+        for crest in crests
+    )
+
+
+def _on_roof(body: body_shape.BodyShape, x: float) -> bool:
+    end = body.backlight[1][0] if body.backlight else body.tail + END_MM
+    return end + 40 < x < body.windshield[1][0] - 40
+
+
 def _surface_points(made: Plan) -> dict[str, dict]:
-    """Places halfway between sections that no opening, wheel arch or rounded end removes."""
+    """Places halfway between sections where the skin must meet the feature lines."""
     body, points = made.body, {}
-    tyres = _tyres(made)
-    end = 250.0
-    halves = [(a + b) / 2 for s in body.spans for a, b in zip(s, s[1:], strict=False)]
-    for line in ("lower_crease", "shoulder", "glass_base"):
-        for x in halves:
-            y, z = body.at(line, x)
-            near_wheel = any(
-                abs(x - t["centre"][0]) < t["radius"] + 60 and z < 2 * t["radius"] + 60
-                for t in tyres.values()
-            )
-            if body.tail + end < x < body.nose - end and not near_wheel:
-                points[f"{line}@{x:.0f}"] = {"part": "body", "at": [x, y, z]}
-    head = body.windshield[1][0]
-    roof_end = body.backlight[1][0] if body.backlight else body.tail + end
-    for x in halves:
-        if roof_end + 40 < x < head - 40:
+    for x in [(a + b) / 2 for s in body.spans for a, b in zip(s, s[1:], strict=False)]:
+        for line in ("lower_crease", "shoulder", "glass_base"):
+            at = (x, *body.at(line, x))
+            if _clear(made, at):
+                points[f"{line}@{x:.0f}"] = {"part": "body", "at": list(at)}
+        if _on_roof(body, x):
             points[f"roof@{x:.0f}"] = {"part": "body", "at": [x, 0.0, body.at("centre", x)[1]]}
+    for name, crests in body.accents.items():
+        # The ends sink into the skin, so only the middle of an extra line is a fixed place.
+        for i in (8, 12, 16):
+            if body.tail + END_MM < crests[i][0] < body.nose - END_MM:
+                points[f"{name}@{i}"] = {"part": "body", "at": list(crests[i])}
     return points
+
+
+def _surface_lines(made: Plan) -> dict[str, list]:
+    """Rays through the skin, five for each gap between stations, along lines and panels."""
+    body, lines = made.body, {}
+    for number, span in enumerate(body.spans, 1):
+        xs = [a + (b - a) * i / 5 for a, b in zip(span, span[1:], strict=False) for i in range(5)]
+        for name in ("side_panel", "shoulder", "top"):
+            samples = []
+            for x in xs:
+                line = name in body.lines
+                at = body.at(name, x) if line else body_shape.region_points(body, x)[name]
+                point = (x, *at)
+                if _clear(made, point) and (name != "top" or _on_roof(body, x)):
+                    samples.append([list(point), list(outward(body, point))])
+            if len(samples) >= 3:
+                lines[f"{name}-{number}"] = samples
+    return lines
 
 
 def _stated_points(made: Plan) -> dict[str, dict]:
@@ -215,9 +258,10 @@ def _near(name: str, measured: float, expected: float, limit: float) -> dict:
     )
 
 
-def _size_checks(blueprint: Blueprint, bounds: dict[str, tuple]) -> list[dict]:
-    """bounds holds the measured (minimum, maximum) of each part that was built."""
+def _size_checks(blueprint: Blueprint, parts: dict[str, dict]) -> list[dict]:
+    """parts holds what was measured on the mesh of each part that was built."""
     size, checks = blueprint.size, []
+    bounds = {n: (p["minimum_mm"], p["maximum_mm"]) for n, p in parts.items()}
     if "body" in bounds:
         low, high = bounds["body"]
         for name, measured in (
@@ -228,17 +272,53 @@ def _size_checks(blueprint: Blueprint, bounds: dict[str, tuple]) -> list[dict]:
             ("front_overhang", high[0]),
         ):
             if size(name) is not None:
-                checks.append(_near(f"body: {name}", measured, size(name), SIZE_TOLERANCE_MM))
+                found = _near(f"body: {name}", measured, size(name), SIZE_TOLERANCE_MM)
+                checks.append({**found, "mesh_tolerance": MESH_MM})
     if "frame" in bounds and size("ground_clearance") is not None:
         low = bounds["frame"][0][2]
         limit = size("ground_clearance") - SIZE_TOLERANCE_MM
         name = "frame: not below the ground clearance"
-        checks.append(_check(name, low >= limit, measured=round(low, 3), at_least=limit))
+        found = _check(name, low >= limit, measured=round(low, 3), at_least=limit)
+        checks.append({**found, "mesh_tolerance": MESH_MM})
+    for name, part in parts.items():
+        error = part["mirror_mm"]
+        checks.append(_near(f"{name}: left and right mirror", error, 0.0, MIRROR_MM))
+    return checks
+
+
+def wave_height(heights: list[float]) -> float:
+    """Largest rise that is followed by an equal fall, or the reverse."""
+    worst = 0.0
+    for sign in (1, -1):
+        values = [sign * h for h in heights]
+        for i in range(1, len(values) - 1):
+            before, after = min(values[:i]), min(values[i + 1 :])
+            worst = max(worst, min(values[i] - before, values[i] - after))
+    return worst
+
+
+def _wave_checks(heights: dict[str, list[float | None]]) -> list[dict]:
+    checks, waves = [], {}
+    for name, found in heights.items():
+        if None in found:
+            checks.append(_check(f"body: the surface is found along {name}", False))
+        else:
+            waves[name] = wave_height(found)
+    if waves:
+        worst = max(waves, key=waves.get)
+        name = f"body: no waves between stations, worst at {worst}"
+        checks.append(_near(name, waves[worst], 0.0, WAVE_MM))
+        # The same measurement must see a bump of twice the limit in the middle of the samples.
+        bent = list(heights[worst])
+        bent[len(bent) // 2] += 2 * WAVE_MM + waves[worst]
+        name = "control: a wave of twice the limit must be reported"
+        height = wave_height(bent)
+        checks.append(_check(name, height > WAVE_MM, measured=round(height, 3)))
     return checks
 
 
 def _fit_checks(made: Plan, found: dict, controls: dict[str, str]) -> list[dict]:
-    checks, points = [], found["points"]
+    checks, points = _wave_checks(found["heights"]), found["points"]
     stated = _stated_points(made) if made.body else {}
     openings = made.body.openings if made.body else {}
     for name in sorted(stated.keys() & points.keys()):
@@ -293,7 +373,13 @@ def _request(made: Plan, output: Path) -> tuple[dict, dict[str, str]]:
     if "body" in parts:
         openings = {k: {"part": "body", "at": list(v)} for k, v in made.body.openings.items()}
         points = {**_surface_points(made), **_stated_points(made), **openings}
-    request = {"parts": parts, "cylinders": cylinders, "points": points, "pairs": pairs}
+    request = {
+        "parts": parts,
+        "cylinders": cylinders,
+        "points": points,
+        "pairs": pairs,
+        "lines": _surface_lines(made) if "body" in parts else {},
+    }
     return request, controls
 
 
@@ -322,11 +408,9 @@ def build(blueprint: Blueprint, output: Path, timeout_s: float = DEFAULT_TIMEOUT
         )
         for name, r in results.items()
     }
-    built = {n: r.report.measured for n, r in results.items() if not isinstance(r, CadError)}
+    built = {n for n, r in results.items() if not isinstance(r, CadError)}
     made.recipes = {n: r for n, r in made.recipes.items() if n in built}
-    record["checks"] = _size_checks(
-        blueprint, {n: (m.bounds.minimum_mm, m.bounds.maximum_mm) for n, m in built.items()}
-    )
+    record["checks"] = []
     if built:
         request, controls = _request(made, output)
         try:
@@ -335,6 +419,7 @@ def build(blueprint: Blueprint, output: Path, timeout_s: float = DEFAULT_TIMEOUT
             record["measuring_failed"] = error.message
         else:
             record["measured"] = found
+            record["checks"] += _size_checks(blueprint, found["parts"])
             record["checks"] += _fit_checks(made, found, controls)
     good = (
         "measured" in record
