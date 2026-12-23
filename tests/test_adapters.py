@@ -366,6 +366,7 @@ def test_real_local_mcp_stdio_uses_same_store(tmp_path):
                     "submit_command",
                     "inspect_assembly",
                     "get_graph_status",
+                    "check_vehicle",
                     "submit_job",
                     "get_job",
                     "list_jobs",
