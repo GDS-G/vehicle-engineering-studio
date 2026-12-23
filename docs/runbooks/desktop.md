@@ -129,6 +129,8 @@ with these differences:
 - Click the last point again, or press **Finish line**, to finish. **Continue line** goes on after the last point.
 - A click within 20 mm of the centre plane counts as on it.
 - Each place along the vehicle has one width, so the line may not turn back. For a flat nose, start at its left end.
+- You can also trace from tail to nose. The studio will turn the line round when it saves it, because the project
+  keeps it from nose to tail.
 - The smooth line is cut at the X of its points, as in the generator. The panel names a line that swings more than
   100 mm past two points, or more than 10 mm across the centre plane.
 - The panel compares length and width with the vehicle specification.
