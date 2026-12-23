@@ -42,7 +42,8 @@ export type Part = Full<PartDefinition>;
 export type FindingData = Full<Finding>;
 export type JobData = Full<Job>;
 
-export type JobType = { name: string; available: boolean };
+/** missing says what a job type lacks on this computer. timeout_s is the limit it gets when a request names none. */
+export type JobType = { name: string; available: boolean; missing?: string | null; timeout_s?: number };
 
 export type Edit =
   | { operation: 'set_vehicle_spec'; args: VehicleSpec }
@@ -137,6 +138,24 @@ async function download(jobId: string, name: string): Promise<ArrayBuffer> {
   throw refusal(refused.status, readable(refused.body));
 }
 
+/** Saves a job's file for the person. Returns its full path in the desktop app, where the shell writes it. */
+async function saveArtifact(jobId: string, name: string): Promise<string | null> {
+  if (isTauri()) {
+    try {
+      return await invoke<string>('save_job_file', { jobId, name });
+    } catch (reason) {
+      const { status, body } = reason as { status: number; body: string };
+      throw typeof body === 'string' ? refusal(status, readable(body)) : noAnswer(reason);
+    }
+  }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([await download(jobId, name)]));
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000); // The browser reads it after the click.
+  return null;
+}
+
 const PAGE = 500; // The most the API returns at once.
 
 const at = (revision?: number) => (revision === undefined ? '' : `?revision=${revision}`);
@@ -174,6 +193,10 @@ export const api = {
     request<GraphStatus>('GET', `/v1/projects/${id}/graph${at(revision)}`),
   jobs: (id: string) => request<JobData[]>('GET', `/v1/projects/${id}/jobs`),
   artifact: download,
+  saveArtifact,
+  /** What a vehicle build of a saved revision would lack. A read that starts nothing. */
+  vehicleCheck: (id: string, revision: number) =>
+    request<unknown>('GET', `/v1/projects/${id}/vehicle-check${at(revision)}&plan=false`),
   capabilities: () => request<{ job_types: JobType[] }>('GET', '/v1/capabilities'),
   /** body comes from jobBody. Resend it unchanged if the outcome is unknown. */
   startJob: (id: string, body: string) => request<JobData>('POST', `/v1/projects/${id}/jobs`, body),
@@ -197,7 +220,7 @@ export function toCommand(projectId: string, baseRevision: number, edit: Edit): 
  * Build one job request as JSON text. params goes in as it was written, because a round trip through
  * JavaScript turns 10.0 into 10, and the service would take that for a different recipe.
  */
-export function jobBody(projectId: string, baseRevision: number, type: string, params: string, timeoutS: number) {
+export function jobBody(projectId: string, baseRevision: number, type: string, params: string, timeoutS?: number) {
   const request = {
     schema_version: '1.2',
     project_id: projectId,

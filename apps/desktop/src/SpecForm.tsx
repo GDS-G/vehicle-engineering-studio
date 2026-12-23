@@ -146,6 +146,7 @@ export function SpecForm({ spec, traced }: { spec: SpecEditor; traced: TracedSiz
         <label>
           <span>{label}</span>
           <input
+            id={`spec-${size}`}
             inputMode="decimal"
             autoComplete="off"
             aria-label={`${label} in ${unit}`}
@@ -214,6 +215,7 @@ export function SpecForm({ spec, traced }: { spec: SpecEditor; traced: TracedSiz
           <label key={choice}>
             <span>{CHOICES[choice].label}</span>
             <select
+              id={`spec-${choice}`}
               value={form.choice[choice]}
               onChange={(e) => edit({ ...form, choice: { ...form.choice, [choice]: e.target.value } })}
             >

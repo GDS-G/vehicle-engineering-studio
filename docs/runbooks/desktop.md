@@ -186,12 +186,33 @@ Select no part, then press **Set sizes** or **Edit sizes** under **Vehicle speci
 - If somebody else changed the sizes in the meantime, **Put my changes on them** keeps their other changes
   and their text on where the sizes come from. The form names what both of you changed; there yours counts.
 
+## Build a vehicle
+
+The **Build** tab turns the saved outlines and vehicle sizes into parts. It needs a service that has the `vehicle-build` job.
+Without it, the tab says so.
+
+1. Open the **Build** tab. It lists what is missing, where views and sizes disagree, and what will be assumed.
+   **Go to input** leads to the field or the view. This check is quick and does not find everything.
+2. Save your outlines and sizes. A build uses only what is saved.
+3. Press **Build revision N**. It can take several minutes, and you can go on working.
+4. The result lists each part with its checks, then the difference from the drawings in each view. A build with a failed
+   check still has its files, and is marked. Every build is a PRELIMINARY TEST.
+   **Unclear in the drawing** lists what was built with an assumption, and **Design notes** lists flaws in the design,
+   such as a tyre that touches the arch. Neither stops a build or changes whether it passed. Each entry shows the same
+   place in your drawing and in the model. For that, show the build in the view and load the drawing with its scale and
+   position. The drawing stays in this window, so load it again after a restart.
+5. **Show in view** puts the built parts in the tree and the view in place of the project's. Nothing in the project
+   changes. **Show project** goes back.
+6. **Save** writes a file. The desktop app uses your Downloads folder and shows the full path. It never overwrites a
+   file, and adds a number instead. A browser downloads the file as usual.
+   Files of other jobs are saved in the **Jobs** tab, under **Save files** in the job's row.
+
 ## Start a job
 
 1. Open the **Jobs** tab and press **New job**.
 2. Choose the job. **Build CAD part** needs a recipe file such as `fixtures/cad/box.json`. **Export to GLB**
    takes two tolerances; smaller values give smoother surfaces and larger files.
-3. Check the **Time limit**. It starts at 10 minutes and can be up to 60.
+3. Check the **Time limit**. It starts at 10 minutes and can be up to 60 minutes.
 4. Press **Start job**. The list shows its progress, and **Cancel** stops it.
 
 A job that reaches its time limit says so, and offers to try again with twice the time.
