@@ -8,7 +8,7 @@ full milestone completion. Michael owns acceptance, which is open for all of thi
 | M00 governance | Public repo, task/branch, instructions, source mirrors, ADRs, Kaito planning record | Reference inventory, unresolved measurements, both services read shared state, baseline review |
 | M01 environment | Python 3.12 lock, doctor, Windows/Linux CI passed, optional CAD fixture, pinned Blender | Second-service reproduction; clean install on a second machine |
 | M02 core | UUID/schema/spec/checkpoint, part/socket/joint/material/mate contracts, generation graph, jobs, cancel, restart, rollback, local revisions/receipts, blobs, CLI/REST/MCP | Backup and restore command, Blender job type, project authorization |
-| M03 CAD/mesh | Synthetic box, rim and loft recipes; Blender GLB bridge with hierarchy, scale and validator checks | Tire, CAD and Blender job types, CAD rim and loft through the bridge |
+| M03 CAD/mesh | Synthetic box, rim and loft recipes; Blender GLB bridge with hierarchy, scale and validator checks | Fix for C23-1, tire, Blender job type, CAD rim and loft through the bridge |
 | M04 intake/platform | Kaito dimensions recorded as planning data | Approved image/CAD bytes, provenance/calibration/conflicts, full hardpoints, rolling chassis |
 | M05 surfaces | Not implemented | Curve editor, surface network/continuity, panel splitting, measured silhouette and human review |
 | M06 components | Not implemented | Mechanical/interior/body packs, BOM, joints, swept fit, shared part locks |
