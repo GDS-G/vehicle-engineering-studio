@@ -6,7 +6,7 @@ import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import type { AssemblyData, Instance } from './api';
 import { PLANES, raise, toPlane, type Drawing, type FixedView, type Point } from './drawing';
-import type { Shape, Shapes } from './exported';
+import { SHARP, shapeOf, type Shape, type Shapes } from './exported';
 import { localMatrix, partOf, worldMatrices, type Vec3 } from './model';
 
 export type View = 'iso' | FixedView;
@@ -374,22 +374,16 @@ export class StudioScene {
     this.overlay.clear();
   }
 
-  /** The exported shape of an instance, unless its part has another revision by now. */
-  private shapeOf({ shapes }: SceneState, item: Instance): Shape | undefined {
-    const shape = shapes?.get(item.instance_id);
-    return shape?.partId === item.part_id && shape.partRevision === item.part_revision ? shape : undefined;
-  }
-
   private build(state: SceneState) {
     const first = this.solids.size === 0;
     this.clear();
     for (const item of state.assembly.instances) {
-      const shape = this.shapeOf(state, item);
+      const shape = shapeOf(state.shapes, item);
       const mesh = shape ? this.exported(shape) : this.placeholder(state, item);
       mesh.matrixAutoUpdate = false;
       mesh.userData.id = item.instance_id;
       const edges = new THREE.LineSegments(
-        new THREE.EdgesGeometry(mesh.geometry, 25),
+        shape?.edges ?? new THREE.EdgesGeometry(mesh.geometry, SHARP),
         new THREE.LineBasicMaterial({ color: EDGE }),
       );
       mesh.add(edges);

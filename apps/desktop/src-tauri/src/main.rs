@@ -95,10 +95,8 @@ struct Answer {
     body: String,
 }
 
-fn forward(method: &str, path: &str, body: Option<String>) -> Result<Answer, String> {
-    if !path.starts_with("/v1/") {
-        return Err("Only VES API paths are allowed.".into());
-    }
+/// Sends one request and returns the status and the bytes of the answer.
+fn call(method: &str, path: &str, body: Option<String>) -> Result<(u16, Vec<u8>), String> {
     let api = SIDECAR.wait().as_ref().map_err(Clone::clone)?;
     let url = format!("{}{path}", api.url);
     let bearer = format!("Bearer {}", api.token);
@@ -115,13 +113,24 @@ fn forward(method: &str, path: &str, body: Option<String>) -> Result<Answer, Str
     let mut answer = sent.map_err(|_| "The VES API did not answer.".to_string())?;
     let status = answer.status().as_u16();
     // The default limit is 10 MB. Snapshots of large assemblies can exceed it.
-    let body = answer
+    let bytes = answer
         .body_mut()
         .with_config()
         .limit(256 * 1024 * 1024)
-        .read_to_string()
+        .read_to_vec()
         .map_err(|_| "The VES API answer was cut off.".to_string())?;
-    Ok(Answer { status, body })
+    Ok((status, bytes))
+}
+
+fn text((status, bytes): (u16, Vec<u8>)) -> Answer {
+    Answer { status, body: String::from_utf8_lossy(&bytes).into_owned() }
+}
+
+fn forward(method: &str, path: &str, body: Option<String>) -> Result<Answer, String> {
+    if !path.starts_with("/v1/") {
+        return Err("Only VES API paths are allowed.".into());
+    }
+    call(method, path, body).map(text)
 }
 
 #[tauri::command]
@@ -129,6 +138,37 @@ async fn api_request(method: String, path: String, body: Option<String>) -> Resu
     tauri::async_runtime::spawn_blocking(move || forward(&method, &path, body))
         .await
         .map_err(|e| e.to_string())?
+}
+
+/// Why a file was not returned: the API refused, or a sentence that says what went wrong.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum NoFile {
+    Refused(Answer),
+    Failed(String),
+}
+
+/// The path of one job file. The names that jobs write need no escaping, so nothing else is accepted.
+fn job_file_path(job_id: &str, name: &str) -> Option<String> {
+    let id = job_id.len() == 36 && job_id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
+    let plain = name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
+    (id && plain && !name.is_empty() && !name.starts_with('.'))
+        .then(|| format!("/v1/jobs/{job_id}/artifacts/{name}"))
+}
+
+/// One output file of a job, as bytes. Text answers would damage it.
+#[tauri::command]
+async fn job_file(job_id: String, name: String) -> Result<tauri::ipc::Response, NoFile> {
+    let path = job_file_path(&job_id, &name)
+        .ok_or_else(|| NoFile::Failed("This is not the name of a job file.".into()))?;
+    let answer = tauri::async_runtime::spawn_blocking(move || call("GET", &path, None))
+        .await
+        .map_err(|e| NoFile::Failed(e.to_string()))?
+        .map_err(NoFile::Failed)?;
+    match answer {
+        (200, bytes) => Ok(tauri::ipc::Response::new(bytes)),
+        refused => Err(NoFile::Refused(text(refused))),
+    }
 }
 
 fn main() {
@@ -140,7 +180,7 @@ fn main() {
         std::env::remove_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")
     };
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![api_request])
+        .invoke_handler(tauri::generate_handler![api_request, job_file])
         .setup(|app| {
             let data = match std::env::var_os("VES_DATA_DIR") {
                 Some(path) => PathBuf::from(path),
@@ -168,7 +208,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::api_url;
+    use super::{api_url, job_file_path};
 
     #[test]
     fn finds_the_address_in_plain_and_coloured_logs() {
@@ -178,5 +218,15 @@ mod tests {
         let coloured = "Uvicorn running on \x1b[1mhttp://127.0.0.1:50095\x1b[0m (Press CTRL+C)";
         assert_eq!(api_url(coloured), expected);
         assert_eq!(api_url("Application startup complete."), None);
+    }
+
+    #[test]
+    fn reaches_only_job_files() {
+        let id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+        let expected = Some(format!("/v1/jobs/{id}/artifacts/assembly.glb"));
+        assert_eq!(job_file_path(id, "assembly.glb"), expected);
+        for (job, name) in [(id, ".."), (id, "a/b"), (id, "a?b"), (id, ""), ("../projects", "a"), ("", "a")] {
+            assert_eq!(job_file_path(job, name), None, "{job} {name}");
+        }
     }
 }

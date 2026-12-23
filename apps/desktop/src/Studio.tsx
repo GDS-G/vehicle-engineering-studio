@@ -11,11 +11,13 @@ import {
   type Point,
 } from './drawing';
 import { DrawingPanel, type DrawingTask } from './DrawingPanel';
+import { shapeOf } from './exported';
 import { Inspector } from './Inspector';
 import { EMPTY, number, subtree, vector, worldMatrices, type Vec3 } from './model';
 import { remember } from './recent';
 import type { Pick, SceneState, StudioScene, View } from './scene';
 import { Tree } from './Tree';
+import { useExport } from './useExport';
 import { draftValue, useProject } from './useProject';
 import { Viewport } from './Viewport';
 
@@ -32,6 +34,8 @@ const VIEWS: [View, string, string][] = [
 export function Studio({ projectId, onClose }: { projectId: string; onClose: () => void }) {
   const state = useProject(projectId);
   const { latest, past, shown: data, draft } = state;
+  const exports = useExport(projectId, state.setNotice);
+  const { opened } = exports;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [isolated, setIsolated] = useState<string | null>(null);
@@ -91,6 +95,7 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
   const sceneState = useMemo<SceneState>(
     () => ({
       assembly,
+      shapes: opened?.shapes,
       selectedId,
       shown,
       explode: drawn ? 0 : explode, // An exploded model cannot be compared with a drawing.
@@ -101,7 +106,7 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
       drawing: view && drawn ? { view, sheet: drawn, marking: drawingTask === 'mark' } : undefined,
     }),
     // eslint-disable-next-line -- previewKey stands for the preview values
-    [assembly, selectedId, shown, explode, ortho, previewKey, draft?.instanceId, measuring, points, view, drawn, drawingTask],
+    [assembly, opened, selectedId, shown, explode, ortho, previewKey, draft?.instanceId, measuring, points, view, drawn, drawingTask],
   );
 
   const onPick = useCallback(
@@ -237,6 +242,7 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
 
   const delta = points.length === 2 ? points[1].point.map((v, i) => v - points[0].point[i]) : null;
   const originOf = (): Vec3 | null => (selected ? sceneOrigin(assembly, selected.instance_id) : null);
+  const unexported = opened ? instances.filter((i) => !shapeOf(opened.shapes, i)).length : 0;
   const concealed = instances.length - shown.size;
 
   return (
@@ -325,11 +331,36 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
             />
             {(instances.length > 0 || drawn) && (
               <p className="legend">
-                {instances.length > 0 && <b>Placeholder solids</b>}
-                {drawn
-                  ? `${instances.length ? ', not real geometry. ' : ''}View fixed for the drawing.`
-                  : ' drawn from part bounds, not real geometry. Grid 500 mm.'}
+                {instances.length > 0 && !opened && <b>Placeholder solids</b>}
+                {instances.length > 0 && !opened && `${drawn ? ', ' : ' drawn from part bounds, '}not real geometry. `}
+                {drawn ? 'View fixed for the drawing.' : 'Grid 500 mm.'}
               </p>
+            )}
+            {opened && (
+              <div className="export" role="status" aria-label="Export in the view">
+                {opened.preliminary > 0 && (
+                  <>
+                    <b>PRELIMINARY TEST</b>
+                    <span>
+                      {opened.preliminary === 1 ? '1 part uses' : `${opened.preliminary} parts use`} values from drawings
+                      that are not final.
+                    </span>
+                  </>
+                )}
+                <span>Export of revision {opened.revision}.</span>
+                {project.revision !== opened.revision && (
+                  <span className="warn">
+                    {project.revision > opened.revision && 'The project has changed since. '}
+                    Parts are placed as in revision {project.revision}.
+                  </span>
+                )}
+                {unexported > 0 && (
+                  <span className="warn">
+                    See-through placeholders: {unexported}. This export has no shape for them.
+                  </span>
+                )}
+                <button onClick={exports.close}>Show placeholders</button>
+              </div>
             )}
             {measuring && (
               <div className="measure" role="status" aria-label="Measurement">
@@ -410,6 +441,7 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
         selectedId={selectedId}
         onSelect={setSelectedId}
         onPlaced={() => setPlaced((n) => n + 1)}
+        exports={exports}
       />
 
       <footer className="statusbar">

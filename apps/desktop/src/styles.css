@@ -142,6 +142,9 @@ table.grid { width: 100%; border-collapse: collapse; }
 .hover { position: absolute; top: 8px; left: 10px; padding: 1px 7px; background: #fffffff0; border-radius: 3px; pointer-events: none; }
 .legend { position: absolute; right: 10px; bottom: 8px; padding: 2px 8px; background: #ffffffe0; border-radius: 3px; pointer-events: none; }
 .measure { position: absolute; top: 10px; right: 10px; display: grid; gap: 4px; justify-items: start; padding: 10px 12px; background: #fff; border: 1px solid var(--line); border-radius: 4px; font-variant-numeric: tabular-nums; }
+.export { position: absolute; top: 34px; left: 10px; display: grid; gap: 4px; justify-items: start; max-width: 270px; padding: 8px 10px; background: #fff; border: 1px solid var(--line); border-radius: 4px; }
+.export b { padding: 1px 8px; font-size: 15px; background: var(--alert-wash); border: 1px solid #dcb873; border-radius: 3px; }
+.export button { margin-top: 4px; }
 .measure b { font-size: 18px; color: #a3123f; }
 .measure button { margin-top: 4px; }
 .drawing { width: 252px; flex: none; border-left: 1px solid var(--line); }
@@ -173,7 +176,7 @@ input[aria-invalid='true'] { border-color: var(--error); }
 .group h3 { margin-bottom: 6px; }
 dl { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 3px 10px; }
 dt { color: var(--muted); }
-dd { overflow-wrap: anywhere; }
+dt, dd { overflow-wrap: anywhere; }
 .unknown { color: var(--warning); }
 .entry + .entry { margin-top: 10px; }
 .entry h4 { margin-bottom: 2px; }

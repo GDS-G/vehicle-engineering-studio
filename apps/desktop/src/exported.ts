@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { AssemblyData } from './api';
+import type { AssemblyData, Instance } from './api';
 import { worldMatrices } from './model';
 
 /** Geometry is in millimetres in the part's own frame. A material index is a geometry group. */
@@ -10,10 +10,19 @@ export type Shape = {
   partId: string;
   partRevision: number;
   geometry: THREE.BufferGeometry;
+  /** Finding the sharp edges is slow, so it is done once. */
+  edges: THREE.BufferGeometry;
   /** color is null for a part without a material. */
   materials: { color: THREE.Color | null; seeThrough: boolean; side: THREE.Side }[];
 };
 export type Shapes = Map<string, Shape>;
+export const SHARP = 25; // Degrees between two faces.
+
+/** The exported shape of an instance, unless its part has another revision by now. */
+export function shapeOf(shapes: Shapes | undefined, item: Instance): Shape | undefined {
+  const shape = shapes?.get(item.instance_id);
+  return shape?.partId === item.part_id && shape.partRevision === item.part_revision ? shape : undefined;
+}
 
 /** glTF is in metres with Y up: the point (x, y, z) mm is stored as (x, z, -y) / 1000. */
 const TO_VEHICLE = new THREE.Matrix4().set(
@@ -58,10 +67,12 @@ export async function readExport(glb: ArrayBuffer, assembly: AssemblyData): Prom
     const pieces = meshes.map((mesh) =>
       mesh.geometry.clone().applyMatrix4(toPart.clone().multiply(mesh.matrixWorld)),
     );
+    const geometry = mergeGeometries(pieces, true);
     shapes.set(item.instance_id, {
       partId: item.part_id,
       partRevision: item.part_revision,
-      geometry: mergeGeometries(pieces, true),
+      geometry,
+      edges: new THREE.EdgesGeometry(geometry, SHARP),
       materials: meshes.map((mesh) => {
         const { color, transmission = 0, side, userData } = mesh.material as THREE.MeshPhysicalMaterial;
         return { color: userData.ves_material_id ? color : null, seeThrough: transmission > 0.3, side };

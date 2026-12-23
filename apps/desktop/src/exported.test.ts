@@ -1,5 +1,6 @@
 import { Box3, Matrix4, Quaternion, Vector3 } from 'three';
 import { expect, test } from 'vitest';
+import { glb as makeGlb } from '../e2e/glb';
 import type { AssemblyData, Instance } from './api';
 import { readExport } from './exported';
 
@@ -18,51 +19,21 @@ const assembly = {
 const SIZE = [100, 40, 10]; // Each part is a slab from its own origin to this corner, in millimetres.
 
 type Fault = { scale?: number; shift?: number; id?: string; json?: object };
-/** What the exporter writes: metres, Y up, nested nodes that carry their instance ID. */
-function glb({ scale = 1, shift = 0, id = 'arm', json = {} }: Fault = {}) {
-  const [x, y, z] = SIZE.map((v) => (v * scale) / 1000);
-  // Two triangles that touch opposite corners: (x, y, z) becomes (x, z, -y).
-  const points = new Float32Array([0, 0, 0, x, 0, 0, x, z, -y, 0, 0, 0, x, z, -y, 0, z, -y]);
-  const node = (item: Instance, name: string, more: object) => {
-    const [a, b, c] = item.transform.translation_mm;
-    const [i, j, k, w] = item.transform.rotation_xyzw;
-    return {
-      ...{ translation: [(a + shift) / 1000, c / 1000, -b / 1000], rotation: [i, k, -j, w] },
-      ...{ extras: { ves_instance_id: name }, ...more },
-    };
-  };
-  const primitive = { attributes: { POSITION: 0 } };
-  const document = {
-    asset: { version: '2.0' },
-    ...{ scene: 0, scenes: [{ nodes: [0] }] },
-    nodes: [
-      node(assembly.instances[0], 'frame', { mesh: 0, children: [1] }),
-      node(assembly.instances[1], id, { mesh: 1 }),
-    ],
-    // The second part has two materials, which a loader splits into two meshes.
-    meshes: [{ primitives: [primitive] }, { primitives: [{ ...primitive, material: 0 }, { ...primitive, material: 1 }] }],
-    materials: [
-      { pbrMetallicRoughness: { baseColorFactor: [0.5, 0.25, 0, 1] }, doubleSided: true, extras: { ves_material_id: 'paint' } },
-      { extensions: { KHR_materials_transmission: { transmissionFactor: 0.9 } } },
-    ],
-    extensionsUsed: ['KHR_materials_transmission'],
-    accessors: [{ bufferView: 0, componentType: 5126, count: 6, type: 'VEC3', min: [0, 0, -y], max: [x, z, 0] }],
-    bufferViews: [{ buffer: 0, byteLength: points.byteLength }],
-    buffers: [{ byteLength: points.byteLength }],
-    ...json,
-  };
-  const text = new TextEncoder().encode(JSON.stringify(document));
-  const length = Math.ceil(text.length / 4) * 4;
-  const file = new Uint8Array(28 + length + points.byteLength).fill(0x20);
-  const view = new DataView(file.buffer);
-  const header = [0x46546c67, 2, file.length, length, 0x4e4f534a];
-  header.forEach((value, i) => view.setUint32(i * 4, value, true));
-  file.set(text, 20);
-  view.setUint32(20 + length, points.byteLength, true);
-  view.setUint32(24 + length, 0x004e4942, true);
-  file.set(new Uint8Array(points.buffer), 28 + length);
-  return file.buffer;
-}
+const glb = ({ id = 'arm', json, ...fault }: Fault = {}) => {
+  const [frame, arm] = assembly.instances.map((item) => ({ ...item, low: [0, 0, 0], high: SIZE }));
+  const materials = [
+    {
+      ...{ pbrMetallicRoughness: { baseColorFactor: [0.5, 0.25, 0, 1] }, doubleSided: true },
+      extras: { ves_material_id: 'paint' },
+    },
+    { extensions: { KHR_materials_transmission: { transmissionFactor: 0.9 } } },
+  ];
+  // The second part has two materials, which a loader splits into two meshes.
+  return makeGlb([frame, { ...arm, instance_id: id, materials: [0, 1] }], {
+    ...fault,
+    json: { materials, extensionsUsed: ['KHR_materials_transmission'], ...json },
+  });
+};
 const box = async (id: string, fault?: Fault) => {
   const { geometry } = (await readExport(glb(fault), assembly)).get(id)!;
   geometry.computeBoundingBox();

@@ -4,6 +4,7 @@ import type { RevisionSummary } from './contracts.gen';
 import { Generation } from './Generation';
 import { Jobs } from './Jobs';
 import { concerns, describeChange, EMPTY, findingKey, measured, when } from './model';
+import type { ExportState } from './useExport';
 import { useJobs } from './useJobs';
 import { usePolled } from './usePolled';
 import type { ProjectState } from './useProject';
@@ -38,11 +39,12 @@ const TABS = [
   ['jobs', 'Jobs'],
 ] as const;
 
-export function Dock({ state, selectedId, onSelect, onPlaced }: {
+export function Dock({ state, selectedId, onSelect, onPlaced, exports }: {
   state: ProjectState;
   selectedId: string | null;
   onSelect: (id: string) => void;
   onPlaced: () => void;
+  exports: ExportState;
 }) {
   const [tab, setTab] = useState<(typeof TABS)[number][0]>('findings');
   const form = useJobs(state);
@@ -84,7 +86,7 @@ export function Dock({ state, selectedId, onSelect, onPlaced }: {
         {tab === 'findings' && <Findings state={state} selectedId={selectedId} onSelect={onSelect} />}
         {tab === 'revisions' && <Revisions state={state} />}
         {tab === 'generation' && <Generation state={state} />}
-        {tab === 'jobs' && <Jobs state={state} form={form} onPlaced={onPlaced} />}
+        {tab === 'jobs' && <Jobs state={state} form={form} onPlaced={onPlaced} exports={exports} />}
       </div>
     </section>
   );
