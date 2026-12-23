@@ -3,7 +3,7 @@ import { ProjectBrowser } from './ProjectBrowser';
 import { Studio } from './Studio';
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-export const isProjectId = (text: string) => UUID.test(text);
+const isProjectId = (text: string) => UUID.test(text);
 
 function current(): string | null {
   const id = location.hash.replace(/^#\/project\//, '');

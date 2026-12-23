@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import type { Instance, Project } from './api';
-import { describeChange, number, parseMm, subtree, worldMatrices, type Vec3 } from './model';
+import type { FindingData, Instance, Project } from './api';
+import { concerns, describeChange, findingKey, number, parseMm, subtree, worldMatrices, type Vec3 } from './model';
 import { sampleEdits } from './sample';
 
 const item = (id: string, parent: string | null, at: Vec3, q: [number, number, number, number]): Instance => ({
@@ -72,6 +72,14 @@ it('describes a move between revisions', () => {
   expect(describeChange(many, snapshot([]))).toBe(
     'Detached i0. Detached i1. Detached i2. Detached i3. Detached i4. 4 more changes',
   );
+});
+
+it('ties a missing file to every instance of its part', () => {
+  const missing = (file: string) =>
+    ({ rule: 'artifact-missing', subject_ids: ['p'], message: `needs ${file}` }) as unknown as FindingData;
+  expect(concerns(missing('a'), pair[0])).toBe(true);
+  expect(concerns(missing('a'), { ...pair[0], part_id: 'other' })).toBe(false);
+  expect(findingKey(missing('a'))).not.toBe(findingKey(missing('b')));
 });
 
 it('gives every sample instance a unique name', () => {
