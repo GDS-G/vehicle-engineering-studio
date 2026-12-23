@@ -1,0 +1,44 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "CI keeps a stored copy of the pinned Blender and glTF Validator, made on main after the checksum check, so that a refused download no longer fails a job.",
+    "VES-0014 owns the workflow files for this."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "YAML of all workflows parses; the install command runs without the CAD packages",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "python tools/coordination.py check --base aad4ac56c7cacccffa880d6dc9b175e692a19c03",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "The stored copy exists only after the first run on main, so its use is not proven before the merge. Without a copy the jobs download as before."
+  ],
+  "next_action": "Merge after PR 112, then check on the next pull request that the copy is used.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "cab02107-af1a-4f4b-87f0-4ca5da37d8b0",
+  "timestamp_utc": "2026-12-23T18:07:31.759911+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "b2dc58fb0c262b6944969ba1451964fd03c61663",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

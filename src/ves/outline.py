@@ -134,6 +134,10 @@ def crossing(points: Sequence[Flat], closed: bool) -> Flat | None:
     def turn(a, b, c):
         return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
 
+    # Only pieces that meet along the longer side of the line are compared.
+    sizes = [max(p[k] for p in ends) - min(p[k] for p in ends) for k in (0, 1)]
+    if sizes[1] > sizes[0]:
+        boxes = [(*box[2:], *box[:2]) for box in boxes]
     order = sorted(range(len(edges)), key=lambda i: boxes[i][0])
     active = []
     for i in order:

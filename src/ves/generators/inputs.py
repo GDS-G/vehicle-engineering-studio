@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from ves.assembly import Contract, Finite, Slug
-from ves.generators.blueprint import Blueprint
+from ves.generators.blueprint import PlacedBlueprint
 
 # Whose problem a changed value is: the generator cannot build it, or the blueprint's values
 # cannot all be true.
@@ -49,7 +49,9 @@ class MissingInput(Exception):
 class Inputs:
     """Reads one blueprint for one part and records each assumption and skipped step once."""
 
-    def __init__(self, blueprint: Blueprint):
+    def __init__(self, blueprint: PlacedBlueprint):
+        if not isinstance(blueprint, PlacedBlueprint):
+            raise TypeError("Generators work in the project frame; use placed(blueprint)")
         self.blueprint = blueprint
         self.used: dict[str, float] = {}
         self._assumed: dict[str, Assumption] = {}
@@ -78,6 +80,11 @@ class Inputs:
             missing = [n for n, v in zip(names, values, strict=True) if v is None]
             raise MissingInput(step, missing)
         return values
+
+    def axles(self, step: str) -> tuple[float, float]:
+        """Where the front and the rear axle lie along the vehicle."""
+        (wheelbase,) = self.require(step, "wheelbase")
+        return wheelbase / 2, -wheelbase / 2
 
     def assume(self, name: str, value: float | str, reason: str, unit: str = "mm"):
         """For design values that no blueprint field covers."""

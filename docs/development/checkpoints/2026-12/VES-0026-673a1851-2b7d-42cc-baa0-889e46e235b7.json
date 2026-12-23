@@ -1,0 +1,61 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Findings of the first private run with traced drawings, fixed in PR 82. One cabin section no longer pulls the hood edge down until the outline folds; roof and pillars keep the cabin section's width beside hood and trunk sections; windows traced across the centre are made even; a low rear window no longer cuts the trunk lid; places inside openings are not measured as skin, and an outline without places shows not_measured. New: check of the pillars beside windshield and rear window, names for sagging lines, a plain message when the measuring process runs another copy of the program. Lofts have 14 heights instead of 12.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests -m 'not cad'",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "562 passed, 5 skipped on Linux"
+    },
+    {
+      "command": "pytest tests/generators/test_build.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "3 passed in 541 s on Linux, with a traced car whose doors reach down to the sill; its largest distance to an outline is 2.4 mm"
+    },
+    {
+      "command": "ruff check, ruff format --check, check_contracts, coordination check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    }
+  ],
+  "risks": [
+    "Hood and trunk are closed over even where a drawing shows an open bay; the owner rejected the first private result for that, next task",
+    "The private run has not been repeated on this head",
+    "Between sections the shape is assumed",
+    "A side outline is limited to 120 chosen points instead of 180"
+  ],
+  "next_action": "CI, review by VES_Foundation_Review, repeated private run by the lead. Then openings from above, inner parts and a picture comparison.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "673a1851-2b7d-42cc-baa0-889e46e235b7",
+  "timestamp_utc": "2026-12-23T14:32:38.910675+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "e81456d851e835cc9ba452667d510559c36be2c4",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/generators.md",
+    "src/ves/generators/body_shape.py",
+    "src/ves/generators/build.py",
+    "src/ves/generators/measure.py",
+    "src/ves/generators/outlines.py",
+    "tests/generators/conftest.py",
+    "tests/generators/test_build.py",
+    "tests/generators/test_plan.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
