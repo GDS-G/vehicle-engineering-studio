@@ -118,6 +118,38 @@ def test_a_rocker_has_a_depth_above_and_below():
     assert len(shown) == 3  # The line and two depths, for the check pictures.
 
 
+PILLAR = [((x, 50), (300, 400), -20, 0, False) for x in (190, -190)]  # Between X = -40 and 40.
+
+
+@cache
+def doors():
+    return body(PILLAR, crown=0)[1]
+
+
+def test_a_pillar_has_a_surface_ahead_and_behind():
+    """Both edges run up. The face of the pillar is seen from the front, the doors are not."""
+    pictures_, steps = doors(), []
+    for name, x, face in (("front-edge", 40, "behind"), ("rear-edge", -40, "ahead")):
+        outline = [pixels("left", x, z) for z in (260, 640)]
+        data = {"name": name, "means": "edge of the pillar", "source": "test", "view": "left"}
+        depths = [side(face, 250, 650)]
+        steps.append(StepMark(outline=outline, closed=False, depths=depths, **data))
+    points, _, _ = find_all(pictures_, [], steps, sizes())
+    for found, x, missing in zip(points.steps, (40, -40), ("ahead", "behind"), strict=True):
+        assert (found.open, found.unknown) == (None, [missing])
+        assert [a for a, _ in found.outline] == pytest.approx([x] * len(found.outline), abs=3)
+        assert [d for _, d in found.surfaces[0].profile] == pytest.approx([SKIN] * 2, abs=2.5)
+
+
+def test_two_pictures_that_disagree_about_a_depth_are_reported():
+    """The same edge, and wrongly the lower part of the side as well."""
+    both = [side("above", 102, 700), side("above", 6, 98, off=-30)]
+    points, _, _ = find_all(pictures(), [], [rocker(*both)], sizes())
+    assert points.steps[0].open == "conflict"
+    points, _, _ = find_all(pictures(), [], [rocker(both[0], both[0])], sizes())
+    assert points.steps[0].open is None
+
+
 def test_a_depth_from_another_height_does_not_count():
     points, _, _ = find_all(pictures(), [], [rocker(side("above", 300, 700))], sizes())
     (found,) = points.steps

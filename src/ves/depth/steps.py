@@ -29,7 +29,7 @@ from .guided import (
     inside_picture,
     measure_marks,
 )
-from .match import DepthError
+from .match import SAME, DepthError
 from .result import Name, StepSide
 from .snap import APART, Edges, Snap, pick, snap_curve, snap_level, snap_outline
 from .views import FRAMES
@@ -78,11 +78,8 @@ class StepMark(Contract):
             raise ValueError(f"The marks of {self.name} are too small")
         if self.closed and len(self.outline) < 3:
             raise ValueError("A closed outline has at least three points")
-        allowed = ("inside", "outside") if self.closed else ("above", "below")
-        if any(line.side not in allowed for line in self.depths):
-            raise ValueError(f"The sides of {self.name} are {' and '.join(allowed)}")
-        if self.depths and not self.closed and height > width:
-            raise ValueError("A line with a depth above and below runs across the picture")
+        if any(line.side not in self.sides() for line in self.depths):
+            raise ValueError(f"The sides of {self.name} are {' and '.join(self.sides())}")
         if self.within == self.name:
             raise ValueError("A step does not lie within itself")
         for line in self.depths:
@@ -99,6 +96,17 @@ class StepMark(Contract):
             if line.pick not in (None, "paper", *(("left", "right") if upright else UP)):
                 raise ValueError("Pick left or right for an upright line, upper or lower otherwise")
         return self
+
+    def upright(self) -> bool:
+        width, height = np.ptp(self.outline, axis=0)
+        return not self.closed and bool(height > width)
+
+    def sides(self) -> tuple[StepSide, StepSide]:
+        if self.closed:
+            return "inside", "outside"
+        if not self.upright():
+            return "above", "below"
+        return ("ahead", "behind") if self.view in ("left", "right") else ("left", "right")
 
 
 UP = ("upper", "lower")
@@ -176,8 +184,7 @@ def find_steps(
             source = lying[view] if upright else edges[view]
             return snap_open(source, points, step.reach_px, upright, wanted)
 
-        width, height = np.ptp(step.outline, axis=0)
-        line = snapped(step.view, step.outline, step.closed, height > width)
+        line = snapped(step.view, step.outline, step.closed, step.upright())
         shown.append((step.view, step.outline, step.closed, line, f"{step.name}: {step.means}"))
         surfaces = []
         ring = fitted[step.view].to_mm(line.best.points) if line and line.best else None
@@ -314,7 +321,7 @@ def measured(step, snap, picture: Placed, surfaces, agreement_mm: float) -> resu
             if step.closed
             else straightened(picture.to_mm(snap.best.points), 0.7 * scale)
         )
-    sides = ("inside", "outside") if step.closed else ("above", "below")
+    sides = step.sides()
     known = {side: [s for s in surfaces if s.side == side and s.open is None] for side in sides}
     toward = FRAMES[step.view][2][1]
     return result.Step(
@@ -335,8 +342,30 @@ def measured(step, snap, picture: Placed, surfaces, agreement_mm: float) -> resu
         within_gap_mm=None,
         surfaces=surfaces,
         unknown=[side for side in sides if not known[side]],
-        open=None if outline else "unmeasured",
+        open="unmeasured" if not outline else "conflict" if disagree(known) else None,
     )
+
+
+def disagree(known: dict) -> bool:
+    """Whether two pictures give different depths for the same side at the same places."""
+    for surfaces in known.values():
+        for i, one in enumerate(surfaces):
+            for two in surfaces[:i]:
+                ranges = [s.between or (-np.inf, np.inf) for s in (one, two)]
+                if max(r[0] for r in ranges) >= min(r[1] for r in ranges):
+                    continue  # They hold for different parts of the outline.
+                first, second = (np.array(s.profile).T for s in (one, two))
+                if one.along == two.along:
+                    ends = max(first[0][0], second[0][0]), min(first[0][-1], second[0][-1])
+                    if ends[0] > ends[1]:
+                        continue
+                    places = np.linspace(*ends, SAMPLES)
+                    away = abs(np.interp(places, *first) - np.interp(places, *second)).max()
+                else:  # Seen along different axes, only their ranges can be compared.
+                    away = max(first[1].min() - second[1].max(), second[1].min() - first[1].max())
+                if away > SAME * np.hypot(one.error_mm, two.error_mm):
+                    return True
+    return False
 
 
 def straightened(points: np.ndarray, tolerance: float) -> list[tuple[float, float]]:

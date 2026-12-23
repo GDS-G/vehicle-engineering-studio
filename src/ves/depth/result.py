@@ -10,7 +10,9 @@ from ves.assembly import Contract, Coordinate, Slug, Text, Unit
 
 Name = Literal["top", "left", "right", "front", "rear"]
 Side = Literal["inside", "outside"]
-StepSide = Literal["inside", "outside", "above", "below"]
+# Of a closed line; of an open one that runs across; of one that runs up, in a side view, and in an
+# end view. Left and right are those of the vehicle.
+StepSide = Literal["inside", "outside", "above", "below", "ahead", "behind", "left", "right"]
 Size = Annotated[float, Field(gt=0, le=1_000_000, allow_inf_nan=False)]
 Range = tuple[Coordinate, Coordinate]
 
@@ -216,7 +218,8 @@ class Step(Contract):
     surfaces: list[StepSurface]
     unknown: list[StepSide]  # Sides whose depth no picture gave. Do not fill them in silently.
     # crosses: the line does not lie clear inside the one around it, so one of the two is wrong.
-    open: Literal["unmeasured", "crosses"] | None
+    # conflict: two pictures give one side different depths where both hold.
+    open: Literal["unmeasured", "crosses", "conflict"] | None
 
 
 class Fit(Contract):

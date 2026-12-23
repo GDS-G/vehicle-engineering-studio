@@ -147,6 +147,7 @@ the outline of each step and where the surface lies on both sides of it.
   Everything else is listed in `unknown`. No usual value is filled in.
 - The depth is given at the outline itself, along the outline if the surface leans or curves, and with
   the share of the outline that it covers. A depth read at another height does not count.
+- Two pictures that give one side different depths are a conflict, and both depths are listed.
 - An outline may lie within another one, such as the inner edge of a frame. If it does not, or if both
   were found at the same edge, that is reported.
 - A slanted line that runs from one edge to the next is no longer taken for an edge (finding P102-4).

@@ -132,7 +132,8 @@ may stand beside `marks` or alone. The rules for marks above hold here too.
 ```
 
 - `outline` is closed unless `closed` is false. A closed one has the sides `inside` and `outside`, an
-  open one `above` and `below`.
+  open one `above` and `below`. An open line that runs up, such as an edge of the B-pillar, has the
+  sides `ahead` and `behind` in a side view, and `left` and `right` of the vehicle in an end view.
 - `depths` mark where another picture shows one of these surfaces as an edge. For the left side that is
   an edge that runs up in the front or rear view, or one that runs across in the top view. Give two
   points if it is straight and hardly leans, more if it leans or bends.
@@ -145,7 +146,8 @@ may stand beside `marks` or alone. The rules for marks above hold here too.
 
 In `depth.json` each step has its `outline` in the plane of the view, and `surfaces` with a `profile`:
 places along the outline and the project coordinate of the surface there. For the left side Y is
-positive. `unknown` lists the sides without a depth. **Do not fill them in without saying so**: a value
+positive. `conflict` means that two pictures give one side different depths;
+both are listed. `unknown` lists the sides without a depth. **Do not fill them in without saying so**: a value
 that a person or a generator assumes must be marked as assumed.
 
 | `open` of a mark | Meaning |
