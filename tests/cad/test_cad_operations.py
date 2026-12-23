@@ -591,6 +591,34 @@ def test_boolean_check_catches_planted_faults():
         assert caught.value.code == "boolean_mismatch"
 
 
+def test_good_cuts_in_a_ruled_loft_are_not_refused():
+    """Rays that started at a point beside the skin missed the skin, so every cut here failed."""
+    from build123d import Box, Pos
+
+    from ves.cad.kernel import _check_boolean, _combine, _solid_volume
+
+    rings = (
+        ((800, 0), (325, 450), (-350, 485), (-850, 0), (-310, -430), (380, -527)),
+        ((700, 0), (440, 610), (-320, 443), (-720, 0), (-415, -575), (345, -478)),
+        ((860, 0), (350, 485), (-405, 561), (-640, 0), (-370, -513), (440, -610)),
+    )
+    sections = [
+        {
+            "profile": {"kind": "polygon", "points": ring},
+            "placement": {"translation_mm": (0, 0, 1200 * i), "rotation_xyzw": (0, 0, 0, 1)},
+        }
+        for i, ring in enumerate(rings)
+    ]
+    body = solids({"op": "loft", "id": "body", "ruled": True, "sections": sections})[0]
+    for x, z in ((600, 500), (450, 900), (250, 1300)):
+        tool = (Pos(x, 0, z) * Box(500, 700, 300)).solid()
+        parts = {op: _combine(op, [body], [tool]) for op in ("cut", "intersect")}
+        for op, result in parts.items():
+            assert _check_boolean(op, [body], [tool], result)
+        total = sum(_solid_volume(s) for result in parts.values() for s in result)
+        assert total == pytest.approx(_solid_volume(body), rel=1e-8)
+
+
 def test_small_wrong_hole_in_a_large_plate_is_found():
     from build123d import Box, Pos
 

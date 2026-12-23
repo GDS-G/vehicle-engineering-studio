@@ -182,8 +182,9 @@ each of these steps VES compares the result with the inputs, without using anoth
 
 - About 1,000 points spread through the bounds of the inputs, and pairs of points 0.0137 mm to either
   side of each face of the inputs and of the result, at least four pairs per face. The seed is fixed, so a run repeats exactly.
-- Each point is inside or outside by counting surface crossings along a ray. A difference counts
-  only if a vote of 15 new rays repeats it. Points inside two result solids at once also count.
+- Each point is inside or outside by counting surface crossings along a ray. The ray starts 1 mm behind the
+  point, because the kernel can miss a crossing at the very start. A difference counts only if a vote of 15 new rays repeats it.
+  The kernel's own solid classifier is no substitute: it cleared 318 of 319 wrong points on a known wrong ring cut. Points inside two result solids at once also count.
 - Any difference refuses the step with `boolean_mismatch`. Change the shapes slightly or build the
   part another way; the check makes a hard case safe, it does not solve it.
 

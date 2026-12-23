@@ -69,6 +69,7 @@ CHECK_VOLUME_POINTS = 1000
 CHECK_FACE_POINTS = 300
 CHECK_MIN_FACE_POINTS = 4
 CHECK_OFFSET_MM = 0.0137
+CHECK_RAY_START_MM = 1.0
 CHECK_CONFIRM_RAYS = 15
 
 
@@ -213,8 +214,9 @@ class _Probe:
     @staticmethod
     def _odd(rays, point, rng: random.Random) -> bool:
         direction = gp_Dir(*(rng.gauss(0, 1) for _ in range(3)))
-        rays.Perform(gp_Lin(gp_Pnt(*point), direction), 0, 1e7)
-        hits = sorted(rays.WParameter(i) for i in range(1, rays.NbPnt() + 1))
+        # The kernel can miss a crossing at the very start of a ray, so start behind the point.
+        rays.Perform(gp_Lin(gp_Pnt(*point), direction), -CHECK_RAY_START_MM, 1e7)
+        hits = sorted(w for i in range(rays.NbPnt()) if (w := rays.WParameter(i + 1)) > 0)
         return sum(b - a > 1e-7 for a, b in zip([-1.0, *hits], hits, strict=False)) % 2 == 1
 
 
