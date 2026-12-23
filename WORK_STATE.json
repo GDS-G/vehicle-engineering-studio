@@ -10,7 +10,7 @@
   "active_log": "https://docs.google.com/document/d/1ijW1q-Aem_y93p4rUjbQBDxuasdUtDMEt53NnKT00ek",
   "register": "docs/development/register.json",
   "latest_handoff": "handoffs/VES-0004/2026-12-22-source-64b0f6c.json",
-  "next_action": "Merge PR 14 into the core parent, then core to main.",
+  "next_action": "Merge the core parent to main, then main into the cad and desktop parents.",
   "previous_pointer": {
     "schema_version": "1.0",
     "purpose": "Navigation pointer; read live board and Git before work",
