@@ -1,0 +1,55 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 89 at 8631b53, PR 90 at 2a16ef1 and PR 92 at 9d48eb5 pass; their findings are closed.",
+    "PR 93 at b26e56e needs changes: F93-1 medium, F93-2 low."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr89-review.md",
+    "docs/reviews/VES-0023-pr90-review.md",
+    "docs/reviews/VES-0023-pr92-review.md",
+    "docs/reviews/VES-0023-pr93-review.md"
+  ],
+  "tests": [
+    {
+      "command": "own seam probes (PR 89): 63 reach cases, plate with 0 to 40 holes, wavy sheet",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "npm test and npm run e2e (PR 90): 37 unit, 47 browser passed, 1 skipped",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run pytest tests/test_data_folder.py tests/test_backup.py tests/test_adapters.py (PR 93): 70 passed, 1 skipped",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "ves restore into the default folder after an empty store was created there (PR 93), expected to work",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Windows Foundation runs of PR 90, 92 and 93 were still going at the review.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the next heads of PR 82 and PR 93",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "6d40e781-6fef-4aca-b5d4-19a8b3d76e69",
+  "timestamp_utc": "2026-12-23T15:46:35.176680+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "7652bb644efaf4be9444a15a0ef503fba0e156c5",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
