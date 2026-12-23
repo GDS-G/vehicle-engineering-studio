@@ -37,3 +37,22 @@ is somewhat less. The report says at most 2.4 mm and `pass`. It leaves 26 of 98 
 ## Not measured, but pass
 
 This is fine for a section. A side or plan silhouette that has lost most of its places should make the result `incomplete`.
+
+## Retest at `a3214c1196f3104e4f716041b740466f028c511a`
+
+**Verdict: PASS.** G82-1 to G82-4 closed, CI green. Three new points, which do not block.
+
+- A car without windshield pillars now fails with a pillar of 0 mm.
+- The finished body was damaged on purpose and measured again. Reported: moved 12 mm sideways, forward or up; front or rear corner cut
+  off; left side too wide; a plate on the roof. The hood outline failed in every run, also without damage, see G82-5.
+- An independent silhouette of the invented car agrees at nose and tail: 5.8 mm at most.
+
+**G82-5, medium.** `invented-traced-sedan.json` ends in `fail`: 13.2 mm too low at the edge of the hood section, at (1695, 806, 771).
+Nothing is hidden: the earlier version measured only one of 12 places there. No test builds this file; the tests build the car with
+doors. It needs a fix, or a test that states the failure.
+
+**G82-6, low.** Beside doors, arches and glass the target is the narrower section or the lowered roof. The runbook says so, the check
+line does not. At x 1406 the silhouette is 15 mm narrower than the plan line, while the report says 98 of 98 places, 5.5 mm at most.
+
+**G82-7, low.** A bump of about 25 mm on the right side only is not reported. Outlines are compared on the left, and the mirror check
+has 200 points. It matters only when a part is no longer built alike on both sides.
