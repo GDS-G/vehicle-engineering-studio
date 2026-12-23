@@ -180,7 +180,7 @@ register(
 
 
 class CadRecipeParams(Contract):
-    """One ves.cad recipe. Only its synthetic_test purpose is accepted."""
+    """One ves.cad recipe for a synthetic or preliminary test, never approved geometry."""
 
     recipe: Recipe
 
@@ -212,7 +212,7 @@ register(
         "1",
         CadRecipeParams,
         "ves.cad.job:build",
-        "Build one synthetic CAD recipe and define it as a part",
+        "Build one synthetic or preliminary test CAD recipe and define it as a part",
         requires="build123d",
         memory_bytes=5 * GIB,  # The CAD process alone may use 4 GiB.
         commit=cad_recipe_commit,
