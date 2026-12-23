@@ -40,6 +40,7 @@ def main() -> int:
         "steps": {s.name: s.open or {"unknown_depths": s.unknown} for s in found.steps},
         "pictures": {p.view: p.reason for p in found.pictures},
         # Before each picture was stretched to the written sizes. Look at any above 10 mm.
+        "warnings": {p.view: p.warnings for p in found.pictures if p.warnings},
         "size_differences_mm": {
             p.view: {f.axis: round(f.difference_mm, 1) for f in p.fits if f.difference_mm}
             for p in found.pictures

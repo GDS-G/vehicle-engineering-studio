@@ -301,6 +301,26 @@ def test_coarse_grain_does_not_make_the_part_larger(shape, tone):
     assert np.median(errors, axis=0).min() > -2.5
 
 
+def test_grainy_paper_and_a_part_at_the_border_are_warned_of():
+    def seen(change):
+        pictures_ = list(pictures())
+        front = pictures_[2]
+        pictures_[2] = View("front", change(front.picture), front.mm_per_pixel, front.centre_mm)
+        points, _, _ = find_all(pictures_, [], [frame(OUTER, "outer")], sizes())
+        return {p.view: p.warnings for p in points.pictures}
+
+    def grainy(picture):
+        grain = ndimage.gaussian_filter(np.random.default_rng(0).normal(size=picture.shape), 1)
+        return np.clip(picture + 0.03 * grain / grain.std(), 0, 1)
+
+    clean = {"top": [], "left": [], "front": []}
+    assert seen(lambda picture: picture) == clean
+    assert seen(grainy) == clean | {"front": ["grain"]}
+    margin = np.flatnonzero((pictures()[2].picture < 0.8).any(axis=0))[0]
+    cut = seen(lambda picture: picture[:, margin : picture.shape[1] - margin])
+    assert "border" in cut["front"]
+
+
 def test_a_pointed_end_counts_to_its_outermost_point():
     """The rocker stands out of a curved side, so the front view is widest at one corner of it."""
     shape, views = body([((0, -360), (1300, 80), 25, 0, False)], crown=30)

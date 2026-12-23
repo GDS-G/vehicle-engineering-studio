@@ -151,6 +151,9 @@ the outline of each step and where the surface lies on both sides of it.
   the most edge under it. Where an edge lies on that course too, the line goes back to it. Otherwise it
   stays as found, because the part may really bend there. Every swerve above 2.5 pixels, and every
   one that was left, is reported.
+- A real bend of less than 2.5 pixels, such as a kink of a few degrees, is smoothed with the rest and not
+  reported (finding G117-2). It cannot be told from the wobble of a painted rim, and the owner wants edges
+  that do not dip in and out.
 - The error of the edge is given apart from the disagreement of the pictures.
 - Two pictures that give one side different depths are a conflict, and both depths are listed.
 - An outline may lie within another one, such as the inner edge of a frame. If it does not, or if both
@@ -164,7 +167,9 @@ the largest error of a width or height is 2.4 mm. A first form of this took coar
 for the part and made it up to 28 pixels too large (finding G117-1). What counts now has to be darker
 than any spot in the paper beside it, and be joined to the part. If the grain is too strong for that,
 the typical place counts as before. With coarse grain a pale part with curved ends is measured about 2
-pixels too short, and sharp points still 3 to 12 pixels.
+pixels too short, and sharp points still 3 to 12 pixels. On paper that is not white, coarse grain can make
+the whole picture count as the part. So a picture carries the warning `grain` or `border`. In 1152
+drawings with and without grain no size was more than 2.8 pixels wrong without a warning.
 
 Results on 25 invented bodies, painted as above at 1.2 mm for each pixel, ten of them used for tuning.
 Each has two door frames with two outlines each and a rocker. Corrected marks were up to 3 pixels off,

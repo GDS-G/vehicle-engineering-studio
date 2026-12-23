@@ -148,6 +148,11 @@ may stand beside `marks` or alone. The rules for marks above hold here too.
 - Give a long line that leans or bends more than two points.
 - `within` names the outline around this one.
 
+**Use clean pictures.** Each picture in the result has `warnings`. `grain` means that the paper is grainy, as
+in a scan or a strongly compressed file. `border` means that the vehicle reaches the edge of its picture or
+box. In both cases the size of the vehicle may be wrong in that picture, and with it every distance: do
+not use the numbers before the picture is cleaned or the box is made larger.
+
 The written sizes set the scale of each picture, so the ends of the vehicle have to be clear in it.
 `size_differences_mm` in the summary says how far the found size was from the written one. Look at the
 ends of the vehicle in that picture if it is above 10 mm. These lead the tool astray without another

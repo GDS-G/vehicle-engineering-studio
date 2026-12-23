@@ -265,6 +265,9 @@ class Picture(Contract):
     stations: list[StationFit] = []
     used: bool
     reason: Text
+    # For marked pictures, why the size of the part may be wrong in it, and with it every distance.
+    # grain: the paper is grainy. border: the part reaches the edge of the picture.
+    warnings: list[Literal["grain", "border"]] = []
 
 
 class DepthPoints(Contract):
