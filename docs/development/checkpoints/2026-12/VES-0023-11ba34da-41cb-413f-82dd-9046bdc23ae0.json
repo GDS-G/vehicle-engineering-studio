@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Shared checkpoint VES-0023-PR16-CAD-20261223. PR 16 passes at b22e9f1f6136cb8da2e6b49cae01afab00041fec; B13-1 to B13-4 are fixed.",
+    "C23-1, high: the CAD worker can accept a wrong Boolean result. Five wrong results with two ring shapes were accepted as valid. The reported sphere case is reproduced, and the worker refuses it.",
+    "C23-2, low: some correct steps are refused."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr16-review.md",
+    "docs/reviews/VES-0023-cad-boolean-fault.md"
+  ],
+  "tests": [
+    {
+      "command": "Five chat parents simulated against main after PR 16",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Random Boolean recipes through the CAD worker against sampled volumes: 5 wrong results accepted",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Linux only; two shapes at a time; errors under about 5% were not looked for."
+  ],
+  "next_action": "VES-0022 fixes C23-1 before it measures gaps. Reviewer waits for VES-0013 and the next children.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "11ba34da-41cb-413f-82dd-9046bdc23ae0",
+  "timestamp_utc": "2026-12-23T04:43:07.407548+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "6fb1efaf28c59d2595eff23a4cf7d7e04aaf0eef",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
