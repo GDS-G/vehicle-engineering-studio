@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0017",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "Lead integration of the desktop parent into main.",
+    "Contains only VES-0029, PR 29 at 870adb25a1c2e1a1cea6e4a1d0381b505658524c: a local drawing behind or over the model in six fixed views. It passed independent review after fixes for D29-1 to D29-3. D21-2 is fixed too."
+  ],
+  "design_refs": [
+    "docs/runbooks/desktop.md"
+  ],
+  "tests": [
+    {
+      "command": "GitHub checks on 870adb2: all 8 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Merged tree: CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "The drawing is kept in memory only and must be loaded again after leaving the project"
+  ],
+  "next_action": "Merge into main when CI passes.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "5d40a08d-f4eb-4bcd-80fe-a5f1b24e2312",
+  "timestamp_utc": "2026-12-23T07:54:08.665228+00:00",
+  "branch": "claude/desktop/parent",
+  "source_sha": "5207ea21a2cf4fdfd4faef2f3828f676fa750271",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
