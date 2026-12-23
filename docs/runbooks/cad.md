@@ -127,7 +127,7 @@ geometry. Placements use the assembly `Transform`, and profiles lie in its local
 | `recess` | Presses an outline into a curved skin; see below |
 | `place`, `polar_array` | Rigid move; 2 to 64 even copies over a full turn |
 
-Profiles: rectangle, circle, ellipse, polygon, or a closed chain of lines, arcs and splines.
+Profiles: rectangle, circle, ellipse, polygon, or a closed chain of lines, arcs and splines. In lofts also `corner`; see below.
 
 **Tried and left out: one shared point spacing for the splines of a loft.** It made a body of two crossed lofts build four times
 faster. But each loft then changes its end sections a little, so neighbouring lofts no longer meet exactly, and the check refused
@@ -137,6 +137,27 @@ choice for a single loft that has no neighbour.
 **What works instead: place the points at equal shares.** If the points of a spline divide its chord length in the same shares in
 every section, the loft gets few knots and neighbours still meet exactly. VES_Vehicle_Generator reported 12 knots instead of 242
 and a traced body in 161 s instead of 496 s.
+
+### Creases with a radius
+
+A crease drawn as a corner between two segments splits the skin into two faces. Put a `corner` between the two segments in every
+section of a loft, and the skin stays **one smooth face** with a radius along the crease:
+
+```json
+{"kind": "line", "to": [850, 600]}, {"kind": "corner", "radius": 20}, {"kind": "line", "to": [720, 1200]}
+```
+
+- **The radius may change from section to section, and the crease may fade out:** let its angle go to zero. Let the radius grow as it
+  fades. With the same 20 mm all the way, the crease narrowed to 11.6 mm between two sections; with a growing radius to 19.3 mm.
+- Several creases in one section work, also when one fades out while another begins.
+- **Tolerance:** at a section the sharpest radius must be within 20% of the one asked for. Halfway between sections it must be at least
+  half of it, checked at seven places. Below 2 degrees a crease counts as faded and is not checked. `wrong_round` says where it
+  failed; add a section there or let the radius grow.
+- **`report.json` lists the sharpest radius found along each crease, and where.** Anything set in square to the skin, such as sheet
+  metal, must stay below it.
+- The skin meets the drawn section within 0.005 mm at each section, and may pass further off between them, like any loft.
+- **Limits:** only in a smooth `loft`. Two such lofts that share a section can differ there by that 0.005 mm, so they may not meet
+  exactly. Segments joined by corners become one edge, so a `fillet` can no longer pick them apart.
 
 ### Choosing edges by the steps they lie on
 
@@ -168,12 +189,12 @@ region and the count still apply. A step named only here does not count as used.
   solid. Rim and foot must each be one closed line with material beside it. Rounds are measured like those of a `fillet`.
 - **`invalid_recess`** means that the recess does not fit: it goes through the part, the outline reaches the edge of the skin, leaning
   walls meet above the floor, or a radius leaves nothing of a wall. The message says which.
-- **Known limit:** a rim or foot that crosses a **sharp** crease can often not be rounded. Give the crease a radius in the loft sections.
+- **Known limit:** a rim or foot that crosses a **sharp** crease can often not be rounded. Give the crease a radius with a `corner`.
 - Raised shapes are not covered yet.
 
 **Time:** two recesses with rounds on an invented skin with a rounded crease took about 110 s. About 45 s of that is the search for
 self-intersections, 28 s exact volumes, 17 s the Booleans and 12 s finding rim and foot. The same frame on a skin with a sharp
-crease and no rounds took 9 s. Ask for a `timeout_s` of 600 or more for a body with several openings; that has not been tried yet.
+crease and no rounds took 9 s, and the one with rounds on a skin with `corner` segments 71 s. Ask for a `timeout_s` of 600 or more for a body with several openings; that has not been tried yet.
 
 ## Limits
 

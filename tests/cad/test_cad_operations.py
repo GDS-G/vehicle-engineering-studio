@@ -1012,6 +1012,92 @@ def test_two_recesses_make_the_stepped_frame_of_an_opening(tmp_path):
     assert first.square_depth_mm == pytest.approx(8 * math.cos(first.steepest_slant_rad))
 
 
+def creased_bar(radius, *heights) -> dict:
+    """A square bar, 80 by 80 in its sections of height 40, with one bevel that meets a side."""
+    sections = []
+    for index, height in enumerate(heights):
+        points = [(80, 0), (80, 40), None, (40, 40 + height), (0, 40 + height), (0, 0)]
+        segments = [
+            {"kind": "line", "to": p} if p else {"kind": "corner", "radius": radius} for p in points
+        ]
+        profile = {"kind": "curve", "start": (0, 0), "segments": segments}
+        place = {"translation_mm": (0, 0, 100 * index)}
+        sections.append({"profile": profile, "placement": place})
+    return {"op": "loft", "id": "bar", "sections": sections}
+
+
+def rounded_crease_skin(*creases) -> dict:
+    """An invented skin along x. Each crease has a height, an angle and a radius per section."""
+    sections = []
+    for i, x in enumerate(range(-1500, 1501, 500)):
+        own = [(height[i], angle[i], radius[i]) for height, angle, radius in creases]
+
+        def at(z, own=own):
+            fold = sum(math.tan(math.radians(a / 2)) * abs(z - h) for h, a, _ in own)
+            return 850 - (z - 650) ** 2 / 9000 - fold, z
+
+        stops = [200, *(height for height, _, _ in own), 1200]
+        segments = [{"kind": "line", "to": at(200)}]
+        for k, (low, high) in enumerate(zip(stops, stops[1:], strict=False)):
+            if k:
+                segments.append({"kind": "corner", "radius": own[k - 1][2]})
+            points = [at(low + (high - low) * j / 4) for j in range(1, 5)]
+            segments.append({"kind": "spline", "through": points[:-1], "to": points[-1]})
+        segments += [{"kind": "line", "to": (0, 1200)}, {"kind": "line", "to": (0, 200)}]
+        place = {"translation_mm": (x, 0, 0), "rotation_xyzw": (0.5, 0.5, 0.5, 0.5)}
+        profile = {"kind": "curve", "start": (0, 200), "segments": segments}
+        sections.append({"profile": profile, "placement": place})
+    return {"op": "loft", "id": "skin", "sections": sections}
+
+
+FADING = ([600] * 7, [25, 25, 20, 10, 3, 0, 0], [20, 20, 25, 50, 150, 1500, 1500])
+STARTING = (
+    [860, 860, 850, 840, 830, 820, 820],
+    [0, 0, 3.4, 11.4, 17, 17, 17],
+    [1500, 1500, 150, 40, 30, 30, 30],
+)
+
+
+def test_corner_takes_the_material_of_a_round_away():
+    from ves.cad import kernel
+
+    turn = math.radians(45)
+    corner = 10**2 * (math.tan(turn / 2) - turn / 2)
+    sharp = 200 * (80 * 80 - 40 * 40 / 2)
+    # The kernel's quick volume is 0.2% off here, five times what the round takes away.
+    removed = sharp - kernel._volume(solids(creased_bar(10, 40, 40, 40)))
+    assert removed == pytest.approx(200 * corner, rel=1e-3)
+
+
+def test_creases_with_a_radius_leave_one_smooth_skin(tmp_path):
+    """One crease fades out along the skin while another begins."""
+    step = rounded_crease_skin(([500] * 7, *FADING[1:]), STARTING)
+    result = run_recipe(load_recipe(recipe(step)), tmp_path / "skin")
+    assert result.report.measured.faces == 6
+    first, second = result.report.creases
+    assert (first.crease, first.asked_mm, second.crease, second.asked_mm) == (0, 20, 1, 30)
+    assert 16 < first.sharpest_mm < 20.5
+    assert 15 < second.sharpest_mm < 30.5
+    # A crease that has no angle anywhere has no radius to report.
+    flat = rounded_crease_skin(([600] * 7, [0] * 7, [20] * 7))
+    assert run_recipe(load_recipe(recipe(flat)), tmp_path / "flat").report.creases == []
+
+
+def test_crease_that_misses_its_radius_is_refused(monkeypatch):
+    from ves.cad import kernel
+
+    fails("invalid_profile", creased_bar(200, 40, 40))
+    # Moving far within a short distance bends the skin on its own.
+    heights = [600, 600, 600, 500, 700, 700, 700]
+    message = fails("wrong_round", rounded_crease_skin((heights, [40] * 7, [20] * 7)))
+    assert "asked for 20 mm" in message
+    # The same radius all along a crease that fades out narrows between the sections.
+    constant = rounded_crease_skin((*FADING[:2], [20] * 7))
+    assert len(solids(constant)) == 1
+    monkeypatch.setattr(kernel, "CREASE_SHARPEST", 0.7)
+    assert "narrows to a radius" in fails("wrong_round", constant)
+
+
 def test_recess_that_does_not_fit_is_refused_with_the_reason():
     block = box(size=(40, 30, 10))
     assert "only 10.00 mm" in fails("invalid_recess", block, recess(depth=10), step_id="press")

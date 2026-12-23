@@ -173,6 +173,26 @@ def test_bad_recipes_fail_with_a_clear_reason(steps, text):
     rejects(recipe(*steps), text)
 
 
+def test_corners_belong_between_the_drawn_segments_of_a_smooth_loft():
+    corner = {"kind": "corner", "radius": 1}
+    lines = [{"kind": "line", "to": p} for p in ((9, 0), (9, 9), (0, 0))]
+
+    def loft(segments, **changes):
+        profile = {"kind": "curve", "start": (0, 0), "segments": segments}
+        places = [{"translation_mm": (0, 0, z)} for z in (0, 9)]
+        sections = [{"profile": profile, "placement": place} for place in places]
+        return {"op": "loft", "id": "l", "sections": sections, **changes}
+
+    good = [lines[0], corner, *lines[1:]]
+    load_recipe(recipe(loft(good)))
+    for wrong in ([corner, *lines], [*lines, corner], [lines[0], corner, corner, *lines[1:]]):
+        rejects(recipe(loft(wrong)), "drawn segment before and after")
+    rejects(recipe(loft(good, ruled=True)), "smooth loft")
+    profile = {"kind": "curve", "start": (0, 0), "segments": good}
+    plate = {"op": "extrude", "id": "e", "profile": profile, "distance": 5}
+    rejects(recipe(plate), "only be used in a loft section")
+
+
 def test_total_point_limit():
     ring = [
         (100 * math.cos(2 * math.pi * i / 256), 100 * math.sin(2 * math.pi * i / 256))

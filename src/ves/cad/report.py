@@ -85,6 +85,20 @@ class RecessDepth(Contract):
     square_depth_mm: Annotated[float, Field(ge=0)]
 
 
+class CreaseRadius(Contract):
+    """The sharpest radius found along a crease that a loft builds from `corner` segments.
+
+    crease counts the corners of a section from 0. asked_mm is the radius asked for at that place.
+    The loft only passes near the asked radius, most of all between two sections.
+    """
+
+    step: str
+    crease: Annotated[int, Field(ge=0)]
+    asked_mm: Positive
+    sharpest_mm: Positive
+    sharpest_at_mm: Vec3
+
+
 class CadReport(Contract):
     schema_version: Literal["ves.cad.report.v1"] = REPORT_VERSION
     status: Literal["pass"] = "pass"
@@ -97,6 +111,7 @@ class CadReport(Contract):
     measured: Measurement
     rounds: list[RoundCorners] = Field(default_factory=list)
     recesses: list[RecessDepth] = Field(default_factory=list)
+    creases: list[CreaseRadius] = Field(default_factory=list)
     artifacts: Annotated[list[Artifact], Field(min_length=2, max_length=2)]
 
 

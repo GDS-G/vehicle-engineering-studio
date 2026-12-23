@@ -5504,6 +5504,29 @@
             "title": "Circle",
             "type": "object"
           },
+          "Corner": {
+            "additionalProperties": false,
+            "description": "Rounds the corner between the segment before and the one after it. Only in loft sections.",
+            "properties": {
+              "kind": {
+                "const": "corner",
+                "title": "Kind",
+                "type": "string"
+              },
+              "radius": {
+                "maximum": 50000.0,
+                "minimum": 0.01,
+                "title": "Radius",
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "radius"
+            ],
+            "title": "Corner",
+            "type": "object"
+          },
           "CurveProfile": {
             "additionalProperties": false,
             "description": "Open chain of segments that must return exactly to `start`.",
@@ -5518,6 +5541,7 @@
                   "discriminator": {
                     "mapping": {
                       "arc": "#/$defs/ArcTo",
+                      "corner": "#/$defs/Corner",
                       "line": "#/$defs/LineTo",
                       "spline": "#/$defs/SplineTo"
                     },
@@ -5532,6 +5556,9 @@
                     },
                     {
                       "$ref": "#/$defs/SplineTo"
+                    },
+                    {
+                      "$ref": "#/$defs/Corner"
                     }
                   ]
                 },

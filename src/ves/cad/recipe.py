@@ -131,20 +131,36 @@ class SplineTo(Contract):
     to: Point2
 
 
+class Corner(Contract):
+    """Rounds the corner between the segment before and the one after it. Only in loft sections."""
+
+    kind: Literal["corner"]
+    radius: Length
+
+
 class CurveProfile(Contract):
     """Open chain of segments that must return exactly to `start`."""
 
     kind: Literal["curve"]
     start: Point2
     segments: Annotated[
-        list[Annotated[LineTo | ArcTo | SplineTo, Field(discriminator="kind")]],
+        list[Annotated[LineTo | ArcTo | SplineTo | Corner, Field(discriminator="kind")]],
         Field(min_length=2, max_length=MAX_POINTS),
     ]
 
     @model_validator(mode="after")
     def check_chain(self):
         current = self.start
+        corners = [s.kind == "corner" for s in self.segments]
+        if (
+            corners[0]
+            or corners[-1]
+            or any(a and b for a, b in zip(corners, corners[1:], strict=False))
+        ):
+            raise ValueError("A corner needs a drawn segment before and after it")
         for index, segment in enumerate(self.segments):
+            if segment.kind == "corner":
+                continue
             points = [current, segment.to]
             if segment.kind == "arc":
                 points = [current, segment.through, segment.to]
@@ -208,6 +224,10 @@ def _signature(profile: Profile):
     return (profile.kind,)
 
 
+def has_corner(profile: Profile) -> bool:
+    return profile.kind == "curve" and any(s.kind == "corner" for s in profile.segments)
+
+
 class Loft(Contract):
     op: Literal["loft"]
     id: StepId
@@ -218,6 +238,8 @@ class Loft(Contract):
     def check_sections(self):
         if len({_signature(s.profile) for s in self.sections}) != 1:
             raise ValueError("Loft sections must share one profile kind and segment layout")
+        if self.ruled and has_corner(self.sections[0].profile):
+            raise ValueError("A corner needs a smooth loft, not a ruled one")
         return self
 
 
@@ -398,6 +420,8 @@ class Recipe(Contract):
             if step.op == "loft":
                 points += sum(_points(s.profile) for s in step.sections)
             elif hasattr(step, "profile"):
+                if has_corner(step.profile):
+                    raise ValueError(f"Step {step.id}: a corner can only be used in a loft section")
                 points += _points(step.profile)
                 points += len(step.path.points) if step.op == "sweep" else 0
         unused = [s.id for s in self.steps[:-1] if s.id not in used]

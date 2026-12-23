@@ -10,6 +10,7 @@ from importlib.metadata import PackageNotFoundError, version
 from itertools import chain
 from pathlib import Path
 
+import numpy as np
 from build123d import (
     Axis,
     Compound,
@@ -65,6 +66,7 @@ from OCP.GeomAbs import (
     GeomAbs_SurfaceOfExtrusion,
     GeomAbs_Torus,
 )
+from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d, gp_Quaternion, gp_Trsf, gp_Vec
 from OCP.GProp import GProp_GProps
 from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
@@ -73,8 +75,9 @@ from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
 from OCP.Standard import Standard_NullObject
 from OCP.TopAbs import TopAbs_FACE, TopAbs_IN, TopAbs_OUT, TopAbs_REVERSED
 from OCP.TopLoc import TopLoc_Location
+from scipy.interpolate import PchipInterpolator
 
-from ves.cad.recipe import Recipe, recipe_digest
+from ves.cad.recipe import Recipe, has_corner, recipe_digest
 from ves.cad.report import TOLERANCES, CadError
 
 ROUND_GRID = 6  # places per direction on each round
@@ -99,6 +102,14 @@ CHECK_EDGE_POINTS = 2
 CHECK_OFFSET_MM = 0.0137
 CHECK_RAY_START_MM = 1.0
 CHECK_CONFIRM_RAYS = 15
+CREASE_BAND = 1.6  # half width of the dense strip of points, in tangent lengths of the round
+CREASE_POINTS = 41  # across that strip
+CREASE_BASE_POINTS = (25, 49, 97)  # over the whole run; the first that is close enough
+CREASE_GROWTH = 1.35  # between neighbouring gaps outside the strip
+CREASE_DEVIATION_MM = 0.005  # between the drawn section and the curve through the points
+CREASE_TURN = math.radians(2)  # below this the crease has faded out and has no radius to check
+CREASE_TOLERANCE = 0.2  # of the radius, at a section
+CREASE_SHARPEST = 0.5  # of the asked radius, anywhere between two sections
 ALONG_SHARES = tuple((i + 0.5) / 9 for i in range(9))
 ALONG_MM = 0.001
 RECESS_GRID = 12  # rays per direction over the outline
@@ -130,8 +141,14 @@ def _profile_wire(profile) -> Wire:
         return Wire([Edge.make_ellipse(profile.x_radius, profile.y_radius, plane)])
     if profile.kind == "polygon":
         return Wire.make_polygon([Vector(*p, 0) for p in profile.points], close=True)
+    return Wire(_segment_edges(profile))
+
+
+def _segment_edges(profile) -> list[Edge]:
     edges, current = [], profile.start
     for segment in profile.segments:
+        if segment.kind == "corner":
+            continue
         a, b = Vector(*current, 0), Vector(*segment.to, 0)
         if segment.kind == "line":
             edges.append(Edge.make_line(a, b))
@@ -140,7 +157,7 @@ def _profile_wire(profile) -> Wire:
         else:
             edges.append(Edge.make_spline([a, *(Vector(*p, 0) for p in segment.through), b]))
         current = segment.to
-    return Wire(edges)
+    return edges
 
 
 def profile_face(profile) -> Face:
@@ -153,6 +170,254 @@ def profile_face(profile) -> Face:
     if not BRepAlgoAPI_Check(face.wrapped, False, True).IsValid():
         raise CadError("invalid_profile", "Profile crosses itself")
     return face
+
+
+class _Run:
+    """Segments joined by corners, as one smooth line of points in the plane of the section.
+
+    Within the tangent length of a corner the two sides are bent onto a circle. A side that is
+    itself curved keeps its own bend on top of that.
+    """
+
+    def __init__(self, edges: list[Edge], radii: list[float]):
+        lengths = [edge.length for edge in edges]
+        self.turns, self.reach, bends = [], [], []
+        for one, other, radius in zip(edges, edges[1:], radii, strict=False):
+            before, after = one.tangent_at(1), other.tangent_at(0)
+            turn = math.acos(max(-1.0, min(1.0, before.dot(after))))
+            if turn > math.radians(150):
+                raise CadError("invalid_profile", "A corner turns back too sharply for a radius")
+            self.turns.append(turn)
+            self.reach.append(radius * math.tan(turn / 2))
+            bends.append((before, after, turn, radius))
+        points, along, passed = [], [], 0.0
+        for index, (edge, length) in enumerate(zip(edges, lengths, strict=True)):
+            ends = [(index - 1, 0.0, 1), (index, length, -1)]
+            ends = [end for end in ends if 0 <= end[0] < len(bends)]
+            if sum(self.reach[k] for k, _, _ in ends) >= length:
+                raise CadError("invalid_profile", "The corner radius is too large for a segment")
+            stops = [np.linspace(0, length, 400)]
+            stops += [at + side * np.linspace(0, 3 * self.reach[k], 120) for k, at, side in ends]
+            for stop in np.unique(np.clip(np.concatenate(stops), 0, length)):
+                point = edge.position_at(stop / length)
+                for k, at, _ in ends:
+                    point += self._bend(*bends[k], self.reach[k], stop - at)
+                points.append((point.X, point.Y))
+                along.append(passed + stop)
+            passed += length
+        points, along = np.array(points), np.array(along)
+        gaps = np.linalg.norm(np.diff(points, axis=0), axis=1)
+        keep = np.concatenate(([True], gaps > 1e-9))
+        self.points = points[keep]
+        self.along = np.concatenate(([0.0], np.cumsum(gaps[gaps > 1e-9])))
+        self.length = self.along[-1]
+        self.corners = np.interp(np.cumsum(lengths)[:-1], along[keep], self.along)
+
+    @staticmethod
+    def _bend(before, after, turn, radius, reach, distance) -> Vector:
+        """From the straight side to the circle, at this distance from the corner."""
+        if abs(distance) >= reach or turn < 1e-9:
+            return Vector()
+        inner, forward = (after - before).normalized(), (after + before).normalized()
+        angle = turn / 2 * distance / reach
+        circle = forward * (radius * math.sin(angle))
+        circle += inner * (radius / math.cos(turn / 2) - radius * math.cos(angle))
+        return circle - (after if distance >= 0 else before) * distance
+
+    def at(self, distances) -> np.ndarray:
+        return np.stack(
+            [np.interp(distances, self.along, self.points[:, axis]) for axis in (0, 1)], axis=1
+        )
+
+
+def _crease_shares(places: list[float], bands: list[float], base: int) -> np.ndarray:
+    """Shares of the run for its points: dense across each crease, then wider and wider."""
+    shares = [0.0, 1.0]
+    for place, band in zip(places, bands, strict=True):
+        shares += [place + band * v for v in np.linspace(-1, 1, CREASE_POINTS)]
+        gap = 2 * band / (CREASE_POINTS - 1) * CREASE_GROWTH
+        reach = band + gap
+        while band > 0 and gap < 1 / (base - 1):
+            shares += [place - reach, place + reach]
+            gap *= CREASE_GROWTH
+            reach += gap
+    for share in np.linspace(0, 1, base):
+        near = zip(places, bands, strict=True)
+        if all(abs(share - place) > 1.2 * band for place, band in near):
+            shares.append(share)
+    shares = np.unique([s for s in shares if 0 <= s <= 1])
+    finest = min([2 * b / (CREASE_POINTS - 1) for b in bands if b > 0], default=1 / base) * 0.7
+    kept = [0.0]
+    for share in shares[1:-1]:
+        if share - kept[-1] > finest and 1 - share > finest:
+            kept.append(share)
+    return np.array([*kept, 1.0])
+
+
+def _run_edges(runs: list[_Run]) -> tuple[list[Edge], np.ndarray, np.ndarray]:
+    """One spline per section, all with the same shares, so that the loft gets one smooth face."""
+    count = len(runs[0].corners)
+    places = [float(np.mean([r.corners[k] / r.length for r in runs])) for k in range(count)]
+    # The strip is equally wide in every section. A width that changes makes the loft overshoot.
+    widths = [CREASE_BAND * max(r.reach[k] for r in runs) for k in range(count)]
+    mean = float(np.mean([r.length for r in runs]))
+    bands = [width / mean for width in widths]
+    for run in runs:
+        stops = [0.0]
+        for corner, width in zip(run.corners, widths, strict=True):
+            stops += [corner - width, corner + width]
+        if any(b < a for a, b in zip(stops, [*stops[1:], run.length], strict=True)):
+            raise CadError("invalid_profile", "The corner radius is too large for a segment")
+    for base in CREASE_BASE_POINTS:
+        shares, edges, worst = _crease_shares(places, bands, base), [], 0.0
+        for run in runs:
+            known, stops = [0.0], [0.0]
+            for place, band, corner, width in zip(places, bands, run.corners, widths, strict=True):
+                known += [place - band, place + band] if band > 0 else [place]
+                stops += [corner - width, corner + width] if band > 0 else [corner]
+            pace = PchipInterpolator([*known, 1.0], [*stops, run.length])
+            points = [Vector(*p, 0) for p in run.at(pace(shares))]
+            edge = Edge.make_spline(points, parameters=[float(s) for s in shares])
+            curve, between = BRepAdaptor_Curve(edge.wrapped), (shares[1:] + shares[:-1]) / 2
+            found = np.array([_xyz(curve.Value(float(s)))[:2] for s in between])
+            line = np.linalg.norm(found[:, None, :] - run.points[None, :, :], axis=2)
+            nearest = np.argmin(line, axis=1)
+            for spot, index in zip(found, nearest, strict=True):
+                worst = max(worst, _line_distance(spot, run.points, index))
+            edges.append(edge)
+        if worst <= CREASE_DEVIATION_MM:
+            break
+    else:
+        raise CadError(
+            "too_complex", f"The section with a corner is only met within {worst:.3f} mm"
+        )
+    return edges, np.array(places), np.array(bands)
+
+
+def _line_distance(spot, line, index: int) -> float:
+    """Distance from a spot to the two pieces of a line of points beside the given point."""
+    best = math.inf
+    for a, b in ((index - 1, index), (index, index + 1)):
+        if a < 0 or b >= len(line):
+            continue
+        piece = line[b] - line[a]
+        share = min(1.0, max(0.0, float((spot - line[a]) @ piece / (piece @ piece))))
+        best = min(best, float(np.linalg.norm(spot - line[a] - share * piece)))
+    return best
+
+
+def _creased_loft(step, notes: dict) -> Solid:
+    """A loft whose corners get a radius inside the skin itself, with no seam along the crease."""
+    layout = step.sections[0].profile.segments
+    drawn = [_segment_edges(s.profile) for s in step.sections]
+    for section in step.sections:
+        profile_face(section.profile)
+    groups, index = [[0]], 0
+    for segment, following in zip(layout, layout[1:], strict=False):
+        if segment.kind == "corner":
+            continue
+        index += 1
+        if following.kind == "corner":
+            groups[-1].append(index)
+        else:
+            groups.append([index])
+    radii = [[s.radius for s in x.profile.segments if s.kind == "corner"] for x in step.sections]
+    wires, checks, crease = [[] for _ in drawn], [], 0
+    for group in groups:
+        if len(group) == 1:
+            for wire, edges in zip(wires, drawn, strict=True):
+                wire.append(edges[group[0]])
+            continue
+        size = len(group) - 1
+        runs = [
+            _Run([edges[i] for i in group], own[crease : crease + size])
+            for edges, own in zip(drawn, radii, strict=True)
+        ]
+        edges, places, bands = _run_edges(runs)
+        for wire, edge in zip(wires, edges, strict=True):
+            wire.append(edge)
+        checks.append((crease, runs, edges, places, bands))
+        crease += size
+    spots = [location(s.placement) for s in step.sections]
+    solid = Solid.loft([Wire(w).moved(at) for w, at in zip(wires, spots, strict=True)])
+    for first, runs, edges, places, bands in checks:
+        for k, (place, band) in enumerate(zip(places, bands, strict=True)):
+            if band > 0:
+                asked = [own[first + k] for own in radii]
+                turns = [run.turns[k] for run in runs]
+                middles = [
+                    Vector(*_xyz(BRepAdaptor_Curve(edge.moved(at).wrapped).Value(float(place))))
+                    for edge, at in zip(edges, spots, strict=True)
+                ]
+                found = _check_crease(solid, middles, asked, turns, place, band)
+                if found:
+                    notes["creases"].append({"step": step.id, "crease": first + k, **found})
+    return solid
+
+
+def _check_crease(solid, middles, asked, turns, place, band) -> dict | None:
+    """Follow a crease along the skin and compare its sharpest radius with the one asked for."""
+    skin = min(solid.faces(), key=lambda f: max(Vertex(*m).distance_to(f) for m in middles))
+    surface = BRepAdaptor_Surface(skin.wrapped)
+    whole = BRep_Tool.Surface_s(skin.wrapped)
+    spots = [
+        GeomAPI_ProjectPointOnSurf(gp_Pnt(*m), whole).LowerDistanceParameters() for m in middles
+    ]
+    # One of the two directions of the face runs along the crease; the other keeps the share.
+    along = 0 if abs(spots[-1][0] - spots[0][0]) > abs(spots[-1][1] - spots[0][1]) else 1
+    across = float(np.mean([s[1 - along] for s in spots]))
+    if max(abs(s[1 - along] - across) for s in spots) > 1e-4:
+        raise CadError("wrong_round", "The crease cannot be followed along the skin")
+    ends = (
+        (surface.FirstVParameter(), surface.LastVParameter())
+        if along == 0
+        else (surface.FirstUParameter(), surface.LastUParameter())
+    )
+    width = band * (ends[1] - ends[0])
+
+    def sharpest(at: float) -> tuple[float, tuple]:
+        best = (math.inf, None)
+        for value in np.linspace(max(ends[0], across - width), min(ends[1], across + width), 161):
+            spot = (at, float(value)) if along == 0 else (float(value), at)
+            local = BRepLProp_SLProps(surface, *spot, 2, 1e-9)
+            if not local.IsCurvatureDefined():
+                return 1e-6, _xyz(local.Value())
+            bend = max(abs(local.MaxCurvature()), abs(local.MinCurvature()))
+            if bend * best[0] > 1:
+                best = 1 / bend, _xyz(local.Value())
+        return best
+
+    seen = []
+    for i, (spot, radius, turn) in enumerate(zip(spots, asked, turns, strict=True)):
+        if turn >= CREASE_TURN:
+            found, at = sharpest(spot[along])
+            seen.append((found, radius, at))
+            if abs(found / radius - 1) > CREASE_TOLERANCE:
+                raise CadError(
+                    "wrong_round",
+                    f"The crease has a radius of {found:.2f} mm at section {i}; "
+                    f"asked for {radius:g} mm",
+                )
+        if i + 1 == len(spots) or max(turn, turns[i + 1]) < CREASE_TURN:
+            continue
+        for share in (0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875):
+            turning = [
+                r for r, t in ((radius, turn), (asked[i + 1], turns[i + 1])) if t >= CREASE_TURN
+            ]
+            wanted = min(turning)
+            found, at = sharpest(spot[along] + share * (spots[i + 1][along] - spot[along]))
+            seen.append((found, wanted, at))
+            if found < CREASE_SHARPEST * wanted:
+                raise CadError(
+                    "wrong_round",
+                    f"The crease narrows to a radius of {found:.2f} mm between sections {i} and "
+                    f"{i + 1}; asked for {wanted:g} mm. Add a section there, or let the "
+                    "radius grow where the crease fades",
+                )
+    if not seen:
+        return None
+    found, wanted, at = min(seen)
+    return {"asked_mm": wanted, "sharpest_mm": found, "sharpest_at_mm": at}
 
 
 def _revolve(step) -> Solid:
@@ -938,6 +1203,8 @@ def _evaluate(step, bodies, notes: dict) -> list[Solid]:
         return [Solid.extrude(face, Plane(placed).z_dir * step.distance)]
     if step.op == "revolve":
         return [_revolve(step)]
+    if step.op == "loft" and has_corner(step.sections[0].profile):
+        return [_creased_loft(step, notes)]
     if step.op == "loft":
         wires = [
             profile_face(s.profile).outer_wire().moved(location(s.placement)) for s in step.sections
@@ -983,7 +1250,7 @@ def check_solids(solids: list[Solid], checked: list[Solid] = ()):
 def evaluate(recipe: Recipe, notes: dict | None = None) -> list[Solid]:
     """The solids of the last step. notes collects the report's rounds and recesses."""
     notes = {} if notes is None else notes
-    notes.update(rounds=[], recesses=[])
+    notes.update(rounds=[], recesses=[], creases=[])
     bodies: dict[str, list[Solid]] = {}
     for step in recipe.steps:
         try:
