@@ -5,7 +5,9 @@ Claude review, 23 December 2026 UTC. The reviewer shares a model with the author
 Reviewed: commit `bfa26357cc9ebcbe86e5e5f844f1a8502189fd66` in PR 27, head `b3fa39284101ab7ddde8bf1a60cead153e4045b7`. The
 [preliminary test purpose](VES-0023-pr27-review.md) in the same pull request keeps its pass.
 
-**Verdict: changes requested, for K27-1.** The new bounds fix the reported cases, but smooth lofts can now come out too small, with
+**The retest at `be3bddf`, at the end, passes.**
+
+**Verdict on `b3fa392`: changes requested, for K27-1.** The new bounds fix the reported cases, but smooth lofts can now come out too small, with
 no error. The change to area and centroid passes.
 
 ## K27-1, medium: bounds of smooth lofts can be too small
@@ -65,3 +67,21 @@ Case B:
 ```json
 [{"op":"loft","id":"body","ruled":false,"sections":[{"profile":{"kind":"ellipse","center":[0,0],"x_radius":36.0,"y_radius":30.0},"placement":{"translation_mm":[0,4.0,0.0],"rotation_xyzw":[-0.05035899925621778,0,0,0.9987311806456792]}},{"profile":{"kind":"ellipse","center":[0,0],"x_radius":46.0,"y_radius":33.0},"placement":{"translation_mm":[0,0.0,27.0],"rotation_xyzw":[0.06487728144375207,0,0,0.9978932499784073]}},{"profile":{"kind":"ellipse","center":[0,0],"x_radius":50.0,"y_radius":30.0},"placement":{"translation_mm":[0,1.0,55.0],"rotation_xyzw":[0.023037486695021703,0,0,0.9997346018853087]}},{"profile":{"kind":"ellipse","center":[0,0],"x_radius":46.0,"y_radius":34.0},"placement":{"translation_mm":[0,1.0,82.0],"rotation_xyzw":[0.011176749202164443,0,0,0.999937538187897]}},{"profile":{"kind":"ellipse","center":[0,0],"x_radius":36.0,"y_radius":21.0},"placement":{"translation_mm":[0,-2.0,109.0],"rotation_xyzw":[-0.06904215816782919,0,0,0.9976137430867362]}}]}]
 ```
+
+## Retest at `be3bddf80d075feec43f96a8e4b3e3c11de5cbb6`
+
+**Verdict: pass. K27-1 is fixed. K27-2 is better, but its number needs a correction.** Commit `d2f1f80` replaces the distance search with points on the part,
+each moved to its peak.
+
+- **Old failures:** cases A and B are right. In three of the four odd shapes saved from the first review, cutting found nothing beyond the
+  bounds. Those cuts failed on the fourth, which agrees with a very fine mesh within 0.0001 mm.
+- **New random shapes:** 39 smooth loft recipes and 53 other curved solids, none too small. One was flagged as 0.2 mm too large; cutting showed
+  material within 0.02 mm of all six sides, so the flag was wrong.
+- **Known answers:** 40 turned spheres, tori, cylinders and cones, up to 3 m from the origin, are right within 1e-12 mm.
+- **Suites:** 160 CAD tests, lint and coordination pass. All 10 GitHub checks pass. The merge from the parent adds nothing else, and there is no
+  conflict with `main`.
+- **K27-2, still low:** the 1,800-hole panel takes 11.4 s here (17.4 s before), and 600 holes take 3.9 s (3.0 s before). `cad.md` says 3.4 s for 1,800. Please
+  correct the number in the next CAD change. Most of the time is in `extreme`: `best` is worked out from all edges, and the
+  nested loops repeat Python comparisons.
+
+The stated limit is accepted: a bump lower than 0.05 mm, or 0.01% of the size of a part over 500 mm, can be missed.
