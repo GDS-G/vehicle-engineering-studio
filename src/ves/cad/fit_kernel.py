@@ -25,6 +25,7 @@ from ves.cad.report import CadError
 
 STARTS = 12
 ROWS, PAIRS = 500, 20_000  # triangles compared at once, to bound the memory
+FULL_PAIRS = 1_000_000  # after this many, only pairs that could disprove the kernel's gap count
 INSIDE_RELATIVE = 1e-6
 
 
@@ -47,8 +48,10 @@ class _MeshFace:
         self.tree = cKDTree(self.centers)
 
     def near(self, other: _MeshFace, limit: float) -> np.ndarray:
-        distance = other.tree.query(self.centers)[0]
-        return distance - self.radii - other.radii.max() <= limit
+        reach = limit + self.radii + other.radii.max()
+        # Without the bound this search is very slow for a round face around another.
+        distance = other.tree.query(self.centers, distance_upper_bound=reach.max() * 1.001)[0]
+        return distance <= reach
 
 
 def _mesh(shape) -> tuple[list[_MeshFace], float]:
@@ -124,12 +127,23 @@ def _triangle_gaps(first, second):
     return best, x, y
 
 
+def _plane_gaps(first, second):
+    """A distance that the pair cannot be closer than, from the plane of each triangle."""
+    result = np.zeros(len(first))
+    for own, other in ((first, second), (second, first)):
+        normal = _normals(own)
+        length = np.sqrt(np.maximum(_dot(normal, normal), 1e-300))
+        heights = np.einsum("nij,nj->ni", other - own[:, :1], normal) / length[:, None]
+        result = np.maximum(result, np.maximum(heights.min(1), -heights.max(1)))
+    return result
+
+
 def _mesh_gap(first: list[_MeshFace], second: list[_MeshFace], limit: float, slack: float):
     """Least distance of the meshes, and every close pair within slack of it, nearest first."""
     boxes = [np.array([getattr(m, k) for m in s]) for s in (first, second) for k in ("low", "high")]
     apart = np.maximum(boxes[0][:, None] - boxes[3][None], boxes[2][None] - boxes[1][:, None])
     apart = np.sqrt((np.maximum(apart, 0) ** 2).sum(2))
-    best, found = limit, []
+    best, found, compared = limit, [], 0
     for index in np.argsort(apart, axis=None):
         i, j = np.unravel_index(index, apart.shape)
         if apart[i, j] > best + slack:
@@ -139,13 +153,23 @@ def _mesh_gap(first: list[_MeshFace], second: list[_MeshFace], limit: float, sla
             np.nonzero(a.near(b, best + slack))[0],
             np.nonzero(b.near(a, best + slack))[0],
         )
+        rows = rows[np.argsort(a.radii[rows])]  # like sizes together keep the search radius small
         for start in range(0, len(rows), ROWS):
             some = rows[start : start + ROWS]
-            offset = a.centers[some, None] - b.centers[None, columns]
-            least = np.sqrt((offset**2).sum(2)) - a.radii[some, None] - b.radii[None, columns]
-            u, v = np.nonzero(least <= best + slack)
-            order = np.argsort(least[u, v])
-            u, v, least = some[u[order]], columns[v[order]], least[u, v][order]
+            if not len(columns):
+                break
+            reach = best + slack + a.radii[some].max() + b.radii[columns].max()
+            pairs = cKDTree(a.centers[some]).sparse_distance_matrix(
+                cKDTree(b.centers[columns]), reach, output_type="ndarray"
+            )
+            u, v = some[pairs["i"]], columns[pairs["j"]]
+            least = pairs["v"] - a.radii[u] - b.radii[v]
+            kept = np.nonzero(least <= best + slack)[0]
+            if compared > FULL_PAIRS:
+                kept = kept[_plane_gaps(a.triangles[u[kept]], b.triangles[v[kept]]) < limit - slack]
+            kept = kept[np.argsort(least[kept])]
+            u, v, least = u[kept], v[kept], least[kept]
+            compared += len(u)
             for k in range(0, len(u), PAIRS):
                 if least[k] > best + slack:
                     break
