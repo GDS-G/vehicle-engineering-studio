@@ -27,6 +27,7 @@ DEFAULT_TIMEOUT_S = 120.0
 MAX_TIMEOUT_S = 3600.0
 MEMORY_LIMIT_BYTES = 4 * 1024**3
 FILE_LIMIT_BYTES = 512 * 1024**2
+RENAME_WAIT_S = 5.0
 # The worker needs no secrets, so tokens in the caller's environment are not passed on.
 PASSED_ENVIRONMENT = {
     "APPDATA", "HOME", "LANG", "LC_ALL", "LD_LIBRARY_PATH", "LOCALAPPDATA", "PATH", "SYSTEMROOT",
@@ -120,6 +121,19 @@ def _verify(recipe: Recipe, stage: Path) -> CadResult:
     return CadResult(stage, recipe, report, part_definition(recipe, report))
 
 
+def _rename(source: Path, target: Path):
+    """Windows can hold the folder for a moment after the worker is killed, so retry briefly."""
+    deadline = time.monotonic() + RENAME_WAIT_S
+    while True:
+        try:
+            source.rename(target)
+            return
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.05)
+
+
 def _as_cad_error(error: Exception) -> CadError:
     if isinstance(error, CadError):
         return error
@@ -176,13 +190,13 @@ def run_recipe(
         (stage / "part.json").write_text(part, encoding="utf-8", newline="\n")
         if output.exists():
             raise CadError("output_exists", f"{output.name} was created during the run")
-        stage.rename(output)
+        _rename(stage, output)
     except Exception as caught:
         error = _as_cad_error(caught)
         evidence = output.with_name(f"{output.name}.failed-{run_id}")
         try:
-            stage.rename(evidence)
-        except OSError:  # Windows can hold the folder briefly after a kill.
+            _rename(stage, evidence)
+        except OSError:
             evidence = stage
         raise CadError(error.code, error.message, error.step_id, evidence) from caught
     return CadResult(output, recipe, result.report, result.part)

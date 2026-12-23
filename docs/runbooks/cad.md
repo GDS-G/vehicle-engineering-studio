@@ -61,7 +61,7 @@ The folder appears under its final name only after every check passes.
 | `worker.log` | Worker output, normally empty |
 
 A failed run leaves `<output>.failed-<id>` beside the requested path. If the caller itself is killed,
-or Windows still holds the folder, `.<output>.<id>.partial` remains. Neither is a valid result.
+or Windows holds the folder for over 5 seconds, `.<output>.<id>.partial` remains. Neither is a valid result.
 Nothing deletes these folders automatically.
 
 **Meshing:** build123d 0.14 `Shape.mesh` and `Shape.tessellate` use a *relative* linear tolerance.

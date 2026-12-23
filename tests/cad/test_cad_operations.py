@@ -354,7 +354,8 @@ def test_timeout_and_cancellation_stop_the_worker(tmp_path):
         run_recipe(FOLDER / "rim.json", tmp_path / "stop", cancelled=lambda: True)
     assert caught.value.code == "cancelled"
     assert time.monotonic() - started < 10
-    assert not (tmp_path / "slow").exists() and not (tmp_path / "stop").exists()
+    names = sorted(p.name.rsplit("-", 1)[0] for p in tmp_path.iterdir())
+    assert names == ["slow.failed", "stop.failed"]
 
 
 def test_worker_gets_no_caller_secrets_and_crashes_are_reported(tmp_path, monkeypatch):
@@ -558,3 +559,25 @@ def test_long_text_survives_whole_and_input_limit_ignores_the_rewrite(tmp_path):
     assert path.stat().st_size < 1024 * 1024
     result = run_recipe(path, tmp_path / "out")
     assert text in result.part.provenance and result.part.parameters == parameters
+
+
+def test_briefly_locked_folder_is_renamed_after_a_retry(tmp_path, monkeypatch):
+    from ves.cad import worker
+
+    calls = []
+
+    def locked_twice(self, target):
+        calls.append(target)
+        if len(calls) < 3:
+            raise PermissionError(13, "in use")
+        return rename(self, target)
+
+    rename = Path.rename
+    monkeypatch.setattr(Path, "rename", locked_twice)
+    (tmp_path / "a").mkdir()
+    worker._rename(tmp_path / "a", tmp_path / "b")
+    assert len(calls) == 3 and [p.name for p in tmp_path.iterdir()] == ["b"]
+    monkeypatch.setattr(worker, "RENAME_WAIT_S", 0)
+    calls.clear()
+    with pytest.raises(PermissionError):
+        worker._rename(tmp_path / "b", tmp_path / "c")
