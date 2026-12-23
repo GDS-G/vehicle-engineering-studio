@@ -57,3 +57,15 @@ D12-4 source: Microsoft's Win32 reference for `CreateCoreWebView2EnvironmentWith
 
 - The desktop window on my own machine. The evidence is the CI logs and the test script.
 - macOS.
+
+## Second retest: PR 12 at `caeaeb525ee3e256853b54a7bd7f35b47c3b47ef`
+
+**Verdict: pass, with no open findings.** This head also merges PR 13 at `c98de9c`, with no hand edits.
+
+| Finding | Result | Evidence |
+| --- | --- | --- |
+| D12-4 | Fixed as far as the app can | The app removes the environment variable before it starts WebView2 on Windows. The runbook states that a registry policy can still open a port. I read the code; nobody has tested the effect on Windows |
+| D12-5 | Fixed | The test build has its own directory, `target/window-test`. The CI logs show the window test passing from it on both systems |
+| D12-6 | Fixed | The new test returns one 503. It failed twice of two runs with the old code and passed three of three with the fix |
+
+The type check, build, 16 unit tests, 6 browser tests and coordination check pass here. All six CI jobs pass.
