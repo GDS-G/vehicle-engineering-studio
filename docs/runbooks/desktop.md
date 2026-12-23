@@ -18,8 +18,12 @@ Open http://127.0.0.1:5173. Create a project, then choose **Load synthetic sampl
 made-up boxes for trying the tool, not a vehicle design. One wheel is seated 4 mm off on purpose, so
 the findings list has something to fix.
 
-Projects are stored in `Build/projects`. Options go after `--`:
-`npm run studio -- --port 5200 --data-dir D:\ves-data`. Add `--preview` to serve the last
+Without `--data-dir` or `VES_DATA_DIR`, projects are stored in the same folder as those of the desktop
+window, for example `%APPDATA%\studio.ves.desktop\projects` on Windows. If an older build left projects in
+`Build/projects`, the studio goes on using them and says so at the start. [backup.md](backup.md) explains how to
+change over. The studio prints the folder that it uses.
+
+Options go after `--`: `npm run studio -- --port 5200 --data-dir D:\ves-data`. Add `--preview` to serve the last
 `npm run build` instead of the live source.
 
 ## Start it as a desktop app
