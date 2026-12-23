@@ -12,10 +12,10 @@ from fastapi.testclient import TestClient
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from ves.api import create_app
+from ves.api import FileReply, create_app
 from ves.capabilities import capabilities
 from ves.contracts import MAX_REQUEST_BYTES, contract_schema
-from ves.service import ProjectService
+from ves.service import ArtifactStore, CheckedFile, DomainError, ProjectService
 
 TOKEN = "local-test-token-0123456789abcdef0123456789"
 
@@ -204,6 +204,48 @@ def test_a_damaged_or_lost_job_file_is_an_error(client, job_files, tmp_path):
     reply = client.get(file_url(job))
     assert (reply.status_code, reply.json()["error"]["code"]) == (503, "store_error")
     assert client.get(file_url(job_files[1])).content == b"second"
+
+
+@pytest.mark.parametrize("ending", ["complete", "client leaves", "file changes", "send fails"])
+def test_a_reply_always_closes_its_file(tmp_path, ending):
+    store = ArtifactStore(tmp_path)
+    data = os.urandom(5 * CheckedFile.BLOCK)
+    artifact = store.put(data)
+    file, sent = store.open(artifact.artifact_id), []
+
+    async def receive():
+        if ending != "client leaves":
+            await asyncio.sleep(60)
+        while len(sent) < 2:
+            await asyncio.sleep(0.01)
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        sent.append(message)
+        if len(sent) == 2 and ending == "client leaves":
+            await asyncio.sleep(60)  # A stalled client: the server cannot send more.
+        if len(sent) == 2 and ending == "send fails":
+            raise RuntimeError("broken")
+        if len(sent) == 2 and ending == "file changes":
+            with (tmp_path / artifact.sha256).open("r+b") as stream:
+                stream.seek(3 * CheckedFile.BLOCK)
+                stream.write(b"changed")
+
+    async def run():
+        scope = {"type": "http", "asgi": {"spec_version": "2.3"}}
+        await asyncio.wait_for(FileReply(file, {})(scope, receive, send), 30)
+
+    if ending in ("complete", "client leaves"):
+        asyncio.run(run())
+    else:
+        with pytest.raises((ExceptionGroup, RuntimeError, DomainError)):
+            asyncio.run(run())
+    assert file.stream.closed
+    (tmp_path / artifact.sha256).unlink()  # Windows refuses this while the file is open.
+    body = b"".join(m.get("body", b"") for m in sent)
+    assert body == data[: len(body)]
+    assert (len(body) == len(data)) == (ending == "complete")
+    assert dict(sent[0]["headers"])[b"content-length"] == str(len(data)).encode()
 
 
 def test_an_unusual_file_name_cannot_change_the_reply(client, job_files, tmp_path):

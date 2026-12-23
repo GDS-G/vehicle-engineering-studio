@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0018",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "PR 53 is merged into claude/cad/parent as d1f7f08c34950ab475cade57f0decbea516e2505.",
+    "Bodies from crossed lofts build in about half the time, every tool of a cut must remove its material, and correct bodies are no longer refused at their widest point."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base dad0709ef3ce5b6871d44e84dcb1a0b9bc8359ec",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "Correct overlaps of nearly equal smooth bodies can still be refused. Small parts with several tools build more slowly than before."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "edb2011a-1065-42ed-b7ca-0146b4e6e4bd",
+  "timestamp_utc": "2026-12-23T11:21:30.063889+00:00",
+  "branch": "claude/cad/parent",
+  "source_sha": "d1f7f08c34950ab475cade57f0decbea516e2505",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -9,9 +9,11 @@ import re
 import sqlite3
 import time
 import zlib
+from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import BinaryIO
 from uuid import UUID, uuid4
 
 from pydantic import ValidationError
@@ -640,6 +642,39 @@ class ProjectService:
         return result
 
 
+class CheckedFile:
+    """An open artifact whose bytes matched its digest.
+
+    Another program can still write into the file. So every block is compared again after it is
+    read, and a changed block is never handed out.
+    """
+
+    BLOCK = 64 * 1024
+
+    def __init__(self, stream: BinaryIO, digest: str, limit: int):
+        self.stream, self.size_bytes, self._blocks = stream, 0, []
+        whole = hashlib.sha256()
+        while block := stream.read(self.BLOCK):
+            self.size_bytes += len(block)
+            if self.size_bytes > limit:
+                raise DomainError("artifact_limit", "Stored artifact exceeds the prototype limit")
+            whole.update(block)
+            self._blocks.append(hashlib.sha256(block).digest())
+        if whole.hexdigest() != digest:
+            raise DomainError("artifact_corrupt", "Artifact digest mismatch", 409)
+
+    def __iter__(self) -> Iterator[bytes]:
+        self.stream.seek(0)
+        for expected in self._blocks:
+            block = self.stream.read(self.BLOCK)
+            if hashlib.sha256(block).digest() != expected:
+                raise DomainError("artifact_corrupt", "The file changed while it was read", 409)
+            yield block
+
+    def close(self):
+        self.stream.close()
+
+
 class ArtifactStore:
     """Immutable digest-addressed bytes; transport upload is intentionally not exposed yet."""
 
@@ -674,12 +709,29 @@ class ArtifactStore:
         path = self.root / artifact_id.removeprefix("sha256:")
         return path.is_file() and not path.is_symlink()
 
-    def get(self, artifact_id: str) -> bytes:
+    def _path(self, artifact_id: str) -> Path:
         if not re.fullmatch(r"sha256:[0-9a-f]{64}", artifact_id):
             raise DomainError("invalid_artifact_id", "Expected a SHA-256 artifact identifier")
         path = self.root / artifact_id[7:]
         if path.is_symlink():
             raise DomainError("unsafe_artifact", "Artifact symlinks are unsupported")
+        return path
+
+    def open(self, artifact_id: str) -> CheckedFile:
+        """The same checks as get(), without holding the whole file in memory. Close the result."""
+        path = self._path(artifact_id)
+        try:
+            stream = path.open("rb")
+        except FileNotFoundError as error:
+            raise DomainError("not_found", "Artifact does not exist", 404) from error
+        try:
+            return CheckedFile(stream, artifact_id[7:], self.LIMIT)
+        except BaseException:
+            stream.close()
+            raise
+
+    def get(self, artifact_id: str) -> bytes:
+        path = self._path(artifact_id)
         try:
             if path.stat().st_size > self.LIMIT:
                 raise DomainError("artifact_limit", "Stored artifact exceeds the prototype limit")
