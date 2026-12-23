@@ -328,15 +328,28 @@ function drawingOf(on: (Basis | null)[]): OutlineData['drawing'] {
 export const basisFrom = (d: OutlineData['drawing']): Basis | null =>
   d && { view: d.view as OutlineView, sha256: d.sha256, scale: d.mm_per_pixel, at: d.position_mm, turns: d.quarter_turns };
 
+type Traced = Pick<Outline, 'points' | 'corners'> & { on: (Basis | null)[] };
+type Shape = Pick<OutlineData, 'points' | 'corners' | 'drawing'>;
+/** What a person changes in an outline, as the project keeps it. */
+export const shapeOf = (kind: Kind, line: Traced): Shape => {
+  const { points, corners } = inOrder(kind, line);
+  return { points, corners, drawing: drawingOf(line.on) };
+};
+export function sameShape(a: Shape, b: Shape): boolean {
+  const [one, two] = [a, b].map(({ points, corners, drawing: d }) =>
+    JSON.stringify([points, corners, d && [d.sha256, d.view, d.mm_per_pixel, d.position_mm, d.quarter_turns]]),
+  );
+  return one === two;
+}
+
 /** A finished outline as the project stores it. It replaces `old`, or is new. */
 export function toStored(
   kind: Kind,
-  line: Pick<Outline, 'points' | 'corners'> & { on: (Basis | null)[] },
+  line: Traced,
   old: OutlineData | null,
   all: OutlineData[] | undefined,
   id: string,
 ): OutlineData {
-  const { points, corners } = inOrder(kind, line);
   const taken = new Set(all?.map((o) => o.slug));
   let slug = `${kind}-outline`;
   for (let n = 2; taken.has(slug); n++) slug = `${kind}-outline-${n}`;
@@ -347,10 +360,8 @@ export function toStored(
     use: 'silhouette',
     closed: kind === 'side',
     x: null,
-    points,
-    corners,
+    ...shapeOf(kind, line),
     accuracy_mm: null, // Nobody has measured the line as it is now.
     provenance: old?.provenance ?? 'Traced in the desktop studio.',
-    drawing: drawingOf(line.on),
   };
 }

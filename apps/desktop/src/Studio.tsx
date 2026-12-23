@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { Hold } from './App';
 import { Dock } from './Dock';
-import type { OutlineData } from './api';
 import {
   flatten,
   placeA,
@@ -17,7 +16,7 @@ import { shapeOf } from './exported';
 import { Inspector } from './Inspector';
 import { EMPTY, number, subtree, vector, worldMatrices, type Vec3 } from './model';
 import { OutlinePanel, outlineKey } from './OutlinePanel';
-import { basisOf, fromFlat, kindOf, outlineView, storedOutlines, toFlat, toStored, type Outline } from './outline';
+import { basisOf, fromFlat, kindOf, outlineView, sameShape, storedOutlines, toFlat, toStored, type Outline } from './outline';
 import { remember } from './recent';
 import type { OutlineEvent, Pick, SceneState, StudioScene, View } from './scene';
 import { Tree } from './Tree';
@@ -64,8 +63,8 @@ export function Studio({ projectId, hold, onClose }: Props) {
   const sheet = view ? drawings[view] : undefined;
   const drawn = sheet?.visible ? sheet : undefined;
   const [sideOutline, planOutline] = [
-    useOutline('side', storedOutlines(latest?.project.outlines, 'side')[0] ?? null),
-    useOutline('plan', storedOutlines(latest?.project.outlines, 'plan')[0] ?? null),
+    useOutline('side', latest?.project),
+    useOutline('plan', latest?.project),
   ];
   const saver = useSave(projectId, state);
   /** Why the last try to save an outline failed. It counts only for the line that was sent. */
@@ -138,7 +137,8 @@ export function Studio({ projectId, hold, onClose }: Props) {
       mirror: editor.kind === 'plan' ? line.map(([x, y]) => flat([x, -y])) : [],
     });
     if (past) {
-      const [old] = storedOutlines(past.project.outlines, editor.kind);
+      const all = storedOutlines(past.project.outlines, editor.kind);
+      const old = all.find((o) => o.outline_id === editor.saved?.outline_id) ?? all[0];
       if (!old) return undefined;
       const shape = { points: old.points.map(flat), corners: old.corners, done: true };
       return { view: flatView, ...shape, ...both(drawnLine(editor.kind, old)), doubts: [], selected: null, editing: false };
@@ -255,25 +255,20 @@ export function Studio({ projectId, hold, onClose }: Props) {
     changeDrawing(of, null);
   }
   async function saveOutline({ kind, id, outline: line, on, saved, act: tell }: OutlineEditor) {
-    const all = latest?.project.outlines;
-    const name = `${kind} outline`;
-    let why: string;
-    let kept: OutlineData | null = null;
-    if (line.points.length) {
-      const args = (kept = toStored(kind, { ...line, on }, saved, all, id));
-      const same = JSON.stringify([args.points, args.corners]);
-      why = await saver.save({ operation: 'define_outline', args }, `Saved the ${name}`, (project) =>
-        Boolean(project.outlines?.some((o) => o.outline_id === args.outline_id && JSON.stringify([o.points, o.corners]) === same)),
-      );
-    } else {
-      const { outline_id } = saved!;
-      why = await saver.save({ operation: 'remove_outline', args: { outline_id } }, `Removed the ${name}`, (project) =>
-        !project.outlines?.some((o) => o.outline_id === outline_id),
-      );
-    }
+    const next = line.points.length ? toStored(kind, { ...line, on }, saved, latest?.project.outlines, id) : null;
+    const key = next?.outline_id ?? saved!.outline_id;
+    tell({ type: 'sent', saved: next });
+    const result = await saver.save(
+      next ? { operation: 'define_outline', args: next } : { operation: 'remove_outline', args: { outline_id: key } },
+      `${next ? 'Saved' : 'Removed'} the ${kind} outline`,
+      ({ outlines }) => {
+        const there = outlines?.find((o) => o.outline_id === key);
+        return next ? there !== undefined && sameShape(there, next) : !there;
+      },
+    );
     // The line may have changed again while it was sent. The version in the project is still this window's own.
-    if (!why) tell({ type: 'rebase', saved: kept });
-    setRefused(why ? { line, why } : null);
+    if (typeof result === 'number') tell({ type: 'saved', id: key, saved: next, revision: result });
+    setRefused(typeof result === 'string' ? { line, why: result } : null);
   }
   function startDrawingTask(task: DrawingTask) {
     setMeasuring(false);
@@ -560,7 +555,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
                   spec={project.vehicle_spec}
                   editor={editor}
                   editing={editing}
-                  others={storedOutlines(latest?.project.outlines, editor.kind).length - 1}
+                  total={storedOutlines(latest?.project.outlines, editor.kind).length}
                   busy={saver.busy}
                   refused={refused?.line === outline ? refused.why : undefined}
                   onSave={() => void saveOutline(editor)}

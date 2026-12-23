@@ -12,8 +12,8 @@ type Props = {
   editor: OutlineEditor;
   editing: boolean;
   onEdit: (on: boolean) => void;
-  /** Further outlines of this kind in the project, which the studio does not edit. */
-  others: number;
+  /** Outlines of this kind in the project. The studio edits one of them. */
+  total: number;
   busy: boolean;
   /** Why the last try to save failed. */
   refused: string | undefined;
@@ -24,7 +24,7 @@ type Props = {
 const TOLERATED = 0.01;
 
 /** Trace and correct the outline of the vehicle from the side, or of its left half in the plan. */
-export function OutlinePanel({ view, drawing: d, spec, editor, editing, onEdit, others, busy, refused, onSave }: Props) {
+export function OutlinePanel({ view, drawing: d, spec, editor, editing, onEdit, total, busy, refused, onSave }: Props) {
   const { kind, outline, done, on, line, wrong, selected, act, saved, changed, conflict } = editor;
   const { points, corners } = outline;
   const plan = kind === 'plan';
@@ -93,7 +93,7 @@ export function OutlinePanel({ view, drawing: d, spec, editor, editing, onEdit, 
           <p className="warn">
             {saved
               ? 'Somebody else saved another version of this outline while you changed yours.'
-              : 'Somebody else removed this outline from the project while you changed it.'}
+              : 'Somebody else removed this outline from the project.'}
           </p>
           <button onClick={() => act({ type: 'take', saved })}>{saved ? 'Use the saved version' : 'Remove mine too'}</button>
           <button onClick={() => act({ type: 'rebase', saved })}>Keep mine</button>
@@ -227,9 +227,9 @@ export function OutlinePanel({ view, drawing: d, spec, editor, editing, onEdit, 
               </tbody>
             </table>
           )}
-          {others > 0 && (
+          {saved && (total > 1 || saved.slug !== `${kind}-outline`) && (
             <p className="hint">
-              The project has {others + 1} outlines of this kind. This is {saved?.slug}. The studio does not edit the others.
+              This is {saved.slug}.{total > 1 && ` The project has ${total} outlines of this kind. The studio edits only this one.`}
             </p>
           )}
         </>

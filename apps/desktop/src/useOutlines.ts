@@ -8,7 +8,6 @@ import {
   EMPTY_OUTLINE,
   follow,
   halfWidths,
-  inOrder,
   insertPoint,
   MOST_POINTS,
   movePoint,
@@ -17,6 +16,9 @@ import {
   planProblem,
   problem,
   removePoint,
+  sameShape,
+  shapeOf,
+  storedOutlines,
   toggleCorner,
   type Basis,
   type Kind,
@@ -34,6 +36,14 @@ type Saved = OutlineData | null;
 type State = {
   /** The outline in the project that this one started from. */
   base: Saved;
+  /** The ID of the outline that is edited here. null: the first one that the project has. */
+  id: string | null;
+  /** The ID that a new outline gets. */
+  fresh: string;
+  /** The project revision of the last save from here. Older ones do not know that save yet. */
+  since: number;
+  /** What was sent since then without a certain answer. null stands for a removal. */
+  sent: Saved[];
   kind: Kind;
   past: Step[];
   now: Step;
@@ -55,35 +65,43 @@ export type Action =
   | { type: 'follow' | 'keep'; to: Basis }
   | { type: 'select'; index: number | null }
   /** From the project. `load` starts again with it, `take` can be undone, `rebase` keeps the line here. */
-  | { type: 'load' | 'take' | 'rebase'; saved: Saved };
+  | { type: 'load' | 'take' | 'rebase'; saved: Saved }
+  | { type: 'sent'; saved: Saved }
+  /** `id` is the outline that was saved or removed. */
+  | { type: 'saved'; id: string; saved: Saved; revision: number };
 
 /** The project says how the drawing lay, but not which points were typed. */
 const opened = (saved: Saved): Step =>
   saved
     ? { points: saved.points, corners: saved.corners, closed: true, on: saved.points.map(() => basisFrom(saved.drawing)) }
     : { ...EMPTY_OUTLINE, on: [] };
-const load = (kind: Kind, saved: Saved): State => ({
+const start = (kind: Kind): State => ({
   kind,
-  base: saved,
+  base: null,
+  id: null,
+  fresh: crypto.randomUUID(),
+  since: 0,
+  sent: [],
   past: [],
-  now: opened(saved),
+  now: opened(null),
   future: [],
   selected: null,
   tag: '',
 });
-const start = (kind: Kind) => load(kind, null);
+/** Goes on from this version. A line that the project does not have stays apart from all that it has. */
+const onto = (state: State, saved: Saved): State => ({
+  ...state,
+  base: saved,
+  id: saved?.outline_id ?? (state.now.points.length ? state.fresh : null),
+  sent: [],
+});
 
-/** Whether the line in the window is another one than in the project. */
+/** Whether saving would change the project. */
 function differs(kind: Kind, now: Step, saved: Saved): boolean {
   if (!now.points.length || !saved) return now.points.length > 0 || saved !== null;
-  const { points, corners } = inOrder(kind, now);
-  return (
-    !now.closed ||
-    points.length !== saved.points.length ||
-    corners.join() !== saved.corners.join() ||
-    points.some((p, i) => p[0] !== saved.points[i][0] || p[1] !== saved.points[i][1])
-  );
+  return !now.closed || !sameShape(shapeOf(kind, now), saved);
 }
+const same = (a: Saved, b: Saved) => a === b || (a !== null && b !== null && a.outline_id === b.outline_id && sameShape(a, b));
 const UNDO_STEPS = 200;
 export const leastPoints = (kind: Kind) => (kind === 'side' ? 3 : 2);
 
@@ -141,11 +159,16 @@ function reduce(state: State, action: Action): State {
       return step({ points, on: now.on.map((was, i) => (old[i] ? to : was)) });
     }
     case 'load':
-      return load(state.kind, action.saved);
+      return onto({ ...state, now: opened(action.saved), past: [], future: [], selected: null, tag: '' }, action.saved);
     case 'take':
-      return { ...step(opened(action.saved), null), base: action.saved };
+      return onto(step(opened(action.saved), null), action.saved);
     case 'rebase':
-      return { ...state, base: action.saved };
+      return onto(state, action.saved);
+    case 'sent':
+      return { ...state, sent: [...state.sent, action.saved] };
+    case 'saved':
+      // After a removal the editor may hold the next outline of the project already.
+      return { ...(action.saved || state.id === action.id ? onto(state, action.saved) : state), since: action.revision };
     case 'select':
       return { ...state, selected: action.index, tag: '' };
     case 'undo':
@@ -172,17 +195,17 @@ export const drawn = (kind: Kind, outline: Outline) => (kind === 'side' ? curve(
 export function useSave(projectId: string, { latest, busy, refresh, setNotice }: ProjectState) {
   const [saving, setSaving] = useState(false);
   /**
-   * Returns why it was not saved, or an empty text. A lost answer needs no resend of the same command:
+   * Returns why it was not saved, or the revision that has it. A lost answer needs no resend of the same command:
    * if the edit arrived, the next try is refused as out of date.
    */
-  async function save(edit: Edit, done: string, arrived: (project: Project) => boolean): Promise<string> {
+  async function save(edit: Edit, done: string, arrived: (project: Project) => boolean): Promise<string | number> {
     if (!latest || busy || saving) return 'The window is busy. Try again in a moment.';
     setSaving(true);
     try {
       const result = await api.submit(toCommand(projectId, latest.project.revision, edit));
       await refresh();
       setNotice({ text: `${done} in revision ${result.new_revision}.` });
-      return '';
+      return result.new_revision;
     } catch (e) {
       const { status, code, message } = e as ApiError;
       const unknown = status === 0 || status >= 500;
@@ -190,7 +213,7 @@ export function useSave(projectId: string, { latest, busy, refresh, setNotice }:
       const now = await refresh();
       if (now && arrived(now.project)) {
         setNotice({ text: `${done}. The project is at revision ${now.project.revision}.` });
-        return '';
+        return now.project.revision;
       }
       return unknown
         ? `${message.replace(/\.?$/, '.')} It is not certain that this was saved. Try again.`
@@ -202,19 +225,23 @@ export function useSave(projectId: string, { latest, busy, refresh, setNotice }:
   return { save, busy: busy || saving };
 }
 
-/** One outline of this window. `saved` is the project's own, which changes only when the person saves. */
-export function useOutline(kind: Kind, saved: Saved) {
+/** One outline of this window. The project's own changes only when the person saves. */
+export function useOutline(kind: Kind, project: Project | undefined) {
   const [state, act] = useReducer(reduce, kind, start);
-  const [id] = useState(() => crypto.randomUUID());
-  const { now, base, selected } = state;
+  const { now, base, id, since, sent, selected } = state;
+  const all = storedOutlines(project?.outlines, kind);
+  const found = (id === null ? all[0] : all.find((o) => o.outline_id === id)) ?? null;
+  const saved = project && project.revision >= since ? found : base;
+  // Without changes here, a removal by somebody else still leaves a line that only this window has.
   const changed = useMemo(
-    () => differs(kind, now, base) && differs(kind, now, saved),
+    () => differs(kind, now, saved) && (differs(kind, now, base) || saved === null),
     [kind, now, base, saved],
   );
-  // Someone else saved another line while this one has changes. The person decides, not the window.
+  // The project has another version than this one started from, and it was not sent from here.
+  // The person decides, not the window.
   const conflict = useMemo(
-    () => changed && (base && saved ? base.outline_id !== saved.outline_id || differs(kind, opened(base), saved) : base !== saved),
-    [kind, changed, base, saved],
+    () => changed && !same(base, saved) && !sent.some((each) => same(each, saved)),
+    [changed, base, saved, sent],
   );
   useEffect(() => {
     if (saved === base || conflict) return;
@@ -234,7 +261,7 @@ export function useOutline(kind: Kind, saved: Saved) {
   return {
     kind,
     /** For an outline that the project does not have yet. */
-    id,
+    id: state.fresh,
     saved,
     changed,
     conflict,

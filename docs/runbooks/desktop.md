@@ -150,9 +150,12 @@ ask.
 - **Clear outline** clears it in the window only. **Remove from project** then removes it there too.
 - If somebody else saved another version while you changed yours, the panel asks which one to use. **Use the saved
   version** can be undone. **Keep mine** lets you save over it.
+- If somebody else removed the outline, the panel says so and keeps your line. **Keep mine** then saves it as a new
+  outline, and never over another one.
 - If no answer arrives, press **Save outline** again. That cannot save it twice.
 - An earlier revision shows the outline as it was then. You can edit only in the latest revision.
 - The studio edits one side outline and one plan outline: the first ones in the project with the use `silhouette`.
+  It stays with that one, and names it if the project has more.
 
 The curve is the one the generator uses, `chords()` between corners. The points decide how well it fits: on an
 invented arch 4.2 m long and 1.15 m high, 17 evenly spread points leave 1.4 mm between the points. Traced by a

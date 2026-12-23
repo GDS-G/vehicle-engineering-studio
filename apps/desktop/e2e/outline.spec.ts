@@ -759,3 +759,129 @@ test('an earlier revision shows its own outline and cannot be edited', async ({ 
   await expect.poll(violet).toBeGreaterThan(200);
   await expect(panel.getByRole('button', { name: /outline$/ })).toHaveCount(0);
 });
+
+/** A command of somebody else, on the latest revision. */
+async function command(page: Page, operation: string, args: object) {
+  const { project_id, revision } = await snapshot(page);
+  const reply = await page.request.post(`/v1/projects/${project_id}/commands`, {
+    headers: { origin: new URL(page.url()).origin },
+    data: { schema_version: '1.3', project_id, base_revision: revision, idempotency_key: crypto.randomUUID(), operation, args },
+  });
+  expect(reply.ok(), await reply.text()).toBe(true);
+}
+/** Selects the first point and types its height. */
+async function lift(page: Page, z: number) {
+  const panel = page.getByRole('complementary', { name: 'Drawing' });
+  await panel.getByRole('button', { name: 'Next point' }).click();
+  await panel.getByLabel('Outline point Z in millimetres').fill(String(z));
+}
+const OTHER = { slug: 'other-side', view: 'side', use: 'silhouette', closed: true, points: [[0, 0], [900, 0], [900, 700]], corners: [0, 1, 2], provenance: 'Invented' };
+
+test('an outline that somebody removed never turns into another one', async ({ page }) => {
+  test.setTimeout(90_000);
+  const panel = await open(page, 'Removed');
+  const { at } = await calibrate(page, 'Left');
+  await traceArch(page, at);
+  const save = panel.getByRole('button', { name: 'Save outline' });
+  await save.click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 1');
+  const [mine] = (await snapshot(page)).outlines;
+  const other = { ...OTHER, outline_id: crypto.randomUUID() };
+  await command(page, 'define_outline', other);
+  await command(page, 'remove_outline', { outline_id: mine.outline_id });
+
+  // Without changes of its own the window still says so, and keeps showing the line.
+  const before = await read(page);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 3');
+  await expect(panel).toContainText('Somebody else removed this outline from the project.');
+  await expect(panel).toContainText('Not saved');
+  expect(await read(page)).toEqual(before);
+  await lift(page, 333);
+  await panel.getByRole('button', { name: 'Keep mine' }).click();
+  await save.click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 4');
+  await expect(panel).not.toContainText('Not saved');
+  const { outlines } = await snapshot(page);
+  expect(outlines).toHaveLength(2);
+  expect(outlines.find((o: { slug: string }) => o.slug === 'other-side')).toMatchObject(other);
+  expect(outlines.find((o: { slug: string }) => o.slug === 'side-outline').points.flat()).toContain(333);
+
+  // Only an empty editor takes another one, and then the panel names it.
+  await panel.getByRole('button', { name: 'Clear outline' }).click();
+  await panel.getByRole('button', { name: 'Remove from project' }).click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 5');
+  await expect(panel).toContainText('This is other-side.');
+  await expect(panel).not.toContainText('Not saved');
+});
+
+test('a refresh that fails after a save brings no old line back', async ({ page }) => {
+  test.setTimeout(90_000);
+  const panel = await open(page, 'Failed refresh');
+  const { at } = await calibrate(page, 'Left');
+  await traceArch(page, at);
+  const save = panel.getByRole('button', { name: 'Save outline' });
+  for (const z of [null, 345]) {
+    if (z !== null) await lift(page, z);
+    const before = await read(page);
+    await page.route('**/snapshot*', (route) => route.abort());
+    await save.click();
+    await expect(panel).not.toContainText('Not saved');
+    expect(await read(page)).toEqual(before);
+    await page.unroute('**/snapshot*');
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(page.getByTestId('revision')).toHaveText(z === null ? 'Revision 1' : 'Revision 2');
+    await expect(panel).not.toContainText('Not saved');
+    expect(await read(page)).toEqual(before);
+    await expect(panel.getByRole('button', { name: 'Undo' })).toBeEnabled();
+  }
+});
+
+test('an own save whose answer is lost is not called somebody else\'s', async ({ page }) => {
+  const panel = await open(page, 'Own save');
+  const { at } = await calibrate(page, 'Left');
+  await traceArch(page, at);
+  const save = panel.getByRole('button', { name: 'Save outline' });
+  await page.route('**/commands', async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await page.route('**/snapshot*', (route) => route.abort());
+  await save.click();
+  await expect(panel.getByRole('alert')).toContainText('It is not certain that this was saved.');
+  await page.unroute('**/commands');
+  await page.unroute('**/snapshot*');
+  await lift(page, 444);
+  await save.click(); // On the old revision, so the service refuses it.
+  await expect(page.getByTestId('revision')).toHaveText('Revision 1');
+  await expect(panel).not.toContainText('Somebody else');
+  await save.click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 2');
+  expect((await snapshot(page)).outlines[0].points[0][1]).toBe(444);
+});
+
+test('a new place of the drawing alone can be saved', async ({ page }) => {
+  const panel = await open(page, 'New place');
+  const { at } = await calibrate(page, 'Left');
+  await traceArch(page, at);
+  const save = panel.getByRole('button', { name: 'Save outline' });
+  await save.click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 1');
+  const [was] = (await snapshot(page)).outlines;
+  await panel.getByRole('button', { name: 'Edit outline' }).click(); // Ends editing.
+  await panel.getByRole('button', { name: 'Turn 90° left' }).click();
+  await panel.getByRole('button', { name: 'Keep the millimetres' }).click();
+  await expect(panel).toContainText('Not saved');
+
+  // A command that never arrives must not count as saved because the points are the same.
+  await page.route('**/commands', (route) => route.abort());
+  await save.click();
+  await expect(panel.getByRole('alert')).toContainText('It is not certain that this was saved.');
+  await page.unroute('**/commands');
+  await save.click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 2');
+  await expect(panel).not.toContainText('Not saved');
+  const [now] = (await snapshot(page)).outlines;
+  expect(now.points).toEqual(was.points);
+  expect(now.drawing.quarter_turns).not.toBe(was.drawing.quarter_turns);
+});
