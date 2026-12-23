@@ -1,0 +1,56 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Heights of a rear view are checked and corrected with details that the front view or a side view of known tilt shows too: a shift at the bottom, one at the top, and a slope along the vehicle. At least three details must agree. Otherwise nothing is changed, and heights that only the rear view shows are listed. The rear view no longer serves as the reference for the tilt of a side view. A conflict lists the height of each view.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md",
+    "Messages from the lead, 2026-12-23 21:29, 21:39 and 21:50 UTC"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "120 passed on Linux, run in three parts"
+    },
+    {
+      "command": "16 sets of drawings of invented boxes with side and rear view straight or 3.5 degrees down, four details",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Heights of the rear view at most 6.8 mm off instead of 36.6; straight views unchanged"
+    },
+    {
+      "command": "First form, with one wrong detail among four to six",
+      "result": "fail",
+      "exit_code": 0,
+      "evidence": "A wrong correction in up to 60 percent of the calculated cases; the test was tightened and the stated error now holds what a hidden wrong detail may do"
+    },
+    {
+      "command": "Side view 3.5 degrees down that no front view checks, before the fix",
+      "result": "fail",
+      "exit_code": 0,
+      "evidence": "The straight rear view was bent to it, up to 64 mm off; such a side view no longer counts"
+    }
+  ],
+  "risks": [
+    "Not tried on real art.",
+    "One wrong detail among four or five is often not recognised; the stated error covers it on average.",
+    "With fewer than three details the stated error does not know of a shift."
+  ],
+  "next_action": "Independent review; the lead repeats the real rear view; then nose and tail.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "80a4212a-c654-4f5d-a20d-bcd0ef44d1c9",
+  "timestamp_utc": "2026-12-23T22:37:58.977068+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "e758e4b82fcd6c88371cfaa74d250957890d32c3",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
