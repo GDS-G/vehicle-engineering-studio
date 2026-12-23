@@ -1,0 +1,31 @@
+{
+  "schema_version": "1.0",
+  "handoff_id": "VES-0004-source-64b0f6c",
+  "task_id": "VES-0004",
+  "timestamp_utc": "2026-12-23T02:04:23Z",
+  "outgoing_service": "Claude",
+  "incoming_service_or_unassigned": null,
+  "reviewer": null,
+  "repo_url": "https://github.com/GDS-G/vehicle-engineering-studio",
+  "branch": "claude/core/ves-0004-assembly-contracts",
+  "base_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
+  "head_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": true,
+  "status": "review_pending",
+  "milestone": "M02 partial",
+  "tests": [
+    {
+      "command": "pytest (all five test files), ruff check, ruff format --check, check_contracts, coordination check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "78 tests on Linux, Python 3.12.3"
+    }
+  ],
+  "unfinished": [
+    "Independent review and owner acceptance",
+    "Artifact existence checks and storage growth, assigned to VES-0008",
+    "Solid fit and motion sweeps, planned under M06-02"
+  ],
+  "next_action": "VES-0005 reviews this source. VES-0006 to VES-0009 branch from it.",
+  "active_jobs": []
+}

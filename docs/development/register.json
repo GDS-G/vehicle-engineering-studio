@@ -1,6 +1,6 @@
 {
   "schema_version": "ves.development.v1",
-  "captured_at_utc": "2026-12-18T10:13:50Z",
+  "captured_at_utc": "2026-12-23T02:04:23Z",
   "reporting_timezone": "America/Chicago",
   "cadence": "after_every_meaningful_action_or_halt_before_next_action",
   "storage_partition": "YYYY-MM / DevLog_YYYY_MM_NNNN; not a logging schedule",
@@ -74,8 +74,8 @@
       "id": "M02",
       "title": "Core state and control API",
       "status": "partial",
-      "completed": "Typed planning commands; local revisions/receipts/blobs; CLI/REST/MCP verified.",
-      "remaining": "Full component/socket/joint/assembly contracts, DAG/jobs/cancel/resume/rollback, ACL and viewport.",
+      "completed": "Typed planning commands; local revisions/receipts/blobs; CLI/REST/MCP verified. Part, socket, joint, material and assembly contracts implemented; review pending.",
+      "remaining": "DAG/jobs/cancel/resume/rollback, ACL, viewport and independent review.",
       "next_owner": "Claude default / ChatGPT review; implementer unassigned",
       "dependencies": [
         "M01"
@@ -372,18 +372,18 @@
       "milestones": [
         "M02"
       ],
-      "status": "in_progress",
+      "status": "review_pending",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/core/ves-0004-assembly-contracts",
       "base_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
-      "source_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
+      "source_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
       "issue": null,
       "pr": null,
       "dependencies": [
         "VES-0003"
       ],
-      "active_claim": true,
+      "active_claim": false,
       "claim_id": "CLAIM-VES-0004-CLAUDE-2026-12-23",
       "permitted_paths": [
         "src/ves/",
@@ -399,7 +399,8 @@
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Independent review of schema 1.1 and ADR-006."
+      "next_action": "Independent review of schema 1.1 and ADR-006.",
+      "handoff": "handoffs/VES-0004/2026-12-22-source-64b0f6c.json"
     },
     {
       "id": "VES-0005",
@@ -411,18 +412,18 @@
         "M02",
         "M03"
       ],
-      "status": "ready",
+      "status": "claimed",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/qa/ves-0005-foundation-review",
-      "base_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
-      "source_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
+      "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+      "source_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
       "issue": null,
       "pr": null,
       "dependencies": [
         "VES-0004"
       ],
-      "active_claim": false,
+      "active_claim": true,
       "claim_id": "CLAIM-VES-0005-CLAUDE-2026-12-23",
       "permitted_paths": [
         "docs/reviews/"
@@ -441,18 +442,18 @@
       "milestones": [
         "M03"
       ],
-      "status": "ready",
+      "status": "claimed",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/cad/ves-0006-cad-operations",
-      "base_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
-      "source_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
+      "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+      "source_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
       "issue": null,
       "pr": null,
       "dependencies": [
         "VES-0004"
       ],
-      "active_claim": false,
+      "active_claim": true,
       "claim_id": "CLAIM-VES-0006-CLAUDE-2026-12-23",
       "permitted_paths": [
         "src/ves/cad/",
@@ -475,18 +476,18 @@
         "M01",
         "M03"
       ],
-      "status": "ready",
+      "status": "claimed",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/mesh/ves-0007-blender-bridge",
-      "base_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
-      "source_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
+      "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+      "source_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
       "issue": null,
       "pr": null,
       "dependencies": [
         "VES-0004"
       ],
-      "active_claim": false,
+      "active_claim": true,
       "claim_id": "CLAIM-VES-0007-CLAUDE-2026-12-23",
       "permitted_paths": [
         "workers/",
@@ -509,18 +510,18 @@
       "milestones": [
         "M02"
       ],
-      "status": "ready",
+      "status": "claimed",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/core/ves-0008-durable-jobs",
-      "base_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
-      "source_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
+      "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+      "source_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
       "issue": null,
       "pr": null,
       "dependencies": [
         "VES-0004"
       ],
-      "active_claim": false,
+      "active_claim": true,
       "claim_id": "CLAIM-VES-0008-CLAUDE-2026-12-23",
       "permitted_paths": [
         "src/ves/jobs.py",
@@ -552,18 +553,18 @@
       "milestones": [
         "M07"
       ],
-      "status": "ready",
+      "status": "claimed",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/desktop/ves-0009-desktop-shell",
-      "base_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
-      "source_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
+      "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+      "source_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
       "issue": null,
       "pr": null,
       "dependencies": [
         "VES-0004"
       ],
-      "active_claim": false,
+      "active_claim": true,
       "claim_id": "CLAIM-VES-0009-CLAUDE-2026-12-23",
       "permitted_paths": [
         "apps/desktop/",

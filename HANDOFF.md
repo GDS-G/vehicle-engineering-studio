@@ -1,3 +1,11 @@
+# VES-0004 contracts handoff
+
+Claude leads VES by owner instruction dated 22 December 2026. Verified source: `64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc` on
+`claude/core/ves-0004-assembly-contracts`, stacked on PR 5. Record: `handoffs/VES-0004/2026-12-22-source-64b0f6c.json`.
+Schema 1.1 adds parts, sockets, materials, instances, joints and mates. See ADR-006.
+Parallel tasks VES-0005 to VES-0009 and their paths are in `docs/development/register.json`.
+No independent review, merge or milestone acceptance.
+
 # VES-0002 review handoff
 
 Verified implementation: `95e7292f260fe811288cbf91298515d98b21d059`. Draft PR4: https://github.com/GDS-G/vehicle-engineering-studio/pull/4
