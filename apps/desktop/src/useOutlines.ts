@@ -5,24 +5,29 @@ import {
   curve,
   EMPTY_OUTLINE,
   follow,
+  halfWidths,
   insertPoint,
   MOST_POINTS,
   movePoint,
   nearest,
   outdated,
+  planProblem,
   problem,
   removePoint,
   toggleCorner,
   type Basis,
+  type Kind,
   type Outline,
 } from './outline';
 
 /**
  * The outline, and for each point how the picture lay when it was placed there. A typed point has
- * none, because its millimetres do not come from a picture. Undo brings back both.
+ * none, because its millimetres do not come from a picture. Undo brings back both. `closed` means
+ * that the person has finished the line. A plan outline still has two ends then.
  */
 type Step = Outline & { on: (Basis | null)[] };
 type State = {
+  kind: Kind;
   past: Step[];
   now: Step;
   future: Step[];
@@ -37,17 +42,20 @@ export type Action =
   | { type: 'move'; index: number; at: Point; tag: string; on?: Basis | null }
   | { type: 'settle' }
   | { type: 'remove' | 'corner'; index: number }
-  | { type: 'close' | 'clear' | 'undo' | 'redo' }
+  /** `reopen` goes on at the end of a finished plan outline. */
+  | { type: 'close' | 'reopen' | 'clear' | 'undo' | 'redo' }
   /** After the picture was scaled or moved: take its older points along, or leave them where they are. */
   | { type: 'follow' | 'keep'; to: Basis }
   | { type: 'select'; index: number | null };
 
-const START: State = { past: [], now: { ...EMPTY_OUTLINE, on: [] }, future: [], selected: null, tag: '' };
+const start = (kind: Kind): State => ({ kind, past: [], now: { ...EMPTY_OUTLINE, on: [] }, future: [], selected: null, tag: '' });
 const UNDO_STEPS = 200;
+export const leastPoints = (kind: Kind) => (kind === 'side' ? 3 : 2);
 
 function reduce(state: State, action: Action): State {
   const { past, now, future, selected } = state;
   const step = (next: Partial<Step>, select: number | null = selected, tag = ''): State => ({
+    ...state,
     past: tag && tag === state.tag ? past : [...past, now].slice(-UNDO_STEPS),
     now: { ...now, ...next },
     future: [],
@@ -85,7 +93,9 @@ function reduce(state: State, action: Action): State {
     case 'corner':
       return step(toggleCorner(now, action.index));
     case 'close':
-      return now.closed || now.points.length < 3 ? state : step({ closed: true }, null);
+      return now.closed || now.points.length < leastPoints(state.kind) ? state : step({ closed: true }, null);
+    case 'reopen':
+      return state.kind === 'plan' && now.closed ? step({ closed: false }, now.points.length - 1) : state;
     case 'clear':
       return now.points.length ? step({ ...EMPTY_OUTLINE, on: [] }, null) : state;
     case 'follow':
@@ -103,6 +113,7 @@ function reduce(state: State, action: Action): State {
       const next = undo ? past.at(-1) : future[0];
       if (!next) return state;
       return {
+        ...state,
         past: undo ? past.slice(0, -1) : [...past, now],
         now: next,
         future: undo ? [now, ...future] : future.slice(1),
@@ -113,15 +124,26 @@ function reduce(state: State, action: Action): State {
   }
 }
 
-/** The side outline of this window. It is not part of the project until it can be saved. */
-export function useOutline() {
-  const [state, act] = useReducer(reduce, START);
+/** One outline of this window. It is not part of the project until it can be saved. */
+export function useOutline(kind: Kind) {
+  const [state, act] = useReducer(reduce, kind, start);
   const { now, selected } = state;
-  const line = useMemo(() => curve(now), [now]);
-  const wrong = useMemo(() => problem(now, line), [now, line]);
-  const past = useMemo(() => (wrong ? [] : bulges(now)), [now, wrong]);
+  const done = now.closed;
+  const outline = useMemo<Outline>(
+    () => ({ points: now.points, corners: now.corners, closed: done && kind === 'side' }),
+    [now, done, kind],
+  );
+  const line = useMemo(() => (kind === 'side' ? curve(outline) : halfWidths(outline)), [outline, kind]);
+  const wrong = useMemo(
+    () => (kind === 'side' ? problem(outline, line) : planProblem(outline, done)),
+    [outline, line, kind, done],
+  );
+  const past = useMemo(() => (wrong ? [] : bulges(outline, kind)), [outline, wrong, kind]);
   return {
-    outline: now,
+    kind,
+    outline,
+    /** The person has finished the line. */
+    done,
     on: now.on,
     line,
     /** Why the outline is not usable yet, or null. */
@@ -132,7 +154,7 @@ export function useOutline() {
     canUndo: state.past.length > 0,
     canRedo: state.future.length > 0,
     act,
-    nearest: (to: Point) => nearest(now, to),
+    nearest: (to: Point) => nearest(outline, to),
   };
 }
 export type OutlineEditor = ReturnType<typeof useOutline>;

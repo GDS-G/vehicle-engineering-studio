@@ -1,0 +1,46 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "Fix for the red CI on PR 80. When a drawing was replaced, values typed while the new picture was still being read were lost, and point A could end up at 0. The controls of the drawing are now locked until the picture is there, and the panel says that it is reading.",
+  "design_refs": [
+    "CI run 51348565189, Studio in Chromium (ubuntu-latest)"
+  ],
+  "tests": [
+    {
+      "command": "new browser test with a slow second picture, before the fix",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Point A X was 0 instead of 300, the cause of 2.667 mm per pixel in CI."
+    },
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "36 unit tests."
+    },
+    {
+      "command": "npm run build && npx playwright test --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "38 browser tests on Linux, one with a real Blender export. The two affected tests also passed six times each."
+    }
+  ],
+  "risks": [
+    "CI has not run on this fix yet."
+  ],
+  "next_action": "CI and review by VES_Foundation_Review. Then connect saving when VES-0034 is merged.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "844fcf20-546e-41e2-96c2-0ee505d31c12",
+  "timestamp_utc": "2026-12-23T14:00:04.737683+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "cb6b372709d4eccc34144a2bc3dbd2ba96bacd9a",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
