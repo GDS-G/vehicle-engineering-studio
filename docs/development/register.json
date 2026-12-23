@@ -1070,7 +1070,8 @@
         "tests/cad/test_cad_fit.py",
         "docs/runbooks/cad.md",
         "src/ves/cad/kernel.py",
-        "tests/cad/test_cad_operations.py"
+        "tests/cad/test_cad_operations.py",
+        "src/ves/cad/job.py"
       ],
       "protected_paths": [
         "uv.lock",
