@@ -1,0 +1,297 @@
+// A vehicle build: what a saved revision lacks, starting the job, and the result in the view.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api, jobBody, type ApiError, type AssemblyData, type JobData, type JobType } from './api';
+import { readBuild, type Shapes } from './exported';
+import { EMPTY } from './model';
+import { sendJob } from './useJobs';
+import type { ProjectState } from './useProject';
+
+export const BUILD = 'vehicle-build';
+
+export type Result = 'pass' | 'incomplete' | 'fail';
+/** Something the person should know. field leads to the input that solves it. */
+export type Item = { sentence: string; part: string | null; field: string | null };
+export type Check = Item & { result: 'pass' | 'fail' | 'not_measured'; numbers: string };
+export type BuiltPart = {
+  name: string;
+  title: string;
+  /** null when the report does not say. */
+  built: boolean | null;
+  /** null when the report does not say. */
+  result: Result | null;
+  message: string | null;
+  step: string | null;
+  depth: string | null;
+  checks: Check[];
+};
+export type ViewMatch = {
+  view: string;
+  average: number | null;
+  largest: number | null;
+  overlap: number | null;
+  places: number | null;
+  notMeasured: number | null;
+};
+const LISTS = ['missing', 'conflicts', 'left_out', 'assumptions', 'changed'] as const;
+export type Lists = Record<(typeof LISTS)[number], Item[]>;
+export type Report = { result: Result | null; parts: BuiltPart[]; checks: Check[]; lists: Lists; views: ViewMatch[]; files: Record<string, string> };
+
+// The report comes from a generator with its own version, so nothing in it is taken for granted.
+type Loose = Record<string, unknown>;
+const record = (value: unknown): Loose => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Loose) : {});
+const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+const text = (value: unknown): string | null => (typeof value === 'string' && value ? value : null);
+const count = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+const short = (value: number) => String(Number(value.toFixed(2)));
+
+/** Something that is there but cannot be read stays as an entry, so it counts as unknown and is not lost. */
+const rows = (value: unknown): unknown[] => (Array.isArray(value) ? value : value == null ? [] : [value]);
+
+function readItem(value: unknown): Item {
+  const { sentence, code, check, part, field } = record(value);
+  const words = text(value) ?? text(sentence) ?? text(check) ?? text(code) ?? 'An entry without a description';
+  return { sentence: words, part: text(part), field: text(field) ?? (code === 'no_specification' ? 'length_mm' : null) };
+}
+const items = (value: unknown) => rows(value).map(readItem);
+const readLists = (from: Loose) => Object.fromEntries(LISTS.map((name) => [name, items(from[name])])) as Lists;
+
+function readCheck(value: unknown): Check {
+  const { result, measured, expected, tolerance, at_least, unit } = record(value);
+  const [is, wanted, off, least] = [measured, expected, tolerance, at_least].map(count);
+  const words = [
+    is !== null && short(is),
+    wanted !== null && `expected ${short(wanted)}${off !== null ? ` ± ${short(off)}` : ''}`,
+    least !== null && `at least ${short(least)}`,
+  ].filter(Boolean);
+  return {
+    ...readItem(value),
+    // A result this window does not know must never look like a passed check.
+    result: result === 'pass' || result === 'fail' ? result : 'not_measured',
+    numbers: words.length ? `${words.join(', ')}${text(unit) ? ` ${unit}` : ''}` : '',
+  };
+}
+const known = (value: unknown): Result | null =>
+  value === 'pass' || value === 'incomplete' || value === 'fail' ? value : null;
+
+export function readReport(value: unknown): Report {
+  const report = record(value);
+  const checksOf = (of: unknown) => rows(of).map(readCheck);
+  return {
+    result: known(report.result),
+    parts: rows(report.parts).map((each, i) => {
+      const part = record(each);
+      const name = text(part.name) ?? `Part ${i + 1}, without a name`;
+      const step = text(record(part.files).step);
+      return {
+        // A report that does not say it still shows it by the part's file.
+        ...{ name, title: text(part.title) ?? name, built: typeof part.built === 'boolean' ? part.built : step ? true : null },
+        ...{ result: known(part.result), message: text(part.message), step, depth: text(part.depth_source) },
+        checks: checksOf(part.checks),
+      };
+    }),
+    checks: checksOf(report.checks),
+    lists: readLists(report),
+    views: list(report.views).flatMap((each) => {
+      const { view, average_mm, largest_mm, overlap, places, not_measured } = record(each);
+      const name = text(view);
+      const [average, largest, share, all, not] = [average_mm, largest_mm, overlap, places, not_measured].map(count);
+      return name === null ? [] : { view: name, average, largest, overlap: share, places: all, notMeasured: not };
+    }),
+    files: Object.fromEntries(Object.entries(record(report.files)).filter(([, name]) => text(name))) as Record<string, string>,
+  };
+}
+
+/** What a running build does now. Its steps differ in length, so this is no share of the time. */
+export function progressOf(job: JobData): string {
+  const { done, total, step } = record((job as { progress?: unknown }).progress);
+  const [is, all] = [count(done), count(total)];
+  const steps = is !== null && all !== null && all > 0 ? `${is} of ${all} steps done` : null;
+  return [text(step) ?? 'Building', steps].filter(Boolean).join(', ');
+}
+
+/** The result of one part, which its own checks can only make worse. */
+export function resultOf({ built, result, checks }: BuiltPart): Result | null {
+  if (built === false || result === 'fail' || checks.some((c) => c.result === 'fail')) return 'fail';
+  return result === 'pass' && (!built || checks.some((c) => c.result !== 'pass')) ? 'incomplete' : result;
+}
+
+/** One sentence on a finished build. It says passed only when the job and everything in its report do. */
+export function verdict(job: JobData, report: Report): { result: Result | null; words: string } {
+  const said = known((job as { checks?: unknown }).checks);
+  const failed = [...report.checks, ...report.parts.flatMap((p) => p.checks)].filter((c) => c.result === 'fail').length;
+  const missing = report.parts.filter((p) => p.built === false).length;
+  const bad = report.parts.filter((p) => p.built !== false && p.result === 'fail' && !p.checks.some((c) => c.result === 'fail')).length;
+  const faults = [
+    failed && `${failed} ${failed === 1 ? 'check' : 'checks'} failed`,
+    bad && `${bad} ${bad === 1 ? 'part' : 'parts'} failed`,
+    missing && `${missing} ${missing === 1 ? 'part was' : 'parts were'} not built`,
+  ].filter(Boolean);
+  // The numbers in the report count more than its summary.
+  if (faults.length || said === 'fail' || report.result === 'fail') {
+    return { result: 'fail', words: `Built, ${faults.join(', ') || 'but a check failed'}.` };
+  }
+  if (said === null) return { result: null, words: 'Built. The service does not say whether its checks passed.' };
+  const passed =
+    said === 'pass' &&
+    report.result === 'pass' &&
+    report.parts.length > 0 &&
+    report.parts.every((p) => resultOf(p) === 'pass') &&
+    report.checks.every((c) => c.result === 'pass') &&
+    !report.lists.left_out.length;
+  return passed
+    ? { result: 'pass', words: 'Built, and its checks passed.' }
+    : { result: 'incomplete', words: 'Built, but not everything was made or checked.' };
+}
+
+/** The files of a build, with the CAD file of the whole vehicle first. */
+export function filesOf(job: JobData, { files, parts }: Report): { name: string; label: string }[] {
+  const labels = new Map<string, string>([
+    [files.assembly ?? 'assembly.step', 'CAD file, all parts (STEP)'],
+    [files.glb ?? 'vehicle.glb', '3D model (GLB)'],
+    ...parts.flatMap((p): [string, string][] => (p.step ? [[p.step, `${p.title} (STEP)`]] : [])),
+    [files.report ?? 'report.json', 'Full report'],
+  ]);
+  const order = [...labels.keys()];
+  const rank = (name: string) => (labels.has(name) ? order.indexOf(name) : order.length);
+  return job.artifacts
+    .map(({ name }) => ({ name, label: labels.get(name) ?? name }))
+    .sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name));
+}
+
+/** What the window shows of the quick check. It never promises that a build will pass. */
+export type QuickCheck = { revision: number; buildable: boolean | null; folder: string | null; lists: Lists };
+export function readQuick(value: unknown, revision: number): QuickCheck {
+  const { buildable, unsuitable_folder } = record(value);
+  return {
+    revision,
+    buildable: typeof buildable === 'boolean' ? buildable : null,
+    folder: text(unsuitable_folder),
+    lists: readLists(record(value)),
+  };
+}
+
+/** One placed part for each built one, so the tree and the view treat them like any other. */
+export function asAssembly(parts: BuiltPart[], shapes: Shapes): AssemblyData {
+  const shown = parts.filter((p) => shapes.has(p.name));
+  return {
+    ...EMPTY,
+    parts: shown.map((p) => ({
+      ...{ part_id: p.name, revision: 1, slug: p.title, family: 'built', bounds: null, mass_kg: null },
+      ...{ material_slots: [], sockets: [], parameters: {}, unknown_reasons: {} },
+    })) as unknown as AssemblyData['parts'],
+    instances: shown.map((p) => ({
+      ...{ instance_id: p.name, part_id: p.name, part_revision: 1, slug: p.title, parent_id: null, visible: true },
+      transform: { translation_mm: [0, 0, 0], rotation_xyzw: [0, 0, 0, 1] },
+    })) as unknown as AssemblyData['instances'],
+  };
+}
+
+export type OpenBuild = { jobId: string; revision: number; words: string; result: Result | null; shapes: Shapes; assembly: AssemblyData; absent: string[] };
+export type BuildState = ReturnType<typeof useBuild>;
+
+/** Lives in the studio, because an unanswered start and the shown result must outlast the panel. */
+export function useBuild(state: ProjectState, onShow: () => void) {
+  const { setNotice, latest } = state;
+  const [type, setType] = useState<JobType | null | undefined>(undefined);
+  const [typeError, setTypeError] = useState('');
+  const [quick, setQuick] = useState<QuickCheck | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [quickError, setQuickError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState<string | null>(null);
+  const [opened, setOpened] = useState<OpenBuild | null>(null);
+  const [loading, setLoading] = useState<string | null>(null);
+  const [saving, setSaving] = useState<string | null>(null);
+  const asked = useRef({ show: 0, check: 0 }); // Only the latest request of each kind counts.
+
+  const load = useCallback(async () => {
+    setTypeError('');
+    try {
+      setType((await api.capabilities()).job_types.find((t) => t.name === BUILD) ?? null);
+    } catch (e) {
+      setTypeError((e as ApiError).message);
+    }
+  }, []);
+  const check = useCallback(async (projectId: string, revision: number) => {
+    const request = ++asked.current.check;
+    setChecking(true);
+    setQuickError('');
+    try {
+      const answer = readQuick(await api.vehicleCheck(projectId, revision), revision);
+      if (request === asked.current.check) setQuick(answer);
+    } catch (e) {
+      if (request === asked.current.check) setQuickError((e as ApiError).message);
+    }
+    if (request === asked.current.check) setChecking(false);
+  }, []);
+
+  async function start() {
+    if (busy || (!pending && !type?.available)) return;
+    const { project_id, revision } = latest!.project;
+    setBusy(true);
+    setError('');
+    const answer = await sendJob(state, pending ?? jobBody(project_id, revision, BUILD, '{}'));
+    setBusy(false);
+    setPending(answer.pending ?? null);
+    if (!answer.job) return setError(answer.error);
+    setNotice({ text: `Started a build of revision ${answer.job.base_revision}.` });
+  }
+
+  const close = useCallback(() => {
+    asked.current.show++;
+    setOpened(null);
+    setLoading(null);
+  }, []);
+  /** The view could not draw the parts. Go back to the project, which it can always draw. */
+  const fail = useCallback(() => {
+    close();
+    setNotice({ text: 'The build could not be shown. The view could not draw its shapes.', bad: true });
+  }, [close, setNotice]);
+  async function show(job: JobData) {
+    const request = ++asked.current.show;
+    setLoading(job.job_id);
+    try {
+      const report = readReport(job.report);
+      const file = await api.artifact(job.job_id, report.files.glb ?? 'vehicle.glb');
+      const shapes = await readBuild(file, report.parts.map((p) => p.name));
+      if (request !== asked.current.show) return;
+      onShow();
+      const { words, result } = verdict(job, report);
+      const absent = report.parts.filter((p) => p.built !== false && !shapes.has(p.name)).map((p) => p.title);
+      const assembly = asAssembly(report.parts, shapes);
+      setOpened({ jobId: job.job_id, revision: job.base_revision, words, result, shapes, assembly, absent });
+      setNotice({ text: `The view shows the build of revision ${job.base_revision}.` });
+    } catch (e) {
+      if (request !== asked.current.show) return;
+      setNotice({ text: `The build could not be shown. ${(e as Error).message}`, bad: true });
+    }
+    setLoading(null);
+  }
+  async function saveFile(job: JobData, name: string) {
+    setSaving(name);
+    try {
+      const path = await api.saveArtifact(job.job_id, name);
+      setNotice({ text: path ? `Saved ${path}` : `Downloaded ${name}.` });
+    } catch (e) {
+      setNotice({ text: `${name} was not saved. ${(e as Error).message}`, bad: true });
+    }
+    setSaving(null);
+  }
+
+  // A check of another revision says nothing about this one.
+  const current = quick?.revision === latest?.project.revision ? quick : null;
+  return {
+    ...{ type, typeError, load, quick: current, checking, quickError, check, start, busy, error, pending },
+    ...{ opened, loading, show, close, fail, saveFile, saving },
+  };
+}
+
+/** Asks again when the panel opens and after each new revision. */
+export function useQuickCheck(build: BuildState, projectId: string, revision: number) {
+  const { load, check, type } = build;
+  useEffect(() => void load(), [load]);
+  useEffect(() => {
+    if (type?.available) void check(projectId, revision);
+  }, [type?.available, projectId, revision, check]);
+}

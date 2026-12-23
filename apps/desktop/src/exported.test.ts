@@ -1,8 +1,8 @@
 import { Box3, Matrix4, Quaternion, Vector3 } from 'three';
-import { expect, test } from 'vitest';
+import { describe, expect, it, test } from 'vitest';
 import { glb as makeGlb } from '../e2e/glb';
 import type { AssemblyData, Instance } from './api';
-import { readExport } from './exported';
+import { readBuild, readExport } from './exported';
 
 const TURN = [0, 0, Math.SQRT1_2, Math.SQRT1_2]; // A quarter turn to the left about Z.
 const place = (id: string, parent: string | null, translation_mm: number[], rotation_xyzw: number[]) =>
@@ -92,4 +92,25 @@ test('files that are not plain exports of the revision are refused', async () =>
   await expect(read(glb({ json: { buffers: [{ byteLength: 72, uri: 'http://example.com/a.bin' }] } }))).rejects.toThrow('links');
   await expect(read(glb({ json: { images: [{ uri: 'a.png' }] } }))).rejects.toThrow('links');
   await expect(read(glb({ json: { scenes: [{ nodes: [] }] } }))).rejects.toThrow('It contains no shapes.');
+});
+
+describe('a vehicle build', () => {
+  const still = { instance_id: '', parent_id: null, transform: { translation_mm: [0, 0, 0], rotation_xyzw: [0, 0, 0, 1] } } as const;
+  const part = (name: string, low: number[], high: number[]) =>
+    ({ ...still, name, low, high }) as unknown as Parameters<typeof makeGlb>[0][number];
+  const file = makeGlb([part('body', [-2000, -800, 300], [2200, 750, 1400]), part('frame', [-1900, -500, 200], [2000, 500, 300])]);
+
+  it('keeps each part where the file puts it in the project', async () => {
+    const shapes = await readBuild(file, ['body', 'frame', 'glass']);
+    expect([...shapes.keys()]).toEqual(['body', 'frame']);
+    const { geometry } = shapes.get('body')!;
+    geometry.computeBoundingBox();
+    const { min, max } = geometry.boundingBox!;
+    [-2000, -800, 300].forEach((v, i) => expect(min.toArray()[i]).toBeCloseTo(v, 2));
+    [2200, 750, 1400].forEach((v, i) => expect(max.toArray()[i]).toBeCloseTo(v, 2));
+  });
+
+  it('refuses a shape that the report does not name', async () => {
+    await expect(readBuild(file, ['body'])).rejects.toThrow('its report does not name');
+  });
 });
