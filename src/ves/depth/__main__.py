@@ -38,9 +38,21 @@ def main() -> int:
         "open": Counter(o.reason for f in found.features for o in f.open),
         "marks": {m.name: m.open or round(m.z_mm, 1) for m in found.marks},
         "steps": {s.name: s.open or {"unknown_depths": s.unknown} for s in found.steps},
+        "ridges": {r.name: r.open or r.direction or "direction unknown" for r in found.ridges},
+        "concerns": Counter(c.reason for c in found.concerns),
         "pictures": {p.view: p.reason for p in found.pictures},
         # Before each picture was stretched to the written sizes. Look at any above 10 mm.
         "warnings": {p.view: p.warnings for p in found.pictures if p.warnings},
+        "tilts": {
+            t.view: {
+                "degrees": round(t.degrees, 1),
+                "error": round(t.error_degrees, 1),
+                "across_mm": round(t.across_mm),
+                "corrected": t.corrected,
+                "left_out": t.left_out,
+            }
+            for t in found.tilts
+        },
         "size_differences_mm": {
             p.view: {f.axis: round(f.difference_mm, 1) for f in p.fits if f.difference_mm}
             for p in found.pictures
