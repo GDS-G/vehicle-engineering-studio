@@ -1,0 +1,179 @@
+import { NumberField } from './DrawingPanel';
+import type { Drawing, Point } from './drawing';
+import { number } from './model';
+import { basisOf, fromSide, MOST_POINTS, pieces, sameBasis, toSide, type SideView } from './outline';
+import type { OutlineEditor } from './useOutlines';
+
+type Props = {
+  view: SideView;
+  drawing: Drawing | undefined;
+  editor: OutlineEditor;
+  editing: boolean;
+  onEdit: (on: boolean) => void;
+};
+
+/** Trace and correct the outline of the side of the vehicle. */
+export function OutlinePanel({ view, drawing: d, editor, editing, onEdit }: Props) {
+  const { outline, on, line, wrong, selected, act } = editor;
+  const { points, corners, closed } = outline;
+  const n = points.length;
+  const ready = Boolean(d?.visible && d.scaled && d.placed);
+  const moved = d && on && on.view === view && on.image === d.image && !sameBasis(on, basisOf(view, d));
+  const at = selected === null ? null : points[selected];
+  const size = [0, 1].map((k) => line.reduce((m, p) => Math.max(m, p[k]), -Infinity) - line.reduce((m, p) => Math.min(m, p[k]), Infinity));
+
+  /** For the keyboard: a new point to be moved or typed. It goes on past the last one. */
+  function add() {
+    if (at && selected !== null && (closed || selected < n - 1)) {
+      const piece = pieces(outline)[selected];
+      const half = piece.length % 2 ? piece[(piece.length - 1) / 2] : middle(piece[0], piece[1]);
+      return act({ type: 'insert', index: selected + 1, at: half });
+    }
+    if (closed || !d) return;
+    const [a, b] = points.slice(-2);
+    const next: Point = b ? [2 * b[0] - a[0], 2 * b[1] - a[1]] : a ? [a[0] + 100, a[1]] : toSide(view, d.at);
+    act({ type: 'add', at: next, on: basisOf(view, d) });
+  }
+  const step = (by: number) => act({ type: 'select', index: selected === null ? 0 : (selected + by + n) % n });
+
+  return (
+    <section className="group outline" aria-labelledby="outline-title">
+      <h3 id="outline-title">
+        Side outline
+        {n > 0 && <span className="badge">Not saved</span>}
+      </h3>
+      <p className="hint">
+        {!ready && !n && 'Set the scale and the position of A first.'}
+        {ready && !editing && !n && 'Click along the edge of the body on the drawing, then close the line.'}
+        {editing && !closed && (n < 3 ? 'Click points along the edge.' : 'Click the first point again to close the line.')}
+        {editing && closed && 'Drag a point to correct it. Double-click the line to add one.'}
+        {!editing && n > 0 && 'Points cannot be changed until you edit the outline.'}
+      </p>
+      <div className="actions">
+        <button
+          className={n || !ready ? '' : 'primary'}
+          aria-pressed={editing}
+          disabled={!editing && !ready && !closed}
+          onClick={() => onEdit(!editing)}
+        >
+          {closed ? 'Edit outline' : 'Trace outline'}
+        </button>
+        <button disabled={!editor.canUndo} onClick={() => act({ type: 'undo' })} title="Undo (Ctrl+Z)">
+          Undo
+        </button>
+        <button disabled={!editor.canRedo} onClick={() => act({ type: 'redo' })} title="Redo (Ctrl+Y)">
+          Redo
+        </button>
+      </div>
+      {moved && (
+        <div className="notice">
+          <p className="warn">The drawing was scaled or moved after tracing started. The outline kept its millimetres.</p>
+          <button onClick={() => act({ type: 'follow', to: basisOf(view, d) })}>Move outline with the drawing</button>
+        </div>
+      )}
+      {editing && (
+        <>
+          <div className="actions">
+            <button disabled={n >= MOST_POINTS || (closed && !at)} onClick={add}>
+              {at && (closed || selected! < n - 1) ? 'Add point after' : 'Add point'}
+            </button>
+            {!closed && (
+              <button disabled={n < 3} onClick={() => act({ type: 'close' })} title="Close the line (Enter in the view)">
+                Close line
+              </button>
+            )}
+          </div>
+          {n > 0 && (
+            <div className="pair stepper">
+              <button aria-label="Previous point" title="Previous point ([ in the view)" onClick={() => step(-1)}>
+                ‹
+              </button>
+              <span role="status" aria-label="Selected point">
+                {selected === null ? 'No point selected' : `Point ${selected + 1} of ${n}`}
+              </span>
+              <button aria-label="Next point" title="Next point (] in the view)" onClick={() => step(1)}>
+                ›
+              </button>
+            </div>
+          )}
+          {at && selected !== null && (
+            <>
+              <div className="pair" key={selected}>
+                {(['X', 'Z'] as const).map((axis, k) => (
+                  <NumberField
+                    key={axis}
+                    label={axis}
+                    name={`Outline point ${axis} in millimetres`}
+                    value={at[k]}
+                    onValue={(v) => {
+                      if (v === at[k]) return;
+                      const next: Point = [at[0], at[1]];
+                      next[k] = v;
+                      act({ type: 'move', index: selected, at: next, tag: `type ${selected} ${axis}` });
+                    }}
+                  />
+                ))}
+                <span className="muted">mm</span>
+              </div>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={corners.includes(selected)}
+                  onChange={() => act({ type: 'corner', index: selected })}
+                />
+                Corner
+              </label>
+              <button onClick={() => act({ type: 'remove', index: selected })} title="Delete point (Delete in the view)">
+                Delete point
+              </button>
+            </>
+          )}
+        </>
+      )}
+      {n > 0 && (
+        <>
+          <p role="status" aria-label="Outline state" className={wrong ? 'warn' : ''}>
+            {wrong
+              ? wrong.text
+              : `${n} points, ${corners.length} ${corners.length === 1 ? 'corner' : 'corners'}. ${number(size[0], 0)} mm long, ${number(size[1], 0)} mm high.`}
+          </p>
+          <p className="unsaved">
+            Outlines cannot be saved in the project yet. This one is lost when you close the
+            project or the window.
+          </p>
+          <button onClick={() => act({ type: 'clear' })}>Clear outline</button>
+        </>
+      )}
+    </section>
+  );
+}
+
+const middle = (a: Point, b: Point): Point => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+
+/** The keys that work while the view has the focus. Returns whether the key was used. */
+export function outlineKey(
+  event: { key: string; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean },
+  view: SideView,
+  { outline: { points }, selected, act }: OutlineEditor,
+): boolean {
+  if (event.ctrlKey || event.metaKey || event.altKey) return false;
+  const n = points.length;
+  const nudge = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[event.key];
+  if (event.key === 'Enter') act({ type: 'close' });
+  else if (n && (event.key === '[' || event.key === ']')) {
+    act({ type: 'select', index: selected === null ? 0 : (selected + (event.key === ']' ? 1 : -1) + n) % n });
+  } else if (selected === null) return false;
+  else if (nudge) {
+    const by = event.shiftKey ? 10 : 1;
+    const [r, u] = fromSide(view, points[selected]);
+    act({
+      type: 'move',
+      index: selected,
+      at: toSide(view, [r + nudge[0] * by, u + nudge[1] * by]),
+      tag: `nudge ${selected}`,
+    });
+  } else if (event.key === 'Delete' || event.key === 'Backspace') act({ type: 'remove', index: selected });
+  else if (event.key === 'c') act({ type: 'corner', index: selected });
+  else return false;
+  return true;
+}

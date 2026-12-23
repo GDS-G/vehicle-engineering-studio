@@ -71,7 +71,7 @@ export function yawPitchRoll(q: number[]): Vec3 {
 }
 
 export function number(value: number, digits = 2): string {
-  const text = value.toFixed(digits).replace(/\.?0+$/, '');
+  const text = value.toFixed(digits).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
   return text === '-0' ? '0' : text.replace('-', '−');
 }
 export const vector = (v: number[], digits = 2) => v.map((n) => number(n, digits)).join(', ');
