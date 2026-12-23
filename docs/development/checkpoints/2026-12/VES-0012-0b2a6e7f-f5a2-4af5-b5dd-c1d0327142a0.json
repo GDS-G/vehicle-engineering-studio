@@ -1,0 +1,63 @@
+{
+  "task_id": "VES-0012",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Fixed the VES-0005 findings on PR 14: J14-1, J14-2, J14-4 and J14-5 in code, J14-3 and J14-6 in the documents. The name in a project listing can now be null when the stored creation request is damaged.",
+  "design_refs": [
+    "Work M02-03",
+    "docs/adr/007-durable-jobs.md",
+    "docs/runbooks/cad.md",
+    "docs/reviews/VES-0005-pr14-generator-jobs-review.md in PR 7 at e36aee7"
+  ],
+  "tests": [
+    {
+      "command": "New tests on the reviewed code 864dbe6",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Expected: all 7 new cases fail, for J14-1, J14-2, J14-4 and J14-5"
+    },
+    {
+      "command": "pytest, all test files",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "352 passed, 42 skipped on Linux; no Blender here"
+    },
+    {
+      "command": "Opening a store that needs the log filled",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "4,000 revisions 0.01 s, 50,000 revisions 0.14 s on Linux"
+    },
+    {
+      "command": "CI on 864dbe6",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Windows 343 passed, Linux 345 passed"
+    },
+    {
+      "command": "ruff, format, contract check, doctor, cad-smoke",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    }
+  ],
+  "risks": [
+    "Clients must accept a null project name in listings",
+    "An outside memory limit on Windows is not visible in reports",
+    "The fixes are not yet verified on Windows"
+  ],
+  "next_action": "Read CI, then VES-0005 retests PR 14. The Blender job type waits for VES-0013.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "0b2a6e7f-f5a2-4af5-b5dd-c1d0327142a0",
+  "timestamp_utc": "2026-12-23T04:13:42.992242+00:00",
+  "branch": "claude/core/ves-0012-generator-jobs",
+  "source_sha": "2ebfa7b96f82c98af153d11d29fd9a9dbb05b087",
+  "base_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

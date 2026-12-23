@@ -14,14 +14,12 @@ import importlib
 import json
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Annotated, Any
@@ -30,18 +28,23 @@ from uuid import UUID, uuid4
 from pydantic import Field, StrictBool, ValidationError
 
 from ves.assembly import Contract
-from ves.contracts import Command, GraphNode, Job, JobArtifact, JobRequest, Label
+from ves.cad import CadReport, Recipe, part_definition, part_provenance
+from ves.contracts import Command, GraphNode, Job, JobArtifact, JobRequest, Label, Snapshot
+from ves.process import Worker
 from ves.service import (
     ArtifactStore,
     DomainError,
     ProjectService,
     canonical,
     dirty_nodes,
+    now,
+    page_size,
     validation_reasons,
 )
 
 MAX_OUTPUT_FILES = 64
 MAX_REPORT_BYTES = 256 * 1024
+GIB = 1024**3
 
 
 class JobFailure(Exception):
@@ -73,7 +76,10 @@ class JobType:
     """worker is "module:function" taking a JobContext and returning a JSON report dict.
 
     It is imported only in the worker process, so heavy packages never load in the service.
+    memory_bytes covers the worker and its children on Windows, and each process alone on Linux.
     commit may turn a finished job into one project command: (operation, args) or None.
+    needs_commit is asked at submission and again in the success transaction. It returns False when
+    the project already holds the result, and raises DomainError when the job can never commit.
     """
 
     name: str
@@ -82,7 +88,9 @@ class JobType:
     worker: str
     summary: str
     requires: str | None = None
+    memory_bytes: int = 4 * GIB
     commit: Callable[[Any, dict, list[JobArtifact]], tuple[str, dict] | None] | None = None
+    needs_commit: Callable[[Any, Any, Snapshot], bool] | None = None
 
     def available(self) -> bool:
         if self.requires is None:
@@ -171,11 +179,49 @@ register(
 )
 
 
+class CadRecipeParams(Contract):
+    """One ves.cad recipe. Only its synthetic_test purpose is accepted."""
+
+    recipe: Recipe
+
+
+def cad_recipe_commit(params: CadRecipeParams, report: dict, _artifacts: list[JobArtifact]):
+    part = part_definition(params.recipe, CadReport.model_validate(report))
+    return "define_part", part.model_dump(mode="json")
+
+
+def cad_recipe_needs_commit(params: CadRecipeParams, db, current: Snapshot) -> bool:
+    """One part ID and revision can only ever mean one recipe."""
+    recipe = params.recipe
+    for part in current.assembly.parts if current.assembly else []:
+        if (part.part_id, part.revision) == (recipe.part_id, recipe.revision):
+            if part.provenance == part_provenance(recipe):
+                return False
+            raise DomainError(
+                "recipe_conflict", f"{part.slug} revision {part.revision} has another source", 409
+            )
+    ProjectService._require_next_revision(
+        db, str(current.project_id), recipe.part_id, recipe.revision
+    )
+    return True
+
+
+register(
+    JobType(
+        "cad-recipe",
+        "1",
+        CadRecipeParams,
+        "ves.cad.job:build",
+        "Build one synthetic CAD recipe and define it as a part",
+        requires="build123d",
+        memory_bytes=5 * GIB,  # The CAD process alone may use 4 GiB.
+        commit=cad_recipe_commit,
+        needs_commit=cad_recipe_needs_commit,
+    )
+)
+
+
 # --- Requests ------------------------------------------------------------------------------------
-
-
-def now() -> str:
-    return datetime.now(UTC).isoformat()
 
 
 class JobService:
@@ -236,7 +282,7 @@ class JobService:
             rows = db.execute(
                 f"SELECT {self.COLUMNS} FROM jobs WHERE project_id=? "
                 "ORDER BY created_at DESC,id LIMIT ?",
-                (str(project_id), max(1, min(limit, 500))),
+                (str(project_id), page_size(limit)),
             ).fetchall()
         return [self._view(row) for row in rows]
 
@@ -268,9 +314,12 @@ class JobService:
                     "generator_version", f"{job_type} is at version {kind.version}", 409
                 )
             try:
-                params = kind.params.model_validate(params).model_dump(mode="json")
+                typed = kind.params.model_validate(params)
             except ValidationError as error:
                 raise DomainError("invalid_params", validation_reasons(error)) from error
+            params = typed.model_dump(mode="json")
+            if kind.needs_commit:
+                kind.needs_commit(typed, db, current)
             if not kind.available():
                 raise DomainError("adapter_unavailable", f"Install {kind.requires}", 503)
             job_id = str(uuid4())
@@ -353,22 +402,6 @@ PASSED_ENVIRONMENT = {
 
 def worker_environment() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if k.upper() in PASSED_ENVIRONMENT}
-
-
-def kill_tree(process: subprocess.Popen):
-    """Stop the worker and anything it started, also when the worker itself has already ended."""
-    if os.name != "nt":
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass  # The group is empty. macOS reports that as a permission error.
-    elif process.poll() is None:
-        subprocess.run(
-            ["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, check=False
-        )
-    if process.poll() is None:
-        process.kill()
-    process.wait()
 
 
 @dataclass
@@ -515,7 +548,7 @@ class JobRunner:
     def _run(self, job: Claimed):
         inputs = json.loads(job.inputs)
         try:
-            current_type(job.job_type, inputs.get("job_version"))
+            kind = current_type(job.job_type, inputs.get("job_version"))
         except JobFailure as error:
             return self._fail(job, error)
         directory = self.work / job.job_id / job.lease
@@ -528,24 +561,22 @@ class JobRunner:
             **inputs,
         }
         (directory / "request.json").write_text(canonical(request), encoding="utf-8")
-        with (directory / "worker.log").open("wb") as log:
-            process = subprocess.Popen(
-                # -P keeps the work directory off sys.path, so its files are never imported.
-                [sys.executable, "-P", "-m", "ves.jobs", str(directory), str(os.getpid())],
-                cwd=directory,
-                env=worker_environment(),
-                stdin=subprocess.DEVNULL,
-                stdout=log,
-                stderr=subprocess.STDOUT,
-                start_new_session=os.name != "nt",
-                creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0),
-            )
         try:
-            outcome = self._watch(job, process)
-        finally:
-            kill_tree(process)
+            with (directory / "worker.log").open("wb") as log:
+                worker = Worker(
+                    # -P keeps the work directory off sys.path, so its files are never imported.
+                    [sys.executable, "-P", "-m", "ves.jobs", str(directory)],
+                    cwd=directory,
+                    env=worker_environment(),
+                    log=log,
+                    memory_bytes=kind.memory_bytes,
+                )
+        except OSError as error:
+            return self._fail(job, JobFailure("worker_start_failed", f"No worker started: {error}"))
+        with worker:
+            outcome = self._watch(job, worker)
         if outcome == "exited":
-            self._settle(job, directory, process.returncode)
+            self._settle(job, directory, worker.returncode)
         elif outcome == "cancelled":
             with self.projects._connect() as db:
                 self._finish(db, job.job_id, job.lease, "cancelled")
@@ -567,12 +598,12 @@ class JobRunner:
         if outcome in ("cancelled", "stopping"):
             shutil.rmtree(directory, ignore_errors=True)
 
-    def _watch(self, job: Claimed, process: subprocess.Popen) -> str:
+    def _watch(self, job: Claimed, worker: Worker) -> str:
         deadline = time.monotonic() + job.timeout_s
         renew = time.monotonic() + self.lease_s / 4
         while True:
             try:
-                process.wait(self.poll_s)
+                worker.wait(self.poll_s)
                 return "exited"
             except subprocess.TimeoutExpired:
                 pass
@@ -654,9 +685,8 @@ class JobRunner:
 
     def _succeed(self, job: Claimed, report: dict, artifacts: list[JobArtifact]):
         kind = JOB_TYPES[job.job_type]
-        edit = None
+        edit, params = None, kind.params.model_validate_json(job.params)
         if kind.commit:
-            params = kind.params.model_validate_json(job.params)
             try:
                 edit = kind.commit(params, report, artifacts)
             except Exception as error:
@@ -674,6 +704,10 @@ class JobRunner:
                     self._finish(db, job.job_id, job.lease, "cancelled")
                     return
                 revision = None
+                if edit and kind.needs_commit:
+                    current = self.projects._snapshot(db, job.project_id)
+                    if not kind.needs_commit(params, db, current):
+                        edit = None
                 if edit:
                     command = Command(
                         schema_version="1.2",
@@ -709,23 +743,6 @@ class JobRunner:
 # --- Worker process ------------------------------------------------------------------------------
 
 
-def exit_with_service(service_pid: int):
-    """End this worker if the service that started it is gone, so no orphan keeps running."""
-    if os.name == "nt":
-        import ctypes
-
-        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel.OpenProcess.restype = ctypes.c_void_p
-        kernel.WaitForSingleObject.argtypes = (ctypes.c_void_p, ctypes.c_uint32)
-        handle = kernel.OpenProcess(0x00100000, False, service_pid)  # SYNCHRONIZE
-        if handle:
-            kernel.WaitForSingleObject(handle, 0xFFFFFFFF)
-        os._exit(75)
-    while os.getppid() == service_pid:
-        time.sleep(0.5)
-    os.killpg(0, signal.SIGKILL)
-
-
 def work(directory: Path) -> dict:
     request = json.loads((directory / "request.json").read_text("utf-8"))
     try:
@@ -743,14 +760,14 @@ def work(directory: Path) -> dict:
         return {"report": getattr(importlib.import_module(module), function)(context)}
     except JobFailure as error:
         return {"error": [error.code, error.message, error.retryable]}
+    except MemoryError:
+        return {"error": ["memory_limit", "The worker reached its memory limit", False]}
 
 
 def main():
     parser = argparse.ArgumentParser(description="Internal worker entry point")
     parser.add_argument("directory", type=Path)
-    parser.add_argument("service_pid", type=int)
     args = parser.parse_args()
-    threading.Thread(target=exit_with_service, args=(args.service_pid,), daemon=True).start()
     staging = args.directory / "result.staging"
     staging.write_text(json.dumps(work(args.directory), allow_nan=False), encoding="utf-8")
     os.replace(staging, args.directory / "result.json")

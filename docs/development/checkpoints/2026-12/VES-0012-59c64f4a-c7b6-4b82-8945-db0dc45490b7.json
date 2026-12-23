@@ -1,0 +1,56 @@
+{
+  "task_id": "VES-0012",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Step 1: added ves.process.Worker and moved the job runner and the CAD worker onto it. Windows uses a job object with a memory limit. Linux limits the address space of each process and stops children through a guard process.",
+  "design_refs": [
+    "Work M02-03",
+    "docs/adr/007-durable-jobs.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest, all test files",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "306 passed, 42 skipped on Linux, Python 3.12; the listed skips need Blender, which is not installed here"
+    },
+    {
+      "command": "tests/test_process.py against three broken variants",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Expected: no guard kill fails the 2 service kill tests, no memory limit fails 2 tests, no group kill fails 3 tests"
+    },
+    {
+      "command": "ruff, format, contract check, doctor",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    },
+    {
+      "command": "CI on Windows and Linux",
+      "result": "not_run",
+      "exit_code": null,
+      "evidence": "The job object code has never run on Windows yet"
+    }
+  ],
+  "risks": [
+    "The Windows code is unverified until CI runs",
+    "On Linux the memory limit is per process, and a process that starts its own session is not stopped",
+    "Blender still uses its own process handling until VES-0013 adopts ves.process"
+  ],
+  "next_action": "Push, open the PR and read Windows CI. Then project and revision lists.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "59c64f4a-c7b6-4b82-8945-db0dc45490b7",
+  "timestamp_utc": "2026-12-23T03:44:14.162205+00:00",
+  "branch": "claude/core/ves-0012-generator-jobs",
+  "source_sha": "ed35ecb74d5fdf77baeeedf702374e1ba74722b7",
+  "base_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

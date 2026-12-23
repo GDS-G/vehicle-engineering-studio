@@ -23,6 +23,8 @@ from ves.contracts import (
     GraphStatus,
     Job,
     JobRequest,
+    ProjectSummary,
+    RevisionSummary,
     Snapshot,
 )
 from ves.jobs import JobRunner, JobService
@@ -30,6 +32,7 @@ from ves.service import DomainError, ProjectService
 
 # SQLite integers are signed 64-bit.
 StoredInt = Annotated[int, Query(ge=0, le=2**63 - 1)]
+PageSize = Annotated[int, Query(ge=1, le=500)]
 
 
 class BodyLimit:
@@ -118,6 +121,14 @@ def create_app(
     def create_project(request: CreateProject):
         return store.create_project(request)
 
+    @app.get("/v1/projects", response_model=list[ProjectSummary])
+    def list_projects(limit: PageSize = 100, after: UUID | None = None):
+        return store.list_projects(limit, after)
+
+    @app.get("/v1/projects/{project_id}/revisions", response_model=list[RevisionSummary])
+    def list_revisions(project_id: UUID, limit: PageSize = 100, before: StoredInt | None = None):
+        return store.list_revisions(project_id, limit, before)
+
     @app.get("/v1/projects/{project_id}/snapshot", response_model=Snapshot)
     def get_project(project_id: UUID, revision: StoredInt | None = None):
         return store.get_project(project_id, revision)
@@ -143,7 +154,7 @@ def create_app(
         return jobs.submit(request)
 
     @app.get("/v1/projects/{project_id}/jobs", response_model=list[Job])
-    def list_jobs(project_id: UUID, limit: int = Query(default=100, ge=1, le=500)):
+    def list_jobs(project_id: UUID, limit: PageSize = 100):
         return jobs.list(project_id, limit)
 
     @app.get("/v1/jobs/{job_id}", response_model=Job)

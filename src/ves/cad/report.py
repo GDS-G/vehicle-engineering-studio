@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from ves.assembly import Bounds, Contract, Digest, Finite, PartDefinition, SourceArtifact, Vec3
-from ves.cad.recipe import RECIPE_VERSION, Recipe
+from ves.cad.recipe import RECIPE_VERSION, Recipe, recipe_digest
 
 REPORT_VERSION = "ves.cad.report.v1"
 # Largest accepted change between the solid in memory and the file read back from disk.
@@ -72,6 +72,11 @@ class CadReport(Contract):
     artifacts: Annotated[list[Artifact], Field(min_length=2, max_length=2)]
 
 
+def part_provenance(recipe: Recipe) -> str:
+    """Names the exact recipe, so equal text means that a part was built from the same one."""
+    return f"{recipe.provenance} Recipe {recipe_digest(recipe)}."
+
+
 def part_definition(recipe: Recipe, report: CadReport) -> PartDefinition:
     """Map a verified run onto the shared part contract. Mass stays unknown: no material yet."""
     return PartDefinition(
@@ -87,5 +92,5 @@ def part_definition(recipe: Recipe, report: CadReport) -> PartDefinition:
         bounds=report.measured.bounds,
         unknown_reasons={"mass_kg": "No material density is assigned to this part"},
         sockets=recipe.sockets,
-        provenance=f"{recipe.provenance} Recipe {report.recipe_digest}.",
+        provenance=part_provenance(recipe),
     )

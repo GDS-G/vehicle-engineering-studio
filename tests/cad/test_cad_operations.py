@@ -24,6 +24,7 @@ from ves.cad.fixtures import (
     fixture_text,
 )
 from ves.cad.worker import load_recipe, run_recipe
+from ves.process import MEMORY_LIMITED
 
 pytestmark = [
     pytest.mark.cad,
@@ -369,9 +370,9 @@ def test_worker_gets_no_caller_secrets_and_crashes_are_reported(tmp_path, monkey
             [command[0], "-c", "import os; print('boom', flush=True); os._exit(9)"], **options
         )
 
-    real = worker.subprocess.Popen
+    real = worker.Worker
     monkeypatch.setenv("VES_API_TOKEN", "not-a-real-token")
-    monkeypatch.setattr(worker.subprocess, "Popen", fake)
+    monkeypatch.setattr(worker, "Worker", fake)
     with pytest.raises(CadError) as caught:
         run_recipe(FOLDER / "box.json", tmp_path / "crash")
     assert caught.value.code == "worker_crashed"
@@ -391,8 +392,8 @@ def test_parent_rejects_tampered_artifacts(tmp_path, monkeypatch, built):
         (stage / "part.brep").write_bytes(b"changed")
         return real([command[0], "-c", "pass"], **options)
 
-    real = worker.subprocess.Popen
-    monkeypatch.setattr(worker.subprocess, "Popen", fake)
+    real = worker.Worker
+    monkeypatch.setattr(worker, "Worker", fake)
     with pytest.raises(CadError, match="part.brep does not match its digest"):
         run_recipe(FOLDER / "box.json", tmp_path / "tampered")
 
@@ -406,14 +407,14 @@ def only_evidence(folder, error):
 def replace_worker(monkeypatch, code, prepare=None):
     from ves.cad import worker
 
-    real = subprocess.Popen
+    real = worker.Worker
 
     def fake(command, **options):
         if prepare:
             prepare(Path(options["cwd"]))
         return real([command[0], "-c", code], **options)
 
-    monkeypatch.setattr(worker.subprocess, "Popen", fake)
+    monkeypatch.setattr(worker, "Worker", fake)
 
 
 @pytest.mark.parametrize(
@@ -459,23 +460,29 @@ def test_build_compares_the_file_it_wrote(tmp_path, monkeypatch):
         kernel.build(load_recipe(recipe(box())), tmp_path)
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="Memory is limited on Linux only")
+@pytest.mark.skipif(not MEMORY_LIMITED, reason="No memory limit on this system")
 def test_memory_limit_is_applied_and_enforced(tmp_path, monkeypatch, built):
-    from ves.cad.worker import MEMORY_LIMIT_BYTES
+    from ves.cad import worker
 
-    assert built["box"].report.memory_limit_bytes == MEMORY_LIMIT_BYTES == 4 * 1024**3
-    code = (
-        "import resource; from ves.cad import worker; worker._limit_resources(); "
-        "print(resource.getrlimit(resource.RLIMIT_AS)[0]); bytearray(5 * 1024**3)"
-    )
-    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
-    assert done.stdout.strip() == str(MEMORY_LIMIT_BYTES) and "MemoryError" in done.stderr
-    low = "from ves.cad import worker; worker.MEMORY_LIMIT_BYTES = 300 * 1024**2; "
-    replace_worker(monkeypatch, low + "raise SystemExit(worker.main())")
+    assert built["box"].report.memory_limit_bytes == worker.MEMORY_LIMIT_BYTES == 4 * 1024**3
+    monkeypatch.setattr(worker, "MEMORY_LIMIT_BYTES", 128 * 1024**2)
     with pytest.raises(CadError) as caught:
         run_recipe(FOLDER / "box.json", tmp_path / "small")
-    assert caught.value.code == "kernel_load_failed", str(caught.value)
+    # The worker may lack the memory to report the reason itself, above all on Windows.
+    assert caught.value.code in ("kernel_load_failed", "worker_crashed"), str(caught.value)
     only_evidence(tmp_path, caught.value)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Uses a POSIX resource limit")
+def test_report_gives_the_limit_that_is_in_force(tmp_path):
+    script = (
+        "import resource, sys; from pathlib import Path; from ves.cad.worker import run_recipe\n"
+        "resource.setrlimit(resource.RLIMIT_AS, (3 * 1024**3, 3 * 1024**3))\n"
+        "print(run_recipe(Path(sys.argv[1]), Path(sys.argv[2])).report.memory_limit_bytes)"
+    )
+    command = [sys.executable, "-c", script, str(FOLDER / "box.json"), str(tmp_path / "box")]
+    done = subprocess.run(command, capture_output=True, text=True, timeout=60)
+    assert done.stdout.strip() == str(3 * 1024**3), done.stderr
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="File size is limited on Linux only")
