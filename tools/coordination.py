@@ -37,7 +37,14 @@ def read_json(path: Path) -> dict:
 
 
 def git(root: Path, *args: str) -> str:
-    return subprocess.check_output(["git", "-C", str(root), *args], text=True).strip()
+    return subprocess.check_output(
+        ["git", "-C", str(root), *args], text=True, encoding="utf-8"
+    ).strip()
+
+
+def git_paths(root: Path, *args: str) -> set[str]:
+    """Read NUL-separated names, so unusual filenames arrive unquoted."""
+    return {name.strip("\n") for name in git(root, *args).split("\0")} - {""}
 
 
 def safe_scope(value: str) -> str:
@@ -52,6 +59,63 @@ def safe_scope(value: str) -> str:
 def overlap(left: str, right: str) -> bool:
     a, b = safe_scope(left), safe_scope(right)
     return a == b or a.startswith(b + "/") or b.startswith(a + "/")
+
+
+def covers(scope: str, path: str) -> bool:
+    """Compare a declared scope with a literal repository filename."""
+    declared, actual = safe_scope(scope), path.casefold()
+    return actual == declared or actual.startswith(declared + "/")
+
+
+def merge_base(root: Path, base: str) -> str:
+    try:
+        return git(root, "merge-base", base, "HEAD")
+    except subprocess.CalledProcessError as error:
+        raise ValueError(f"No common history with base {base}; fetch it first") from error
+
+
+def task_base(root: Path, task: dict) -> str:
+    """Prefer the fetched base branch: it stays right after the base is merged in."""
+    if task.get("base_branch"):
+        remote = f"refs/remotes/origin/{task['base_branch']}"
+        if git(root, "for-each-ref", "--format=%(refname)", remote) == remote:
+            return remote
+    return task["base_sha"]
+
+
+def scope_errors(changed: set[str], task: dict, register: dict) -> list[str]:
+    tasks = {t["id"]: t for t in register["tasks"]}
+    permitted = list(task["permitted_paths"])
+    for identifier in task.get("integrates", []):
+        permitted += tasks[identifier]["permitted_paths"]
+    receipt = re.compile(
+        re.escape(EVENTS.as_posix())
+        + rf"/[0-9]{{4}}-[0-9]{{2}}/{re.escape(task['id'])}-[^/]+\.json"
+    )
+    # A task's own receipts are always in scope; receipt_errors guards their content.
+    paths = sorted(p for p in changed if not receipt.fullmatch(p))
+    errors = []
+    protected = [p for p in paths if any(covers(q, p) for q in task.get("protected_paths", []))]
+    if protected:
+        errors.append(f"Protected paths changed: {protected}")
+    unowned = [p for p in paths if not any(covers(q, p) for q in permitted)]
+    if unowned:
+        errors.append(f"Changes outside the declared task scope: {unowned}")
+    return errors
+
+
+def receipt_errors(root: Path, start: str) -> list[str]:
+    """Inspect every commit, including merges: a rewrite later undone is still a rewrite."""
+    scope = ("--", EVENTS.as_posix())
+    options = ("--no-renames", "--diff-filter=DMT", "--name-only", "-z")
+    rewritten = git_paths(root, "log", "-m", "--format=", *options, f"{start}..HEAD", *scope)
+    rewritten |= git_paths(root, "diff", *options, "HEAD", *scope)
+    if rewritten:
+        return [
+            "Published checkpoint history is append-only; add a correction record: "
+            f"{sorted(rewritten)}"
+        ]
+    return []
 
 
 def branch_valid(branch: str, register: dict) -> bool:
@@ -118,6 +182,10 @@ def validate(register: dict, events: list[dict]) -> list[str]:
             errors.append(f"Unknown task milestone: {task['id']}")
         if not set(task["dependencies"]) <= tasks.keys():
             errors.append(f"Unknown task dependency: {task['id']}")
+        if not set(task.get("integrates", [])) <= tasks.keys():
+            errors.append(f"Unknown integrated task: {task['id']}")
+        if "base_branch" in task and not branch_valid(task["base_branch"], register):
+            errors.append(f"Invalid base branch: {task['id']}")
         for path in task["permitted_paths"] + task.get("protected_paths", []):
             try:
                 safe_scope(path)
@@ -218,21 +286,21 @@ def load_records(root: Path) -> tuple[dict, list[dict]]:
     return register, events
 
 
-def capture(root: Path, request: dict, register: dict) -> Path:
+def capture(root: Path, request: dict, register: dict, base: str | None = None) -> Path:
     task = next((t for t in register["tasks"] if t["id"] == request.get("task_id")), None)
     if not task:
         raise ValueError("Unknown task ID")
     branch = git(root, "branch", "--show-current")
     if branch != task["branch"] or not task["active_claim"]:
         raise ValueError("Checkpoint needs the claimed task branch; reconcile live board first")
-    changed = set(git(root, "diff", "HEAD", "--name-only").splitlines())
-    changed.update(git(root, "ls-files", "--others", "--exclude-standard").splitlines())
-    prohibited = [p for p in changed if any(overlap(p, q) for q in task.get("protected_paths", []))]
-    if prohibited:
-        raise ValueError(f"Protected paths changed: {prohibited}")
-    unowned = [p for p in changed if not any(overlap(p, q) for q in task["permitted_paths"])]
-    if unowned:
-        raise ValueError(f"Changes outside the declared task scope: {unowned}")
+    start = merge_base(root, base or task_base(root, task))
+    names = ("--no-renames", "--name-only", "-z")
+    untracked = git_paths(root, "ls-files", "--others", "--exclude-standard", "-z")
+    changed = git_paths(root, "diff", *names, "HEAD") | untracked
+    since_base = changed | git_paths(root, "diff", *names, start, "HEAD")
+    errors = scope_errors(since_base, task, register) + receipt_errors(root, start)
+    if errors:
+        raise ValueError("; ".join(errors))
     identifier = str(uuid4())
     event = {
         **request,
@@ -263,21 +331,19 @@ def capture(root: Path, request: dict, register: dict) -> Path:
 def check_diff(root: Path, base: str, register: dict, events: list[dict], branch: str) -> list[str]:
     if not SHA.fullmatch(base):
         raise ValueError("Diff base must be a full Git SHA")
-    errors = []
-    modified = git(
-        root, "diff", "--name-only", "--diff-filter=DMRT", base, "HEAD", "--", str(EVENTS)
+    start = merge_base(root, base)
+    names = ("--no-renames", "--name-only", "-z")
+    errors = receipt_errors(root, start)
+    changed = git_paths(root, "diff", *names, start, "HEAD")
+    added = git_paths(
+        root, "diff", *names, "--diff-filter=A", start, "HEAD", "--", EVENTS.as_posix()
     )
-    if modified:
-        errors.append("Published checkpoint history is append-only; add a correction record")
-    changed = git(root, "diff", "--name-only", base, "HEAD").splitlines()
-    added = git(
-        root, "diff", "--name-only", "--diff-filter=A", base, "HEAD", "--", str(EVENTS)
-    ).splitlines()
     owned = next((t for t in register["tasks"] if t["branch"] == branch), None)
-    if changed and branch != "main":
-        if not owned:
-            errors.append("Task branch is not registered")
-        elif not any(
+    if changed and not owned:
+        errors.append("Task branch is not registered")
+    elif changed:
+        errors += scope_errors(changed, owned, register)
+        if not any(
             e["task_id"] == owned["id"] and e["branch"] == branch
             for e in events
             if any(e["checkpoint_id"] in p for p in added)
@@ -318,13 +384,14 @@ def main() -> int:
     check.add_argument("--base", default=os.environ.get("VES_BASE_SHA"))
     checkpoint = sub.add_parser("checkpoint")
     checkpoint.add_argument("--input", type=Path, required=True)
+    checkpoint.add_argument("--base", help="branch or commit this task started from")
     status = sub.add_parser("status")
     status.add_argument("--live", action="store_true")
     args = parser.parse_args()
     try:
         register, events = load_records(ROOT)
         if args.command == "checkpoint":
-            path = capture(ROOT, read_json(args.input), register)
+            path = capture(ROOT, read_json(args.input), register, args.base)
             print(
                 json.dumps(
                     {

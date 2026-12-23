@@ -19,7 +19,7 @@ Install Git and [uv](https://docs.astral.sh/uv/getting-started/installation/), t
 ```powershell
 git clone https://github.com/GDS-G/vehicle-engineering-studio.git
 cd vehicle-engineering-studio
-git switch codex/tooling/ves-0001-production-foundation
+git switch codex/docs/ves-0003-build-entrypoints
 uv sync --locked --extra cad
 uv run --locked ves doctor
 uv run --locked pytest --basetemp=Build/test-tmp
