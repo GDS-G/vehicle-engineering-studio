@@ -105,6 +105,7 @@ All routes require `Authorization: Bearer <token>`:
 | POST /v1/projects/{uuid}/jobs | Queue a job; returns 202 |
 | GET /v1/projects/{uuid}/jobs?limit=100 | Jobs, newest first |
 | GET /v1/jobs/{uuid} | One job |
+| GET /v1/jobs/{uuid}/artifacts/{name} | Download one output file of a job |
 | POST /v1/jobs/{uuid}/cancel | Cancel a queued or running job |
 | POST /v1/projects/{uuid}/commands | Typed revisioned command |
 
@@ -112,7 +113,7 @@ All routes require `Authorization: Bearer <token>`:
 project/revision/job; 503 means the store is busy or failed, so retry later. 409 is a conflict, and an
 unchanged retry does not fix it. Read the code in the reply: `stale_revision` and `idempotency_conflict`
 are covered above, `inputs_dirty` means that the named input nodes must be built first, and
-`revision_corrupt` means that the stored revision is damaged. There are no export, artifact transfer, source upload, approval or publication endpoints. Local bearer access grants this OS user's full VES store;
+`revision_corrupt` means that the stored revision is damaged. There are no upload, approval or publication endpoints. Local bearer access grants this OS user's full VES store;
 multi-project remote authorization is not implemented. Do not reverse proxy this prototype publicly.
 
 ## Failure and recovery
