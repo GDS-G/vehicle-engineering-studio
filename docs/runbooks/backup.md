@@ -6,10 +6,10 @@ stored once. Make backups regularly, keep more than one, and keep them on anothe
 ## Commands
 
 ```powershell
-uv run ves --data-dir Build/projects backup E:/ves/2026-12-23.zip
+uv run ves backup E:/ves/2026-12-23.zip
 uv run ves verify-backup E:/ves/2026-12-23.zip
-uv run ves restore E:/ves/2026-12-23.zip Build/projects-restored
-uv run ves --data-dir Build/projects-restored list-projects
+uv run ves restore E:/ves/2026-12-23.zip E:/ves/restored
+uv run ves --data-dir E:/ves/restored list-projects
 ```
 
 VES can keep running and saving during `backup`. The backup holds the store as it was at one moment near
@@ -22,6 +22,32 @@ the start. Each command prints a JSON result and exits 0, or prints a JSON error
 | Free space | Up to twice the store, beside the new file | Size of the database, in the temporary folder | Size of the store, beside the new folder |
 
 The folder that will hold the new file or folder must exist. `restore` never uses `--data-dir`.
+
+## Where the projects are
+
+`--data-dir` names the folder, otherwise the variable `VES_DATA_DIR`. Without both, the command line, the
+browser studio and the desktop window use the same folder:
+
+| System | Folder |
+| --- | --- |
+| Windows | `%APPDATA%\studio.ves.desktop\projects` |
+| macOS | `~/Library/Application Support/studio.ves.desktop/projects` |
+| Linux | `~/.local/share/studio.ves.desktop/projects`, or below `XDG_DATA_HOME` |
+
+Older builds used `Build/projects` inside the repository. If projects are there, the command line and the
+browser studio go on using them and say so at the start. Vehicles from real drawings cannot be built inside
+a Git checkout. To change over:
+
+1. Stop every VES process.
+2. In the repository root, run `uv run ves backup E:/ves/move.zip`.
+3. If the message says so, rename the new folder. VES makes an empty store there when it starts, and
+   `restore` never writes into an existing store.
+4. Run `uv run ves restore E:/ves/move.zip "FOLDER"` with the folder that the message names.
+5. Rename `Build/projects`. Until then VES keeps using it.
+6. Run `uv run ves list-projects` and look at the projects. Then delete the renamed folder if you like.
+
+If the desktop window already has projects, `restore` refuses its folder and changes nothing. Two stores
+cannot be joined. Restore to another folder outside the repository and name it with `--data-dir`.
 
 ## Go back to a backup
 
