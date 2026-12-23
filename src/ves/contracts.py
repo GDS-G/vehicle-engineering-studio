@@ -366,6 +366,7 @@ class VehicleCheck(Contract):
     """What a vehicle build of one revision would lack or assume, without building anything.
 
     complete is false for the quick answer: planning can find more, above all assumptions.
+    missing means not given. Only buildable says whether a build can start.
     """
 
     revision: int

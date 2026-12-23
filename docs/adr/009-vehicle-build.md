@@ -44,6 +44,10 @@ A summary with another result, or one that names a file that is not there, fails
 what a build would lack or assume, without a job. The quick answer has `complete: false`, because planning
 finds more. `plan=true` plans as well and can take several seconds.
 
+Something `missing` does not always stop a build. Without the tyre sizes of schema 1.5 the generator leaves out
+what needs them, such as the wheel openings, and the result is `incomplete`. It never assumes them. Only
+`buildable` says whether a build can start.
+
 Submitting asks the same quick question, before it takes the write lock of the store, and refuses a job that can only fail: `nothing_to_build`, or
 `unsuitable_folder` when drawings of a real vehicle would end up inside a Git checkout.
 
