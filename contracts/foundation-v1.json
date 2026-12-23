@@ -2584,7 +2584,7 @@
     },
     "GraphStatus": {
       "additionalProperties": false,
-      "description": "order and dirty are both topological, so dirty can be regenerated front to back.",
+      "description": "All lists are topological, so dirty can be regenerated front to back.\n\nmissing_outputs names the dirty nodes that were built but have lost an output file.",
       "properties": {
         "dirty": {
           "items": {
@@ -2593,6 +2593,15 @@
             "type": "string"
           },
           "title": "Dirty",
+          "type": "array"
+        },
+        "missing_outputs": {
+          "items": {
+            "maxLength": 96,
+            "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+            "type": "string"
+          },
+          "title": "Missing Outputs",
           "type": "array"
         },
         "order": {
@@ -2612,7 +2621,8 @@
       "required": [
         "revision",
         "order",
-        "dirty"
+        "dirty",
+        "missing_outputs"
       ],
       "title": "GraphStatus",
       "type": "object"
