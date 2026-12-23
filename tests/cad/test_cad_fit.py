@@ -208,6 +208,14 @@ def test_parts_with_several_solids():
     assert found.overlap_bounds.maximum_mm == pytest.approx((1, 1, 1))
 
 
+def test_large_nested_balls_with_an_even_gap():
+    """Nearly every triangle is a closest one here. This took over a minute."""
+    from build123d import Sphere
+
+    found = measure_shapes(Sphere(150), Sphere(300) - Sphere(153))
+    assert (found.state, found.gap_mm) == ("apart", pytest.approx(3, abs=1e-6))
+
+
 @pytest.fixture(scope="module")
 def parts(tmp_path_factory):
     folder = tmp_path_factory.mktemp("parts")

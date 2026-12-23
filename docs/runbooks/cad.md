@@ -121,11 +121,16 @@ geometry. Placements use the assembly `Transform`, and profiles lie in its local
 | `revolve` | Axis in the part frame, in the profile plane, not crossing the profile |
 | `loft` | 2 to 32 sections with the same profile kind and segment layout; `ruled` for flat sides |
 | `sweep` | Polyline with mitred corners, or spline. The profile sits on the path start; `x_axis` sets roll |
-| `union`, `cut`, `intersect` | A cut tool that misses its target is an error |
+| `union`, `cut`, `intersect` | A cut tool that misses its target, or that the kernel ignored, is an error |
 | `fillet`, `chamfer` | Edges chosen by a box region and curve type, with a required exact count |
 | `place`, `polar_array` | Rigid move; 2 to 64 even copies over a full turn |
 
 Profiles: rectangle, circle, ellipse, polygon, or a closed chain of lines, arcs and splines.
+
+**Tried and left out: one shared point spacing for the splines of a loft.** It made a body of two crossed lofts build four times
+faster. But each loft then changes its end sections a little, so neighbouring lofts no longer meet exactly, and the check refused
+all four invented vehicle bodies at that union. Look at it again only if a real body takes more than about 400 s, and then as a
+choice for a single loft that has no neighbour.
 
 ## Limits
 
@@ -257,6 +262,7 @@ same point check as recipe steps.
 
 **Limits:** a missed gap error smaller than that allowance is possible. A gap says nothing about direction, or about how deep an
 overlap goes. An invented 186-face car body and its frame took 12 s.
+Large round shapes nested with an even gap are the slowest: balls of 800 mm radius with a 3 mm gap took 57 s.
 
 ## Not covered
 
