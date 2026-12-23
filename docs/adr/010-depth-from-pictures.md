@@ -147,6 +147,11 @@ the outline of each step and where the surface lies on both sides of it.
   Everything else is listed in `unknown`. No usual value is filled in.
 - The depth is given at the outline itself, along the outline if the surface leans or curves, and with
   the share of the outline that it covers. A depth read at another height does not count.
+- A long open line beside a hole is easily drawn aside. It is compared with the smooth course that has
+  the most edge under it. Where an edge lies on that course too, the line goes back to it. Otherwise it
+  stays as found, because the part may really bend there. Every swerve above 2.5 pixels, and every
+  one that was left, is reported.
+- The error of the edge is given apart from the disagreement of the pictures.
 - Two pictures that give one side different depths are a conflict, and both depths are listed.
 - An outline may lie within another one, such as the inner edge of a frame. If it does not, or if both
   were found at the same edge, that is reported.
@@ -166,9 +171,14 @@ rough ones up to 8.
 | Corrected | 125 | 113 | 4.8 mm | 100 | 100 | 1.1 mm | 2.9 mm |
 | Rough | 125 | 102 | 19.1 mm | 100 | 94 | 1.1 mm | 3.0 mm |
 
+Edges of a pillar with a pressed square beside them, on 18 invented bodies with nine kinds of square
+each, eight bodies used for tuning, marks up to 2 pixels off: the largest error outside the reported stretches fell from 7.0 to 3.2
+pixels. Within a reported stretch that was left as found it can still be 7 pixels.
+
 The error of a line is the one that 95% of its points stay below. One rough outline lay on the other
-edge of its frame, 19 mm away, without a warning. The rest that was not found stayed open. This part
-was not tried on real art yet.
+edge of its frame, 19 mm away, without a warning. The rest that was not found stayed open. A
+first trial on real art found the outline of a door opening and the edges of a pillar; the pillar edges
+swerved beside a pressed square, which led to the check for swerves.
 
 ## Limits
 

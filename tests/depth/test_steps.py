@@ -17,7 +17,7 @@ from ves.depth.match import DepthError, find_faces  # noqa: E402
 from ves.depth.request import run  # noqa: E402
 from ves.depth.result import DepthPoints, Sizes  # noqa: E402
 from ves.depth.snap import Edges, snap_level, soft_extent  # noqa: E402
-from ves.depth.steps import DepthLine, StepMark, find_all  # noqa: E402
+from ves.depth.steps import DepthLine, StepMark, find_all, snap_open  # noqa: E402
 from ves.depth.views import FRAMES  # noqa: E402
 
 # Middle and size in the plane of the side, step out of the skin, flank width, round.
@@ -139,6 +139,49 @@ def test_a_pillar_has_a_surface_ahead_and_behind():
         assert (found.open, found.unknown) == (None, [missing])
         assert [a for a, _ in found.outline] == pytest.approx([x] * len(found.outline), abs=3)
         assert [d for _, d in found.surfaces[0].profile] == pytest.approx([SKIN] * 2, abs=2.5)
+
+
+def test_a_square_beside_a_long_line_does_not_draw_it_aside():
+    square = ((21, 40), (30, 60), -10, 0, False)  # Its edge lies 4 mm beside that of the pillar.
+    pictures_ = body([*PILLAR, square], crown=0, seed=1)[1]
+    outline = [pixels("left", 40, z) for z in np.linspace(265, 635, 8)]
+    data = {"name": "edge", "means": "edge of the pillar", "source": "test", "view": "left"}
+    points, _, _ = find_all(
+        pictures_, [], [StepMark(outline=outline, closed=False, **data)], sizes()
+    )
+    (found,) = points.steps
+    assert [a for a, _ in found.outline] == pytest.approx([40] * len(found.outline), abs=3)
+    assert any(s.straightened and abs(s.ends[0][1] - 440) < 60 for s in found.swerves)
+    assert found.edge_error_mm == found.error_mm  # No disagreement of the pictures was stated.
+
+
+@pytest.mark.parametrize("height", [0, 6])
+def test_a_line_that_really_steps_aside_is_reported_and_not_straightened(height):
+    rows, columns = np.mgrid[:200, :600].astype(float)
+    edge = 100 + np.where((columns > 260) & (columns < 330), height, 0)
+    picture = np.where(rows > edge, 0.5, 0.7)
+    picture[:8] = picture[-8:] = 1
+    points = np.column_stack([np.linspace(60, 540, 14), np.full(14, 101.0)])
+    best = snap_open(Edges(picture), points, 8, False, None).best
+    assert [s.straightened for s in best.swerves] == [False] * (height > 0)
+    middle = abs(best.points[:, 0] - 295) < 25
+    assert best.points[middle, 1] == pytest.approx(99.5 + height, abs=1)
+
+
+def test_a_line_between_two_edges_can_be_picked():
+    """The two edges of a narrow strip lie equally far from the mark."""
+    rows, _ = np.mgrid[:200, :700].astype(float)
+    picture = np.where((rows > 90) & (rows < 107), 0.65, 0.45)
+    picture[:10] = picture[190:] = 1
+    points = np.array([[50.0, 98.5], [650, 98.5]])
+    assert snap_open(Edges(picture), points, 15, False, None).best is None
+    for wanted, row in (("upper", 90.5), ("lower", 106.5)):
+        best = snap_open(Edges(picture), points, 15, False, wanted).best
+        assert best.points[:, 1].mean() == pytest.approx(row, abs=1)
+        data = {"name": "s", "means": "strip", "source": "test", "view": "left"}
+        StepMark(outline=points.tolist(), closed=False, pick=wanted, **data)
+        with pytest.raises(ValueError, match="Pick left or right"):
+            StepMark(outline=points[:, ::-1].tolist(), closed=False, pick=wanted, **data)
 
 
 def test_two_pictures_that_disagree_about_a_depth_are_reported():

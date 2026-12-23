@@ -31,7 +31,7 @@ from .guided import (
 )
 from .match import SAME, DepthError
 from .result import Name, StepSide
-from .snap import APART, Edges, Snap, pick, snap_curve, snap_level, snap_outline
+from .snap import APART, Edges, Snap, pick, snap_curve, snap_level, snap_outline, steady
 from .views import FRAMES
 
 SAMPLES = 9  # Most points of a depth profile.
@@ -66,6 +66,8 @@ class StepMark(Contract):
     view: Literal["left", "right", "front", "rear"]
     outline: Annotated[list[Spot], Field(min_length=2, max_length=200)]
     closed: bool = True  # False for a line that does not return, such as the top of a rocker.
+    # Which of the edges that the result lists an open line means.
+    pick: Literal["upper", "lower", "left", "right", "paper"] | None = None
     depths: Annotated[list[DepthLine], Field(max_length=8)] = []
     within: Slug | None = None  # The step whose outline lies around this one.
     reach_px: Annotated[float, Field(ge=3, le=60)] = 8.0  # How far off the marks may be.
@@ -78,6 +80,10 @@ class StepMark(Contract):
             raise ValueError(f"The marks of {self.name} are too small")
         if self.closed and len(self.outline) < 3:
             raise ValueError("A closed outline has at least three points")
+        if self.pick and self.closed:
+            raise ValueError("Only an open line can pick between edges")
+        if self.pick not in (None, "paper", *(("left", "right") if self.upright() else UP)):
+            raise ValueError("Pick left or right for an upright line, upper or lower otherwise")
         if any(line.side not in self.sides() for line in self.depths):
             raise ValueError(f"The sides of {self.name} are {' and '.join(self.sides())}")
         if self.within == self.name:
@@ -120,6 +126,8 @@ def snap_open(edges: Edges, points: np.ndarray, reach: float, upright: bool, wan
     snap = (snap_level if len(points) == 2 else snap_curve)(edges, points, reach)
     if wanted:
         snap = pick(snap, wanted)
+    if len(points) > 2 and snap.best and not snap.best.beside_paper:  # Paper leads nothing astray.
+        snap = replace(snap, best=steady(edges, snap.best))
     ends = points[:, 0].min(), points[:, 0].max()
 
     def turned(place):
@@ -128,7 +136,10 @@ def snap_open(edges: Edges, points: np.ndarray, reach: float, upright: bool, wan
             rise = np.polynomial.Polynomial.fit(*line.T, 1)
             whole = np.arange(ends[0], ends[1] + 0.5)
             line = np.column_stack([whole, rise(whole)])
-        return replace(place, points=line[:, ::-1] if upright else line)
+        if not upright:
+            return replace(place, points=line)
+        swerves = tuple(replace(s, ends=s.ends[:, ::-1]) for s in place.swerves)
+        return replace(place, points=line[:, ::-1], swerves=swerves)
 
     return Snap(
         snap.status,
@@ -184,7 +195,7 @@ def find_steps(
             source = lying[view] if upright else edges[view]
             return snap_open(source, points, step.reach_px, upright, wanted)
 
-        line = snapped(step.view, step.outline, step.closed, step.upright())
+        line = snapped(step.view, step.outline, step.closed, step.upright(), step.pick)
         shown.append((step.view, step.outline, step.closed, line, f"{step.name}: {step.means}"))
         surfaces = []
         ring = fitted[step.view].to_mm(line.best.points) if line and line.best else None
@@ -229,7 +240,7 @@ def surface(step, line, snap, fitted, ring, agreement_mm) -> result.StepSurface:
     data = dict(
         side=line.side, view=line.view, along="xyz"[along], status="missing", chosen_by=None,
         profile=[], edge_error_mm=None, error_mm=None, support=0, beside_paper=False, others_mm=[],
-        between=None, covers=0, open="unmeasured",
+        swerves=[], between=None, covers=0, open="unmeasured",
     )  # fmt: skip
     if snap is None:
         return result.StepSurface(**data)
@@ -254,6 +265,7 @@ def surface(step, line, snap, fitted, ring, agreement_mm) -> result.StepSurface:
         edge_error_mm=exact,
         error_mm=float(np.hypot(exact, agreement_mm)),
         beside_paper=snap.best.beside_paper,
+        swerves=swerves(snap, picture, scale),
         open=None,
     )
     if ring is None:
@@ -334,16 +346,30 @@ def measured(step, snap, picture: Placed, surfaces, agreement_mm: float) -> resu
         toward=toward,
         closed=step.closed,
         status=snap.status if snap else "missing",
+        chosen_by=None if not outline else "pick" if step.pick else "edge",
         support=min(snap.best.support, 1) if snap and snap.best else 0,
         others_mm=[d * scale for d in snap.apart] if snap else [],
         outline=outline,
+        edge_error_mm=float(OUTLINE * scale) if outline else None,
         error_mm=float(np.hypot(OUTLINE * scale, agreement_mm)) if outline else None,
+        swerves=swerves(snap, picture, scale),
         within=step.within,
         within_gap_mm=None,
         surfaces=surfaces,
         unknown=[side for side in sides if not known[side]],
         open="unmeasured" if not outline else "conflict" if disagree(known) else None,
     )
+
+
+def swerves(snap: Snap | None, picture: Placed, scale: float) -> list[result.Swerve]:
+    return [
+        result.Swerve(
+            ends=[tuple(p) for p in picture.to_mm(s.ends).tolist()],
+            away_mm=s.away * scale,
+            straightened=s.straightened,
+        )
+        for s in (snap.best.swerves if snap and snap.best else ())
+    ]
 
 
 def disagree(known: dict) -> bool:

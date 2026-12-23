@@ -170,6 +170,16 @@ class Marked(Contract):
     open: Literal["conflict", "misplaced", "uneven", "unmeasured"] | None
 
 
+class Swerve(Contract):
+    """A short stretch where an open line left its smooth course, beside a hole for example."""
+
+    ends: Annotated[list[tuple[Coordinate, Coordinate]], Field(min_length=2, max_length=2)]
+    away_mm: Size
+    # True: another edge lies on the smooth course, so the line was laid there. False: it was left
+    # as found, because only the edge aside is there. Look at the picture either way.
+    straightened: bool
+
+
 class StepSurface(Contract):
     """Where the surface on one side of a step lies, from a picture that shows it as an edge."""
 
@@ -191,6 +201,7 @@ class StepSurface(Contract):
     support: Unit
     beside_paper: bool
     others_mm: list[Coordinate]  # Mean depth of the other edges within reach.
+    swerves: list[Swerve]
     # misplaced: no point of the outline lies beside this edge.
     open: Literal["unmeasured", "misplaced"] | None
 
@@ -207,11 +218,16 @@ class Step(Contract):
     toward: Literal[-1, 1]  # Direction along that axis toward the viewer, out of the vehicle.
     closed: bool
     status: Status
+    chosen_by: Literal["edge", "pick"] | None
     support: Unit
     others_mm: list[Size]  # How far away other lines within reach lie.
     # Closed: counter-clockwise in the plane, without repeating the first point. Empty if not clear.
     outline: list[tuple[Coordinate, Coordinate]]
-    error_mm: Size | None  # Of each point of the outline.
+    # Of each point of the outline: how well the edge itself is known. This one counts for lines of
+    # the same picture against each other, such as two parts that meet.
+    edge_error_mm: Size | None
+    error_mm: Size | None  # The same with the stated disagreement of the pictures.
+    swerves: list[Swerve]
     within: Slug | None
     # Least distance to the outline around it.
     within_gap_mm: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None

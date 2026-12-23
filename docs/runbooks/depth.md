@@ -142,7 +142,18 @@ may stand beside `marks` or alone. The rules for marks above hold here too.
   where the vehicle is narrower, that depth is wrong for it. Leave it out then.
 - `only` gives the columns of the side view for which a depth holds, if it does not hold for the whole
   outline.
+- `pick` chooses between the edges that the result lists: `upper` or `lower` for an open line that runs
+  across, `left` or `right` in the picture for one that runs up, or `paper`. It stands beside `outline`
+  for the line itself, and in a depth for that depth.
+- Give a long line that leans or bends more than two points.
 - `within` names the outline around this one.
+
+`edge_error_mm` says how well the edge itself is known. Use it for lines of the same picture against
+each other, such as two parts that meet. `error_mm` also holds the disagreement of the pictures.
+
+`swerves` lists stretches where an open line left its smooth course, which often happens beside a hole
+or a pressed square. `straightened` means that an edge lies on the smooth course too, so the line was
+laid there. Otherwise it was left as found. Compare both kinds with the picture.
 
 In `depth.json` each step has its `outline` in the plane of the view, and `surfaces` with a `profile`:
 places along the outline and the project coordinate of the surface there. For the left side Y is

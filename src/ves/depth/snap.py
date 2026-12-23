@@ -19,7 +19,20 @@ APART = 4.0  # Pixels; nearer places are the same edge.
 PARALLEL = 0.5  # Share of an outline that must have another edge beside it to report that edge.
 TRACES = 0.04  # Below white; twice this share of the contrast beside a dark part.
 WHITISH = 0.12  # Nearly the brightness of the paper.
+SMOOTH = 0.6  # Share of an open line that must lie on one smooth course to look for swerves.
+SWERVE = 1.5  # Pixels off that course.
+BEND = 0.005  # What each pixel of bend of the course costs, against an edge strength of 1.
+REPORTED = 2.5  # Pixels; a smaller swerve that was laid back is within the stated error.
 STEEPEST = 0.05  # Rise over run that a level line may have in a picture.
+
+
+@dataclass(frozen=True)
+class Swerve:
+    """A short stretch where an open line left its smooth course, beside a hole for example."""
+
+    ends: np.ndarray  # Two points, (column, row).
+    away: float  # Pixels.
+    straightened: bool  # Laid back on the smooth course, because there is an edge there too.
 
 
 @dataclass(frozen=True)
@@ -34,6 +47,7 @@ class Place:
     strength: float = 0.0  # Usual strength of the edge itself.
     ghost: bool = False  # Nearly white on both sides.
     beside_paper: bool = False  # An outer edge, or something seen through an opening.
+    swerves: tuple[Swerve, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -352,6 +366,82 @@ def snap_curve(edges: Edges, points: np.ndarray, reach: float) -> Snap:
             )
         )
     return choose(places, distance)
+
+
+def steady(edges: Edges, place: Place) -> Place:
+    """Find the swerves of an open line that is smooth otherwise, and lay it back where it can be.
+
+    A stronger edge that comes near, such as the rim of a hole, draws the line aside. Whether the
+    line really bends there cannot be told from the line alone, so every larger one is reported.
+    """
+    columns, rows = place.points.T
+    order = np.argsort(columns)
+    if np.mean(np.diff(columns) * (columns[-1] - columns[0]) > 0) < 0.95:
+        return place  # It turns back, so it is no line across the picture.
+    x, y = columns[order], rows[order]
+    weights = np.ones(len(x))
+    for _ in range(30):  # A course that stretches off it hardly pull.
+        course = np.polynomial.Polynomial.fit(x, y, 3, w=np.sqrt(weights))
+        weights = 1 / (1 + ((y - course(x)) / 0.5) ** 2) ** 2
+    course = refined(edges, x, course)
+    off = y - course(x)
+    if np.mean(abs(off) <= SWERVE) < SMOOTH:
+        return place
+    runs, count = ndimage.label(ndimage.binary_closing(abs(off) > 0.75, np.ones(3)))
+    y, swerves = y.copy(), []
+    for part in ndimage.find_objects(runs, count):
+        run = part[0]
+        away = float(abs(off[run]).max())
+        if away <= SWERVE:
+            continue
+        moves = np.arange(-1.5, 1.75, 0.25)
+        grid = np.stack([np.broadcast_to(x[run], (len(moves), run.stop - run.start))] * 2, -1)
+        grid[..., 1] = course(x[run]) + moves[:, None]
+        across = normals(np.column_stack([x, course(x)]), closed=False)[run]
+        sides = np.broadcast_to(across, grid.shape)
+        strength = edges.strength(grid, sides).mean(axis=1)
+        k = int(strength.argmax())
+        there = 0 < k < len(moves) - 1 and edges.at(grid[k], across).mean() >= LEAST_SUPPORT
+        ends = np.column_stack([x, course(x)])[[run.start, run.stop - 1]]
+        if away > REPORTED or not there:
+            swerves.append(Swerve(ends, away, bool(there)))
+        if there:
+            y[run] = course(x[run])
+    points = np.empty_like(place.points)
+    points[order] = np.column_stack([x, y])
+    return replace(place, points=points, swerves=tuple(swerves))
+
+
+def refined(edges: Edges, x: np.ndarray, course) -> np.polynomial.Polynomial:
+    """The smooth course that has the most edge under it along its whole length."""
+    nodes = np.linspace(x[0], x[-1], 4)
+    at = np.array(course(nodes))
+    offsets = np.arange(-8, 8.25, 0.5)
+    across = normals(np.column_stack([x, course(x)]), closed=False)
+    grid = np.stack(np.broadcast_arrays(x, course(x) + offsets[:, None]), -1)
+    strength = edges.strength(grid, np.broadcast_to(across, grid.shape))
+    near = abs(offsets) <= APART
+    strength = strength / np.maximum(strength[near].max(axis=0), edges.usual)
+    # Both sides of a rim count for its middle, so that the course does not hop between them.
+    strength = ndimage.gaussian_filter1d(strength, 3, axis=0)
+    start, columns = course(x), np.arange(len(x))
+
+    def value(rows):
+        moved = np.polynomial.Polynomial.fit(nodes, rows, 3)(x) - start
+        where = [(moved - offsets[0]) / 0.5, columns]
+        bent = abs(np.diff(rows, 2)).sum()  # A bend needs clear evidence.
+        return ndimage.map_coordinates(strength, where, order=1).mean() - BEND * bent
+
+    best = value(at)
+    for step in (2.0, 1.0, 0.5, 0.25):
+        better = True
+        while better:
+            better = False
+            for move in np.vstack([np.eye(4), -np.eye(4), np.ones(4), -np.ones(4)]) * step:
+                new = value(at + move)
+                if new > best + 1e-6 and max(abs(at + move - course(nodes))) <= APART:
+                    at, best, better = at + move, new, True
+    return np.polynomial.Polynomial.fit(nodes, at, 3)
 
 
 def pick(snap: Snap, wanted: str) -> Snap:
