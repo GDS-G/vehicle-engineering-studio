@@ -274,6 +274,31 @@ test('the start page with no projects, many projects, a damaged name and no serv
   await expect(alert).toBeHidden();
 });
 
+test('a slow old project list never replaces a newer one', async ({ page }) => {
+  const list = (name: string) => [{ project_id: crypto.randomUUID(), name, revision: 0 }];
+  let answerFirst = () => {};
+  let calls = 0;
+  await page.route('**/v1/projects?*', async (route) => {
+    calls += 1;
+    if (calls === 1) return route.fulfill({ json: list('Start') });
+    if (calls > 2) return route.fulfill({ json: list('Newer') });
+    await new Promise<void>((resolve) => (answerFirst = resolve));
+    return route.fulfill({ json: list('Older') });
+  });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Start' })).toBeVisible();
+  const refresh = page.getByRole('button', { name: 'Refresh' });
+  await refresh.click();
+  await expect.poll(() => calls).toBe(2);
+  await refresh.click();
+  await expect(page.getByRole('button', { name: 'Newer' })).toBeVisible();
+  const late = page.waitForResponse('**/v1/projects?*');
+  answerFirst();
+  await (await late).finished();
+  await page.waitForTimeout(200);
+  await expect(page.getByRole('button', { name: 'Newer' })).toBeVisible();
+});
+
 test('revision history follows other clients and survives a project that disappears', async ({ page }) => {
   const id = await openSample(page, 'History');
   const start = (await snapshot(page, id)).revision;

@@ -47,10 +47,24 @@ is no installer. Bundling the Python service belongs to M12-01.
 | H, Shift+H | Hide the selection, show everything |
 | I | Isolate the selection |
 | M | Measure |
-| Esc | Leave measuring, or clear the selection |
-| Arrows, + and − in the view | Orbit and zoom |
+| D | Open or close the drawing panel |
+| Esc | Leave measuring or marking, or clear the selection |
+| Arrows, + and − in the view | Orbit and zoom, or pan while a drawing is shown |
 | Arrows in the tree | Move, open and close |
 | Up, Down in a position field | Change by 1 mm, or 10 mm with Shift |
+
+## Compare with a drawing
+
+1. Press **Drawing**, choose Front, Rear, Left, Right or Top, and load a PNG, JPEG or WebP file. Each view has
+   its own drawing.
+2. Press **Mark points** and click two points that are a known distance apart, such as the wheel centres. You
+   can also type their pixels, counted from the top left.
+3. Type the real distance and press **Set scale**.
+4. Type where point A belongs in millimetres, or press **Pick on model** and click it.
+
+The panel says so until the drawing is to scale and in position. Put the drawing behind or over the model and
+set its opacity. While it is shown, the view cannot rotate and Explode stays at 0. Drawings are read inside
+the window and kept in its memory. They are never uploaded or saved.
 
 ## How edits behave
 
@@ -95,6 +109,8 @@ It is in `src-tauri/target/window-test`, apart from the normal build.
 - The start page has no project dates, because the API does not return them. Projects cannot be renamed
   or deleted.
 - Position is the only editable value. Rotation, parameters, sockets and joints are read-only.
+- Drawings must be loaded again each time a project is opened. PDF files, mirroring and an automatic match
+  score are not supported. Parts are still placeholder solids, so only their bounds can be compared.
 - Findings cover socket fit at rest, not clearance, collision or motion.
 - Joint axes and limits are shown, but joints do not move.
 - The Generation and Jobs tabs are read-only. Steps and jobs are added through the command line or API.

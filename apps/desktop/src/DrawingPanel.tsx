@@ -1,0 +1,317 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  axisOf,
+  pixelsApart,
+  placeA,
+  PLANES,
+  setMark,
+  setScale,
+  toPlane,
+  turn,
+  type Drawing,
+  type FixedView,
+  type Point,
+} from './drawing';
+import { number, parseMm } from './model';
+
+export type DrawingTask = 'mark' | 'place' | null;
+type Props = {
+  view: FixedView | null;
+  drawings: Partial<Record<FixedView, Drawing>>;
+  task: DrawingTask;
+  onTask: (task: DrawingTask) => void;
+  onLoad: (view: FixedView, file: File) => Promise<void>;
+  onChange: (view: FixedView, drawing: Drawing | null) => void;
+};
+const NAMES: Record<FixedView, string> = {
+  front: 'Front',
+  rear: 'Rear',
+  left: 'Left',
+  right: 'Right',
+  top: 'Top',
+};
+
+/** Keeps half-typed text, and follows the value when it changes elsewhere. */
+function NumberField({
+  label,
+  name,
+  value,
+  onValue,
+}: {
+  label: string;
+  name: string;
+  value: number | null;
+  onValue: (v: number) => void;
+}) {
+  const show = (v: number | null) => (v === null ? '' : String(Number(v.toFixed(2))));
+  const [text, setText] = useState(show(value));
+  const typed = parseMm(text);
+  useEffect(() => {
+    setText((old) => {
+      const now = parseMm(old);
+      return now !== null && value !== null && Math.abs(now - value) < 0.006 ? old : show(value);
+    });
+  }, [value]);
+  return (
+    <label>
+      <span>{label}</span>
+      <input
+        inputMode="decimal"
+        autoComplete="off"
+        aria-label={name}
+        aria-invalid={text !== '' && typed === null}
+        value={text}
+        onChange={(e) => {
+          setText(e.target.value);
+          const next = parseMm(e.target.value);
+          if (next !== null) onValue(next);
+        }}
+      />
+    </label>
+  );
+}
+
+export function DrawingPanel({ view, drawings, task, onTask, onLoad, onChange }: Props) {
+  const drawing = view && drawings[view];
+  return (
+    <aside className="drawing panel" aria-label="Drawing">
+      <header>
+        <h2>Drawing{view && `, ${NAMES[view].toLowerCase()} view`}</h2>
+      </header>
+      <div className="scroll">
+        {view ? (
+          <Load key={view} view={view} name={drawing?.name} onLoad={onLoad} onRemove={() => onChange(view, null)} />
+        ) : (
+          <div className="group">
+            <p>Choose Front, Rear, Left, Right or Top. Each view has its own drawing.</p>
+          </div>
+        )}
+        {view && drawing && (
+          <Adjust
+            key={`${view} ${drawing.name}`}
+            view={view}
+            drawing={drawing}
+            task={task}
+            onTask={onTask}
+            onChange={(next) => onChange(view, next)}
+          />
+        )}
+        <p className="hint">
+          Drawings stay on this computer. The studio does not upload or save them, so load them again each
+          time you open the project.
+        </p>
+      </div>
+    </aside>
+  );
+}
+
+function Load({
+  view,
+  name,
+  onLoad,
+  onRemove,
+}: {
+  view: FixedView;
+  name?: string;
+  onLoad: Props['onLoad'];
+  onRemove: () => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState('');
+  async function read(file: File) {
+    setError('');
+    try {
+      await onLoad(view, file);
+    } catch {
+      setError(`${file.name} could not be read as a picture. Use a PNG, JPEG or WebP file.`);
+    }
+  }
+  return (
+    <div className="group">
+      {name && <p className="file">{name}</p>}
+      <input
+        ref={input}
+        type="file"
+        hidden
+        accept="image/png,image/jpeg,image/webp"
+        aria-label="Drawing file"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = ''; // So the same file can be chosen again.
+          if (file) void read(file);
+        }}
+      />
+      <div className="actions">
+        <button className={name ? '' : 'primary'} onClick={() => input.current!.click()}>
+          {name ? 'Replace' : 'Load drawing'}
+        </button>
+        {name && <button onClick={onRemove}>Remove</button>}
+      </div>
+      {error && (
+        <p className="form-error" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Adjust({
+  view,
+  drawing: d,
+  task,
+  onTask,
+  onChange,
+}: {
+  view: FixedView;
+  drawing: Drawing;
+  task: DrawingTask;
+  onTask: Props['onTask'];
+  onChange: (next: Drawing) => void;
+}) {
+  const [distance, setDistance] = useState('');
+  const apart = pixelsApart(d);
+  const millimetres = parseMm(distance);
+  const ready = apart >= 2 && millimetres !== null && millimetres > 0;
+  const a = d.marks[0] && toPlane(d, d.marks[0]);
+  const plane = PLANES[view];
+  const axes = [axisOf(plane.right), axisOf(plane.up)];
+
+  function scale(event: FormEvent) {
+    event.preventDefault();
+    if (ready) onChange(setScale(d, millimetres));
+  }
+  function move(index: 0 | 1, value: number) {
+    const target: Point = [a[0], a[1]];
+    target[index] = value * axes[index].sign;
+    onChange(placeA(d, target));
+  }
+  return (
+    <>
+      <div className="group">
+        <label className="check">
+          <input type="checkbox" checked={d.visible} onChange={() => onChange({ ...d, visible: !d.visible })} />
+          Show drawing
+        </label>
+        <div className="set" role="group" aria-label="Drawing order">
+          <button aria-pressed={!d.over} onClick={() => onChange({ ...d, over: false })}>
+            Behind
+          </button>
+          <button aria-pressed={d.over} onClick={() => onChange({ ...d, over: true })}>
+            Over
+          </button>
+        </div>
+        <label className="slider">
+          Opacity
+          <input
+            type="range"
+            min={0.05}
+            max={1}
+            step={0.05}
+            value={d.opacity}
+            aria-valuetext={`${Math.round(d.opacity * 100)} percent`}
+            onChange={(e) => onChange({ ...d, opacity: Number(e.target.value) })}
+          />
+        </label>
+        <button onClick={() => onChange(turn(d))}>Turn 90° left</button>
+      </div>
+
+      <form className="group" onSubmit={scale}>
+        <h3>Scale</h3>
+        <p className="hint">
+          {task === 'mark'
+            ? `Click point ${d.marks.length ? 'B' : 'A'} on the drawing. Scroll to zoom in first.`
+            : 'Mark two points that are a known distance apart, such as the wheel centres.'}
+        </p>
+        <button
+          type="button"
+          aria-pressed={task === 'mark'}
+          disabled={!d.visible}
+          onClick={() => {
+            if (task === 'mark') return onTask(null);
+            onChange({ ...d, marks: [], scaled: false, placed: false });
+            onTask('mark');
+          }}
+        >
+          {d.marks.length ? 'Mark points again' : 'Mark points'}
+        </button>
+        {['A', 'B'].map((letter, i) => {
+          const mark = d.marks[i];
+          if (!mark && i > d.marks.length) return null;
+          return (
+            <div className="pair" key={letter}>
+              <b>{letter}</b>
+              {['X', 'Y'].map((axis, j) => (
+                <NumberField
+                  key={axis}
+                  label={axis}
+                  name={`Point ${letter} ${axis} in pixels`}
+                  value={mark?.[j] ?? null}
+                  onValue={(v) => {
+                    const next: Point = [mark?.[0] ?? 0, mark?.[1] ?? 0];
+                    if (mark && v === next[j]) return;
+                    next[j] = v;
+                    onChange(setMark(d, i, next));
+                  }}
+                />
+              ))}
+              <span className="muted">px</span>
+            </div>
+          );
+        })}
+        <div className="pair">
+          <label>
+            <span className="nowrap">A to B</span>
+            <input
+              inputMode="decimal"
+              autoComplete="off"
+              aria-label="Distance from A to B in millimetres"
+              aria-invalid={distance !== '' && !(millimetres !== null && millimetres > 0)}
+              value={distance}
+              onChange={(e) => setDistance(e.target.value)}
+            />
+          </label>
+          <span className="muted">mm</span>
+          <button className="primary" disabled={!ready}>
+            Set scale
+          </button>
+        </div>
+      </form>
+
+      {a && (
+        <div className="group">
+          <h3>Position of A</h3>
+          <p className="hint">
+            {task === 'place'
+              ? 'Click where A belongs on the model. Corners snap.'
+              : 'Type where A belongs in millimetres, or pick it on the model.'}
+          </p>
+          <div className="pair">
+            {([0, 1] as const).map((i) => (
+              <NumberField
+                key={axes[i].name}
+                label={axes[i].name}
+                name={`Point A ${axes[i].name} in millimetres`}
+                value={a[i] * axes[i].sign}
+                onValue={(v) => move(i, v)}
+              />
+            ))}
+            <span className="muted">mm</span>
+          </div>
+          <button
+            aria-pressed={task === 'place'}
+            disabled={!d.visible}
+            onClick={() => onTask(task === 'place' ? null : 'place')}
+          >
+            Pick on model
+          </button>
+        </div>
+      )}
+      <p className={`fit-state ${d.scaled && d.placed ? '' : 'warn'}`} role="status" aria-label="Drawing accuracy">
+        {!d.scaled
+          ? 'Not to scale yet.'
+          : `1 px is ${number(d.scale, 3)} mm.${d.placed ? '' : ' Not positioned yet.'}`}
+      </p>
+    </>
+  );
+}
