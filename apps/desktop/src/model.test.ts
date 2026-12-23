@@ -14,6 +14,7 @@ import {
   setSize,
   specForm,
   specProblems,
+  specVersion,
   subtree,
   toSpec,
   worldMatrices,
@@ -130,8 +131,8 @@ describe('the vehicle sizes', () => {
     expect(spec.unknown_reasons.width_mm).toBe('Not entered yet');
     expect(spec.unknown_reasons).not.toHaveProperty('length_mm');
     const blank = fill({});
-    expect(specProblems({ ...blank, reasons: { ...blank.reasons, track_mm: ' ' } })).toEqual({
-      track_mm: 'Say why this is unknown.',
+    expect(specProblems({ ...blank, reasons: { ...blank.reasons, rear_track_mm: ' ' } })).toEqual({
+      rear_track_mm: 'Say why this is unknown.',
     });
   });
 
@@ -151,7 +152,7 @@ describe('the vehicle sizes', () => {
     });
     expect(specProblems(fill({ length_mm: '2500', wheelbase_mm: '2500' }))).toHaveProperty('wheelbase_mm');
     expect(specProblems(fill({ length_mm: '4000', wheelbase_mm: '3000', front_overhang_mm: '1200' }))).toHaveProperty('length_mm');
-    expect(specProblems(fill({ width_mm: '1700', track_mm: '1701' }))).toHaveProperty('track_mm');
+    expect(specProblems(fill({ width_mm: '1700', rear_track_mm: '1701' }))).toHaveProperty('rear_track_mm');
     for (const text of ['0', '-5', '1,5', '100001']) expect(specProblems(fill({ height_mm: text }))).toHaveProperty('height_mm');
     expect(specProblems(fill({ rim_diameter_in: '41' }))).toHaveProperty('rim_diameter_in');
     expect(Object.keys(specProblems(specForm(null)))).toEqual(['name', 'provenance']);
@@ -199,12 +200,43 @@ describe('the vehicle sizes', () => {
     expect(rebaseForm(specForm(base), [base], theirs).form.provenance).toBe(theirs.provenance);
   });
 
+  it('keeps one track for both axles until somebody changes it', () => {
+    const old = { ...toSpec(fill({ width_mm: '1700' }), null, 'id')!, track_mm: 1500 };
+    const form = specForm(old);
+    expect(form.text).toMatchObject({ front_track_mm: '1500', rear_track_mm: '1500' });
+    const same = toSpec(form, old, 'id')!;
+    expect(same).toMatchObject({ track_mm: 1500, front_track_mm: null, rear_track_mm: null });
+    expect([specVersion(same), same.unknown_reasons.track_mm]).toEqual(['1.1', undefined]);
+    const split = toSpec(setSize(form, 'rear_track_mm', '1510'), old, 'id')!;
+    expect(split).toMatchObject({ track_mm: null, front_track_mm: 1500, rear_track_mm: 1510 });
+    expect([specVersion(split), split.unknown_reasons.track_mm]).toEqual(['1.4', undefined]);
+    const half = toSpec(setSize(form, 'rear_track_mm', ''), old, 'id')!;
+    expect(half).toMatchObject({ front_track_mm: 1500, unknown_reasons: { track_mm: 'Not entered yet' } });
+    const none = fill({});
+    none.reasons.front_track_mm = 'No source';
+    const read = specForm(toSpec(none, null, 'id')); // Different reasons come back as they were.
+    expect([read.reasons.front_track_mm, read.reasons.rear_track_mm]).toEqual(['No source', 'Not entered yet']);
+  });
+
+  it('uses the new schema only for what needs it', () => {
+    const form = fill({ ...lengths, length_mm: '4201' });
+    expect(specProblems(form)).toEqual({});
+    expect(specVersion(toSpec(form, null, 'id')!)).toBe('1.4');
+    expect(specProblems(fill({ ...lengths, length_mm: '4201.001' }))).toHaveProperty('length_mm');
+    const plain = toSpec(fill(lengths), null, 'id')!;
+    expect(specVersion(plain)).toBe('1.1');
+    const van = toSpec({ ...fill(lengths), choice: { body_type: 'van', construction: '' } }, null, 'id')!;
+    expect([specVersion(van), van.body_type, van.construction, sameSpec(van, plain)]).toEqual(['1.4', 'van', null, false]);
+    const theirs = { ...plain, construction: 'ladder' as const };
+    expect(rebaseForm(specForm(van), [plain], theirs).form.choice).toEqual({ body_type: 'van', construction: 'ladder' });
+  });
+
   it('counts a value that was sent and put back as an own change', () => {
     const base = { ...toSpec(fill(lengths), null, 'id')!, track_mm: 1400 };
     const sent = { ...base, track_mm: 1500 };
-    expect(rebaseForm(specForm(base), [base, sent], sent)).toMatchObject({ form: { text: { track_mm: '1400' } }, both: [] });
+    expect(rebaseForm(specForm(base), [base, sent], sent)).toMatchObject({ form: { text: { rear_track_mm: '1400' } }, both: [] });
     const newer = { ...sent, width_mm: 1700 }; // Somebody else went on from it.
-    expect(rebaseForm(specForm(base), [base, sent], newer).form.text).toMatchObject({ track_mm: '1400', width_mm: '1700' });
+    expect(rebaseForm(specForm(base), [base, sent], newer).form.text).toMatchObject({ rear_track_mm: '1400', width_mm: '1700' });
   });
 
   it('uses the own text as it stands on top of what was sent before', () => {
@@ -228,7 +260,7 @@ describe('the vehicle sizes', () => {
     const { form, both } = rebaseForm(setSize(specForm(base), 'height_mm', '1400'), [base], newer);
     expect(both).toEqual([]);
     expect(form.text).toMatchObject({ height_mm: '1400', width_mm: '1700' });
-    expect([form.name, form.reasons.track_mm]).toEqual(['Renamed', 'Later']);
+    expect([form.name, form.reasons.rear_track_mm]).toEqual(['Renamed', 'Later']);
     expect(sameSpec(base, { ...base, vehicle_class: 'passenger_car' })).toBe(true);
     expect(sameSpec(base, newer)).toBe(false);
     expect(sameSpec(null, base)).toBe(false);

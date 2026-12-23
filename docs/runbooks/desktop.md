@@ -174,10 +174,13 @@ Select no part, then press **Set sizes** or **Edit sizes** under **Vehicle speci
   with the difference. The form does not suggest replacing a written size.
 - An empty size is unknown and needs a reason. If an outline has that size, **Use** takes it, rounded to 1 mm. If three
   of the four lengths are known, **Use** takes the fourth.
+- **Body type** and **Construction** stay **Not chosen** until you choose them, and need no reason.
+- Front and rear track are separate. An older project with one track shows it at both, and keeps it as one until you
+  change either.
 - **Where the sizes come from** is one text for all sizes. A size taken with **Use** adds a sentence there, and
   typing another size removes that sentence again.
-- A contradiction stands at its field, and nothing can be saved until it is solved. The service allows 0.01 mm between
-  the length and wheelbase plus overhangs, so rounded figures can disagree. Leave one of them unknown then.
+- A contradiction stands at its field, and nothing can be saved until it is solved. The length may differ from
+  wheelbase plus overhangs by up to 1 mm, because published sizes are rounded.
 - **Save sizes** or Enter saves everything as one revision. Typed sizes stay while you select parts. Leaving the
   project asks first, except when you close the desktop app's own window.
 - If somebody else changed the sizes in the meantime, **Put my changes on them** keeps their other changes

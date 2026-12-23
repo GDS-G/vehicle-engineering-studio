@@ -201,15 +201,34 @@ export const SIZES = {
   rear_overhang_mm: 'Rear overhang',
   width_mm: 'Width',
   height_mm: 'Height',
-  track_mm: 'Track',
+  front_track_mm: 'Front track',
+  rear_track_mm: 'Rear track',
   rim_diameter_in: 'Rim diameter',
 } as const;
 export type Size = keyof typeof SIZES;
 export const sizes = Object.keys(SIZES) as Size[];
 
+/** What has no size. Nothing chosen means unknown, and needs no reason. */
+export const CHOICES = {
+  body_type: { label: 'Body type', values: { three_box: 'Three-box', two_box: 'Two-box', van: 'Van', pickup: 'Pickup' } },
+  construction: { label: 'Construction', values: { ladder: 'Ladder frame', unibody: 'Unibody' } },
+} as const;
+export type Choice = keyof typeof CHOICES;
+export const choices = Object.keys(CHOICES) as Choice[];
+export const choiceName = (choice: Choice, value: string) =>
+  (CHOICES[choice].values as Record<string, string>)[value] ?? value;
+
+/** One track in the specification counts for both axles. */
+const isTrack = (size: Size) => size === 'front_track_mm' || size === 'rear_track_mm';
+export const sizeIn = (spec: VehicleSpec, size: Size) => spec[size] ?? (isTrack(size) ? spec.track_mm : null) ?? null;
+export const reasonIn = (spec: VehicleSpec, size: Size): string | undefined =>
+  spec.unknown_reasons[size] || (isTrack(size) ? spec.unknown_reasons.track_mm : undefined);
+
 /** What stands in the form. An empty size is unknown, and then its reason counts. */
 export type SpecForm = {
   name: string;
+  /** Empty while unknown. */
+  choice: Record<Choice, string>;
   provenance: string;
   text: Record<Size, string>;
   reasons: Record<Size, string>;
@@ -219,9 +238,10 @@ const perSize = <T>(of: (size: Size) => T) => Object.fromEntries(sizes.map((s) =
 
 export const specForm = (spec: VehicleSpec | null): SpecForm => ({
   name: spec?.name ?? '',
+  choice: { body_type: spec?.body_type ?? '', construction: spec?.construction ?? '' },
   provenance: spec?.provenance ?? '',
-  text: perSize((s) => String(spec?.[s] ?? '')),
-  reasons: perSize((s) => spec?.unknown_reasons[s] || NOT_ENTERED),
+  text: perSize((s) => String((spec && sizeIn(spec, s)) ?? '')),
+  reasons: perSize((s) => (spec && reasonIn(spec, s)) || NOT_ENTERED),
 });
 
 /** null for an empty size and for one that is not a usable number. */
@@ -230,8 +250,8 @@ export function sizeOf(form: SpecForm, size: Size): number | null {
   return value !== null && value > 0 && value <= (size === 'rim_diameter_in' ? 40 : 100_000) ? value : null;
 }
 
-/** The service refuses a length that is further from its parts. */
-const LENGTH_SLACK = 0.01;
+/** The service refuses a length that is further from its parts. Published sizes are rounded. */
+const LENGTH_SLACK = 1;
 
 /** What the service would refuse, at the field where the person can solve it. */
 export function specProblems(form: SpecForm): Partial<Record<Size | 'name' | 'provenance', string>> {
@@ -251,18 +271,22 @@ export function specProblems(form: SpecForm): Partial<Record<Size | 'name' | 'pr
       found[s] = s === 'rim_diameter_in' ? 'Enter inches above 0, up to 40.' : 'Enter millimetres above 0, up to 100,000.';
     }
   }
-  const [length, wheelbase, front, rear, width, , track] = sizes.map((s) => sizeOf(form, s));
+  const [length, wheelbase, front, rear, width] = sizes.map((s) => sizeOf(form, s));
   if (length !== null && wheelbase !== null && wheelbase >= length) {
     found.wheelbase_mm = 'The wheelbase must be shorter than the length.';
   } else if (length !== null && wheelbase !== null && front !== null && rear !== null) {
     const off = length - (wheelbase + front + rear);
-    if (Math.abs(off) > LENGTH_SLACK) {
-      found.length_mm = `${number(Math.abs(off), 2)} mm ${off > 0 ? 'more' : 'less'} than wheelbase plus overhangs.`;
+    // 4500.1 - 4499.1 is not exactly 1.
+    if (Number(Math.abs(off).toFixed(6)) > LENGTH_SLACK) {
+      found.length_mm = `${number(Math.abs(off), 3)} mm ${off > 0 ? 'more' : 'less'} than wheelbase plus overhangs.`;
     }
   } else if (length !== null && (wheelbase ?? 0) + (front ?? 0) + (rear ?? 0) >= length) {
     found.length_mm = 'The known parts of the length leave nothing for the unknown ones.';
   }
-  if (track !== null && width !== null && track > width) found.track_mm = 'The track cannot be wider than the vehicle.';
+  for (const s of sizes.filter(isTrack)) {
+    const track = sizeOf(form, s);
+    if (track !== null && width !== null && track > width) found[s] = 'The track cannot be wider than the vehicle.';
+  }
   return found;
 }
 
@@ -288,16 +312,34 @@ export function compareSize(form: SpecForm, size: Size, traced: number) {
 /** The specification to save, or null while something is wrong. It keeps what the form does not show. */
 export function toSpec(form: SpecForm, old: VehicleSpec | null, id: string): VehicleSpec | null {
   if (Object.keys(specProblems(form)).length) return null;
-  const others = Object.entries(old?.unknown_reasons ?? {}).filter(([key]) => !(key in SIZES));
+  const others = Object.entries(old?.unknown_reasons ?? {}).filter(([key]) => !(key in SIZES) && key !== 'track_mm');
   const unknown = sizes.filter((s) => sizeOf(form, s) === null).map((s) => [s, form.reasons[s].trim()]);
+  const why = unknown.filter(([s]) => isTrack(s as Size));
+  // The service asks for one reason under track_mm. The single ones are only needed if they differ.
+  const reasons = why.every(([, reason]) => reason === why[0][1]) ? unknown.filter((each) => !why.includes(each)) : unknown;
+  const [front, rear] = [sizeOf(form, 'front_track_mm'), sizeOf(form, 'rear_track_mm')];
+  // One track for both axles stays one until somebody changes it.
+  const both = front !== null && front === rear && front === old?.track_mm;
   return {
     ...old,
     vehicle_id: old?.vehicle_id ?? id,
     name: form.name.trim(),
-    ...perSize((s) => sizeOf(form, s)),
-    unknown_reasons: Object.fromEntries([...others, ...unknown]),
+    ...perSize((s) => (both && isTrack(s) ? null : sizeOf(form, s))),
+    track_mm: both ? front : null,
+    body_type: (form.choice.body_type || null) as VehicleSpec['body_type'],
+    construction: (form.choice.construction || null) as VehicleSpec['construction'],
+    unknown_reasons: Object.fromEntries([...others, ...reasons, ...(why.length ? [['track_mm', why[0][1]]] : [])]),
     provenance: form.provenance.trim(),
   };
+}
+
+/** The schema version that a specification needs. Older ones refuse the newer fields and a rounded length. */
+export function specVersion(spec: VehicleSpec): '1.1' | '1.4' {
+  const parts = [spec.wheelbase_mm, spec.front_overhang_mm, spec.rear_overhang_mm];
+  const known = spec.length_mm != null && parts.every((each) => each != null);
+  const gap = known ? Math.abs(spec.length_mm! - parts.reduce<number>((sum, each) => sum + each!, 0)) : 0;
+  const fields = [spec.construction, spec.body_type, spec.front_track_mm, spec.rear_track_mm];
+  return gap > 0.01 || fields.some((each) => each != null) ? '1.4' : '1.1';
 }
 
 /** Whether two specifications say the same. */
@@ -305,7 +347,11 @@ export function sameSpec(a: VehicleSpec | null, b: VehicleSpec | null): boolean 
   const [one, two] = [a, b].map(
     (s) =>
       s &&
-      JSON.stringify([s.vehicle_id, s.name, s.provenance, sizes.map((k) => s[k] ?? null), Object.entries(s.unknown_reasons).sort()]),
+      JSON.stringify([
+        ...[s.vehicle_id, s.name, s.provenance, s.track_mm ?? null],
+        [...sizes, ...choices].map((k) => s[k] ?? null),
+        Object.entries(s.unknown_reasons).sort(),
+      ]),
   );
   return one === two;
 }
@@ -348,6 +394,10 @@ export function rebaseForm(form: SpecForm, seen: (VehicleSpec | null)[], newer: 
   };
   const next: SpecForm = {
     name: pick('Name', (f) => f.name),
+    choice: {
+      body_type: pick(CHOICES.body_type.label, (f) => f.choice.body_type),
+      construction: pick(CHOICES.construction.label, (f) => f.choice.construction),
+    },
     provenance: joinSources([was, ...sent].map((f) => f.provenance), form.provenance, now.provenance),
     text: perSize((s) => pick(SIZES[s], (f) => f.text[s])),
     reasons: perSize((s) => pick(`Reason for ${SIZES[s].toLowerCase()}`, (f) => f.reasons[s])),

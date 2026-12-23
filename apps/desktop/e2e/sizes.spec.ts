@@ -45,9 +45,9 @@ test('sizes are entered, corrected and saved, and unknown ones keep their reason
   await expect(save).toBeDisabled();
   await size(page, 'Length').fill('4200');
   await spec.getByLabel('Why height is unknown').fill('Not measured');
-  await spec.getByLabel('Why track is unknown').fill('');
+  await spec.getByLabel('Why rear track is unknown').fill('');
   await expect(save).toBeDisabled();
-  await spec.getByLabel('Why track is unknown').fill('No source');
+  await spec.getByLabel('Why rear track is unknown').fill('No source');
   expect((await snapshot(page)).revision).toBe(0);
   await size(page, 'Length').press('Enter');
   await revision(page, 1);
@@ -55,7 +55,7 @@ test('sizes are entered, corrected and saved, and unknown ones keep their reason
   await expect(spec).toContainText('Unknown. Not measured');
   const saved = (await snapshot(page)).vehicle_spec;
   expect(saved).toMatchObject({ name: 'Invented', length_mm: 4200, rear_overhang_mm: 900, height_mm: null, track_mm: null });
-  expect(saved.unknown_reasons).toMatchObject({ height_mm: 'Not measured', track_mm: 'No source' });
+  expect(saved.unknown_reasons).toMatchObject({ height_mm: 'Not measured', rear_track_mm: 'No source' });
 
   // Editing keeps the identity of the vehicle.
   await spec.getByRole('button', { name: 'Edit sizes' }).click();
@@ -139,7 +139,7 @@ test('sizes that somebody else changed are not overwritten', async ({ page }) =>
 
   // A lost answer, with the refresh lost too. The next try finds the own save and names nobody.
   await spec.getByRole('button', { name: 'Edit sizes' }).click();
-  await size(page, 'Track').fill('1500');
+  await size(page, 'Rear track').fill('1500');
   await page.route('**/commands', async (route) => {
     await route.fetch();
     await route.abort();
@@ -149,13 +149,13 @@ test('sizes that somebody else changed are not overwritten', async ({ page }) =>
   await expect(spec.getByRole('alert')).toContainText('It is not certain that this was saved.');
   await page.unroute('**/commands');
   await page.unroute('**/snapshot*');
-  await size(page, 'Track').fill('1510');
+  await size(page, 'Rear track').fill('1510');
   await save.click();
   await revision(page, 4);
   await expect(spec).not.toContainText('Somebody else');
   await save.click();
   await revision(page, 5);
-  expect((await snapshot(page)).vehicle_spec.track_mm).toBe(1510);
+  expect((await snapshot(page)).vehicle_spec.rear_track_mm).toBe(1510);
 });
 
 test('a value put back after a lost save stays put back', async ({ page }) => {
@@ -163,12 +163,12 @@ test('a value put back after a lost save stays put back', async ({ page }) => {
   await spec.getByRole('button', { name: 'Set sizes' }).click();
   await spec.getByRole('textbox', { name: 'Name' }).fill('Invented');
   await spec.getByRole('textbox', { name: 'Where the sizes come from' }).fill('Test');
-  await size(page, 'Track').fill('1400');
+  await size(page, 'Rear track').fill('1400');
   const save = spec.getByRole('button', { name: 'Save sizes' });
   await save.click();
   await revision(page, 1);
   await spec.getByRole('button', { name: 'Edit sizes' }).click();
-  await size(page, 'Track').fill('1500');
+  await size(page, 'Rear track').fill('1500');
   const source = spec.getByRole('textbox', { name: 'Where the sizes come from' });
   await source.fill('Test WRONG');
   await page.route('**/commands', async (route) => {
@@ -180,16 +180,16 @@ test('a value put back after a lost save stays put back', async ({ page }) => {
   await expect(spec.getByRole('alert')).toContainText('It is not certain that this was saved.');
   await page.unroute('**/commands');
   await page.unroute('**/snapshot*');
-  await size(page, 'Track').fill('1400');
+  await size(page, 'Rear track').fill('1400');
   await source.fill('Test');
   await expect(save).toBeEnabled(); // The project may hold 1500 by now.
   await save.click();
   await revision(page, 2);
   await expect(spec).not.toContainText('Somebody else');
-  await expect(size(page, 'Track')).toHaveValue('1400');
+  await expect(size(page, 'Rear track')).toHaveValue('1400');
   await save.click();
   await revision(page, 3);
-  expect((await snapshot(page)).vehicle_spec).toMatchObject({ track_mm: 1400, provenance: 'Test' });
+  expect((await snapshot(page)).vehicle_spec).toMatchObject({ rear_track_mm: 1400, provenance: 'Test' });
 });
 
 test('sizes can be saved after a rollback to before the first ones', async ({ page }) => {
@@ -208,4 +208,48 @@ test('sizes can be saved after a rollback to before the first ones', async ({ pa
   await spec.getByRole('button', { name: 'Save sizes' }).click();
   await revision(page, 3);
   expect((await snapshot(page)).vehicle_spec).toMatchObject({ vehicle_id, name: 'Again' });
+});
+
+test('body type, construction and two tracks are saved, and an old single track counts for both', async ({ page }) => {
+  const spec = await open(page, 'Tracks');
+  const sizes = { width_mm: 1700, track_mm: 1500, length_mm: 4200, wheelbase_mm: 2500, front_overhang_mm: 800, rear_overhang_mm: 900 };
+  await command(page, '1.0', 'set_vehicle_spec', {
+    ...{ ...sizes, vehicle_id: crypto.randomUUID(), name: 'Invented', provenance: 'Test' },
+    unknown_reasons: { height_mm: 'Test', rim_diameter_in: 'Test' },
+  });
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await revision(page, 1);
+  await expect(spec).toContainText('Front track1500 mm');
+  await expect(spec).toContainText('ConstructionNot chosen');
+  const save = spec.getByRole('button', { name: 'Save sizes' });
+
+  await spec.getByRole('button', { name: 'Edit sizes' }).click();
+  await size(page, 'Height').fill('1400');
+  await save.click();
+  await revision(page, 2);
+  let saved = await snapshot(page);
+  expect(saved.vehicle_spec).toMatchObject({ track_mm: 1500, height_mm: 1400 });
+  expect(saved.schema_version).not.toBe('1.4');
+
+  await spec.getByRole('button', { name: 'Edit sizes' }).click();
+  await spec.getByRole('combobox', { name: 'Body type' }).selectOption('Pickup');
+  await spec.getByRole('combobox', { name: 'Construction' }).selectOption('Ladder frame');
+  await size(page, 'Rear track').fill('1520');
+  await size(page, 'Length').fill('4200.8'); // Rounded figures may differ by up to 1 mm.
+  await save.click();
+  await revision(page, 3);
+  saved = await snapshot(page);
+  const now = { body_type: 'pickup', construction: 'ladder', front_track_mm: 1500, rear_track_mm: 1520, track_mm: null, length_mm: 4200.8 };
+  expect(saved).toMatchObject({ schema_version: '1.4', vehicle_spec: now });
+  await expect(spec).toContainText('Body typePickup');
+
+  // All of it can be taken back.
+  await spec.getByRole('button', { name: 'Edit sizes' }).click();
+  await spec.getByRole('combobox', { name: 'Construction' }).selectOption('Not chosen');
+  await size(page, 'Rear track').fill('');
+  await save.click();
+  await revision(page, 4);
+  saved = await snapshot(page);
+  expect(saved.vehicle_spec.construction ?? null).toBeNull();
+  expect(saved.vehicle_spec).toMatchObject({ front_track_mm: 1500, unknown_reasons: { track_mm: 'Not entered yet' } });
 });

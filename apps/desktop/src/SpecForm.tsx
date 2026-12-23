@@ -3,6 +3,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, type Project } from './api';
 import type { VehicleSpec } from './contracts.gen';
 import {
+  CHOICES,
+  choices,
   compareSize,
   fourthLength,
   number,
@@ -113,7 +115,7 @@ export type SpecEditor = ReturnType<typeof useSpec>;
 
 const GROUPS: [string, Size[]][] = [
   ['Length', ['length_mm', 'wheelbase_mm', 'front_overhang_mm', 'rear_overhang_mm']],
-  ['Width and height', ['width_mm', 'height_mm', 'track_mm']],
+  ['Width and height', ['width_mm', 'height_mm', 'front_track_mm', 'rear_track_mm']],
   ['Wheels', ['rim_diameter_in']],
 ];
 const signed = (value: number, digits: number) => `${value > 0 ? '+' : ''}${number(value, digits)}`;
@@ -208,6 +210,22 @@ export function SpecForm({ spec, traced }: { spec: SpecEditor; traced: TracedSiz
           />
         </label>
         {note('name')}
+        {choices.map((choice) => (
+          <label key={choice}>
+            <span>{CHOICES[choice].label}</span>
+            <select
+              value={form.choice[choice]}
+              onChange={(e) => edit({ ...form, choice: { ...form.choice, [choice]: e.target.value } })}
+            >
+              <option value="">Not chosen</option>
+              {Object.entries(CHOICES[choice].values).map(([value, name]) => (
+                <option key={value} value={value}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
         {GROUPS.map(([title, group]) => (
           <div role="group" aria-label={title} key={title}>
             <h4>{title}</h4>

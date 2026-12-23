@@ -1,7 +1,7 @@
 import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
 import type { AssemblyData, Instance, Project } from './api';
 import { SpecForm, type SpecEditor, type TracedSizes } from './SpecForm';
-import { degrees, localMatrix, number, parseMm, partOf, SIZES, sizes, vector, worldMatrices, yawPitchRoll, type Vec3 } from './model';
+import { choiceName, CHOICES, choices, degrees, localMatrix, number, parseMm, partOf, reasonIn, sizeIn, SIZES, sizes, vector, worldMatrices, yawPitchRoll, type Vec3 } from './model';
 import { draftValue, type ProjectState } from './useProject';
 
 const Row = ({ name, children }: { name: string; children: ReactNode }) => (
@@ -221,12 +221,17 @@ function ProjectDetails({ project, assembly, past, spec: editor, traced }: SpecP
             {spec ? (
               <dl>
                 <Row name="Name">{spec.name}</Row>
+                {choices.map((choice) => (
+                  <Row key={choice} name={CHOICES[choice].label}>
+                    {spec[choice] ? choiceName(choice, spec[choice]) : <span className="unknown">Not chosen</span>}
+                  </Row>
+                ))}
                 {sizes.map((size) => (
                   <Row key={size} name={SIZES[size]}>
-                    {spec[size] == null ? (
-                      <Unknown reason={spec.unknown_reasons[size]} />
+                    {sizeIn(spec, size) === null ? (
+                      <Unknown reason={reasonIn(spec, size)} />
                     ) : (
-                      `${number(spec[size])} ${size === 'rim_diameter_in' ? 'in' : 'mm'}`
+                      `${number(sizeIn(spec, size)!)} ${size === 'rim_diameter_in' ? 'in' : 'mm'}`
                     )}
                   </Row>
                 ))}
