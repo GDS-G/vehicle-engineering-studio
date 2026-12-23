@@ -63,18 +63,28 @@ could not be confirmed, some of them with a confidence of 0.98. Highlight strips
 gradual shading and many small holes break the closed lines up. The confidence is therefore not valid
 for such art. The results above hold for line drawings only.
 
-The guided mode below is meant for such art. It has not been tried on real art yet.
+The guided mode below is meant for such art. The lead tried its first version on the same set with
+nine marks. With marks within 8 pixels it measured seven, two stayed open. With 20 pixels only one was
+clear, because several edges lie that close together. One of two mirrored heights was about 3 pixels
+off without a warning: a level line had slid along the arc of a round rim. Curves and mirrored pairs
+were added because of that. They have not been tried on real art yet.
 
 ## Guided mode
 
 - A person or an AI marks a feature roughly: an outline in the top picture and a level line in each
-  other picture that shows it, up to 25 pixels off. The mark also says in words which edge it means.
+  other picture that shows it, best within 8 pixels. It also says in words which edge it means.
 - The tool moves the mark to the edge with the most consistent change of brightness along it, brighter
   or darker. A highlight strip is one edge: its middle counts, and half its width is added to the
   error of a height. At the paper the boundary of the paper counts instead.
 - The rough mark itself is never used as a measurement. If no edge is clear, or another one fits
   nearly as well, or a weaker one lies closer to the mark, the mark stays open.
 - Each picture gives its own height. If they disagree, that is a conflict and all values are listed.
+- An arc, such as the rim of a round tower, is marked as a curve. The mark says which point of it
+  gives the height.
+- Mirrored features name each other. A clear one can settle an open one if exactly one listed edge
+  agrees. Both get the mean height, or stay open if they differ by more than their edge errors.
+- The error of the edge itself is stated apart from the disagreement of the pictures.
+- A faint line with nearly white on both sides is not an edge if a far stronger one is near.
 - Written stations between the ends, such as the axles, correct art that is stretched unevenly.
 - Check pictures show marks and edges, so that wrong marks can be corrected and measured again. An
   edge beside white is named there, because it may be another edge seen through an opening.
@@ -87,13 +97,15 @@ marks up to 4 pixels. The first twelve layouts were used to improve the method, 
 
 | Marks | Features | Height found | More than 10 mm off | Open | Median error | Largest error |
 |---|---|---|---|---|---|---|
-| Rough, first twelve | 77 | 70 | 2 | 7 | 0.4 mm | 21.9 mm |
-| Corrected, first twelve | 77 | 77 | 0 | 0 | 0.3 mm | 2.7 mm |
-| Rough, other twelve | 66 | 59 | 0 | 7 | 0.3 mm | 2.7 mm |
-| Corrected, other twelve | 66 | 66 | 0 | 0 | 0.3 mm | 3.0 mm |
+| Rough, first twelve | 77 | 70 | 2 | 7 | 0.3 mm | 20.2 mm |
+| Corrected, first twelve | 77 | 77 | 0 | 0 | 0.3 mm | 1.4 mm |
+| Rough, other twelve | 66 | 59 | 0 | 7 | 0.3 mm | 1.7 mm |
+| Corrected, other twelve | 66 | 66 | 0 | 0 | 0.2 mm | 2.8 mm |
 
-What counts for other art is the error in pixels: at most 2.5 here with corrected marks. At 4.7 mm for
-each pixel that would be about 12 mm.
+What counts for other art is the error in pixels: at most 2.3 here with corrected marks.
+
+On painted arcs a level line lay 2 to 4 pixels off at first. Marked as a curve, the highest point was
+found within about 1 pixel.
 
 A rough mark cannot tell two parallel edges apart if both lie within its reach. The result then lists
 the other edges too, and the check picture shows them. Both rough heights that were 20 mm off had the

@@ -8,6 +8,7 @@ from .views import View
 
 ROUGH, FOUND, UNCLEAR, OTHER = (255, 150, 0), (0, 190, 60), (225, 0, 60), (0, 110, 255)
 LARGER = 2
+PART, MAGNIFIED = 300, 4  # Size of an enlarged part in pixels of the file, and how much larger.
 
 
 def draw_checks(view: View, marks, snaps: dict):
@@ -58,3 +59,40 @@ def draw_checks(view: View, marks, snaps: dict):
             stroke_fill=(255, 255, 255),
         )
     return image
+
+
+def draw_grids(view: View, corner: tuple[int, int]) -> dict:
+    """Enlarged parts of a picture, named by view, column and row, for exact marking.
+
+    A line every 10 pixels, a stronger one with its number every 50, counted as in the file.
+    """
+    from PIL import Image, ImageDraw
+
+    grey = Image.fromarray((view.picture * 255).round().astype(np.uint8)).convert("RGB")
+    images = {}
+    for top in range(0, grey.height, PART - 20):  # The parts overlap a little.
+        for left in range(0, grey.width, PART - 20):
+            if (left and grey.width - left <= 20) or (top and grey.height - top <= 20):
+                continue
+            box = left, top, min(left + PART, grey.width), min(top + PART, grey.height)
+            size = (box[2] - left) * MAGNIFIED, (box[3] - top) * MAGNIFIED
+            image = grey.crop(box).resize(size, Image.Resampling.BICUBIC)
+            lines = Image.new("RGBA", size)
+            pen, labels = ImageDraw.Draw(lines), []
+            for axis, start in ((0, left + corner[0]), (1, top + corner[1])):
+                for value in range(-(-start // 10) * 10, start + size[axis] // MAGNIFIED, 10):
+                    place = (value - start + 0.5) * MAGNIFIED
+                    strong = value % 50 == 0
+                    ends = [(place, 0), (place, size[1])]
+                    if axis:
+                        ends = [(0, place), (size[0], place)]
+                    pen.line(ends, fill=(0, 90, 255, 150 if strong else 55), width=1)
+                    if strong:
+                        labels.append((place + 3, 2) if axis == 0 else (2, place + 1))
+                        labels[-1] = (labels[-1], str(value))
+            for place, text in labels:
+                pen.text(place, text, fill=(200, 0, 0, 255), stroke_width=2, stroke_fill="white")
+            image.paste(lines, (0, 0), lines)
+            name = f"grid-{view.name}-{left + corner[0]:04d}-{top + corner[1]:04d}"
+            images[name] = image
+    return images

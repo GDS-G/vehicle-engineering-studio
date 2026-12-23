@@ -70,6 +70,7 @@ def mark(shape, pictures, shift=SHIFT, height=None, name="shape", **options):
             rough.append(np.add(place, (shift[0], shift[1] + end)).tolist())
         lines.append(MarkLine(view=view.name, points=rough))
     data = {"name": name, "means": "top edge", "source": "test", "outline": outline}
+    data["reach_px"] = 25
     return Mark(**(data | {"lines": lines} | options))
 
 

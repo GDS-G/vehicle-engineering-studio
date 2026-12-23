@@ -75,7 +75,8 @@ class Level(Contract):
 
     side: Side
     z_mm: Coordinate
-    error_mm: Size  # One standard deviation.
+    error_mm: Size  # One standard deviation, with the stated disagreement of the pictures.
+    edge_error_mm: Size | None = None  # For marks: how exactly the edge itself is known.
     basis: Literal["matched", "confirmed", "by_hand", "marked"]
     # Against chance matches. It does not cover art that is wrong in all its views.
     confidence: Unit | None  # Null for a height from a person or an AI, and for a marked one.
@@ -128,8 +129,11 @@ class MarkedLine(Contract):
 
     view: Name
     status: Status
+    # edge: the only clear one. pick: the mark asked for it. mirror: it agrees with the twin.
+    chosen_by: Literal["edge", "pick", "mirror"] | None
     z_mm: Coordinate | None  # Null unless snapped.
-    error_mm: Size | None
+    edge_error_mm: Size | None  # How exactly the edge is known in this view.
+    error_mm: Size | None  # The same with the stated disagreement of the pictures.
     support: Unit  # Share of the line that lies on an edge.
     # The edge has white paper on one side: an outer edge, or something seen through an opening.
     beside_paper: bool
@@ -151,10 +155,15 @@ class Marked(Contract):
     outline_others_mm: list[Size]
     lines: list[MarkedLine]
     z_mm: Coordinate | None
+    edge_error_mm: Size | None
     error_mm: Size | None
+    mirror: Slug | None  # The same feature on the other side of the vehicle.
+    # Largest difference to the twin in the same view. The heights themselves are then evened out.
+    mirror_difference_mm: Size | None
+    # uneven: the twins differ by more than their edge errors, so one of them is wrong.
     # conflict: the pictures disagree. misplaced: a line lies beside the outline, so the marks do
     # not show the same feature. unmeasured: no line was snapped.
-    open: Literal["conflict", "misplaced", "unmeasured"] | None
+    open: Literal["conflict", "misplaced", "uneven", "unmeasured"] | None
 
 
 class Fit(Contract):

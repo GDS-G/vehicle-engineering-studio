@@ -19,7 +19,7 @@ from . import result
 from .contours import tidy
 from .match import SAME, DepthError, Fitted, fit_views
 from .result import DepthPoints, Name, Side, Sizes
-from .snap import Edges, Snap, snap_level, snap_outline, soft_extent
+from .snap import Edges, Place, Snap, pick, snap_curve, snap_level, snap_outline, soft_extent
 from .views import View
 
 Pixels = Annotated[float, Field(ge=0, le=100_000, allow_inf_nan=False)]
@@ -31,10 +31,41 @@ SHORTEST = 8.0  # Pixels; a shorter line or outline cannot be told from its surr
 
 
 class MarkLine(Contract):
-    """A rough level line along the feature in a side or end picture."""
+    """A rough line along the feature in a side or end picture, level unless it is a curve."""
 
     view: Name
     points: Annotated[list[Spot], Field(min_length=2, max_length=50)]
+    curve: bool = False  # Such as the arc that a round rim shows.
+    # Which point of a curve gives the height; a number is its column in the picture file.
+    level_at: Literal["highest", "lowest"] | Pixels = "highest"
+    # Which of the listed edges is meant, if the result lists several.
+    pick: Literal["upper", "lower", "paper"] | None = None
+
+    @model_validator(mode="after")
+    def check(self):
+        columns = [p[0] for p in self.points]
+        if not self.curve and self.level_at != "highest":
+            raise ValueError("Only a curve has a point that gives the height")
+        if self.curve and len(self.points) < 3:
+            raise ValueError("A curve has at least three points")
+        if not isinstance(self.level_at, str) and not (
+            min(columns) <= self.level_at <= max(columns)
+        ):
+            raise ValueError("The point that gives the height lies on the curve")
+        return self
+
+    def level(self, points: np.ndarray) -> float:
+        """The row that gives the height, on a line that was found."""
+        if not self.curve:
+            return float(points[:, 1].mean())
+        if self.level_at == "highest":
+            column = points[points[:, 1].argmin(), 0]
+        elif self.level_at == "lowest":
+            column = points[points[:, 1].argmax(), 0]
+        else:
+            column = np.clip(self.level_at, points[:, 0].min(), points[:, 0].max())
+        near = np.argsort(abs(points[:, 0] - column))[:3]
+        return float(points[near, 1].mean())
 
 
 class Mark(Contract):
@@ -45,7 +76,8 @@ class Mark(Contract):
     side: Side = "inside"  # Whether the lines show the height inside or outside the outline.
     outline: Annotated[list[Spot], Field(max_length=200)] = []
     lines: Annotated[list[MarkLine], Field(max_length=4)] = []
-    reach_px: Annotated[float, Field(ge=3, le=60)] = 25.0  # How far off the marks may be.
+    reach_px: Annotated[float, Field(ge=3, le=60)] = 8.0  # How far off the marks may be.
+    mirror: Slug | None = None  # Name of the same feature on the other side of the vehicle.
     source: Text  # Who marked it.
 
     @model_validator(mode="after")
@@ -89,8 +121,15 @@ def find_marked(
     The marks are given in pixels of the views.
     """
     sizes = sizes or Sizes()
-    if len({mark.name for mark in marks}) != len(marks):
+    named = {mark.name: mark for mark in marks}
+    if len(named) != len(marks):
         raise DepthError("Each mark needs its own name")
+    for mark in marks:
+        twin = named.get(mark.mirror) if mark.mirror else None
+        if mark.mirror and (twin is None or twin is mark or twin.mirror != mark.name):
+            raise DepthError(f"{mark.name} and its mirror must name each other")
+        if twin and twin.side != mark.side:
+            raise DepthError(f"{mark.name} and its mirror must show the same side")
     if not (np.isfinite(agreement_mm) and agreement_mm >= 0):
         raise DepthError("The agreement of the pictures is zero or more millimetres")
     first, others = fit_views(views, sizes, soft_extent)
@@ -110,14 +149,19 @@ def find_marked(
             inside_picture(mark, line.points, fitted[line.view].view)
             if line.view in edges:
                 points = np.array(line.points, float)
-                snaps[mark.name, line.view] = snap_level(edges[line.view], points, mark.reach_px)
+                snap = snap_curve if line.curve else snap_level
+                found = snap(edges[line.view], points, mark.reach_px)
+                snaps[mark.name, line.view] = pick(found, line.pick) if line.pick else found
         if mark.outline:
             inside_picture(mark, mark.outline, first.view)
             points = np.array(mark.outline, float)
             snaps[mark.name, "top"] = snap_outline(edges["top"], points, mark.reach_px)
-        found, feature = measure(mark, snaps, fitted, agreement_mm)
+    helped = use_twins(marks, snaps, fitted)
+    for mark in marks:
+        found, feature = measure(mark, snaps, fitted, agreement_mm, helped)
         marked.append(found)
         features += [feature] if feature else []
+    marked, features = even_out(marked, features)
     points = DepthPoints(
         sizes=sizes,
         agreement_mm=agreement_mm,
@@ -196,7 +240,78 @@ class Placed:
         return self.fitted.data().model_copy(update={"stations": self.stations})
 
 
-def measure(mark: Mark, snaps: dict, fitted: dict[str, Placed], agreement_mm: float):
+def height(picture: Placed, line: MarkLine, place: Place) -> float:
+    row = line.level(place.points)
+    return float(picture.to_mm(np.array([[place.points[:, 0].mean(), row]]))[0, 1])
+
+
+def edge_error(picture: Placed, place: Place) -> float:
+    scale = picture.view.mm_per_pixel * picture.fitted.axes[1].scale
+    return float(np.hypot(place.error, SOFT) * scale)
+
+
+def use_twins(marks: Sequence[Mark], snaps: dict, fitted: dict[str, Placed]) -> set:
+    """Settle an open line by the clear one of its twin, if exactly one listed edge agrees."""
+    named, helped = {mark.name: mark for mark in marks}, set()
+    clear = {key for key, snap in snaps.items() if snap.best}
+    for mark in marks:
+        for line in mark.lines if mark.mirror else ():
+            key, other = (mark.name, line.view), (mark.mirror, line.view)
+            if other not in clear or key not in snaps or snaps[key].status != "ambiguous":
+                continue
+            picture, listed = fitted[line.view], snaps[key].others
+            twin = next(m for m in named[mark.mirror].lines if m.view == line.view)
+            z = height(picture, twin, snaps[other].best)
+            error = edge_error(picture, snaps[other].best)
+            fitting = [
+                p
+                for p in listed
+                if abs(height(picture, line, p) - z) <= np.hypot(error, edge_error(picture, p))
+            ]
+            if len(fitting) == 1:
+                rest = [p for p in listed if p is not fitting[0]]
+                snaps[key] = Snap("snapped", fitting[0], rest)
+                helped.add(key)
+    return helped
+
+
+def even_out(marked: list, features: list) -> tuple[list, list]:
+    """Twins get one height, or stay open if they differ by more than their edge errors."""
+    named, settled = {m.name: m for m in marked}, {}
+    for one in marked:
+        two = named.get(one.mirror)
+        if two is None:
+            settled[one.name] = one
+            continue
+        pairs = [
+            (a, b)
+            for a in one.lines
+            for b in two.lines
+            if a.view == b.view and a.z_mm is not None and b.z_mm is not None
+        ]
+        if not pairs and None not in (one.z_mm, two.z_mm):
+            pairs = [(one, two)]
+        change = {}
+        if pairs:
+            change["mirror_difference_mm"] = max(abs(a.z_mm - b.z_mm) for a, b in pairs)
+        if None not in (one.z_mm, two.z_mm):
+            change["z_mm"] = (one.z_mm + two.z_mm) / 2
+        if one.open in (None, "unmeasured") and any(
+            abs(a.z_mm - b.z_mm) > np.hypot(a.edge_error_mm, b.edge_error_mm) for a, b in pairs
+        ):
+            change |= {"z_mm": None, "edge_error_mm": None, "error_mm": None, "open": "uneven"}
+        settled[one.name] = one.model_copy(update=change)
+    kept = []
+    for feature in features:
+        z = settled[feature.id].z_mm
+        if z is not None:
+            level = feature.levels[0].model_copy(update={"z_mm": z})
+            twin = settled[feature.id].mirror
+            kept.append(feature.model_copy(update={"levels": [level], "pair": twin}))
+    return list(settled.values()), kept
+
+
+def measure(mark: Mark, snaps: dict, fitted: dict[str, Placed], agreement_mm: float, helped: set):
     """One mark in millimetres, and the feature for the generators if all of it is clear."""
     top, outline = snaps.get((mark.name, "top")), []
     ends = None
@@ -211,18 +326,20 @@ def measure(mark: Mark, snaps: dict, fitted: dict[str, Placed], agreement_mm: fl
         if snap is None:  # The picture does not fit the sizes.
             lines.append(
                 result.MarkedLine(
-                    view=line.view, status="missing", z_mm=None, error_mm=None, support=0,
+                    view=line.view, status="missing", chosen_by=None, z_mm=None,
+                    edge_error_mm=None, error_mm=None, support=0,
                     beside_paper=False, others_mm=[],
                 )
             )  # fmt: skip
             continue
         scale = picture.view.mm_per_pixel * picture.fitted.axes[1].scale
-        others = [float(picture.to_mm(place.points)[:, 1].mean()) for place in snap.others]
-        z = error = None
+        others = [height(picture, line, place) for place in snap.others]
+        z = exact = error = by = None
         if snap.best:
             placed = picture.to_mm(snap.best.points)
-            z = float(placed[:, 1].mean())
-            error = float(np.sqrt((snap.best.error**2 + SOFT**2) * scale**2 + agreement_mm**2))
+            z, exact = height(picture, line, snap.best), edge_error(picture, snap.best)
+            error = float(np.hypot(exact, agreement_mm))
+            by = "mirror" if (mark.name, line.view) in helped else "pick" if line.pick else "edge"
             seen.append(
                 result.Candidate(
                     view=line.view, z_mm=z, error_mm=error, shared_axis_difference_mm=None
@@ -237,7 +354,8 @@ def measure(mark: Mark, snaps: dict, fitted: dict[str, Placed], agreement_mm: fl
         )
         lines.append(
             result.MarkedLine(
-                view=line.view, status=snap.status, z_mm=z, error_mm=error,
+                view=line.view, status=snap.status, chosen_by=by, z_mm=z,
+                edge_error_mm=exact, error_mm=error,
                 support=min(support, 1), others_mm=others,
                 beside_paper=bool(snap.best and snap.best.beside_paper),
             )
@@ -256,7 +374,9 @@ def measure(mark: Mark, snaps: dict, fitted: dict[str, Placed], agreement_mm: fl
             reason = "conflict"
         if reason is None:
             level = result.Level(
-                side=mark.side, z_mm=z, error_mm=error, basis="marked", confidence=None,
+                side=mark.side, z_mm=z, error_mm=error,
+                edge_error_mm=min(m.edge_error_mm for m in lines if m.z_mm is not None),
+                basis="marked", confidence=None,
                 seen_in=seen, source=mark.source,
             )  # fmt: skip
     found = result.Marked(
@@ -269,7 +389,10 @@ def measure(mark: Mark, snaps: dict, fitted: dict[str, Placed], agreement_mm: fl
         outline_others_mm=[d * fitted["top"].view.mm_per_pixel for d in top.apart] if top else [],
         lines=lines,
         z_mm=level.z_mm if level else None,
+        edge_error_mm=level.edge_error_mm if level else None,
         error_mm=level.error_mm if level else None,
+        mirror=mark.mirror,
+        mirror_difference_mm=None,
         open=reason,
     )
     if not (level and outline):

@@ -11,15 +11,22 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from .match import DepthError
-from .request import run
+from .request import run, run_grids
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="python -m ves.depth")
     parser.add_argument("--request", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True, help="a new folder")
+    parser.add_argument(
+        "--grids", action="store_true", help="only write enlarged pictures with a grid, for marking"
+    )
     args = parser.parse_args()
     try:
+        if args.grids:
+            written = run_grids(args.request, args.output)
+            print(json.dumps({"status": "pass", "pictures": written}, indent=1))
+            return 0
         found = run(args.request, args.output)
     except (DepthError, ValidationError, OSError) as error:
         print(json.dumps({"status": "fail", "message": str(error)}), file=sys.stderr)

@@ -17,6 +17,7 @@ CLOSER = 0.6  # The same for a place that lies closer to the mark than the best 
 NEARLY = 0.85  # Another place with this share of the best score leaves the mark open.
 APART = 4.0  # Pixels; nearer places are the same edge.
 PARALLEL = 0.5  # Share of an outline that must have another edge beside it to report that edge.
+WHITISH = 0.12  # Nearly the brightness of the paper.
 STEEPEST = 0.05  # Rise over run that a level line may have in a picture.
 
 
@@ -29,6 +30,8 @@ class Place:
     score: float
     error: float = 0.0  # Pixels across the line, one standard deviation.
     near: float = 1.0  # 1 at the mark itself, falling with the distance from it.
+    strength: float = 0.0  # Usual strength of the edge itself.
+    ghost: bool = False  # Nearly white on both sides.
     beside_paper: bool = False  # An outer edge, or something seen through an opening.
 
 
@@ -97,23 +100,28 @@ class Edges:
         k = max(int(np.argmax(values < half)), 1) if inside < self.paper else first
         return float(offsets[k]) if abs(offsets[k]) <= most else None
 
-    def strip_width(self, points: np.ndarray, across: np.ndarray) -> float:
-        """Width in pixels of a strip along a line that is brighter or darker than both sides."""
+    def strip(self, points: np.ndarray, across: np.ndarray) -> tuple[float, float]:
+        """Middle and width, across a line, of a strip brighter or darker than both sides."""
         offsets = np.arange(-8, 8.25, 0.25)
         values = self.profile(points, across, offsets)
-        middle = len(offsets) // 2
-        sides = values[: middle - 12].mean(), values[middle + 13 :].mean()
-        here = values[middle - 2 : middle + 3].mean()
-        if (here - sides[0]) * (here - sides[1]) <= 0:
-            return 0.0  # A step.
-        side = min(sides, key=lambda v: abs(here - v))
-        if abs(here - side) < self.unlike:
-            return 0.0
-        beyond = abs(values - side) < abs(here - side) / 2
-        left = np.flatnonzero(beyond[:middle])
-        right = np.flatnonzero(beyond[middle:])
-        start = offsets[left[-1]] if len(left) else -8.0
-        return float((offsets[middle + right[0]] if len(right) else 8.0) - start)
+        middle, best = len(offsets) // 2, (self.unlike, 0.0, 0.0)
+        for sign in (1, -1):
+            line = sign * values
+            k = middle - 8 + int(np.argmax(line[middle - 8 : middle + 9]))  # Within two pixels.
+            side = max(line[k - 20 : k - 11].mean(), line[k + 12 : k + 21].mean())
+            higher = line[k] - side
+            if higher > best[0]:
+                low = line < side + higher / 2
+                left, right = np.flatnonzero(low[:k]), np.flatnonzero(low[k:])
+                start = offsets[left[-1]] if len(left) else -8.0
+                end = offsets[k + right[0]] if len(right) else 8.0
+                best = (higher, float(start + end) / 2, float(end - start))
+        return best[1], best[2]
+
+    def ghost(self, points: np.ndarray, across: np.ndarray) -> bool:
+        """Whether a line has nearly white on both sides, like a soft shadow on the paper."""
+        values = self.profile(points, across, np.arange(-4, 4.5, 0.5))
+        return bool(values.min() > self.paper - WHITISH)
 
 
 def soft_extent(view: View, faces, dark) -> tuple | None:
@@ -162,6 +170,9 @@ def choose(places: list[Place], distance) -> Snap:
         if all(distance(place, other) > APART for other in kept):
             kept.append(place)
     kept = [p for p in kept if p.support >= LEAST_SUPPORT]
+    # A faint line in the white is no edge if there is a far stronger one.
+    strongest = max((p.strength for p in kept), default=0.0)
+    kept = [p for p in kept if not (p.ghost and p.strength < strongest / 4)]
     if not kept:
         return Snap("faint", None, ranked[:1])
     # A strong edge does not win over a weaker one that lies closer to the mark.
@@ -215,14 +226,96 @@ def snap_level(edges: Edges, points: np.ndarray, reach: float) -> Snap:
         line = np.column_stack([columns, row + shift + tilt * (columns - middle)])
         paper = edges.paper_edge(line, across, 5.0)
         if paper is None:
-            error = float(np.hypot(spread(edges, line), edges.strip_width(line, across) / 2))
+            error = spread(edges, line)
+            beside, width = edges.strip(line, across)
+            line, error = line + beside * across, float(np.hypot(error, width / 2))
         else:
             line = line + paper * across
             error = spread(edges, line)
         near = float(np.exp(-0.5 * (shift / (1.2 * reach)) ** 2))
         share = float(best[k])
-        places.append(Place(line, share, share * near, error, near, paper is not None))
+        sides = np.broadcast_to(across, line.shape)
+        places.append(
+            Place(
+                line,
+                share,
+                share * near,
+                error,
+                near,
+                float(np.median(edges.strength(line, sides))),
+                edges.ghost(line, sides),
+                paper is not None,
+            )
+        )
     return choose(places, lambda p, q: abs(p.points[:, 1].mean() - q.points[:, 1].mean()))
+
+
+def snap_curve(edges: Edges, points: np.ndarray, reach: float) -> Snap:
+    """An open curve, such as the arc of a round rim: moved, bent more or less, then fitted."""
+    line = resample(points, False)
+    middle, across = line.mean(axis=0), normals(line, closed=False)
+    steps = np.arange(-reach, reach + 0.5, 1.0)
+    moves = np.array([(c, r, b) for c in steps[::2] for r in steps for b in (0.6, 0.8, 1, 1.25)])
+
+    def moved(p):
+        p = np.asarray(p, float)
+        bent = np.stack([np.ones_like(p[..., 2]), p[..., 2]], -1)
+        return middle + p[..., None, :2] + (line - middle) * bent[..., None, :]
+
+    support = np.concatenate(
+        [
+            edges.at(where, np.broadcast_to(across, where.shape)).mean(axis=-1)
+            for where in (moved(part) for part in np.array_split(moves, len(moves) // 500 + 1))
+        ]
+    )
+    near = np.exp(-0.5 * np.sum((moves[:, :2] / (1.2 * reach)) ** 2, axis=1))
+
+    def distance(a, b):
+        gap, _ = spatial.cKDTree(resample(b.points, False, 0.5)).query(a.points)
+        return float(np.percentile(gap, 80))
+
+    places: list[Place] = []
+    for k in np.argsort(-support * near)[:60]:
+        place = Place(moved(moves[k]), 0.0, 0.0, near=float(near[k]))
+        for most in (3.0, 2.0):
+            place = follow(edges, place, most, closed=False)
+        if any(distance(place, other) <= 1 for other in places):
+            continue
+        sides = normals(place.points, closed=False)
+        paper = edges.paper_edge(place.points, sides, 5.0)
+        pieces = np.array_split(np.arange(len(sides)), max(len(sides) // 8, 1))
+        strips = np.array([edges.strip(place.points[i], sides[i]) for i in pieces])
+        width = float(np.median(strips[:, 1]))
+        beside = np.interp(np.arange(len(sides)), [i.mean() for i in pieces], strips[:, 0])
+        places.append(
+            replace(
+                place,
+                points=place.points
+                + (beside if paper is None else beside * 0 + paper)[:, None] * sides,
+                score=place.support * place.near,
+                error=0.5 if paper is not None else float(np.hypot(0.5, width / 2)),
+                strength=float(np.median(edges.strength(place.points, sides))),
+                ghost=edges.ghost(place.points, sides),
+                beside_paper=paper is not None,
+            )
+        )
+    return choose(places, distance)
+
+
+def pick(snap: Snap, wanted: str) -> Snap:
+    """The listed edge that the mark asks for, if it is clear which one that is."""
+    listed = [snap.best, *snap.others] if snap.best else snap.others
+    if snap.status == "faint":
+        return snap
+    if wanted == "paper":
+        fitting = [p for p in listed if p.beside_paper]
+        if len(fitting) != 1:
+            return Snap("ambiguous", None, listed)
+        chosen = fitting[0]
+    else:
+        order = sorted(listed, key=lambda p: p.points[:, 1].mean())
+        chosen = order[0] if wanted == "upper" else order[-1]
+    return Snap("snapped", chosen, [p for p in listed if p is not chosen])
 
 
 def spread(edges: Edges, line: np.ndarray) -> float:
@@ -242,8 +335,12 @@ def spread(edges: Edges, line: np.ndarray) -> float:
     return float(np.hypot(0.4, np.std(pieces) / np.sqrt(len(pieces))))
 
 
-def normals(ring: np.ndarray) -> np.ndarray:
-    along = np.roll(ring, -2, axis=0) - np.roll(ring, 2, axis=0)
+def normals(ring: np.ndarray, closed: bool = True) -> np.ndarray:
+    if closed:
+        along = np.roll(ring, -2, axis=0) - np.roll(ring, 2, axis=0)
+    else:
+        padded = np.pad(ring, ((2, 2), (0, 0)), mode="edge")
+        along = padded[4:] - padded[:-4]
     along = along / np.maximum(np.hypot(*along.T), 1e-9)[:, None]
     return np.column_stack([along[:, 1], -along[:, 0]])
 
@@ -327,10 +424,10 @@ def parallel(edges: Edges, place: Place, reach: float) -> list[tuple[Place, floa
     return [(line, abs(offset)) for line, offset in found]
 
 
-def follow(edges: Edges, place: Place, most: float = 6.0) -> Place:
-    """Let each piece of an outline move across itself to the edge, without jumps."""
+def follow(edges: Edges, place: Place, most: float = 6.0, closed: bool = True) -> Place:
+    """Let each piece of a line move across itself to the edge, without jumps."""
     ring = place.points
-    across = normals(ring)
+    across = normals(ring, closed)
     offsets = np.arange(-most, most + 0.25, 0.5)
     grid = ring[None] + offsets[:, None, None] * across[None]
     wide = np.broadcast_to(across, grid.shape)
@@ -338,7 +435,9 @@ def follow(edges: Edges, place: Place, most: float = 6.0) -> Place:
     strength = edges.strength(grid, wide)
     strength = strength / np.maximum(strength.max(axis=0), edges.usual)  # Its peak, not its size.
     jump = 0.3 * (offsets[:, None] - offsets[None]) ** 2
-    cost = -np.concatenate([strength, strength], axis=1)  # Twice round, so that the ends meet.
+    cost = -strength
+    if closed:  # Twice round, so that the ends meet.
+        cost = np.concatenate([cost, cost], axis=1)
     total, back = cost[:, 0], []
     for column in cost.T[1:]:
         ways = total[None] + jump
@@ -348,7 +447,9 @@ def follow(edges: Edges, place: Place, most: float = 6.0) -> Place:
     for step in reversed(back):
         path.append(int(step[path[-1]]))
     count = len(ring)
-    chosen = np.roll(np.array(path[::-1])[count // 2 : count // 2 + count], count // 2)
+    chosen = np.array(path[::-1])
+    if closed:
+        chosen = np.roll(chosen[count // 2 : count // 2 + count], count // 2)
     moved = ring + offsets[chosen][:, None] * across
     share = float(sure[chosen, np.arange(count)].mean())
     return replace(place, points=moved, support=share)

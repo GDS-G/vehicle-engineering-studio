@@ -63,7 +63,13 @@ With `marks` the tool measures only the marked features. All points are column a
   {"name": "vent", "means": "upper rim of the vent", "source": "Marked by an AI", "side": "inside",
    "outline": [[210, 120], [330, 120], [330, 190], [210, 190]],
    "lines": [{"view": "left", "points": [[212, 560], [328, 561]]}],
-   "reach_px": 25}
+   "reach_px": 8},
+  {"name": "tower-left", "mirror": "tower-right", "means": "rim of the tower", "source": "Marked by an AI",
+   "lines": [{"view": "front", "points": [[95, 640], [110, 632], [126, 641]], "curve": true,
+              "level_at": "highest"}]},
+  {"name": "tower-right", "mirror": "tower-left", "means": "rim of the tower", "source": "Marked by an AI",
+   "lines": [{"view": "front", "points": [[204, 641], [220, 632], [235, 640]], "curve": true,
+              "level_at": "highest"}]}
 ],
 "stations": [
   {"axis": "x", "written_mm": 350, "pixels": {"top": 520, "left": 521}}
@@ -72,26 +78,39 @@ With `marks` the tool measures only the marked features. All points are column a
 
 - `lines` hold a level line where a side or end picture shows the same edge. `side` says whether that
   is the height inside or outside the outline. Two views from different directions are safer than one.
-- `reach_px` is how far off the marks may be.
+- `reach_px` is how far off the marks may be, 8 if it is not given. On detailed art a larger value
+  leaves most marks open, because it always holds several edges.
+- `curve` is for an arc, such as a round rim. A level line would slide along it. `level_at` says which
+  point gives the height: `highest`, `lowest` or a column of the file. If the rim is drawn as an
+  ellipse, as seen a little from above, its two ends show its true height, not its highest point.
+- `pick` chooses between the edges that the result lists: `upper`, `lower` or `paper` for the one
+  beside white. Use it after a first run, when the check picture shows which one is right.
+- `mirror` names the same feature on the other side of the vehicle; both must name each other.
 - `stations` are places between the ends with a written coordinate, such as the axles. Give them for
   every view that is stretched unevenly. They work with marks only.
 - Without an outline a mark gives its height in `marks`, but no feature for the generators.
 
 Work in rounds:
 
-1. Mark roughly and run the tool.
-2. Look at every `check-<view>.png`. Orange is the mark, green the edge that was found, red are edges
+1. Write a request with the pictures and run it with `--grids`. This only writes enlarged parts of
+   each picture with a grid in the pixels of the file. Read the marks there, within 4 to 8 pixels.
+2. Run the tool with the marks.
+3. Look at every `check-<view>.png`. Orange is the mark, green the edge that was found, red are edges
    between which the tool could not decide, and blue other edges within reach of the mark. Check that green lies on the edge that `means` names.
    "another edge near" means that a rough mark cannot tell the green and the blue edge apart; the
    heights are in `others_mm`, the distances of outlines in `outline_others_mm`. "beside white" warns of another edge seen through an opening, such as a rear window behind the
    windshield.
-3. Move the marks to within a few pixels, set `reach_px` to about 8, and run again.
+4. Correct the marks, add `pick` where two edges are listed, and run again.
 
-The check pictures contain the art, so they are as private as the art.
+`edge_error_mm` says how exactly an edge is known in a picture. `error_mm` adds `agreement_mm`, how far
+the pictures may disagree.
+
+The grids and check pictures contain the art, so they are as private as the art.
 
 | `open` of a mark | Meaning |
 |---|---|
 | `conflict` | The pictures show different heights |
+| `uneven` | Mirrored features differ by more than their edge errors, so one of them is wrong |
 | `misplaced` | A line lies beside the outline, so the marks do not show the same feature |
 | `unmeasured` | No clear edge near any line; `status` of each line says why |
 

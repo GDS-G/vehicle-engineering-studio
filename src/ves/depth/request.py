@@ -12,7 +12,7 @@ from pydantic import Field, model_validator
 
 from ves.assembly import Contract, Coordinate, Text
 
-from .check import draw_checks
+from .check import draw_checks, draw_grids
 from .guided import Mark, Station, find_marked
 from .match import DepthError, find_points
 from .result import Decision, DepthPoints, Name, Size, Sizes
@@ -100,9 +100,12 @@ def in_view(mark: Mark, pictures: list[PictureFile]) -> Mark:
             raise DepthError(f"{mark.name} has a point outside the {view} view")
         return [(c - left, r - top) for c, r in points]
 
-    lines = [
-        line.model_copy(update={"points": shift(line.points, line.view)}) for line in mark.lines
-    ]
+    lines = []
+    for line in mark.lines:
+        change = {"points": shift(line.points, line.view)}
+        if not isinstance(line.level_at, str):
+            change["level_at"] = line.level_at - corner.get(line.view, (0, 0))[0]
+        lines.append(line.model_copy(update=change))
     return mark.model_copy(update={"outline": shift(mark.outline, "top"), "lines": lines})
 
 
@@ -118,6 +121,20 @@ def station_in_view(station: Station, pictures: list[PictureFile]) -> Station:
         if pixels[view] < 0:
             raise DepthError(f"A station lies outside the {view} view")
     return station.model_copy(update={"pixels": pixels})
+
+
+def run_grids(path: Path, output: Path) -> list[str]:
+    """Write enlarged parts of each picture with a grid in the pixels of its file."""
+    request = Request.model_validate_json(path.read_bytes())
+    check_output(request, output)
+    images = {}
+    for entry in request.pictures:
+        view, _ = read_picture(entry, path.parent)
+        images |= draw_grids(view, entry.box[:2] if entry.box else (0, 0))
+    output.mkdir(parents=True)
+    for name, image in images.items():
+        image.save(output / f"{name}.png")
+    return list(images)
 
 
 def run(path: Path, output: Path) -> DepthPoints:
