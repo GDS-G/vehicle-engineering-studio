@@ -210,10 +210,13 @@ class CommandResult(Contract):
 
 
 class ProjectSummary(Contract):
-    """revision is the current one. Read the snapshot for the design."""
+    """revision is the current one. Read the snapshot for the design.
+
+    A null name means that the stored creation request is damaged. The project may still open.
+    """
 
     project_id: UUID
-    name: Label
+    name: Label | None
     revision: int
 
 

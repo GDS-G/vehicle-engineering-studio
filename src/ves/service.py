@@ -80,17 +80,30 @@ TABLES = """
 """
 
 
-# Receipts name the command behind each older revision. Nothing recorded its time.
-FILL_REVISION_LOG = """
-    INSERT OR IGNORE INTO revision_log
-    SELECT project_id, revision,
-        coalesce(operation, CASE revision WHEN 0 THEN 'create_project' END), NULL
-    FROM revision_data LEFT JOIN (
-        SELECT project_id,
-            CASE WHEN json_valid(result) THEN json_extract(result, '$.new_revision') END revision,
-            CASE WHEN json_valid(request) THEN json_extract(request, '$.operation') END operation
-        FROM receipts) USING (project_id, revision)
-"""
+# Receipts name the command behind each older revision. Nothing recorded its time. Every lookup uses
+# a full key, so the work grows with the number of rows and not with its square.
+FILL_REVISION_LOG = (
+    """INSERT OR IGNORE INTO revision_log
+       SELECT project_id, revision, operation, NULL FROM (
+           SELECT project_id,
+               CASE WHEN json_valid(result)
+                   THEN json_extract(result, '$.new_revision') END revision,
+               CASE WHEN json_valid(request)
+                   THEN json_extract(request, '$.operation') END operation
+           FROM receipts) named
+       WHERE EXISTS (SELECT 1 FROM revision_data d
+           WHERE d.project_id=named.project_id AND d.revision=named.revision)""",
+    """INSERT OR IGNORE INTO revision_log
+       SELECT project_id, revision, CASE revision WHEN 0 THEN 'create_project' END, NULL
+       FROM revision_data""",
+)
+
+
+def stored_name(create_request: bytes) -> str | None:
+    try:
+        return CreateProject.model_validate_json(create_request).name
+    except ValidationError:
+        return None
 
 
 def page_size(limit: int) -> int:
@@ -253,7 +266,8 @@ class ProjectService:
             for project_id, head in db.execute("SELECT id,revision FROM projects").fetchall():
                 self._migrate_project(db, project_id, head)
             db.execute("DROP TABLE revisions")
-        db.execute(FILL_REVISION_LOG)
+        for statement in FILL_REVISION_LOG:
+            db.execute(statement)
         db.execute(f"PRAGMA user_version={STORE_VERSION}")
         db.commit()
         if old:
@@ -392,11 +406,14 @@ class ProjectService:
         """Ordered by ID. For the next page, pass the last ID received as after."""
         with self._connect() as db:
             rows = db.execute(
-                """SELECT id,json_extract(create_request,'$.name'),revision FROM projects
+                """SELECT id,CAST(create_request AS BLOB),revision FROM projects
                    WHERE id>? ORDER BY id LIMIT ?""",
                 (str(after or ""), page_size(limit)),
             ).fetchall()
-        return [ProjectSummary(project_id=i, name=name, revision=head) for i, name, head in rows]
+        return [
+            ProjectSummary(project_id=i, name=stored_name(request), revision=head)
+            for i, request, head in rows
+        ]
 
     def list_revisions(
         self, project_id: UUID, limit: int = 100, before: int | None = None

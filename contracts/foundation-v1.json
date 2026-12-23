@@ -2925,13 +2925,20 @@
     },
     "ProjectSummary": {
       "additionalProperties": false,
-      "description": "revision is the current one. Read the snapshot for the design.",
+      "description": "revision is the current one. Read the snapshot for the design.\n\nA null name means that the stored creation request is damaged. The project may still open.",
       "properties": {
         "name": {
-          "maxLength": 160,
-          "minLength": 1,
-          "title": "Name",
-          "type": "string"
+          "anyOf": [
+            {
+              "maxLength": 160,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Name"
         },
         "project_id": {
           "format": "uuid",

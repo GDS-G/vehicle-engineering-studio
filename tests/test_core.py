@@ -850,3 +850,62 @@ def test_older_revisions_keep_their_operation_without_a_time(service, tmp_path, 
     opened.submit(checkpoint(pid, base=2, key="third"))
     newest = ProjectService(root).list_revisions(pid, 1)[0]
     assert newest.operation == "create_checkpoint" and newest.created_at
+
+
+def test_filling_the_revision_log_takes_work_in_proportion(service):
+    """Counts SQLite instructions, which do not depend on the speed of the machine."""
+
+    def work(count):
+        pid = str(
+            service.create_project(CreateProject(name="Big", creation_key=str(count))).project_id
+        )
+        steps = [0]
+
+        def tick():
+            steps[0] += 1
+
+        with service._connect() as db:
+            revisions = range(1, count + 1)
+            db.executemany(
+                "INSERT INTO revision_data VALUES (?,?,x'00','')", [(pid, r) for r in revisions]
+            )
+            request = json.dumps({"operation": "define_part"})
+            db.executemany(
+                "INSERT INTO receipts VALUES (?,?,?,?)",
+                [
+                    (pid, str(r), request, json.dumps({"new_revision": r}))
+                    for r in revisions
+                    if r % 9
+                ],
+            )
+            db.execute("UPDATE projects SET revision=? WHERE id=?", (count, pid))
+            db.execute("DROP TABLE revision_log")
+            db.commit()
+            db.set_progress_handler(tick, 1000)
+            service._migrate(db)
+            db.set_progress_handler(None, 0)
+            found = dict(
+                db.execute("SELECT revision,operation FROM revision_log WHERE project_id=?", (pid,))
+            )
+            db.execute("DELETE FROM revision_data")
+            db.execute("DELETE FROM receipts")
+        assert found == {0: "create_project"} | {
+            r: "define_part" if r % 9 else None for r in revisions
+        }
+        return steps[0]
+
+    small, large = work(500), work(4000)
+    assert large < small * 16, (small, large)  # Eight times the rows. A square would be 64.
+
+
+@pytest.mark.parametrize(
+    "damaged", ["'{'", "'[]'", """'{"name":7,"creation_key":"d"}'""", "CAST(x'7bff7d' AS TEXT)"]
+)
+def test_project_with_a_damaged_name_is_still_listed(service, damaged):
+    healthy = project(service).project_id
+    broken = service.create_project(CreateProject(name="Broken", creation_key="d")).project_id
+    with service._connect() as db:
+        db.execute(f"UPDATE projects SET create_request={damaged} WHERE id=?", (str(broken),))
+    names = {p.project_id: p.name for p in service.list_projects()}
+    assert names == {healthy: service.get_project(healthy).name, broken: None}
+    assert service.get_project(broken).name == "Broken"
