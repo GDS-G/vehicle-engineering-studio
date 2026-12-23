@@ -1,0 +1,37 @@
+{
+  "task_id": "VES-0005",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Shared checkpoint VES-0005-PR11-Retest2-20261223. Retested PR 11 at 0b6ea4f: pass, J11-1 to J11-6 fixed; J11-7 low is new.",
+    "No reviewed branch was edited."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0005-addendum-pr11-retest.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest at PR 11 head (161), plus version, missing output, damaged store, timed kill and full disk probes",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Same-model review; owner acceptance is open.",
+    "Runner kills around a job commit are covered by the author tests, not by a separate probe."
+  ],
+  "next_action": "Owner acceptance. PR 12 regenerates contract types when PR 11 merges. Reviewer retests on request.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "ed5d66d4-8035-4eac-9d4f-ab6149b4c418",
+  "timestamp_utc": "2026-12-23T03:01:51.304660+00:00",
+  "branch": "claude/qa/ves-0005-foundation-review",
+  "source_sha": "650a9ff78abb4c99cbad0dbc43c46fc7a669c60b",
+  "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
