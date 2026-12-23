@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Shared checkpoint VES-0023-PR29-RETEST-20261223. PR 29 at 0d2a3ac456a519c8370b43eacebc98ff9664ed4b: D29-1 and D29-2 are fixed and the code passes. The merge waits for green CI.",
+    "D29-3, low: an older browser test fails when a job finishes quickly.",
+    "PR 31 at 460fb426004dc632de564400fc39d9ee713b57d2 confirmed after its merge."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr29-review.md",
+    "docs/reviews/VES-0023-pr31-review.md"
+  ],
+  "tests": [
+    {
+      "command": "PR 29 retest: build, 20 unit tests, 15 browser tests and the reviewer's own browser checks",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "PR 29: generation steps test with a 3 s pause between its two jobs",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "K27-1 stays open in PR 27."
+  ],
+  "next_action": "VES_Desktop_Studio reorders the two jobs in the test. The reviewer compares that change, then retests PR 27 and reviews VES-0020.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "d60e6ed1-5402-4093-8e9f-2e336d6bb77e",
+  "timestamp_utc": "2026-12-23T07:48:23.354639+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "89d69bb1a193a138a6eab7217a42c676fe856121",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
