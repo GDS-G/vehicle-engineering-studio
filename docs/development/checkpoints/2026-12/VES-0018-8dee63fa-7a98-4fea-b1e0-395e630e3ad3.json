@@ -1,0 +1,45 @@
+{
+  "task_id": "VES-0018",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "Lead integration of the preliminary_test purpose from VES-0022 into the CAD parent and main.",
+    "Takes only commit 4cb50b68dacc8c12a0ad80b1deeb99fea3fb5624 of PR 27, which passed independent review. The later bounds change in PR 27 is left out because its review asked for changes (K27-1)."
+  ],
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/cad/test_cad_recipes.py tests/cad/test_cad_jobs.py on the merged tree, Linux: 67 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Tauri shell (ubuntu) on 4cb50b6: hung in a system package install; the other seven GitHub checks passed, and this job passed on the later PR 27 head",
+      "result": "blocked"
+    },
+    {
+      "command": "Merged tree: CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "Reported bounds can still be too large for some cut curved shapes",
+    "The shape check can refuse a correct cut when a sample point lies almost on the skin; found in a private test, fix assigned to VES-0022"
+  ],
+  "next_action": "Merge into main when CI passes, then update the generator and core parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "8dee63fa-7a98-4fea-b1e0-395e630e3ad3",
+  "timestamp_utc": "2026-12-23T07:28:37.238443+00:00",
+  "branch": "claude/cad/parent",
+  "source_sha": "9db2044327d8d109131fb5b70239dde26f026f85",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

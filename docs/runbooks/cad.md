@@ -3,8 +3,18 @@
 Work M03-02 / VES-0006. A recipe is typed JSON describing one part. The worker builds it with
 build123d/OCP in a separate process, writes STEP and BREP, reads both back and compares them.
 
-Only `"purpose": "synthetic_test"` is accepted. Vehicle geometry stays blocked until the owner
-approves source references. The box, rim and loft use invented dimensions, not Kaito Lumi data.
+Every recipe states its `purpose`. Two are accepted:
+
+| Purpose | Use |
+| --- | --- |
+| `synthetic_test` | Invented dimensions, such as the box, rim and loft fixtures |
+| `preliminary_test` | Dimensions from drawings that are not final. For local tests only |
+
+Neither is approved vehicle geometry. That stays blocked until the owner approves source references.
+The purpose is in `recipe.json`, `report.json` and the job report. In `part.json`, and so in the
+project, the `provenance` of a preliminary part starts with `PRELIMINARY TEST.` A synthetic part has no
+such label. The same recipe under another purpose is another recipe, so it needs a new part revision.
+Do not commit preliminary recipes or parts: the repository is public.
 
 ## Commands
 
@@ -197,7 +207,8 @@ other platforms or versions; compare geometry within tolerance instead.
 
 ## Not covered
 
-- STEP files carry the slug only. Part ID and revision are in `part.json`.
+- STEP and BREP files do not carry the purpose, part ID or revision; STEP has the slug only. Keep
+  `part.json` with them, because a preliminary STEP file alone looks like any other.
 - A union tool lying wholly inside its target has no effect and gives no warning.
 - `python -m ves.cad` does not stop two recipes using one part ID and revision. Only jobs do.
 - Some valid Booleans on tangent or equal curved shapes are refused, most often as `boolean_mismatch`
