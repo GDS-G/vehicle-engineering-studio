@@ -1,5 +1,6 @@
 import hashlib
 import json
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -454,57 +455,91 @@ def test_file_size_limit_during_backup_leaves_nothing(old_root):
 
 
 DAMAGE = {
-    "truncated": "UPDATE revisions SET snapshot=substr(snapshot,1,40) WHERE revision=?",
-    "not-utf8": "UPDATE revisions SET snapshot=CAST(x'7bff7d' AS TEXT) WHERE revision=?",
-    "not-a-snapshot": "UPDATE revisions SET snapshot='{}' WHERE revision=?",
-    "wrong-row": "UPDATE revisions SET snapshot=(SELECT snapshot FROM revisions) WHERE revision=?",
-    "missing": "DELETE FROM revisions WHERE revision=?",
+    "truncated": "UPDATE revisions SET snapshot=substr(snapshot,1,40)",
+    "not-utf8": "UPDATE revisions SET snapshot=CAST(x'7bff7d' AS TEXT)",
+    "not-a-snapshot": "UPDATE revisions SET snapshot='{}'",
+    "another-revision": "UPDATE revisions SET snapshot=json_set(snapshot,'$.revision',9)",
+    "missing": "DELETE FROM revisions",
 }
 
 
-@pytest.mark.parametrize("revision", [1, 2], ids=["old", "latest"])
+@pytest.mark.parametrize("revision", [1, 2])
 @pytest.mark.parametrize("damage", DAMAGE)
-def test_damaged_old_revision_does_not_block_migration(service, tmp_path, damage, revision):
-    healthy = service.create_project(CreateProject(name="Healthy", creation_key="healthy"))
+def test_damaged_old_revision_stops_the_upgrade_safely(service, tmp_path, damage, revision):
     pid = project(service).project_id
-    commands = [checkpoint(pid), checkpoint(pid, 1, "second")]
-    expected = [service.submit(c).snapshot for c in commands]
+    for base in range(2):
+        service.submit(checkpoint(pid, base, f"k{base}"))
     root = tmp_path / "old"
     old_store(service, root, 1)
-    with sqlite3.connect(root / "projects.sqlite") as db:
-        before = db.execute(
-            "SELECT CAST(snapshot AS BLOB) FROM revisions WHERE project_id=? AND revision=0",
-            (str(pid),),
-        ).fetchone()[0]
-        db.execute(f"{DAMAGE[damage]} AND project_id=?", (revision, str(pid)))
+    db = sqlite3.connect(root / "projects.sqlite")
+    db.execute(f"{DAMAGE[damage]} WHERE revision=?", (revision,))
+    db.commit()
+    before = list(db.iterdump()) if damage != "not-utf8" else None
     db.close()
 
-    opened = ProjectService(root)
-    assert store_version(root)[0] == 3
-    assert opened.get_project(healthy.project_id) == healthy
-    with opened._connect() as db:
-        assert read_revision(db, str(pid), 0).encode() == before
-    with pytest.raises(DomainError) as error:
-        opened.get_project(pid, revision)
-    assert error.value.code == ("not_found" if damage == "missing" else "revision_corrupt")
-    assert opened.get_project(pid, 3 - revision) == expected[2 - revision]
-    # The receipt still has its own copy, so an old retry replays the right result.
-    replay = opened.submit(commands[revision - 1])
-    assert replay.replayed and replay.snapshot == expected[revision - 1]
+    with pytest.raises(DomainError, match=f"{pid} revision {revision} ") as error:
+        ProjectService(root)
+    assert (error.value.code, error.value.status) == ("revision_corrupt", 409)
+    found, tables = store_version(root)
+    assert found == 1 and "revisions" in tables and "revision_data" not in tables
+    if before:
+        db = sqlite3.connect(root / "projects.sqlite")
+        assert list(db.iterdump()) == before
+        db.close()
 
 
-def test_unreadable_latest_snapshot_names_its_project(old_root):
-    """Valid JSON for the right row, but not a valid snapshot, so its identities are unknown."""
+def test_invalid_latest_snapshot_stops_the_upgrade_safely(old_root):
+    """Readable JSON for the right revision, but not a valid project."""
     root, pid = old_root
     db = sqlite3.connect(root / "projects.sqlite")
     db.execute("UPDATE revisions SET snapshot=json_set(snapshot,'$.name',7) WHERE revision=1")
     db.commit()
     db.close()
-    with pytest.raises(DomainError, match=f"{pid} revision 1") as error:
+    with pytest.raises(DomainError, match=f"{pid} revision 1 is not a valid snapshot"):
         ProjectService(root)
-    assert error.value.code == "revision_corrupt"
-    found, tables = store_version(root)
-    assert found == 1 and "revisions" in tables
+    assert store_version(root)[0] == 1
+
+
+def test_damaged_old_receipt_stops_the_upgrade_safely(old_root):
+    root, pid = old_root
+    db = sqlite3.connect(root / "projects.sqlite")
+    db.execute("UPDATE receipts SET result='{'")
+    db.commit()
+    db.close()
+    with pytest.raises(DomainError, match=f"{pid} receipt 'checkpoint' is damaged"):
+        ProjectService(root)
+    assert store_version(root)[0] == 1
+
+
+def test_documented_restore_after_a_killed_process(old_root):
+    """The steps in ADR-007. The killed process leaves a -wal file that must not be reused."""
+    root, pid = old_root
+    script = (
+        "import os, sys, pathlib; from uuid import UUID; from ves.contracts import Command\n"
+        "from ves.service import ProjectService\n"
+        "service = ProjectService(pathlib.Path(sys.argv[1]))\n"
+        "with service._connect() as reader:\n"
+        "    reader.execute('BEGIN'); reader.execute('SELECT * FROM projects').fetchall()\n"
+        "    service.submit(Command(project_id=UUID(sys.argv[2]), base_revision=1,\n"
+        "        idempotency_key='late', operation='create_checkpoint', args={'label': 'Late'}))\n"
+        "    os._exit(9)"
+    )
+    done = subprocess.run([sys.executable, "-c", script, str(root), str(pid)], timeout=30)
+    assert done.returncode == 9
+    assert (root / "projects.sqlite-wal").stat().st_size > 0
+    aside = root / "aside"
+    aside.mkdir()
+    for name in ("projects.sqlite", "projects.sqlite-wal", "projects.sqlite-shm"):
+        if (root / name).exists():
+            (root / name).rename(aside / name)
+    shutil.copy(root / "projects.v1.backup.sqlite", root / "projects.sqlite")
+
+    db = sqlite3.connect(root / "projects.sqlite")
+    assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+    db.close()
+    assert_untouched(root, pid)
+    # The replaced store was moved, not lost.
+    assert ProjectService(aside).get_project(pid).revision == 2
 
 
 def open_together(root, count):

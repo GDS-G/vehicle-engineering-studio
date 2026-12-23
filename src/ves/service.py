@@ -74,12 +74,10 @@ TABLES = """
 """
 
 
-def write_revision(db, project_id: str, revision: int, data: bytes, intact: bool = True):
-    """Damaged old data is kept without a digest, so every read reports revision_corrupt."""
-    digest = hashlib.sha256(data).hexdigest() if intact else ""
+def write_revision(db, project_id: str, revision: int, data: bytes):
     db.execute(
         "INSERT INTO revision_data VALUES (?,?,?,?)",
-        (project_id, revision, zlib.compress(data), digest),
+        (project_id, revision, zlib.compress(data), hashlib.sha256(data).hexdigest()),
     )
 
 
@@ -93,6 +91,11 @@ def is_snapshot_of(data: bytes, project_id: str, revision: int) -> bool:
         project_id,
         revision,
     )
+
+
+def not_upgraded(project_id: str, what: str) -> DomainError:
+    message = f"Store not upgraded and not changed: project {project_id} {what}"
+    return DomainError("revision_corrupt", message, 409)
 
 
 def read_revision(db, project_id: str, revision: int) -> str:
@@ -209,8 +212,8 @@ class ProjectService:
         for statement in TABLES.split(";"):
             db.execute(statement)
         if old:
-            for (project_id,) in db.execute("SELECT id FROM projects").fetchall():
-                self._migrate_project(db, project_id)
+            for project_id, head in db.execute("SELECT id,revision FROM projects").fetchall():
+                self._migrate_project(db, project_id, head)
             db.execute("DROP TABLE revisions")
         db.execute(f"PRAGMA user_version={STORE_VERSION}")
         db.commit()
@@ -237,44 +240,43 @@ class ProjectService:
                 staging.with_name(staging.name + suffix).unlink(missing_ok=True)
 
     @staticmethod
-    def _migrate_project(db, project_id: str):
-        """Copy every revision byte for byte. A damaged one stays damaged and blocks no other."""
-        latest = None
-        for revision, data in db.execute(
+    def _migrate_project(db, project_id: str, head: int):
+        """Copy every revision byte for byte. Damaged history stops the whole upgrade."""
+        rows = db.execute(
             """SELECT revision,CAST(snapshot AS BLOB) FROM revisions
                WHERE project_id=? ORDER BY revision""",
             (project_id,),
-        ):
-            intact = is_snapshot_of(data, project_id, revision)
-            write_revision(db, project_id, revision, data, intact)
-            if intact:
-                latest = revision, data
+        )
+        expected, latest = 0, b""
+        for revision, data in rows:
+            if revision != expected:
+                break
+            if not is_snapshot_of(data, project_id, revision):
+                raise not_upgraded(project_id, f"revision {revision} is damaged")
+            write_revision(db, project_id, revision, data)
+            expected, latest = revision + 1, data
+        if expected != head + 1:
+            raise not_upgraded(project_id, f"revision {expected} is missing or unexpected")
         for key, text in db.execute(
             "SELECT key,result FROM receipts WHERE project_id=?", (project_id,)
         ).fetchall():
-            # A receipt that disagrees with its revision, or is all that is left, keeps its copy.
             try:
                 result = json.loads(text)
                 snapshot = canonical(result.pop("snapshot"))
                 stored = json.loads(read_revision(db, project_id, result["new_revision"]))
-            except (DomainError, ValueError):
-                continue
+            except (DomainError, ValueError, KeyError) as error:
+                raise not_upgraded(project_id, f"receipt {key!r} is damaged") from error
+            # A receipt that disagrees with its revision keeps its own copy.
             if snapshot == canonical(stored):
                 db.execute(
                     "UPDATE receipts SET result=? WHERE project_id=? AND key=?",
                     (canonical(result), project_id, key),
                 )
-        if latest is None:
-            return
         # Parts were never removed before version 3, so the last revision holds every number used.
         try:
-            snapshot = Snapshot.model_validate_json(latest[1])
+            snapshot = Snapshot.model_validate_json(latest)
         except ValidationError as error:
-            raise DomainError(
-                "revision_corrupt",
-                f"Store not upgraded: project {project_id} revision {latest[0]} is not valid",
-                409,
-            ) from error
+            raise not_upgraded(project_id, f"revision {head} is not a valid snapshot") from error
         for part in snapshot.assembly.parts if snapshot.assembly else []:
             ProjectService._claim(db, project_id, "part", part.part_id, part.revision)
         if snapshot.vehicle_spec:

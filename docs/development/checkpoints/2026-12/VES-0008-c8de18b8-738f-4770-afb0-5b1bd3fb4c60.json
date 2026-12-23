@@ -1,0 +1,62 @@
+{
+  "task_id": "VES-0008",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Changed the J11-4 fix as the lead asked: damaged history now stops the store upgrade, names the project and the revision or receipt, and leaves the old store unchanged. Added tests for the documented backup restore and for runner kills around a job commit.",
+  "design_refs": [
+    "Work M02-03",
+    "docs/adr/007-durable-jobs.md",
+    "docs/reviews/VES-0005-pr11-jobs-review.md in PR 7 at d630e56"
+  ],
+  "tests": [
+    {
+      "command": "pytest, all test files",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "161 passed on Linux, Python 3.12.3"
+    },
+    {
+      "command": "New tests on the reviewed code at 04b3cec",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Expected: 19 cases fail, covering J11-1, J11-2, J11-4, J11-5, J11-6 and worker children. The restore test and the runner kill tests pass there"
+    },
+    {
+      "command": "Runner kill tests, five times",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Three exact points around the commit and repeated external kills over 8 jobs"
+    },
+    {
+      "command": "ruff, format, contract check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    },
+    {
+      "command": "CI on 0cf1133",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Windows and Linux"
+    }
+  ],
+  "risks": [
+    "One damaged project stops the upgrade of the whole store until it is repaired or removed; there is no repair tool",
+    "On Windows, children of a crashed worker are not stopped; planned with worker memory limits on the combined base",
+    "Windows is not yet verified for the new tests"
+  ],
+  "next_action": "Check CI, then VES-0005 retests PR 11.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "c8de18b8-738f-4770-afb0-5b1bd3fb4c60",
+  "timestamp_utc": "2026-12-23T02:59:44.558695+00:00",
+  "branch": "claude/core/ves-0008-durable-jobs",
+  "source_sha": "bbf065cd8c34cf983d8c168cf6de1b7bc37ba01e",
+  "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

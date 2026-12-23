@@ -250,6 +250,78 @@ def test_killed_service_resumes_after_restart(bench):
     assert not set(orphans) & set(worker_pids(job.job_id))
 
 
+RUNNER = (
+    "import os, sys; from pathlib import Path; import ves.jobs as jobs; "
+    "from ves.service import ProjectService\n"
+    "def end(*_args, **_kwargs): os._exit(9)\n"
+    "real = ProjectService._apply\n"
+    "def apply_then_end(*args): real(*args); end()\n"
+    "point = sys.argv[2]\n"
+    "if point == 'before-commit': jobs.JobRunner._succeed = end\n"
+    "if point == 'inside-commit': ProjectService._apply = apply_then_end\n"
+    "if point == 'after-commit': jobs.shutil.rmtree = end\n"
+    "jobs.JobRunner(ProjectService(Path(sys.argv[1])), lease_s=1, poll_s=0.02, backoff_s=0.01)"
+    ".run_until_idle()"
+)
+
+
+@pytest.mark.parametrize(
+    ("point", "attempts"), [("before-commit", 2), ("inside-commit", 2), ("after-commit", 1)]
+)
+def test_runner_ends_at_an_exact_point_around_the_commit(bench, point, attempts):
+    job = bench.submit(checkpoint_label="Exactly once")
+    root = str(bench.service.root)
+    done = subprocess.run([sys.executable, "-c", RUNNER, root, point], timeout=60)
+    assert done.returncode == 9
+    committed = point == "after-commit"
+    assert bench.jobs.get(job.job_id).status == ("succeeded" if committed else "running")
+    assert bench.revision == int(committed)
+    bench.runner.run_until_idle()
+    done = bench.jobs.get(job.job_id)
+    assert (done.status, done.attempts, done.new_revision) == ("succeeded", attempts, 1)
+    assert bench.revision == 1
+
+
+def test_repeated_runner_kills_commit_each_job_exactly_once(bench):
+    """Kill the runner process at different moments. One project per job, so no job goes stale."""
+    jobs = []
+    for i in range(8):
+        pid = bench.service.create_project(CreateProject(name="Kill", creation_key=f"k{i}"))
+        request = bench.request(checkpoint_label="Once", limits={"max_attempts": 5})
+        request = request.model_copy(update={"project_id": pid.project_id})
+        jobs.append(bench.jobs.submit(request))
+    seen = set()
+
+    def new_lease():
+        with bench.service._connect() as db:
+            leases = {r[0] for r in db.execute("SELECT lease FROM jobs WHERE status='running'")}
+        return leases - seen
+
+    kills = 0
+    for i in range(8):
+        runner = subprocess.Popen(
+            [sys.executable, "-c", RUNNER, str(bench.service.root), "external"]
+        )
+        try:
+            deadline = time.monotonic() + 30
+            while not (found := new_lease()) and runner.poll() is None:
+                assert time.monotonic() < deadline
+                time.sleep(0.005)
+            seen |= found
+            time.sleep(i * 0.1)
+            kills += runner.poll() is None
+        finally:
+            runner.kill()
+            runner.wait()
+    assert kills >= 4
+    bench.runner.run_until_idle()
+    for job in jobs:
+        done = bench.jobs.get(job.job_id)
+        assert (done.status, done.new_revision) == ("succeeded", 1), done.error
+        snapshot = bench.service.get_project(job.project_id)
+        assert (snapshot.revision, len(snapshot.checkpoints)) == (1, 1)
+
+
 def test_lost_lease_cannot_publish(bench):
     """A paused runner wakes after another runner has already finished the job."""
     job = bench.submit(checkpoint_label="Exactly once")
