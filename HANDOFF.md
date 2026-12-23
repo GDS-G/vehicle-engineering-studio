@@ -1,13 +1,13 @@
-# VES-0004 contracts handoff
+# Combined base handoff
 
-Claude leads VES by owner instruction dated 22 December 2026. Verified source: `64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc` on
-`claude/core/ves-0004-assembly-contracts`, stacked on PR 5. Record: `handoffs/VES-0004/2026-12-22-source-64b0f6c.json`.
-Schema 1.1 adds parts, sockets, materials, instances, joints and mates. See ADR-006.
-Parallel tasks VES-0005 to VES-0009 and their paths are in `docs/development/register.json`.
-VES-0005 failed PR 6. VES-0008 fixed the findings at `4755b00322f7ad3aba9d494b36ceefbde55ca657`; retest pending. Do not merge PR 6 yet.
-VES-0006 (PR 8, CAD) and VES-0007 (PR 10, Blender) await independent review.
-VES-0010 (PR 9) enforces path scope and append-only receipts; its first retest passed.
-No merge or milestone acceptance.
+Claude leads VES by owner instruction dated 22 December 2026. `claude/tooling/ves-0011-integration` combines the
+reviewed PR 6, 8, 9, 10 and 11 as a base for further tasks. Nothing is merged to main or accepted by the owner.
+Review reports are on PR 7. Schema 1.2 and store version 3 are current; see ADR-006 and ADR-007.
+PR 12 (desktop) is separate and must regenerate its types on this base.
+Next: worker limits and child process cleanup on Windows, CAD and Blender job types, project and revision lists.
+Real vehicle geometry waits for approved source art, a first vehicle and tolerances from the owner.
+Tasks and paths are in `docs/development/register.json`. The first contracts record is
+`handoffs/VES-0004/2026-12-22-source-64b0f6c.json`.
 
 # VES-0002 review handoff
 

@@ -399,7 +399,7 @@
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "VES-0005 to retest PR 6 at the fixed head. Do not merge before that.",
+      "next_action": "Owner acceptance. VES-0005 retest passed at e697b86.",
       "handoff": "handoffs/VES-0004/2026-12-22-source-64b0f6c.json",
       "base_branch": "codex/docs/ves-0003-build-entrypoints"
     },
@@ -434,7 +434,7 @@
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Confirm VES-0010 follow-ups, review PR 8 and PR 10, then retest PR 6.",
+      "next_action": "Review VES-0011, then the next task branches.",
       "base_branch": "claude/core/ves-0004-assembly-contracts"
     },
     {
@@ -444,18 +444,18 @@
       "milestones": [
         "M03"
       ],
-      "status": "in_progress",
+      "status": "review_pending",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/cad/ves-0006-cad-operations",
       "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
-      "source_sha": "a591d27dc1a56861f274bce6f9809df897f136f3",
+      "source_sha": "375cced2ceff8b652f934acc7f6726cfe9bd2ad4",
       "issue": null,
       "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/8",
       "dependencies": [
         "VES-0004"
       ],
-      "active_claim": true,
+      "active_claim": false,
       "claim_id": "CLAIM-VES-0006-CLAUDE-2026-12-23",
       "permitted_paths": [
         "src/ves/cad/",
@@ -468,7 +468,7 @@
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Independent review of PR 8. Claim stays open for review fixes.",
+      "next_action": "Owner acceptance. Review passed at 375cced.",
       "base_branch": "claude/core/ves-0004-assembly-contracts"
     },
     {
@@ -479,18 +479,18 @@
         "M01",
         "M03"
       ],
-      "status": "in_progress",
+      "status": "review_pending",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/mesh/ves-0007-blender-bridge",
       "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
-      "source_sha": "5c9e9d7a7160c022860e92d86781ca8c38786256",
+      "source_sha": "100cc5804ef9c9e7d87d16377bc236c69530ccd6",
       "issue": null,
       "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/10",
       "dependencies": [
         "VES-0004"
       ],
-      "active_claim": true,
+      "active_claim": false,
       "claim_id": "CLAIM-VES-0007-CLAUDE-2026-12-23",
       "permitted_paths": [
         "workers/",
@@ -504,7 +504,7 @@
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Independent review of PR 10. Claim stays open for review fixes.",
+      "next_action": "Owner acceptance. Review passed at 100cc58. Next: CAD part export test and packaging on VES-0011.",
       "base_branch": "claude/core/ves-0004-assembly-contracts"
     },
     {
@@ -514,18 +514,18 @@
       "milestones": [
         "M02"
       ],
-      "status": "in_progress",
+      "status": "review_pending",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/core/ves-0008-durable-jobs",
       "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
-      "source_sha": "4755b00322f7ad3aba9d494b36ceefbde55ca657",
+      "source_sha": "0cf1133205f921d73a539c724187e9f01102eb9d",
       "issue": null,
-      "pr": null,
+      "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/11",
       "dependencies": [
         "VES-0004"
       ],
-      "active_claim": true,
+      "active_claim": false,
       "claim_id": "CLAIM-VES-0008-CLAUDE-2026-12-23",
       "permitted_paths": [
         "src/ves/jobs.py",
@@ -551,7 +551,7 @@
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Implement Work M02-03, then store version 3 on its own branch.",
+      "next_action": "Owner acceptance. Review passed at 0cf1133. Next: worker limits, CAD and Blender job types and project lists on VES-0011.",
       "base_branch": "claude/core/ves-0004-assembly-contracts"
     },
     {
@@ -561,14 +561,14 @@
       "milestones": [
         "M07"
       ],
-      "status": "claimed",
+      "status": "in_progress",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/desktop/ves-0009-desktop-shell",
       "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
-      "source_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+      "source_sha": "7eae94f5d0ff389ebaf0a1f14c657a98b8de2c34",
       "issue": null,
-      "pr": null,
+      "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/12",
       "dependencies": [
         "VES-0004"
       ],
@@ -584,7 +584,7 @@
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Implement Work M07-01 against the published contracts.",
+      "next_action": "Pass the Windows window test, then merge VES-0011 and regenerate types.",
       "base_branch": "claude/core/ves-0004-assembly-contracts"
     },
     {
@@ -594,7 +594,7 @@
       "milestones": [
         "M00"
       ],
-      "status": "in_progress",
+      "status": "review_pending",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/tooling/ves-0010-coordination-guard",
@@ -606,7 +606,7 @@
       "dependencies": [
         "VES-0004"
       ],
-      "active_claim": true,
+      "active_claim": false,
       "claim_id": "CLAIM-VES-0010-CLAUDE-2026-12-23",
       "permitted_paths": [
         "tools/coordination.py",
@@ -628,7 +628,53 @@
         "uv.lock",
         "pyproject.toml"
       ],
-      "next_action": "Confirm follow-ups A9-1 to A9-4, then owner acceptance."
+      "next_action": "Owner acceptance. VES-0005 retest passed at 42199a8."
+    },
+    {
+      "id": "VES-0011",
+      "title": "Combined base of reviewed tasks",
+      "system": "tooling",
+      "milestones": [
+        "M01",
+        "M02",
+        "M03"
+      ],
+      "status": "in_progress",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/tooling/ves-0011-integration",
+      "base_branch": "claude/tooling/ves-0010-coordination-guard",
+      "base_sha": "42199a8339a7ceedf94d2ac9820a06a6847efca6",
+      "source_sha": "7e66a69ad4fd2e82e563c91ea7a4c4c26d0ee097",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0006",
+        "VES-0007",
+        "VES-0008",
+        "VES-0010"
+      ],
+      "integrates": [
+        "VES-0006",
+        "VES-0007",
+        "VES-0008"
+      ],
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0011-CLAUDE-2026-12-23",
+      "permitted_paths": [
+        "docs/architecture.md",
+        "docs/runbooks/operators.md",
+        "docs/system-register.json",
+        "docs/development/register.json",
+        "HANDOFF.md",
+        "WORK_STATE.json"
+      ],
+      "protected_paths": [
+        "uv.lock",
+        "pyproject.toml",
+        "fixtures/kaito-lumi-planning.json"
+      ],
+      "next_action": "Independent review of the combined tree."
     }
   ]
 }
