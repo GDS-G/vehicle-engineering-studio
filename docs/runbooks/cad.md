@@ -150,6 +150,16 @@ If the caller is killed, the worker is stopped too. See ADR-007.
 
 Every step must give valid solids with positive volume that pass the kernel's validity check and its
 Boolean argument check. The second is needed because the first accepts some self-intersecting sweeps.
+After a step with a target, the argument check covers only the faces that the step changed and the faces beside them. The
+last step always gets the full check. **Limit:** if a middle step made a fault that this shorter check missed, and a later
+step cut the fault away, the part would pass. No such case is known.
+
+Times on a 4-core cloud machine; others differ, one by a factor of three:
+
+| Invented part | Before | Now |
+| --- | --- | --- |
+| Ruled body, 168 faces, three cuts | 44 s | 14 s |
+| VES-0026 sedan body, 46 steps, 186 faces | 155 s, then refused | 76 to 87 s |
 
 Each file is read back and must keep the same solid and face counts, within these limits:
 
@@ -173,7 +183,7 @@ search was 5.6 mm too small on a smooth loft. Limits:
 - A bump lower than the mesh deviation can be missed.
 - Where two curved faces meet, the kernel's edge is approximate, so the bounds there are too.
 - A run stops with `kernel_error` if a search does not settle, or a mesh point on a face lies over 0.01 mm outside.
-- Time: 0.1 to 0.8 s for the test parts, up to 1.8 s for random lofts, 3.4 s for a panel with 1,800 holes.
+- Time on the 4-core machine: 0.1 to 0.8 s for the test parts, up to 1.8 s for random lofts, 2.3 s for a panel with 1,800 holes.
 
 ### Unions, cuts and intersections
 
