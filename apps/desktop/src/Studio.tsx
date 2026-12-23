@@ -47,6 +47,7 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
   const sheet = view ? drawings[view] : undefined;
   const drawn = sheet?.visible ? sheet : undefined;
   const scene = useRef<StudioScene | null>(null);
+  const asked = useRef<Partial<Record<FixedView, number>>>({});
 
   const project = data?.project;
   const assembly = project?.assembly ?? EMPTY;
@@ -66,7 +67,7 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
   // A measurement belongs to the revision it was taken on.
   useEffect(() => setPoints([]), [project?.revision]);
 
-  useEffect(() => setDrawingTask(null), [view, drawn?.visible]);
+  useEffect(() => setDrawingTask(null), [view, drawn?.visible, drawn?.image]);
 
   // Hiding and isolating are view choices for this window. They are never written to the project.
   const shown = useMemo(() => {
@@ -121,9 +122,21 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
     setDrawings((old) => ({ ...old, [of]: next ?? undefined }));
   }
   async function loadDrawing(of: FixedView, file: File) {
-    const next = await readDrawing(file, scene.current?.extent(of) ?? null);
-    changeDrawing(of, next);
-    setDrawingTask(null);
+    // A large file can take longer than the next one, so only the latest request for a view counts.
+    const request = askDrawing(of);
+    try {
+      const next = await readDrawing(file, scene.current?.extent(of) ?? null);
+      if (request === asked.current[of]) changeDrawing(of, next);
+    } catch (error) {
+      if (request === asked.current[of]) throw error;
+    }
+  }
+  function askDrawing(of: FixedView) {
+    return (asked.current[of] = (asked.current[of] ?? 0) + 1);
+  }
+  function removeDrawing(of: FixedView) {
+    askDrawing(of);
+    changeDrawing(of, null);
   }
   function startDrawingTask(task: DrawingTask) {
     setMeasuring(false);
@@ -346,6 +359,7 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
               onTask={startDrawingTask}
               onLoad={loadDrawing}
               onChange={changeDrawing}
+              onRemove={removeDrawing}
             />
           )}
         </div>

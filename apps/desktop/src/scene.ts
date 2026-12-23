@@ -636,6 +636,11 @@ export class StudioScene {
     const { width, height } = this.size;
     this.renderer.setViewport(0, 0, width, height);
     this.renderer.clear();
+    // Fitting a large drawing moves the camera far away, so its reach grows with the distance.
+    const reach = this.camera.position.distanceTo(this.controls.target) + 50_000;
+    if (this.camera === this.flat) this.camera.near = -reach;
+    this.camera.far = Math.max(reach, 100_000);
+    this.camera.updateProjectionMatrix();
     for (const letter of this.letters) letter.scale.setScalar(this.perPixel() * 26);
     this.renderer.render(this.scene, this.camera);
     this.triadCamera.position.copy(this.camera.position).sub(this.controls.target).normalize();

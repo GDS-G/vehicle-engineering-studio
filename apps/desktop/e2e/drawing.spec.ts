@@ -297,3 +297,123 @@ test('a scaled drawing lines up with a part of known size in every fixed view', 
     expect(wrong[0] - part.x[1], `${view} with a wrong scale`).toBeGreaterThan(4);
   }
 });
+
+test('a very large drawing stays visible behind and over the model', async ({ page }) => {
+  await page.goto('/');
+  await page.getByLabel('New project').fill('Large sheet');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Load synthetic sample' }).click();
+  await expect(page.getByTestId('notice')).toContainText('Loaded the synthetic sample', { timeout: 30_000 });
+  await page.getByRole('button', { name: 'Drawing' }).click();
+  const panel = page.getByRole('complementary', { name: 'Drawing' });
+  const buffer = await picture(page);
+  const type = (name: string, value: number) => panel.getByLabel(name).fill(String(value));
+  const fit = page.getByRole('button', { name: 'Fit', exact: true });
+
+  for (const [view, across, up] of [
+    ['Left', 'X', 'Z'],
+    ['Top', 'Y', 'X'],
+  ]) {
+    await page.getByRole('button', { name: view, exact: true }).click();
+    await expect(panel.getByRole('heading', { name: `Drawing, ${view.toLowerCase()} view` })).toBeVisible();
+    await panel.locator('input[type=file]').setInputFiles({ name: `${view}.png`, mimeType: 'image/png', buffer });
+    await type('Point A X in pixels', 100);
+    await type('Point A Y in pixels', 150);
+    await type('Point B X in pixels', 300);
+    await type('Point B Y in pixels', 150);
+    // The picture is 400 pixels wide, so 40 m and then 200 m.
+    for (const apart of [20_000, 100_000]) {
+      await type('Distance from A to B in millimetres', apart);
+      await panel.getByRole('button', { name: 'Set scale' }).click();
+      await type(`Point A ${across} in millimetres`, apart / 2);
+      await type(`Point A ${up} in millimetres`, -3000);
+      await fit.click();
+      for (const layer of ['Behind', 'Over']) {
+        await panel.getByRole('button', { name: layer }).click();
+        await panel.getByRole('slider', { name: 'Opacity' }).fill('1');
+        const [a, b] = await squares(page);
+        expect(b[0] - a[0], `${view}, ${apart} mm, ${layer}`).toBeGreaterThan(100);
+      }
+    }
+  }
+
+  // The model is still there in perspective, from as far away.
+  await page.getByRole('button', { name: 'Orthographic' }).click();
+  const canvas = page.locator('canvas');
+  await page.mouse.move(0, 0);
+  const shown = await canvas.screenshot();
+  await page.getByRole('treeitem', { name: /^frame(,|$)/ }).locator('.eye').click();
+  await page.mouse.move(0, 0);
+  const model = await difference(page, shown, await canvas.screenshot());
+  expect(model.x[1] - model.x[0]).toBeGreaterThan(0);
+});
+
+test('only the latest drawing chosen for a view is used', async ({ page }) => {
+  // Hold back pictures whose name starts with "slow" until the test lets them go.
+  await page.addInitScript(() => {
+    const decode = window.createImageBitmap.bind(window);
+    const waiting: (() => void)[] = [];
+    Object.assign(window, {
+      release: () => waiting.splice(0).forEach((go) => go()),
+      createImageBitmap: async (file: File) => {
+        if (file.name?.startsWith('slow')) await new Promise<void>((go) => waiting.push(go));
+        return decode(file);
+      },
+    });
+  });
+  const release = async () => {
+    await page.evaluate(() => (window as unknown as { release: () => void }).release());
+    await page.waitForTimeout(300);
+  };
+  await page.goto('/');
+  await page.getByLabel('New project').fill('Two pictures');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Drawing' }).click();
+  const panel = page.getByRole('complementary', { name: 'Drawing' });
+  const buffer = await picture(page);
+  const choose = (name: string, data = buffer) =>
+    panel.locator('input[type=file]').setInputFiles({ name, mimeType: 'image/png', buffer: data });
+  const go = async (view: string) => {
+    await page.getByRole('button', { name: view, exact: true }).click();
+    await expect(panel.getByRole('heading', { name: `Drawing, ${view.toLowerCase()} view` })).toBeVisible();
+  };
+  await go('Left');
+
+  // An older, slower picture never replaces the newer one or its marks.
+  await choose('slow.png');
+  await choose('quick.png');
+  await expect(panel).toContainText('quick.png');
+  await panel.getByLabel('Point A X in pixels').fill('100');
+  await panel.getByLabel('Point A Y in pixels').fill('150');
+  await release();
+  await expect(panel).toContainText('quick.png');
+  await expect(panel.getByLabel('Point A X in pixels')).toHaveValue('100');
+
+  // An older file that turns out to be broken says nothing.
+  await choose('slow-broken.png', Buffer.from('not a picture'));
+  await choose('second.png');
+  await expect(panel).toContainText('second.png');
+  await release();
+  await expect(panel).not.toContainText('could not be read');
+
+  // A removed drawing does not come back.
+  await choose('slow.png');
+  await panel.getByRole('button', { name: 'Remove' }).click();
+  await release();
+  await expect(panel.getByRole('button', { name: 'Remove' })).toHaveCount(0);
+  await expect(panel).not.toContainText('slow.png');
+
+  // Each view counts its own requests, and a late picture leaves marking in another view alone.
+  await choose('slow-left.png');
+  await go('Top');
+  await choose('top.png');
+  await expect(panel).toContainText('top.png');
+  const mark = panel.getByRole('button', { name: /^Mark/ });
+  await mark.click();
+  const marking = await mark.getAttribute('aria-pressed');
+  await release();
+  expect(marking).toBe('true');
+  await expect(mark).toHaveAttribute('aria-pressed', 'true');
+  await go('Left');
+  await expect(panel).toContainText('slow-left.png');
+});

@@ -21,7 +21,8 @@ type Props = {
   task: DrawingTask;
   onTask: (task: DrawingTask) => void;
   onLoad: (view: FixedView, file: File) => Promise<void>;
-  onChange: (view: FixedView, drawing: Drawing | null) => void;
+  onChange: (view: FixedView, drawing: Drawing) => void;
+  onRemove: (view: FixedView) => void;
 };
 const NAMES: Record<FixedView, string> = {
   front: 'Front',
@@ -80,7 +81,7 @@ function NumberField({
   );
 }
 
-export function DrawingPanel({ view, drawings, task, onTask, onLoad, onChange }: Props) {
+export function DrawingPanel({ view, drawings, task, onTask, onLoad, onChange, onRemove }: Props) {
   const drawing = view && drawings[view];
   return (
     <aside className="drawing panel" aria-label="Drawing">
@@ -89,7 +90,7 @@ export function DrawingPanel({ view, drawings, task, onTask, onLoad, onChange }:
       </header>
       <div className="scroll">
         {view ? (
-          <Load key={view} view={view} name={drawing?.name} onLoad={onLoad} onRemove={() => onChange(view, null)} />
+          <Load key={view} view={view} name={drawing?.name} onLoad={onLoad} onRemove={() => onRemove(view)} />
         ) : (
           <div className="group">
             <p>Choose Front, Rear, Left, Right, Top or Under. Each view has its own drawing.</p>
