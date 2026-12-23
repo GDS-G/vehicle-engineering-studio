@@ -1,39 +1,8 @@
-import { useEffect, useState } from 'react';
-import { api, type ApiError, type JobData } from './api';
+import { useEffect } from 'react';
+import { api, type JobData } from './api';
+import { when } from './model';
+import { usePolled } from './usePolled';
 import type { ProjectState } from './useProject';
-
-const POLL_MS = 2000;
-
-/** Loads now and then every two seconds while its tab is open. Keeps the last answer on a failure. */
-function usePolled<T>(load: () => Promise<T>, key: string): { data: T | null; error: string } {
-  const [state, setState] = useState<{ key: string; data: T | null; error: string }>({
-    key,
-    data: null,
-    error: '',
-  });
-  useEffect(() => {
-    let live = true;
-    let timer = 0;
-    const run = async () => {
-      try {
-        const data = await load();
-        if (live) setState({ key, data, error: '' });
-      } catch (e) {
-        const error = (e as ApiError).message;
-        if (live) setState((old) => ({ key, data: old.key === key ? old.data : null, error }));
-      }
-      if (live) timer = window.setTimeout(run, POLL_MS);
-    };
-    void run();
-    return () => {
-      live = false;
-      window.clearTimeout(timer);
-    };
-    // eslint-disable-next-line -- key names everything load reads
-  }, [key]);
-  // Never show one revision's answer under another.
-  return state.key === key ? state : { data: null, error: '' };
-}
 
 export function Generation({ state }: { state: ProjectState }) {
   const { project } = state.shown!;
@@ -152,7 +121,7 @@ export function Jobs({ state }: { state: ProjectState }) {
                 <td>{job.job_type}</td>
                 <td className="severity">{jobStatus(job)}</td>
                 <td>{job.node_id ?? <span className="muted">None</span>}</td>
-                <td className="tab-num">{new Date(job.created_at).toLocaleString()}</td>
+                <td className="tab-num">{when(job.created_at)}</td>
                 <td className="num">Revision {job.base_revision}</td>
                 <td className="num">
                   {job.attempts} of {job.max_attempts}

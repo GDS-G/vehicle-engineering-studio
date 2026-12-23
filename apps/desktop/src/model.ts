@@ -85,7 +85,16 @@ export function parseMm(text: string): number | null {
   return Math.abs(value) <= 1_000_000 ? value : null;
 }
 
-export const findingKey = (f: FindingData) => `${f.rule}:${f.subject_ids.join(':')}`;
+// One part can miss several files. Only the message tells those findings apart.
+export const findingKey = (f: FindingData) =>
+  [f.rule, ...f.subject_ids, f.rule === 'artifact-missing' ? f.message : ''].join(':');
+
+/** Most findings name instances. A missing file names a part, so it concerns every instance of it. */
+export const concerns = (f: FindingData, item: Instance) =>
+  f.subject_ids.includes(item.instance_id) || f.subject_ids.includes(item.part_id);
+
+export const when = (utc: string) =>
+  new Date(utc).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
 
 export function measured(f: FindingData): string {
   if (f.measured === null || f.allowed === null) return '';

@@ -17,6 +17,8 @@ import type {
   Material,
   PartDefinition,
   PartInstance,
+  ProjectSummary,
+  RevisionSummary,
   Snapshot,
 } from './contracts.gen';
 
@@ -92,11 +94,35 @@ async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown):
   throw new ApiError(answer.status, 'rejected', String(detail));
 }
 
+const PAGE = 500; // The most the API returns at once.
+
 const at = (revision?: number) => (revision === undefined ? '' : `?revision=${revision}`);
 
 export const api = {
   create: (name: string, creationKey: string) =>
     request<Project>('POST', '/v1/projects', { name, creation_key: creationKey }),
+  /** Every project. The API pages them by ID. */
+  projects: async () => {
+    const all: ProjectSummary[] = [];
+    for (;;) {
+      const after = all.length ? `&after=${all[all.length - 1].project_id}` : '';
+      const page = await request<ProjectSummary[]>('GET', `/v1/projects?limit=${PAGE}${after}`);
+      all.push(...page);
+      if (page.length < PAGE) return all;
+    }
+  },
+  /** The newest revisions, newest first. */
+  revisions: async (id: string, count: number) => {
+    const all: RevisionSummary[] = [];
+    while (all.length < count) {
+      const limit = Math.min(PAGE, count - all.length);
+      const before = all.length ? `&before=${all[all.length - 1].revision}` : '';
+      const page = await request<RevisionSummary[]>('GET', `/v1/projects/${id}/revisions?limit=${limit}${before}`);
+      all.push(...page);
+      if (page.length < limit) break;
+    }
+    return all;
+  },
   snapshot: (id: string, revision?: number) =>
     request<Project>('GET', `/v1/projects/${id}/snapshot${at(revision)}`),
   findings: (id: string, revision?: number) =>

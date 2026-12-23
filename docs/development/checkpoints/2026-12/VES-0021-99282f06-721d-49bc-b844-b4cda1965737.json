@@ -1,0 +1,32 @@
+{
+  "task_id": "VES-0021",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "designed",
+  "summary": "Started the project picker and revision history from claude/desktop/parent at ad83a52555bf610d08c04497fbb947a71c9a92df. Scope: list projects with paging, open one without typing an ID, show revisions with their times and commands, and view an older revision read-only. Synthetic projects only.",
+  "design_refs": [
+    "Work M07-01-a"
+  ],
+  "tests": [
+    {
+      "command": "npm run types:check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Matches schema 1.2 at the start commit"
+    }
+  ],
+  "risks": [],
+  "next_action": "Build the picker and the revision list.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "99282f06-721d-49bc-b844-b4cda1965737",
+  "timestamp_utc": "2026-12-23T06:16:48.691068+00:00",
+  "branch": "claude/desktop/ves-0021-project-picker",
+  "source_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -91,22 +91,11 @@ def build_scene(job, digest):
     bpy.context.view_layer.update()
 
 
-def limit_memory(megabytes):
-    """Cap this process on Linux. Windows has no equivalent, and macOS ignores it."""
-    if megabytes and sys.platform == "linux":
-        import resource
-
-        size = megabytes * 1024 * 1024
-        resource.setrlimit(resource.RLIMIT_AS, (size, size))
-
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--job", required=True)
     parser.add_argument("--output", required=True)
-    parser.add_argument("--memory-mb", type=int, default=0)
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1 :])
-    limit_memory(args.memory_mb)
     if os.path.exists(args.output):
         raise SystemExit("Output already exists")
     with open(args.job, "rb") as stream:

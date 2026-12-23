@@ -1,0 +1,37 @@
+{
+  "task_id": "VES-0017",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "Lead integration of the desktop parent into main through PR 23.",
+    "Contains only VES-0021, which passed independent review in PR 21 at 48130582bf444fb3242db3de87da5cdeabbd97bb, merged at 42da908548de3556208bbfb41aeb1acf7f53ccb2."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "GitHub CI on the merged code, Ubuntu foundation job",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "PR 23: every step passed except the coordination check, which needed this checkpoint"
+    }
+  ],
+  "risks": [
+    "D21-1 and D21-2 (both low) stay open"
+  ],
+  "next_action": "Merge PR 23 when CI passes, then start VES-0029.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "13e9a829-b41b-4b71-a6b4-849aa76db09e",
+  "timestamp_utc": "2026-12-23T06:45:44.315770+00:00",
+  "branch": "claude/desktop/parent",
+  "source_sha": "42da908548de3556208bbfb41aeb1acf7f53ccb2",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
