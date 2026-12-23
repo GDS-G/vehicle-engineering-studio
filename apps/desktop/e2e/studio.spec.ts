@@ -129,6 +129,19 @@ test('sample loading continues after a lost answer without repeating a command',
   await expect(counts(page)).toHaveText(/1 error\s+2 warnings/);
 });
 
+test('the window reuses its connections', async ({ page }) => {
+  // On Windows a new connection can fail with ERR_NO_BUFFER_SPACE, so one for each request is a risk.
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send('Network.enable');
+  const connections: number[] = [];
+  devtools.on('Network.responseReceived', ({ response }) => {
+    if (response.url.includes('/v1/')) connections.push(response.connectionId);
+  });
+  await openSample(page, 'Connections');
+  expect(connections.length).toBeGreaterThan(50);
+  expect(new Set(connections).size).toBeLessThanOrEqual(6); // The most Chromium opens to one server.
+});
+
 test('tree, visibility, picking and measuring', async ({ page }) => {
   await openSample(page, 'View tools');
 
