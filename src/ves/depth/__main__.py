@@ -1,0 +1,39 @@
+"""python -m ves.depth --request request.json --output folder"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections import Counter
+from pathlib import Path
+
+from pydantic import ValidationError
+
+from .match import DepthError
+from .request import run
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="python -m ves.depth")
+    parser.add_argument("--request", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True, help="a new folder")
+    args = parser.parse_args()
+    try:
+        found = run(args.request, args.output)
+    except (DepthError, ValidationError, OSError) as error:
+        print(json.dumps({"status": "fail", "message": str(error)}), file=sys.stderr)
+        return 1
+    summary = {
+        "status": "pass",
+        "lines": len(found.features),
+        "heights": sum(len(f.levels) for f in found.features),
+        "open": Counter(o.reason for f in found.features for o in f.open),
+        "pictures": {p.view: p.reason for p in found.pictures},
+    }
+    print(json.dumps(summary, indent=1))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,95 @@
+"""Read the pictures that a request names, and write what they give (ves.depth.request.v1)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Annotated, Literal
+
+import numpy as np
+from pydantic import Field
+
+from ves.assembly import Contract, Coordinate, Text
+
+from .match import DepthError, find_points
+from .result import Decision, DepthPoints, Name, Size, Sizes
+from .views import View, grey
+
+Pixel = Annotated[int, Field(ge=0, le=100_000)]
+LARGEST_PICTURE = 60_000_000  # Pixels of the part that is used.
+
+
+class PictureFile(Contract):
+    view: Name
+    file: Text  # Relative to the request.
+    mm_per_pixel: Size
+    # Left, top, right and bottom pixel of this view, if the file shows more than this view.
+    box: tuple[Pixel, Pixel, Pixel, Pixel] | None = None
+    # Project coordinates of the middle of the picture or box. It counts only on an axis without a
+    # written size.
+    centre_mm: tuple[Coordinate, Coordinate] = (0.0, 0.0)
+
+
+class Request(Contract):
+    format: Literal["ves.depth.request.v1"] = "ves.depth.request.v1"
+    purpose: Literal["synthetic_test", "private"] = "private"
+    pictures: Annotated[list[PictureFile], Field(min_length=1, max_length=5)]
+    sizes: Sizes = Sizes()
+    agreement_mm: Annotated[float, Field(ge=0, le=1000, allow_inf_nan=False)] = 0.0
+    decisions: Annotated[list[Decision], Field(max_length=2000)] = []
+
+
+def read_picture(entry: PictureFile, folder: Path) -> tuple[View, str]:
+    """The view and the SHA-256 of its file."""
+    try:
+        from PIL import Image
+    except ImportError as error:
+        raise DepthError("Reading pictures needs Pillow: uv sync --locked --extra cad") from error
+    path = folder / entry.file
+    try:
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        with Image.open(path) as image:
+            box = entry.box or (0, 0, *image.size)
+            if not (box[0] < box[2] <= image.width and box[1] < box[3] <= image.height):
+                raise DepthError(f"The box of the {entry.view} view does not lie in its picture")
+            if (box[2] - box[0]) * (box[3] - box[1]) > LARGEST_PICTURE:
+                raise DepthError(f"The {entry.view} view has too many pixels")
+            part = image.crop(box).convert("RGBA")
+    except (OSError, Image.DecompressionBombError) as error:
+        raise DepthError(f"The picture of the {entry.view} view cannot be read") from error
+    paper = Image.new("RGBA", part.size, "white")  # Under transparent places.
+    colours = np.asarray(Image.alpha_composite(paper, part).convert("RGB"), float) / 255
+    try:
+        return View(entry.view, grey(colours), entry.mm_per_pixel, entry.centre_mm), digest
+    except ValueError as error:
+        raise DepthError(f"The {entry.view} view cannot be used: {error}") from error
+
+
+def check_output(request: Request, output: Path):
+    """Shapes of real vehicles must never reach a repository by accident."""
+    if output.exists():
+        raise DepthError(f"{output.name} already exists; use a new path")
+    if request.purpose == "synthetic_test":
+        return
+    if any((folder / ".git").exists() for folder in output.resolve().parents):
+        raise DepthError("Output from private pictures must stay outside any Git checkout")
+
+
+def run(path: Path, output: Path) -> DepthPoints:
+    """Write `depth.json`, and `source.json` with the request and the digest of each picture."""
+    request = Request.model_validate_json(path.read_bytes())
+    check_output(request, output)
+    read = [read_picture(entry, path.parent) for entry in request.pictures]
+    found = find_points(
+        [view for view, _ in read], request.sizes, request.decisions, request.agreement_mm
+    )
+    source = {
+        "request": request.model_dump(mode="json"),
+        "sha256": {view.name: digest for view, digest in read},
+    }
+    output.mkdir(parents=True)
+    for name, data in (("depth", found.model_dump(mode="json")), ("source", source)):
+        text = json.dumps(data, indent=1, ensure_ascii=False) + "\n"
+        (output / f"{name}.json").write_text(text, "utf-8", newline="\n")
+    return found
