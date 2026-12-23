@@ -1,0 +1,55 @@
+{
+  "task_id": "VES-0015",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Merged main at f48b8da into the core parent, which holds VES-0012, and regenerated the desktop types for ProjectSummary and RevisionSummary. Ready for a pull request into main.",
+  "design_refs": [
+    "Work M02-03",
+    "docs/adr/007-durable-jobs.md",
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest, all test files",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "352 passed, 42 skipped on Linux; no Blender here"
+    },
+    {
+      "command": "ruff, format, contract check, doctor, cad-smoke",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    },
+    {
+      "command": "npm run build and npm run test in apps/desktop",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "16 unit tests on Linux"
+    },
+    {
+      "command": "npm run e2e in apps/desktop",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "6 browser tests in Chromium on Linux"
+    }
+  ],
+  "risks": [
+    "The native Tauri window was not built or tested here; CI covers it",
+    "The merged result is not yet verified on Windows"
+  ],
+  "next_action": "Read CI, then independent review. The lead merges the core parent into main.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "caf30330-1493-4856-bea1-a53c396c909c",
+  "timestamp_utc": "2026-12-23T06:09:59.915679+00:00",
+  "branch": "claude/core/parent",
+  "source_sha": "9c8eb9de41f1b8d725d8bb5ceab4192850321392",
+  "base_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
