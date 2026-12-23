@@ -17,3 +17,7 @@ Reviewed: VES-0014 at `7f72684a26fc05f14d91b36efa242da234745546`, compared with 
   `Build/projects`. One default folder for all needs either the app's folder or a change in `main.rs`, which no task owns now.
 - Projects that are already in `Build/projects` must not seem lost after the change.
 - `docs/runbooks/desktop.md` names `Build/projects` and belongs to VES-0035. It must change at the same time.
+
+## Missed in this review
+
+VES-0015 does not list VES-0036 in `integrates`, so `claude/core/parent` cannot integrate it. Found in the review of PR 92, as R92-1.
