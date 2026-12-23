@@ -28,10 +28,13 @@ from .guided import (
     fit_marked,
     inside_picture,
     measure_marks,
+    snap_marks,
+    straighten,
 )
 from .match import SAME, DepthError
-from .result import Name, StepSide
+from .result import Name, Range, StepSide
 from .snap import APART, Edges, Snap, pick, snap_curve, snap_level, snap_outline, steady
+from .tilt import paper_beyond, toward
 from .views import FRAMES
 
 SAMPLES = 9  # Most points of a depth profile.
@@ -70,6 +73,9 @@ class StepMark(Contract):
     pick: Literal["upper", "lower", "left", "right", "paper"] | None = None
     depths: Annotated[list[DepthLine], Field(max_length=8)] = []
     within: Slug | None = None  # The step whose outline lies around this one.
+    # Between which project coordinates the line lies along the direction of view, if it is known
+    # and `depths` do not say it. Only needed in a side view that looks slightly down or up.
+    depth_mm: Range | None = None
     reach_px: Annotated[float, Field(ge=3, le=60)] = 8.0  # How far off the marks may be.
     source: Text  # Who marked it.
 
@@ -86,6 +92,8 @@ class StepMark(Contract):
             raise ValueError("Pick left or right for an upright line, upper or lower otherwise")
         if any(line.side not in self.sides() for line in self.depths):
             raise ValueError(f"The sides of {self.name} are {' and '.join(self.sides())}")
+        if self.depth_mm and self.depth_mm[0] > self.depth_mm[1]:
+            raise ValueError("A range runs from the lower to the higher value")
         if self.within == self.name:
             raise ValueError("A step does not lie within itself")
         for line in self.depths:
@@ -149,12 +157,14 @@ def snap_open(edges: Edges, points: np.ndarray, reach: float, upright: bool, wan
     )
 
 
-def find_all(views, marks, steps, sizes=None, agreement_mm=0.0, stations=()):
+def find_all(views, marks, steps, sizes=None, agreement_mm=0.0, stations=(), stated=()):
     """Marks and steps on the same fitted pictures, and what was found for the check pictures."""
     if {mark.name for mark in marks} & {step.name for step in steps}:
         raise DepthError("A mark and a step need different names")
     known, fitted, edges = fit_marked(views, sizes, agreement_mm, stations)
-    points, snaps = measure_marks(marks, known, fitted, edges)
+    snaps = snap_marks(marks, fitted, edges)
+    known, fitted = straighten(marks, snaps, known, fitted, stated)
+    points, snaps = measure_marks(marks, snaps, known, fitted)
     found, shown = find_steps(steps, fitted, edges, agreement_mm)
     return points.model_copy(update={"steps": found}), snaps, shown
 
@@ -197,16 +207,22 @@ def find_steps(
 
         line = snapped(step.view, step.outline, step.closed, step.upright(), step.pick)
         shown.append((step.view, step.outline, step.closed, line, f"{step.name}: {step.means}"))
-        surfaces = []
-        ring = fitted[step.view].to_mm(line.best.points) if line and line.best else None
+        lines = []
         for depth in step.depths:
             upright = FRAMES[depth.view][0][0] == FRAMES[step.view][2][0]
             snap = snapped(depth.view, depth.points, False, upright, depth.pick)
             text = f"{step.name}, {depth.side}: {step.means}"
             shown.append((depth.view, depth.points, False, snap, text))
-            surfaces.append(surface(step, depth, snap, fitted, ring, agreement_mm))
+            lines.append((depth, snap))
+        picture, surfaces = fitted[step.view], []
+        ring = picture.to_mm(line.best.points) if line and line.best else None
+        for _ in range(3 if picture.tilt and picture.tilt.corrected else 1):
+            # The depth depends on the height of the outline, and in a tilted view also the reverse.
+            surfaces = [surface(step, *pair, fitted, ring, agreement_mm) for pair in lines]
+            if ring is not None:
+                ring = lifted(step, picture, surfaces, line.best.points)[0]
         rings[step.name] = ring
-        found[step.name] = measured(step, line, fitted[step.view], surfaces, agreement_mm)
+        found[step.name] = measured(step, line, picture, surfaces, agreement_mm)
     for step in steps:
         inner, outer = rings[step.name], rings.get(step.within)
         if inner is None or outer is None:
@@ -219,6 +235,35 @@ def find_steps(
             change |= {"open": "crosses", "within_gap_mm": None}
         found[step.name] = found[step.name].model_copy(update=change)
     return list(found.values()), shown
+
+
+def lifted(step: StepMark, picture: Placed, surfaces, points: np.ndarray):
+    """Pixels in mm, with heights corrected for the tilt of the view, and what error that leaves.
+
+    Last, whether the step may lie on the side toward the viewer.
+    """
+    placed = picture.to_mm(points)
+    if not (picture.tilt and picture.tilt.corrected):
+        return placed, None, False
+    axes = ["xyz"[axis] for axis, _ in FRAMES[step.view][:2]]
+    sign = FRAMES[step.view][2][1]
+    shown = placed[:, 1].copy()
+    for _ in range(3):  # The depth at the corrected height counts.
+        depths = [
+            sign * np.interp(placed[:, axes.index(s.along)], *np.array(s.profile).T)
+            for s in surfaces
+            if s.open is None
+        ]
+        if step.depth_mm:
+            low, high = toward(step.view, *step.depth_mm)
+        elif depths:
+            low, high = np.min(depths, axis=0), np.max(depths, axis=0)
+        else:  # A side view shows the near side, unless something else is known.
+            low, high = 0.0, None
+        placed[:, 1], errors = picture.tilt.height(shown, low, high)
+    near = high is None or picture.tilt.near_side(np.mean(low), np.mean(high))
+    error = float(np.sqrt(np.mean(errors**2)))
+    return placed, error, bool(near)
 
 
 def contains(ring: np.ndarray, points: np.ndarray) -> bool:
@@ -258,6 +303,9 @@ def surface(step, line, snap, fitted, ring, agreement_mm) -> result.StepSurface:
     scale = picture.view.mm_per_pixel * picture.fitted.axes[across].scale
     exact = float(np.hypot(snap.best.error, SOFT) * scale)
     placed = picture.to_mm(snap.best.points)
+    if picture.tilt and picture.tilt.corrected and across == 0 and ring is not None:
+        place = toward(line.view, float(ring[:, 0].min()), float(ring[:, 0].max()))
+        placed[:, 1] = picture.tilt.height(placed[:, 1], *place)[0]
     places, depths = placed[:, 1 - across], placed[:, across]
     data |= dict(
         chosen_by="pick" if line.pick else "edge",
@@ -265,7 +313,7 @@ def surface(step, line, snap, fitted, ring, agreement_mm) -> result.StepSurface:
         edge_error_mm=exact,
         error_mm=float(np.hypot(exact, agreement_mm)),
         beside_paper=snap.best.beside_paper,
-        swerves=swerves(snap, picture, scale),
+        swerves=swerves(snap, picture.to_mm, scale),
         open=None,
     )
     if ring is None:
@@ -326,12 +374,24 @@ def profile(along: np.ndarray, depth: np.ndarray, scale: float) -> list[tuple[fl
 def measured(step, snap, picture: Placed, surfaces, agreement_mm: float) -> result.Step:
     axes = "".join("xyz"[axis] for axis, _ in FRAMES[step.view][:2])
     scale = picture.view.mm_per_pixel * max(axis.scale for axis in picture.fitted.axes)
-    outline = []
+    outline, lean, far = [], None, False
+
+    def place(points):
+        return lifted(step, picture, surfaces, points)[0]
+
     if snap and snap.best:
+        _, lean, near = lifted(step, picture, surfaces, snap.best.points)
+        far = (
+            near
+            and snap.best.beside_paper
+            and not (step.closed or step.upright())
+            and paper_beyond(picture.view.picture, snap.best.points, picture.tilt.values[2])
+        )
+    if snap and snap.best and not far:
         outline = (
-            tidy(snap.best.points, picture.to_mm)
+            tidy(snap.best.points, place)
             if step.closed
-            else straightened(picture.to_mm(snap.best.points), 0.7 * scale)
+            else straightened(place(snap.best.points), 0.7 * scale)
         )
     sides = step.sides()
     known = {side: [s for s in surfaces if s.side == side and s.open is None] for side in sides}
@@ -351,20 +411,31 @@ def measured(step, snap, picture: Placed, surfaces, agreement_mm: float) -> resu
         others_mm=[d * scale for d in snap.apart] if snap else [],
         outline=outline,
         edge_error_mm=float(OUTLINE * scale) if outline else None,
-        error_mm=float(np.hypot(OUTLINE * scale, agreement_mm)) if outline else None,
-        swerves=swerves(snap, picture, scale),
+        error_mm=(
+            float(np.linalg.norm([OUTLINE * scale, agreement_mm, lean or 0])) if outline else None
+        ),
+        tilt_error_mm=lean if outline else None,
+        swerves=swerves(snap, place, scale),
         within=step.within,
         within_gap_mm=None,
         surfaces=surfaces,
         unknown=[side for side in sides if not known[side]],
-        open="unmeasured" if not outline else "conflict" if disagree(known) else None,
+        open=(
+            "far_side"
+            if far
+            else "unmeasured"
+            if not outline
+            else "conflict"
+            if disagree(known)
+            else None
+        ),
     )
 
 
-def swerves(snap: Snap | None, picture: Placed, scale: float) -> list[result.Swerve]:
+def swerves(snap: Snap | None, place, scale: float) -> list[result.Swerve]:
     return [
         result.Swerve(
-            ends=[tuple(p) for p in picture.to_mm(s.ends).tolist()],
+            ends=[tuple(p) for p in place(s.ends).tolist()],
             away_mm=s.away * scale,
             straightened=s.straightened,
         )

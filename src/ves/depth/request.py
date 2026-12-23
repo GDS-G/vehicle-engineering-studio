@@ -17,6 +17,7 @@ from .guided import Mark, Station
 from .match import DepthError, find_points
 from .result import Decision, DepthPoints, Name, Size, Sizes
 from .steps import StepMark, find_all
+from .tilt import StatedTilt
 from .views import FRAMES, View, grey
 
 Pixel = Annotated[int, Field(ge=0, le=100_000)]
@@ -46,12 +47,17 @@ class Request(Contract):
     # Steps in side and end pictures, such as door frames and sills.
     steps: Annotated[list[StepMark], Field(max_length=200)] = []
     stations: Annotated[list[Station], Field(max_length=50)] = []  # For marks and steps.
+    # Side views that look slightly down or up. Marks that the front or rear view shows too give the
+    # tilt without this; a stated one counts beside them.
+    tilts: Annotated[list[StatedTilt], Field(max_length=2)] = []
 
     @model_validator(mode="after")
     def check(self):
         marked = self.marks or self.steps
         if self.stations and not marked:
             raise ValueError("Stations are used with marks only")
+        if self.tilts and not marked:
+            raise ValueError("Tilts are used with marks only")
         if marked and self.decisions:
             raise ValueError("Decisions belong to the search for lines, not to marks")
         return self
@@ -176,7 +182,7 @@ def run(path: Path, output: Path) -> DepthPoints:
         stations = [station_in_view(s, request.pictures) for s in request.stations]
         steps = [step_in_view(step, request.pictures) for step in request.steps]
         found, snaps, shown = find_all(
-            views, marks, steps, request.sizes, request.agreement_mm, stations
+            views, marks, steps, request.sizes, request.agreement_mm, stations, request.tilts
         )
         checks = {view.name: draw_checks(view, marks, snaps, shown) for view in views}
     else:

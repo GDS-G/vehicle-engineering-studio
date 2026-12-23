@@ -189,7 +189,40 @@ edge of its frame, 19 mm away, without a warning. The rest that was not found st
 first trial on real art found the outline of a door opening and the edges of a pillar; the pillar edges
 swerved beside a pressed square, which led to the check for swerves.
 
+## Side views that look slightly down
+
+The lead found on real art that the side drawing looks about 3.5 degrees down. Decisions:
+
+- The front (or rear) view is true, as the owner decided. The side view is compared with it.
+- Shown height = true height, plus a shift at the bottom and one at the top of the vehicle, minus the
+  slope times the place toward the viewer. The two shifts are needed because the picture was stretched
+  to the written height, although it also shows a part of the far side. A slope of the end view is fitted
+  too, so that it does not pass for one of the side view.
+- Twins compare the two sides of the vehicle directly and need no other view.
+- Nothing is corrected unless at least five comparisons agree and the slope is three standard deviations
+  from zero. The error grows if leaving out one mark moves the slope, so one wrong mark makes no tilt.
+- A place across the vehicle that is not known stays a part of the error. It is not guessed.
+- An edge on the upper outline of a view that looks down is not taken for the near side.
+
+Results on invented boxes, 2400 x 1500 x 800 mm at 2 mm per pixel, marks 2 pixels off, 10 to 22 pictures for
+each angle:
+
+| Looks down by | Tilt found within | Largest error of a height before | After |
+|---|---|---|---|
+| 0 | 0.01 degrees | 1.8 mm | not changed |
+| 1 to 2 degrees | 0.08 | 39 mm | 4.0 mm |
+| 3.5 degrees | 0.34 | 66 mm | 11 mm |
+| 5 to 6 degrees | 0.39 | 107 mm | 12 mm |
+
+Edges of steps were up to 13 mm off. A height without a place across the vehicle stayed up to 49 mm off
+and said so. In 24 pictures that look up, four comparisons were left, so there was a warning and no
+correction. In a calculation with one mark 60 mm wrong a straight view was never corrected; at 3.5
+degrees single heights were still up to 62 mm off with six marks, and 28 mm with eleven.
+
 ## Limits
+
+- The tilt was not tried on real art yet. It is taken to be the same everywhere, without perspective.
+- With fewer than five comparisons a tilt is only warned of. Below about one degree it may stay unseen.
 
 - Nobody can read the depth of a door frame from a straight side view. It needs a cut, another view, a
   written value or a decision by a person. Shading is not used yet.
