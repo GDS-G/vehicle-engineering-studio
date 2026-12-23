@@ -12,7 +12,7 @@ uv run python -m ves.generators build --blueprint fixtures/generators/invented-u
 ```
 
 A frame takes seconds and a body about two minutes. The command prints the checks and ends with
-code 1 if a part or a check failed. The output folder must be new.
+code 1 unless the result is `pass`. The output folder must be new.
 
 | Command | Result |
 | --- | --- |
@@ -49,6 +49,8 @@ Most of the body's shape is an assumption until drawings are traced. `plan.json`
 list for each part:
 
 - `used`: blueprint values that the part depends on;
+- `changed`: blueprint values that could not be used as given, with the given and the used value
+  and the reason;
 - `assumptions`: each value that the generator chose, with the reason;
 - `missing` and `skipped`: parts and steps left out, with the fields they need;
 - `feature_lines`: whether each line was traced or assumed.
@@ -88,6 +90,7 @@ beside each size.
 | --- | --- |
 | Each part is one valid solid, also when read back from its files | CAD kernel |
 | Length, width, height, ground clearance and front overhang of the body | 3 mm |
+| Frame: both ends, rails or sills along their length, every crossmember and mount, firewall, floor and tunnel are in place | 3 mm |
 | Left and right mirror each other, at about 200 points on each part | 0.05 mm |
 | No waves between sections, at five places in each gap along the side, shoulder and roof | 3 mm |
 | Control: a wave of twice the limit is reported | 3 mm |
@@ -97,6 +100,13 @@ beside each size.
 | The middle of each window is open | 40 mm |
 | Frame, body and tyres do not touch or overlap | gap above 0 |
 | Control: a tyre moved into the frame, and one moved into the body, is reported | 1000 mm³ |
+
+The result is `pass`, `fail` or `incomplete`. It is `incomplete` when everything built is right but a
+part or step was left out for missing data; `left_out` names what is needed. Only `pass` ends with
+code 0.
+
+The frame is compared with the smoothed rail, not with the traced one. The report gives the largest
+difference between the two as `rail_moved_sideways_by` and `rail_moved_in_height_by`.
 
 Not checked: feature lines within 250 mm of the nose and tail or beside a wheel arch, waves next to
 an extra line, the ends of extra lines, steering and suspension travel, engine and seat space, door

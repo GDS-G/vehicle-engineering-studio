@@ -18,9 +18,19 @@ class Assumption(Contract):
     reason: Annotated[str, Field(min_length=1, max_length=500)]
 
 
+class Changed(Contract):
+    """A blueprint value that could not be used as it is."""
+
+    name: Slug
+    given: Finite
+    used: Finite
+    reason: Annotated[str, Field(min_length=1, max_length=500)]
+
+
 class Skipped(Contract):
     step: Slug
     missing: list[str]
+    needed: bool = True  # False when a complete vehicle can do without it.
 
 
 class MissingInput(Exception):
@@ -38,11 +48,16 @@ class Inputs:
         self.blueprint = blueprint
         self.used: dict[str, float] = {}
         self._assumed: dict[str, Assumption] = {}
+        self._changed: dict[str, Changed] = {}
         self.skipped: list[Skipped] = []
 
     @property
     def assumptions(self) -> list[Assumption]:
         return sorted(self._assumed.values(), key=lambda a: a.name)
+
+    @property
+    def changed(self) -> list[Changed]:
+        return sorted(self._changed.values(), key=lambda c: c.name)
 
     def find(self, name: str) -> float | None:
         """`length` or `roof_peak.x`. None when the blueprint does not know it."""
@@ -68,5 +83,16 @@ class Inputs:
         value = self.find(name)
         return self.assume(name, fallback, reason) if value is None else value
 
-    def skip(self, step: str, missing: Sequence[str]):
-        self.skipped.append(Skipped(step=step, missing=list(missing)))
+    def fit(self, name: str, value: float, reason: str) -> float:
+        """Use another value than `get` returned, and write that down."""
+        if name in self.used:
+            if abs(value - self.used[name]) > 0.05:
+                self._changed[name] = Changed(
+                    name=name, given=self.used[name], used=round(value, 2), reason=reason
+                )
+        elif name in self._assumed:
+            self.assume(name, value, self._assumed[name].reason)
+        return value
+
+    def skip(self, step: str, missing: Sequence[str], needed: bool = True):
+        self.skipped.append(Skipped(step=step, missing=list(missing), needed=needed))

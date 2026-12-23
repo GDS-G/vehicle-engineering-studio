@@ -48,6 +48,15 @@ class Plan:
     inputs: dict[str, Inputs] = field(default_factory=dict)
     failed: dict[str, list[str]] = field(default_factory=dict)  # Part to its missing inputs.
     body: body_shape.BodyShape | None = None
+    frame: frame_generator.FrameShape | None = None
+
+    def left_out(self) -> dict[str, list[str]]:
+        """Parts and steps that a complete vehicle needs, with what is missing for each."""
+        found = dict(self.failed)
+        for part, inputs in self.inputs.items():
+            if part not in self.failed:
+                found |= {f"{part}: {s.step}": s.missing for s in inputs.skipped if s.needed}
+        return found
 
     def record(self) -> dict:
         parts = {}
@@ -56,6 +65,7 @@ class Plan:
                 "generated": name in self.recipes,
                 "missing": self.failed.get(name, []),
                 "used": dict(sorted(inputs.used.items())),
+                "changed": [c.model_dump() for c in inputs.changed],
                 "assumptions": [a.model_dump() for a in inputs.assumptions],
                 "skipped": [s.model_dump() for s in inputs.skipped],
             }
@@ -77,12 +87,14 @@ class Plan:
             "vehicle": self.blueprint.slug,
             "conflicts": [c.model_dump() for c in find_conflicts(self.blueprint)],
             "not_imported": self.blueprint.not_imported,
+            "left_out": self.left_out(),
             "parts": parts,
         }
 
 
 def _recipe(blueprint: Blueprint, part: str, inputs: Inputs, steps: list[dict]) -> dict:
     parameters = {k: round(v, 4) for k, v in sorted(inputs.used.items())}
+    parameters |= {f"changed.{c.name}": c.used for c in inputs.changed}
     parameters |= {f"assumed.{a.name}": a.value for a in inputs.assumptions}
     note = (
         "SYNTHETIC blueprint with invented sizes."
@@ -108,7 +120,7 @@ def plan(blueprint: Blueprint) -> Plan:
         inputs = result.inputs[part] = Inputs(blueprint)
         try:
             if part == "frame":
-                steps = frame_generator.recipe_steps(inputs)
+                result.frame, steps = frame_generator.recipe_steps(inputs)
             else:
                 result.body, steps = body_generator.recipe_steps(inputs)
         except MissingInput as error:
@@ -286,6 +298,24 @@ def _size_checks(blueprint: Blueprint, parts: dict[str, dict]) -> list[dict]:
     return checks
 
 
+def _frame_checks(made: Plan, found: dict) -> list[dict]:
+    """Compares the finished frame with its ends and with every place it must have a surface."""
+    low, high = (found["parts"]["frame"][k][0] for k in ("minimum_mm", "maximum_mm"))
+    checks = [
+        _near("frame: front end", high, made.frame.front, SIZE_TOLERANCE_MM),
+        _near("frame: rear end", low, made.frame.rear, SIZE_TOLERANCE_MM),
+    ]
+    groups = {}
+    for name in made.frame.marks:
+        group = groups.setdefault(name.partition("@")[0], {})
+        group[name] = found["points"][f"frame {name}"]
+    for group, gaps in groups.items():
+        worst = max(gaps, key=gaps.get)
+        name = f"frame: {group}" + (f", worst at {worst.partition('@')[2]}" if "@" in worst else "")
+        checks.append(_near(name, gaps[worst], 0.0, SIZE_TOLERANCE_MM))
+    return checks
+
+
 def wave_height(heights: list[float]) -> float:
     """Largest rise that is followed by an equal fall, or the reverse."""
     worst = 0.0
@@ -333,7 +363,9 @@ def _fit_checks(made: Plan, found: dict, controls: dict[str, str]) -> list[dict]
                 at_least=OPENING_MM,
             )
         )
-    surface = {k: v for k, v in points.items() if k not in stated and k not in openings}
+    surface = {
+        k: v for k, v in points.items() if k not in stated | openings and not k.startswith("frame ")
+    }
     if surface:
         worst = max(surface, key=surface.get)
         name = f"body: feature lines, worst at {worst}"
@@ -373,6 +405,11 @@ def _request(made: Plan, output: Path) -> tuple[dict, dict[str, str]]:
     if "body" in parts:
         openings = {k: {"part": "body", "at": list(v)} for k, v in made.body.openings.items()}
         points = {**_surface_points(made), **_stated_points(made), **openings}
+    if "frame" in parts:
+        points |= {
+            f"frame {name}": {"part": "frame", "at": list(at)}
+            for name, at in made.frame.marks.items()
+        }
     request = {
         "parts": parts,
         "cylinders": cylinders,
@@ -420,12 +457,15 @@ def build(blueprint: Blueprint, output: Path, timeout_s: float = DEFAULT_TIMEOUT
         else:
             record["measured"] = found
             record["checks"] += _size_checks(blueprint, found["parts"])
+            if "frame" in built:
+                record["checks"] += _frame_checks(made, found)
             record["checks"] += _fit_checks(made, found, controls)
     good = (
         "measured" in record
         and all(b["result"] == "pass" for b in record["build"].values())
         and all(c["result"] == "pass" for c in record["checks"])
     )
-    record["result"] = "pass" if good else "fail"
+    # Every check can pass on what was built while something is still missing from the vehicle.
+    record["result"] = ("incomplete" if record["left_out"] else "pass") if good else "fail"
     _write(output / "report.json", record)
     return record

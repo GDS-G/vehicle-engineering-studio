@@ -176,10 +176,10 @@ def _floor(inputs: Inputs, body: BodyShape, thickness: float) -> Curve:
     # The highest neighbour, so that straight lines between stations stay above the rail.
     held = [max(raw[max(i - 1, 0) : i + 2]) for i in range(len(xs))]
     if max(held) > wanted:
-        inputs.assume(
-            "floor_raised_by",
-            round(max(held) - wanted, 1),
-            "The given floor height lies below the top of the frame, so the floor is raised",
+        inputs.fit(
+            "floor_height",
+            max(held) + thickness,
+            "The floor rises where it must clear the top of the frame; this is its highest place",
         )
     return lambda x: interpolate(xs, held, x)
 
@@ -216,12 +216,12 @@ def _windows(inputs: Inputs, body: BodyShape, half: float) -> list[dict]:
     edge = inputs.assume("glass_edge_margin", 60.0, SHAPE)
     for name, plate in (("windshield", body.windshield), ("backlight", body.backlight)):
         if plate is None:
-            inputs.skip(f"{name}-opening", ["this body type has none"])
+            inputs.skip(f"{name}-opening", ["this body type has none"], needed=False)
             continue
         (x0, z0), (x1, z1) = plate
         size = math.hypot(x1 - x0, z1 - z0)
         if size < 4 * edge:
-            inputs.skip(f"{name}-opening", ["room for a window"])
+            inputs.skip(f"{name}-opening", ["room for a window"], needed=False)
             continue
         outline = []
         # The bowed tail takes some height off a rear window that ends at the tail.
@@ -271,7 +271,7 @@ def _windows(inputs: Inputs, body: BodyShape, half: float) -> list[dict]:
         )
         r0, r1 = (max(rear if rear is not None else -math.inf, behind(z)) for z in (belt, top))
         if min(f0 - r0, f1 - r1) < 150 or top - belt < 100:
-            inputs.skip(f"side-opening-{i}", ["room for a window"])
+            inputs.skip(f"side-opening-{i}", ["room for a window"], needed=False)
             continue
         middle = [(f1 + (r1 - f1) * t) for t in (1 / 3, 2 / 3)]
         crest = [(x, min(upper(x), top + 60)) for x in middle]

@@ -56,7 +56,9 @@ def _run(args) -> int:
         print(json.dumps(write_plan(plan(blueprint), args.output), indent=1))
         return 0
     record = build(blueprint, args.output, args.timeout)
-    short = {k: record.get(k) for k in ("result", "build", "checks", "measuring_failed")}
+    short = {
+        k: record.get(k) for k in ("result", "left_out", "build", "checks", "measuring_failed")
+    }
     print(json.dumps(short, indent=1))
     return 0 if record["result"] == "pass" else 1
 

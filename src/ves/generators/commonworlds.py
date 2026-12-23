@@ -70,9 +70,9 @@ UNIBODY_SIZES = {
 }
 UNIBODY_POINTS = {"floor_kick_up": "x_ku", "floor_kick_end": "x_kick_end"}
 BODY_TYPES = {
-    "three_box": ("sedan", "coupe", "roadster", "supercar", "compact car"),
-    "two_box": ("suv", "crossover", "wagon", "minivan", "hatchback"),
-    "van": ("cargo van",),
+    "three_box": ("sedan", "coupe", "roadster", "convertible", "supercar", "compact car"),
+    "two_box": ("suv", "sport utility", "crossover", "wagon", "minivan", "hatchback"),
+    "van": ("cargo van", "passenger van"),
     "pickup": ("pickup",),
 }
 NOT_GIVEN = "The source has no value for this"
@@ -130,6 +130,13 @@ def _body_type(label: str) -> str | None:
 def _stretch(shown: float, actual: float, start: float, end: float):
     """The outline shows one wheelbase. Move what lies behind the constant middle section."""
     extra = actual - shown
+    if end <= start:
+        raise BlueprintError("The section of the frame that may be stretched has no length")
+    if end - start + extra <= 0:
+        raise BlueprintError(
+            f"The wheelbase is {-extra:.0f} mm shorter than in the frame drawing, but only "
+            f"{end - start:.0f} mm of the frame may be shortened"
+        )
 
     def move(x: float) -> float:
         if x <= start:
@@ -137,10 +144,6 @@ def _stretch(shown: float, actual: float, start: float, end: float):
         return x + extra * (min(x, end) - start) / (end - start)
 
     return move
-
-
-def _tracks(front: float, rear: float, wheelbase: float):
-    return lambda x: front + (rear - front) * min(max(x / wheelbase, 0), 1)
 
 
 def _outline_part(platform: dict, wheelbase: float, ladder: bool) -> dict:
@@ -166,9 +169,13 @@ def _outline_part(platform: dict, wheelbase: float, ladder: bool) -> dict:
                 "conflicts": conflicts,
                 "skipped": ["frame tracing: other wheelbase and no section that may be stretched"],
             }
+        left_out = []
         move = _stretch(shown, wheelbase, *span) if span else float
         rail = [[_back(move(x)), y, z] for x, y, z in stations["rail"]]
-        rail = [p for i, p in enumerate(rail) if i == 0 or p[0] < rail[i - 1][0]]
+        given = len(rail)
+        rail = [p for i, p in enumerate(rail) if i == 0 or p[0] < min(q[0] for q in rail[:i])]
+        if len(rail) < given:
+            left_out = [f"frame rail: {given - len(rail)} points that do not run rearward"]
         sizes["rail_width"] = _dimension(stations.get("rail_width"), traced, "traced")
         sizes["rail_height"] = _dimension(stations.get("rail_height"), traced, "traced")
         for x, width in stations.get("cross", []):
@@ -178,7 +185,13 @@ def _outline_part(platform: dict, wheelbase: float, ladder: bool) -> dict:
             item = {"kind": "body_mount", "x": _back(move(x)), "y": y}
             members.append({**item, "source": traced, "basis": basis})
         path = {"points": rail, "source": traced, "basis": basis}
-        return {"sizes": sizes, "members": members, "rail_path": path, "conflicts": conflicts}
+        return {
+            "sizes": sizes,
+            "members": members,
+            "rail_path": path,
+            "conflicts": conflicts,
+            "skipped": left_out,
+        }
     for name, key in UNIBODY_SIZES.items():
         sizes[name] = _dimension(stations.get(key), traced, "traced")
     tunnel = stations.get("tunnel")
@@ -211,10 +224,14 @@ def import_vehicle(blueprints: Path, vehicle: str, outlines: Path | None = None)
         raise BlueprintError(f"Found {len(found)} vehicles with that name; expected 1")
     try:
         return _convert(data, digest, found[0], outlines)
-    except (KeyError, TypeError, IndexError, AttributeError) as error:
-        raise BlueprintError(f"The file lacks a field this importer needs: {error}") from error
+    except BlueprintError:
+        raise
     except ValidationError as error:
         raise BlueprintError(explain(error)) from error
+    except (KeyError, IndexError, AttributeError) as error:
+        raise BlueprintError(f"The file lacks a field this importer needs: {error}") from error
+    except (TypeError, ValueError, ArithmeticError) as error:
+        raise BlueprintError(f"The file has a value this importer cannot use: {error}") from error
 
 
 def _convert(data: dict, digest: str, entry: dict, outlines: Path | None) -> Blueprint:

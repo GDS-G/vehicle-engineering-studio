@@ -263,3 +263,74 @@ def test_curve_helpers():
     square = [(0, 0), (10, 0), (10, 10), (0, 10)]
     moved = offset_inward(square, [1] * 4)
     assert [v for p in moved for v in p] == pytest.approx([1, 1, 9, 1, 9, 9, 1, 9])
+
+
+@pytest.mark.parametrize(
+    ("part", "name", "axis", "value", "used"),
+    [
+        ("frame", "floor_kick_up", "x", -600, -1060),
+        ("frame", "sill_half_width", None, 900, None),
+        ("body", "roof_length", None, 400, None),
+        ("body", "roof_length", None, 3500, None),
+        ("body", "hood_width", None, 900, None),
+        ("body", "a_pillar_base", "z", 1200, None),
+    ],
+)
+def test_value_that_cannot_be_used_is_recorded(part, name, axis, value, used):
+    data = read("unibody-sedan")
+    if axis:
+        other = {k: None for k in "xyz"} | {"source": "invented", "basis": "proposed"}
+        point = other | data["points"].get(name, {}) | {axis: value}
+        unknown = None in (point["x"], point["y"], point["z"])
+        data["points"][name] = point | {"reason": "Not given" if unknown else None}
+    else:
+        size = {"value": value, "source": "invented", "basis": "proposed"}
+        data["dimensions"][name] = size
+    made = build.plan(Blueprint.model_validate(data))
+    label = f"{name}.{axis}" if axis else name
+    (found,) = (c for c in made.inputs[part].changed if c.name == label)
+    assert found.given == value and abs(found.used - value) > 0.05 and found.reason
+    assert used is None or found.used == used
+    assert f"changed.{label}" in made.recipes[part]["parameters"]
+    assert made.record()["parts"][part]["changed"]
+    if name == "roof_length":
+        assert made.body.backlight[1][0] > made.body.backlight[0][0] > made.body.tail
+        subjects = {c["subject"] for c in made.record()["conflicts"]}
+        assert ("roof_length" in subjects) == (value == 3500)
+
+
+def test_vehicle_with_a_part_left_out_is_not_complete():
+    data = read("unibody-van") | {"construction": None}
+    made = build.plan(Blueprint.model_validate(data))
+    assert made.left_out() == {"frame": ["construction"]}
+    whole = build.plan(load_blueprint(FIXTURES / "invented-unibody-van.json"))
+    assert whole.left_out() == {}  # A van has no rear window; that is not missing data.
+    ladder = read("ladder-pickup") | {"members": []}
+    steps = build.plan(Blueprint.model_validate(ladder)).left_out()
+    assert set(steps) == {"frame: crossmembers", "frame: body-mounts"}
+
+
+def test_frame_marks_notice_a_missing_place():
+    made = build.plan(load_blueprint(FIXTURES / "invented-ladder-pickup.json"))
+    ends = {"minimum_mm": [made.frame.rear, 0, 0], "maximum_mm": [made.frame.front, 0, 0]}
+    found = {
+        "parts": {"frame": ends},
+        "points": {f"frame {name}": 0.0 for name in made.frame.marks},
+    }
+    checks = build._frame_checks(made, found)
+    assert all(c["result"] == "pass" for c in checks)
+    names = {c["check"].partition(",")[0] for c in checks}
+    assert {"frame: rear end", "frame: rail-bottom", "frame: body-mount-1"} <= names
+    found["points"]["frame crossmember-2 front"] = 40.0
+    failed = [c["check"] for c in build._frame_checks(made, found) if c["result"] == "fail"]
+    assert failed == ["frame: crossmember-2 front"]
+
+
+def test_main_line_on_the_right_side_is_refused():
+    line = {
+        "source": "invented",
+        "basis": "traced",
+        "points": [[930, -830, 640], [-3850, 850, 780]],
+    }
+    with pytest.raises(ValueError, match="left half"):
+        Blueprint.model_validate(read("unibody-sedan") | {"feature_lines": {"shoulder": line}})

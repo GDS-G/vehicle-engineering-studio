@@ -147,3 +147,38 @@ def test_import_refuses_other_files(tmp_path):
     turned.write_text(json.dumps(data), "utf-8")
     with pytest.raises(BlueprintError, match="wheel"):
         commonworlds.import_vehicle(turned, "Invented Wagon")
+
+
+def test_import_explains_values_it_cannot_use(tmp_path):
+    def outlines(**stations):
+        data = json.loads(OUTLINES.read_text("utf-8"))
+        data["platforms"]["LAD"]["stations"] |= stations
+        path = tmp_path / "outlines.json"
+        path.write_text(json.dumps(data), "utf-8")
+        return path
+
+    def wagon(path, source=SOURCE):
+        return commonworlds.import_vehicle(source, "Invented Wagon", path)
+
+    with pytest.raises(BlueprintError, match="no length"):
+        wagon(outlines(stretch=[800, 800]))
+    with pytest.raises(BlueprintError, match="cannot use"):
+        wagon(outlines(rail=[["front", 480, 640], [0, 410, 720]]))
+    folded = [[-780, 480, 640], [0, 410, 720], [-5, 410, 720], [3700, 520, 750]]
+    assert (
+        "frame rail: 1 points that do not run rearward" in wagon(outlines(rail=folded)).not_imported
+    )
+    short = json.loads(SOURCE.read_text("utf-8"))
+    vehicles = short["vehicles"]
+    for vehicle in vehicles.values() if isinstance(vehicles, dict) else vehicles:
+        vehicle["supplied"]["wheelbase"] = 1600
+    source = tmp_path / "source.json"
+    source.write_text(json.dumps(short), "utf-8")
+    with pytest.raises(BlueprintError, match="1100 mm shorter .* only 1000 mm"):
+        wagon(OUTLINES, source)
+
+
+def test_more_vehicle_classes_have_a_body_type():
+    kinds = ("Sport utility vehicle", "Convertible", "Passenger van", "Minivan", "Spaceship")
+    found = [commonworlds._body_type(k) for k in kinds]
+    assert found == ["two_box", "three_box", "van", "two_box", None]

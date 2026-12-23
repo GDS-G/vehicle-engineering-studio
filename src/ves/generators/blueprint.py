@@ -43,7 +43,7 @@ DIMENSIONS = {
     "belt_height": "Lower edge of the side glass",
     "hood_front_height": "Front edge of the hood",
     "floor_height": "Cabin floor at the heel point",
-    "hood_width": "Hood panel, largest",
+    "hood_width": "Hood panel, largest; sets where the hood lines start at the nose",
     "roof_width": "Roof panel, largest",
     "roof_length": "Roof panel, front to rear",
     "rail_width": "Ladder frame rail, across",
@@ -139,6 +139,12 @@ class Path3(Sourced):
 
 class FeatureLine(Path3):
     crease: bool = True  # False blends the surface smoothly across the line.
+
+    @model_validator(mode="after")
+    def check_side(self):
+        if any(p[1] < 0 for p in self.points):
+            raise ValueError("Points must lie on the left half; the right half is mirrored")
+        return self
 
 
 class AccentLine(Sourced):
@@ -269,6 +275,24 @@ def find_conflicts(blueprint: Blueprint) -> list[Conflict]:
                 Conflict(
                     subject="length",
                     detail=f"Overall length is {off:+.1f} mm from wheelbase plus overhangs",
+                )
+            )
+    head, hinge = (blueprint.coordinate(n, "x") for n in ("a_pillar_top", "rear_closure_hinge"))
+    if (
+        size("roof_length")
+        and None not in (head, hinge)
+        and blueprint.body_type
+        in (
+            "three_box",
+            "pickup",
+        )
+    ):
+        behind = hinge - (head - size("roof_length"))
+        if behind > SUM_TOLERANCE_MM:
+            found.append(
+                Conflict(
+                    subject="roof_length",
+                    detail=f"The roof ends {behind:.1f} mm behind the rear hinge",
                 )
             )
     peak = blueprint.coordinate("roof_peak", "z")

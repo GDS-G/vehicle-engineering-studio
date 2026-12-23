@@ -112,6 +112,9 @@ def shape(inputs: Inputs) -> BodyShape:
     hood_z = inputs.get("hood_front_height", 0.92 * base_z, SHAPE)
     foot_y = inputs.get("a_pillar_base.y", 0.86 * half, SHAPE)
     foot_z = inputs.get("a_pillar_base.z", base_z, "Level with the windshield base")
+    foot_z = inputs.fit(
+        "a_pillar_base.z", min(foot_z, base_z), "It cannot lie above the windshield base"
+    )
     roof_y = inputs.get("roof_width", 1.5 * half, SHAPE) / 2
     hinge_x = inputs.get("rear_closure_hinge.x", tail + 150, SHAPE)
     hinge_z = inputs.get(
@@ -134,7 +137,14 @@ def shape(inputs: Inputs) -> BodyShape:
     inputs.assume("hood_edge_setback", 90.0, SHAPE)
     if bp.body_type in ("three_box", "pickup"):
         length = inputs.get("roof_length", 0.45 * (head_x - hinge_x), SHAPE)
-        end_x = min(head_x - length, peak_x - 150)
+        # Behind the roof's highest point, and ahead of the hinge with room for a rear window.
+        end_x = min(max(head_x - length, hinge_x + 200), peak_x - 150)
+        inputs.fit(
+            "roof_length",
+            head_x - end_x,
+            "The roof ends at least 150 mm behind its highest point and, if there is room, "
+            "200 mm ahead of the rear hinge",
+        )
         end_z = inputs.assume("roof_end_z", peak_z - 45, SHAPE)
         if bp.body_type == "pickup":
             foot = (end_x - inputs.assume("cab_back_slope", 130.0, SHAPE), hinge_z)
@@ -162,10 +172,10 @@ def shape(inputs: Inputs) -> BodyShape:
         Knot(x, value)
         for x, value in (
             (nose, inputs.assume("nose_width_share", 0.90, SHAPE, "ratio")),
-            (nose - 0.35 * front, 0.965),
+            (nose - 0.35 * front, inputs.assume("front_width_share", 0.965, SHAPE, "ratio")),
             (min(nose - front, base_x + 1), 1.0),
             (-wheelbase, 1.0),
-            (tail + 0.35 * rear, 0.98),
+            (tail + 0.35 * rear, inputs.assume("rear_width_share", 0.98, SHAPE, "ratio")),
             (tail, inputs.assume("tail_width_share", 0.93, SHAPE, "ratio")),
         )
     )
@@ -191,8 +201,24 @@ def shape(inputs: Inputs) -> BodyShape:
     )
     ratio = foot_y / half
     glass = Line(lambda x: side(x) * ratio, foot_line_z, True, False)
-    rail_foot = ratio * half - 55
-    hood_y = inputs.get("hood_width", 1.4 * half, SHAPE) / 2 * 0.86
+    rail_foot = ratio * half - inputs.assume("pillar_foot_step", 55.0, SHAPE)
+    hood_y = inputs.get("hood_width", 1.4 * half, SHAPE) / 2
+    hood_y *= inputs.assume("hood_line_share", 0.86, SHAPE, "ratio")
+    inputs.fit(
+        "hood_width",
+        2 * max(0.9 * hood_y, rail_foot),
+        "The hood lines run to the corners of the windshield. The given width sets only where "
+        "they start at the nose",
+    )
+    inputs.assume("roof_line_shares", "nose 0.9, roof end 0.96, tail 0.93 to 0.95", SHAPE, "text")
+    inputs.assume(
+        "roof_rail_below_centre",
+        "14 mm at the nose, 4 mm at the windshield, 6 to 12 mm at the tail",
+        SHAPE,
+        "text",
+    )
+    swell = ", ".join(f"{name} {share:g}" for name, share in SWELL.items())
+    inputs.assume("section_swell", f"{swell}; roof 0.45", "Share of the strip's width", "text")
     rail = [
         (nose, hood_y * 0.9, False),
         (base_x, rail_foot, True),

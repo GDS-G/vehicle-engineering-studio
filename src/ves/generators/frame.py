@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 
 from ves.generators import steps
 from ves.generators.body import (
@@ -21,14 +22,26 @@ from ves.generators.inputs import Inputs, MissingInput
 BITE = 2.5  # Joined parts reach this far into each other, half a tube wall.
 
 
-def recipe_steps(inputs: Inputs) -> list[dict]:
+Point = tuple[float, float, float]
+
+
+@dataclass(frozen=True)
+class FrameShape:
+    """Where the finished frame must have a surface, so that a wrong frame is noticed."""
+
+    front: float
+    rear: float
+    marks: dict[str, Point]  # Left side and centre; the mirror check covers the right side.
+
+
+def recipe_steps(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
     kind = inputs.blueprint.construction
     if kind is None:
         raise MissingInput("frame", ["construction"])
     return _ladder(inputs) if kind == "ladder" else _unibody(inputs)
 
 
-def _ladder(inputs: Inputs) -> list[dict]:
+def _ladder(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
     path = inputs.blueprint.rail_path
     if path is None:
         raise MissingInput("ladder-frame", ["rail_path"])
@@ -52,6 +65,10 @@ def _ladder(inputs: Inputs) -> list[dict]:
         return interpolate(even, zs, x)
 
     front, rear = xs[-1], xs[0]
+    for name, line, axis in (("sideways", rail_y, 1), ("in_height", rail_z, 2)):
+        off = max(abs(line(p[0]) - p[axis]) for p in points)
+        inputs.assume(f"rail_moved_{name}_by", round(off, 1), "Largest effect of the smoothing")
+    marks = {}
     # A smooth loft through many sections wobbles near its ends, so each rail is made of short ones.
     joints = spread(front, rear, 600, 2, 16)
     pieces = [spread(a, b, 150, 5, 5) for a, b in zip(joints, joints[1:], strict=False)]
@@ -87,6 +104,10 @@ def _ladder(inputs: Inputs) -> list[dict]:
             continue
         x0, x1 = member.x - member.width / 2, member.x + member.width / 2
         x0, x1 = max(x0, rear + 5), min(x1, front - 5)
+        if x1 - x0 < member.width - 0.05:
+            inputs.assume(f"crossmember_{i}_width", x1 - x0, "Cut short at the end of the rail")
+        marks[f"crossmember-{i} front"] = (x1, 0.0, rail_z(member.x))
+        marks[f"crossmember-{i} rear"] = (x0, 0.0, rail_z(member.x))
         z, deep = rail_z(member.x), 0.3 * height
         channel = [
             (x0, z - deep),
@@ -118,6 +139,7 @@ def _ladder(inputs: Inputs) -> list[dict]:
         crest = max(rail_z(x + d) for d in (-35, 0, 35)) + height / 2
         low = min(rail_z(x + d) for d in (-35, 0, 35)) + height / 2
         out = y - rail_y(x) - width / 2
+        marks[f"body-mount-{i}"] = (x, y, max(crest, top(x)) + MOUNT_RISE)
         for side, label in ((1, "l"), (-1, "r")):
             names = []
             if out > -35 + 1:  # The pad overhangs the rail, so a bracket carries it.
@@ -144,7 +166,14 @@ def _ladder(inputs: Inputs) -> list[dict]:
     made += steps.combine_all("union", "solid-frame", joined[0], joined[1:])
     # Bores are cut last, so brackets and members never fill the tubes.
     made += steps.combine_all("cut", "frame", "solid-frame", hollows)
-    return made
+    for x in spread(front - 40, rear + 40, 300, 3, 40):
+        y, z = rail_y(x), rail_z(x)
+        marks[f"rail-bottom@{x:.0f}"] = (x, y, z - height / 2)
+        if all(abs(x - m.x) > 45 for m in mounts):
+            marks[f"rail-outside@{x:.0f}"] = (x, y + width / 2, z)
+        if all(abs(x - m.x) > (m.width or 0) / 2 + 5 for m in cross):
+            marks[f"rail-inside@{x:.0f}"] = (x, y - width / 2, z)
+    return FrameShape(front, rear, marks), made
 
 
 def _soften(values: list[float], rounds: int) -> list[float]:
@@ -157,7 +186,7 @@ def _soften(values: list[float], rounds: int) -> list[float]:
     return values
 
 
-def _unibody(inputs: Inputs) -> list[dict]:
+def _unibody(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
     body: BodyShape = shape(inputs)
     wheelbase, clearance = inputs.require("unibody-floor", "wheelbase", "ground_clearance")
     rolling = wheels(inputs)
@@ -171,9 +200,15 @@ def _unibody(inputs: Inputs) -> list[dict]:
     reach = max(w.radius for w in rolling) + 40 + 20 + gap  # Housing radius plus the gap.
     inside = min(abs(w.centre_y) - w.width / 2 for w in rolling) - 40 - 20 - gap
     kick = inputs.get("floor_kick_up.x", -wheelbase + reach + 60, SHAPE)
-    kick = min(max(kick, -wheelbase + 80), bulkhead - 600)
+    kick = inputs.fit(
+        "floor_kick_up.x",
+        min(max(kick, -wheelbase + 80), bulkhead - 600),
+        "The floor runs level for at least 600 mm and rises at least 80 mm ahead of the rear axle",
+    )
     kick_end = inputs.get("floor_kick_end.x", kick - 220, SHAPE)
-    kick_end = min(kick_end, kick - 80)
+    kick_end = inputs.fit(
+        "floor_kick_end.x", min(kick_end, kick - 80), "The rise needs at least 80 mm"
+    )
     raised = inputs.assume("rear_floor_height", max(rolling[2].radius + 130, floor + 80), SHAPE)
     stern = body.tail + 260
     prow = body.nose - 260
@@ -189,19 +224,13 @@ def _unibody(inputs: Inputs) -> list[dict]:
     x0, x1 = -reach, -wheelbase + reach
     limit = min(body.at("rocker", x)[0] for x in (x0, (x0 + x1) / 2, x1)) - 1.6 * wall - gap
     wide = inputs.get("sill_half_width", limit, SHAPE)
-    if wide > limit:
-        inputs.assume("sill_moved_in_by", round(wide - limit, 1), "The sill must fit in the body")
-        wide = limit
+    wide = inputs.fit("sill_half_width", min(wide, limit), "The sill must fit in the body")
     bottom = inputs.get("sill_bottom_height", clearance + 20, SHAPE)
     crest = inputs.get("sill_top_height", floor + 70, SHAPE)
     if bottom < clearance or crest < floor + 3 * sheet or crest - bottom < 60:
-        inputs.assume(
-            "sill_heights_used",
-            "ground clearance to 70 mm above the floor",
-            "The given sill heights do not fit the floor and the ground clearance",
-            "text",
-        )
-        bottom, crest = clearance, max(floor + 70, clearance + 90)
+        why = "The sill heights do not fit the floor and the ground clearance"
+        bottom = inputs.fit("sill_bottom_height", clearance, why)
+        crest = inputs.fit("sill_top_height", max(floor + 70, clearance + 90), why)
     sill_width = inputs.assume("sill_width", 90.0, SHAPE)
     pan_low, pan_high = floor, floor + sheet
     for side, label in ((1, "left"), (-1, "right")):
@@ -279,6 +308,24 @@ def _unibody(inputs: Inputs) -> list[dict]:
         )
         joined.append(f"{part}-beam")
 
+    top = body.at("centre", bulkhead)[1] - 1.6 * less
+    marks = {
+        "firewall front": (bulkhead, 0.0, (floor + 140 + top) / 2),
+        "firewall rear": (bulkhead - sheet, 0.0, (floor + 160 + top) / 2),
+        "floor rise start": (kick, 0.9 * inside, floor),
+        "floor rise end": (kick_end, 0.0, raised + sheet),
+        "rear floor": ((kick_end + stern) / 2, 0.0, raised + sheet),
+        "front rail": ((bulkhead + prow) / 2, centre, front_z - rail_h / 2),
+        "rear rail": ((kick_end + stern) / 2, centre, raised - rail_h + BITE),
+        "front beam": (prow, 0.0, front_z),
+        "rear beam": (stern, 0.0, raised - rail_h / 2 + BITE),
+    }
+    for x in spread(x0 - 10, x1 + 10, 300, 3, 20):
+        marks[f"sill-outside@{x:.0f}"] = (x, wide, (bottom + crest) / 2)
+        marks[f"sill-bottom@{x:.0f}"] = (x, wide - sill_width / 2, bottom)
+    for x in spread(bulkhead - 40, kick + 40, 300, 3, 20):
+        marks[f"floor@{x:.0f}"] = (x, 0.9 * inside, floor)
+
     tunnel = inputs.find("tunnel_half_width")
     if tunnel is None:
         inputs.skip("tunnel", ["tunnel_half_width"])
@@ -293,9 +340,10 @@ def _unibody(inputs: Inputs) -> list[dict]:
         ]
         made.append(steps.along_x("tunnel", hump, kick, bulkhead - sheet / 2))
         joined.append("tunnel")
+        marks["tunnel"] = ((kick + bulkhead) / 2, 0.0, floor + rise + sheet)
         hollow = [(tunnel, floor - 1), *roof[1:3], (-tunnel, floor - 1)]
         made.append(steps.along_x("tunnel-bore", hollow, kick + sheet, bulkhead + 5))
         bores.append("tunnel-bore")
     made += steps.combine_all("union", "solid-floor", joined[0], joined[1:])
     made += steps.combine_all("cut", "frame", "solid-floor", bores)
-    return made
+    return FrameShape(prow, stern, marks), made
