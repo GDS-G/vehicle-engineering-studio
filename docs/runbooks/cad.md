@@ -158,12 +158,22 @@ Each file is read back and must keep the same solid and face counts, within thes
 | Volume and area | 1e-6 relative |
 | Centroid and bounds | 1e-4 mm |
 
-Volumes are integrated adaptively. In tests against exact formulas, elliptical, spherical, conical and
-ring solids were within 1e-8 relative; the kernel's default was up to 0.05% off on trimmed curved solids.
+**Measurements:** volume, area and centroid are integrated adaptively. In tests against exact formulas, volumes
+of elliptical, spherical, conical and ring solids were within 1e-8 relative; the kernel's default was up to 0.05%
+off on trimmed curved solids. On an invented 5.3 m ruled body with three holes, the default centroid differed by
+1.8e-4 mm after read-back, so a good file was refused. It is now below 1e-6 mm, and the read-back limits are unchanged. A
+5 mm cavity in that body is still refused.
 
-**Bounds can be too large.** The kernel's box around a trimmed curved solid is not always tight: a sphere
-of radius 5 mm with a second sphere cut from its top reported 8.34 mm instead of at most 5 mm. Do not
-use reported bounds as an exact size.
+**Bounds** come from points on the part. A mesh with 0.05 mm deviation (0.01% of the size of a part over
+500 mm, 0.1% below 50 mm) finds the candidates, and each is moved uphill to its peak on the exact edge or face. The kernel's own
+answers were not good enough: its box was up to 4.8 mm too large on trimmed curved parts, and its distance
+search was 5.6 mm too small on a smooth loft. Limits:
+
+- Known answers are met within 1e-6 mm. On 179 random curved parts no sampled point lay more than 1e-5 mm outside.
+- A bump lower than the mesh deviation can be missed.
+- Where two curved faces meet, the kernel's edge is approximate, so the bounds there are too.
+- A run stops with `kernel_error` if a search does not settle, or a mesh point on a face lies over 0.01 mm outside.
+- Time: 0.1 to 0.8 s for the test parts, up to 1.8 s for random lofts, 3.4 s for a panel with 1,800 holes.
 
 ### Unions, cuts and intersections
 
@@ -192,7 +202,7 @@ unmerged one, and if several result solids still pass the argument check togethe
 the split faces stay. That changes face and edge counts, so an edge rule for a later fillet or
 chamfer may then select a different number and stop with `edge_selection`.
 
-The parent process then checks both file digests again. Bounds carry about 1e-7 mm of kernel padding.
+The parent process then checks both file digests again. Exact bounds carry no kernel padding.
 
 Fixture volumes on Linux against values calculated without the kernel:
 
@@ -207,8 +217,9 @@ other platforms or versions; compare geometry within tolerance instead.
 
 ## Not covered
 
-- STEP and BREP files do not carry the purpose, part ID or revision; STEP has the slug only. Keep
-  `part.json` with them, because a preliminary STEP file alone looks like any other.
+- STEP, BREP and GLB files do not carry the purpose, part ID or revision; STEP has the slug only. Keep
+  `part.json` with them, because a preliminary file alone looks like any other. VES cannot detect a wrong
+  purpose, so a generator that uses drawings must always set `preliminary_test` itself.
 - A union tool lying wholly inside its target has no effect and gives no warning.
 - `python -m ves.cad` does not stop two recipes using one part ID and revision. Only jobs do.
 - Some valid Booleans on tangent or equal curved shapes are refused, most often as `boolean_mismatch`

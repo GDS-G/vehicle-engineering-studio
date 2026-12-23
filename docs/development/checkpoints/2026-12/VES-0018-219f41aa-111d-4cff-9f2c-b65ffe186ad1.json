@@ -1,0 +1,42 @@
+{
+  "task_id": "VES-0018",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "Lead integration of PR 27 (VES-0022) into the CAD parent and main.",
+    "Part bounds, area and centroid now come from measurements on the part. Independent review passed at be3bddf80d075feec43f96a8e4b3e3c11de5cbb6; K27-1 is fixed."
+  ],
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/cad on the merged tree, Linux, one process per file: 160 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Merged tree: CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "The shape check can refuse a correct body when a sample point lies almost on the skin; fix ready in VES-0022, not in this change",
+    "Large bodies can exceed the 120 s job limit; a faster check is ready in VES-0022, not in this change",
+    "K27-2 (low): the bounds time in cad.md is lower than the reviewer measured"
+  ],
+  "next_action": "Merge into main when CI passes, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "219f41aa-111d-4cff-9f2c-b65ffe186ad1",
+  "timestamp_utc": "2026-12-23T08:26:15.189343+00:00",
+  "branch": "claude/cad/parent",
+  "source_sha": "39db9c6c51d4e961c9ebe0506b03df117f4f75e0",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

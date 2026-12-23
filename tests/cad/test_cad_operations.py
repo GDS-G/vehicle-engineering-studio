@@ -756,6 +756,197 @@ def replace_worker(monkeypatch, code, prepare=None):
     monkeypatch.setattr(worker, "Worker", fake)
 
 
+def exact_extent(shape):
+    from ves.cad.kernel import exact_bounds
+
+    minimum, maximum = exact_bounds(shape)
+    return pytest.approx([*minimum, *maximum], abs=1e-6)
+
+
+def test_bounds_of_trimmed_curved_parts_are_exact():
+    """In every case but the last the kernel's own box is too large on one side."""
+    from build123d import Cylinder, Pos, Rot, Sphere
+
+    from ves.cad.kernel import _combine
+
+    ball, turned = Sphere(5), Rot(90, 0, 0) * Sphere(5)
+    cases = [
+        (ball, Pos(0, 0, 7) * Rot(30, 0, 0) * ball, (-5, -5, -5, 5, 5, 3.5)),
+        (turned, Pos(0, 0, 7) * turned, (-5, -5, -5, 5, 5, 3.5)),
+        (Cylinder(5, 20), Pos(3, 4, 0) * ball, (-5, -5, -10, 5, 5, 10)),
+        (turned, Pos(7, 0, 0) * turned, (-5, -5, -5, 3.5, 5, 5)),
+    ]
+    for target, tool, expected in cases:
+        (result,) = _combine("cut", [target.solid()], [tool.solid()])
+        assert exact_extent(result) == list(expected)
+
+
+def test_bounds_of_tilted_curved_parts_are_exact():
+    from build123d import Cylinder, Rot, Torus
+
+    a, b = math.radians(20), math.radians(30)
+    axis = (math.sin(b), -math.sin(a) * math.cos(b), math.cos(a) * math.cos(b))
+    ring = [8 * math.sqrt(1 - c * c) + 3 for c in axis]
+    rod = [10 * abs(c) + 5 * math.sqrt(1 - c * c) for c in axis]
+    for shape, half in ((Torus(8, 3), ring), (Cylinder(5, 20), rod)):
+        assert exact_extent((Rot(20, 30, 0) * shape).solid()) == [*(-h for h in half), *half]
+
+
+def smooth_loft(*sections):
+    """Sections as (profile, y, z, turn about x). A reviewer found both bodies below too small."""
+    placed = [
+        {
+            "profile": profile,
+            "placement": {
+                "translation_mm": (0, y, z),
+                "rotation_xyzw": (turn, 0, 0, math.sqrt(1 - turn * turn)),
+            },
+        }
+        for profile, y, z, turn in sections
+    ]
+    return solids({"op": "loft", "id": "body", "ruled": False, "sections": placed})[0]
+
+
+def arcs(*points):
+    pairs = zip(points[1::2], [*points[2::2], points[0]], strict=True)
+    segments = [{"kind": "arc", "through": a, "to": b} for a, b in pairs]
+    return {"kind": "curve", "start": points[0], "segments": segments}
+
+
+def ellipse(x, y):
+    return {"kind": "ellipse", "x_radius": x, "y_radius": y}
+
+
+def reviewed_lofts():
+    turns = (-0.011009522, 0.005831593, -0.066953018, -0.054689568, -0.015889794)
+    rings = (
+        ((239, 0), (110, 128), (-100, 125), (-244, 0), (-101, -136), (115, -139)),
+        ((283, 0), (145, 175), (-159, 156), (-246, 0), (-144, -167), (132, -146)),
+        ((293, 0), (133, 188), (-162, 175), (-308, 0), (-169, -170), (138, -157)),
+        ((280, 0), (158, 157), (-129, 178), (-317, 0), (-133, -150), (154, -162)),
+        ((241, 0), (96, 150), (-119, 123), (-226, 0), (-123, -129), (101, -124)),
+    )
+    sides, heights = (-10, 24, -30, 22, -10), (0, 342, 685, 1027, 1370)
+    sections = zip([arcs(*ring) for ring in rings], sides, heights, turns, strict=True)
+    first = smooth_loft(*sections)
+    second = smooth_loft(
+        (ellipse(36, 30), 4, 0, -0.050358999),
+        (ellipse(46, 33), 0, 27, 0.064877281),
+        (ellipse(50, 30), 1, 55, 0.023037487),
+        (ellipse(46, 34), 1, 82, 0.011176749),
+        (ellipse(36, 21), -2, 109, -0.069042158),
+    )
+    return first, second
+
+
+def test_bounds_of_smooth_lofts_are_not_too_small():
+    """The kernel's distance search missed the farthest point by 5.6 mm and by 0.22 mm."""
+    from build123d import Box, Pos
+
+    from ves.cad.kernel import _combine, exact_bounds
+
+    for body, old in zip(reviewed_lofts(), (235.97, 35.14), strict=True):
+        top = exact_bounds(body)[1][1]
+        assert top > old + 0.2
+        # Cutting the part proves it: material just below the top, none just above.
+        size = 2000
+        for shift, found in ((-0.01, True), (0.001, False)):
+            slab = (Pos(0, top + shift + size / 2, 0) * Box(size, size, 2 * size)).solid()
+            assert bool(_combine("intersect", [body], [slab])) == found
+
+
+def test_bounds_find_the_top_of_an_edge_wherever_it_is_sampled():
+    """The same slanted cut through a cylinder, turned so that its top moves along the edge."""
+    from build123d import Box, Cylinder, Pos, Rot
+
+    from ves.cad.kernel import _combine, exact_bounds
+
+    for turn in range(0, 180, 9):
+        keep = (Rot(20, 0, 0) * Pos(0, 0, -20) * Box(60, 60, 40)).solid()
+        rod = (Rot(0, 0, turn) * Cylinder(5, 24)).solid()
+        low, high = exact_bounds(_combine("intersect", [rod], [keep])[0])
+        assert high[2] == pytest.approx(5 * math.tan(math.radians(20)), abs=1e-6)
+        assert [*low, *high[:2]] == pytest.approx([-5, -5, -12, 5, 5], abs=1e-6)
+
+
+def test_bounds_do_not_change_the_part():
+    """A mesh stored on the part would end up in part.brep."""
+    from OCP.BRep import BRep_Tool
+    from OCP.TopLoc import TopLoc_Location
+
+    from ves.cad.kernel import exact_bounds
+
+    body = solids(box())[0]
+    ball = smooth_loft(
+        (ellipse(9, 5), 0, 0, 0), (ellipse(7, 6), 0, 9, 0), (ellipse(5, 5), 1, 20, 0)
+    )
+    for shape in (body, ball):
+        exact_bounds(shape)
+        assert all(
+            BRep_Tool.Triangulation_s(f.wrapped, TopLoc_Location()) is None for f in shape.faces()
+        )
+
+
+def test_bounds_are_refused_when_a_climb_does_not_settle():
+    from OCP.gp import gp_Pnt
+
+    from ves.cad.kernel import _climb_face
+
+    class Endless:
+        """A plane that rises for ever, so no highest point exists."""
+
+        def Value(self, u, v):
+            return gp_Pnt(u, v, u)
+
+        def D2(self, u, v, point, du, dv, duu, dvv, duv):
+            du.SetCoord(1, 0, 1)
+            dv.SetCoord(0, 1, 0)
+
+    with pytest.raises(CadError, match="could not be measured"):
+        _climb_face(Endless(), lambda u, v: True, 3, 1, (0.0, 0.0))
+
+
+def long_ruled_body():
+    """An invented 5.3 m ruled body with three round holes, about the size of a vehicle."""
+    turn = {"rotation_xyzw": (0.5, 0.5, 0.5, 0.5)}
+    sections = []
+    for i in range(5):
+        u = i / 4
+        size = 0.55 + 0.45 * math.sin(PI * (0.1 + 0.8 * u))
+        angles = [2 * PI * k / 8 + 0.1 * u for k in range(8)]
+        points = [(700 * size * math.cos(t), 500 * size * math.sin(t)) for t in angles]
+        placement = {"translation_mm": (5300 * u, 0, 600), **turn}
+        sections.append({"profile": {"kind": "polygon", "points": points}, "placement": placement})
+    steps, last = [{"op": "loft", "id": "body", "ruled": True, "sections": sections}], "body"
+    across = {"rotation_xyzw": (-math.sqrt(0.5), 0, 0, math.sqrt(0.5))}
+    for i in range(3):
+        placement = {"translation_mm": (700 + 900 * i, -1500, 400), **across}
+        circle = {"kind": "circle", "radius": 150 + 7 * i}
+        rod = {"op": "extrude", "id": f"rod{i}", "profile": circle, "distance": 3000}
+        steps.append({**rod, "placement": placement})
+        steps.append({"op": "cut", "id": f"hole{i}", "target": last, "tools": [f"rod{i}"]})
+        last = f"hole{i}"
+    return solids(*steps)[0]
+
+
+def test_read_back_of_a_long_ruled_body(tmp_path):
+    """Default integration was 1.8e-4 mm off on such a body, so a good file was refused."""
+    from build123d import Box, Pos, export_step, import_step
+
+    from ves.cad.kernel import _combine, compare, measure
+
+    body = long_ruled_body()
+    export_step(body, tmp_path / "body.step")
+    source = measure(body)
+    found = compare(source, measure(import_step(tmp_path / "body.step")))
+    assert found["centroid_mm"] < 1e-6 and found["area_relative"] < 1e-10
+    for size in (5, 20):
+        hollow = _combine("cut", [body], [(Pos(3000, 0, 600) * Box(size, size, size)).solid()])[0]
+        changed = {**measure(hollow), "faces": source["faces"]}
+        with pytest.raises(CadError, match="roundtrip_mismatch"):
+            compare(source, changed)
+
+
 @pytest.mark.parametrize(
     ("change", "text"),
     [
