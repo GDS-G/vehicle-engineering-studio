@@ -21,6 +21,7 @@ export default defineConfig({
     command: `node scripts/studio.mjs --preview --port ${port} --data-dir "${process.env.VES_E2E_DATA}"`,
     url: `http://127.0.0.1:${port}`,
     reuseExistingServer: false,
+    stdout: 'pipe',
     gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 },
   },
 });

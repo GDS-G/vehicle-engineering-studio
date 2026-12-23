@@ -32,5 +32,5 @@ export default defineConfig({
   build: { target: 'es2022', chunkSizeWarningLimit: 900 },
   server: { host: '127.0.0.1', strictPort: true, proxy, watch: { ignored: ['**/src-tauri/**'] } },
   preview: { host: '127.0.0.1', strictPort: true, proxy },
-  test: { include: ['src/**/*.test.ts'] },
+  test: { include: ['src/**/*.test.ts', 'sidecar/*.test.ts'] },
 } as Parameters<typeof defineConfig>[0]);

@@ -46,9 +46,16 @@ process.on('exit', () => sidecar.kill());
 
 const url = await new Promise((resolve) => {
   const recent = [];
+  const slow = setTimeout(() => {
+    console.error(`The VES API was not ready after 40 seconds. Its log:\n${recent.join('\n') || '(empty)'}`);
+    stop(1);
+  }, 40_000);
   createInterface({ input: sidecar.stderr }).on('line', (line) => {
     const found = /running on (http:\/\/127\.0\.0\.1:\d+)/.exec(line);
-    if (found) resolve(found[1]);
+    if (found) {
+      clearTimeout(slow);
+      resolve(found[1]);
+    }
     recent.push(line);
     if (recent.length > 20) recent.shift();
   });
