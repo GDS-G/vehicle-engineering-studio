@@ -3247,10 +3247,39 @@
           ],
           "title": "JobError",
           "type": "object"
+        },
+        "JobProgress": {
+          "additionalProperties": false,
+          "description": "What a running job does now. done of total steps are finished; steps differ in length.",
+          "properties": {
+            "done": {
+              "minimum": 0,
+              "title": "Done",
+              "type": "integer"
+            },
+            "step": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Step",
+              "type": "string"
+            },
+            "total": {
+              "minimum": 1,
+              "title": "Total",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "done",
+            "total",
+            "step"
+          ],
+          "title": "JobProgress",
+          "type": "object"
         }
       },
       "additionalProperties": false,
-      "description": "succeeded, failed and cancelled are final. new_revision is set only if a job committed.",
+      "description": "succeeded, failed and cancelled are final. new_revision is set only if a job committed.\n\nchecks is only there for a finished job that checks what it built. Nothing but pass is passed.\nprogress is only there while a job runs that reports it.",
       "properties": {
         "artifacts": {
           "items": {
@@ -3270,6 +3299,23 @@
         "cancel_requested": {
           "title": "Cancel Requested",
           "type": "boolean"
+        },
+        "checks": {
+          "anyOf": [
+            {
+              "enum": [
+                "pass",
+                "incomplete",
+                "fail"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Checks"
         },
         "created_at": {
           "title": "Created At",
@@ -3347,6 +3393,17 @@
           "additionalProperties": true,
           "title": "Params",
           "type": "object"
+        },
+        "progress": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JobProgress"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "project_id": {
           "format": "uuid",
@@ -5046,6 +5103,117 @@
       "title": "Snapshot",
       "type": "object"
     },
+    "VehicleCheck": {
+      "$defs": {
+        "VehicleItem": {
+          "additionalProperties": false,
+          "description": "One thing a vehicle build lacks, assumes or finds. The sentence is ready to show.",
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "field": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Field"
+            },
+            "part": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Part"
+            },
+            "sentence": {
+              "title": "Sentence",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "sentence"
+          ],
+          "title": "VehicleItem",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "What a vehicle build of one revision would lack or assume, without building anything.\n\ncomplete is false for the quick answer: planning can find more, above all assumptions.",
+      "properties": {
+        "assumptions": {
+          "items": {
+            "$ref": "#/$defs/VehicleItem"
+          },
+          "title": "Assumptions",
+          "type": "array"
+        },
+        "buildable": {
+          "title": "Buildable",
+          "type": "boolean"
+        },
+        "complete": {
+          "title": "Complete",
+          "type": "boolean"
+        },
+        "conflicts": {
+          "items": {
+            "$ref": "#/$defs/VehicleItem"
+          },
+          "title": "Conflicts",
+          "type": "array"
+        },
+        "left_out": {
+          "items": {
+            "$ref": "#/$defs/VehicleItem"
+          },
+          "title": "Left Out",
+          "type": "array"
+        },
+        "missing": {
+          "items": {
+            "$ref": "#/$defs/VehicleItem"
+          },
+          "title": "Missing",
+          "type": "array"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "unsuitable_folder": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unsuitable Folder"
+        }
+      },
+      "required": [
+        "revision",
+        "buildable",
+        "complete"
+      ],
+      "title": "VehicleCheck",
+      "type": "object"
+    },
     "VehicleSpec": {
       "additionalProperties": false,
       "properties": {
@@ -6707,6 +6875,15 @@
           }
         },
         "title": "MockParams",
+        "type": "object"
+      },
+      "version": "1"
+    },
+    "vehicle-build": {
+      "params": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "NoParams",
         "type": "object"
       },
       "version": "1"

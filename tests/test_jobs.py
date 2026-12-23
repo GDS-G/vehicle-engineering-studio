@@ -14,6 +14,7 @@ from uuid import uuid4
 
 import pytest
 
+from ves.capabilities import capabilities
 from ves.contracts import Command, CreateProject, JobRequest
 from ves.jobs import (
     JOB_TYPES,
@@ -206,9 +207,9 @@ def test_cancel_wins_over_a_finished_worker(bench, monkeypatch):
     job = bench.submit(checkpoint_label="Never")
     collect = bench.runner._collect
 
-    def cancel_first(output):
+    def cancel_first(output, limit):
         bench.jobs.cancel(job.job_id)
-        return collect(output)
+        return collect(output, limit)
 
     monkeypatch.setattr(bench.runner, "_collect", cancel_first)
     bench.runner.run_until_idle()
@@ -406,6 +407,29 @@ def test_worker_refuses_a_job_from_another_version(bench, tmp_path):
     assert not (tmp_path / "output").exists()
 
 
+def test_job_type_file_limit(bench, monkeypatch):
+    monkeypatch.setitem(JOB_TYPES, "mock", replace(JOB_TYPES["mock"], artifact_bytes=5))
+    fits = bench.submit("fits", text="12345")
+    large = bench.submit("large", text="123456", limits={"max_attempts": 1})
+    bench.runner.run_until_idle()
+    assert bench.jobs.get(fits.job_id).status == "succeeded"
+    done = bench.jobs.get(large.job_id)
+    assert (done.status, done.error.code, done.artifacts) == ("failed", "artifact_limit", [])
+
+
+def test_capabilities_say_why_a_job_type_is_unavailable(monkeypatch):
+    kind = replace(JOB_TYPES["mock"], check_ready=lambda: "Install it")
+    monkeypatch.setitem(JOB_TYPES, "mock", kind)
+    listed = {k["name"]: (k["available"], k["missing"]) for k in capabilities()["job_types"]}
+    assert listed["mock"] == (False, "Install it") and listed["cad-smoke"][1] is None
+
+
+def test_job_type_time_limit_applies_when_none_is_named(bench, monkeypatch):
+    monkeypatch.setitem(JOB_TYPES, "mock", replace(JOB_TYPES["mock"], timeout_s=900))
+    assert bench.submit("default").timeout_s == 900
+    assert bench.submit("named", limits={"timeout_s": 120}).timeout_s == 120
+
+
 @pytest.mark.skipif(not MEMORY_LIMITED, reason="No memory limit on this system")
 def test_job_type_memory_limit_reaches_the_worker(bench, monkeypatch):
     low = replace(JOB_TYPES["mock"], memory_bytes=8 * 1024**2)  # Too little to start.
@@ -447,12 +471,12 @@ def test_unsafe_output_is_rejected(bench, tmp_path):
     output = tmp_path / "output"
     (output / "nested").mkdir(parents=True)
     with pytest.raises(JobFailure, match="not a regular file"):
-        bench.runner._collect(output)
+        bench.runner._collect(output, 100)
     if os.name != "nt":
         (output / "nested").rmdir()
         (output / "link").symlink_to("/etc/hostname")
         with pytest.raises(JobFailure, match="not a regular file"):
-            bench.runner._collect(output)
+            bench.runner._collect(output, 100)
 
 
 @pytest.mark.cad
