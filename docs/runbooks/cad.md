@@ -230,7 +230,7 @@ stiffening ridges of pillars, firewalls, frames and floors.
   lines at the skin and at the top must be closed. Rounds are measured.
 - **`invalid_bead` names the value to change and what fits,** for example "needs a width of more than 5.87 mm".
 - **Limits:** the whole bead must lie on **one** smooth face, so it cannot cross a sharp crease (give that a `corner`) or another bead.
-- **Time:** 10 to 20 s for each bead with rounds on that skin; 12 to 14 s for one of 1.8 m on an invented body of 4.6 m.
+- **Time:** 10 to 20 s for each bead with rounds on that skin; 12 to 17 s for one of 1.8 m on an invented body of 4.6 m.
 
 ## Limits
 
