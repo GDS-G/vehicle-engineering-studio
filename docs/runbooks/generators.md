@@ -90,7 +90,8 @@ beside each size.
 | --- | --- |
 | Each part is one valid solid, also when read back from its files | CAD kernel |
 | Length, width, height, ground clearance and front overhang of the body | 3 mm |
-| Frame: both ends, rails or sills along their length, every crossmember and mount, firewall, floor and tunnel are in place | 3 mm |
+| Frame: both ends, rails or sills along their length, every crossmember and mount, firewall, floor, its rear edges and tunnel are in place, and tubes are hollow | 3 mm |
+| Blueprint values are used as given, or changed only a little | 100 mm |
 | Left and right mirror each other, at about 200 points on each part | 0.05 mm |
 | No waves between sections, at five places in each gap along the side, shoulder and roof | 3 mm |
 | Control: a wave of twice the limit is reported | 3 mm |
@@ -106,7 +107,8 @@ part or step was left out for missing data; `left_out` names what is needed. Onl
 code 0.
 
 The frame is compared with the smoothed rail, not with the traced one. The report gives the largest
-difference between the two as `rail_moved_sideways_by` and `rail_moved_in_height_by`.
+difference between the two as `rail_moved_sideways_by` and `rail_moved_in_height_by`. Ladder rails
+have straight faces with a section at each bend, and follow the smoothed line within 0.5 mm.
 
 Not checked: feature lines within 250 mm of the nose and tail or beside a wheel arch, waves next to
 an extra line, the ends of extra lines, steering and suspension travel, engine and seat space, door

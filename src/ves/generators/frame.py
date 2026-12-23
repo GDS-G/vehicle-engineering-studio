@@ -20,6 +20,7 @@ from ves.generators.curves import interpolate, running_median, spread
 from ves.generators.inputs import Inputs, MissingInput
 
 BITE = 2.5  # Joined parts reach this far into each other, half a tube wall.
+RAIL_TOLERANCE = 0.5  # Largest distance in y or z between a built rail and its smoothed line.
 
 
 Point = tuple[float, float, float]
@@ -31,6 +32,8 @@ class FrameShape:
 
     front: float
     rear: float
+    # Walls are at least 5 mm thick, so a tube that was not hollowed out misses its inner marks by
+    # more than the tolerance.
     marks: dict[str, Point]  # Left side and centre; the mirror check covers the right side.
 
 
@@ -52,26 +55,34 @@ def _ladder(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
     # Brackets hide the rail edge in places and make a traced line jump sideways. Resample evenly,
     # drop the jumps, then keep the ends where they are.
     even = spread(xs[0], xs[-1], 40, 2, 400)
-    reach = int(inputs.assume("rail_smoothing", 200.0, "Removes jumps caused by brackets") / 40)
+    reach = int(inputs.assume("rail_smoothing", 400.0, "Removes jumps caused by brackets") / 40)
     ys = running_median([interpolate(xs, [p[1] for p in points], x) for x in even], reach)
     zs = running_median([interpolate(xs, [p[2] for p in points], x) for x in even], 1)
     ys = _soften(ys, 3)
     zs = _soften(zs, 1)
 
+    def along(values, x):
+        """Runs straight on past both ends, where the bore leaves the rail."""
+        inside = min(max(x, even[0]), even[-1])
+        i = 1 if x < even[0] else len(even) - 1
+        slope = (values[i] - values[i - 1]) / (even[i] - even[i - 1])
+        return interpolate(even, values, inside) + slope * (x - inside)
+
     def rail_y(x):
-        return interpolate(even, ys, x)
+        return along(ys, x)
 
     def rail_z(x):
-        return interpolate(even, zs, x)
+        return along(zs, x)
 
     front, rear = xs[-1], xs[0]
     for name, line, axis in (("sideways", rail_y, 1), ("in_height", rail_z, 2)):
         off = max(abs(line(p[0]) - p[axis]) for p in points)
         inputs.assume(f"rail_moved_{name}_by", round(off, 1), "Largest effect of the smoothing")
     marks = {}
-    # A smooth loft through many sections wobbles near its ends, so each rail is made of short ones.
-    joints = spread(front, rear, 600, 2, 16)
-    pieces = [spread(a, b, 150, 5, 5) for a, b in zip(joints, joints[1:], strict=False)]
+    # Straight faces with a section at each bend. A smooth loft strays from a line that bends
+    # sharply, and so do sections at even distances.
+    bends = _bends(list(zip(even, ys, zs, strict=True)), RAIL_TOLERANCE)[::-1]
+    pieces = [bends[i : i + 31] for i in range(0, len(bends) - 1, 30)]
     made, hollows, joined = [], [], []
     for side, label in ((1, "left"), (-1, "right")):
         for part, less, extra in (("rail", 0.0, 0.0), ("bore", wall, 5.0)):
@@ -90,7 +101,7 @@ def _ladder(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
                         "center": [round(side * rail_y(x), 4), round(rail_z(x), 4)],
                     }
                     sections.append(steps.section(profile, x))
-                made.append({"op": "loft", "id": name, "sections": sections})
+                made.append({"op": "loft", "id": name, "sections": sections, "ruled": True})
                 (hollows if part == "bore" else joined).append(name)
     cross = [m for m in inputs.blueprint.members if m.kind == "crossmember"]
     if not cross:
@@ -109,6 +120,7 @@ def _ladder(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
         marks[f"crossmember-{i} front"] = (x1, 0.0, rail_z(member.x))
         marks[f"crossmember-{i} rear"] = (x0, 0.0, rail_z(member.x))
         z, deep = rail_z(member.x), 0.3 * height
+        marks[f"crossmember-{i} hollow"] = ((x0 + x1) / 2, 0.0, z + deep - wall)
         channel = [
             (x0, z - deep),
             (x0 + wall, z - deep),
@@ -169,11 +181,29 @@ def _ladder(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
     for x in spread(front - 40, rear + 40, 300, 3, 40):
         y, z = rail_y(x), rail_z(x)
         marks[f"rail-bottom@{x:.0f}"] = (x, y, z - height / 2)
+        marks[f"rail-hollow@{x:.0f}"] = (x, y + width / 2 - wall, z)
         if all(abs(x - m.x) > 45 for m in mounts):
             marks[f"rail-outside@{x:.0f}"] = (x, y + width / 2, z)
         if all(abs(x - m.x) > (m.width or 0) / 2 + 5 for m in cross):
             marks[f"rail-inside@{x:.0f}"] = (x, y - width / 2, z)
     return FrameShape(front, rear, marks), made
+
+
+def _bends(line: list[Point], tolerance: float) -> list[float]:
+    """The x of as few points as describe the line in y and z within the tolerance."""
+    (x0, y0, z0), (x1, y1, z1) = line[0], line[-1]
+
+    def off(point):
+        share = (point[0] - x0) / (x1 - x0)
+        return max(
+            abs(point[1] - y0 - (y1 - y0) * share),
+            abs(point[2] - z0 - (z1 - z0) * share),
+        )
+
+    worst = max(range(len(line)), key=lambda i: off(line[i]))
+    if off(line[worst]) <= tolerance:
+        return [x0, x1]
+    return _bends(line[: worst + 1], tolerance)[:-1] + _bends(line[worst:], tolerance)
 
 
 def _soften(values: list[float], rounds: int) -> list[float]:
@@ -323,8 +353,18 @@ def _unibody(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
     for x in spread(x0 - 10, x1 + 10, 300, 3, 20):
         marks[f"sill-outside@{x:.0f}"] = (x, wide, (bottom + crest) / 2)
         marks[f"sill-bottom@{x:.0f}"] = (x, wide - sill_width / 2, bottom)
+        marks[f"sill-hollow@{x:.0f}"] = (x, wide - sheet, (bottom + crest) / 2)
     for x in spread(bulkhead - 40, kick + 40, 300, 3, 20):
         marks[f"floor@{x:.0f}"] = (x, 0.9 * inside, floor)
+    for x in spread(kick_end - 10, stern + 10, 200, 3, 20):
+        marks[f"rear-floor-edge@{x:.0f}"] = (x, inside, raised + sheet / 2)
+    for name, near, far, z in (
+        ("front-rail", bulkhead + 20, prow - 10, front_z),
+        ("rear-rail", kick_end + 20, stern + 10, raised - rail_h / 2 + BITE),
+    ):
+        for x in spread(near, far, 200, 3, 20):
+            marks[f"{name}-outside@{x:.0f}"] = (x, centre + rail_w / 2, z)
+            marks[f"{name}-hollow@{x:.0f}"] = (x, centre + rail_w / 2 - sheet, z)
 
     tunnel = inputs.find("tunnel_half_width")
     if tunnel is None:
@@ -341,6 +381,7 @@ def _unibody(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
         made.append(steps.along_x("tunnel", hump, kick, bulkhead - sheet / 2))
         joined.append("tunnel")
         marks["tunnel"] = ((kick + bulkhead) / 2, 0.0, floor + rise + sheet)
+        marks["tunnel hollow"] = ((kick + bulkhead) / 2, 0.0, floor + rise)
         hollow = [(tunnel, floor - 1), *roof[1:3], (-tunnel, floor - 1)]
         made.append(steps.along_x("tunnel-bore", hollow, kick + sheet, bulkhead + 5))
         bores.append("tunnel-bore")

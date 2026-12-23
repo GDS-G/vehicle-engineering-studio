@@ -176,11 +176,12 @@ def _floor(inputs: Inputs, body: BodyShape, thickness: float) -> Curve:
     # The highest neighbour, so that straight lines between stations stay above the rail.
     held = [max(raw[max(i - 1, 0) : i + 2]) for i in range(len(xs))]
     if max(held) > wanted:
-        inputs.fit(
-            "floor_height",
-            max(held) + thickness,
-            "The floor rises where it must clear the top of the frame; this is its highest place",
-        )
+        why = "The floor must clear the top of the frame"
+        wall = inputs.find("firewall.x") or body.windshield[0][0] + 110
+        rear = inputs.find("front_door_rear.x") or wall - 1200
+        cabin = [z for x, z in zip(xs, held, strict=True) if rear <= x <= wall]
+        inputs.fit("floor_height", max(cabin) + thickness, f"{why}; this is its front cabin height")
+        inputs.assume("floor_highest", round(max(held) + thickness, 1), why)
     return lambda x: interpolate(xs, held, x)
 
 

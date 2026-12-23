@@ -29,6 +29,7 @@ SIZE_TOLERANCE_MM = 3.0
 SURFACE_TOLERANCE_MM = 5.0  # Between sections, a loft may leave the feature lines this far.
 WAVE_MM = 3.0  # Highest wave between stations that the blueprint does not have.
 MIRROR_MM = 0.05
+CHANGE_LIMIT_MM = 100.0  # A blueprint value changed by more is no longer that blueprint's vehicle.
 OPENING_MM = 40.0  # The middle of a window must be at least this far from the body.
 MINIMUM_OVERLAP_MM3 = 1000.0  # A control must find at least this much.
 
@@ -270,6 +271,15 @@ def _near(name: str, measured: float, expected: float, limit: float) -> dict:
     )
 
 
+def _change_checks(made: Plan) -> list[dict]:
+    """Whether the vehicle still has the values of its blueprint, apart from small corrections."""
+    changed = {c.name: c for inputs in made.inputs.values() for c in inputs.changed}
+    return [
+        _near(f"blueprint: {name} used as given", c.used, c.given, CHANGE_LIMIT_MM)
+        for name, c in sorted(changed.items())
+    ]
+
+
 def _size_checks(blueprint: Blueprint, parts: dict[str, dict]) -> list[dict]:
     """parts holds what was measured on the mesh of each part that was built."""
     size, checks = blueprint.size, []
@@ -447,7 +457,7 @@ def build(blueprint: Blueprint, output: Path, timeout_s: float = DEFAULT_TIMEOUT
     }
     built = {n for n, r in results.items() if not isinstance(r, CadError)}
     made.recipes = {n: r for n, r in made.recipes.items() if n in built}
-    record["checks"] = []
+    record["checks"] = _change_checks(made)
     if built:
         request, controls = _request(made, output)
         try:

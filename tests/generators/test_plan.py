@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from ves.cad.recipe import Recipe
-from ves.generators import body_shape, build, steps
+from ves.generators import body_shape, build, frame, steps
 from ves.generators.__main__ import main
 from ves.generators.blueprint import FEATURE_LINES, Blueprint, load_blueprint
 from ves.generators.curves import Knot, interpolate, offset_inward, running_median, spread, through
@@ -334,3 +334,70 @@ def test_main_line_on_the_right_side_is_refused():
     }
     with pytest.raises(ValueError, match="left half"):
         Blueprint.model_validate(read("unibody-sedan") | {"feature_lines": {"shoulder": line}})
+
+
+def test_rail_has_a_section_at_each_bend():
+    line = [
+        (0, 0, 0),
+        (40, 0, 0),
+        (80, 0, 0),
+        (120, 30, 0),
+        (160, 60, 0),
+        (200, 60, 9),
+        (240, 60, 0),
+    ]
+    assert frame._bends(line, 0.5) == [0, 80, 160, 200, 240]
+    assert frame._bends(line, 100) == [0, 240]
+
+    steps = build.plan(load_blueprint(FIXTURES / "invented-ladder-pickup.json")).recipes["frame"][
+        "steps"
+    ]
+    lofts = [s for s in steps if s["id"].startswith("rail-left")]
+    assert all(s["ruled"] and len(s["sections"]) <= 32 for s in lofts)
+    for first, second in zip(lofts, lofts[1:], strict=False):
+        assert first["sections"][-1] == second["sections"][0]
+
+
+def test_built_rail_follows_a_bumpy_trace_within_the_tolerance():
+    """Brackets push the traced edge out in places, and the rail turns in sharply at the front."""
+    data = read("ladder-pickup")
+    front, rear = (data["rail_path"]["points"][i][0] for i in (0, -1))
+    points = []
+    for i in range(int((front - rear) / 20) + 1):
+        x = front - 20 * i
+        y = 520.0 - 1.4 * max(x - (front - 250), 0) + 0.8 * max(x - (front - 130), 0)
+        bump = 90.0 if any(abs(x - at) < 90 for at in (-600, -1500, -2600)) else 0.0
+        points.append([x, y + bump, 640.0])
+    data["rail_path"]["points"] = points
+    made = build.plan(Blueprint.model_validate(data))
+    sections = [
+        (s["placement"]["translation_mm"][0], *s["profile"]["center"])
+        for step in made.recipes["frame"]["steps"]
+        if step["id"].startswith("rail-left")
+        for s in step["sections"]
+    ]
+    sections = sorted(set(sections))
+    xs, ys = [s[0] for s in sections], [s[1] for s in sections]
+    width = data["dimensions"]["rail_width"]["value"]
+    marks = {k: p for k, p in made.frame.marks.items() if k.startswith("rail-outside@")}
+    assert len(marks) > 10
+    for x, y, _ in marks.values():
+        assert interpolate(xs, ys, x) + width / 2 == pytest.approx(y, abs=0.6)
+    # The bumps are gone, the bend at the front stays.
+    assert interpolate(xs, ys, -1500) == pytest.approx(520, abs=5)
+    assert ys[-1] == pytest.approx(points[0][1], abs=0.1)
+    moved = {a.name: a.value for a in made.inputs["frame"].assumptions}
+    assert moved["rail_moved_sideways_by"] == pytest.approx(90, abs=5)
+
+
+def test_large_change_of_a_blueprint_value_is_a_failed_check():
+    data = read("ladder-pickup")
+    assert build._change_checks(build.plan(Blueprint.model_validate(data))) == []
+    data["dimensions"]["floor_height"]["value"] = 480.0  # Below the top of the frame rails.
+    made = build.plan(Blueprint.model_validate(data))
+    (found,) = build._change_checks(made)
+    assert found["check"] == "blueprint: floor_height used as given"
+    assert found["result"] == "fail" and found["expected"] == 480
+    data["dimensions"]["floor_height"]["value"] = 700.0
+    (found,) = build._change_checks(build.plan(Blueprint.model_validate(data)))
+    assert found["result"] == "pass" and found["measured"] > 700
