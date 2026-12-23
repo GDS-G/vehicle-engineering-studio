@@ -122,17 +122,20 @@ test('sizes that somebody else changed are not overwritten', async ({ page }) =>
   await revision(page, 1);
   await spec.getByRole('button', { name: 'Edit sizes' }).click();
   await size(page, 'Height').fill('1400');
-  await command(page, '1.0', 'set_vehicle_spec', { ...theirs, width_mm: 1700 });
+  await command(page, '1.0', 'set_vehicle_spec', { ...theirs, width_mm: 1700, height_mm: 1390, provenance: 'Test. Width from sheet 7.' });
   const save = spec.getByRole('button', { name: 'Save sizes' });
   await save.click(); // On the old revision, so the service refuses it.
   await expect(spec).toContainText('Somebody else changed the vehicle sizes while you changed yours.');
   await expect(save).toBeDisabled();
+  await expect(spec).toContainText('Both changed: Height.');
   await spec.getByRole('button', { name: 'Put my changes on them' }).click();
   await expect(size(page, 'Width')).toHaveValue('1700');
   await expect(size(page, 'Height')).toHaveValue('1400');
   await save.click();
   await revision(page, 3);
-  expect((await snapshot(page)).vehicle_spec).toMatchObject({ width_mm: 1700, height_mm: 1400, length_mm: 4200 });
+  expect((await snapshot(page)).vehicle_spec).toMatchObject({
+    ...{ width_mm: 1700, height_mm: 1400, length_mm: 4200, provenance: 'Test. Width from sheet 7.' },
+  });
 
   // A lost answer, with the refresh lost too. The next try finds the own save and names nobody.
   await spec.getByRole('button', { name: 'Edit sizes' }).click();
@@ -153,4 +156,53 @@ test('sizes that somebody else changed are not overwritten', async ({ page }) =>
   await save.click();
   await revision(page, 5);
   expect((await snapshot(page)).vehicle_spec.track_mm).toBe(1510);
+});
+
+test('a value put back after a lost save stays put back', async ({ page }) => {
+  const spec = await open(page, 'Put back');
+  await spec.getByRole('button', { name: 'Set sizes' }).click();
+  await spec.getByRole('textbox', { name: 'Name' }).fill('Invented');
+  await spec.getByRole('textbox', { name: 'Where the sizes come from' }).fill('Test');
+  await size(page, 'Track').fill('1400');
+  const save = spec.getByRole('button', { name: 'Save sizes' });
+  await save.click();
+  await revision(page, 1);
+  await spec.getByRole('button', { name: 'Edit sizes' }).click();
+  await size(page, 'Track').fill('1500');
+  await page.route('**/commands', async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await page.route('**/snapshot*', (route) => route.abort());
+  await save.click();
+  await expect(spec.getByRole('alert')).toContainText('It is not certain that this was saved.');
+  await page.unroute('**/commands');
+  await page.unroute('**/snapshot*');
+  await size(page, 'Track').fill('1400');
+  await expect(save).toBeEnabled(); // The project may hold 1500 by now.
+  await save.click();
+  await revision(page, 2);
+  await expect(spec).not.toContainText('Somebody else');
+  await expect(size(page, 'Track')).toHaveValue('1400');
+  await save.click();
+  await revision(page, 3);
+  expect((await snapshot(page)).vehicle_spec.track_mm).toBe(1400);
+});
+
+test('sizes can be saved after a rollback to before the first ones', async ({ page }) => {
+  const spec = await open(page, 'Rolled back');
+  const vehicle_id = crypto.randomUUID();
+  const reasons = Object.fromEntries(
+    ['length_mm', 'width_mm', 'height_mm', 'wheelbase_mm', 'front_overhang_mm', 'rear_overhang_mm', 'track_mm', 'rim_diameter_in'].map((k) => [k, 'Test']),
+  );
+  await command(page, '1.0', 'set_vehicle_spec', { vehicle_id, name: 'Invented', unknown_reasons: reasons, provenance: 'Test' });
+  await command(page, '1.2', 'rollback', { revision: 0 });
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await revision(page, 2);
+  await spec.getByRole('button', { name: 'Set sizes' }).click();
+  await spec.getByRole('textbox', { name: 'Name' }).fill('Again');
+  await spec.getByRole('textbox', { name: 'Where the sizes come from' }).fill('Test');
+  await spec.getByRole('button', { name: 'Save sizes' }).click();
+  await revision(page, 3);
+  expect((await snapshot(page)).vehicle_spec).toMatchObject({ vehicle_id, name: 'Again' });
 });

@@ -1,6 +1,6 @@
 // The form for the vehicle specification. The written sizes apply. Traced ones are shown beside them.
 import { useEffect, useState, type FormEvent } from 'react';
-import type { Project } from './api';
+import { api, type Project } from './api';
 import type { VehicleSpec } from './contracts.gen';
 import {
   compareSize,
@@ -21,31 +21,60 @@ import type { useSave } from './useOutlines';
 
 /** Sizes measured on the finished outlines of this window. */
 export type TracedSizes = Partial<Record<Size, { from: string; value: number }[]>>;
-type Open = { form: Form; base: VehicleSpec | null };
+type Open = {
+  form: Form;
+  /** The version the form started from, and then what was sent since without a certain answer. */
+  seen: [VehicleSpec | null, ...VehicleSpec[]];
+};
+
+/** A project keeps its vehicle ID for good, also after a rollback to a revision without sizes. */
+async function vehicleId(project: Project): Promise<string | null> {
+  const all = await api.revisions(project.project_id, project.revision + 1);
+  // Old projects did not record their commands.
+  for (const { revision, operation } of all) {
+    if (operation !== 'set_vehicle_spec' && operation !== null) continue;
+    const { vehicle_spec } = await api.snapshot(project.project_id, revision);
+    if (vehicle_spec) return vehicle_spec.vehicle_id;
+  }
+  return null;
+}
 
 /** Lives in the studio, so that selecting a part does not lose what was typed. */
 export function useSpec(project: Project | undefined, saver: ReturnType<typeof useSave>) {
   const [open, setOpen] = useState<Open | null>(null);
   const [fresh] = useState(() => crypto.randomUUID());
   const [last, setLast] = useState<{ revision: number; spec: VehicleSpec } | null>(null);
-  /** Sent without a certain answer. */
-  const [sent, setSent] = useState<VehicleSpec[]>([]);
+  const [looking, setLooking] = useState(false);
   const [refused, setRefused] = useState('');
   // After a save, older project data does not know it yet.
   const saved = last && project && project.revision < last.revision ? last.spec : (project?.vehicle_spec ?? null);
-  const changed = open !== null && !sameForm(open.form, specForm(open.base));
-  const newer = open !== null && !sameSpec(open.base, saved);
-  const conflict = changed && newer && !sent.some((each) => sameSpec(each, saved));
+  const changed = open !== null && open.seen.some((each) => !sameForm(open.form, specForm(each)));
+  const newer = open !== null && !sameSpec(open.seen[0], saved);
+  const conflict = changed && newer && !open.seen.some((each) => sameSpec(each, saved));
 
+  /** Goes on from the version in the project. What was sent on an older one can no longer arrive. */
+  const rebase = (old: Open | null): Open | null =>
+    old && { form: rebaseForm(old.form, old.seen, saved).form, seen: [saved] };
   useEffect(() => {
-    if (!newer || conflict) return;
-    setOpen((old) => old && { form: rebaseForm(old.form, old.base, saved), base: saved });
+    if (newer && !conflict) setOpen(rebase);
   }, [newer, conflict, saved]);
 
   async function save() {
-    const spec = open && toSpec(open.form, saved, fresh);
-    if (!spec || conflict) return;
-    setSent((old) => [...old, spec]);
+    if (!open || !project || conflict || looking) return;
+    let id = saved?.vehicle_id;
+    if (!id) {
+      setLooking(true);
+      try {
+        id = (await vehicleId(project)) ?? fresh;
+      } catch (e) {
+        return setRefused(`The sizes were not saved. ${(e as Error).message}`);
+      } finally {
+        setLooking(false);
+      }
+    }
+    const spec = toSpec(open.form, saved, id);
+    if (!spec) return;
+    setOpen((old) => old && { ...old, seen: [...old.seen, spec] });
     const result = await saver.save({ operation: 'set_vehicle_spec', args: spec }, 'Saved the vehicle sizes', (now) =>
       sameSpec(now.vehicle_spec, spec),
     );
@@ -55,7 +84,6 @@ export function useSpec(project: Project | undefined, saver: ReturnType<typeof u
   }
   function close() {
     setOpen(null);
-    setSent([]);
     setRefused('');
   }
   return {
@@ -63,16 +91,18 @@ export function useSpec(project: Project | undefined, saver: ReturnType<typeof u
     saved,
     changed,
     conflict,
+    /** What somebody else changed differently from here. */
+    both: open && conflict ? rebaseForm(open.form, open.seen, saved).both : [],
     refused,
-    busy: saver.busy,
-    start: () => setOpen({ form: specForm(saved), base: saved }),
+    busy: saver.busy || looking,
+    start: () => setOpen({ form: specForm(saved), seen: [saved] }),
     edit: (form: Form) => {
       setOpen((old) => old && { ...old, form });
       setRefused('');
     },
     /** Take the newer version, or put only the own changes on it. */
     settle: (mine: boolean) => {
-      setOpen((old) => old && { form: mine ? rebaseForm(old.form, old.base, saved) : specForm(saved), base: saved });
+      setOpen((old) => (mine ? rebase(old) : { form: specForm(saved), seen: [saved] }));
       setRefused('');
     },
     save,
@@ -89,7 +119,7 @@ const GROUPS: [string, Size[]][] = [
 const signed = (value: number, digits: number) => `${value > 0 ? '+' : ''}${number(value, digits)}`;
 
 export function SpecForm({ spec, traced }: { spec: SpecEditor; traced: TracedSizes }) {
-  const { edit, conflict, refused, busy, changed } = spec;
+  const { edit, conflict, both, refused, busy, changed } = spec;
   const form = spec.form!;
   const wrong = specProblems(form);
   const fourth = fourthLength(form);
@@ -197,6 +227,7 @@ export function SpecForm({ spec, traced }: { spec: SpecEditor; traced: TracedSiz
         {conflict && (
           <div className="notice">
             <p className="warn">Somebody else changed the vehicle sizes while you changed yours.</p>
+            {both.length > 0 && <p>Both changed: {both.join(', ')}. Yours would replace theirs there.</p>}
             <button type="button" onClick={() => spec.settle(false)}>
               Use the saved sizes
             </button>

@@ -150,6 +150,7 @@ describe('the vehicle sizes', () => {
       length_mm: '3.5 mm more than wheelbase plus overhangs.',
     });
     expect(specProblems(fill({ length_mm: '2500', wheelbase_mm: '2500' }))).toHaveProperty('wheelbase_mm');
+    expect(specProblems(fill({ length_mm: '4000', wheelbase_mm: '3000', front_overhang_mm: '1200' }))).toHaveProperty('length_mm');
     expect(specProblems(fill({ width_mm: '1700', track_mm: '1701' }))).toHaveProperty('track_mm');
     for (const text of ['0', '-5', '1,5', '100001']) expect(specProblems(fill({ height_mm: text }))).toHaveProperty('height_mm');
     expect(specProblems(fill({ rim_diameter_in: '41' }))).toHaveProperty('rim_diameter_in');
@@ -180,10 +181,37 @@ describe('the vehicle sizes', () => {
     expect(setSize({ ...fill({}), provenance: 'a  b\n' }, 'width_mm', '1').provenance).toBe('a  b\n');
   });
 
+  it('keeps both texts on where the sizes come from', () => {
+    const base = toSpec(fill(lengths), null, 'id')!;
+    const theirs = { ...base, provenance: 'Invented for a test. Width from sheet 7.', height_mm: 1300 };
+    const taken = setSize(setSize(specForm(base), 'rear_overhang_mm', '900', 'lengths'), 'height_mm', '1400');
+    const merged = rebaseForm(taken, [base], theirs);
+    expect(merged.form.provenance).toBe(
+      'Invented for a test. Width from sheet 7. Rear overhang calculated from the other lengths.',
+    );
+    expect(merged.both).toEqual(['Height']);
+    const typed = rebaseForm({ ...specForm(base), provenance: 'Mine.' }, [base], theirs);
+    expect(typed.form.provenance).toBe('Invented for a test. Width from sheet 7. Mine.');
+    // A sentence that I removed is removed there too, and an untouched text is simply theirs.
+    const from = { ...base, height_mm: 1400, provenance: 'A. Height taken from the drawing.' };
+    const now = { ...from, provenance: 'B. A. Height taken from the drawing.' };
+    expect(rebaseForm(setSize(specForm(from), 'height_mm', '1410'), [from], now).form.provenance).toBe('B. A.');
+    expect(rebaseForm(specForm(base), [base], theirs).form.provenance).toBe(theirs.provenance);
+  });
+
+  it('counts a value that was sent and put back as an own change', () => {
+    const base = { ...toSpec(fill(lengths), null, 'id')!, track_mm: 1400 };
+    const sent = { ...base, track_mm: 1500 };
+    expect(rebaseForm(specForm(base), [base, sent], sent)).toMatchObject({ form: { text: { track_mm: '1400' } }, both: [] });
+    const newer = { ...sent, width_mm: 1700 }; // Somebody else went on from it.
+    expect(rebaseForm(specForm(base), [base, sent], newer).form.text).toMatchObject({ track_mm: '1400', width_mm: '1700' });
+  });
+
   it('puts only the own changes on a newer version', () => {
     const base = toSpec(fill(lengths), null, 'id')!;
     const newer = { ...base, width_mm: 1700, name: 'Renamed', unknown_reasons: { ...base.unknown_reasons, track_mm: 'Later' } };
-    const form = rebaseForm(setSize(specForm(base), 'height_mm', '1400'), base, newer);
+    const { form, both } = rebaseForm(setSize(specForm(base), 'height_mm', '1400'), [base], newer);
+    expect(both).toEqual([]);
     expect(form.text).toMatchObject({ height_mm: '1400', width_mm: '1700' });
     expect([form.name, form.reasons.track_mm]).toEqual(['Renamed', 'Later']);
     expect(sameSpec(base, { ...base, vehicle_class: 'passenger_car' })).toBe(true);

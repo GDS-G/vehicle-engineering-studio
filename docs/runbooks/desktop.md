@@ -180,7 +180,8 @@ Select no part, then press **Set sizes** or **Edit sizes** under **Vehicle speci
   the length and wheelbase plus overhangs, so rounded figures can disagree. Leave one of them unknown then.
 - **Save sizes** or Enter saves everything as one revision. Typed sizes stay while you select parts. Leaving the
   project asks first, except when you close the desktop app's own window.
-- If somebody else changed the sizes in the meantime, **Put my changes on them** keeps their other changes.
+- If somebody else changed the sizes in the meantime, **Put my changes on them** keeps their other changes
+  and their text on where the sizes come from. The form names what both of you changed; there yours counts.
 
 ## Start a job
 

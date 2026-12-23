@@ -259,6 +259,8 @@ export function specProblems(form: SpecForm): Partial<Record<Size | 'name' | 'pr
     if (Math.abs(off) > LENGTH_SLACK) {
       found.length_mm = `${number(Math.abs(off), 2)} mm ${off > 0 ? 'more' : 'less'} than wheelbase plus overhangs.`;
     }
+  } else if (length !== null && (wheelbase ?? 0) + (front ?? 0) + (rear ?? 0) >= length) {
+    found.length_mm = 'The known parts of the length leave nothing for the unknown ones.';
   }
   if (track !== null && width !== null && track > width) found.track_mm = 'The track cannot be wider than the vehicle.';
   return found;
@@ -308,16 +310,42 @@ export function sameSpec(a: VehicleSpec | null, b: VehicleSpec | null): boolean 
   return one === two;
 }
 
-/** The form on a newer version: what the person changed stays, everything else is taken from there. */
-export function rebaseForm(form: SpecForm, base: VehicleSpec | null, newer: VehicleSpec | null): SpecForm {
-  const [was, now] = [specForm(base), specForm(newer)];
-  const pick = (mine: string, old: string, next: string) => (mine === old ? next : mine);
-  return {
-    name: pick(form.name, was.name, now.name),
-    provenance: pick(form.provenance, was.provenance, now.provenance),
-    text: perSize((s) => pick(form.text[s], was.text[s], now.text[s])),
-    reasons: perSize((s) => pick(form.reasons[s], was.reasons[s], now.reasons[s])),
+/** One text from two: theirs, with the sentences that taking a size has added or removed in mine. */
+function joinSources(was: string, mine: string, theirs: string): string {
+  if (mine === was || mine === theirs) return theirs;
+  if (theirs === was) return mine;
+  const all = sizes.flatMap(origins);
+  const strip = (text: string) => all.reduce((t, each) => t.replace(each, ''), text).replace(/\s+/g, ' ').trim();
+  // Both wrote something of their own. Nothing is dropped, and the person can edit the result.
+  if (strip(mine) !== strip(was)) return `${theirs.trim()} ${mine.trim()}`;
+  const gone = all.filter((each) => was.includes(each) && !mine.includes(each));
+  const added = all.filter((each) => mine.includes(each) && !was.includes(each) && !theirs.includes(each));
+  const kept = gone.reduce((t, each) => t.replace(each, '').replace(/ {2,}/g, ' '), theirs).trim();
+  return [kept, ...added].join(' ').trim();
+}
+
+/**
+ * The form on a newer version: what the person changed stays, everything else is taken from there. `seen` is the
+ * version the form started from, and then what was sent since without a certain answer. A value that differs from
+ * any of them was changed here, also when it was only put back. `both` names what the two sides changed differently.
+ */
+export function rebaseForm(form: SpecForm, seen: (VehicleSpec | null)[], newer: VehicleSpec | null) {
+  const [was, ...sent] = seen.map(specForm);
+  const now = specForm(newer);
+  const both: string[] = [];
+  const pick = (name: string, of: (f: SpecForm) => string) => {
+    const mine = of(form);
+    if ([was, ...sent].every((f) => of(f) === mine)) return of(now);
+    if (of(now) !== mine && ![was, ...sent].some((f) => of(f) === of(now))) both.push(name);
+    return mine;
   };
+  const next: SpecForm = {
+    name: pick('Name', (f) => f.name),
+    provenance: joinSources(was.provenance, form.provenance, now.provenance),
+    text: perSize((s) => pick(SIZES[s], (f) => f.text[s])),
+    reasons: perSize((s) => pick(`Reason for ${SIZES[s].toLowerCase()}`, (f) => f.reasons[s])),
+  };
+  return { form: next, both };
 }
 export const sameForm = (a: SpecForm, b: SpecForm) => JSON.stringify(a) === JSON.stringify(b);
 
