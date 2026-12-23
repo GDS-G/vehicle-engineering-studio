@@ -1,0 +1,45 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 17 is merged; main is ad83a52 and all parents match it.",
+    "Updated the shared documents for worker limits, project lists, CAD jobs, backups and the known fault C23-1.",
+    "Added VES-0024, a backup and restore command, for the core chat."
+  ],
+  "design_refs": [
+    "docs/runbooks/operators.md",
+    "docs/architecture.md"
+  ],
+  "tests": [
+    {
+      "command": "coordination check and its tests",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "documents and register only"
+    }
+  ],
+  "risks": [
+    "C23-1 stays on main until VES-0022 merges"
+  ],
+  "next_action": "Merge the C23-1 fix when it passes review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "7732d833-6104-4e62-afe8-6117fd1f5806",
+  "timestamp_utc": "2026-12-23T06:16:21.239989+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "WORK_STATE.json",
+    "docs/architecture.md",
+    "docs/development/register.json",
+    "docs/roadmap.md",
+    "docs/runbooks/operators.md"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

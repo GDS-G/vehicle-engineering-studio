@@ -12,7 +12,7 @@
     "historical_foundation_log": "https://docs.google.com/document/d/1la1u2iZ5Ukqm0HShbnZi2m_RDPjhLlUNKnL4yO3KN_g/edit"
   },
   "repository": "GDS-G/vehicle-engineering-studio",
-  "accepted_main": "01b2b860532fb98d4440e3f3be523c6b6a395963",
+  "accepted_main": "ad83a52555bf610d08c04497fbb947a71c9a92df",
   "contributors": [
     "codex",
     "claude"
@@ -742,7 +742,7 @@
         "workers/",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "None. Merged into claude/core/parent through PR 14."
+      "next_action": "None. In main through PR 17."
     },
     {
       "id": "VES-0013",
@@ -795,8 +795,8 @@
       "reviewer": null,
       "branch": "claude/tooling/parent",
       "base_branch": "main",
-      "base_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
-      "source_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
+      "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+      "source_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
       "issue": null,
       "pr": null,
       "dependencies": [
@@ -838,8 +838,8 @@
       "reviewer": null,
       "branch": "claude/core/parent",
       "base_branch": "main",
-      "base_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
-      "source_sha": "3d217dba0c5fe8ad6acb9db355ee65a2de80cc73",
+      "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+      "source_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
       "issue": null,
       "pr": null,
       "dependencies": [
@@ -847,13 +847,14 @@
       ],
       "integrates": [
         "VES-0012",
-        "VES-0020"
+        "VES-0020",
+        "VES-0024"
       ],
       "active_claim": true,
       "claim_id": "CLAIM-VES-0015-CLAUDE-2026-12-23",
       "permitted_paths": [],
       "protected_paths": [],
-      "next_action": "Merge main in, record a checkpoint and open the pull request into main."
+      "next_action": "Collect VES-0024 and VES-0020, then merge to main."
     },
     {
       "id": "VES-0016",
@@ -868,8 +869,8 @@
       "reviewer": null,
       "branch": "claude/mesh/parent",
       "base_branch": "main",
-      "base_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
-      "source_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
+      "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+      "source_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
       "issue": null,
       "pr": null,
       "dependencies": [
@@ -897,8 +898,8 @@
       "reviewer": null,
       "branch": "claude/desktop/parent",
       "base_branch": "main",
-      "base_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
-      "source_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
+      "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+      "source_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
       "issue": null,
       "pr": null,
       "dependencies": [
@@ -925,8 +926,8 @@
       "reviewer": null,
       "branch": "claude/cad/parent",
       "base_branch": "main",
-      "base_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
-      "source_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
+      "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+      "source_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
       "issue": null,
       "pr": null,
       "dependencies": [
@@ -953,8 +954,8 @@
       "reviewer": null,
       "branch": "claude/qa/parent",
       "base_branch": "main",
-      "base_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
-      "source_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
+      "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+      "source_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
       "issue": null,
       "pr": null,
       "dependencies": [
@@ -1017,13 +1018,13 @@
         "M02",
         "M07"
       ],
-      "status": "claimed",
+      "status": "in_progress",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/desktop/ves-0021-project-picker",
       "base_branch": "claude/desktop/parent",
-      "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
-      "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+      "source_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
       "issue": null,
       "pr": null,
       "dependencies": [
@@ -1052,13 +1053,13 @@
         "M02",
         "M03"
       ],
-      "status": "claimed",
+      "status": "in_progress",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/cad/ves-0022-solid-fit-checks",
       "base_branch": "claude/cad/parent",
-      "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
-      "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+      "source_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
       "issue": null,
       "pr": null,
       "dependencies": [
@@ -1112,6 +1113,45 @@
         "src/"
       ],
       "next_action": "Retest VES-0012, then review the other children."
+    },
+    {
+      "id": "VES-0024",
+      "title": "Backup and restore command",
+      "system": "core",
+      "milestones": [
+        "M02",
+        "M12"
+      ],
+      "status": "claimed",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/core/ves-0024-store-backup",
+      "base_branch": "claude/core/parent",
+      "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+      "source_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0012"
+      ],
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0024-CLAUDE-2026-12-23",
+      "permitted_paths": [
+        "src/ves/backup.py",
+        "src/ves/cli.py",
+        "tests/test_backup.py",
+        "docs/runbooks/backup.md"
+      ],
+      "protected_paths": [
+        "uv.lock",
+        "pyproject.toml",
+        "contracts/",
+        "src/ves/service.py",
+        "src/ves/cad/",
+        "apps/desktop/",
+        "fixtures/kaito-lumi-planning.json"
+      ],
+      "next_action": "Add ves backup, ves verify-backup and ves restore, tested on a store in use and on damaged copies."
     }
   ]
 }
