@@ -33,3 +33,19 @@ The reviewer shares a model with the author. Owner acceptance is open.
 - 400 random closed splines: the check for self-crossing agrees with an own dense test in every case.
 
 Not checked: beads that run to the edge of a part, two beads side by side.
+
+## Retest at `ac785200e1ecbae5b2e4513241acaba6de1d2f19`
+
+**Verdict: not passed**, because of one new finding. K127-1 to K127-3 are closed.
+
+- **K127-4, high.** The new guard compares the area with a mesh and refuses above 1%. On slim parts the mesh is too
+  coarse, so correct parts are refused: a circle of radius 2.4 mm swept over 2.5 or 4 m, a round closed spline of radius
+  5 mm over 500 to 4000 mm, an ellipse of 300 x 5 mm; 16 cases in all. Meshing a second time with a tenth of the
+  deflection before refusing lets all 16 pass. One lost face with 1.1% or more of a car body's area is still
+  refused.
+- K127-1: volume within 5e-5, area 4e-5 and centre 0.014 mm of fine meshes on eight shapes, two car bodies and
+  the traced-doors body among them.
+- K127-2: 16 of 16 bends build, with legs up to 400 mm.
+- K127-3: of 19 random beads refused before, 12 build and are right by rays, 4 get a radius that fits, 3 lie
+  0.0015 to 0.0042 mm off the skin. That limit is accepted.
+- The 14 planted errors are still refused. CI was still running at the time of this retest.
