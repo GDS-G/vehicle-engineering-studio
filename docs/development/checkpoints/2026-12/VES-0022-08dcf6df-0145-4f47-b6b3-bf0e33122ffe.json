@@ -1,0 +1,56 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "PR 127, finding K127-4 of the review: the guard against lost faces refused correct slim parts such as brake lines, because its mesh was too coarse. The area of the cut faces is now compared with the uncut ones first, and with finer meshes only if these disagree. K127-1 to K127-3 are closed by the reviewer.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests (Linux, whole suite)",
+      "evidence": "865 passed, 52 skipped, 1 warning in 1195.42s (0:19:55)"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "CI at ac785200, Linux and Windows",
+      "evidence": "All checks green, the generator tests included."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local: 22 slim sweeps, rods, ellipses and wires",
+      "evidence": "All measured without a mesh; the slowest, a 4 m sweep of 0.5 mm radius, took 7 s."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "Windows with the last change",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "A measurement that loses less than 1% of the area would not be noticed.",
+    "Measuring takes about 8 s for each measurement of an invented car body with 122 faces.",
+    "A bead must lie on one smooth face.",
+    "Rounds across the line where two lofts meet are still refused.",
+    "Volumes, areas and centroids in reports made before this change can be wrong for parts with spline or elliptical outlines."
+  ],
+  "next_action": "CI, independent review and merge; then the seam check with edge smoothness, rounds across the line between two lofts, body creases, the sheet step and a body and door recipe pair as a test.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "08dcf6df-0145-4f47-b6b3-bf0e33122ffe",
+  "timestamp_utc": "2026-12-23T22:08:23.380521+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "2db78026b547eae3f01d053eafd98266b11b57d1",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
