@@ -21,6 +21,7 @@ from ves.contracts import (
 )
 from ves.jobs import JobRunner, JobService
 from ves.service import DomainError, ProjectService, default_folder, folder_note, user_folder
+from ves.vehicle_job import vehicle_check
 
 # Verbs that open no store, or name their own files.
 WITHOUT_STORE = ("doctor", "capabilities", "schema", "cad-smoke", "verify-backup", "restore")
@@ -70,6 +71,10 @@ def main() -> int:
     graph = sub.add_parser("graph-status")
     graph.add_argument("project_id", type=UUID)
     graph.add_argument("--revision", type=int)
+    vehicle = sub.add_parser("vehicle-check", help="what a vehicle build would lack or assume")
+    vehicle.add_argument("project_id", type=UUID)
+    vehicle.add_argument("--revision", type=int)
+    vehicle.add_argument("--plan", action="store_true", help="find more; takes seconds")
     submit = sub.add_parser("submit-job", help="queue a job from a JSON file")
     submit.add_argument("file", type=Path)
     for verb in ("get-job", "cancel-job"):
@@ -179,6 +184,8 @@ def main() -> int:
                 result = {"findings": [f.model_dump(mode="json") for f in findings]}
             elif args.verb == "graph-status":
                 model = service.graph_status(args.project_id, args.revision)
+            elif args.verb == "vehicle-check":
+                model = vehicle_check(service, args.project_id, args.revision, args.plan)
             elif args.verb == "get-job":
                 model = jobs.get(args.job_id)
             elif args.verb == "cancel-job":

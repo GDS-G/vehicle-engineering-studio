@@ -1,0 +1,42 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "claude/desktop/parent at c1ff36d, with the build job of the service, is merged in. A new CAD job starts with a time limit of 10 minutes again. Since the service publishes its own default of 2 minutes, the window had taken that, so a slow part would have been stopped early. The test for the service of today expects its new reason, and the sentence for an older service has its own test with an invented answer.",
+  "design_refs": [
+    "Lead, 2026-12-23: two browser tests of PR 122 fail at c1ff36d; fix the cause in PR 120"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "58 unit tests."
+    },
+    {
+      "command": "npm run build && npx playwright test --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "62 browser tests on Linux with the merged service, one new, one with a real Blender export. The time limit test failed at c1ff36d in the CI of PR 122."
+    }
+  ],
+  "risks": [
+    "The real window test was not repeated after this merge; CI runs it.",
+    "The random port fault of Windows is rare, so a green Windows job does not prove that fix.",
+    "The concerns list was tried with invented entries only."
+  ],
+  "next_action": "Review of the difference and CI. Then the tyre fields of schema 1.5, once it is in claude/core/parent.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "bddb7838-b60e-427d-84ef-1e8f888bcbd6",
+  "timestamp_utc": "2026-12-23T19:32:43.648069+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "d970aa2714cfdcee4779e4aeed287bc63bcfc245",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

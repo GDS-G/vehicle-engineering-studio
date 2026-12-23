@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "The Build tab shows the step of a running build, such as 'Building the body, 1 of 4 steps done'. It uses the new job field progress of VES-0036 and shows 'Building' without it.",
+  "design_refs": [
+    "Lead, 2026-12-23: the result is a list of parts with their own results; a build with failed checks still delivers its files, clearly marked",
+    "Agreement with VES-0036 on the job, its report and the quick check"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "55 unit tests, one new."
+    },
+    {
+      "command": "npm run build && npx playwright test e2e/build.spec.ts --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "The five browser tests of the Build tab on Linux, one extended. The other 55 were not run again."
+    }
+  ],
+  "risks": [
+    "Tested only against invented answers. The service cannot build a vehicle yet, and the tab says so.",
+    "The Build tab was not tried in the real desktop window or on Windows.",
+    "CI has not run on this change yet."
+  ],
+  "next_action": "Independent review. The lead merges after claude/desktop/parent has gone to main. Then try the tab against the service of VES-0036.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "bf889be1-7e44-40b3-9d46-8eabcbc045bd",
+  "timestamp_utc": "2026-12-23T17:45:42.340280+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "4e07ea45085d9b2c26dc196229be8a316a11400e",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

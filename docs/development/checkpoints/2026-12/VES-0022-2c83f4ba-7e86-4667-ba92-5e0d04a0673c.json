@@ -1,0 +1,54 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "New recipe step recess: an outline pressed into a curved skin, with the floor being the skin moved straight in; two of them make the stepped frame of a door opening. Edges can be chosen by the steps they lie on (on). A corner between two segments of a loft section gives the crease a radius inside one smooth skin; the radius may change and the crease may fade out. contracts/foundation-v1.json regenerated; schema version unchanged at 1.4.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad (Linux)",
+      "evidence": "244 passed, before claude/cad/parent was merged in; the merge changed no file under src/ves/cad or tests/cad."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "uv run pytest tests --ignore=tests/cad after the merge (Linux)",
+      "evidence": "Stopped by a 10 minute limit of the shell without a failure so far; started again. Before the merge: 514 passed, 52 skipped."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local: stepped frame with 2.5 mm rounds on an invented skin whose crease has a radius",
+      "evidence": "One valid solid in 71 s."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "A rim or foot across a sharp crease can often not be rounded; give the crease a radius.",
+    "Between two sections the radius of a crease may be as small as half the one asked for; the report gives the sharpest one found.",
+    "Time for a whole body with several openings has not been measured."
+  ],
+  "next_action": "CI, independent review and merge; then the step for pressed ridges, the seam check with edge smoothness, then the sheet step.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "2c83f4ba-7e86-4667-ba92-5e0d04a0673c",
+  "timestamp_utc": "2026-12-23T18:52:10.046473+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "c2bdb01aaf38f9d555d5cf43075554a2c12bdc98",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

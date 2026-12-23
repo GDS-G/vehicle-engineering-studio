@@ -1,0 +1,62 @@
+# ADR 009: Build a vehicle from a project
+
+Status: proposed. Work: VES-0036. Date: 2026-12-23. The generator side belongs to VES-0026.
+
+## Decision
+
+The job type `vehicle-build` builds the vehicle of one saved revision and checks it. It takes no
+parameters: the sizes and outlines of that revision are the whole input. It never changes the project,
+and its result is not part of the assembly.
+
+The generator owns everything about vehicles: it turns a project into a blueprint, says what is missing or
+assumed, builds, checks and writes the report and its summary. `src/ves/vehicle_job.py` only connects it to
+the store, and nothing else may repeat its rules. The module `ves.generators.vehicle` must offer:
+
+| Function | Returns |
+| --- | --- |
+| `project_blueprint(spec, outlines, slug)` | The blueprint, with its `purpose` |
+| `quick_check(blueprint, plan)` | `buildable`, `missing`, `assumptions`, `conflicts`, `left_out`. No CAD kernel |
+| `unsuitable_folder(purpose, folder)` | A sentence, or None |
+| `build_vehicle(blueprint, output, timeout_s, progress)` | The report, also when a part or a check fails |
+| `summary(report)` | At most 256 KB, with `result`, `parts` and `files` |
+
+These functions refuse with `GeneratorError(code, message)` from `ves.generators.build` and with nothing
+else. The code and message then reach the person: as a 422 answer of the check or the submission, or as the
+error of the job. Any other exception is a defect: a 500 answer, or `worker_crashed`.
+
+Without that module, `ves capabilities` shows the job type as not available and says why.
+
+## A failed check is not a failed job
+
+| Job status | `checks` | Meaning | Files |
+| --- | --- | --- | --- |
+| `succeeded` | `pass` | Built, and every check passed | All |
+| `succeeded` | `incomplete` | What was built passed, but something is left out | What was built |
+| `succeeded` | `fail` | A check failed or a part could not be built | What was built |
+| `failed` | absent | The build broke or ran out of time; see `error` | None |
+
+Only `pass` may be shown as passed. `checks` is the `result` of the summary. Other job types do not have it.
+A summary with another result, or one that names a file that is not there, fails the job.
+
+## Before the build
+
+`GET /v1/projects/{id}/vehicle-check?revision=N`, the MCP tool `check_vehicle` and `ves vehicle-check` answer
+what a build would lack or assume, without a job. The quick answer has `complete: false`, because planning
+finds more. `plan=true` plans as well and can take several seconds.
+
+Submitting asks the same quick question, before it takes the write lock of the store, and refuses a job that can only fail: `nothing_to_build`, or
+`unsuitable_folder` when drawings of a real vehicle would end up inside a Git checkout.
+
+## Limits
+
+- 1800 s unless the request says otherwise (at most 3600 s), 64 MiB for each file, and 5 GiB of memory (ADR 007). The parts are
+  built one after the other. These are planned values: this job has not yet run with the real generator.
+- A graph node cannot run this job, because its fingerprint does not cover the outlines.
+
+## Progress
+
+The generator calls `progress(step, done, total)` before each step, for example `("Building the body", 1, 4)`.
+A running job then has `progress` with these three values in REST, MCP and the command line. Steps differ in
+length, so show the step and the count, not a percentage of the time. The worker writes it to its work
+folder, not to the store, so it needs no store version and disappears with the attempt. Any job type may
+report it through `JobContext.progress`.
