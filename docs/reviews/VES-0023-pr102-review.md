@@ -42,3 +42,15 @@ in 2 of 24 pictures with 8 or 30 levels.
 **P102-3, low.** A clear mark settles its open twin wrongly if the two sides really differ by 10 to 14 mm and the open side also has an edge at
 the twin's height: 14 of 36. The result says `chosen_by: mirror` and lists the other edge, but `mirror_difference_mm` is then near 0 without
 being an independent check.
+
+## Retest at `b013d88a0bdb07c1d31249e3e7effa95cef94acc`
+
+**Verdict: PASS when CI is green.** P102-1 and P102-2 are closed. Two low limits stay.
+
+- **P102-1:** the same 60 layouts in rows give 255 inside heights with three views and 309 with four, none wrong (measured at `654840b`,
+  the search is unchanged since). A height is now left open unless one of its two edges can belong to no other line.
+- **P102-2:** `pick` with one listed edge stays open, 48 of 48.
+- Paper, off-white paper, soft shadow and rims: 180 of 180 lower edges right. Curves: none wrong in 72.
+- **P102-3, low:** twins that really differ by 10 to 14 mm can still be settled wrongly. The result says so, and the runbook asks to check it.
+- **P102-4, low, new:** a slanted line that runs from one edge to the next can count as an edge. With `pick` that gave 2 wrong heights in 24
+  pictures, 10 mm off.
