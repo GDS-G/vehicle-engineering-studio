@@ -107,8 +107,8 @@ until you press **Show placeholders**.
 - Selecting, hiding, measuring, Explode and drawings work on the exported shapes too. Curved surfaces are made of
   flat facets within the export's tolerance, so measurements on them are approximate.
 
-The file is kept in memory and is not written to disk. A file with images, links to other files, or shapes that
-are not in the exported revision is refused.
+The file is kept in memory and is not written to disk. A file that is damaged, or that has images, links to other
+files, or shapes that are not in the exported revision, is refused with a reason, and the placeholders stay.
 
 ## How edits behave
 

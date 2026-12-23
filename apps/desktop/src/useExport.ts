@@ -1,5 +1,5 @@
 // The export shown in the view. Its file stays in memory, and is never written anywhere.
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { api, type JobData } from './api';
 import { readExport, type Shapes } from './exported';
 import { EMPTY } from './model';
@@ -27,11 +27,16 @@ export function useExport(projectId: string, setNotice: ProjectState['setNotice'
   const [loading, setLoading] = useState<string | null>(null);
   const asked = useRef(0); // Only the latest choice counts.
 
-  function close() {
+  const close = useCallback(() => {
     asked.current++;
     setOpened(null);
     setLoading(null);
-  }
+  }, []);
+  /** The view could not draw the shapes. Go back to the placeholders, which it can always draw. */
+  const fail = useCallback(() => {
+    close();
+    setNotice({ text: 'The export could not be shown. The view could not draw its shapes.', bad: true });
+  }, [close, setNotice]);
 
   async function show(job: JobData) {
     const request = ++asked.current;
@@ -55,5 +60,5 @@ export function useExport(projectId: string, setNotice: ProjectState['setNotice'
     setLoading(null);
   }
 
-  return { opened, loading, show, close };
+  return { opened, loading, show, close, fail };
 }

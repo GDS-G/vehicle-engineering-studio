@@ -50,13 +50,21 @@ test('an export replaces the placeholders at the same size and place, and says w
     report: { status: 'pass', preliminary_parts: preliminary },
     ...more,
   });
-  const list = [job({}, 2), job({}), job({}), job({}), job({}, null)];
-  const [good, large, damaged, wrong] = list.map((each) => each.job_id);
+  const list = [job({}, 2), job({}), job({}), job({}), job({}, null), job({})];
+  const [good, large, damaged, wrong, , mixed] = list.map((each) => each.job_id);
   const files: Record<string, { status?: number; body: Buffer } | { status: number; json: object }> = {
     [good]: { body: Buffer.from(glb(boxes)) },
     [large]: { body: Buffer.from(glb(boxes, { scale: 1.1 })) },
     [damaged]: { status: 409, json: { error: { code: 'artifact_corrupt', message: 'The stored file is damaged' } } },
     [wrong]: { body: Buffer.from('not a model at all, only text') },
+    // One piece with normals and one without, which cannot become one shape.
+    [mixed]: {
+      body: Buffer.from(
+        glb(boxes.slice(0, 1), {
+          json: { meshes: [{ primitives: [{ attributes: { POSITION: 0 } }, { attributes: { POSITION: 0, NORMAL: 0 } }] }] },
+        }),
+      ),
+    },
   };
   await page.route('**/jobs', (route) => route.fulfill({ json: list }));
   await page.route('**/artifacts/assembly.glb', (route) => route.fulfill(files[route.request().url().split('/').at(-3)!]));
@@ -67,7 +75,7 @@ test('an export replaces the placeholders at the same size and place, and says w
   await page.keyboard.press('Escape');
   await page.getByRole('tab', { name: 'Jobs' }).click();
   const show = page.getByRole('button', { name: 'Show in view' });
-  await expect(show).toHaveCount(5);
+  await expect(show).toHaveCount(6);
   const placeholder = await outline(page, 'windscreen');
   await expect(page.locator('.legend')).toContainText('Placeholder solids');
 
@@ -108,6 +116,7 @@ test('an export replaces the placeholders at the same size and place, and says w
     [2, 'The stored file is damaged'],
     [3, 'It is not a GLB file.'],
     [4, 'Its report does not count the preliminary parts.'],
+    [5, 'The pieces of one part do not fit together.'],
   ] as const) {
     await show.nth(row).click();
     await expect(notice(page)).toHaveText(`The export could not be shown. ${reason}`);
