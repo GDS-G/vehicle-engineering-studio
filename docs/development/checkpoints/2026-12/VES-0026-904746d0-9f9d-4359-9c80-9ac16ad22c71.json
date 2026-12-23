@@ -1,0 +1,38 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Added to PR 82: the crossing check of outlines sorts along the longer side of the line. An upright line of 500 points takes 6 ms instead of about 400 ms; the answers are unchanged. Reported by VES_Job_Engine. Everything else as in checkpoint d9f36707.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/runbooks/generators.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/generators tests/test_outline.py -m 'not cad'",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux; the new speed test fails with the earlier code"
+    }
+  ],
+  "risks": [
+    "CAD builds not repeated locally for this change"
+  ],
+  "next_action": "Review by VES_Foundation_Review; the lead tries traced drawings privately.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "904746d0-9f9d-4359-9c80-9ac16ad22c71",
+  "timestamp_utc": "2026-12-23T13:54:05.465305+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "b6f29b76d6afee7314ef4da6c43d80da9cfaa7f0",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "src/ves/outline.py",
+    "tests/test_outline.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
