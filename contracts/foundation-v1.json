@@ -5097,7 +5097,7 @@
           },
           "Recipe": {
             "additionalProperties": false,
-            "description": "One part. The last step is the result.\n\npurpose admits synthetic tests only. Vehicle geometry stays blocked until the owner approves\nsource references, and that gate must be added here deliberately with its evidence.\nparameters record what a generator was given. They do not drive the steps.",
+            "description": "One part. The last step is the result.\n\nsynthetic_test means invented values. preliminary_test means values from drawings that are not\nfinal, for local tests only. Approved vehicle geometry has no purpose here until the owner\napproves source references; that gate must be added deliberately with its evidence.\nparameters record what a generator was given. They do not drive the steps.",
             "properties": {
               "expected_solids": {
                 "default": 1,
@@ -5151,7 +5151,10 @@
                 "type": "string"
               },
               "purpose": {
-                "const": "synthetic_test",
+                "enum": [
+                  "synthetic_test",
+                  "preliminary_test"
+                ],
                 "title": "Purpose",
                 "type": "string"
               },
@@ -5684,7 +5687,7 @@
           }
         },
         "additionalProperties": false,
-        "description": "One ves.cad recipe. Only its synthetic_test purpose is accepted.",
+        "description": "One ves.cad recipe for a synthetic or preliminary test, never approved geometry.",
         "properties": {
           "recipe": {
             "$ref": "#/$defs/Recipe"

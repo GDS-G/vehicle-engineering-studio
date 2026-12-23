@@ -104,7 +104,8 @@ def _verify(recipe: Recipe, stage: Path) -> CadResult:
         report = CadReport.model_validate_json((stage / "report.json").read_bytes())
     except (OSError, ValidationError) as error:
         raise CadError("invalid_report", "The worker left no usable report") from error
-    if report.recipe_digest != recipe_digest(recipe) or report.tolerances != TOLERANCES:
+    expected = (recipe_digest(recipe), recipe.purpose, TOLERANCES)
+    if (report.recipe_digest, report.purpose, report.tolerances) != expected:
         raise CadError("invalid_report", "The report does not match the submitted recipe")
     if [a.role for a in report.artifacts] != ["step", "brep"]:
         raise CadError("invalid_report", "The report needs one STEP and one BREP artifact")

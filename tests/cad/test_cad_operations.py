@@ -847,6 +847,23 @@ def test_missing_artifact_is_a_cad_error_with_evidence(tmp_path, monkeypatch, bu
     only_evidence(tmp_path, caught.value)
 
 
+def test_report_with_another_purpose_is_refused(tmp_path, monkeypatch, built):
+    source = built["box"].output
+
+    def prepare(stage):
+        for name in ("part.step", "part.brep"):
+            (stage / name).write_bytes((source / name).read_bytes())
+        report = json.loads((source / "report.json").read_text("utf-8"))
+        report["purpose"] = "preliminary_test"
+        (stage / "report.json").write_text(json.dumps(report), "utf-8")
+
+    replace_worker(monkeypatch, "pass", prepare)
+    with pytest.raises(CadError) as caught:
+        run_recipe(FOLDER / "box.json", tmp_path / "relabelled")
+    assert caught.value.code == "invalid_report"
+    only_evidence(tmp_path, caught.value)
+
+
 def test_part_contract_mismatch_is_a_cad_error_with_evidence(tmp_path, monkeypatch, built):
     from ves.cad import worker
 
