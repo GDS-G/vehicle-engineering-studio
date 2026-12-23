@@ -18,6 +18,7 @@ from typing import Annotated, Literal
 from pydantic import Field, ValidationError, model_validator
 
 from ves.assembly import Contract, Coordinate, Digest, Reason, Slug
+from ves.outline import Use, View, check_line
 
 BLUEPRINT_VERSION = "ves.blueprint.v1"
 MAX_BLUEPRINT_BYTES = 4 * 1024 * 1024
@@ -137,32 +138,6 @@ class Path3(Sourced):
         return self
 
 
-def crossing(points, closed: bool) -> tuple[float, float] | None:
-    """Where a line first crosses or touches itself."""
-    ends = [*points, points[0]] if closed and points[0] != points[-1] else list(points)
-    edges = list(zip(ends, ends[1:], strict=False))
-    boxes = [(min(a[0], b[0]), max(a[0], b[0]), min(a[1], b[1]), max(a[1], b[1])) for a, b in edges]
-
-    def turn(a, b, c):
-        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
-
-    order = sorted(range(len(edges)), key=lambda i: boxes[i][0])
-    active = []
-    for i in order:
-        low, high, bottom, top = boxes[i]
-        active = [j for j in active if boxes[j][1] >= low]
-        for j in active:
-            if boxes[j][2] > top or boxes[j][3] < bottom:
-                continue
-            if abs(i - j) == 1 or (closed and abs(i - j) == len(edges) - 1):
-                continue
-            (a, b), (c, d) = edges[i], edges[j]
-            if turn(a, b, c) * turn(a, b, d) <= 0 and turn(c, d, a) * turn(c, d, b) <= 0:
-                return a
-        active.append(i)
-    return None
-
-
 class Tracing(Contract):
     """How well a traced line is known. A side view, for example, gives heights but no widths."""
 
@@ -214,8 +189,8 @@ class Outline(Sourced, Tracing):
     - panel: an edge between panels, lies on the body and does not cut it.
     """
 
-    view: Literal["side", "plan", "front", "rear"]
-    use: Literal["reference", "silhouette", "section", "opening", "panel"] = "reference"
+    view: View
+    use: Use = "reference"
     drawing: Slug | None = None  # One of the blueprint's drawings.
     closed: bool
     x: Coordinate | None = None  # Station of a section.
@@ -228,35 +203,7 @@ class Outline(Sourced, Tracing):
         self._check_reason(False)
         if self.corners and max(self.corners) >= len(self.points):
             raise ValueError("A corner names a point that does not exist")
-        if (self.x is not None) != (self.use == "section"):
-            raise ValueError("A section needs its station x, and nothing else has one")
-        if self.use == "reference":
-            return self
-        if self.closed != (
-            self.use == "opening" or (self.use, self.view) == ("silhouette", "side")
-        ):
-            raise ValueError(
-                "An opening and a side silhouette are closed; other lines in use are open"
-            )
-        views = {"silhouette": ("side", "plan"), "section": ("front", "rear")}
-        if self.view not in views.get(self.use, (self.view,)):
-            raise ValueError(f"A {self.use} cannot come from the {self.view} view")
-        if self.view in ("front", "rear") and self.use != "opening" or self.view == "plan":
-            across = [p[0] if self.view in ("front", "rear") else p[1] for p in self.points]
-            if min(across) < 0:
-                raise ValueError("Points must lie on the left half; the right half is mirrored")
-        pairs = list(zip(self.points, self.points[1:], strict=False))
-        if (self.use, self.view) == ("silhouette", "plan"):
-            if any(a[0] <= b[0] for a, b in pairs):
-                raise ValueError("A plan silhouette runs rearward with one half width at each x")
-        if self.use == "section" and self.points[0][1] >= self.points[-1][1]:
-            raise ValueError("A section runs from bottom to top")
-        if self.closed and len(self.points) < 3:
-            raise ValueError("A closed line needs at least three points")
-        if any(math.dist(a, b) < 0.01 for a, b in pairs):
-            raise ValueError("Neighbouring points of a line in use must differ")
-        if at := crossing(self.points, self.closed):
-            raise ValueError(f"The line crosses itself near ({at[0]:.0f}, {at[1]:.0f})")
+        check_line(self.view, self.use, self.closed, self.x, self.points)
         return self
 
 
