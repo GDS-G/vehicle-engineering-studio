@@ -169,6 +169,8 @@ test('a value put back after a lost save stays put back', async ({ page }) => {
   await revision(page, 1);
   await spec.getByRole('button', { name: 'Edit sizes' }).click();
   await size(page, 'Track').fill('1500');
+  const source = spec.getByRole('textbox', { name: 'Where the sizes come from' });
+  await source.fill('Test WRONG');
   await page.route('**/commands', async (route) => {
     await route.fetch();
     await route.abort();
@@ -179,6 +181,7 @@ test('a value put back after a lost save stays put back', async ({ page }) => {
   await page.unroute('**/commands');
   await page.unroute('**/snapshot*');
   await size(page, 'Track').fill('1400');
+  await source.fill('Test');
   await expect(save).toBeEnabled(); // The project may hold 1500 by now.
   await save.click();
   await revision(page, 2);
@@ -186,7 +189,7 @@ test('a value put back after a lost save stays put back', async ({ page }) => {
   await expect(size(page, 'Track')).toHaveValue('1400');
   await save.click();
   await revision(page, 3);
-  expect((await snapshot(page)).vehicle_spec.track_mm).toBe(1400);
+  expect((await snapshot(page)).vehicle_spec).toMatchObject({ track_mm: 1400, provenance: 'Test' });
 });
 
 test('sizes can be saved after a rollback to before the first ones', async ({ page }) => {

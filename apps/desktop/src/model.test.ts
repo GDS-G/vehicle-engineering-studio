@@ -207,6 +207,21 @@ describe('the vehicle sizes', () => {
     expect(rebaseForm(specForm(base), [base, sent], newer).form.text).toMatchObject({ track_mm: '1400', width_mm: '1700' });
   });
 
+  it('uses the own text as it stands on top of what was sent before', () => {
+    const base = { ...toSpec(fill(lengths), null, 'id')!, provenance: 'Test.' };
+    const join = (sent: string, mine: string, theirs: string) => {
+      const form = { ...specForm(base), provenance: mine };
+      return rebaseForm(form, [base, { ...base, provenance: sent }], { ...base, provenance: theirs }).form.provenance;
+    };
+    expect(join('Test. Data sheet 7', 'Test. Data sheet 7, page 3.', 'Test. Data sheet 7')).toBe('Test. Data sheet 7, page 3.');
+    expect(join('Test. WRONG', 'Test.', 'Test. WRONG')).toBe('Test.');
+    expect(join('Test. WRONG', 'Test.', 'Test. WRONG Width from sheet 7.')).toBe('Test. Width from sheet 7.');
+    expect(join('Test. A.', 'Mine.', 'Test. Width from sheet 7.')).toBe('Mine. Width from sheet 7.');
+    expect(join('Test. A.', 'Test. A. Mine.', 'Test. A. B.')).toBe('Test. A. B. Test. A. Mine.'); // Nothing is lost.
+    expect(join('Test. A.', 'Test. A.', 'Test. A. B.')).toBe('Test. A. B.');
+    expect(join('Test. WRONG', 'Test.', 'Test.')).toBe('Test.'); // It never arrived.
+  });
+
   it('puts only the own changes on a newer version', () => {
     const base = toSpec(fill(lengths), null, 'id')!;
     const newer = { ...base, width_mm: 1700, name: 'Renamed', unknown_reasons: { ...base.unknown_reasons, track_mm: 'Later' } };

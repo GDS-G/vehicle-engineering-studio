@@ -310,12 +310,19 @@ export function sameSpec(a: VehicleSpec | null, b: VehicleSpec | null): boolean 
   return one === two;
 }
 
-/** One text from two: theirs, with the sentences that taking a size has added or removed in mine. */
-function joinSources(was: string, mine: string, theirs: string): string {
-  if (mine === was || mine === theirs) return theirs;
+/** One text from two: theirs, with what was changed in mine since the text that theirs goes on from. */
+function joinSources(seen: string[], mine: string, theirs: string): string {
+  // What was sent without an answer may be in the project, so theirs can go on from any of these.
+  const from = seen.filter((each) => theirs === each || (each && theirs.startsWith(`${each} `)));
+  const was = from.reduce((a, b) => (b.length > a.length ? b : a), from[0] ?? seen[0]);
   if (theirs === was) return mine;
+  if (mine === was || mine === theirs) return theirs;
   const all = sizes.flatMap(origins);
   const strip = (text: string) => all.reduce((t, each) => t.replace(each, ''), text).replace(/\s+/g, ' ').trim();
+  // They only added to the text, and I changed the part before it.
+  if (strip(mine) !== strip(was) && from.length > 0 && !mine.startsWith(was)) {
+    return `${mine.trim()}${theirs.slice(was.length)}`.trim();
+  }
   // Both wrote something of their own. Nothing is dropped, and the person can edit the result.
   if (strip(mine) !== strip(was)) return `${theirs.trim()} ${mine.trim()}`;
   const gone = all.filter((each) => was.includes(each) && !mine.includes(each));
@@ -341,7 +348,7 @@ export function rebaseForm(form: SpecForm, seen: (VehicleSpec | null)[], newer: 
   };
   const next: SpecForm = {
     name: pick('Name', (f) => f.name),
-    provenance: joinSources(was.provenance, form.provenance, now.provenance),
+    provenance: joinSources([was, ...sent].map((f) => f.provenance), form.provenance, now.provenance),
     text: perSize((s) => pick(SIZES[s], (f) => f.text[s])),
     reasons: perSize((s) => pick(`Reason for ${SIZES[s].toLowerCase()}`, (f) => f.reasons[s])),
   };
