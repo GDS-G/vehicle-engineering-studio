@@ -17,3 +17,9 @@ Reviewed: VES-0014 at `b22e9f1f6136cb8da2e6b49cae01afab00041fec`, base `main` at
   `VES-0023-cad-boolean-fault.md`. It still cannot start while VES-0012 holds `src/ves/cad/`.
 - VES-0020, VES-0021 and VES-0022 can be claimed together once VES-0012 and VES-0013 are closed.
 - The coordination check passes against `main`. GitHub CI passed on Linux and Windows.
+
+## Retest at `5866ad1487ef6b1ccb33e1d395b477d3e26d52b9`
+
+**Verdict: still a pass.** Only two things changed since `b22e9f1`: one new checkpoint, and `src/ves/cad/job.py`
+added to the VES-0022 paths. The coordination check and its 37 tests pass. VES-0022 does not overlap VES-0020 or
+VES-0021 once VES-0012 and VES-0013 are closed. GitHub CI was still running on this commit.
