@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0032",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "Part two (PR 51) is merged into claude/desktop/parent at 5d2b4c525db2b3aa16d65746c7c59e301cc3ba9c after a passed review and green CI. This follow-up fixes its low findings. D51-1: an export in which the pieces of one part carry different data is refused with a reason, and an error while the view draws an export goes back to the placeholders instead of blanking the window. D51-2: the JSON must be the first chunk of the file, so a link cannot hide from the check. Damaged files get a plain message. No backend or contract change.",
+  "design_refs": [
+    "VES-0032 design and decisions, messages between VES_Desktop_Studio and the lead, 2026-12-23",
+    "docs/runbooks/desktop.md"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "26 unit tests, now with a cut-off file, mixed pieces, missing data and a link behind an unknown first chunk"
+    },
+    {
+      "command": "npm run build && npm run e2e -- --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "26 browser tests on Linux, one with a real Blender export. Without both fixes the window goes blank; with only the drawing safeguard it stays and reports the failure."
+    }
+  ],
+  "risks": [
+    "CI has not run on this change yet.",
+    "The real window test was not repeated, because no shell code changed.",
+    "macOS and a full vehicle body are untested."
+  ],
+  "next_action": "Independent review. After PR 54 is merged: make the refused-recipe test require the field name, and use part_revision in concerns().",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a8acb509-3662-4ab9-98a3-b4911f4c2d14",
+  "timestamp_utc": "2026-12-23T11:11:49.729046+00:00",
+  "branch": "claude/desktop/ves-0032-job-window",
+  "source_sha": "6a24a06651341cff8cd0ea5a1384f4575910a0cc",
+  "base_sha": "b43918ffb9570e3c54a7feba5a92ee09d0769068",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
