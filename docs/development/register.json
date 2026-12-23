@@ -12,7 +12,7 @@
     "historical_foundation_log": "https://docs.google.com/document/d/1la1u2iZ5Ukqm0HShbnZi2m_RDPjhLlUNKnL4yO3KN_g/edit"
   },
   "repository": "GDS-G/vehicle-engineering-studio",
-  "accepted_main": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "accepted_main": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
   "contributors": [
     "codex",
     "claude"
@@ -752,19 +752,19 @@
         "M01",
         "M03"
       ],
-      "status": "claimed",
+      "status": "merged",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/mesh/ves-0013-bridge-packaging",
       "base_branch": "claude/mesh/parent",
-      "base_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
-      "source_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
+      "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+      "source_sha": "5b636557317c507b23699292260490f812a237df",
       "issue": null,
-      "pr": null,
+      "pr": 19,
       "dependencies": [
         "VES-0011"
       ],
-      "active_claim": true,
+      "active_claim": false,
       "claim_id": "CLAIM-VES-0013-CLAUDE-2026-12-23",
       "permitted_paths": [
         "workers/",
@@ -781,7 +781,7 @@
         "contracts/",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Push the branch and open the pull request into the parent."
+      "next_action": "Merged into the mesh parent through PR 19. M19-1 moves to VES-0028."
     },
     {
       "id": "VES-0014",
@@ -795,8 +795,8 @@
       "reviewer": null,
       "branch": "claude/tooling/parent",
       "base_branch": "main",
-      "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
-      "source_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+      "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+      "source_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
       "issue": null,
       "pr": null,
       "dependencies": [
@@ -838,8 +838,8 @@
       "reviewer": null,
       "branch": "claude/core/parent",
       "base_branch": "main",
-      "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
-      "source_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+      "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+      "source_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
       "issue": null,
       "pr": null,
       "dependencies": [
@@ -869,15 +869,16 @@
       "reviewer": null,
       "branch": "claude/mesh/parent",
       "base_branch": "main",
-      "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
-      "source_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+      "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+      "source_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
       "issue": null,
       "pr": null,
       "dependencies": [
         "VES-0011"
       ],
       "integrates": [
-        "VES-0013"
+        "VES-0013",
+        "VES-0028"
       ],
       "active_claim": true,
       "claim_id": "CLAIM-VES-0016-CLAUDE-2026-12-23",
@@ -898,15 +899,16 @@
       "reviewer": null,
       "branch": "claude/desktop/parent",
       "base_branch": "main",
-      "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
-      "source_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+      "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+      "source_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
       "issue": null,
       "pr": null,
       "dependencies": [
         "VES-0011"
       ],
       "integrates": [
-        "VES-0021"
+        "VES-0021",
+        "VES-0029"
       ],
       "active_claim": true,
       "claim_id": "CLAIM-VES-0017-CLAUDE-2026-12-23",
@@ -926,8 +928,8 @@
       "reviewer": null,
       "branch": "claude/cad/parent",
       "base_branch": "main",
-      "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
-      "source_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+      "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+      "source_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
       "issue": null,
       "pr": null,
       "dependencies": [
@@ -954,8 +956,8 @@
       "reviewer": null,
       "branch": "claude/qa/parent",
       "base_branch": "main",
-      "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
-      "source_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+      "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+      "source_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
       "issue": null,
       "pr": null,
       "dependencies": [
@@ -1008,7 +1010,7 @@
         "fixtures/kaito-lumi-planning.json",
         "src/ves/cad/"
       ],
-      "next_action": "Start after VES-0012 and VES-0013 reach the core parent."
+      "next_action": "Start after VES-0013 reaches the core parent through main and VES-0024 is done."
     },
     {
       "id": "VES-0021",
@@ -1018,19 +1020,19 @@
         "M02",
         "M07"
       ],
-      "status": "in_progress",
+      "status": "merged",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/desktop/ves-0021-project-picker",
       "base_branch": "claude/desktop/parent",
       "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
-      "source_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+      "source_sha": "48130582bf444fb3242db3de87da5cdeabbd97bb",
       "issue": null,
-      "pr": null,
+      "pr": 21,
       "dependencies": [
         "VES-0012"
       ],
-      "active_claim": true,
+      "active_claim": false,
       "claim_id": "CLAIM-VES-0021-CLAUDE-2026-12-23",
       "permitted_paths": [
         "apps/desktop/",
@@ -1043,7 +1045,7 @@
         "src/",
         "contracts/"
       ],
-      "next_action": "Create the child when the VES-0012 lists reach the desktop parent."
+      "next_action": "Merged into the desktop parent through PR 21. D21-2 moves to VES-0029; D21-1 needs a later core task."
     },
     {
       "id": "VES-0022",
@@ -1061,7 +1063,7 @@
       "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
       "source_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
       "issue": null,
-      "pr": null,
+      "pr": 20,
       "dependencies": [
         "VES-0006"
       ],
@@ -1081,7 +1083,7 @@
         "contracts/",
         "src/ves/jobs.py"
       ],
-      "next_action": "Create the child when VES-0012 reaches the CAD parent. Fix C23-1 in kernel.py first, then measure gaps and overlap."
+      "next_action": "Fix K20-1 and K20-2, scale the read-back limits to size with evidence, then measure gaps and overlap."
     },
     {
       "id": "VES-0023",
@@ -1090,7 +1092,7 @@
       "milestones": [
         "M00"
       ],
-      "status": "claimed",
+      "status": "in_progress",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/qa/ves-0023-review-round-2",
@@ -1098,7 +1100,7 @@
       "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
       "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
       "issue": null,
-      "pr": null,
+      "pr": 15,
       "dependencies": [
         "VES-0005"
       ],
@@ -1112,7 +1114,7 @@
         "fixtures/kaito-lumi-planning.json",
         "src/"
       ],
-      "next_action": "Retest VES-0012, then review the other children."
+      "next_action": "Retest VES-0022, then review the other children."
     },
     {
       "id": "VES-0024",
@@ -1127,8 +1129,8 @@
       "reviewer": null,
       "branch": "claude/core/ves-0024-store-backup",
       "base_branch": "claude/core/parent",
-      "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
-      "source_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+      "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+      "source_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
       "issue": null,
       "pr": null,
       "dependencies": [
@@ -1152,6 +1154,188 @@
         "fixtures/kaito-lumi-planning.json"
       ],
       "next_action": "Add ves backup, ves verify-backup and ves restore, tested on a store in use and on damaged copies."
+    },
+    {
+      "id": "VES-0025",
+      "title": "Parent branch: VES_Vehicle_Generator",
+      "system": "generators",
+      "milestones": [
+        "M04",
+        "M05"
+      ],
+      "status": "in_progress",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/generators/parent",
+      "base_branch": "main",
+      "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+      "source_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0011"
+      ],
+      "integrates": [
+        "VES-0026",
+        "VES-0027"
+      ],
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0025-CLAUDE-2026-12-23",
+      "permitted_paths": [],
+      "protected_paths": [],
+      "next_action": "Collect reviewed children, then merge to main."
+    },
+    {
+      "id": "VES-0026",
+      "title": "Blueprint import with frame and body generators",
+      "system": "generators",
+      "milestones": [
+        "M04",
+        "M05"
+      ],
+      "status": "claimed",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/generators/ves-0026-frame-and-body",
+      "base_branch": "claude/generators/parent",
+      "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+      "source_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0006"
+      ],
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0026-CLAUDE-2026-12-23",
+      "permitted_paths": [
+        "src/ves/generators/",
+        "tests/generators/",
+        "docs/runbooks/generators.md",
+        "fixtures/generators/",
+        "src/ves/cad/recipe.py",
+        "src/ves/cad/report.py",
+        "contracts/"
+      ],
+      "protected_paths": [
+        "uv.lock",
+        "pyproject.toml",
+        "src/ves/cad/kernel.py",
+        "src/ves/cli.py",
+        "src/ves/jobs.py",
+        "fixtures/kaito-lumi-planning.json"
+      ],
+      "next_action": "Add a preliminary-test purpose, then build a frame and a closed body from typed blueprint data. Synthetic fixtures only in the repository."
+    },
+    {
+      "id": "VES-0027",
+      "title": "Trace reference drawings and compare the result with them",
+      "system": "generators",
+      "milestones": [
+        "M04",
+        "M05"
+      ],
+      "status": "ready",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/generators/ves-0027-reference-tracing",
+      "base_branch": "claude/generators/parent",
+      "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+      "source_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0026"
+      ],
+      "active_claim": false,
+      "claim_id": null,
+      "permitted_paths": [
+        "src/ves/references/",
+        "tests/references/",
+        "docs/runbooks/references.md",
+        "pyproject.toml",
+        "uv.lock"
+      ],
+      "protected_paths": [
+        "src/ves/cad/",
+        "contracts/",
+        "src/ves/cli.py",
+        "fixtures/kaito-lumi-planning.json"
+      ],
+      "next_action": "Calibrate the views, trace outlines and creases, and measure how far a rendered body is from the drawing."
+    },
+    {
+      "id": "VES-0028",
+      "title": "Orthographic renders from headless Blender",
+      "system": "mesh",
+      "milestones": [
+        "M03",
+        "M05"
+      ],
+      "status": "claimed",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/mesh/ves-0028-orthographic-renders",
+      "base_branch": "claude/mesh/parent",
+      "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+      "source_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0013"
+      ],
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0028-CLAUDE-2026-12-23",
+      "permitted_paths": [
+        "workers/",
+        "src/ves/mesh/",
+        "tests/mesh/",
+        "docs/runbooks/blender.md",
+        ".github/workflows/blender.yml"
+      ],
+      "protected_paths": [
+        "uv.lock",
+        "pyproject.toml",
+        "src/ves/jobs.py",
+        "src/ves/cad/",
+        "contracts/",
+        "fixtures/kaito-lumi-planning.json"
+      ],
+      "next_action": "Render side, front, rear and top views at a known scale for comparison with drawings. Fix M19-1."
+    },
+    {
+      "id": "VES-0029",
+      "title": "Drawing overlay in the viewport",
+      "system": "desktop",
+      "milestones": [
+        "M05",
+        "M07"
+      ],
+      "status": "claimed",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/desktop/ves-0029-drawing-overlay",
+      "base_branch": "claude/desktop/parent",
+      "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+      "source_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0021"
+      ],
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0029-CLAUDE-2026-12-23",
+      "permitted_paths": [
+        "apps/desktop/",
+        "docs/runbooks/desktop.md",
+        ".github/workflows/desktop.yml"
+      ],
+      "protected_paths": [
+        "uv.lock",
+        "src/",
+        "contracts/",
+        "fixtures/kaito-lumi-planning.json"
+      ],
+      "next_action": "Show a local drawing behind the model at a set scale, with fixed side, front, rear and top views. Fix D21-2."
     }
   ]
 }
