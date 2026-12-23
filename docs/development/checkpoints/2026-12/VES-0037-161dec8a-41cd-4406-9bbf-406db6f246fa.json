@@ -1,0 +1,50 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Ridges and pressed beads get a line, a width and, from the shading, a direction, but never a height. All unclear places are listed with the part of the picture and the place. A feature that only one direction shows has an unknown distance with its possible range. A surface seen nearly edge-on has an unknown depth. A stated tilt without a written vehicle height is refused; it was ignored before.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md",
+    "Message from the lead, 2026-12-23 20:22 UTC"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "102 passed on Linux, run in two parts"
+    },
+    {
+      "command": "192 ridges and beads on invented bodies",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "183 found, lines at most 5.6 mm off; 178 directions read, all right; without shading none was read"
+    },
+    {
+      "command": "Stated tilt in a request without a written vehicle height, before the fix",
+      "result": "fail",
+      "exit_code": 0,
+      "evidence": "It was ignored without a message"
+    }
+  ],
+  "risks": [
+    "Not tried on real art.",
+    "A wrong stated light turns every direction round.",
+    "The height of a ridge stays unknown."
+  ],
+  "next_action": "Independent review of PR 128 with both parts; the lead repeats the real drawings; then nose and tail.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "161dec8a-41cd-4406-9bbf-406db6f246fa",
+  "timestamp_utc": "2026-12-23T20:50:21.870218+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "efd646046fa5a3c4109fd4e643f902cedaebbaf4",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
