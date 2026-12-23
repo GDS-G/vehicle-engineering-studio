@@ -1,0 +1,59 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "After a union, cut or intersect the check now also takes points along the edges and near the corners of the inputs. A corner or ridge that reaches into another part and that the kernel lost is found; before, a corner was not found at 1% of the part's size. Round contacts can still be missed below about 1%, or 4% on parts with many faces; the runbook lists the measured rates.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad (Linux)",
+      "evidence": "204 passed. The four new ones fail with the kernel before this change."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests --ignore=tests/cad (Linux)",
+      "evidence": "376 passed, 51 skipped (no Blender)."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local: 300 random cuts with 1 to 5 tools",
+      "evidence": "No false refusal and no kernel error."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local: invented sedan, van, pickup and wagon through the generator",
+      "evidence": "All checks pass. Back to back with the kernel before: van 65 s against 52 s, pickup 102 s against 94 s."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "A tool whose overlap no sample point finds still costs a full extra cut.",
+    "Balls of 800 mm radius nested with a 3 mm gap take 57 s."
+  ],
+  "next_action": "CI, independent review and merge; then one complete recipe with a fading crease, a door gap and rounded edges.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "4e3266f5-7e64-4e5b-96bd-8c4aaa362233",
+  "timestamp_utc": "2026-12-23T13:40:20.158898+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "20adc418f84ad532b11c6e988cf706899666c3c8",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
