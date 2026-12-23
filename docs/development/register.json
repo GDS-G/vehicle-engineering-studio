@@ -848,8 +848,8 @@
         "VES-0012",
         "VES-0020"
       ],
-      "active_claim": false,
-      "claim_id": null,
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0015-CLAUDE-2026-12-23",
       "permitted_paths": [],
       "protected_paths": [],
       "next_action": "Collect reviewed children, then merge to main."
@@ -877,8 +877,8 @@
       "integrates": [
         "VES-0013"
       ],
-      "active_claim": false,
-      "claim_id": null,
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0016-CLAUDE-2026-12-23",
       "permitted_paths": [],
       "protected_paths": [],
       "next_action": "Collect reviewed children, then merge to main."
@@ -906,8 +906,8 @@
       "integrates": [
         "VES-0021"
       ],
-      "active_claim": false,
-      "claim_id": null,
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0017-CLAUDE-2026-12-23",
       "permitted_paths": [],
       "protected_paths": [],
       "next_action": "Collect reviewed children, then merge to main."
@@ -934,8 +934,8 @@
       "integrates": [
         "VES-0022"
       ],
-      "active_claim": false,
-      "claim_id": null,
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0018-CLAUDE-2026-12-23",
       "permitted_paths": [],
       "protected_paths": [],
       "next_action": "Collect reviewed children, then merge to main."
@@ -962,8 +962,8 @@
       "integrates": [
         "VES-0023"
       ],
-      "active_claim": false,
-      "claim_id": null,
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0019-CLAUDE-2026-12-23",
       "permitted_paths": [],
       "protected_paths": [],
       "next_action": "Collect reviewed children, then merge to main."

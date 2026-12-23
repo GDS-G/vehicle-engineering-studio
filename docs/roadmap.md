@@ -5,7 +5,7 @@ full milestone completion. Michael owns acceptance, which is open for all of thi
 
 | Gate | Implemented, not accepted | Remaining acceptance |
 | --- | --- | --- |
-| M00 governance | Private repo, task/branch, instructions, source mirrors, ADRs, Kaito planning record | Reference inventory, unresolved measurements, both services read shared state, baseline review |
+| M00 governance | Public repo, task/branch, instructions, source mirrors, ADRs, Kaito planning record | Reference inventory, unresolved measurements, both services read shared state, baseline review |
 | M01 environment | Python 3.12 lock, doctor, Windows/Linux CI passed, optional CAD fixture, pinned Blender | Second-service reproduction; clean install on a second machine |
 | M02 core | UUID/schema/spec/checkpoint, part/socket/joint/material/mate contracts, generation graph, jobs, cancel, restart, rollback, local revisions/receipts, blobs, CLI/REST/MCP | Worker memory limits, project lists, project authorization |
 | M03 CAD/mesh | Synthetic box, rim and loft recipes; Blender GLB bridge with hierarchy, scale and validator checks | Tire, CAD and Blender job types, CAD rim and loft through the bridge |

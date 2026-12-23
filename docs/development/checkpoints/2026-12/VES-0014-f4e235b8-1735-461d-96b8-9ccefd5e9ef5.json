@@ -1,0 +1,42 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Fixed B13-1: the five chat parents now hold active claims, so each can record a checkpoint and pass the check into main.",
+    "Fixed B13-3 and B13-4: the repository is public, and the lead's direct edits on the tooling parent are a stated exception.",
+    "B13-2 was fixed at 14dedc1."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "coordination check and its tests",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "register only; no application code changed"
+    }
+  ],
+  "risks": [
+    "The CAD fault is reported by its author and not reproduced by the lead"
+  ],
+  "next_action": "Merge PR 14 into the core parent, then core to main.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "f4e235b8-1735-461d-96b8-9ccefd5e9ef5",
+  "timestamp_utc": "2026-12-23T04:34:27.491090+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "14dedc14586b389c3819114e49907a521c4026ab",
+  "base_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/development/register.json",
+    "docs/roadmap.md",
+    "docs/runbooks/development-coordination.md"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
