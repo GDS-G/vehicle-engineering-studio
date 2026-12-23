@@ -1572,7 +1572,7 @@
         "M02",
         "M05"
       ],
-      "status": "claimed",
+      "status": "merged",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/core/ves-0034-outlines",
@@ -1580,12 +1580,12 @@
       "base_sha": "24f533b5a6a6dcda85b54a3d24efc2d82aac0982",
       "source_sha": "24f533b5a6a6dcda85b54a3d24efc2d82aac0982",
       "issue": null,
-      "pr": null,
+      "pr": 83,
       "dependencies": [
         "VES-0026",
         "VES-0033"
       ],
-      "active_claim": true,
+      "active_claim": false,
       "claim_id": "CLAIM-VES-0034-CLAUDE-2026-12-23",
       "permitted_paths": [
         "src/ves/contracts.py",
@@ -1608,11 +1608,11 @@
         "src/ves/generators/",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Start when src/ves/outline.py (PR 72) is in main. Commands define_outline and remove_outline, and outlines in the snapshot (schema 1.3). At most 128 outlines and 32,000 points."
+      "next_action": "PR 83 is merged into claude/core/parent. PR 86 brings it into main."
     },
     {
       "id": "VES-0035",
-      "title": "Outline editor in the drawing panel, first part",
+      "title": "Outline editor and vehicle sizes in the studio",
       "system": "desktop",
       "milestones": [
         "M05",
@@ -1626,7 +1626,7 @@
       "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
       "source_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
       "issue": null,
-      "pr": 74,
+      "pr": 80,
       "dependencies": [
         "VES-0029",
         "VES-0032"
@@ -1651,7 +1651,8 @@
         "apps/desktop/src/styles.css",
         "apps/desktop/e2e/",
         "docs/runbooks/desktop.md",
-        "apps/desktop/src/App.tsx"
+        "apps/desktop/src/App.tsx",
+        "apps/desktop/src/Inspector.tsx"
       ],
       "protected_paths": [
         "uv.lock",
@@ -1660,7 +1661,64 @@
         "fixtures/",
         "apps/desktop/src/contracts.gen.ts"
       ],
-      "next_action": "PR 74 is the first part without saving. Saving follows after VES-0034, then the plan outline and the front sections."
+      "next_action": "PR 74 and PR 80 are in main. Next: saving outlines (goes to main after PR 82), then a form for the vehicle sizes, then the Build button on top of VES-0036."
+    },
+    {
+      "id": "VES-0036",
+      "title": "Build a vehicle from the studio",
+      "system": "core",
+      "milestones": [
+        "M02",
+        "M05",
+        "M07"
+      ],
+      "status": "claimed",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/core/ves-0036-vehicle-build",
+      "base_branch": "claude/core/parent",
+      "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+      "source_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0034",
+        "VES-0025"
+      ],
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0036-CLAUDE-2026-12-23",
+      "permitted_paths": [
+        "src/ves/contracts.py",
+        "src/ves/jobs.py",
+        "src/ves/service.py",
+        "src/ves/api.py",
+        "src/ves/mcp.py",
+        "src/ves/cli.py",
+        "src/ves/capabilities.py",
+        "src/ves/backup.py",
+        "src/ves/vehicle_job.py",
+        "contracts/",
+        "apps/desktop/src/contracts.gen.ts",
+        "apps/desktop/scripts/studio.mjs",
+        "tests/test_core.py",
+        "tests/test_jobs.py",
+        "tests/test_adapters.py",
+        "tests/test_backup.py",
+        "tests/test_vehicle_job.py",
+        "tests/test_data_folder.py",
+        "docs/adr/007-durable-jobs.md",
+        "docs/adr/009-vehicle-build.md",
+        "docs/runbooks/backup.md"
+      ],
+      "protected_paths": [
+        "uv.lock",
+        "pyproject.toml",
+        "src/ves/cad/",
+        "src/ves/outline.py",
+        "src/ves/generators/",
+        "fixtures/kaito-lumi-planning.json"
+      ],
+      "next_action": "First pull request: one private default folder for projects. Then schema 1.4 (construction, body type, two tracks), the vehicle-build job and the check of what is missing. The conversion and the report come from ves.generators."
     }
   ]
 }
