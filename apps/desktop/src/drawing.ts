@@ -1,0 +1,127 @@
+// A local drawing shown as a flat picture in one fixed view. It lives in this window's memory only.
+import { MathUtils } from 'three';
+import type { Vec3 } from './model';
+
+export type FixedView = 'front' | 'rear' | 'left' | 'right' | 'top' | 'under';
+export type Point = [number, number];
+
+/** Unit vectors that point right and up on the screen in each fixed view. */
+export const PLANES: Record<FixedView, { right: Vec3; up: Vec3 }> = {
+  front: { right: [0, 1, 0], up: [0, 0, 1] },
+  rear: { right: [0, -1, 0], up: [0, 0, 1] },
+  left: { right: [-1, 0, 0], up: [0, 0, 1] },
+  right: { right: [1, 0, 0], up: [0, 0, 1] },
+  top: { right: [0, -1, 0], up: [1, 0, 0] },
+  under: { right: [0, 1, 0], up: [1, 0, 0] },
+};
+const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+/** World point to millimetres right and up in the view. */
+export const flatten = (view: FixedView, p: Vec3): Point => [
+  dot(p, PLANES[view].right),
+  dot(p, PLANES[view].up),
+];
+/** Millimetres right and up in the view to the world point on the plane through the origin. */
+export const raise = (view: FixedView, [r, u]: Point): Vec3 =>
+  PLANES[view].right.map((x, i) => x * r + PLANES[view].up[i] * u) as Vec3;
+/** Which world axis runs along the screen, and whether it increases to the right or up. */
+export function axisOf(direction: Vec3): { name: 'X' | 'Y' | 'Z'; sign: number } {
+  const i = direction.findIndex((v) => v !== 0);
+  return { name: (['X', 'Y', 'Z'] as const)[i], sign: direction[i] };
+}
+
+export type Drawing = {
+  name: string;
+  image: HTMLCanvasElement;
+  /** Size in pixels of the original file. Marks use these pixels, from the top left. */
+  width: number;
+  height: number;
+  /** Quarter turns to the left. */
+  turns: number;
+  /** Millimetres per pixel. */
+  scale: number;
+  /** Where the middle of the picture sits, in millimetres right and up in the view. */
+  at: Point;
+  opacity: number;
+  over: boolean;
+  visible: boolean;
+  /** Points A and B, in pixels. */
+  marks: Point[];
+  scaled: boolean;
+  placed: boolean;
+};
+type Sheet = Pick<Drawing, 'width' | 'height' | 'turns' | 'scale' | 'at'>;
+
+const COS = [1, 0, -1, 0];
+const SIN = [0, 1, 0, -1];
+
+export function toPlane(d: Sheet, [x, y]: Point): Point {
+  const [a, b] = [(x - d.width / 2) * d.scale, (d.height / 2 - y) * d.scale];
+  const [c, s] = [COS[d.turns], SIN[d.turns]];
+  return [d.at[0] + a * c - b * s, d.at[1] + a * s + b * c];
+}
+export function toPixel(d: Sheet, [r, u]: Point): Point {
+  const [p, q] = [r - d.at[0], u - d.at[1]];
+  const [c, s] = [COS[d.turns], SIN[d.turns]];
+  const [a, b] = [p * c + q * s, q * c - p * s];
+  return [
+    MathUtils.clamp(a / d.scale + d.width / 2, 0, d.width),
+    MathUtils.clamp(d.height / 2 - b / d.scale, 0, d.height),
+  ];
+}
+
+/** Move the picture so that point A sits at the given place. */
+export function placeA(d: Drawing, target: Point): Drawing {
+  const now = toPlane(d, d.marks[0]);
+  return { ...d, placed: true, at: [d.at[0] + target[0] - now[0], d.at[1] + target[1] - now[1]] };
+}
+/** Change scale or turn while point A, or the middle before there is one, stays where it is. */
+function pinned(d: Drawing, change: Partial<Drawing>): Drawing {
+  const next = { ...d, ...change };
+  return d.marks[0] ? { ...placeA(next, toPlane(d, d.marks[0])), placed: d.placed } : next;
+}
+export const turn = (d: Drawing) => pinned(d, { turns: (d.turns + 1) % 4 });
+
+export const pixelsApart = (d: Drawing) =>
+  d.marks.length === 2 ? Math.hypot(d.marks[1][0] - d.marks[0][0], d.marks[1][1] - d.marks[0][1]) : 0;
+export const setScale = (d: Drawing, millimetres: number) =>
+  pinned(d, { scale: millimetres / pixelsApart(d), scaled: true });
+
+/** A moved mark makes the scale out of date. A moved point A also loses its position. */
+export function setMark(d: Drawing, index: number, pixel: Point): Drawing {
+  const marks = [...d.marks];
+  marks[index] = pixel;
+  return { ...d, marks, scaled: false, placed: index === 0 ? false : d.placed };
+}
+
+const LARGEST = 8192; // Bigger textures fail on some graphics cards.
+
+/** Read a picture inside this window. Nothing is sent anywhere. */
+export async function readDrawing(file: File, box: { low: Point; high: Point } | null): Promise<Drawing> {
+  const picture = await createImageBitmap(file);
+  const { width, height } = picture;
+  const shrink = Math.min(1, LARGEST / Math.max(width, height));
+  const image = document.createElement('canvas');
+  image.width = Math.max(1, Math.round(width * shrink));
+  image.height = Math.max(1, Math.round(height * shrink));
+  image.getContext('2d')!.drawImage(picture, 0, 0, image.width, image.height);
+  picture.close();
+  // A first guess that covers the model, so there is something to line up.
+  const low = box?.low ?? [-2000, 0];
+  const high = box?.high ?? [2000, 1500];
+  return {
+    name: file.name,
+    image,
+    width,
+    height,
+    turns: 0,
+    scale: Math.max(high[0] - low[0], 100) / width,
+    at: [(low[0] + high[0]) / 2, (low[1] + high[1]) / 2],
+    opacity: 0.6,
+    over: false,
+    visible: true,
+    marks: [],
+    scaled: false,
+    placed: false,
+  };
+}
