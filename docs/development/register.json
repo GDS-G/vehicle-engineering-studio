@@ -1,6 +1,6 @@
 {
   "schema_version": "ves.development.v1",
-  "captured_at_utc": "2026-12-23T02:04:23Z",
+  "captured_at_utc": "2026-12-23T02:10:32Z",
   "reporting_timezone": "America/Chicago",
   "cadence": "after_every_meaningful_action_or_halt_before_next_action",
   "storage_partition": "YYYY-MM / DevLog_YYYY_MM_NNNN; not a logging schedule",
@@ -537,14 +537,17 @@
         "tests/test_graph.py",
         "tests/test_core.py",
         "tests/test_adapters.py",
-        "docs/adr/007-durable-jobs.md"
+        "docs/adr/007-durable-jobs.md",
+        "src/ves/assembly.py",
+        "tests/test_assembly.py",
+        "docs/adr/006-assembly-contracts.md"
       ],
       "protected_paths": [
         "uv.lock",
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Implement Work M02-03."
+      "next_action": "First commit the VES-0005 review fixes for PR 6, then implement Work M02-03."
     },
     {
       "id": "VES-0009",

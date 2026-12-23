@@ -12,7 +12,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from ves.assembly import Finding
 from ves.capabilities import capabilities
-from ves.contracts import Command, CommandResult, CreateProject, Snapshot
+from ves.contracts import MAX_REQUEST_BYTES, Command, CommandResult, CreateProject, Snapshot
 from ves.service import DomainError, ProjectService
 
 
@@ -30,10 +30,8 @@ class BodyLimit:
         while True:
             message = await receive()
             size += len(message.get("body", b""))
-            if size > 64 * 1024:
-                response = JSONResponse(
-                    status_code=413, content={"error": "Request exceeds 64 KiB"}
-                )
+            if size > MAX_REQUEST_BYTES:
+                response = JSONResponse(status_code=413, content={"error": "Request exceeds 4 MiB"})
                 return await response(scope, receive, send)
             messages.append(message)
             if message["type"] == "http.disconnect" or not message.get("more_body", False):

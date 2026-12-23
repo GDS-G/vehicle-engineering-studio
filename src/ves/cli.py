@@ -12,7 +12,7 @@ from uuid import UUID
 from pydantic import ValidationError
 
 from ves.capabilities import capabilities, installed_version
-from ves.contracts import Command, CreateProject, contract_schema
+from ves.contracts import MAX_REQUEST_BYTES, Command, CreateProject, contract_schema
 from ves.service import DomainError, ProjectService
 
 
@@ -107,8 +107,8 @@ def main() -> int:
                 findings = service.inspect(args.project_id, args.revision)
                 result = {"findings": [f.model_dump(mode="json") for f in findings]}
             else:
-                if args.file.stat().st_size > 64 * 1024:
-                    raise DomainError("command_limit", "Command file exceeds 64 KiB")
+                if args.file.stat().st_size > MAX_REQUEST_BYTES:
+                    raise DomainError("command_limit", "Command file exceeds 4 MiB")
                 model = service.submit(Command.model_validate_json(args.file.read_text("utf-8")))
             if model is not None:
                 result = model.model_dump(mode="json")

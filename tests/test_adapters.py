@@ -11,7 +11,7 @@ from mcp.client.stdio import stdio_client
 
 from ves.api import create_app
 from ves.capabilities import capabilities
-from ves.contracts import contract_schema
+from ves.contracts import MAX_REQUEST_BYTES, contract_schema
 from ves.service import ProjectService
 
 TOKEN = "local-test-token-0123456789abcdef0123456789"
@@ -68,7 +68,7 @@ def test_api_typed_schema_and_no_unimplemented_generation(client):
 
 
 def test_request_limit_applies_before_json_parse(client):
-    assert client.post("/v1/projects", content=b"x" * 65537).status_code == 413
+    assert client.post("/v1/projects", content=b"x" * (MAX_REQUEST_BYTES + 1)).status_code == 413
 
 
 def test_cli_create_read_and_json_errors(tmp_path):
