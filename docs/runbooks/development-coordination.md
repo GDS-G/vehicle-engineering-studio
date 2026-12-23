@@ -66,7 +66,12 @@ uv run --locked python tools/coordination.py status
 
 The helper captures actual full source SHA, branch, dirty state, changed paths, UTC timestamp,
 explicit Chicago local date/Monday context, and an append-only UUID receipt. It rejects protected
-path changes. It writes `drive_sync: pending`; it does not upload, notify either model or assert a
+or unowned path changes, committed or not, since the branch left its base, and any commit that
+edits, renames or deletes an existing receipt. The base is the fetched `base_branch` in the
+register, otherwise `base_sha`; use `--base` to name another. A task's own receipts are always
+allowed. An integration task lists the tasks it combines under `integrates`. The guard reads the
+register from the branch under test, so review any change to `register.json` itself; `check --base` prints
+scope changes to tasks the base already registered. It writes `drive_sync: pending`; it does not upload, notify either model or assert a
 live readback. Append the same curated result to the active live log immediately, guarded-update
 your board/task/branch/milestone state, read it back, then move on. A later checkpoint may cite
 the supplied verified revision; it does not mutate an older receipt. Publish authorized source

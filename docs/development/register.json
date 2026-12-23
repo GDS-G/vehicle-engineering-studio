@@ -1,6 +1,6 @@
 {
   "schema_version": "ves.development.v1",
-  "captured_at_utc": "2026-12-23T02:10:32Z",
+  "captured_at_utc": "2026-12-23T02:20:36Z",
   "reporting_timezone": "America/Chicago",
   "cadence": "after_every_meaningful_action_or_halt_before_next_action",
   "storage_partition": "YYYY-MM / DevLog_YYYY_MM_NNNN; not a logging schedule",
@@ -377,9 +377,9 @@
       "reviewer": null,
       "branch": "claude/core/ves-0004-assembly-contracts",
       "base_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
-      "source_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+      "source_sha": "e697b868585c4026f4fa86980226d0e3b4422775",
       "issue": null,
-      "pr": null,
+      "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/6",
       "dependencies": [
         "VES-0003"
       ],
@@ -399,8 +399,9 @@
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Independent review of schema 1.1 and ADR-006.",
-      "handoff": "handoffs/VES-0004/2026-12-22-source-64b0f6c.json"
+      "next_action": "Owner acceptance. VES-0005 retest passed at e697b86.",
+      "handoff": "handoffs/VES-0004/2026-12-22-source-64b0f6c.json",
+      "base_branch": "codex/docs/ves-0003-build-entrypoints"
     },
     {
       "id": "VES-0005",
@@ -417,9 +418,9 @@
       "reviewer": null,
       "branch": "claude/qa/ves-0005-foundation-review",
       "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
-      "source_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+      "source_sha": "22d52c77d82b04a9345bb5c41913fc28c8c630ab",
       "issue": null,
-      "pr": null,
+      "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/7",
       "dependencies": [
         "VES-0004"
       ],
@@ -433,7 +434,8 @@
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Review PR 2, 4, 5 and VES-0004 and record findings."
+      "next_action": "Review VES-0011, then the next task branches.",
+      "base_branch": "claude/core/ves-0004-assembly-contracts"
     },
     {
       "id": "VES-0006",
@@ -442,18 +444,18 @@
       "milestones": [
         "M03"
       ],
-      "status": "claimed",
+      "status": "review_pending",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/cad/ves-0006-cad-operations",
       "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
-      "source_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+      "source_sha": "375cced2ceff8b652f934acc7f6726cfe9bd2ad4",
       "issue": null,
-      "pr": null,
+      "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/8",
       "dependencies": [
         "VES-0004"
       ],
-      "active_claim": true,
+      "active_claim": false,
       "claim_id": "CLAIM-VES-0006-CLAUDE-2026-12-23",
       "permitted_paths": [
         "src/ves/cad/",
@@ -466,7 +468,8 @@
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Implement Work M03-02 with synthetic box, rim and loft fixtures."
+      "next_action": "Owner acceptance. Review passed at 375cced.",
+      "base_branch": "claude/core/ves-0004-assembly-contracts"
     },
     {
       "id": "VES-0007",
@@ -476,18 +479,18 @@
         "M01",
         "M03"
       ],
-      "status": "claimed",
+      "status": "review_pending",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/mesh/ves-0007-blender-bridge",
       "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
-      "source_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+      "source_sha": "100cc5804ef9c9e7d87d16377bc236c69530ccd6",
       "issue": null,
-      "pr": null,
+      "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/10",
       "dependencies": [
         "VES-0004"
       ],
-      "active_claim": true,
+      "active_claim": false,
       "claim_id": "CLAIM-VES-0007-CLAUDE-2026-12-23",
       "permitted_paths": [
         "workers/",
@@ -501,7 +504,8 @@
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Implement Work M01-02 and M03-03."
+      "next_action": "Owner acceptance. Review passed at 100cc58. Next: CAD part export test and packaging on VES-0011.",
+      "base_branch": "claude/core/ves-0004-assembly-contracts"
     },
     {
       "id": "VES-0008",
@@ -510,18 +514,18 @@
       "milestones": [
         "M02"
       ],
-      "status": "claimed",
+      "status": "review_pending",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/core/ves-0008-durable-jobs",
       "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
-      "source_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+      "source_sha": "0b6ea4f3bc46d20b0a5c46864e84d15545bf72f9",
       "issue": null,
-      "pr": null,
+      "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/11",
       "dependencies": [
         "VES-0004"
       ],
-      "active_claim": true,
+      "active_claim": false,
       "claim_id": "CLAIM-VES-0008-CLAUDE-2026-12-23",
       "permitted_paths": [
         "src/ves/jobs.py",
@@ -547,7 +551,8 @@
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "First commit the VES-0005 review fixes for PR 6, then implement Work M02-03."
+      "next_action": "VES-0005 retest of the upgrade change after 0cf1133. Next: worker limits, CAD and Blender job types and project lists on VES-0011.",
+      "base_branch": "claude/core/ves-0004-assembly-contracts"
     },
     {
       "id": "VES-0009",
@@ -556,16 +561,17 @@
       "milestones": [
         "M07"
       ],
-      "status": "claimed",
+      "status": "in_progress",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/desktop/ves-0009-desktop-shell",
-      "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
-      "source_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+      "base_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
+      "source_sha": "7eae94f5d0ff389ebaf0a1f14c657a98b8de2c34",
       "issue": null,
-      "pr": null,
+      "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/12",
       "dependencies": [
-        "VES-0004"
+        "VES-0004",
+        "VES-0011"
       ],
       "active_claim": true,
       "claim_id": "CLAIM-VES-0009-CLAUDE-2026-12-23",
@@ -579,7 +585,186 @@
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Implement Work M07-01 against the published contracts."
+      "next_action": "Pass the Windows window test, then merge VES-0011 and regenerate types.",
+      "base_branch": "claude/tooling/ves-0011-integration"
+    },
+    {
+      "id": "VES-0010",
+      "title": "Path scope and checkpoint history guards",
+      "system": "tooling",
+      "milestones": [
+        "M00"
+      ],
+      "status": "review_pending",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/tooling/ves-0010-coordination-guard",
+      "base_branch": "claude/core/ves-0004-assembly-contracts",
+      "base_sha": "7801ed4da3cf33d29662ca39c8459e258749211e",
+      "source_sha": "42199a8339a7ceedf94d2ac9820a06a6847efca6",
+      "issue": null,
+      "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/9",
+      "dependencies": [
+        "VES-0004"
+      ],
+      "active_claim": false,
+      "claim_id": "CLAIM-VES-0010-CLAUDE-2026-12-23",
+      "permitted_paths": [
+        "tools/coordination.py",
+        "tests/test_coordination.py",
+        "README.md",
+        "docs/development/register.json",
+        "docs/runbooks/development-coordination.md",
+        ".github/workflows/foundation.yml",
+        "HANDOFF.md",
+        "WORK_STATE.json",
+        "docs/architecture.md",
+        "docs/runbooks/operators.md",
+        "docs/system-register.json"
+      ],
+      "protected_paths": [
+        "src/",
+        "contracts/",
+        "fixtures/",
+        "uv.lock",
+        "pyproject.toml"
+      ],
+      "next_action": "Owner acceptance. VES-0005 retest passed at 42199a8."
+    },
+    {
+      "id": "VES-0011",
+      "title": "Combined base of reviewed tasks",
+      "system": "tooling",
+      "milestones": [
+        "M01",
+        "M02",
+        "M03"
+      ],
+      "status": "in_progress",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/tooling/ves-0011-integration",
+      "base_branch": "claude/tooling/ves-0010-coordination-guard",
+      "base_sha": "42199a8339a7ceedf94d2ac9820a06a6847efca6",
+      "source_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
+      "issue": null,
+      "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/13",
+      "dependencies": [
+        "VES-0006",
+        "VES-0007",
+        "VES-0008",
+        "VES-0010"
+      ],
+      "integrates": [
+        "VES-0006",
+        "VES-0007",
+        "VES-0008"
+      ],
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0011-CLAUDE-2026-12-23",
+      "permitted_paths": [
+        "docs/architecture.md",
+        "docs/runbooks/operators.md",
+        "docs/system-register.json",
+        "docs/development/register.json",
+        "HANDOFF.md",
+        "WORK_STATE.json"
+      ],
+      "protected_paths": [
+        "uv.lock",
+        "pyproject.toml",
+        "fixtures/kaito-lumi-planning.json"
+      ],
+      "next_action": "Independent review of the combined tree."
+    },
+    {
+      "id": "VES-0012",
+      "title": "Worker limits, CAD and Blender job types, project lists",
+      "system": "core",
+      "milestones": [
+        "M02",
+        "M03"
+      ],
+      "status": "claimed",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/core/ves-0012-generator-jobs",
+      "base_branch": "claude/tooling/ves-0011-integration",
+      "base_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
+      "source_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0011"
+      ],
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0012-CLAUDE-2026-12-23",
+      "permitted_paths": [
+        "src/ves/process.py",
+        "src/ves/jobs.py",
+        "src/ves/service.py",
+        "src/ves/contracts.py",
+        "src/ves/api.py",
+        "src/ves/cli.py",
+        "src/ves/mcp.py",
+        "src/ves/capabilities.py",
+        "src/ves/cad/",
+        "contracts/",
+        "tests/cad/",
+        "tests/test_process.py",
+        "tests/test_jobs.py",
+        "tests/test_core.py",
+        "tests/test_adapters.py",
+        "docs/adr/007-durable-jobs.md",
+        "docs/runbooks/cad.md"
+      ],
+      "protected_paths": [
+        "uv.lock",
+        "pyproject.toml",
+        "src/ves/mesh/",
+        "workers/",
+        "fixtures/kaito-lumi-planning.json"
+      ],
+      "next_action": "Worker limits and child process cleanup first, then project lists and job types."
+    },
+    {
+      "id": "VES-0013",
+      "title": "Package the Blender worker and test CAD parts end to end",
+      "system": "mesh",
+      "milestones": [
+        "M01",
+        "M03"
+      ],
+      "status": "claimed",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/mesh/ves-0013-bridge-packaging",
+      "base_branch": "claude/tooling/ves-0011-integration",
+      "base_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
+      "source_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0011"
+      ],
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0013-CLAUDE-2026-12-23",
+      "permitted_paths": [
+        "workers/",
+        "src/ves/mesh/",
+        "tests/mesh/",
+        "docs/runbooks/blender.md",
+        ".github/workflows/blender.yml",
+        "pyproject.toml"
+      ],
+      "protected_paths": [
+        "uv.lock",
+        "src/ves/jobs.py",
+        "src/ves/cad/",
+        "contracts/",
+        "fixtures/kaito-lumi-planning.json"
+      ],
+      "next_action": "Ship the worker script in the wheel; export the CAD rim and loft from their BREP files."
     }
   ]
 }

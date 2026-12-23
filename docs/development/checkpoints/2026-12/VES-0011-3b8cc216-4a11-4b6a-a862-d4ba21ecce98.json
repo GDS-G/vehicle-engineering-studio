@@ -1,0 +1,52 @@
+{
+  "task_id": "VES-0011",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Merged the later PR 11 head 0b6ea4f: damaged old history now stops the store upgrade and leaves the old store unchanged.",
+    "Registered VES-0012 (worker limits, job types, lists) and VES-0013 (Blender packaging, CAD part export) with separate paths.",
+    "Moved the VES-0009 base to this branch.",
+    "Correction: bd6d6e1 was pushed without this checkpoint and while the coordination check failed on overlapping claims of VES-0011 and VES-0012. The operator runbook is now lead-only."
+  ],
+  "design_refs": [
+    "docs/adr/006-assembly-contracts.md",
+    "docs/adr/007-durable-jobs.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest on each test file with VES_REQUIRE_BLENDER=1 and Blender 4.5.9",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "339 passed on Linux, none failed"
+    },
+    {
+      "command": "ruff check, ruff format --check, check_contracts.py, coordination.py check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "no findings"
+    }
+  ],
+  "risks": [
+    "The PR 11 change after 0cf1133 has not been retested by VES-0005",
+    "CAD and Blender are not job types yet",
+    "Workers have no memory cap on Windows and leave child processes there after a crash",
+    "Windows result pending CI",
+    "Independent review pending"
+  ],
+  "next_action": "VES-0005 reviews PR 13 with the PR 11 change; VES-0009, VES-0012 and VES-0013 start on this base.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "3b8cc216-4a11-4b6a-a862-d4ba21ecce98",
+  "timestamp_utc": "2026-12-23T03:01:44.636901+00:00",
+  "branch": "claude/tooling/ves-0011-integration",
+  "source_sha": "bd6d6e17ec3245cd1572362027f97f1816754ca2",
+  "base_sha": "42199a8339a7ceedf94d2ac9820a06a6847efca6",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/development/register.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

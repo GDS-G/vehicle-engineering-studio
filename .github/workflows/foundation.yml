@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
   pull_request:
+    # edited covers a change of base branch.
+    types: [opened, synchronize, reopened, edited]
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,6 +32,11 @@ jobs:
       - run: uv run --locked ves cad-smoke --output Build/ci-cad-smoke
       - run: uv run --locked python tools/check_contracts.py
       - name: Check development coordination
-        env:
-          VES_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: uv run --locked python tools/coordination.py check
+        shell: bash
+        # The checked-out merge commit's first parent is the base actually merged.
+        # The event's base SHA can be older after the base branch moves.
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            export VES_BASE_SHA="$(git rev-parse HEAD^1)"
+          fi
+          uv run --locked python tools/coordination.py check

@@ -1,0 +1,140 @@
+# CAD recipes and worker
+
+Work M03-02 / VES-0006. A recipe is typed JSON describing one part. The worker builds it with
+build123d/OCP in a separate process, writes STEP and BREP, reads both back and compares them.
+
+Only `"purpose": "synthetic_test"` is accepted. Vehicle geometry stays blocked until the owner
+approves source references. The box, rim and loft use invented dimensions, not Kaito Lumi data.
+
+## Commands
+
+```powershell
+uv sync --locked --extra cad
+uv run python -m ves.cad --recipe fixtures/cad/rim.json --output Build/rim-01
+uv run pytest --basetemp=Build/test-tmp tests/cad
+uv run python -m ves.cad.fixtures fixtures/cad   # rewrite the committed fixture recipes
+```
+
+The command prints the report and exits 0. On failure it prints a JSON error to stderr and exits 1.
+Use a new output folder each time; an existing one is never overwritten.
+
+## Entry point for other modules
+
+```python
+from ves.cad.worker import run_recipe
+
+result = run_recipe(recipe, output_dir, timeout_s=120, cancelled=None)
+result.part  # ves.assembly.PartDefinition
+result.report  # measurements, deviations, digests and kernel versions
+```
+
+`recipe` is a `Recipe`, a mapping or a `Path` to JSON. `cancelled` is an optional function polled
+every 0.1 s; return True to stop the run. The call blocks, and several threads may call it at once
+because each run has its own process. It returns plain data, never kernel objects.
+
+Every failure raises `CadError` with `code`, `message`, `step_id` and `evidence`:
+
+| Codes | Meaning |
+| --- | --- |
+| `invalid_recipe`, `invalid_request`, `output_exists` | Rejected before the worker started |
+| `invalid_profile`, `invalid_axis`, `edge_selection`, `invalid_target` | A step's input does not fit its geometry |
+| `no_effect`, `empty_result`, `solid_count` | A step ran but gave the wrong kind of result |
+| `invalid_solid`, `self_intersection`, `too_complex`, `kernel_error` | The kernel failed or its result was rejected |
+| `export_failed`, `roundtrip_mismatch`, `invalid_report` | Files or measurements could not be trusted |
+| `timeout`, `cancelled`, `cancel_check_failed`, `worker_crashed` | The process did not finish |
+| `kernel_missing`, `kernel_load_failed` | The CAD extra is absent, or it is present but did not load |
+| `file_error`, `internal_error` | A folder or file could not be used, or VES has a fault |
+
+`output_exists` can also be raised at the end if another run created the folder meanwhile.
+
+## Output folder
+
+The folder appears under its final name only after every check passes.
+
+| File | Content |
+| --- | --- |
+| `part.brep` | Exact geometry, millimetres, part-local frame, no stored triangles. Mesh from this |
+| `part.step` | STEP AP214 interchange copy, millimetres |
+| `part.json` | `PartDefinition` with bounds, parameters, sockets and artifact digests |
+| `report.json` | `ves.cad.report.v1`: measurements, read-back deviations, versions |
+| `recipe.json` | The validated recipe that was built |
+| `worker.log` | Worker output, normally empty |
+
+A failed run leaves `<output>.failed-<id>` beside the requested path. If the caller itself is killed,
+or Windows holds the folder for over 5 seconds, `.<output>.<id>.partial` remains. Neither is a valid result.
+Nothing deletes these folders automatically.
+
+**Meshing:** build123d 0.14 `Shape.mesh` and `Shape.tessellate` use a *relative* linear tolerance.
+Asking for 0.1 mm (0.5 rad angular) left the loft skin about 1.8 mm off on average. For a tolerance in
+millimetres call `BRepMesh_IncrementalMesh(shape.wrapped, tolerance_mm, False, angular_rad, False)`.
+
+## Recipe
+
+Steps run in order, refer only to earlier steps, and the last one is the result. Every step must
+reach the result. `parameters` record what a generator was given; editing them does not change the
+geometry. Placements use the assembly `Transform`, and profiles lie in its local XY plane.
+
+| Operation | Notes |
+| --- | --- |
+| `extrude` | Along local +Z |
+| `revolve` | Axis in the part frame, in the profile plane, not crossing the profile |
+| `loft` | 2 to 32 sections with the same profile kind and segment layout; `ruled` for flat sides |
+| `sweep` | Polyline with mitred corners, or spline. The profile sits on the path start; `x_axis` sets roll |
+| `union`, `cut`, `intersect` | A cut tool that misses its target is an error |
+| `fillet`, `chamfer` | Edges chosen by a box region and curve type, with a required exact count |
+| `place`, `polar_array` | Rigid move; 2 to 64 even copies over a full turn |
+
+Profiles: rectangle, circle, ellipse, polygon, or a closed chain of lines, arcs and splines.
+
+## Limits
+
+| Limit | Value |
+| --- | --- |
+| Coordinates and lengths | ±50,000 mm; lengths and radii at least 0.01 mm |
+| Steps, Boolean tools, result solids | 128, 64, 64 |
+| Points per profile or path / per recipe | 256 / 4,096 |
+| Faces after any step | 5,000 |
+| Recipe input file | 1 MiB |
+| Provenance / each text parameter | 1,900 / 500 characters |
+| Time | 120 s default, 3,600 s maximum |
+| Memory and file size | 4 GiB and 512 MiB on Linux; **not limited on Windows** |
+
+`memory_limit_bytes` in the report is null when no memory limit was applied.
+
+## Checks and tolerances
+
+Every step must give valid solids with positive volume that pass the kernel's validity check and its
+Boolean argument check. The second is needed because the first accepts some self-intersecting sweeps.
+
+Each file is read back and must keep the same solid and face counts, within these limits:
+
+| Quantity | Largest deviation |
+| --- | --- |
+| Volume and area | 1e-6 relative |
+| Centroid and bounds | 1e-4 mm |
+
+The parent process then checks both file digests again. Bounds carry about 1e-7 mm of kernel padding.
+
+Fixture volumes on Linux against values calculated without the kernel:
+
+| Fixture | Kernel mm³ | Independent mm³ | Method |
+| --- | --- | --- | --- |
+| Box | 6,000 | 6,000 | Product of sides |
+| Rim | 3,708,293.5798 | 3,708,293.5797 | Pappus barrel, cylinders and integrated spokes |
+| Loft | 2,938,966.74 | 2,938,959.93 | Integrated quadratic blend of the three ellipses |
+
+Repeat runs on the same Linux machine gave identical STEP and BREP digests. This is not promised on
+other platforms or versions; compare geometry within tolerance instead.
+
+## Not covered
+
+- STEP files carry the slug only. Part ID and revision are in `part.json`.
+- A union tool lying wholly inside its target has no effect and gives no warning.
+- Nothing here stops two different recipes using one part ID and revision. The job service must.
+- No import of outside STEP or BREP files. The worker reads back only what it wrote.
+- No curvature continuity, offsets, shells, trimmed surfaces, open surfaces, drafts or threads.
+- No mass, because no material density is assigned.
+- The process boundary contains crashes and hangs. It is not a security sandbox, and it needs none for
+  recipes because they carry no code or paths.
+- The artifacts are not added to the VES artifact store, and no CLI, REST or MCP command calls the
+  worker yet. VES-0008 owns job integration.

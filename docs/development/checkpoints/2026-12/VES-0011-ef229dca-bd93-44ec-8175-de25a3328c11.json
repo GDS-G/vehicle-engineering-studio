@@ -1,0 +1,55 @@
+{
+  "task_id": "VES-0011",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Merged the reviewed heads of PR 8, PR 10 and PR 11 on PR 9 without conflicts.",
+    "Architecture, operator and system register documents now cover schema 1.2, store version 3, jobs, rollback, restore, CAD and the Blender bridge.",
+    "Register, handoff and work state point to the combined base. Released the claims of reviewed tasks."
+  ],
+  "design_refs": [
+    "docs/adr/006-assembly-contracts.md",
+    "docs/adr/007-durable-jobs.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest on each test file with VES_REQUIRE_BLENDER=1 and Blender 4.5.9",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "333 passed on Linux, none failed"
+    },
+    {
+      "command": "ruff check, ruff format --check, check_contracts.py, coordination.py check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "no findings"
+    }
+  ],
+  "risks": [
+    "CAD and Blender are not job types yet",
+    "Workers have no memory cap on Windows and leave child processes there after a crash",
+    "Windows result pending CI",
+    "Independent review pending"
+  ],
+  "next_action": "Publish the pull request, ask VES-0005 for review and hand the base to VES-0007, VES-0008 and VES-0009.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "ef229dca-bd93-44ec-8175-de25a3328c11",
+  "timestamp_utc": "2026-12-23T03:00:08.751098+00:00",
+  "branch": "claude/tooling/ves-0011-integration",
+  "source_sha": "7e66a69ad4fd2e82e563c91ea7a4c4c26d0ee097",
+  "base_sha": "42199a8339a7ceedf94d2ac9820a06a6847efca6",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "HANDOFF.md",
+    "WORK_STATE.json",
+    "docs/architecture.md",
+    "docs/development/register.json",
+    "docs/runbooks/operators.md",
+    "docs/system-register.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
