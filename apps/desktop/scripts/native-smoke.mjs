@@ -5,7 +5,7 @@
 // See docs/runbooks/desktop.md.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium } from '@playwright/test';
@@ -17,9 +17,15 @@ const application = path.join(app, 'src-tauri/target/window-test/debug', `ves-de
 const out = path.resolve(app, '../../Build/desktop-native');
 mkdirSync(out, { recursive: true });
 const data = mkdtempSync(path.join(out, 'data-'));
+// The app saves into the Downloads folder. On Linux this test has its own; on Windows it removes what it saved.
+const config = path.join(data, 'config');
+const downloads = path.join(data, 'Downloads');
+mkdirSync(config);
+mkdirSync(downloads);
+writeFileSync(path.join(config, 'user-dirs.dirs'), `XDG_DOWNLOAD_DIR="${downloads}"\n`);
 const run = (program) =>
   spawn(program, [], {
-    env: { ...process.env, VES_DATA_DIR: data },
+    env: { ...process.env, VES_DATA_DIR: data, ...(!windows && { XDG_CONFIG_HOME: config }) },
     stdio: ['ignore', 'ignore', 'inherit'],
   });
 const driver = windows ? null : run('tauri-driver');
@@ -180,7 +186,8 @@ try {
     const { bounds } = parts.find((part) => part.part_id === item.part_id);
     return bounds ? [{ ...item, low: bounds.minimum_mm, high: bounds.maximum_mm }] : [];
   });
-  storeExport(project, glb(boxes));
+  const file = Buffer.from(glb(boxes));
+  storeExport(project, file);
 
   window = await start();
   await window.click('//button[.="Native window"]'); // From the project list.
@@ -195,6 +202,28 @@ try {
   assert.match(await window.text('//*[@aria-label="Export in the view"]'), /PRELIMINARY TEST/);
   writeFileSync(path.join(out, 'export.png'), await window.screenshot());
   console.log('Showed an exported file.');
+  await window.click('//summary[starts-with(normalize-space(.),"Save files")]');
+  const saved = [];
+  try {
+    for (const _ of [1, 2]) {
+      await window.click('//button[normalize-space(.)="Save assembly.glb"]');
+      const last = saved.length ? saved[0] : null;
+      saved.push(
+        await until('the saved file', async () => {
+          const text = await window.text('//*[@data-testid="notice"]');
+          return text.startsWith('Saved ') && text.slice(6) !== last && text.slice(6);
+        }),
+      );
+    }
+    for (const each of saved) {
+      assert.ok(path.isAbsolute(each), 'the window shows the full path');
+      if (!windows) assert.equal(path.dirname(each), downloads);
+      assert.ok(readFileSync(each).equals(file), 'the saved file is the one of the job');
+    }
+  } finally {
+    for (const each of saved) rmSync(each);
+  }
+  console.log('Saved a file twice without overwriting it.');
   await window.click('//button[.="Drawing"]');
   await window.click('//button[.="Left"]');
   await until('the drawing panel', () => window.text('//button[.="Load drawing"]'));
