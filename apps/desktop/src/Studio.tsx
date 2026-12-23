@@ -16,9 +16,10 @@ import { shapeOf } from './exported';
 import { Inspector } from './Inspector';
 import { EMPTY, number, subtree, vector, worldMatrices, type Vec3 } from './model';
 import { OutlinePanel, outlineKey } from './OutlinePanel';
-import { basisOf, fromFlat, kindOf, outlineView, sameShape, storedOutlines, toFlat, toStored, type Outline } from './outline';
+import { basisOf, fromFlat, kindOf, lineSize, outlineView, sameShape, storedOutlines, toFlat, toStored, type Outline } from './outline';
 import { remember } from './recent';
 import type { OutlineEvent, Pick, SceneState, StudioScene, View } from './scene';
+import { useSpec, type TracedSizes } from './SpecForm';
 import { Tree } from './Tree';
 import { useExport } from './useExport';
 import { drawn as drawnLine, undoKey, useOutline, useSave, type OutlineEditor } from './useOutlines';
@@ -67,6 +68,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
     useOutline('plan', latest?.project),
   ];
   const saver = useSave(projectId, state);
+  const spec = useSpec(latest?.project, saver);
   /** Why the last try to save an outline failed. It counts only for the line that was sent. */
   const [refused, setRefused] = useState<{ line: Outline; why: string } | null>(null);
   const flatView = outlineView(view);
@@ -76,7 +78,8 @@ export function Studio({ projectId, hold, onClose }: Props) {
   /** What to do if the person leaves without saving. */
   const [leaving, setLeaving] = useState<{ leave: () => void } | null>(null);
   const traced = outline.points.length > 0;
-  const unsaved = [sideOutline, planOutline].filter((e) => e.changed).length;
+  const lines = [sideOutline, planOutline].filter((e) => e.changed).length;
+  const unsaved = lines + Number(spec.changed);
   const scene = useRef<StudioScene | null>(null);
   const asked = useRef<Partial<Record<FixedView, number>>>({});
 
@@ -102,6 +105,18 @@ export function Studio({ projectId, hold, onClose }: Props) {
   useEffect(() => {
     if (placed) scene.current?.fit();
   }, [placed]);
+
+  const tracedSizes = useMemo(() => {
+    const found: TracedSizes = {};
+    for (const { kind, line, wrong } of [sideOutline, planOutline]) {
+      if (wrong || !line.length) continue;
+      const from = kind === 'side' ? 'Side outline' : 'Plan outline';
+      const [length, across] = lineSize(kind, line);
+      (found.length_mm ??= []).push({ from, value: length });
+      found[kind === 'side' ? 'height_mm' : 'width_mm'] = [{ from, value: across }];
+    }
+    return found;
+  }, [sideOutline.line, sideOutline.wrong, planOutline.line, planOutline.wrong]);
 
   useEffect(() => {
     if (!unsaved) return setLeaving(null);
@@ -378,7 +393,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
         <button onClick={() => (unsaved ? setLeaving({ leave: onClose }) : onClose())}>All projects</button>
         {leaving && (
           <span className="past" role="alert">
-            {unsaved > 1 ? 'The outlines are' : 'The outline is'} not saved and will be lost.
+            {!spec.changed ? (lines > 1 ? 'The outlines are' : 'The outline is') : lines ? 'Outlines and sizes are' : 'The vehicle sizes are'} not saved and will be lost.
             <button onClick={leaving.leave}>Leave anyway</button>
             <button autoFocus onClick={() => setLeaving(null)}>
               Stay
@@ -600,7 +615,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
         )}
       </main>
 
-      <Inspector state={state} selectedId={selectedId} onSelect={setSelectedId} />
+      <Inspector state={state} selectedId={selectedId} onSelect={setSelectedId} spec={spec} traced={tracedSizes} />
       <Dock
         state={state}
         selectedId={selectedId}

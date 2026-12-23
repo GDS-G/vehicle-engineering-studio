@@ -1,6 +1,7 @@
 // Read-only helpers over API data. Nothing here stores or changes project state.
 import { Euler, MathUtils, Matrix4, Quaternion, Vector3 } from 'three';
 import type { AssemblyData, FindingData, Instance, Part, Project } from './api';
+import type { VehicleSpec } from './contracts.gen';
 
 export type Vec3 = [number, number, number];
 
@@ -190,4 +191,146 @@ export function describeChange(before: Project | null, after: Project): string {
   // One command changes one thing. A rollback can change everything at once.
   if (notes.length > 6) notes.splice(5, Infinity, `${notes.length - 5} more changes`);
   return notes.join('. ') || 'No visible change';
+}
+
+/** The sizes of the vehicle specification, in the order and the groups of the form. */
+export const SIZES = {
+  length_mm: 'Length',
+  wheelbase_mm: 'Wheelbase',
+  front_overhang_mm: 'Front overhang',
+  rear_overhang_mm: 'Rear overhang',
+  width_mm: 'Width',
+  height_mm: 'Height',
+  track_mm: 'Track',
+  rim_diameter_in: 'Rim diameter',
+} as const;
+export type Size = keyof typeof SIZES;
+export const sizes = Object.keys(SIZES) as Size[];
+
+/** What stands in the form. An empty size is unknown, and then its reason counts. */
+export type SpecForm = {
+  name: string;
+  provenance: string;
+  text: Record<Size, string>;
+  reasons: Record<Size, string>;
+};
+const NOT_ENTERED = 'Not entered yet';
+const perSize = <T>(of: (size: Size) => T) => Object.fromEntries(sizes.map((s) => [s, of(s)])) as Record<Size, T>;
+
+export const specForm = (spec: VehicleSpec | null): SpecForm => ({
+  name: spec?.name ?? '',
+  provenance: spec?.provenance ?? '',
+  text: perSize((s) => String(spec?.[s] ?? '')),
+  reasons: perSize((s) => spec?.unknown_reasons[s] || NOT_ENTERED),
+});
+
+/** null for an empty size and for one that is not a usable number. */
+export function sizeOf(form: SpecForm, size: Size): number | null {
+  const value = parseMm(form.text[size]);
+  return value !== null && value > 0 && value <= (size === 'rim_diameter_in' ? 40 : 100_000) ? value : null;
+}
+
+/** The service refuses a length that is further from its parts. */
+const LENGTH_SLACK = 0.01;
+
+/** What the service would refuse, at the field where the person can solve it. */
+export function specProblems(form: SpecForm): Partial<Record<Size | 'name' | 'provenance', string>> {
+  const found: ReturnType<typeof specProblems> = {};
+  const name = form.name.trim();
+  if (!name) found.name = 'Give the vehicle a name.';
+  else if (name.length > 160) found.name = 'At most 160 characters.';
+  const provenance = form.provenance.trim();
+  if (!provenance) found.provenance = 'Say where the sizes come from.';
+  else if (provenance.length > 2000) found.provenance = 'At most 2,000 characters.';
+  for (const s of sizes) {
+    if (!form.text[s].trim()) {
+      const reason = form.reasons[s].trim();
+      if (!reason) found[s] = 'Say why this is unknown.';
+      else if (reason.length > 500) found[s] = 'A reason has at most 500 characters.';
+    } else if (sizeOf(form, s) === null) {
+      found[s] = s === 'rim_diameter_in' ? 'Enter inches above 0, up to 40.' : 'Enter millimetres above 0, up to 100,000.';
+    }
+  }
+  const [length, wheelbase, front, rear, width, , track] = sizes.map((s) => sizeOf(form, s));
+  if (length !== null && wheelbase !== null && wheelbase >= length) {
+    found.wheelbase_mm = 'The wheelbase must be shorter than the length.';
+  } else if (length !== null && wheelbase !== null && front !== null && rear !== null) {
+    const off = length - (wheelbase + front + rear);
+    if (Math.abs(off) > LENGTH_SLACK) {
+      found.length_mm = `${number(Math.abs(off), 2)} mm ${off > 0 ? 'more' : 'less'} than wheelbase plus overhangs.`;
+    }
+  }
+  if (track !== null && width !== null && track > width) found.track_mm = 'The track cannot be wider than the vehicle.';
+  return found;
+}
+
+/** The one empty length that follows from the other three. It is only ever offered. */
+export function fourthLength(form: SpecForm): { size: Size; value: number } | null {
+  const parts = ['wheelbase_mm', 'front_overhang_mm', 'rear_overhang_mm'] as const;
+  const all = ['length_mm', ...parts] as const;
+  const empty = all.filter((s) => !form.text[s].trim());
+  if (empty.length !== 1 || all.some((s) => s !== empty[0] && sizeOf(form, s) === null)) return null;
+  const known = parts.reduce((sum, s) => sum + (sizeOf(form, s) ?? 0), 0);
+  const value = empty[0] === 'length_mm' ? known : sizeOf(form, 'length_mm')! - known;
+  // 0.001 mm is finer than any drawing, and hides the rounding of the sum.
+  return value > 0.001 ? { size: empty[0], value: Math.round(value * 1000) / 1000 } : null;
+}
+
+/** A traced size beside the written one. The written one applies, so this is only for comparison. */
+export function compareSize(form: SpecForm, size: Size, traced: number) {
+  const written = sizeOf(form, size);
+  const by = written === null ? null : traced - written;
+  return { traced, written, by, percent: by === null ? null : (by / written!) * 100 };
+}
+
+/** The specification to save, or null while something is wrong. It keeps what the form does not show. */
+export function toSpec(form: SpecForm, old: VehicleSpec | null, id: string): VehicleSpec | null {
+  if (Object.keys(specProblems(form)).length) return null;
+  const others = Object.entries(old?.unknown_reasons ?? {}).filter(([key]) => !(key in SIZES));
+  const unknown = sizes.filter((s) => sizeOf(form, s) === null).map((s) => [s, form.reasons[s].trim()]);
+  return {
+    ...old,
+    vehicle_id: old?.vehicle_id ?? id,
+    name: form.name.trim(),
+    ...perSize((s) => sizeOf(form, s)),
+    unknown_reasons: Object.fromEntries([...others, ...unknown]),
+    provenance: form.provenance.trim(),
+  };
+}
+
+/** Whether two specifications say the same. */
+export function sameSpec(a: VehicleSpec | null, b: VehicleSpec | null): boolean {
+  const [one, two] = [a, b].map(
+    (s) =>
+      s &&
+      JSON.stringify([s.vehicle_id, s.name, s.provenance, sizes.map((k) => s[k] ?? null), Object.entries(s.unknown_reasons).sort()]),
+  );
+  return one === two;
+}
+
+/** The form on a newer version: what the person changed stays, everything else is taken from there. */
+export function rebaseForm(form: SpecForm, base: VehicleSpec | null, newer: VehicleSpec | null): SpecForm {
+  const [was, now] = [specForm(base), specForm(newer)];
+  const pick = (mine: string, old: string, next: string) => (mine === old ? next : mine);
+  return {
+    name: pick(form.name, was.name, now.name),
+    provenance: pick(form.provenance, was.provenance, now.provenance),
+    text: perSize((s) => pick(form.text[s], was.text[s], now.text[s])),
+    reasons: perSize((s) => pick(form.reasons[s], was.reasons[s], now.reasons[s])),
+  };
+}
+export const sameForm = (a: SpecForm, b: SpecForm) => JSON.stringify(a) === JSON.stringify(b);
+
+const origins = (size: Size) => [`${SIZES[size]} taken from the drawing.`, `${SIZES[size]} calculated from the other lengths.`];
+/** A size is typed, or taken from somewhere. The text on where the sizes come from follows. */
+export function setSize(form: SpecForm, size: Size, text: string, from?: 'drawing' | 'lengths'): SpecForm {
+  const [drawing, lengths] = origins(size);
+  const kept = [drawing, lengths].reduce((all, each) => all.replace(each, '').replace(/ {2,}/g, ' ').trim(), form.provenance);
+  const named = form.provenance.includes(drawing) || form.provenance.includes(lengths);
+  const added = from && (from === 'drawing' ? drawing : lengths);
+  return {
+    ...form,
+    text: { ...form.text, [size]: text },
+    provenance: added ? `${kept} ${added}`.trim() : named ? kept : form.provenance,
+  };
 }

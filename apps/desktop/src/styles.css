@@ -191,6 +191,18 @@ dt, dd { overflow-wrap: anywhere; }
 .hint { color: var(--muted); }
 .inspector .scroll > .hint { padding: 0 12px 12px; }
 .swatch { display: inline-block; width: 11px; height: 11px; margin-right: 6px; border: 1px solid #0004; vertical-align: -1px; }
+.spec, .spec .size, .spec [role=group] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.spec { gap: 10px; }
+.spec p, .spec h4 { margin: 0; }
+.spec label { display: grid; grid-template-columns: 104px minmax(0, 1fr) 20px; align-items: center; gap: 8px; color: var(--muted); }
+.spec .size > label:first-child input { text-align: right; font-variant-numeric: tabular-nums; }
+.spec .size { gap: 3px; }
+.spec .why { grid-template-columns: 104px minmax(0, 1fr); padding-right: 28px; }
+.spec .wide { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.spec input, .spec textarea { width: 100%; padding: 2px 6px; color: var(--ink); font: inherit; }
+.spec textarea { resize: vertical; }
+.spec .offer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; font-variant-numeric: tabular-nums; }
+.spec .notice { display: grid; gap: 6px; justify-items: start; }
 .move { margin-bottom: 10px; }
 .move .hint, .move .form-error { margin-top: 6px; }
 .axes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }

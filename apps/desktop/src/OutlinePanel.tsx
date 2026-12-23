@@ -1,7 +1,7 @@
 import { NumberField } from './DrawingPanel';
 import type { Drawing, Point } from './drawing';
 import { number } from './model';
-import { basisOf, fromFlat, halfway, MOST_POINTS, outdated, toFlat, type OutlineView } from './outline';
+import { basisOf, fromFlat, halfway, lineSize, MOST_POINTS, outdated, toFlat, type OutlineView } from './outline';
 import { leastPoints, type OutlineEditor } from './useOutlines';
 
 type Props = {
@@ -33,9 +33,7 @@ export function OutlinePanel({ view, drawing: d, spec, editor, editing, onEdit, 
   const ready = Boolean(d?.visible && d.scaled && d.placed);
   const old = d ? on.filter((was) => outdated(was, basisOf(view, d))).length : 0;
   const at = selected === null ? null : points[selected];
-  const reach = (axis: 0 | 1, sign: 1 | -1) => line.reduce((m, p) => Math.max(m, p[axis] * sign), -Infinity);
-  // Height counts from the ground, as it does for the vehicle. The plan line is half of the width.
-  const [length, across] = [reach(0, 1) + reach(0, -1), reach(1, 1) * (plan ? 2 : 1)];
+  const [length, across] = lineSize(kind, line);
   const known = [
     { name: 'Length', traced: length, real: spec?.length_mm },
     plan
