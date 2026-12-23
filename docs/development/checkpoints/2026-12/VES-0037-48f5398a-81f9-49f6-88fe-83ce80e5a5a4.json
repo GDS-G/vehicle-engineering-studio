@@ -1,0 +1,55 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Answers to the review finding P102-1 and to the lead's repeated trials. Hidden parts in rows stay open instead of getting a neighbour's height with full confidence. A line moves to the middle of a highlight strip only if the strip stands out against the step beside it. A move to the paper never ends on a far weaker edge. Curves stay closer to the marked shape, and two open twins settle if exactly one pair of their edges agrees.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "Finding P102-1 of VES_Foundation_Review at 0b91e52",
+    "Message from the lead, 2026-12-23 17:26 UTC"
+  ],
+  "tests": [
+    {
+      "command": "60 invented layouts with boxes in four columns and three rows, before and after",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Before, about one in six heights was wrong with confidence 1.0; now none. Only about a quarter of the right heights are still given, the rest are open as shared."
+    },
+    {
+      "command": "Random layouts of ADR-010",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Same number of heights as before in all twelve rows of the table"
+    },
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "63 passed, run in two parts"
+    },
+    {
+      "command": "Guided mode at 90e1469 on one private set, run by the lead",
+      "result": "fail",
+      "exit_code": null,
+      "evidence": "Front 6 of 9 settled, 3 open. Rear 8 right, 2 open, 1 wrong; that one was fixed in 2879a83, after this trial. Some heights moved by about 2 pixels, fixed here. Reported by the lead, not seen by this task."
+    }
+  ],
+  "risks": [
+    "Not tried on real art since 90e1469.",
+    "In rows of equal parts most heights of the automatic search stay open."
+  ],
+  "next_action": "The lead repeats both trials; VES_Foundation_Review retests PR 102.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "48f5398a-81f9-49f6-88fe-83ce80e5a5a4",
+  "timestamp_utc": "2026-12-23T17:41:17.582420+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "d011c3eeab802a3ef9a3844c99d98c7044e7a81b",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
