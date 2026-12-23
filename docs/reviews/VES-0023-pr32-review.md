@@ -6,6 +6,8 @@ Reviewed: VES-0020 at `a66706a917d7752547dd014f12956fa435a9ba82`, base `b43918ff
 
 **Verdict: changes requested, for B32-1.** No wrong export was reported as good. Time limits, cancelling and restarts work.
 
+**Update:** the retest at `8adf5bf` passes. See [the retest](VES-0023-pr32-retest.md).
+
 ## B32-1, medium: a failed export check crashes the job
 
 `summarize` in `job_type.py` reads `finding["code"]`, but a finding from `ves.mesh.check` has `rule` instead. So every failed check ends
