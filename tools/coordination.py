@@ -44,7 +44,9 @@ def git(root: Path, *args: str) -> str:
 
 def git_paths(root: Path, *args: str) -> set[str]:
     """Read NUL-separated names, so unusual filenames arrive unquoted."""
-    return {name.strip("\n") for name in git(root, *args).split("\0")} - {""}
+    output = subprocess.check_output(["git", "-C", str(root), *args], text=True, encoding="utf-8")
+    # git log separates commits with newlines; leading spaces belong to the filename.
+    return {name.strip("\n") for name in output.split("\0")} - {""}
 
 
 def safe_scope(value: str) -> str:
@@ -88,11 +90,11 @@ def scope_errors(changed: set[str], task: dict, register: dict) -> list[str]:
     permitted = list(task["permitted_paths"])
     for identifier in task.get("integrates", []):
         permitted += tasks[identifier]["permitted_paths"]
+    owners = "|".join(re.escape(i) for i in [task["id"], *task.get("integrates", [])])
     receipt = re.compile(
-        re.escape(EVENTS.as_posix())
-        + rf"/[0-9]{{4}}-[0-9]{{2}}/{re.escape(task['id'])}-[^/]+\.json"
+        re.escape(EVENTS.as_posix()) + rf"/[0-9]{{4}}-[0-9]{{2}}/(?:{owners})-[^/]+\.json"
     )
-    # A task's own receipts are always in scope; receipt_errors guards their content.
+    # Receipts of the task and those it integrates are in scope; receipt_errors guards content.
     paths = sorted(p for p in changed if not receipt.fullmatch(p))
     errors = []
     protected = [p for p in paths if any(covers(q, p) for q in task.get("protected_paths", []))]
@@ -102,6 +104,22 @@ def scope_errors(changed: set[str], task: dict, register: dict) -> list[str]:
     if unowned:
         errors.append(f"Changes outside the declared task scope: {unowned}")
     return errors
+
+
+def scope_notes(root: Path, base: str, register: dict) -> list[str]:
+    """Report scope edits to tasks the base already registered; reviewers decide on them."""
+    source = f"{merge_base(root, base)}:{REGISTER.as_posix()}"
+    try:
+        earlier = {t["id"]: t for t in json.loads(git(root, "show", source))["tasks"]}
+    except subprocess.CalledProcessError:
+        return []
+    notes = []
+    for task in register["tasks"]:
+        for field in ("branch", "permitted_paths", "protected_paths", "integrates"):
+            before = earlier.get(task["id"], task).get(field)
+            if before != task.get(field):
+                notes.append(f"{task['id']} {field}: {before} -> {task.get(field)}")
+    return notes
 
 
 def receipt_errors(root: Path, start: str) -> list[str]:
@@ -184,7 +202,7 @@ def validate(register: dict, events: list[dict]) -> list[str]:
             errors.append(f"Unknown task dependency: {task['id']}")
         if not set(task.get("integrates", [])) <= tasks.keys():
             errors.append(f"Unknown integrated task: {task['id']}")
-        if "base_branch" in task and not branch_valid(task["base_branch"], register):
+        if task.get("base_branch") is not None and not branch_valid(task["base_branch"], register):
             errors.append(f"Invalid base branch: {task['id']}")
         for path in task["permitted_paths"] + task.get("protected_paths", []):
             try:
@@ -282,7 +300,12 @@ def validate(register: dict, events: list[dict]) -> list[str]:
 
 def load_records(root: Path) -> tuple[dict, list[dict]]:
     register = read_json(root / REGISTER)
-    events = [read_json(p) for p in sorted((root / EVENTS).glob("*/*.json"))]
+    events = []
+    for path in sorted((root / EVENTS).glob("*/*.json")):
+        record = read_json(path)
+        if path.name != f"{record.get('task_id')}-{record.get('checkpoint_id')}.json":
+            raise ValueError(f"Checkpoint filename does not match its record: {path.name}")
+        events.append(record)
     return register, events
 
 
@@ -413,6 +436,8 @@ def main() -> int:
                 errors.append("Invalid contributor/system/task branch")
             if args.base:
                 errors += check_diff(ROOT, args.base, register, events, branch)
+                for note in scope_notes(ROOT, args.base, register):
+                    print(f"Review this register scope change: {note}")
         if errors:
             raise ValueError("\n".join(errors))
         print(

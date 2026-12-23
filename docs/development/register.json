@@ -1,6 +1,6 @@
 {
   "schema_version": "ves.development.v1",
-  "captured_at_utc": "2026-12-23T02:16:10Z",
+  "captured_at_utc": "2026-12-23T02:20:36Z",
   "reporting_timezone": "America/Chicago",
   "cadence": "after_every_meaningful_action_or_halt_before_next_action",
   "storage_partition": "YYYY-MM / DevLog_YYYY_MM_NNNN; not a logging schedule",
@@ -399,7 +399,7 @@
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Independent review of schema 1.1 and ADR-006.",
+      "next_action": "Do not merge. VES-0008 fixes the VES-0005 findings, then retest.",
       "handoff": "handoffs/VES-0004/2026-12-22-source-64b0f6c.json",
       "base_branch": "codex/docs/ves-0003-build-entrypoints"
     },
@@ -418,7 +418,7 @@
       "reviewer": null,
       "branch": "claude/qa/ves-0005-foundation-review",
       "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
-      "source_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+      "source_sha": "22d52c77d82b04a9345bb5c41913fc28c8c630ab",
       "issue": null,
       "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/7",
       "dependencies": [
@@ -434,7 +434,7 @@
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Review PR 2, 4, 5 and VES-0004 and record findings.",
+      "next_action": "Confirm VES-0010 follow-ups, review PR 8 and PR 10, then retest PR 6.",
       "base_branch": "claude/core/ves-0004-assembly-contracts"
     },
     {
@@ -444,12 +444,12 @@
       "milestones": [
         "M03"
       ],
-      "status": "claimed",
+      "status": "in_progress",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/cad/ves-0006-cad-operations",
       "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
-      "source_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+      "source_sha": "a591d27dc1a56861f274bce6f9809df897f136f3",
       "issue": null,
       "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/8",
       "dependencies": [
@@ -468,7 +468,7 @@
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Implement Work M03-02 with synthetic box, rim and loft fixtures.",
+      "next_action": "Independent review of PR 8. Claim stays open for review fixes.",
       "base_branch": "claude/core/ves-0004-assembly-contracts"
     },
     {
@@ -479,14 +479,14 @@
         "M01",
         "M03"
       ],
-      "status": "claimed",
+      "status": "in_progress",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/mesh/ves-0007-blender-bridge",
       "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
-      "source_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+      "source_sha": "5c9e9d7a7160c022860e92d86781ca8c38786256",
       "issue": null,
-      "pr": null,
+      "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/10",
       "dependencies": [
         "VES-0004"
       ],
@@ -504,7 +504,7 @@
         "pyproject.toml",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Implement Work M01-02 and M03-03.",
+      "next_action": "Independent review of PR 10. Claim stays open for review fixes.",
       "base_branch": "claude/core/ves-0004-assembly-contracts"
     },
     {
@@ -600,9 +600,9 @@
       "branch": "claude/tooling/ves-0010-coordination-guard",
       "base_branch": "claude/core/ves-0004-assembly-contracts",
       "base_sha": "7801ed4da3cf33d29662ca39c8459e258749211e",
-      "source_sha": "7801ed4da3cf33d29662ca39c8459e258749211e",
+      "source_sha": "2a86936844f0295fa3401e9f0b34dfa6d1fd05ca",
       "issue": null,
-      "pr": null,
+      "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/9",
       "dependencies": [
         "VES-0004"
       ],
@@ -614,7 +614,9 @@
         "README.md",
         "docs/development/register.json",
         "docs/runbooks/development-coordination.md",
-        ".github/workflows/foundation.yml"
+        ".github/workflows/foundation.yml",
+        "HANDOFF.md",
+        "WORK_STATE.json"
       ],
       "protected_paths": [
         "src/",
@@ -623,7 +625,7 @@
         "uv.lock",
         "pyproject.toml"
       ],
-      "next_action": "Independent retest of the VES-0005 findings R4-1 to R4-7 and R5-1."
+      "next_action": "Confirm follow-ups A9-1 to A9-4, then owner acceptance."
     }
   ]
 }

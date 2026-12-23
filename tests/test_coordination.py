@@ -363,10 +363,16 @@ def test_integration_task_covers_the_tasks_it_integrates(repo, register):
     with pytest.raises(ValueError, match="outside"):
         capture()
     task = next(t for t in register["tasks"] if t["id"] == "VES-0002")
-    task["integrates"] = ["VES-0009"]
+    task.update(integrates=["VES-0009"], permitted_paths=["docs/reviews/"])
+    merged = json.loads(capture().read_text("utf-8"))
+    merged.update(task_id="VES-0009", checkpoint_id="merged-receipt")
+    write(root, f"{coord.EVENTS}/2026-12/VES-0009-merged-receipt.json", json.dumps(merged))
     capture()
     commit(root)
     assert check() == []
+    write(root, f"{coord.EVENTS}/2026-12/VES-0008-other.json", json.dumps(merged))
+    with pytest.raises(ValueError, match="outside"):
+        capture()
     task["integrates"] = ["VES-9999"]
     assert any("Unknown integrated task" in e for e in coord.validate(register, []))
 
@@ -393,3 +399,43 @@ def test_missing_base_fails_closed(repo, register):
     root, _, _, _ = repo
     with pytest.raises(ValueError, match="fetch it first"):
         coord.capture(root, event(register), register, "f" * 40)
+
+
+def test_receipt_filename_must_match_its_record(repo, register):
+    root, _, _, capture = repo
+    write(root, coord.REGISTER, json.dumps(register))
+    receipt = capture()
+    assert len(coord.load_records(root)[1]) == 1
+    receipt.rename(receipt.with_name("VES-0005-forged.json"))
+    with pytest.raises(ValueError, match="filename"):
+        coord.load_records(root)
+
+
+def test_leading_space_does_not_borrow_a_permitted_path(repo):
+    root, _, check, capture = repo
+    write(root, " docs/change.md")
+    with pytest.raises(ValueError, match="outside"):
+        capture()
+    commit(root)
+    assert any("outside" in e for e in check())
+
+
+def test_null_base_branch_falls_back_to_base_sha(repo, register):
+    root, base, _, _ = repo
+    task = next(t for t in register["tasks"] if t["id"] == "VES-0002")
+    task.update(base_branch=None, base_sha=base)
+    assert coord.validate(register, []) == []
+    assert coord.capture(root, event(register), register).exists()
+
+
+def test_scope_changes_from_the_base_register_are_reported(repo, register):
+    root, _, _, _ = repo
+    write(root, coord.REGISTER, json.dumps(register))
+    commit(root)
+    base = coord.git(root, "rev-parse", "HEAD")
+    assert coord.scope_notes(root, base, register) == []
+    task = next(t for t in register["tasks"] if t["id"] == "VES-0002")
+    task["permitted_paths"].append("apps/")
+    task["protected_paths"].remove("uv.lock")
+    notes = coord.scope_notes(root, base, register)
+    assert len(notes) == 2 and "apps/" in notes[0] and "uv.lock" in notes[1]

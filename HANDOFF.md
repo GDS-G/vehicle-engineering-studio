@@ -4,7 +4,10 @@ Claude leads VES by owner instruction dated 22 December 2026. Verified source: `
 `claude/core/ves-0004-assembly-contracts`, stacked on PR 5. Record: `handoffs/VES-0004/2026-12-22-source-64b0f6c.json`.
 Schema 1.1 adds parts, sockets, materials, instances, joints and mates. See ADR-006.
 Parallel tasks VES-0005 to VES-0009 and their paths are in `docs/development/register.json`.
-No independent review, merge or milestone acceptance.
+VES-0005 failed PR 6; VES-0008 owns the fixes, then retest. Do not merge PR 6 yet.
+VES-0006 (PR 8, CAD) and VES-0007 (PR 10, Blender) await independent review.
+VES-0010 (PR 9) enforces path scope and append-only receipts; its first retest passed.
+No merge or milestone acceptance.
 
 # VES-0002 review handoff
 
