@@ -453,6 +453,42 @@ within 45 degrees of it; use it for thin sheets. Another number of faces than `e
 - It measures from B to A only. A face of B that sticks out past A gives a large distance; swap the parts to see where A sticks out.
 - It took 8 to 26 s on a simple shell.
 
+### Is the gap of a door even and smooth all along?
+
+`line` follows the outline of part B, such as a door, and measures the gap to part A at places at most `step_mm` apart:
+
+```python
+from ves.cad.fit import SeamLine
+
+line = SeamLine(
+    faces_b=faces, depth_mm=4, gap_mm=3, gap_tolerance_mm=0.5, flush_tolerance_mm=0.5, corners=2, inward_bends=1
+)
+report = measure_fit(body, door, line=line)
+```
+
+`faces_b` are the faces of the door's visible skin, chosen as for `seam`. `depth_mm` is how far below the skin the gap is
+measured: more than the radius of the rounds, less than the depth of both walls; for a sheet of 1 mm, 0.5. `corners`
+counts the sharp corners of the design, and `inward_bends` its rounded bends to the inside, such as at a wheel opening.
+
+| Field of `report.result.line` | Meaning |
+| --- | --- |
+| `gap_smallest`, `gap_largest`, `gap_mean_mm` | Gap square to the wall of A, with the place of the worst |
+| `flush_lowest`, `flush_highest` | How far A's skin stands out over B's, whose curve is carried on across the gap; negative if A is lower |
+| `deepest_dent` | Deepest stretch shorter than 300 mm where the outline bends the wrong way |
+| `sharpest_kink` | Largest change of direction below 10 degrees; from there on it counts as a corner |
+| `corners`, `inward_bends` | Numbers found |
+| `faults` | Everything outside the limits, with count, worst value, limit and place. Empty means nothing was found |
+
+- Gap and flush are faults only against the limits given. A dent deeper than 0.05 mm, a kink over 0.5 degrees, an overlap, a
+  place that could not be measured, and another number of corners or bends than stated are always faults.
+- `in_round` means that a wall is still curved at `depth_mm`: make it larger. `no_wall` means that B has no wall there: make it
+  smaller. `no_neighbour` means that A has no wall within 60 mm, as at the open side of a door over a sill.
+- **Limits:** a wave on a tight curve that only weakens the bend, and never turns it round, is not a dent; if the other side has
+  no such wave, the gap shows it. Only B's outline is checked for smoothness: swap the parts for the other side. A dent between
+  two places can be missed by the gap, not by the smoothness, which is measured every 2 mm.
+- Tried on an invented door of 1,000 by 750 mm: a gap of 3 mm was found within 0.001 mm, a wave of 0.2 mm within 0.002 mm,
+  and a door 0.3 mm too far out within 0.01 mm. It took 8 to 28 s.
+
 ### Parts that are welded in reality
 
 Let them meet in contact, with gap 0. Cut both with the same loft: the same sections with the same points, all of them, also

@@ -10,7 +10,14 @@ import pytest
 
 from ves.assembly import Transform
 from ves.cad import CadError
-from ves.cad.fit import FitMeasurement, Seam, SeamMeasurement, measure_fit
+from ves.cad.fit import (
+    FitMeasurement,
+    LineMeasurement,
+    Seam,
+    SeamLine,
+    SeamMeasurement,
+    measure_fit,
+)
 from ves.cad.fixtures import fixture_text
 from ves.cad.worker import load_recipe, run_recipe
 
@@ -434,3 +441,156 @@ def test_seam_of_stored_parts(parts):
         run(moved(0, 0, 20), expected_count=2)
     assert caught.value.code == "face_selection"
     assert measure_fit(small, large, placement_b=moved(50, 0, 0)).result.seam is None
+
+
+def door_pair(gap=3.0, corner=40.0, lift=0.0, shift=0.0, wave=0.0, rounds=0.0, sheet=False):
+    """A door 300 x 200 mm in an opening of a curved skin with a radius of 1500 mm."""
+    from build123d import (
+        Axis,
+        Cylinder,
+        Face,
+        Plane,
+        Pos,
+        Rectangle,
+        RectangleRounded,
+        Rot,
+        Spline,
+        Wire,
+        extrude,
+    )
+
+    def outline(offset):
+        width, height = 300 + 2 * offset, 200 + 2 * offset
+        if wave and not offset:
+            points = []
+            for i in range(480):
+                angle = 2 * math.pi * i / 480
+                far = wave * math.sin(48 * angle)
+                points.append(((150 + far) * math.cos(angle), (100 + far) * math.sin(angle), 0))
+            return Face(Wire([Spline(*points, periodic=True)]))
+        if wave:
+            points = [
+                ((150 + offset) * math.cos(a), (100 + offset) * math.sin(a), 0)
+                for a in (2 * math.pi * i / 480 for i in range(480))
+            ]
+            return Face(Wire([Spline(*points, periodic=True)]))
+        if not corner:
+            return Rectangle(width, height)
+        return RectangleRounded(width, height, corner + offset)
+
+    skin = Pos(0, 0, -1500) * Rot(90, 0, 0) * (Cylinder(1500, 600) - Cylinder(1460, 600))
+    tool = Plane.XY.offset(-200)
+    opening = skin - Pos(shift, 0, 0) * extrude(tool * outline(gap), 400)
+    opening = opening & extrude(tool * Rectangle(500, 400), 400)
+    door = Pos(0, 0, lift) * (skin & extrude(tool * outline(0), 400))
+    parts = [part.solids().sort_by(Axis.Z)[-1] for part in (opening, door)]
+    result = []
+    for part in parts:
+        top = max(part.faces(), key=lambda f: (f.normal_at().Z > 0.9, f.center().Z))
+        if rounds:
+            wire = top.outer_wire() if part is parts[1] else top.inner_wires()[0]
+            part = part.fillet(rounds, wire.edges()).solid()
+        if sheet:
+            part = (part - Pos(0, 0, -1) * part).solids().sort_by(Axis.Z)[-1]
+        result.append(part)
+    return result
+
+
+def line_of(first, second, overlap=None, **rule) -> LineMeasurement:
+    from ves.cad.fit_kernel import measure_line
+
+    everywhere = {"minimum_mm": (-1e3,) * 3, "maximum_mm": (1e3,) * 3, "expected_count": 1}
+    limits = {"gap_mm": 3, "gap_tolerance_mm": 0.5, "flush_tolerance_mm": 0.5}
+    line = SeamLine(**{"faces_b": everywhere, "depth_mm": 5, **limits, **rule})
+    skin = [max(second.faces(), key=lambda f: (f.normal_at().Z > 0.9, f.center().Z))]
+    overlap = overlap or {"overlap_mm3": 0, "overlap_bounds": None}
+    found = measure_line(skin, [first], [second], line, overlap)
+    return LineMeasurement.model_validate(found)
+
+
+def kinds(line) -> set:
+    return {fault.kind for fault in line.faults}
+
+
+@pytest.mark.parametrize(
+    "pair, rule",
+    [
+        ({}, {}),
+        ({"corner": 0}, {"corners": 4}),
+        ({"rounds": 2}, {}),
+        ({"sheet": True}, {"depth_mm": 0.5}),
+    ],
+    ids=["rounded corners", "sharp corners", "round edges", "sheet of 1 mm"],
+)
+def test_line_of_a_good_door_has_no_faults(pair, rule):
+    line = line_of(*door_pair(**pair), **rule)
+    assert line.faults == []
+    assert line.gap_smallest.value == pytest.approx(3, abs=0.01)
+    assert line.gap_largest.value == pytest.approx(3, abs=0.01)
+    assert line.flush_lowest.value == pytest.approx(0, abs=0.02)
+    assert line.flush_highest.value == pytest.approx(0, abs=0.02)
+    assert line.spacing_mm <= 10
+
+
+def test_line_names_what_is_wrong_and_where():
+    shifted = line_of(*door_pair(shift=0.8))
+    assert kinds(shifted) == {"gap_too_small", "gap_too_large"}
+    assert shifted.gap_smallest.value == pytest.approx(2.2, abs=0.01)
+    assert shifted.gap_largest.value == pytest.approx(3.8, abs=0.01)
+    assert shifted.gap_smallest.at_mm[0] == pytest.approx(-150, abs=0.5)
+    # The opening lies lower than a door that is too far out.
+    lifted = line_of(*door_pair(lift=0.8))
+    assert kinds(lifted) == {"not_flush"}
+    assert lifted.flush_lowest.value == pytest.approx(-0.8, abs=0.03)
+    # Without limits the same line is only measured.
+    free = line_of(
+        *door_pair(lift=0.8), gap_mm=None, gap_tolerance_mm=None, flush_tolerance_mm=None
+    )
+    assert free.faults == []
+    corners = line_of(*door_pair(corner=0))
+    assert [(f.kind, f.value, f.limit) for f in corners.faults] == [("corners", 4, 0)]
+
+
+def test_line_with_waves_is_not_smooth():
+    even = line_of(*door_pair(wave=1e-6))
+    assert even.faults == []
+    wavy = line_of(*door_pair(wave=0.2))
+    assert "dent" in kinds(wavy)
+    assert 0.1 < wavy.deepest_dent.value < 0.4
+
+
+def test_line_says_where_it_could_not_measure():
+    from build123d import Box, Pos
+
+    opening, door = door_pair()
+    half = (opening - Pos(-200, 0, 0) * Box(200, 500, 400)).solids()[0]
+    missing = line_of(half, door)
+    assert "no_neighbour" in kinds(missing)
+    assert missing.gap_mean_mm == pytest.approx(3, abs=0.01)
+    assert "no_wall" in kinds(line_of(*door_pair(sheet=True), depth_mm=3))
+    assert "in_round" in kinds(line_of(*door_pair(rounds=4), depth_mm=2))
+    box = {"minimum_mm": (0, 0, 0), "maximum_mm": (2, 2, 2)}
+    crossing = line_of(opening, door, {"overlap_mm3": 1.5, "overlap_bounds": box})
+    assert crossing.faults[0].kind == "overlap"
+    assert crossing.faults[0].at_mm == (1, 1, 1)
+
+
+def test_line_needs_a_complete_rule_and_few_enough_places():
+    opening, door = door_pair()
+    with pytest.raises(ValueError, match="belong together"):
+        line_of(opening, door, gap_tolerance_mm=None)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("ves.cad.fit_kernel.LINE_POINTS", 10)
+        with pytest.raises(CadError, match="step_mm") as caught:
+            line_of(opening, door)
+    assert caught.value.code == "too_complex"
+
+
+def test_line_of_stored_parts(parts):
+    """Two cubes beside each other: only one side has a neighbour."""
+    top = {"minimum_mm": (-5, -5, 9), "maximum_mm": (5, 5, 11), "expected_count": 1}
+    line = SeamLine(faces_b={**top, "facing": (0, 0, 1)}, depth_mm=2, step_mm=2, corners=4)
+    found = measure_fit(parts / "small", parts / "small", placement_b=moved(13, 0, 0), line=line)
+    assert found.result.line.gap_smallest.value == pytest.approx(3, abs=1e-6)
+    assert found.result.line.length_mm == pytest.approx(40)
+    assert kinds(found.result.line) == {"no_neighbour"}
