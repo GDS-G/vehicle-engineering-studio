@@ -88,12 +88,27 @@ the window and kept in its memory. They are never uploaded or saved.
 A job that reaches its time limit says so, and offers to try again with twice the time.
 
 A finished recipe defines a part but does not place it. **Place at origin** puts one copy at the vehicle origin
-so that you can see it. That is a placement for viewing, not a fitted position.
+so that you can see it, and fits the view. That is a placement for viewing, not a fitted position.
 
 Jobs run on the latest revision, without unsaved moves. The service checks every setting. If no answer
 arrives, **Check again** sends the same request, which cannot start the job twice. A job marked as not
 available needs tools that this computer lacks: run `uv sync --locked --extra cad` for CAD parts, and see
 [blender.md](blender.md) for exports.
+
+## Show an export
+
+Press **Show in view** on a finished **Export to GLB** job. The exported shapes replace the placeholder solids
+until you press **Show placeholders**.
+
+- The note in the view names the exported revision and says if the project has changed since. Parts are always
+  placed as in the revision that the window shows.
+- **PRELIMINARY TEST** appears when the export contains parts that use values from drawings that are not final.
+- A part that is not in the export, or whose definition has changed since, stays a see-through placeholder.
+- Selecting, hiding, measuring, Explode and drawings work on the exported shapes too. Curved surfaces are made of
+  flat facets within the export's tolerance, so measurements on them are approximate.
+
+The file is kept in memory and is not written to disk. A file with images, links to other files, or shapes that
+are not in the exported revision is refused.
 
 ## How edits behave
 
@@ -124,7 +139,9 @@ npm run build
 npm run e2e
 ```
 
-The browser tests build real CAD parts, so they need the `cad` extra.
+The browser tests build real CAD parts, so they need the `cad` extra. They run the last build, so run
+`npm run build` after every change. One test makes a real export and is skipped unless `VES_BLENDER_PATH` and
+`VES_GLTF_VALIDATOR_PATH` are set; see [blender.md](blender.md). CI runs it on Linux.
 
 `npm run build` fails if `src/contracts.gen.ts` no longer matches `contracts/foundation-v1.json`. Run
 `npm run types` after a contract change. If Playwright has no browser, run
@@ -142,12 +159,17 @@ It is in `src-tauri/target/window-test`, apart from the normal build.
   or deleted.
 - Position is the only editable value. Rotation, parameters, sockets and joints are read-only.
 - Drawings must be loaded again each time a project is opened. PDF files, mirroring and an automatic match
-  score are not supported. Parts are still placeholder solids, so only their bounds can be compared.
+  score are not supported. Placeholder solids show only the bounds of a part. Show an export to compare its shape.
 - Findings cover socket fit at rest, not clearance, collision or motion.
 - Joint axes and limits are shown, but joints do not move.
 - The Generation tab is read-only. Steps, and jobs that build a step, are added through the command line or
   API.
-- Results of a job cannot be opened in the window yet. Placed parts are still shown as placeholder solids.
+- Only the GLB of an export can be shown, up to 16 MiB. Files of a job cannot be saved from the window, and an
+  exploded export or a render cannot be made.
+- The window stops responding while it opens a large export: about 0.7 s for 5 MiB (230,000 triangles), 1.4 s
+  for 10 MiB and 2.4 s for 16 MiB (690,000 triangles), measured on a Linux machine with 4 cores and no
+  graphics card. Every placed copy of a part counts, although the file stores its shape once. Choose larger
+  tolerances if the view is slow.
 - The API names the command behind each revision but not its values, so the change is described by comparing
   revisions. Older revisions can have no recorded time or command.
 - On Windows, a registry policy for WebView2 can still open a debugging port in the normal app. The app

@@ -1,0 +1,36 @@
+{
+  "task_id": "VES-0032",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "PR 51: one browser test now accepts refusal messages with and without the name of the recipe field, because PR 54 (VES-0030) adds it. Nothing else changed since c575a00d6a624215432bf1578f196ce44951d1e8, where all six CI jobs passed on Linux and Windows.",
+  "design_refs": [
+    "VES-0032 design and decisions, messages between VES_Desktop_Studio and the lead, 2026-12-23",
+    "docs/runbooks/desktop.md"
+  ],
+  "tests": [
+    {
+      "command": "npm run e2e -- --trace off e2e/jobs.spec.ts",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "7 browser tests pass with this branch's service, and with the service of PR 54 at 4a6f3d93b1fab17ddc286c7f99815d9b56fe333c. The previous test fails with the service of PR 54."
+    }
+  ],
+  "risks": [
+    "The real Blender export is tested on Linux only.",
+    "macOS and a full vehicle body are untested."
+  ],
+  "next_action": "Independent review of PR 51. After PR 54 is merged, make the test require the field name.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "3ab4cbd0-1519-4c33-b1f8-d68393a2a9d0",
+  "timestamp_utc": "2026-12-23T10:56:57.945313+00:00",
+  "branch": "claude/desktop/ves-0032-job-window",
+  "source_sha": "a88908e8a32a94e9be4541b62ee61ca2807cccfa",
+  "base_sha": "b43918ffb9570e3c54a7feba5a92ee09d0769068",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

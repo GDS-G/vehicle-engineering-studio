@@ -344,8 +344,8 @@ function InstanceDetails({
           <Row name="Family">{part.family}</Row>
           <Row name="Geometry">
             {part.artifacts.length
-              ? `${part.artifacts.map((a) => a.role).join(', ')} on file. This view shows a placeholder.`
-              : `None yet. This view shows a placeholder.`}
+              ? `${part.artifacts.map((a) => a.role).join(', ')} on file`
+              : 'None yet'}
           </Row>
           <Row name="Made by">
             {part.generator} {part.generator_version}

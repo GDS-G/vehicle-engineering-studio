@@ -1,0 +1,49 @@
+{
+  "task_id": "VES-0032",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "Part one (PR 37) is merged into claude/desktop/parent at 0a1d1bc905950a2758a55d7625a353223c59687f, and PR 47 brings it to main. Part two has started from the parent at 54bb765. Done: the view fits after Place at origin, and a reader turns an exported GLB into shapes in millimetres in each part's own frame. It refuses links, images and shapes that are not in the exported revision. The reader is not connected to the window yet, because the download route (VES-0031, PR 44) is in review. No backend or contract change.",
+  "design_refs": [
+    "VES-0032 design and decisions, messages between VES_Desktop_Studio and the lead, 2026-12-23",
+    "docs/runbooks/blender-jobs.md"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "26 unit tests. Synthetic GLB files with a wrong scale, position, instance or link are detected."
+    },
+    {
+      "command": "npm run build && npm run e2e -- --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "24 browser tests with real CAD builds. The new test fails on a build without the fit."
+    },
+    {
+      "command": "Manual: read a real exported GLB in Chromium",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Synthetic box bounds equal the project. Synthetic rim bounds agree within 0.13 mm at a tolerance of 0.25 mm."
+    }
+  ],
+  "risks": [
+    "Show in view, the revision note and the PRELIMINARY TEST label are not built.",
+    "The native window was not tested with this change.",
+    "A full vehicle body was not tested."
+  ],
+  "next_action": "Wait for the lead's message that VES-0031 is in the desktop parent, then connect the download and build Show in view.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "702840da-d9fb-4b8a-bb87-dab7fa4eeeb9",
+  "timestamp_utc": "2026-12-23T10:05:58.719686+00:00",
+  "branch": "claude/desktop/ves-0032-job-window",
+  "source_sha": "b6ec49847235c944fe436589d29bdb6effade351",
+  "base_sha": "b43918ffb9570e3c54a7feba5a92ee09d0769068",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

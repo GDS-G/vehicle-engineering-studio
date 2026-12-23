@@ -165,7 +165,7 @@ export function useProject(projectId: string) {
 
   // A placement that got no answer. Asking again for the same part resends it unchanged.
   const unplaced = useRef<{ part: string; command: Command } | null>(null);
-  /** Put a new part at the vehicle origin, so it can be seen. It is not a fitted position. */
+  /** Put a new part at the vehicle origin, so it can be seen. It is not a fitted position. True when done. */
   async function place(part: Part) {
     if (!latest || busy) return;
     const { project } = latest;
@@ -194,6 +194,7 @@ export function useProject(projectId: string) {
       setNotice({
         text: `Placed ${part.slug} at the origin in revision ${result.new_revision}. This is for viewing, not a fitted position.`,
       });
+      return true;
     } catch (e) {
       const { status, code, message } = e as ApiError;
       if (code === 'stale_revision') await refresh();

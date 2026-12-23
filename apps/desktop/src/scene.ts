@@ -4,14 +4,17 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
-import type { AssemblyData } from './api';
+import type { AssemblyData, Instance } from './api';
 import { PLANES, raise, toPlane, type Drawing, type FixedView, type Point } from './drawing';
+import { SHARP, shapeOf, type Shape, type Shapes } from './exported';
 import { localMatrix, partOf, worldMatrices, type Vec3 } from './model';
 
 export type View = 'iso' | FixedView;
 export type Pick = { instanceId: string; point: Vec3; snapped: boolean };
 export type SceneState = {
   assembly: AssemblyData;
+  /** Exported shapes by instance. Parts without one are drawn as see-through placeholders. */
+  shapes?: Shapes;
   selectedId: string | null;
   shown: Set<string>;
   explode: number;
@@ -29,6 +32,7 @@ const SELECT = 0x0a5fa8;
 const EDGE = 0x3b4246;
 const MARK = 0xa3123f;
 const GRID = 500;
+const BARE = 0xb5babb; // A part without a material.
 const DIRECTION: Record<View, Vec3> = {
   iso: [1, 0.85, 0.62],
   front: [1, 0, 0],
@@ -40,7 +44,8 @@ const DIRECTION: Record<View, Vec3> = {
   under: [1e-4, 0, -1],
 };
 
-type Solid = { mesh: THREE.Mesh; edges: THREE.LineSegments; offset: THREE.Vector3 };
+/** real is true for an exported shape, and false for a placeholder. */
+type Solid = { mesh: THREE.Mesh; edges: THREE.LineSegments; offset: THREE.Vector3; real: boolean };
 
 export class StudioScene {
   onPick: (pick: Pick | null) => void = () => {};
@@ -154,7 +159,7 @@ export class StudioScene {
   update(next: SceneState) {
     const last = this.state;
     this.state = next;
-    if (last?.assembly !== next.assembly) this.build(next.assembly);
+    if (last?.assembly !== next.assembly || last?.shapes !== next.shapes) this.build(next);
     if (last?.ortho !== next.ortho) this.setProjection(next.ortho);
     this.place();
     if (last && last.explode !== next.explode) this.follow(1 + last.explode, 1 + next.explode);
@@ -369,58 +374,69 @@ export class StudioScene {
     this.overlay.clear();
   }
 
-  /** One placeholder per instance: a box, or a cylinder for wheels, that exactly fills the bounds. */
-  private build(assembly: AssemblyData) {
+  private build(state: SceneState) {
     const first = this.solids.size === 0;
     this.clear();
-    for (const item of assembly.instances) {
-      const part = partOf(assembly, item);
-      let geometry: THREE.BufferGeometry;
-      if (part.bounds) {
-        const low = new THREE.Vector3(...part.bounds.minimum_mm);
-        const high = new THREE.Vector3(...part.bounds.maximum_mm);
-        const span = high.clone().sub(low).max(new THREE.Vector3(0.1, 0.1, 0.1));
-        const center = low.clone().add(high).multiplyScalar(0.5);
-        geometry =
-          part.family === 'wheel'
-            ? new THREE.CylinderGeometry(0.5, 0.5, 1, 40)
-            : new THREE.BoxGeometry(1, 1, 1);
-        geometry.scale(span.x, span.y, span.z);
-        geometry.translate(center.x, center.y, center.z);
-      } else {
-        geometry = new THREE.OctahedronGeometry(45);
-      }
-      const slot = part.material_slots.find((s) => s.material_id !== null);
-      const paint = assembly.materials.find((m) => m.material_id === slot?.material_id);
-      const seeThrough = (paint?.transmission ?? 0) > 0.3 || !part.bounds;
-      const material = new THREE.MeshLambertMaterial({
-        color: paint
-          ? new THREE.Color().setRGB(
-              paint.base_color_rgba[0],
-              paint.base_color_rgba[1],
-              paint.base_color_rgba[2],
-              THREE.LinearSRGBColorSpace,
-            )
-          : 0xb5babb,
-        transparent: seeThrough,
-        opacity: seeThrough ? 0.38 : 1,
-        depthWrite: !seeThrough,
-        polygonOffset: true,
-        polygonOffsetFactor: 1,
-        polygonOffsetUnits: 1,
-      });
-      const mesh = new THREE.Mesh(geometry, material);
+    for (const item of state.assembly.instances) {
+      const shape = shapeOf(state.shapes, item);
+      const mesh = shape ? this.exported(shape) : this.placeholder(state, item);
       mesh.matrixAutoUpdate = false;
       mesh.userData.id = item.instance_id;
       const edges = new THREE.LineSegments(
-        new THREE.EdgesGeometry(geometry, 25),
+        shape?.edges ?? new THREE.EdgesGeometry(mesh.geometry, SHARP),
         new THREE.LineBasicMaterial({ color: EDGE }),
       );
       mesh.add(edges);
       this.scene.add(mesh);
-      this.solids.set(item.instance_id, { mesh, edges, offset: new THREE.Vector3() });
+      this.solids.set(item.instance_id, { mesh, edges, offset: new THREE.Vector3(), real: !!shape });
     }
-    if (first && assembly.instances.length) queueMicrotask(() => this.fit());
+    if (first && state.assembly.instances.length) queueMicrotask(() => this.fit());
+  }
+
+  private paint(color: THREE.ColorRepresentation, seeThrough: boolean, side: THREE.Side = THREE.FrontSide) {
+    return new THREE.MeshLambertMaterial({
+      color,
+      side,
+      transparent: seeThrough,
+      opacity: seeThrough ? 0.38 : 1,
+      depthWrite: !seeThrough,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
+    });
+  }
+
+  private exported({ geometry, materials }: Shape) {
+    return new THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]>(
+      geometry,
+      materials.map((m) => this.paint(m.color ?? BARE, m.seeThrough, m.side)),
+    );
+  }
+
+  /** A box, or a cylinder for wheels, that exactly fills the bounds. */
+  private placeholder({ assembly, shapes }: SceneState, item: Instance) {
+    const part = partOf(assembly, item);
+    let geometry: THREE.BufferGeometry;
+    if (part.bounds) {
+      const low = new THREE.Vector3(...part.bounds.minimum_mm);
+      const high = new THREE.Vector3(...part.bounds.maximum_mm);
+      const span = high.clone().sub(low).max(new THREE.Vector3(0.1, 0.1, 0.1));
+      const center = low.clone().add(high).multiplyScalar(0.5);
+      geometry =
+        part.family === 'wheel'
+          ? new THREE.CylinderGeometry(0.5, 0.5, 1, 40)
+          : new THREE.BoxGeometry(1, 1, 1);
+      geometry.scale(span.x, span.y, span.z);
+      geometry.translate(center.x, center.y, center.z);
+    } else {
+      geometry = new THREE.OctahedronGeometry(45);
+    }
+    const slot = part.material_slots.find((s) => s.material_id !== null);
+    const paint = assembly.materials.find((m) => m.material_id === slot?.material_id);
+    const seeThrough = (paint?.transmission ?? 0) > 0.3 || !part.bounds || shapes !== undefined;
+    const [r, g, b] = paint?.base_color_rgba ?? [];
+    const color = paint ? new THREE.Color().setRGB(r!, g!, b!, THREE.LinearSRGBColorSpace) : BARE;
+    return new THREE.Mesh(geometry, this.paint(color, seeThrough));
   }
 
   private place() {
@@ -429,7 +445,7 @@ export class StudioScene {
     const all = new THREE.Box3();
     const centers = new Map<string, THREE.Vector3>();
     for (const [id, { mesh }] of this.solids) {
-      mesh.geometry.computeBoundingBox();
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
       const box = mesh.geometry.boundingBox!.clone().applyMatrix4(world.get(id)!);
       all.union(box);
       centers.set(id, box.getCenter(new THREE.Vector3()));
@@ -490,6 +506,8 @@ export class StudioScene {
         dashed ? 1.5 : 2.5,
         dashed,
       );
+      // A real shape has too many edges to show the hidden ones as well.
+      line.material.depthTest = solid.real;
       line.applyMatrix4(matrix);
       this.overlay.add(line);
     };
