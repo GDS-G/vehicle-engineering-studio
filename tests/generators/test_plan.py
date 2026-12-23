@@ -1,0 +1,197 @@
+"""Recipes, assumptions and curves, without the CAD kernel. All data is invented."""
+
+import json
+import tempfile
+from pathlib import Path
+
+import pytest
+
+from ves.cad.recipe import Recipe
+from ves.generators import body, build, steps
+from ves.generators.__main__ import main
+from ves.generators.blueprint import FEATURE_LINES, Blueprint, load_blueprint
+from ves.generators.curves import Knot, interpolate, offset_inward, running_median, spread, through
+from ves.generators.inputs import Inputs
+
+FIXTURES = Path(__file__).resolve().parents[2] / "fixtures/generators"
+NAMES = ["ladder-wagon", "ladder-pickup", "unibody-sedan", "unibody-van"]
+
+
+def read(name):
+    return json.loads((FIXTURES / f"invented-{name}.json").read_text("utf-8"))
+
+
+def without(data, *names):
+    for name in names:
+        data["dimensions"].pop(name, None)
+        data["points"].pop(name, None)
+    return Blueprint.model_validate(data)
+
+
+def assumed(made, part):
+    return {a.name for a in made.inputs[part].assumptions}
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_both_parts_are_planned_the_same_way_each_time(name):
+    blueprint = load_blueprint(FIXTURES / f"invented-{name}.json")
+    made = build.plan(blueprint)
+    assert set(made.recipes) == {"frame", "body"} and made.failed == {}
+    recipes = {k: Recipe.model_validate(v) for k, v in made.recipes.items()}
+    assert recipes["frame"].part_id != recipes["body"].part_id
+    assert all(r.purpose == "synthetic_test" for r in recipes.values())
+    assert build.plan(blueprint).recipes == made.recipes
+
+
+def test_every_assumption_is_reported_and_blueprint_values_are_not():
+    made = build.plan(without(read("unibody-sedan"), "belt_height"))
+    record = made.record()["parts"]["body"]
+    names = {a["name"] for a in record["assumptions"]}
+    assert {"belt_height", "wall_thickness"} <= names
+    assert "belt_height" not in record["used"] and record["used"]["height"] == 1440
+    assert not names & set(record["used"])
+    assert all(a["reason"] for a in record["assumptions"])
+    parameters = made.recipes["body"]["parameters"]
+    assert parameters["height"] == 1440 and "assumed.belt_height" in parameters
+    assert {v["origin"] for v in record["feature_lines"].values()} == {"assumed"}
+
+
+def test_missing_input_skips_one_part_and_names_the_field():
+    made = build.plan(without(read("ladder-wagon"), "windshield_base"))
+    assert set(made.recipes) == {"frame"}
+    assert made.failed == {"body": ["windshield_base.x", "windshield_base.z"]}
+    assert made.record()["parts"]["body"]["generated"] is False
+
+
+def test_missing_tyres_skip_the_arches_only():
+    made = build.plan(without(read("unibody-sedan"), "tyre_diameter"))
+    assert "body" in made.recipes
+    skipped = {s.step: s.missing for s in made.inputs["body"].skipped}
+    assert skipped["wheel-arches"] == ["tyre_diameter"]
+
+
+def test_traced_line_replaces_only_its_own_assumption():
+    data = read("unibody-sedan")
+    line = {
+        "source": "invented",
+        "basis": "traced",
+        "crease": False,
+        "points": [[930, 830, 640], [-1400, 915, 800], [-3850, 850, 780]],
+    }
+    plain = build.plan(Blueprint.model_validate(data)).body
+    made = build.plan(Blueprint.model_validate(data | {"feature_lines": {"shoulder": line}}))
+    assert made.body.at("shoulder", -1400) == (915, 800)
+    for name in set(FEATURE_LINES) - {"shoulder"}:
+        assert made.body.at(name, -1400) == plain.at(name, -1400)
+    lines = made.record()["parts"]["body"]["feature_lines"]
+    assert lines["shoulder"] == {"origin": "traced", "crease": False}
+
+
+def test_regions_cover_the_section_between_neighbouring_lines():
+    pairs = list(zip(FEATURE_LINES, FEATURE_LINES[1:], strict=False))
+    assert body.REGIONS["underside"] == ("rocker", "rocker")
+    assert list(body.REGIONS.values())[1:] == pairs
+
+
+def test_sections_keep_every_break_of_the_profile():
+    shape = body.shape(Inputs(load_blueprint(FIXTURES / "invented-unibody-sedan.json")))
+    stations = {x for span in shape.spans for x in span}
+    assert {shape.windshield[0][0], shape.windshield[1][0], shape.cab_end} <= stations
+    assert max(stations) > shape.nose and min(stations) < shape.tail
+
+
+def test_private_output_stays_out_of_a_checkout(tmp_path):
+    data = read("unibody-sedan") | {"purpose": "preliminary_test"}
+    data["sources"][0]["kind"] = "specification"
+    blueprint = Blueprint.model_validate(data)
+    (tmp_path / "repo/.git").mkdir(parents=True)
+    with pytest.raises(build.GeneratorError, match="outside any Git checkout"):
+        build.write_plan(build.plan(blueprint), tmp_path / "repo/Build/x")
+    assert not (tmp_path / "repo/Build").exists()
+    build.check_output(Blueprint.model_validate(read("unibody-sedan")), tmp_path / "repo/x")
+
+
+def test_checks_fail_on_wrong_sizes_and_overlaps():
+    made = build.plan(load_blueprint(FIXTURES / "invented-unibody-sedan.json"))
+    good = {"body": ((-3850, -920, 145), (930, 920, 1440)), "frame": ((-3000, -700, 145), (0,) * 3)}
+
+    def failed(checks):
+        return {c["check"] for c in checks if c["result"] == "fail"}
+
+    assert failed(build._size_checks(made.blueprint, good)) == set()
+    long = good | {"body": ((-3850, -920, 145), (940, 920, 1440))}
+    assert failed(build._size_checks(made.blueprint, long)) == {
+        "body: length",
+        "body: front_overhang",
+    }
+    low = good | {"frame": ((-3000, -700, 120), (0,) * 3)}
+    assert failed(build._size_checks(made.blueprint, low)) == {
+        "frame: not below the ground clearance"
+    }
+    clear, touching = {"gap_mm": 4.0, "overlap_mm3": 0.0}, {"gap_mm": 0.0, "overlap_mm3": 0.0}
+    deep = {"gap_mm": 0.0, "overlap_mm3": 5e5}
+    found = {
+        "points": {"windshield_base": 0.1, "windshield-opening": 2.0, "roof@-1500": 9.0},
+        "pairs": {"frame/body": touching, "body/tyre": deep, "body/ok": clear, "body/moved": clear},
+    }
+    assert failed(build._fit_checks(made, found, {"body/moved": "must overlap"})) == {
+        "body: windshield-opening is open",
+        "body: feature lines, worst at roof@-1500",
+        "no overlap: frame/body",
+        "no overlap: body/tyre",
+        "control: must overlap",
+    }
+
+
+@pytest.fixture
+def outside():
+    """A folder outside this checkout, where imported blueprints may be written."""
+    with tempfile.TemporaryDirectory() as folder:
+        yield Path(folder)
+
+
+def test_command_line(outside, capsys, monkeypatch):
+    def run(*args):
+        monkeypatch.setattr("sys.argv", ["ves.generators", *map(str, args)])
+        code = main()
+        return code, *capsys.readouterr()
+
+    source, blueprint = FIXTURES / "invented-source.json", outside / "wagon.json"
+    assert run("list", "--source", source)[1].splitlines()[-1] == "Invented Wagon"
+    assert (
+        run("import", "--source", source, "--vehicle", "Invented Wagon", "--output", blueprint)[0]
+        == 0
+    )
+    code, out, _ = run("plan", "--blueprint", blueprint, "--output", outside / "plan")
+    assert code == 0 and json.loads(out)["purpose"] == "preliminary_test"
+    assert (outside / "plan/body-recipe.json").is_file()
+    code, _, error = run("plan", "--blueprint", blueprint, "--output", outside / "plan")
+    assert code == 1 and json.loads(error)["code"] == "output_exists"
+    code, _, error = run("plan", "--blueprint", outside / "none", "--output", outside / "x")
+    assert code == 1 and json.loads(error)["code"] == "invalid_blueprint"
+
+
+def test_long_joins_are_split():
+    tools = [f"t{i}" for i in range(130)]
+    made = steps.combine_all("union", "frame", "first", tools)
+    assert [s["id"] for s in made] == ["frame-1", "frame-2", "frame"]
+    assert [s["target"] for s in made] == ["first", "frame-1", "frame-2"]
+    assert [t for s in made for t in s["tools"]] == tools
+
+
+def test_curve_has_corners_and_no_overshoot():
+    curve = through([Knot(0, 0), Knot(10, 5, True), Knot(20, 5), Knot(30, 0)])
+    assert [curve(x) for x in (0, 10, 20, 30)] == pytest.approx([0, 5, 5, 0])
+    assert all(4.999 <= curve(x / 10) <= 5.001 for x in range(100, 201))
+    before, after = curve(10) - curve(9.99), curve(10.01) - curve(10)
+    assert before > 0.001 and abs(after) < 1e-6
+
+
+def test_curve_helpers():
+    stations = spread(0, -1000, 300, 5, 9)
+    assert stations[0] == 0 and stations[-1] == -1000 and len(stations) == 5
+    assert running_median([1, 1, 9, 1, 1], 2)[1:4] == [1, 1, 1]
+    assert interpolate([0, 10], [0, 100], 2.5) == 25 and interpolate([0, 10], [0, 100], 11) == 100
+    square = [(0, 0), (10, 0), (10, 10), (0, 10)]
+    moved = offset_inward(square, [1] * 4)
+    assert [v for p in moved for v in p] == pytest.approx([1, 1, 9, 1, 9, 9, 1, 9])

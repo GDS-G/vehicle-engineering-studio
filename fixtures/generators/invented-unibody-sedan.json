@@ -1,0 +1,218 @@
+{
+ "schema_version": "ves.blueprint.v1",
+ "purpose": "synthetic_test",
+ "slug": "invented-unibody-sedan",
+ "construction": "unibody",
+ "body_type": "three_box",
+ "sources": [
+  {
+   "source_id": "invented",
+   "kind": "invented",
+   "title": "Invented for tests. Not a real or planned vehicle",
+   "sha256": null,
+   "note": ""
+  }
+ ],
+ "dimensions": {
+  "length": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 4780.0
+  },
+  "wheelbase": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 2790.0
+  },
+  "front_overhang": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 930.0
+  },
+  "rear_overhang": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 1060.0
+  },
+  "body_width": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 1840.0
+  },
+  "height": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 1440.0
+  },
+  "ground_clearance": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 145.0
+  },
+  "tyre_diameter": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 670.0
+  },
+  "tyre_width": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 225.0
+  },
+  "front_track": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 1580.0
+  },
+  "rear_track": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 1580.0
+  },
+  "belt_height": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 920.0
+  },
+  "hood_front_height": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 760.0
+  },
+  "roof_width": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 1400.0
+  },
+  "roof_length": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 1440.0
+  },
+  "floor_height": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 275.0
+  },
+  "sill_bottom_height": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 170.0
+  },
+  "sill_top_height": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 330.0
+  },
+  "sill_half_width": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 760.0
+  },
+  "tunnel_half_width": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 150.0
+  }
+ },
+ "points": {
+  "windshield_base": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "x": -580.0,
+   "y": 0.0,
+   "z": 920.0
+  },
+  "a_pillar_base": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "x": -580.0,
+   "y": 800.0,
+   "z": 920.0
+  },
+  "a_pillar_top": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": "not given",
+   "x": -960.0,
+   "y": null,
+   "z": 1350.0
+  },
+  "roof_peak": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "x": -1600.0,
+   "y": 0.0,
+   "z": 1440.0
+  },
+  "rear_closure_hinge": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "x": -3700.0,
+   "y": 550.0,
+   "z": 890.0
+  },
+  "firewall": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": "not given",
+   "x": -460.0,
+   "y": null,
+   "z": null
+  },
+  "front_door_front": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": "not given",
+   "x": -500.0,
+   "y": null,
+   "z": null
+  },
+  "front_door_rear": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": "not given",
+   "x": -1390.0,
+   "y": null,
+   "z": null
+  },
+  "rear_door_rear": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": "not given",
+   "x": -2160.0,
+   "y": null,
+   "z": null
+  }
+ },
+ "rail_path": null,
+ "members": [],
+ "feature_lines": {},
+ "outlines": {},
+ "conflicts": [],
+ "not_imported": []
+}

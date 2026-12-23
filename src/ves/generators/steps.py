@@ -1,0 +1,127 @@
+"""Recipe steps for shapes drawn in one vehicle plane. All arguments use VES axes."""
+
+from __future__ import annotations
+
+import math
+
+MOST_TOOLS = 64  # Limit of one recipe step.
+HALF = math.sqrt(0.5)
+FACING_X = [0.5, 0.5, 0.5, 0.5]  # Sketch x to +Y, sketch y to +Z, normal to +X.
+FACING_Y = [-HALF, 0.0, 0.0, HALF]  # Sketch x to +X, sketch y to -Z, normal to +Y.
+
+
+def _points(points) -> list[list[float]]:
+    return [[round(float(a), 4), round(float(b), 4)] for a, b in points]
+
+
+def polygon(points) -> dict:
+    return {"kind": "polygon", "points": _points(points)}
+
+
+def _extrude(name: str, profile: dict, origin, rotation, distance: float) -> dict:
+    placement = {"translation_mm": [round(float(v), 4) for v in origin], "rotation_xyzw": rotation}
+    return {
+        "op": "extrude",
+        "id": name,
+        "profile": profile,
+        "placement": placement,
+        "distance": round(distance, 4),
+    }
+
+
+def along_x(name: str, points, x0: float, x1: float) -> dict:
+    """points are (y, z)."""
+    low, high = sorted((x0, x1))
+    return _extrude(name, polygon(points), (low, 0, 0), FACING_X, high - low)
+
+
+def across(name: str, profile: dict, y0: float, y1: float) -> dict:
+    """profile is drawn in (x, -z), the sketch axes of a plane facing the left side."""
+    low, high = sorted((y0, y1))
+    return _extrude(name, profile, (0, low, 0), FACING_Y, high - low)
+
+
+def along_y(name: str, points, y0: float, y1: float) -> dict:
+    """points are (x, z)."""
+    return across(name, polygon([(x, -z) for x, z in points]), y0, y1)
+
+
+def along_z(name: str, profile: dict, z0: float, z1: float) -> dict:
+    """profile is drawn in (x, y)."""
+    low, high = sorted((z0, z1))
+    return _extrude(name, profile, (0, 0, low), [0.0, 0.0, 0.0, 1.0], high - low)
+
+
+def section(profile: dict, x: float) -> dict:
+    """Loft section across the vehicle; the profile is drawn in (y, z)."""
+    placement = {"translation_mm": [round(x, 4), 0, 0], "rotation_xyzw": FACING_X}
+    return {"profile": profile, "placement": placement}
+
+
+def level(profile: dict, z: float) -> dict:
+    """Loft section seen from above; the profile is drawn in (x, y)."""
+    placement = {"translation_mm": [0, 0, round(z, 4)], "rotation_xyzw": [0.0, 0.0, 0.0, 1.0]}
+    return {"profile": profile, "placement": placement}
+
+
+def rectangle(a0: float, a1: float, b0: float, b1: float):
+    return [(a0, b0), (a1, b0), (a1, b1), (a0, b1)]
+
+
+def box(name: str, x, y, z) -> dict:
+    return along_x(name, rectangle(*sorted(y), *sorted(z)), *x)
+
+
+def axle_cylinder(name: str, x: float, z: float, radius: float, y0: float, y1: float) -> dict:
+    low, high = sorted((y0, y1))
+    profile = {"kind": "circle", "radius": round(radius, 4)}
+    return _extrude(name, profile, (x, low, z), FACING_Y, high - low)
+
+
+def through_plate(name: str, bottom, top, outline, depth: float) -> dict:
+    """Prism square to a sloping plate given by two (x, z) points on the centre plane.
+
+    outline is (y, distance up the slope from bottom). The prism reaches depth to each side.
+    """
+    dx, dz = top[0] - bottom[0], top[1] - bottom[1]
+    size = math.hypot(dx, dz)
+    ux, uz = dx / size, dz / size
+    # Columns of the rotation: sketch x to +Y, sketch y up the slope, normal square to both.
+    m = [[0, ux, uz], [1, 0, 0], [0, uz, -ux]]
+    origin = (bottom[0] - uz * depth, 0, bottom[1] + ux * depth)
+    return _extrude(name, polygon(outline), origin, _quaternion(m), 2 * depth)
+
+
+def _quaternion(m) -> list[float]:
+    """Unit quaternion of a rotation matrix; the largest part is found first for accuracy."""
+    squares = [
+        1 + m[0][0] - m[1][1] - m[2][2],
+        1 - m[0][0] + m[1][1] - m[2][2],
+        1 - m[0][0] - m[1][1] + m[2][2],
+        1 + m[0][0] + m[1][1] + m[2][2],
+    ]
+    i = squares.index(max(squares))
+    s = math.sqrt(squares[i]) * 2
+    a, b, c = m[2][1] - m[1][2], m[0][2] - m[2][0], m[1][0] - m[0][1]
+    d, e, f = m[0][1] + m[1][0], m[0][2] + m[2][0], m[1][2] + m[2][1]
+    q = [
+        [s / 4, d / s, e / s, a / s],
+        [d / s, s / 4, f / s, b / s],
+        [e / s, f / s, s / 4, c / s],
+        [a / s, b / s, c / s, s / 4],
+    ][i]
+    size = math.hypot(*q)
+    return [v / size for v in q]
+
+
+def combine(op: str, name: str, target: str, tools: list[str]) -> dict:
+    return {"op": op, "id": name, "target": target, "tools": tools}
+
+
+def combine_all(op: str, name: str, target: str, tools: list[str]) -> list[dict]:
+    """Like combine, in as many steps as the recipe's limit on tools needs."""
+    made = []
+    while len(tools) > MOST_TOOLS:
+        made.append(combine(op, f"{name}-{len(made) + 1}", target, tools[:MOST_TOOLS]))
+        target, tools = made[-1]["id"], tools[MOST_TOOLS:]
+    return [*made, combine(op, name, target, tools)]

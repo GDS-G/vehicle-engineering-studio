@@ -1,0 +1,381 @@
+{
+ "schema_version": "ves.blueprint.v1",
+ "purpose": "synthetic_test",
+ "slug": "invented-ladder-pickup",
+ "construction": "ladder",
+ "body_type": "pickup",
+ "sources": [
+  {
+   "source_id": "invented",
+   "kind": "invented",
+   "title": "Invented for tests. Not a real or planned vehicle",
+   "sha256": null,
+   "note": ""
+  }
+ ],
+ "dimensions": {
+  "length": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 5180.0
+  },
+  "wheelbase": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 2990.0
+  },
+  "front_overhang": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 910.0
+  },
+  "rear_overhang": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 1280.0
+  },
+  "body_width": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 1990.0
+  },
+  "height": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 1880.0
+  },
+  "ground_clearance": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 240.0
+  },
+  "tyre_diameter": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 800.0
+  },
+  "tyre_width": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 255.0
+  },
+  "front_track": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 1700.0
+  },
+  "rear_track": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 1700.0
+  },
+  "belt_height": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 1260.0
+  },
+  "hood_front_height": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 1130.0
+  },
+  "roof_width": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 1520.0
+  },
+  "floor_height": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 480.0
+  },
+  "rail_width": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 75.0
+  },
+  "rail_height": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 120.0
+  }
+ },
+ "points": {
+  "windshield_base": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "x": -560.0,
+   "y": 0.0,
+   "z": 1200.0
+  },
+  "a_pillar_base": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "x": -560.0,
+   "y": 860.0,
+   "z": 1200.0
+  },
+  "a_pillar_top": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": "not given",
+   "x": -940.0,
+   "y": null,
+   "z": 1790.0
+  },
+  "roof_peak": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "x": -1500.0,
+   "y": 0.0,
+   "z": 1880.0
+  },
+  "rear_closure_hinge": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "x": -4230.0,
+   "y": 700.0,
+   "z": 1290.0
+  },
+  "firewall": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": "not given",
+   "x": -450.0,
+   "y": null,
+   "z": null
+  },
+  "front_door_front": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": "not given",
+   "x": -490.0,
+   "y": null,
+   "z": null
+  },
+  "front_door_rear": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": "Not given",
+   "x": -1420.0,
+   "y": null,
+   "z": null
+  },
+  "rear_door_rear": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": "Not given",
+   "x": -2150.0,
+   "y": null,
+   "z": null
+  }
+ },
+ "rail_path": {
+  "source": "invented",
+  "basis": "proposed",
+  "reason": null,
+  "points": [
+   [
+    800.0,
+    480.0,
+    650.0
+   ],
+   [
+    500.0,
+    470.0,
+    660.0
+   ],
+   [
+    300.0,
+    430.0,
+    700.0
+   ],
+   [
+    0.0,
+    400.0,
+    740.0
+   ],
+   [
+    -250.0,
+    440.0,
+    690.0
+   ],
+   [
+    -500.0,
+    490.0,
+    600.0
+   ],
+   [
+    -560.0,
+    560.0,
+    590.0
+   ],
+   [
+    -640.0,
+    495.0,
+    585.0
+   ],
+   [
+    -1500.0,
+    520.0,
+    580.0
+   ],
+   [
+    -2100.0,
+    520.0,
+    585.0
+   ],
+   [
+    -2400.0,
+    520.0,
+    650.0
+   ],
+   [
+    -2700.0,
+    520.0,
+    760.0
+   ],
+   [
+    -3000.0,
+    520.0,
+    790.0
+   ],
+   [
+    -3600.0,
+    520.0,
+    770.0
+   ],
+   [
+    -4050.0,
+    520.0,
+    765.0
+   ]
+  ]
+ },
+ "members": [
+  {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "kind": "crossmember",
+   "x": 700.0,
+   "y": null,
+   "width": 80.0
+  },
+  {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "kind": "crossmember",
+   "x": -300.0,
+   "y": null,
+   "width": 80.0
+  },
+  {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "kind": "crossmember",
+   "x": -1100.0,
+   "y": null,
+   "width": 80.0
+  },
+  {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "kind": "crossmember",
+   "x": -2000.0,
+   "y": null,
+   "width": 80.0
+  },
+  {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "kind": "crossmember",
+   "x": -3300.0,
+   "y": null,
+   "width": 80.0
+  },
+  {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "kind": "crossmember",
+   "x": -3980.0,
+   "y": null,
+   "width": 80.0
+  },
+  {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "kind": "body_mount",
+   "x": 400.0,
+   "y": 520.0,
+   "width": null
+  },
+  {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "kind": "body_mount",
+   "x": -700.0,
+   "y": 700.0,
+   "width": null
+  },
+  {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "kind": "body_mount",
+   "x": -1500.0,
+   "y": 700.0,
+   "width": null
+  },
+  {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "kind": "body_mount",
+   "x": -2200.0,
+   "y": 680.0,
+   "width": null
+  },
+  {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "kind": "body_mount",
+   "x": -3400.0,
+   "y": 520.0,
+   "width": null
+  }
+ ],
+ "feature_lines": {},
+ "outlines": {},
+ "conflicts": [],
+ "not_imported": []
+}
