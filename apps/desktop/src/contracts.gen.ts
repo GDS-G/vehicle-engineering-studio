@@ -355,10 +355,14 @@ export interface CreateProject {
   creation_key: string;
   name: string;
 }
+/**
+ * part_revision is set when subject_ids names a part and only that revision is concerned.
+ */
 export interface Finding {
   allowed?: number | null;
   measured?: number | null;
   message: string;
+  part_revision?: number | null;
   rule: string;
   severity: "error" | "warning";
   subject_ids: string[];

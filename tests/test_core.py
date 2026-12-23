@@ -12,13 +12,15 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
+from ves.cad.fixtures import fixture_text
 from ves.contracts import Command, CreateProject, VehicleSpec
-from ves.jobs import JobService
+from ves.jobs import JOB_TYPES, JobService
 from ves.service import (
     ArtifactStore,
     DomainError,
     ProjectService,
     read_revision,
+    validation_reasons,
 )
 
 
@@ -777,12 +779,45 @@ def test_part_artifacts_must_exist_when_defined(service):
     (finding,) = service.inspect(pid)
     assert (finding.rule, finding.severity) == ("artifact-missing", "error")
     assert str(finding.subject_ids[0]) == definition["part_id"]
+    assert finding.part_revision == 1
     assert service.submit(command).replayed
     service.submit(edit(pid, 1, "create_checkpoint", {"label": "Still editable"}))
     service.submit(edit(pid, 2, "rollback", {"revision": 1}))
     with pytest.raises(DomainError) as error:
         service.submit(edit(pid, 3, "define_part", {**definition, "revision": 2}))
     assert error.value.code == "artifact_missing"
+
+
+def test_a_missing_file_names_the_only_part_revision_that_needs_it(service):
+    pid = project(service).project_id
+    stored = [service.artifacts.put(data) for data in (b"one", b"two")]
+    first = part(artifacts=[{"role": "step", "artifact_id": stored[0].artifact_id}])
+    second = {**first, "revision": 2}
+    second["artifacts"] = [{"role": "step", "artifact_id": stored[1].artifact_id}]
+    for base, definition in enumerate((first, second)):
+        service.submit(edit(pid, base, "define_part", definition))
+    (service.artifacts.root / stored[1].sha256).unlink()
+    (finding,) = service.inspect(pid)
+    assert ([str(i) for i in finding.subject_ids], finding.part_revision) == ([first["part_id"]], 2)
+
+
+@pytest.mark.parametrize(
+    "change,expected",
+    [
+        ({"slug": "Bad Slug"}, "recipe.slug: String should match pattern"),
+        ({"steps": [{"op": "extrude", "id": "a"}]}, "recipe.steps.0.extrude.profile: Field req"),
+        ({"steps": [{"op": "secret-value"}]}, "recipe.steps.0: 'op' must be 'extrude'"),
+        ({"parameters": {"secret-value\n": 1}}, "recipe.parameters.?.[key]: String should match"),
+        ({"distance": "secret-value"}, "recipe.distance: Extra inputs are not permitted"),
+    ],
+)
+def test_a_refused_recipe_names_the_field_and_not_its_value(change, expected):
+    recipe = {**json.loads(fixture_text("box")), **change}
+    with pytest.raises(ValidationError) as error:
+        JOB_TYPES["cad-recipe"].params.model_validate({"recipe": recipe})
+    message = validation_reasons(error.value)
+    assert expected in message
+    assert "secret-value" not in message and "Bad Slug" not in message
 
 
 def test_projects_are_listed_in_pages(service):
