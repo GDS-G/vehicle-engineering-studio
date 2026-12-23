@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { expect, test, type Page } from './test';
+import { expect, QUEUE, test, type Page } from './test';
 import { difference } from './pixels';
 
 // These tests build real CAD parts, so they need `uv sync --locked --extra cad`.
@@ -50,7 +50,7 @@ test('a recipe file becomes a part, which is then placed to be seen', async ({ p
   await form(page).getByRole('button', { name: 'Start job' }).click();
   await expect(notice(page)).toHaveText('Started Build CAD part on revision 0.');
   await expect(page.getByRole('button', { name: 'New job' })).toBeFocused();
-  await expect(page.getByRole('row', { name: /^Build CAD part synthetic-box Succeeded .*Saved revision 1/ })).toBeVisible({ timeout: 90_000 });
+  await expect(page.getByRole('row', { name: /^Build CAD part synthetic-box Succeeded .*Saved revision 1/ })).toBeVisible(QUEUE);
   await expect(page.getByTestId('revision')).toHaveText('Revision 1');
 
   // The same file from another client is the same recipe, so numbers were not rewritten on the way.
@@ -143,7 +143,7 @@ test('a job stopped by its time limit offers a longer one', async ({ page }) => 
   await form(page).getByLabel('Time limit in minutes').fill('0.02'); // One second, too short to load the CAD tools.
   await form(page).getByRole('button', { name: 'Start job' }).click();
   const stopped = page.getByRole('row', { name: /^Build CAD part synthetic-box Failed .*Stopped at its time limit of 1 second/ });
-  await expect(stopped).toBeVisible({ timeout: 30_000 });
+  await expect(stopped).toBeVisible(QUEUE);
   await stopped.getByRole('button', { name: 'Try with 1 min' }).click();
 
   // The same file is still there, so nothing has to be chosen again.

@@ -2,6 +2,9 @@ import { test as base } from '@playwright/test';
 
 export { expect, type Page } from '@playwright/test';
 
+/** The tests share one service, which runs one job at a time. A job may first wait for the CAD parts of other tests. */
+export const QUEUE = { timeout: 90_000 };
+
 /** The window only says that no answer arrived. A failed test also prints the browser's own reason. */
 export const test = base.extend<{ failedRequests: void }>({
   failedRequests: [
