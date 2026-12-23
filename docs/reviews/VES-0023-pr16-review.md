@@ -23,3 +23,22 @@ Reviewed: VES-0014 at `b22e9f1f6136cb8da2e6b49cae01afab00041fec`, base `main` at
 **Verdict: still a pass.** Only two things changed since `b22e9f1`: one new checkpoint, and `src/ves/cad/job.py`
 added to the VES-0022 paths. The coordination check and its 37 tests pass. VES-0022 does not overlap VES-0020 or
 VES-0021 once VES-0012 and VES-0013 are closed. GitHub CI was still running on this commit.
+
+## Retest at `5cfaccc96e1ccc3f7a41235bc1451d56f3842b69`
+
+**Verdict: pass, with D15-1 to plan for before the next merge.** The register changes are correct, the coordination
+check passes, and GitHub CI passes on Linux and Windows. PR 14 was merged as reviewed: its `src`, `tests` and
+`contracts` files are unchanged in the core parent at `3d217dba0c5fe8ad6acb9db355ee65a2de80cc73`.
+
+**D15-1, medium, core parent (not a fault in PR 16):** the desktop build fails on the core parent. PR 14 added
+`ProjectSummary` and `RevisionSummary` to the published contracts, and `apps/desktop/src/contracts.gen.ts` was not
+regenerated. `npm run build` stops with "contracts.gen.ts is out of date". `main` alone is fine. The Desktop
+workflow will fail on the pull request from the core parent into `main`.
+
+- **Fix:** run `npm run types` in `apps/desktop`. It adds 22 lines to that one file. With it, the build and all 6
+  browser tests pass.
+- **Scope:** the core parent may not change that file now. Adding it to the VES-0015 paths fails the check while
+  VES-0021 is claimed, because the claims overlap. In a simulation the check passed with the path added and the
+  VES-0021 claim released until the core parent is merged.
+- **Rest of the combination:** PR 16 plus the core parent merges without conflicts. Lint, format, contracts and all
+  394 Python tests pass on Linux with Blender required. The native window was not tested.
