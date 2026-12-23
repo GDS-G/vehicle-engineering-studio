@@ -129,6 +129,8 @@ def test_api_typed_schema_and_no_unimplemented_generation(client):
     assert client.get("/v1/projects/not-a-uuid/snapshot").status_code == 422
     assert "vehicle_generation" in client.get("/v1/capabilities").json()["unavailable"]
     assert "run_python" not in capabilities()["operations"]
+    commands = " ".join(c["command"] for c in capabilities()["separate_commands"])
+    assert "ves.cad " in commands and "ves.mesh " in commands
     assert "Command" in contract_schema()["contracts"]
 
 

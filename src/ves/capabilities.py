@@ -48,12 +48,22 @@ def capabilities() -> dict:
             }
             for kind in JOB_TYPES.values()
         ],
+        "separate_commands": [
+            {
+                "command": "python -m ves.cad --recipe FILE --output NEW_FOLDER",
+                "summary": "Build one synthetic CAD recipe to STEP and BREP",
+            },
+            {
+                "command": "python -m ves.mesh smoke --output NEW_FOLDER",
+                "summary": "Export the synthetic assembly to GLB with a pinned Blender",
+            },
+        ],
         "unavailable": {
             "fit_and_motion": "Solid interference, clearance and joint sweeps not implemented",
             "vehicle_generation": "M04-M06 not implemented; approved images or AI CAD required",
             "source_intake": "M04 image/CAD admission and provenance gates not implemented",
             "desktop_viewport": "M07 not implemented",
-            "blender": "M03/M08 bridge not implemented or qualified",
+            "blender": "The mesh bridge is a separate command, not a job type yet",
             "job_limits": "No CPU cap on workers. Memory caps on Windows and Linux only",
             "artifact_transfer": "Artifact upload and download are not exposed",
             "publication": "Human approval and G0-G6 validation not implemented",
