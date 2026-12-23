@@ -23,6 +23,9 @@ SMOOTH = 0.6  # Share of an open line that must lie on one smooth course to look
 SWERVE = 1.5  # Pixels off that course.
 BEND = 0.005  # What each pixel of bend of the course costs, against an edge strength of 1.
 REPORTED = 2.5  # Pixels; a smaller swerve that was laid back is within the stated error.
+GRAINY = 0.0045  # Spread of the paper, of 1, from which a part may be measured wrongly.
+BESIDE = 12  # Pixels of the frame of a picture in which the paper is judged.
+BORDER = 3.0  # Pixels; a part that comes nearer to the edge of its picture may be cut off.
 STEEPEST = 0.05  # Rise over run that a level line may have in a picture.
 
 
@@ -199,6 +202,40 @@ def soft_extent(view: View, faces, dark) -> tuple | None:
             both.append(float(place(outer)))
         ends.append((min(both), max(both)))
     return ends[0], ends[1]
+
+
+def warnings(view: View, size: tuple | None) -> list[str]:
+    """What makes the size of the part in this picture unsure."""
+    found = []
+    if grain(view.picture) > GRAINY:
+        found.append("grain")
+    if size:
+        height, width = view.picture.shape
+        ends = (view.across(np.array([0, width - 1])), view.upward(np.array([0, height - 1])))
+        near = BORDER * view.mm_per_pixel
+        if any(
+            min(own) < min(end) + near or max(own) > max(end) - near
+            for own, end in zip(size, ends, strict=True)
+        ):
+            found.append("border")
+    return found
+
+
+def grain(picture: np.ndarray) -> float:
+    """How far the paper around the part spreads downward, as one standard deviation.
+
+    Spots wider than a pixel count, because averaging along an edge does not remove them.
+    """
+    soft = ndimage.uniform_filter(picture, 3)
+    frame = np.ones(soft.shape, bool)
+    frame[BESIDE:-BESIDE, BESIDE:-BESIDE] = False
+    paper = float(np.median(soft[frame]))  # The part hardly reaches the outer frame.
+    part = ndimage.binary_opening(soft < paper - WHITISH / 2, np.ones((5, 5)))
+    beside = soft[frame & ~ndimage.binary_dilation(part, iterations=3)]
+    below = np.minimum(beside - np.median(beside), 0) if len(beside) else np.zeros(1)
+    # Lettering and dimension lines are no grain, so the darkest twentieth does not count.
+    below = below[below >= np.percentile(below, 5)]
+    return float(np.sqrt(2 * np.mean(below**2)))
 
 
 def outermost(edges: Edges, solid: np.ndarray, axis: int, end: int, last: int) -> float | None:

@@ -19,7 +19,17 @@ from . import result
 from .contours import tidy
 from .match import SAME, DepthError, Fitted, fit_views
 from .result import DepthPoints, Name, Side, Sizes
-from .snap import Edges, Place, Snap, pick, snap_curve, snap_level, snap_outline, soft_extent
+from .snap import (
+    Edges,
+    Place,
+    Snap,
+    pick,
+    snap_curve,
+    snap_level,
+    snap_outline,
+    soft_extent,
+    warnings,
+)
 from .views import View
 
 Pixels = Annotated[float, Field(ge=0, le=100_000, allow_inf_nan=False)]
@@ -246,7 +256,8 @@ class Placed:
         return np.column_stack(placed)
 
     def data(self) -> result.Picture:
-        return self.fitted.data().model_copy(update={"stations": self.stations})
+        found = warnings(self.view, self.fitted.size)
+        return self.fitted.data().model_copy(update={"stations": self.stations, "warnings": found})
 
 
 def height(picture: Placed, line: MarkLine, place: Place) -> float:
