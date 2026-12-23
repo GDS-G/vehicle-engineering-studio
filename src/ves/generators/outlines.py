@@ -27,7 +27,7 @@ from ves.generators.curves import (
     through,
 )
 from ves.generators.inputs import Inputs, MissingInput
-from ves.outline import ACROSS_MM, chords, crossing
+from ves.outline import ACROSS_MM, chords, crossing, curve
 
 Flat = tuple[float, float]
 Place = tuple[float, float, float]
@@ -36,6 +36,7 @@ CUT_MARGIN = 45.0  # Nothing is measured this close to an opening.
 CUT_EDGE = 12.0  # Places on a traced outline may lie closer to it.
 STRETCH = 20.0  # Of the outline, for finding its height at a place.
 TURN = 1.8  # Slope of the plan outline at which nose and tail hand over to the sides.
+MOST_OPENING_POINTS = 120
 MOST_POINTS = 120  # Of one side section. The whole recipe may hold 4096 points.
 RUN_TOLERANCE = 1.0  # The curve through the chosen points stays this close to the traced ones.
 STATIONS = 32  # As many as a recipe allows; even ones, because uneven ones make a loft bulge.
@@ -987,6 +988,51 @@ def _confirm(inputs: Inputs, body: BodyShape, step: str, points: list[Flat], cut
     )
 
 
+def _thinned(line: list[Flat], tolerance: float) -> list[Flat]:
+    """The points of an open line that its straight pieces need to stay this close to it."""
+    (x0, y0), (x1, y1) = line[0], line[-1]
+    size = math.hypot(x1 - x0, y1 - y0)
+    far, at = 0.0, 0
+    for i, (x, y) in enumerate(line[1:-1], 1):
+        away = (
+            abs((x1 - x0) * (y - y0) - (y1 - y0) * (x - x0)) / size
+            if size > 1e-9
+            else math.hypot(x - x0, y - y0)
+        )
+        if away > far:
+            far, at = away, i
+    if far <= tolerance:
+        return [line[0], line[-1]]
+    return _thinned(line[: at + 1], tolerance)[:-1] + _thinned(line[at:], tolerance)
+
+
+def opening_line(line) -> list[Flat]:
+    """A traced opening as it is cut: smooth between its corners, in short straight pieces."""
+    points = [tuple(p) for p in line.points]
+    marks = corners(points, closed=True) if line.corners is None else list(line.corners)
+    if points[0] == points[-1]:
+        points.pop()
+        marks = sorted({i % len(points) for i in marks})
+    if line.view == "plan" and min(abs(p[1]) for p in points) <= ACROSS_MM:
+        # Where a left half ends on the centre plane, the other half goes on.
+        ends = {i for i, p in enumerate(points) if abs(p[1]) <= ACROSS_MM}
+        if min(p[1] for p in points) >= -ACROSS_MM or max(p[1] for p in points) <= ACROSS_MM:
+            marks = sorted({*marks, *ends})
+    if len(points) < 4 or len(marks) == len(points):
+        return points
+    smooth = curve(points, True, marks)[:-1]
+    if crossing(smooth, True) is not None:
+        return points
+    # Thinned in two halves, because a closed line has no two ends.
+    middle = max(range(len(smooth)), key=lambda i: math.dist(smooth[i], smooth[0]))
+    for tolerance in (0.2, 0.5, 1.0, 2.0, 5.0):
+        first = _thinned(smooth[: middle + 1], tolerance)
+        kept = first[:-1] + _thinned([*smooth[middle:], smooth[0]], tolerance)[:-1]
+        if len(kept) <= MOST_OPENING_POINTS:
+            break
+    return kept
+
+
 def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str], set[str]]:
     """A prism for each traced opening, and the views that need no assumed window any more.
 
@@ -998,16 +1044,12 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
     whole_rear = None
     # Those from above come first, because one of them can take the place of the rear window.
     for name, line in sorted(openings, key=lambda item: (item[1].view != "plan", item[0])):
-        points = list(line.points)
-        if points[0] == points[-1]:
-            points.pop()
+        points = opening_line(line)
         step = f"opening-{name}"
         side = {"plan": 1, "front": 0, "rear": 0}.get(line.view)
         if side is not None and max(p[side] for p in points) <= 0:
             # Drawn on the right side alone. It is the same opening as its mirror image.
             points = [(p[0], -p[1]) if side else (-p[0], p[1]) for p in reversed(points)]
-        if len(points) > 200:
-            points = [points[len(points) * i // 200] for i in range(200)]
         a = sum(p[0] for p in points) / len(points)
         b = sum(p[1] for p in points) / len(points)
         wide = traced.half + 80

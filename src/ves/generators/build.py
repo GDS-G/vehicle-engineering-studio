@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import math
+import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -171,16 +173,20 @@ def check_output(blueprint: Blueprint, output: Path):
     """Drawings and sizes of real vehicles must never reach a repository by accident."""
     if output.exists():
         raise GeneratorError("output_exists", f"{output.name} already exists; use a new path")
-    if blueprint.purpose == "synthetic_test":
-        return
-    for folder in output.resolve().parents:
-        if (folder / ".git").exists():
-            raise GeneratorError(
-                "private_output", "Output from a real blueprint must stay outside any Git checkout"
-            )
+    if reason := private_output(blueprint.purpose, output):
+        raise GeneratorError("private_output", reason)
 
 
-def _write(path: Path, data) -> None:
+def private_output(purpose: str, output: Path) -> str | None:
+    """Why this place is refused for what is built from such a blueprint, or None."""
+    if purpose == "synthetic_test":
+        return None
+    if any((folder / ".git").exists() for folder in output.resolve().parents):
+        return "Output from a real blueprint must stay outside any Git checkout"
+    return None
+
+
+def write_json(path: Path, data) -> None:
     path.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", "utf-8", newline="\n")
 
 
@@ -189,9 +195,9 @@ def write_plan(made: Plan, output: Path) -> dict:
     output.mkdir(parents=True)
     (output / "blueprint.json").write_text(blueprint_text(made.blueprint), "utf-8", newline="\n")
     for name, recipe in made.recipes.items():
-        _write(output / f"{name}-recipe.json", recipe)
+        write_json(output / f"{name}-recipe.json", recipe)
     record = made.record()
-    _write(output / "plan.json", record)
+    write_json(output / "plan.json", record)
     return record
 
 
@@ -558,7 +564,7 @@ def _strip_checks(made: Plan) -> list[dict]:
     for i, (first, a) in enumerate(lines):
         for second, b in lines[i + 1 :]:
             if a.view == b.view:
-                left = outlines.apart(a.points, b.points)
+                left = outlines.apart(outlines.opening_line(a), outlines.opening_line(b))
                 name = f"body: material between {first} and {second}"
                 good = left >= LEAST_WALL_MM
                 checks.append(_check(name, good, measured=round(left, 3), at_least=LEAST_WALL_MM))
@@ -680,8 +686,24 @@ def _request(made: Plan, output: Path) -> tuple[dict, dict[str, str]]:
     return request, controls
 
 
-def build(blueprint: Blueprint, output: Path, timeout_s: float = DEFAULT_TIMEOUT_S) -> dict:
-    """Build every part that has its inputs, then measure them together."""
+def _silent(step: str, done: int, total: int) -> None:
+    pass
+
+
+def build(
+    blueprint: Blueprint,
+    output: Path,
+    timeout_s: float = DEFAULT_TIMEOUT_S,
+    *,
+    one_by_one: bool = False,
+    deadline: float = math.inf,
+    progress: Callable[[str, int, int], None] = _silent,
+) -> dict:
+    """Build every part that has its inputs, then measure them together.
+
+    timeout_s limits each part and the measuring, deadline (time.monotonic) all of it together.
+    `one_by_one` keeps the memory of a small computer free.
+    """
     check_purpose(blueprint)
     made = plan(blueprint)
     recipes = {name: load_recipe(data) for name, data in made.recipes.items()}
@@ -689,13 +711,21 @@ def build(blueprint: Blueprint, output: Path, timeout_s: float = DEFAULT_TIMEOUT
     if not recipes:
         raise GeneratorError("nothing_to_build", "No part has the inputs it needs; see plan.json")
 
+    def left() -> float:
+        seconds = min(timeout_s, deadline - time.monotonic())
+        if seconds < 1:
+            raise CadError("timeout", "The time for the whole build is used up")
+        return seconds
+
     def run(name: str):
         try:
-            return run_recipe(recipes[name], output / name, timeout_s=timeout_s)
+            if one_by_one:
+                progress(f"Building the {name}", list(recipes).index(name) + 1, len(recipes) + 3)
+            return run_recipe(recipes[name], output / name, timeout_s=left())
         except CadError as error:
             return error
 
-    with ThreadPoolExecutor(len(recipes)) as pool:
+    with ThreadPoolExecutor(1 if one_by_one else len(recipes)) as pool:
         results = dict(zip(recipes, pool.map(run, recipes), strict=True))
     record["build"] = {
         name: (
@@ -715,8 +745,9 @@ def build(blueprint: Blueprint, output: Path, timeout_s: float = DEFAULT_TIMEOUT
         record["left_out"] |= _missing_checks(counts)
     if built:
         request, controls = _request(made, output)
+        progress("Measuring the parts", len(recipes) + 1, len(recipes) + 3)
         try:
-            found = measure(request, output, timeout_s)
+            found = measure(request, output, left())
         except CadError as error:
             record["measuring_failed"] = error.message
         else:
@@ -740,5 +771,5 @@ def build(blueprint: Blueprint, output: Path, timeout_s: float = DEFAULT_TIMEOUT
     )
     # Every check can pass on what was built while something is still missing from the vehicle.
     record["result"] = ("incomplete" if record["left_out"] else "pass") if good else "fail"
-    _write(output / "report.json", record)
+    write_json(output / "report.json", record)
     return record
