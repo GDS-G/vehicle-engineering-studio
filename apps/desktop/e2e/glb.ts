@@ -6,6 +6,8 @@ type Box = Pick<Instance, 'instance_id' | 'parent_id' | 'transform'> & {
   high: number[];
   /** Indices into the materials of the document. One primitive is written for each. */
   materials?: number[];
+  /** The name of a built part, which stands in place of the instance ID. */
+  name?: string;
 };
 type Fault = { scale?: number; shift?: number; json?: object; /** Changes in a second JSON chunk. */ second?: object };
 
@@ -30,13 +32,14 @@ export function glb(boxes: Box[], { scale = 1, shift = 0, json = {}, second }: F
   const document = {
     asset: { version: '2.0' },
     ...{ scene: 0, scenes: [{ nodes: children(null) }] },
-    nodes: boxes.map(({ instance_id, transform }, mesh) => {
+    nodes: boxes.map(({ instance_id, transform, name }, mesh) => {
       const [x, y, z] = transform.translation_mm;
       const [i, j, k, w] = transform.rotation_xyzw;
       const inside = children(instance_id);
       return {
         ...{ mesh, translation: toFile([x + shift, y, z]), rotation: [i, k, -j, w] },
-        ...{ extras: { ves_instance_id: instance_id }, ...(inside.length && { children: inside }) },
+        ...(name ? { name, extras: { ves_part: name } } : { extras: { ves_instance_id: instance_id } }),
+        ...{ ...(inside.length && { children: inside }) },
       };
     }),
     meshes: boxes.map(({ materials = [undefined] }, i) => ({

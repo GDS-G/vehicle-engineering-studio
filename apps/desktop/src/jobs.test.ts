@@ -1,4 +1,5 @@
-import { expect, test } from 'vitest';
+import { filesOf, readReport, verdict } from './useBuild';
+import { describe, expect, it, test } from 'vitest';
 import { jobBody, type JobData } from './api';
 import { longerLimit, readRecipe } from './useJobs';
 
@@ -31,4 +32,34 @@ test('only a job stopped by its time limit is offered a longer one, up to an hou
   expect(job(600, 'worker_crashed')).toBeNull();
   expect(job(600, 'timeout', 'mock')).toBeNull();
   expect(job(600, 'timeout', 'cad-recipe', 'queued')).toBeNull();
+});
+
+describe('the report of a build', () => {
+  const job = (checks?: string, names: string[] = []) =>
+    ({ checks, artifacts: names.map((name) => ({ name })) }) as unknown as JobData;
+
+  it('survives anything, and never turns it into a passed check', () => {
+    for (const value of [null, 5, 'x', [], {}, { parts: 5, checks: {}, views: [null], files: [1] }, { parts: [null, { name: 3 }] }]) {
+      const report = readReport(value);
+      expect([report.parts, report.checks, report.views, report.files]).toEqual([[], [], [], {}]);
+      expect(verdict(job(), report).result).toBeNull();
+    }
+    const odd = readReport({ parts: [{ name: 'a', built: 'yes', result: 'ok', checks: [{ check: 'c', result: 'ok', measured: 'much' }, {}] }] });
+    expect(odd.parts[0]).toMatchObject({ title: 'a', built: false, result: null });
+    expect(odd.parts[0].checks).toEqual([{ sentence: 'c', part: null, field: null, result: 'not_measured', numbers: '' }]);
+  });
+
+  it('believes a failed check more than the summary', () => {
+    const report = readReport({ checks: [{ sentence: 'a', result: 'fail' }] });
+    expect(verdict(job('pass'), report)).toEqual({ result: 'fail', words: 'Built, 1 check failed.' });
+    expect(verdict(job('fail'), readReport({})).words).toBe('Built, but a check failed.');
+    expect(verdict(job('incomplete'), readReport({})).result).toBe('incomplete');
+    expect(verdict(job('pass'), readReport({})).result).toBe('pass');
+  });
+
+  it('puts the CAD file of the whole vehicle first, and keeps files it does not know', () => {
+    const report = readReport({ parts: [{ name: 'b', title: 'Body', files: { step: 'b.step' } }] });
+    const files = filesOf(job('pass', ['x.bin', 'b.step', 'vehicle.glb', 'assembly.step']), report);
+    expect(files.map((f) => f.name)).toEqual(['assembly.step', 'vehicle.glb', 'b.step', 'x.bin']);
+  });
 });

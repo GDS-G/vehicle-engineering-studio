@@ -21,6 +21,7 @@ import { remember } from './recent';
 import type { OutlineEvent, Pick, SceneState, StudioScene, View } from './scene';
 import { useSpec, type TracedSizes } from './SpecForm';
 import { Tree } from './Tree';
+import { useBuild } from './useBuild';
 import { useExport } from './useExport';
 import { drawn as drawnLine, undoKey, useOutline, useSave, type OutlineEditor } from './useOutlines';
 import { draftValue, useProject } from './useProject';
@@ -46,6 +47,8 @@ export function Studio({ projectId, hold, onClose }: Props) {
   const { latest, past, shown: data, draft } = state;
   const exports = useExport(projectId, state.setNotice);
   const { opened } = exports;
+  const build = useBuild(state, exports.close);
+  const built = build.opened;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [isolated, setIsolated] = useState<string | null>(null);
@@ -84,7 +87,8 @@ export function Studio({ projectId, hold, onClose }: Props) {
   const asked = useRef<Partial<Record<FixedView, number>>>({});
 
   const project = data?.project;
-  const assembly = project?.assembly ?? EMPTY;
+  // While a build is shown, its parts take the place of the project's in the tree and the view.
+  const assembly = built?.assembly ?? project?.assembly ?? EMPTY;
   const instances = assembly.instances;
   const selected = instances.find((i) => i.instance_id === selectedId);
   const nameOf = useCallback(
@@ -98,8 +102,14 @@ export function Studio({ projectId, hold, onClose }: Props) {
   useEffect(() => {
     document.title = project ? `${project.name} · Vehicle Engineering Studio` : 'Vehicle Engineering Studio';
   }, [project]);
-  // A measurement belongs to the revision it was taken on.
-  useEffect(() => setPoints([]), [project?.revision]);
+  // A measurement belongs to the revision or build it was taken on.
+  useEffect(() => setPoints([]), [project?.revision, built]);
+  // The parts of a build and those of the project have nothing in common.
+  useEffect(() => {
+    setSelectedId(null);
+    showAll();
+    scene.current?.fit();
+  }, [built]);
   // A new part can surround the camera, so show everything. The viewport's own effect runs before
   // this one, so the scene already has the part.
   useEffect(() => {
@@ -142,7 +152,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
     );
   }, [instances, hidden, isolated]);
 
-  const preview = !past && draft ? draftValue(draft) : null;
+  const preview = !past && !built && draft ? draftValue(draft) : null;
   const previewKey = preview?.join();
   const tracedLine = useMemo<SceneState['outline']>(() => {
     if (!flatView || !drawingOpen) return undefined;
@@ -175,7 +185,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
   const sceneState = useMemo<SceneState>(
     () => ({
       assembly,
-      shapes: opened?.shapes,
+      shapes: built?.shapes ?? opened?.shapes,
       selectedId,
       shown,
       explode: drawn ? 0 : explode, // An exploded model cannot be compared with a drawing.
@@ -187,7 +197,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
       outline: tracedLine,
     }),
     // eslint-disable-next-line -- previewKey stands for the preview values
-    [assembly, opened, selectedId, shown, explode, ortho, previewKey, draft?.instanceId, measuring, points, view, drawn, drawingTask, tracedLine],
+    [assembly, built, opened, selectedId, shown, explode, ortho, previewKey, draft?.instanceId, measuring, points, view, drawn, drawingTask, tracedLine],
   );
 
   const onPick = useCallback(
@@ -316,6 +326,19 @@ export function Studio({ projectId, hold, onClose }: Props) {
     setHidden(new Set());
     setIsolated(null);
   }
+  /** From something a build lacks to the input that solves it. */
+  function goTo(field: string) {
+    if (past) void state.view(null);
+    if (field.startsWith('outline:')) {
+      setDrawingOpen(true);
+      return look(field === 'outline:plan' ? 'top' : 'left');
+    }
+    setSelectedId(null);
+    if (!spec.form) spec.start();
+    // The form appears first. One track in the specification has two inputs.
+    const id = `spec-${field === 'track_mm' ? 'front_track_mm' : field}`;
+    setTimeout(() => document.getElementById(id)?.focus());
+  }
   function look(view: View) {
     if (view !== 'iso') setOrtho(true);
     // Wait for the projection change to reach the scene.
@@ -384,7 +407,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
 
   const delta = points.length === 2 ? points[1].point.map((v, i) => v - points[0].point[i]) : null;
   const originOf = (): Vec3 | null => (selected ? sceneOrigin(assembly, selected.instance_id) : null);
-  const unexported = opened ? instances.filter((i) => !shapeOf(opened.shapes, i)).length : 0;
+  const unexported = opened && !built ? instances.filter((i) => !shapeOf(opened.shapes, i)).length : 0;
   const concealed = instances.length - shown.size;
 
   return (
@@ -421,7 +444,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
 
       <Tree
         assembly={assembly}
-        findings={data.findings}
+        findings={built ? [] : data.findings}
         selectedId={selectedId}
         shown={shown}
         hidden={hidden}
@@ -480,17 +503,28 @@ export function Studio({ projectId, hold, onClose }: Props) {
               onOutline={onOutline}
               onKey={(event) => Boolean(flatView && editing && outlineKey(event, flatView, editor))}
               onView={setView}
-              onBroken={exports.fail}
+              onBroken={built ? build.fail : exports.fail}
               nameOf={nameOf}
             />
             {(instances.length > 0 || drawn) && (
               <p className="legend">
-                {instances.length > 0 && !opened && <b>Placeholder solids</b>}
-                {instances.length > 0 && !opened && `${drawn ? ', ' : ' drawn from part bounds, '}not real geometry. `}
+                {instances.length > 0 && !opened && !built && <b>Placeholder solids</b>}
+                {instances.length > 0 && !opened && !built && `${drawn ? ', ' : ' drawn from part bounds, '}not real geometry. `}
                 {drawn ? 'View fixed for the drawing.' : 'Grid 500 mm.'}
               </p>
             )}
-            {opened && (
+            {built && (
+              <div className="export" role="status" aria-label="Build in the view">
+                <b>PRELIMINARY TEST</b>
+                <span>Build of revision {built.revision}.</span>
+                <span className={built.result === 'pass' ? undefined : 'warn'}>{built.words}</span>
+                {project.revision !== built.revision && (
+                  <span className="warn">The window is at revision {project.revision}, not the one that was built.</span>
+                )}
+                <button onClick={build.close}>Show project</button>
+              </div>
+            )}
+            {opened && !built && (
               <div className="export" role="status" aria-label="Export in the view">
                 {opened.preliminary > 0 && (
                   <>
@@ -580,7 +614,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
             </DrawingPanel>
           )}
         </div>
-        {instances.length === 0 && !past && !drawn && (
+        {instances.length === 0 && !past && !drawn && !built && (
           <div className="start">
             <h2>{state.loading ? 'Loading the synthetic sample' : 'This project has no parts yet'}</h2>
             {state.loading && state.busy ? (
@@ -621,7 +655,10 @@ export function Studio({ projectId, hold, onClose }: Props) {
         selectedId={selectedId}
         onSelect={setSelectedId}
         onPlaced={() => setPlaced((n) => n + 1)}
-        exports={exports}
+        exports={{ ...exports, show: (job) => (build.close(), exports.show(job)) }}
+        build={build}
+        unsaved={unsaved}
+        onField={goTo}
       />
 
       <footer className="statusbar">
