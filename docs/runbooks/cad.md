@@ -199,7 +199,8 @@ each of these steps VES compares the result with the inputs, without using anoth
 
 - About 1,000 points spread through the bounds of the inputs, and pairs of points 0.0137 mm to either
   side of each face of the inputs and of the result, at least four pairs per face. The seed is fixed, so a run repeats exactly.
-- Pairs of points at four places along each edge of the inputs, two of them close to its ends. Points that no
+- Pairs of points at four places along each edge of the inputs, two of them close to its ends, each moved a little
+  sideways because a face of another input often runs through an edge. Points that no
   other input can hold are left out.
 - Each point is inside or outside by counting surface crossings along a ray. The ray starts 1 mm behind the
   point, because the kernel can miss a crossing at the very start. A difference counts only if a vote of 15 new rays repeats it.
@@ -221,7 +222,7 @@ on a sample point falling into the contact. The table simulates a tool that the 
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Corner of a turned block | 100% | 100% | 100% | 100% | 100% | 100% | 100% |
 | Ridge of a turned bar | 100% | 100% | 100% | 100% | 100% | 100% | 100% |
-| Round rod lying on the face | 85% | 100% | 100% | 100% | 100% | 100% | 100% |
+| Round rod lying on the face | 90% | 100% | 100% | 100% | 100% | 100% | 100% |
 | Ball a tenth as large as the block | 5% | 45% | 65% | 95% | 100% | 100% | 100% |
 | Ball as large as the block | 0% | 15% | 45% | 65% | 100% | 100% | 100% |
 | The same ball, block with 36 holes | 0% | 5% | 10% | 15% | 30% | 70% | 100% |

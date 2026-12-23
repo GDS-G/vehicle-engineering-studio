@@ -395,9 +395,9 @@ def _beside_edges(solid: Solid, rng: random.Random):
                 near = min(0.01, 2 * CHECK_OFFSET_MM / max(edge.length, 1e-9))
                 parts = [near, 1 - near, *(rng.random() for _ in range(CHECK_EDGE_POINTS))]
                 at = [first + (last - first) * part for part in parts]
-                found[edge] = [(t, _xyz(curve.Value(t))) for t in at]
+                found[edge] = [(t, _xyz(curve.Value(t)), _tangent(curve, t)) for t in at]
             on_face = BRepAdaptor_Curve2d(edge.wrapped, face.wrapped)
-            for i, (t, _) in enumerate(found[edge]):
+            for i, (t, _, _) in enumerate(found[edge]):
                 uv, at, du, dv = on_face.Value(t), gp_Pnt(), gp_Vec(), gp_Vec()
                 surface.D1(uv.X(), uv.Y(), at, du, dv)
                 normal = du.Crossed(dv)
@@ -412,8 +412,20 @@ def _beside_edges(solid: Solid, rng: random.Random):
         if normal.Magnitude() < 0.1:  # the faces fold back on each other
             continue
         normal.Normalize()
+        _, at, tangent = found[edge][i]
+        across = normal.Crossed(tangent)
         for side in (-CHECK_OFFSET_MM, CHECK_OFFSET_MM):
-            yield tuple(a + side * b for a, b in zip(found[edge][i][1], _xyz(normal), strict=True))
+            # A tool's face often runs through an edge, halfway between its faces. A point exactly
+            # on that face is neither inside nor outside, so move it off by a random part.
+            aside = CHECK_OFFSET_MM * rng.uniform(0.1, 0.4) * rng.choice((-1, 1))
+            move = normal.Multiplied(side).Added(across.Multiplied(aside))
+            yield tuple(a + b for a, b in zip(at, _xyz(move), strict=True))
+
+
+def _tangent(curve, t: float) -> gp_Vec:
+    at, along = gp_Pnt(), gp_Vec()
+    curve.D1(t, at, along)
+    return along.Normalized() if along.Magnitude() > 1e-12 else gp_Vec()
 
 
 def _check_boolean(op: str, target: list[Solid], tools: list[Solid], result: list[Solid]) -> bool:
