@@ -12,7 +12,7 @@
     "historical_foundation_log": "https://docs.google.com/document/d/1la1u2iZ5Ukqm0HShbnZi2m_RDPjhLlUNKnL4yO3KN_g/edit"
   },
   "repository": "GDS-G/vehicle-engineering-studio",
-  "accepted_main": "c0cad12ff13e66a2d2a64591412d3dcc50af6577",
+  "accepted_main": "01b2b860532fb98d4440e3f3be523c6b6a395963",
   "contributors": [
     "codex",
     "claude"
@@ -649,13 +649,13 @@
         "M02",
         "M03"
       ],
-      "status": "in_progress",
+      "status": "merged",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/tooling/ves-0011-integration",
       "base_branch": "main",
       "base_sha": "c0cad12ff13e66a2d2a64591412d3dcc50af6577",
-      "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "source_sha": "9b628bb8799b4cfe8752ac05af609bf16d32f3cd",
       "issue": null,
       "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/13",
       "dependencies": [
@@ -676,7 +676,7 @@
         "VES-0009",
         "VES-0010"
       ],
-      "active_claim": true,
+      "active_claim": false,
       "claim_id": "CLAIM-VES-0011-CLAUDE-2026-12-23",
       "permitted_paths": [
         "docs/architecture.md",
@@ -691,7 +691,7 @@
         "docs/runbooks/development-coordination.md"
       ],
       "protected_paths": [],
-      "next_action": "Merge PR 13 to main, then create the parent branches."
+      "next_action": "None. Merged to main through PR 13."
     },
     {
       "id": "VES-0012",
@@ -701,19 +701,19 @@
         "M02",
         "M03"
       ],
-      "status": "in_progress",
+      "status": "merged",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/core/ves-0012-generator-jobs",
       "base_branch": "claude/core/parent",
       "base_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
-      "source_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
+      "source_sha": "dba51d5e37eb1d1841b69074ab3d1e5c07c721c2",
       "issue": null,
       "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/14",
       "dependencies": [
         "VES-0011"
       ],
-      "active_claim": true,
+      "active_claim": false,
       "claim_id": "CLAIM-VES-0012-CLAUDE-2026-12-23",
       "permitted_paths": [
         "src/ves/process.py",
@@ -732,7 +732,8 @@
         "tests/test_core.py",
         "tests/test_adapters.py",
         "docs/adr/007-durable-jobs.md",
-        "docs/runbooks/cad.md"
+        "docs/runbooks/cad.md",
+        "apps/desktop/src/contracts.gen.ts"
       ],
       "protected_paths": [
         "uv.lock",
@@ -741,7 +742,7 @@
         "workers/",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Fix J14-1 to J14-6, then VES-0005 retest and merge into the parent."
+      "next_action": "None. Merged into claude/core/parent through PR 14."
     },
     {
       "id": "VES-0013",
@@ -794,16 +795,16 @@
       "reviewer": null,
       "branch": "claude/tooling/parent",
       "base_branch": "main",
-      "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
-      "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "base_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
+      "source_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
       "issue": null,
       "pr": null,
       "dependencies": [
         "VES-0011"
       ],
       "integrates": [],
-      "active_claim": false,
-      "claim_id": null,
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0014-CLAUDE-2026-12-23",
       "permitted_paths": [
         "docs/architecture.md",
         "docs/runbooks/operators.md",
@@ -822,7 +823,7 @@
         "CLAUDE.md"
       ],
       "protected_paths": [],
-      "next_action": "Collect reviewed children, then merge to main."
+      "next_action": "Keep shared documents and the register current, then merge to main."
     },
     {
       "id": "VES-0015",
@@ -837,8 +838,8 @@
       "reviewer": null,
       "branch": "claude/core/parent",
       "base_branch": "main",
-      "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
-      "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "base_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
+      "source_sha": "3d217dba0c5fe8ad6acb9db355ee65a2de80cc73",
       "issue": null,
       "pr": null,
       "dependencies": [
@@ -848,11 +849,11 @@
         "VES-0012",
         "VES-0020"
       ],
-      "active_claim": false,
-      "claim_id": null,
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0015-CLAUDE-2026-12-23",
       "permitted_paths": [],
       "protected_paths": [],
-      "next_action": "Collect reviewed children, then merge to main."
+      "next_action": "Merge main in, record a checkpoint and open the pull request into main."
     },
     {
       "id": "VES-0016",
@@ -867,8 +868,8 @@
       "reviewer": null,
       "branch": "claude/mesh/parent",
       "base_branch": "main",
-      "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
-      "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "base_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
+      "source_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
       "issue": null,
       "pr": null,
       "dependencies": [
@@ -877,8 +878,8 @@
       "integrates": [
         "VES-0013"
       ],
-      "active_claim": false,
-      "claim_id": null,
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0016-CLAUDE-2026-12-23",
       "permitted_paths": [],
       "protected_paths": [],
       "next_action": "Collect reviewed children, then merge to main."
@@ -896,8 +897,8 @@
       "reviewer": null,
       "branch": "claude/desktop/parent",
       "base_branch": "main",
-      "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
-      "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "base_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
+      "source_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
       "issue": null,
       "pr": null,
       "dependencies": [
@@ -906,8 +907,8 @@
       "integrates": [
         "VES-0021"
       ],
-      "active_claim": false,
-      "claim_id": null,
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0017-CLAUDE-2026-12-23",
       "permitted_paths": [],
       "protected_paths": [],
       "next_action": "Collect reviewed children, then merge to main."
@@ -924,8 +925,8 @@
       "reviewer": null,
       "branch": "claude/cad/parent",
       "base_branch": "main",
-      "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
-      "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "base_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
+      "source_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
       "issue": null,
       "pr": null,
       "dependencies": [
@@ -934,8 +935,8 @@
       "integrates": [
         "VES-0022"
       ],
-      "active_claim": false,
-      "claim_id": null,
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0018-CLAUDE-2026-12-23",
       "permitted_paths": [],
       "protected_paths": [],
       "next_action": "Collect reviewed children, then merge to main."
@@ -952,8 +953,8 @@
       "reviewer": null,
       "branch": "claude/qa/parent",
       "base_branch": "main",
-      "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
-      "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "base_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
+      "source_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
       "issue": null,
       "pr": null,
       "dependencies": [
@@ -962,8 +963,8 @@
       "integrates": [
         "VES-0023"
       ],
-      "active_claim": false,
-      "claim_id": null,
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0019-CLAUDE-2026-12-23",
       "permitted_paths": [],
       "protected_paths": [],
       "next_action": "Collect reviewed children, then merge to main."
@@ -1016,7 +1017,7 @@
         "M02",
         "M07"
       ],
-      "status": "ready",
+      "status": "claimed",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/desktop/ves-0021-project-picker",
@@ -1028,8 +1029,8 @@
       "dependencies": [
         "VES-0012"
       ],
-      "active_claim": false,
-      "claim_id": null,
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0021-CLAUDE-2026-12-23",
       "permitted_paths": [
         "apps/desktop/",
         "docs/runbooks/desktop.md",
@@ -1041,17 +1042,17 @@
         "src/",
         "contracts/"
       ],
-      "next_action": "Start after the VES-0012 lists reach the desktop parent."
+      "next_action": "Create the child when the VES-0012 lists reach the desktop parent."
     },
     {
       "id": "VES-0022",
-      "title": "Clearance and interference checks between solids",
+      "title": "Solid fit checks and reliable curved intersections",
       "system": "cad",
       "milestones": [
         "M02",
         "M03"
       ],
-      "status": "ready",
+      "status": "claimed",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/cad/ves-0022-solid-fit-checks",
@@ -1063,12 +1064,15 @@
       "dependencies": [
         "VES-0006"
       ],
-      "active_claim": false,
-      "claim_id": null,
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0022-CLAUDE-2026-12-23",
       "permitted_paths": [
         "src/ves/cad/fit.py",
         "tests/cad/test_cad_fit.py",
-        "docs/runbooks/cad.md"
+        "docs/runbooks/cad.md",
+        "src/ves/cad/kernel.py",
+        "tests/cad/test_cad_operations.py",
+        "src/ves/cad/job.py"
       ],
       "protected_paths": [
         "uv.lock",
@@ -1076,7 +1080,7 @@
         "contracts/",
         "src/ves/jobs.py"
       ],
-      "next_action": "Measure gaps and overlap between placed synthetic parts. Start after VES-0012 releases src/ves/cad/."
+      "next_action": "Create the child when VES-0012 reaches the CAD parent. Fix C23-1 in kernel.py first, then measure gaps and overlap."
     },
     {
       "id": "VES-0023",
