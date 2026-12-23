@@ -8,6 +8,7 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { createServer, preview } from 'vite';
+import { apiUrl } from '../sidecar/ready.mjs';
 
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const repo = path.resolve(app, '../..');
@@ -51,10 +52,10 @@ const url = await new Promise((resolve) => {
     stop(1);
   }, 40_000);
   createInterface({ input: sidecar.stderr }).on('line', (line) => {
-    const found = /running on (http:\/\/127\.0\.0\.1:\d+)/.exec(line);
+    const found = apiUrl(line);
     if (found) {
       clearTimeout(slow);
-      resolve(found[1]);
+      resolve(found);
     }
     recent.push(line);
     if (recent.length > 20) recent.shift();

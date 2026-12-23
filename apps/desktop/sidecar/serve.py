@@ -7,31 +7,12 @@ crash, the pipe closes and the API stops, so no server with a live token is left
 import os
 import sys
 import threading
-import time
 
 from ves.cli import main
 
 
-def wait_for_parent():
-    if sys.platform != "win32":
-        sys.stdin.buffer.read()
-        return
-    # On Windows a blocked read holds the pipe, and any other call that touches stdin waits for it.
-    # Peeking returns at once, and fails when the parent has closed its end.
-    import _winapi
-    import msvcrt
-
-    pipe = msvcrt.get_osfhandle(sys.stdin.fileno())
-    try:
-        while True:
-            _winapi.PeekNamedPipe(pipe, 0)
-            time.sleep(0.5)
-    except OSError:
-        return
-
-
 def exit_with_parent():
-    wait_for_parent()
+    sys.stdin.buffer.read()
     os._exit(0)  # SQLite transactions are atomic, so stopping mid-write leaves the old revision.
 
 

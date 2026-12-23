@@ -4,11 +4,22 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, it } from 'vitest';
+import { apiUrl } from './ready.mjs';
 
 const repo = path.resolve(import.meta.dirname, '../../..');
 const python =
   process.env.VES_PYTHON ??
   path.join(repo, process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python');
+
+it('finds the address in plain and coloured logs', () => {
+  const line = 'INFO:     Uvicorn running on http://127.0.0.1:50095 (Press CTRL+C to quit)';
+  // Logged by CI on Windows.
+  const coloured =
+    '\x1b[32mINFO\x1b[0m:     Uvicorn running on \x1b[1mhttp://127.0.0.1:50095\x1b[0m (Press CTRL+C to quit)';
+  expect(apiUrl(line)).toBe('http://127.0.0.1:50095');
+  expect(apiUrl(coloured)).toBe('http://127.0.0.1:50095');
+  expect(apiUrl('INFO:     Application startup complete.')).toBeUndefined();
+});
 
 // Runs serve.py as usual, but prints every thread's stack if the API is still up after 15 seconds.
 const TRACED = [
@@ -38,8 +49,8 @@ it('starts the API and stops it when the parent closes the pipe', { timeout: 45_
   try {
     const ready = new Promise<string>((resolve) => {
       child.stderr.on('data', () => {
-        const found = /running on (http:\/\/127\.0\.0\.1:\d+)/.exec(log);
-        if (found) resolve(found[1]);
+        const found = apiUrl(log.slice(0, log.lastIndexOf('\n') + 1));
+        if (found) resolve(found);
       });
     });
     const url = await within('did not start', ready);

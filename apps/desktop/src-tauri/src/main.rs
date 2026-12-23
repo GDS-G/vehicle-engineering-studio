@@ -32,6 +32,15 @@ fn python(repo: &Path) -> PathBuf {
     std::env::var_os("VES_PYTHON").map(PathBuf::from).unwrap_or_else(|| repo.join(bundled))
 }
 
+/// Finds the API address in one line of its log. On Windows the line can contain colour codes around
+/// the address, because Python treats the null device used for stdout as a terminal.
+fn api_url(line: &str) -> Option<String> {
+    const HOST: &str = "http://127.0.0.1:";
+    let rest = &line[line.find(HOST)? + HOST.len()..];
+    let end = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
+    (end > 0).then(|| format!("{HOST}{}", &rest[..end]))
+}
+
 /// Starts the API and reports its address once. Then keeps reading its log until it stops,
 /// because a full pipe would block the API.
 fn run_sidecar(data: PathBuf) -> Result<(), String> {
@@ -65,8 +74,7 @@ fn run_sidecar(data: PathBuf) -> Result<(), String> {
 
     let mut last = String::new();
     for line in BufReader::new(log).lines().map_while(Result::ok) {
-        if let Some(at) = line.find("http://127.0.0.1:") {
-            let url = line[at..].split_whitespace().next().unwrap_or_default().to_owned();
+        if let Some(url) = api_url(&line) {
             let agent = ureq::Agent::config_builder()
                 .http_status_as_error(false)
                 .proxy(None) // The token must never go to a system proxy.
@@ -149,4 +157,19 @@ fn main() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::api_url;
+
+    #[test]
+    fn finds_the_address_in_plain_and_coloured_logs() {
+        let expected = Some("http://127.0.0.1:50095".to_string());
+        assert_eq!(api_url("Uvicorn running on http://127.0.0.1:50095 (Press CTRL+C)"), expected);
+        // Logged by CI on Windows.
+        let coloured = "Uvicorn running on \x1b[1mhttp://127.0.0.1:50095\x1b[0m (Press CTRL+C)";
+        assert_eq!(api_url(coloured), expected);
+        assert_eq!(api_url("Application startup complete."), None);
+    }
 }
