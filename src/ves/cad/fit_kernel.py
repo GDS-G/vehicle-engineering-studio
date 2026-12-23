@@ -10,12 +10,16 @@ import math
 from pathlib import Path
 
 import numpy as np
-from build123d import Compound, Shape, Solid, import_brep
+from build123d import Compound, Shape, Solid, Vector, import_brep
 from OCP.BRep import BRep_Tool
+from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy, BRepBuilderAPI_MakeVertex
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
-from OCP.gp import gp_Pnt
+from OCP.BRepTools import BRepTools
+from OCP.gp import gp_Pnt, gp_Pnt2d
+from OCP.IntTools import IntTools_FClass2d
+from OCP.TopAbs import TopAbs_OUT
 from OCP.TopLoc import TopLoc_Location
 from scipy.spatial import cKDTree
 
@@ -27,6 +31,9 @@ STARTS = 12
 ROWS, PAIRS = 500, 20_000  # triangles compared at once, to bound the memory
 FULL_PAIRS = 1_000_000  # after this many, only pairs that could disprove the kernel's gap count
 INSIDE_RELATIVE = 1e-6
+SEAM_CLIMB = 20
+SEAM_DEVIATION = 1e-3  # of the largest chosen face; the points lie on the exact faces
+SEAM_POINTS = 1000  # about; each one costs a search over the whole other part
 
 
 class _MeshFace:
@@ -290,12 +297,148 @@ def measure_solids(first: list[Solid], second: list[Solid]) -> dict:
     }
 
 
-def _load(path: Path, part) -> list[Solid]:
+def _chosen_faces(solids: list[Solid], rule) -> list:
+    chosen = []
+    for face in (face for solid in solids for face in solid.faces()):
+        box = face.bounding_box()
+        low, high = tuple(box.min), tuple(box.max)
+        if all(
+            a - 1e-6 <= b and c <= d + 1e-6
+            for a, b, c, d in zip(rule.minimum_mm, low, high, rule.maximum_mm, strict=True)
+        ):
+            if rule.facing is None or face.normal_at().get_angle(Vector(*rule.facing)) <= 45:
+                chosen.append(face)
+    if len(chosen) != rule.expected_count:
+        raise CadError(
+            "face_selection", f"Selected {len(chosen)} faces; expected {rule.expected_count}"
+        )
+    return chosen
+
+
+def _split(corners, longest: float):
+    """Halve the longest side of each triangle until none is longer. A corner is x, y, z, u, v."""
+    done = []
+    while len(corners):
+        sides = np.roll(corners, -1, 1)[..., :3] - corners[..., :3]
+        lengths = np.linalg.norm(sides, axis=2)
+        long = lengths.max(1) > longest
+        done.append(corners[~long])
+        corners, first = corners[long], lengths[long].argmax(1)
+        rows = np.arange(len(corners))
+        a, b, c = (corners[rows, (first + i) % 3] for i in range(3))
+        middle = (a + b) / 2
+        corners = np.concatenate([np.stack(t, 1) for t in ((a, middle, c), (middle, b, c))])
+        if sum(map(len, done)) + len(corners) > 4 * SEAM_POINTS:
+            return None
+    return np.concatenate(done)
+
+
+def _seam_grid(faces: list) -> tuple[list, float]:
+    """Points on each face, and how far any place on the faces can be from the nearest one.
+
+    A triangle with longest side s lies within s / sqrt(3) of its corners. The mesh deviation and
+    the way from a flat triangle to the exact face come on top.
+    """
+    size, meshes = max(face.bounding_box().diagonal for face in faces), []
+    for face in faces:
+        copy = Shape.cast(BRepBuilderAPI_Copy(face.wrapped).Shape())
+        BRepMesh_IncrementalMesh(copy.wrapped, SEAM_DEVIATION * size, False, 0.5, False)
+        place = TopLoc_Location()
+        mesh = BRep_Tool.Triangulation_s(copy.wrapped, place)
+        if mesh is None or not mesh.NbTriangles() or not mesh.HasUVNodes():
+            return [], 0.0
+        move, count = place.Transformation(), range(1, mesh.NbNodes() + 1)
+        nodes = np.array(
+            [
+                (
+                    *kernel._xyz(mesh.Node(i).Transformed(move)),
+                    mesh.UVNode(i).X(),
+                    mesh.UVNode(i).Y(),
+                )
+                for i in count
+            ]
+        )
+        corners = np.array([mesh.Triangle(i + 1).Get() for i in range(mesh.NbTriangles())]) - 1
+        meshes.append((copy, nodes[corners], max(mesh.Deflection(), SEAM_DEVIATION * size)))
+
+    def split(longest):
+        found = []
+        for copy, corners, off in meshes:
+            if (parts := _split(corners, longest)) is None:
+                return None
+            found.append((copy, parts, np.unique(parts.reshape(-1, 5).round(9), axis=0), off))
+        return found
+
+    longest = size
+    grid = split(longest)
+    while grid and (finer := split(longest / 1.2)):
+        if sum(len(nodes) for *_, nodes, _ in finer) > SEAM_POINTS:
+            break
+        grid, longest = finer, longest / 1.2
+    points, reach = [], 0.0
+    for copy, parts, nodes, off in grid or ():
+        surface, apart = BRepAdaptor_Surface(copy.wrapped), 0.0
+        trim = IntTools_FClass2d(copy.wrapped, 1e-7)
+        for node in nodes:
+            u, v = (float(x) for x in node[3:])
+            at = kernel._xyz(surface.Value(u, v))
+            if trim.Perform(gp_Pnt2d(u, v)) == TopAbs_OUT:  # the mesh cuts across a curved edge
+                _, (_, at) = _distance(_vertex(at), copy.wrapped)
+            apart = max(apart, math.dist(at, node[:3]))
+            points.append((copy, surface, (u, v), at))
+        sides = np.linalg.norm(np.roll(parts, -1, 1)[..., :3] - parts[..., :3], axis=2)
+        reach = max(reach, sides.max() / math.sqrt(3) + off + apart)
+    return points, float(reach)
+
+
+def measure_seam(faces: list, others: list[Solid], limit: float | None, overlap: bool) -> dict:
+    """Distances from the faces to the skin: smallest, largest and where, by points."""
+    points, reach = _seam_grid(faces)
+    if not points:
+        return {"reason": "A chosen face could not be meshed, so nothing was measured"}
+    skin = Compound([face for solid in others for face in solid.faces()])
+    distances = [_distance(_vertex(at), skin.wrapped)[0] for *_, at in points]
+    best = max(range(len(points)), key=distances.__getitem__)
+    largest, (copy, surface, (u, v), at) = distances[best], points[best]
+    # The largest distance can lie between the points, so climb from the best one.
+    trim = IntTools_FClass2d(copy.wrapped, 1e-7)
+    u0, u1, v0, v1 = BRepTools.UVBounds_s(copy.wrapped)
+    step = np.array((u1 - u0, v1 - v0)) / math.sqrt(len(points))
+    for _ in range(SEAM_CLIMB):
+        moved = False
+        for du, dv in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            x, y = u + du * step[0], v + dv * step[1]
+            if trim.Perform(gp_Pnt2d(x, y)) == TopAbs_OUT:
+                continue
+            there = kernel._xyz(surface.Value(x, y))
+            distance = _distance(_vertex(there), skin.wrapped)[0]
+            if distance > largest:
+                largest, u, v, at, moved = distance, x, y, there, True
+        if not moved:
+            step = step / 2
+    return {
+        "smallest_mm": min(distances),
+        "largest_mm": largest,
+        "largest_at_mm": at,
+        "points": len(points),
+        "reach_mm": reach,
+        "within_limit": None if limit is None else not overlap and largest <= limit,
+    }
+
+
+def _load(path: Path, part, rule=None) -> tuple[list[Solid], list]:
     shape = import_brep(path)
     kernel.compare(part.measured.model_dump(), kernel.measure(shape))
-    return list(shape.moved(kernel.location(part.placement)).solids())
+    place = kernel.location(part.placement)
+    chosen = _chosen_faces(shape.solids(), rule) if rule else []
+    return list(shape.moved(place).solids()), [face.moved(place) for face in chosen]
 
 
 def measure(request, path_a: Path, path_b: Path) -> dict:
-    first, second = _load(path_a, request.a), _load(path_b, request.b)
-    return {"kernel": kernel._kernel_version(), "result": measure_solids(first, second)}
+    seam = request.seam
+    first, _ = _load(path_a, request.a)
+    second, faces = _load(path_b, request.b, seam and seam.faces_b)
+    result = measure_solids(first, second)
+    if seam:
+        result["seam"] = measure_seam(faces, first, seam.limit_mm, result["overlap_mm3"] > 0)
+    return {"kernel": kernel._kernel_version(), "result": result}

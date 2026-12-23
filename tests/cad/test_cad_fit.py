@@ -10,7 +10,7 @@ import pytest
 
 from ves.assembly import Transform
 from ves.cad import CadError
-from ves.cad.fit import FitMeasurement, measure_fit
+from ves.cad.fit import FitMeasurement, Seam, SeamMeasurement, measure_fit
 from ves.cad.fixtures import fixture_text
 from ves.cad.worker import load_recipe, run_recipe
 
@@ -41,6 +41,41 @@ def test_result_must_agree_with_its_state():
     ):
         with pytest.raises(ValueError):
             FitMeasurement.model_validate({**good, **wrong})
+
+
+def test_seam_result_must_agree_with_itself():
+    seam = {
+        "smallest_mm": 0,
+        "largest_mm": 1,
+        "largest_at_mm": (0, 0, 0),
+        "points": 9,
+        "reach_mm": 2,
+        "within_limit": True,
+    }
+    empty = {"reason": "No mesh"}
+    SeamMeasurement.model_validate(seam)
+    SeamMeasurement.model_validate(empty)
+    for wrong in (
+        {**seam, "largest_mm": None},
+        {**seam, "smallest_mm": 2},
+        {**seam, "points": 0},
+        {**seam, "reason": "No mesh"},
+        {**empty, "within_limit": True},
+        {**empty, "points": 3},
+        {},
+    ):
+        with pytest.raises(ValueError):
+            SeamMeasurement.model_validate(wrong)
+    overlap = {
+        "state": "overlapping",
+        "gap_mm": 0,
+        "closest_mm": [(0, 0, 0), (0, 0, 0)],
+        "overlap_mm3": 1,
+        "overlap_bounds": {"minimum_mm": (0, 0, 0), "maximum_mm": (1, 1, 1)},
+    }
+    FitMeasurement.model_validate({**overlap, "seam": {**seam, "within_limit": False}})
+    with pytest.raises(ValueError):
+        FitMeasurement.model_validate({**overlap, "seam": seam})
 
 
 pytest.importorskip("build123d")
@@ -264,3 +299,96 @@ def test_changed_or_missing_parts_are_refused(parts, tmp_path):
     assert code(small, small, timeout_s=0) == "invalid_request"
     assert code(small, small, timeout_s=0.01) == "timeout"
     assert code(small, small, cancelled=lambda: True) == "cancelled"
+
+
+def seam_of(part, other, choose, limit=None, overlap=False) -> SeamMeasurement:
+    from ves.cad.fit_kernel import measure_seam
+
+    faces = [face for face in part.faces() if choose(face)]
+    return SeamMeasurement.model_validate(measure_seam(faces, list(other.solids()), limit, overlap))
+
+
+def test_seam_finds_the_largest_distance_of_parts_that_touch():
+    from build123d import Box, Cylinder, GeomType, Pos, Rot
+
+    # A plate with one edge on a table, tilted by 2 degrees.
+    table, angle = Pos(0, 0, -5) * Box(400, 400, 10), math.radians(2)
+    plate = Rot(0, -2, 0) * Pos(50, 0, 1.5) * Box(100, 60, 3)
+    seam = seam_of(plate, table, lambda f: f.normal_at().Z < -0.9, limit=0.1)
+    assert measure_shapes(table, plate).state == "touching"
+    assert seam.smallest_mm == pytest.approx(0, abs=1e-6)
+    assert seam.largest_mm == pytest.approx(100 * math.sin(angle), abs=1e-6)
+    assert seam.within_limit is False
+    # A shaft in a hole that is 1 mm wider in radius, resting on one side.
+    hole = Box(60, 60, 40) - Cylinder(20, 40)
+    shaft = Pos(1, 0, 0) * Cylinder(19, 40)
+    seam = seam_of(shaft, hole, lambda f: f.geom_type == GeomType.CYLINDER, limit=2.001)
+    assert measure_shapes(hole, shaft).state == "touching"
+    assert (seam.smallest_mm, seam.largest_mm) == pytest.approx((0, 2), abs=1e-4)
+    assert seam.within_limit is True
+    assert seam.largest_at_mm[0] == pytest.approx(-18, abs=0.02)
+
+
+def test_seam_points_lie_on_the_face_and_every_place_is_within_reach():
+    import random
+
+    from build123d import Box, Cylinder, Pos, Torus, Vertex
+
+    from ves.cad.fit_kernel import _seam_grid
+
+    def off(point, face) -> float:
+        return Vertex(*point).distance_to(face)
+
+    curved = Pos(0, 0, 500) * (Cylinder(500, 3) - Cylinder(497, 3)) & Pos(400, 0, 500) * Box(
+        400, 300, 10
+    )
+    rng = random.Random(4)
+    for shape in (loft_pair()[0], Torus(40, 9), curved):
+        for face in shape.faces():
+            points, reach = _seam_grid([face])
+            measured = [at for *_, at in points]
+            assert len(measured) > 100
+            assert reach < 0.2 * face.bounding_box().diagonal
+            assert max(off(at, face) for at in measured) < 1e-5
+            for _ in range(100):
+                place = tuple(face.position_at(rng.random(), rng.random()))
+                if off(place, face) < 1e-6:
+                    assert min(math.dist(place, at) for at in measured) <= reach
+
+
+def test_seam_without_points_is_never_within_the_limit(monkeypatch):
+    from build123d import Box, Pos
+
+    from ves.cad import fit_kernel
+
+    monkeypatch.setattr(fit_kernel, "_seam_grid", lambda faces: ([], 0.0))
+    seam = seam_of(Pos(0, 0, 10) * Box(10, 10, 10), Box(10, 10, 10), lambda f: True, limit=5)
+    assert seam.within_limit is None
+    assert seam.largest_mm is None
+    assert "nothing was measured" in seam.reason
+
+
+def test_seam_of_stored_parts(parts):
+    small, large = parts / "small", parts / "large"
+    below = {"minimum_mm": (-5, -5, 0), "maximum_mm": (5, 5, 10), "facing": (0, 0, -1)}
+
+    def run(place, limit=None, **changes):
+        faces = {**below, "expected_count": 1, **changes}
+        seam = Seam(faces_b=faces, limit_mm=limit)
+        return measure_fit(large, small, placement_b=place, seam=seam).result
+
+    on_top = run(moved(0, 0, 20), 0.01)
+    assert (on_top.state, on_top.seam.within_limit) == ("touching", True)
+    assert on_top.seam.largest_mm == pytest.approx(0, abs=1e-6)
+    above = run(moved(0, 0, 20.5), 0.01)
+    assert above.seam.within_limit is False
+    assert above.seam.smallest_mm == pytest.approx(0.5, abs=1e-6)
+    assert run(moved(0, 0, 20.5)).seam.within_limit is None
+    # The chosen face lies 0.001 mm inside the other part.
+    sunk = run(moved(0, 0, 19.999), 0.01)
+    assert sunk.seam.largest_mm < 0.01
+    assert (sunk.state, sunk.seam.within_limit) == ("overlapping", False)
+    with pytest.raises(CadError) as caught:
+        run(moved(0, 0, 20), expected_count=2)
+    assert caught.value.code == "face_selection"
+    assert measure_fit(small, large, placement_b=moved(50, 0, 0)).result.seam is None

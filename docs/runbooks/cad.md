@@ -48,7 +48,7 @@ Every failure raises `CadError` with `code`, `message`, `step_id` and `evidence`
 | Codes | Meaning |
 | --- | --- |
 | `invalid_recipe`, `invalid_request`, `output_exists` | Rejected before the worker started |
-| `invalid_profile`, `invalid_axis`, `edge_selection`, `invalid_target` | A step's input does not fit its geometry |
+| `invalid_profile`, `invalid_axis`, `edge_selection`, `face_selection`, `invalid_target` | A step's input does not fit its geometry |
 | `no_effect`, `empty_result`, `solid_count` | A step ran but gave the wrong kind of result |
 | `boolean_mismatch` | A Boolean gave a valid solid of the wrong shape, so the step was refused |
 | `invalid_solid`, `self_intersection`, `too_complex`, `kernel_error` | The kernel failed or its result was rejected |
@@ -131,6 +131,10 @@ Profiles: rectangle, circle, ellipse, polygon, or a closed chain of lines, arcs 
 faster. But each loft then changes its end sections a little, so neighbouring lofts no longer meet exactly, and the check refused
 all four invented vehicle bodies at that union. Look at it again only if a real body takes more than about 400 s, and then as a
 choice for a single loft that has no neighbour.
+
+**What works instead: place the points at equal shares.** If the points of a spline divide its chord length in the same shares in
+every section, the loft gets few knots and neighbours still meet exactly. VES_Vehicle_Generator reported 12 knots instead of 242
+and a traced body in 161 s instead of 496 s.
 
 ## Limits
 
@@ -283,6 +287,46 @@ same point check as recipe steps.
 **Limits:** a missed gap error smaller than that allowance is possible. A gap says nothing about direction, or about how deep an
 overlap goes. An invented 186-face car body and its frame took 12 s.
 Large round shapes nested with an even gap are the slowest: balls of 800 mm radius with a 3 mm gap took 57 s.
+
+### Do two parts touch all along a flange?
+
+`touching` and `gap_mm` speak of the closest place only. A plate that touched a shell at one place stood 0.37 mm away
+at another. `seam` measures chosen faces of part B against the skin of part A:
+
+```python
+from ves.cad.fit import Seam
+
+faces = {
+    "minimum_mm": (-700, 700, 340),
+    "maximum_mm": (700, 840, 1010),
+    "facing": (0, 1, 0),
+    "expected_count": 2,
+}
+report = measure_fit(shell, sheet, seam=Seam(faces_b=faces, limit_mm=0.05))
+```
+
+Faces count if they lie wholly in the box, in B's own frame. `facing` keeps those whose outward normal at the middle is
+within 45 degrees of it; use it for thin sheets. Another number of faces than `expected_count` stops with `face_selection`.
+
+| Field of `report.result.seam` | Meaning |
+| --- | --- |
+| `smallest_mm`, `largest_mm`, `largest_at_mm` | Distances from up to about 1,000 points on the chosen faces, and the place of the largest |
+| `points`, `reach_mm` | Number of points. Any place on the faces lies within `reach_mm` of one |
+| `within_limit` | `largest_mm` is at most `limit_mm`, and the parts do not overlap. Missing without a limit |
+| `reason` | Why nothing was measured. `within_limit` is then missing, never true |
+
+- The limit is the caller's. VES has no approved fit tolerance.
+- `within_limit` speaks for the measured points. A narrower dent can be missed: the true largest distance is at most
+  `largest_mm` plus `reach_mm`. On a 1,400 by 650 mm sheet `reach_mm` was 41 mm.
+- It measures from B to A only. A face of B that sticks out past A gives a large distance; swap the parts to see where A sticks out.
+- It took 5 to 17 s on a simple shell.
+
+### Parts that are welded in reality
+
+Let them meet in contact, with gap 0. Cut both with the same loft: the same sections with the same points, all of them, also
+when one part covers only a short piece. Cut that part to size afterwards. A loft with fewer sections is another surface:
+in a trial it overlapped the shell in one place and stood 0.69 mm away in another.
+Moving the points of an outline sideways gives a smaller gap where the skin leans: 1 mm sideways gave 0.96 mm.
 
 ## Not covered
 
