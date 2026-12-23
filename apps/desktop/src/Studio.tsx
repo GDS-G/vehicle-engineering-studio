@@ -170,7 +170,13 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
         if (!outline.closed && event.index === 0 && last >= 2) act({ type: 'close' });
         else act({ type: 'select', index: event.index });
       } else if (event.type === 'drag') {
-        act({ type: 'move', index: event.index, at: toSide(side, event.at), tag: `drag ${event.index}` });
+        act({
+          type: 'move',
+          index: event.index,
+          at: toSide(side, event.at),
+          tag: `drag ${event.index}`,
+          on: drawn ? basisOf(side, drawn) : null,
+        });
         if (event.done) act({ type: 'settle' });
       } else if (event.type === 'double') {
         const spot = outline.closed ? editor.nearest(toSide(side, event.at)) : null;

@@ -67,6 +67,12 @@ export function chords(points: Point[], parts = 8): Point[] {
   return xs.map((x, i) => [x, ys[i]]);
 }
 
+const straight = (a: Point, b: Point, parts: number) =>
+  Array.from({ length: parts + 1 }, (_, i): Point => {
+    const t = i / parts;
+    return i === parts ? b : [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  });
+
 /** The line from each point to the next one: smooth between corners, with a break at each corner. */
 export function pieces({ points, corners, closed }: Outline, parts = fineness(points)): Point[][] {
   const n = points.length;
@@ -79,7 +85,7 @@ export function pieces({ points, corners, closed }: Outline, parts = fineness(po
   const run = (indexes: number[], from = 0, to = indexes.length - 1) => {
     const line = chords(indexes.map((i) => points[i]), parts);
     for (let k = from; k < to; k++) {
-      found[indexes[k]] = indexes.length < 3 ? line : line.slice(k * parts, (k + 1) * parts + 1);
+      found[indexes[k]] = line.length < 3 ? straight(line[0], line[1], parts) : line.slice(k * parts, (k + 1) * parts + 1);
     }
   };
   const count = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, k) => (from + k) % n);
@@ -135,6 +141,13 @@ export function problem(outline: Outline, line: Point[]): Problem | null {
   const at = crossing(line, closed);
   if (at) return { text: `The line crosses itself near X ${Math.round(at[0])}, Z ${Math.round(at[1])}.`, at };
   return closed ? null : { text: 'The line is not closed yet.' };
+}
+
+/** A place on the line about halfway from a point to the next one. */
+export function halfway(outline: Outline, after: number): Point {
+  const piece = pieces(outline)[after];
+  if (piece.length > 2) return piece[piece.length >> 1];
+  return [(piece[0][0] + piece[1][0]) / 2, (piece[0][1] + piece[1][1]) / 2];
 }
 
 /** The nearest place on the line, and the point that its piece starts from. */
@@ -196,7 +209,7 @@ export function toggleCorner(outline: Outline, index: number): Outline {
   return { ...outline, corners: next.sort((a, b) => a - b) };
 }
 
-/** How a picture lay when the outline was traced on it. */
+/** How a picture lay when a point was placed on it. */
 export type Basis = { view: SideView } & Pick<Drawing, 'image' | 'width' | 'height' | 'turns' | 'scale' | 'at'>;
 export const basisOf = (view: SideView, d: Drawing): Basis => ({
   view,
@@ -207,18 +220,19 @@ export const basisOf = (view: SideView, d: Drawing): Basis => ({
   scale: d.scale,
   at: d.at,
 });
-export const sameBasis = (a: Basis, b: Basis) =>
-  a.turns === b.turns && a.scale === b.scale && a.at[0] === b.at[0] && a.at[1] === b.at[1];
+/** The same picture, but scaled, turned or moved since. */
+export const outdated = (was: Basis | null, now: Basis) =>
+  was !== null &&
+  was.view === now.view &&
+  was.image === now.image &&
+  (was.turns !== now.turns || was.scale !== now.scale || was.at[0] !== now.at[0] || was.at[1] !== now.at[1]);
 
-/** Keep every point on the same spot of the picture after the picture was scaled, turned or moved. */
-export function follow(outline: Outline, from: Basis, to: Basis): Outline {
+/** Keep a point on the same spot of the picture after the picture was scaled, turned or moved. */
+export function follow(point: Point, from: Basis, to: Basis): Point {
   const quarter = (to.turns - from.turns + 4) % 4;
   const [c, s] = [[1, 0, -1, 0][quarter], [0, 1, 0, -1][quarter]];
   const k = to.scale / from.scale;
-  const move = (p: Point): Point => {
-    const [r, u] = fromSide(from.view, p);
-    const [a, b] = [(r - from.at[0]) * k, (u - from.at[1]) * k];
-    return toSide(to.view, [to.at[0] + a * c - b * s, to.at[1] + a * s + b * c]);
-  };
-  return { ...outline, points: outline.points.map(move) };
+  const [r, u] = fromSide(from.view, point);
+  const [a, b] = [(r - from.at[0]) * k, (u - from.at[1]) * k];
+  return toSide(to.view, [to.at[0] + a * c - b * s, to.at[1] + a * s + b * c]);
 }

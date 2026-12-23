@@ -266,11 +266,11 @@ test('an unsaved outline is not lost by accident, and nothing is sent', async ({
   await panel.getByRole('button', { name: 'Edit outline' }).click();
   await panel.getByLabel('Distance from A to B in millimetres').fill('4800');
   await panel.getByRole('button', { name: 'Set scale' }).click();
-  await expect(panel).toContainText('The outline kept its millimetres.');
+  await expect(panel).toContainText('after 4 points were placed on it.');
   await panel.getByRole('button', { name: 'Edit outline' }).click();
   expect(await read(page)).toEqual(before);
-  await panel.getByRole('button', { name: 'Move outline with the drawing' }).click();
-  await expect(panel).not.toContainText('The outline kept its millimetres.');
+  await panel.getByRole('button', { name: 'Move them with the drawing' }).click();
+  await expect(panel).not.toContainText('after 4 points were placed on it.');
   const twice = await read(page);
   const wide = (o: Outline) => o.points[0][0] - o.points[3][0];
   expect(Math.abs(wide(twice) / wide(before) - 2)).toBeLessThan(0.001);
@@ -344,4 +344,69 @@ test('a missing outermost point and a wrong size are pointed out', async ({ page
   await expect(row('Length').nth(2)).not.toHaveClass('warn');
   await expect(row('Height')).toHaveText([String(tall), String(tall + 100), '\u2212100']);
   await expect(row('Height').nth(2)).toHaveClass('warn');
+});
+
+test('a scale corrected halfway gives a right outline', async ({ page }) => {
+  test.setTimeout(90_000);
+  const panel = await open(page, 'Halfway');
+  await calibrate(page, 'Left');
+  const scale = async (millimetres: number) => {
+    await panel.getByLabel('Distance from A to B in millimetres').fill(String(millimetres));
+    await panel.getByRole('button', { name: 'Set scale' }).click();
+    await page.getByRole('button', { name: 'Fit', exact: true }).click();
+  };
+  const trace = panel.getByRole('button', { name: /^(Trace|Edit) outline$/ });
+  const goal = Array.from({ length: 8 }, (_, i) => arch(i / 7));
+  await scale(300 * SHEET.scale); // Half of the true distance, by mistake.
+  await trace.click();
+  let map = await screen(page, 'left');
+  for (const p of goal.slice(0, 4)) await click(page, map.at(p));
+  await trace.click();
+  await scale(600 * SHEET.scale);
+  await expect(panel).toContainText('after 4 points were placed on it.');
+
+  // The rest is placed right: three by clicking, one by typing.
+  await trace.click();
+  map = await screen(page, 'left');
+  for (const p of goal.slice(4, 7)) await click(page, map.at(p));
+  await panel.getByRole('button', { name: 'Add point' }).click();
+  await panel.getByLabel('Outline point X in millimetres').fill(String(goal[7][0].toFixed(2)));
+  await panel.getByLabel('Outline point Z in millimetres').fill(String(goal[7][1].toFixed(2)));
+  await expect(panel).toContainText('after 4 points were placed on it.');
+  await panel.getByRole('button', { name: 'Close line' }).click();
+  const before = await read(page);
+  await panel.getByRole('button', { name: 'Move them with the drawing' }).click();
+  await expect(panel).not.toContainText('placed on it.');
+  const after = await read(page);
+  expect(after.points.slice(4)).toEqual(before.points.slice(4));
+  after.points.forEach((p, i) => {
+    // The first four were clicked at half the size, so a screen pixel counted no more than now.
+    expect(Math.hypot(p[0] - goal[i][0], p[1] - goal[i][1]), `point ${i + 1}`).toBeLessThan(2 * map.perPixel);
+  });
+
+  // The other choice leaves everything and ends the notice.
+  await panel.getByRole('button', { name: 'Undo' }).click();
+  await expect(panel).toContainText('after 4 points were placed on it.');
+  await panel.getByRole('button', { name: 'Keep the millimetres' }).click();
+  await expect(panel).not.toContainText('placed on it.');
+  expect(await read(page)).toEqual(before);
+});
+
+test('a point deleted while it is held does not hand the mouse to the next one', async ({ page }) => {
+  const panel = await open(page, 'Held');
+  const { at } = await calibrate(page, 'Left');
+  await panel.getByRole('button', { name: 'Trace outline' }).click();
+  const goal = [0, 0.25, 0.5, 0.75, 1].map(arch);
+  for (const p of [...goal, goal[0]]) await click(page, at(p));
+  const before = await read(page);
+  const box = (await page.locator('canvas').boundingBox())!;
+  const [x, y] = [box.x + at(goal[2])[0], box.y + at(goal[2])[1]];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 20, y + 20, { steps: 3 });
+  await page.keyboard.press('Delete');
+  await expect(panel.getByRole('status', { name: 'Outline state' })).toContainText('4 points');
+  await page.mouse.move(x + 60, y + 60, { steps: 3 });
+  await page.mouse.up();
+  expect((await read(page)).points).toEqual(before.points.filter((_, i) => i !== 2));
 });

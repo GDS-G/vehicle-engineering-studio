@@ -8,8 +8,10 @@ import {
   curve,
   follow,
   fromSide,
+  halfway,
   insertPoint,
   nearest,
+  outdated,
   pieces,
   problem,
   removePoint,
@@ -62,6 +64,12 @@ it('stays close to known shapes, and a wrong point shows', () => {
   expect(worst(truth, curve(outline(ring(12))))).toBeLessThan(25);
   const moved = ring(24).map((p, i): Point => (i === 5 ? [p[0], p[1] + 10] : p));
   expect(worst(truth, curve(outline(moved)))).toBeGreaterThan(8);
+  // Halfway is halfway for any number of points.
+  for (let n = 3; n < 60; n++) {
+    const half = halfway(outline(ring(n)), 0);
+    const [a, b] = [0, 1].map((i) => Math.hypot(ring(n)[i][0] - half[0], ring(n)[i][1] - half[1]));
+    expect(Math.min(a, b) / Math.max(a, b), `${n} points`).toBeGreaterThan(0.6);
+  }
   // Starting anywhere else gives the same line.
   const turned = [...ring(24).slice(7), ...ring(24).slice(0, 7)];
   expect(worst(curve(outline(turned)), curve(outline(ring(24))))).toBeLessThan(1e-6);
@@ -119,10 +127,14 @@ it('reads both side views into one frame, and follows a corrected drawing', () =
   expect(fromSide('left', toSide('left', [12, 34]))).toEqual([12, 34]);
   const sheet = { width: 400, height: 200, turns: 0, scale: 2, at: [100, 50] } as Drawing;
   const from = basisOf('left', sheet);
-  const pixel = outline([toSide('left', [100 + 2 * 30, 50 + 2 * 10])]); // 30 right and 10 up of the middle.
+  const pixel = toSide('left', [100 + 2 * 30, 50 + 2 * 10]); // 30 right and 10 up of the middle.
   const to = basisOf('left', { ...sheet, turns: 1, scale: 3, at: [0, 0] });
-  const [x, z] = fromSide('left', follow(pixel, from, to).points[0]);
+  const [x, z] = fromSide('left', follow(pixel, from, to));
   expect([x, z]).toEqual([-30, 90]); // Turned left, up points left and right points up.
+  expect(outdated(from, to)).toBe(true);
+  expect(outdated(from, { ...from })).toBe(false);
+  expect(outdated({ ...from, view: 'right' }, to)).toBe(false); // The other view has its own drawing.
+  expect(outdated(null, to)).toBe(false);
 });
 
 it('says where the smooth line goes past the outermost point', () => {

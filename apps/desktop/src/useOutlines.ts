@@ -9,6 +9,7 @@ import {
   MOST_POINTS,
   movePoint,
   nearest,
+  outdated,
   problem,
   removePoint,
   toggleCorner,
@@ -16,8 +17,11 @@ import {
   type Outline,
 } from './outline';
 
-/** The outline, and how the picture lay under it. Undo brings back both. */
-type Step = Outline & { on: Basis | null };
+/**
+ * The outline, and for each point how the picture lay when it was placed there. A typed point has
+ * none, because its millimetres do not come from a picture. Undo brings back both.
+ */
+type Step = Outline & { on: (Basis | null)[] };
 type State = {
   past: Step[];
   now: Step;
@@ -29,14 +33,16 @@ type State = {
 export type Action =
   | { type: 'add'; at: Point; on: Basis }
   | { type: 'insert'; index: number; at: Point }
-  | { type: 'move'; index: number; at: Point; tag: string }
+  /** Without `on`, the point still belongs to the picture it was placed on. */
+  | { type: 'move'; index: number; at: Point; tag: string; on?: Basis | null }
   | { type: 'settle' }
   | { type: 'remove' | 'corner'; index: number }
   | { type: 'close' | 'clear' | 'undo' | 'redo' }
-  | { type: 'follow'; to: Basis }
+  /** After the picture was scaled or moved: take its older points along, or leave them where they are. */
+  | { type: 'follow' | 'keep'; to: Basis }
   | { type: 'select'; index: number | null };
 
-const START: State = { past: [], now: { ...EMPTY_OUTLINE, on: null }, future: [], selected: null, tag: '' };
+const START: State = { past: [], now: { ...EMPTY_OUTLINE, on: [] }, future: [], selected: null, tag: '' };
 const UNDO_STEPS = 200;
 
 function reduce(state: State, action: Action): State {
@@ -52,26 +58,43 @@ function reduce(state: State, action: Action): State {
   switch (action.type) {
     case 'add':
       if (full || now.closed) return state;
-      return step({ points: [...now.points, action.at], on: now.on ?? action.on }, now.points.length);
+      return step({ points: [...now.points, action.at], on: [...now.on, action.on] }, now.points.length);
     case 'insert':
-      return full ? state : step(insertPoint(now, action.index, action.at), action.index);
+      if (full) return state;
+      // It lies on the line, so it belongs to the same picture as the point before it.
+      return step(
+        { ...insertPoint(now, action.index, action.at), on: now.on.toSpliced(action.index, 0, now.on[action.index - 1] ?? null) },
+        action.index,
+      );
     case 'move':
-      return step(movePoint(now, action.index, action.at), action.index, action.tag);
+      return step(
+        {
+          ...movePoint(now, action.index, action.at),
+          on: action.on === undefined ? now.on : now.on.with(action.index, action.on),
+        },
+        action.index,
+        action.tag,
+      );
     case 'settle':
       return { ...state, tag: '' };
     case 'remove': {
       const left = removePoint(now, action.index);
       const next = left.points.length ? Math.min(action.index, left.points.length - 1) : null;
-      return step(left.points.length ? left : { ...left, on: null }, next);
+      return step({ ...left, on: now.on.toSpliced(action.index, 1) }, next);
     }
     case 'corner':
       return step(toggleCorner(now, action.index));
     case 'close':
       return now.closed || now.points.length < 3 ? state : step({ closed: true }, null);
     case 'clear':
-      return now.points.length ? step({ ...EMPTY_OUTLINE, on: null }, null) : state;
+      return now.points.length ? step({ ...EMPTY_OUTLINE, on: [] }, null) : state;
     case 'follow':
-      return now.on ? step({ ...follow(now, now.on, action.to), on: action.to }) : state;
+    case 'keep': {
+      const { to } = action;
+      const old = now.on.map((was) => outdated(was, to));
+      const points = now.points.map((p, i) => (old[i] && action.type === 'follow' ? follow(p, now.on[i]!, to) : p));
+      return step({ points, on: now.on.map((was, i) => (old[i] ? to : was)) });
+    }
     case 'select':
       return { ...state, selected: action.index, tag: '' };
     case 'undo':

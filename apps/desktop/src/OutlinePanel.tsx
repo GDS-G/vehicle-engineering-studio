@@ -1,7 +1,7 @@
 import { NumberField } from './DrawingPanel';
 import type { Drawing, Point } from './drawing';
 import { number } from './model';
-import { basisOf, fromSide, MOST_POINTS, pieces, sameBasis, toSide, type SideView } from './outline';
+import { basisOf, fromSide, halfway, MOST_POINTS, outdated, toSide, type SideView } from './outline';
 import type { OutlineEditor } from './useOutlines';
 
 type Props = {
@@ -23,7 +23,7 @@ export function OutlinePanel({ view, drawing: d, spec, editor, editing, onEdit }
   const { points, corners, closed } = outline;
   const n = points.length;
   const ready = Boolean(d?.visible && d.scaled && d.placed);
-  const moved = d && on && on.view === view && on.image === d.image && !sameBasis(on, basisOf(view, d));
+  const old = d ? on.filter((was) => outdated(was, basisOf(view, d))).length : 0;
   const at = selected === null ? null : points[selected];
   const reach = (axis: 0 | 1, sign: 1 | -1) => line.reduce((m, p) => Math.max(m, p[axis] * sign), -Infinity);
   const [length, top] = [reach(0, 1) + reach(0, -1), reach(1, 1)];
@@ -36,9 +36,7 @@ export function OutlinePanel({ view, drawing: d, spec, editor, editing, onEdit }
   /** For the keyboard: a new point to be moved or typed. It goes on past the last one. */
   function add() {
     if (at && selected !== null && (closed || selected < n - 1)) {
-      const piece = pieces(outline)[selected];
-      const half = piece.length % 2 ? piece[(piece.length - 1) / 2] : middle(piece[0], piece[1]);
-      return act({ type: 'insert', index: selected + 1, at: half });
+      return act({ type: 'insert', index: selected + 1, at: halfway(outline, selected) });
     }
     if (closed || !d) return;
     const [a, b] = points.slice(-2);
@@ -76,10 +74,16 @@ export function OutlinePanel({ view, drawing: d, spec, editor, editing, onEdit }
           Redo
         </button>
       </div>
-      {moved && (
+      {d && old > 0 && (
         <div className="notice">
-          <p className="warn">The drawing was scaled or moved after tracing started. The outline kept its millimetres.</p>
-          <button onClick={() => act({ type: 'follow', to: basisOf(view, d) })}>Move outline with the drawing</button>
+          <p className="warn">
+            The drawing was scaled or moved after {old === 1 ? '1 point was' : `${old} points were`} placed on it.{' '}
+            {old === 1 ? 'It keeps its' : 'They keep their'} millimetres for now.
+          </p>
+          <button onClick={() => act({ type: 'follow', to: basisOf(view, d) })}>
+            Move {old === 1 ? 'it' : 'them'} with the drawing
+          </button>
+          <button onClick={() => act({ type: 'keep', to: basisOf(view, d) })}>Keep the millimetres</button>
         </div>
       )}
       {editing && (
@@ -120,7 +124,7 @@ export function OutlinePanel({ view, drawing: d, spec, editor, editing, onEdit }
                       if (v === at[k]) return;
                       const next: Point = [at[0], at[1]];
                       next[k] = v;
-                      act({ type: 'move', index: selected, at: next, tag: `type ${selected} ${axis}` });
+                      act({ type: 'move', index: selected, at: next, tag: `type ${selected} ${axis}`, on: null });
                     }}
                   />
                 ))}
@@ -194,8 +198,6 @@ export function OutlinePanel({ view, drawing: d, spec, editor, editing, onEdit }
     </section>
   );
 }
-
-const middle = (a: Point, b: Point): Point => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 
 /** The keys that work while the view has the focus. Returns whether the key was used. */
 export function outlineKey(

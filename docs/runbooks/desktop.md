@@ -110,9 +110,12 @@ such as between hood and windshield, are yours.
 If the vehicle specification has a length or height, the panel compares it with the outline. A difference of
 more than 1 percent is marked and often means a wrong scale or position. Height counts from the ground.
 
-The panel names a line that crosses itself, or two points in the same place. If you correct the scale or
-position of the drawing later, the outline keeps its millimetres until you press **Move outline with the
-drawing**.
+The panel names a line that crosses itself, or two points in the same place.
+
+If you scale, turn or move the drawing later, the points that were placed on it before keep their millimetres. The
+panel says how many there are. **Move them with the drawing** puts them back on the same spots of the picture.
+**Keep the millimetres** leaves them. Points placed since then, points from the other view's drawing and points
+whose X or Z was typed stay where they are.
 
 **Outlines cannot be saved yet.** Saving follows with VES-0034. Until then an outline is lost when you close the
 project or the window. **All projects** asks first, and so does a browser when you close the tab. The Back button

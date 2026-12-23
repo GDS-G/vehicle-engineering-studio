@@ -252,6 +252,11 @@ export class StudioScene {
   update(next: SceneState) {
     const last = this.state;
     this.state = next;
+    // Points were added or removed while one was held, so its number may belong to another point now.
+    if (this.held && last?.outline?.points.length !== next.outline?.points.length) {
+      this.release();
+      this.pressed = null;
+    }
     if (last?.assembly !== next.assembly || last?.shapes !== next.shapes) this.build(next);
     if (last?.ortho !== next.ortho) this.setProjection(next.ortho);
     this.place();
