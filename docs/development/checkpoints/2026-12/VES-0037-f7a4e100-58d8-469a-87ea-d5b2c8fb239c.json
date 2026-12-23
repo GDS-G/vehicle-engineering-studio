@@ -1,0 +1,49 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Answers to the lead's first trial of the guided mode on real art: marks can be curves, can pick a listed edge, and can name their mirrored twin; edge error and disagreement of the pictures are separate; a faint shadow in the white is no edge; a command writes enlarged pictures with a grid for marking. Highlight strips are now centred, so heights are more exact.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md",
+    "Message from the lead, 2026-12-23 17:08 UTC"
+  ],
+  "tests": [
+    {
+      "command": "Guided mode at 0b91e52 on one private set, run by the lead with nine marks",
+      "result": "fail",
+      "exit_code": null,
+      "evidence": "Within 8 pixels: 7 measured, 2 open, but one of two mirrored heights was about 3 pixels off without a warning. With 20 pixels: 1 of 9. Reported by the lead, not seen by this task."
+    },
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "51 passed, run in two parts"
+    },
+    {
+      "command": "Twelve invented painted layouts not used for tuning",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Rough marks 59 of 66 heights, largest error 1.7 mm; corrected marks 66 of 66, largest error 2.8 mm."
+    }
+  ],
+  "risks": [
+    "Curves, picks and pairs are not tried on real art yet.",
+    "ADR-010 held the scale of the private art in mm for each pixel from 297df9d to 86cf798. It is removed, but stays in the history of the branch."
+  ],
+  "next_action": "Second trial by the lead, independent review of PR 102, then steps in side and end views for the CAD generator.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "f7a4e100-58d8-469a-87ea-d5b2c8fb239c",
+  "timestamp_utc": "2026-12-23T17:24:54.695625+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "2fb0edbe4ce25435beaacdeea1d754c66a064bb0",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
