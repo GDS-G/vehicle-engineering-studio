@@ -1,0 +1,55 @@
+{
+  "task_id": "VES-0032",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "Part two is ready for review on top of claude/desktop/parent at 94dbf2543b2e982ddb3e623697c374c9302a9002, which has the VES-0031 download route. Show in view replaces the placeholder solids with the shapes of a finished export, names the exported revision, says when the project has changed since, and shows PRELIMINARY TEST when the export counts preliminary parts. The view fits after Place at origin. The desktop shell has a command that returns one job file as bytes. CI installs Blender and the glTF Validator on Linux for one real export. No backend or contract change.",
+  "design_refs": [
+    "VES-0032 design and decisions, messages between VES_Desktop_Studio and the lead, 2026-12-23",
+    "docs/runbooks/desktop.md"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "26 unit tests"
+    },
+    {
+      "command": "npm run build && npm run e2e -- --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "26 browser tests on Linux with this branch's service and Blender 4.5.9. Four placed copies of a synthetic rim, turned about each axis and one carried by another, are exported and shown within 2 pixels of their places."
+    },
+    {
+      "command": "cargo test --locked",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "2 tests in the desktop shell"
+    },
+    {
+      "command": "npm run native:build && npm run native:smoke",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "The real Linux window showed an invented export through this branch's service."
+    }
+  ],
+  "risks": [
+    "Not run in CI yet. Windows and macOS are untested.",
+    "Opening an export blocks the window: 0.7 s at 5 MiB, 1.4 s at 10 MiB and 2.4 s at 15.8 MiB, without a graphics card.",
+    "A full vehicle body was not tested."
+  ],
+  "next_action": "Independent review of the part two pull request.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "c000432e-3175-4e5b-929b-565c137459c9",
+  "timestamp_utc": "2026-12-23T10:28:11.884359+00:00",
+  "branch": "claude/desktop/ves-0032-job-window",
+  "source_sha": "71690a54d5cc28c411445f9cb3768fd3f008c1a2",
+  "base_sha": "b43918ffb9570e3c54a7feba5a92ee09d0769068",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

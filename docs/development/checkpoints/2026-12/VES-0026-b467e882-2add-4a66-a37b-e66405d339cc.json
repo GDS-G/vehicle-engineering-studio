@@ -1,0 +1,71 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "The hood edge is its own line on the skin, so a given hood width is used. A changed value names its cause: generator_limit or blueprint_contradiction. The blueprint holds traced outlines with use, corners, station, accuracy and separate basis for width and height, and drawings with scale and size; views that disagree are reported. Outlines are checked when read but do not shape the body yet.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests -m 'not cad' without test_build.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "419 passed, 5 skipped on Linux"
+    },
+    {
+      "command": "pytest tests/generators/test_build.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "2 passed on Linux in 317 s, sedan and pickup with the new hood edge"
+    },
+    {
+      "command": "Plans for 66 private blueprints, local only, no geometry built",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "No hood width changes over 100 mm, 56 before; 33 have no change over the limit, 33 fail on floor or sill heights that contradict other values"
+    },
+    {
+      "command": "ruff check, ruff format --check, check_contracts, coordination check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    }
+  ],
+  "risks": [
+    "Most of the body shape is assumed until drawings are traced",
+    "Waves are not checked next to an extra line, and the ends of extra lines are not checked",
+    "Traced outlines do not shape the body yet; corners found from the bend are not used yet"
+  ],
+  "next_action": "Agree the traced body recipe with VES_CAD_Kernel, then let the outlines shape the body.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "b467e882-2add-4a66-a37b-e66405d339cc",
+  "timestamp_utc": "2026-12-23T10:33:40.633575+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "b8f2d6119e491761af3ad3dfb7e93907af4849e2",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/generators.md",
+    "fixtures/generators/invented-ladder-pickup.json",
+    "fixtures/generators/invented-ladder-wagon.json",
+    "fixtures/generators/invented-unibody-sedan.json",
+    "fixtures/generators/invented-unibody-van.json",
+    "src/ves/generators/blueprint.py",
+    "src/ves/generators/body.py",
+    "src/ves/generators/body_shape.py",
+    "src/ves/generators/build.py",
+    "src/ves/generators/curves.py",
+    "src/ves/generators/frame.py",
+    "src/ves/generators/inputs.py",
+    "tests/generators/test_blueprint.py",
+    "tests/generators/test_plan.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

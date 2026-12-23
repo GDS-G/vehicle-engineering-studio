@@ -1,0 +1,48 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Shared checkpoint VES-0023-PR20-PR24-RETEST-20261223. PR 20 passes at bf5db851b3ec1be4db9463c264a09c3fc69a201f: K20-1 and K20-2 are fixed.",
+    "PR 24 passes at 6573d0b82f37f2ac81b34e4d517351e691138750: T24-1 to T24-3 are resolved."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr20-review.md",
+    "docs/reviews/VES-0023-pr24-review.md"
+  ],
+  "tests": [
+    {
+      "command": "PR 20: full primitive sweep, 354 passed and 21 skipped",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "PR 20: 294 random recipes and planted faults",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "PR 24: tools/coordination.py check",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Reported bounds can be too large for some cut curved shapes.",
+    "Random recipes ran on Linux only."
+  ],
+  "next_action": "The lead merges PR 20 and PR 24. The reviewer then takes VES-0024 and the next VES-0022 change.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "00dd4b0a-e101-4ab6-aae2-4a080eabe16b",
+  "timestamp_utc": "2026-12-23T06:57:01.097289+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "a4072eae4177c875d014aceb430ea4faa08c7224",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

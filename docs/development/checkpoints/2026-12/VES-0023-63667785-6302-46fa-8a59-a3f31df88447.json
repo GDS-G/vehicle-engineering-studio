@@ -1,0 +1,54 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Shared checkpoint VES-0023-PR27-PR32-PR34-20261223. PR 34 passes at 22706fb32f305afe1f0083b784d2f5dd97a29f14.",
+    "PR 27 passes at be3bddf80d075feec43f96a8e4b3e3c11de5cbb6. K27-1 is fixed. K27-2, low, needs a corrected number.",
+    "PR 32 at a66706a917d7752547dd014f12956fa435a9ba82: changes requested. B32-1, medium: a failed export check crashes the job. B32-2, medium, older: some correct parts are refused. B32-3 and B32-4 are low."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr27-bounds-review.md",
+    "docs/reviews/VES-0023-pr32-review.md",
+    "docs/reviews/VES-0023-pr34-review.md"
+  ],
+  "tests": [
+    {
+      "command": "PR 27: 160 CAD tests, 92 random curved solids, 40 shapes with known bounds",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "PR 32: 120 Blender tests, 35 nested random parts checked with a separate reader, time limit and restart",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "PR 32: export of a correct loft with a hole (recipe in the report)",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "PR 34: coordination check, 37 tests, no shared files between active claims",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "B32-2 can refuse correct parts until the bridge uses the bounds from PR 27."
+  ],
+  "next_action": "VES_Job_Engine fixes B32-1. The lead assigns B32-2. The reviewer reviews PR 35, then retests PR 32.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "63667785-6302-46fa-8a59-a3f31df88447",
+  "timestamp_utc": "2026-12-23T08:24:01.830966+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "3e5ef9d09fd037c2f087a20dfa86f3117b089a9a",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -8,10 +8,18 @@ from pathlib import Path
 import pytest
 
 from ves.cad.recipe import Recipe
-from ves.generators import body_shape, build, steps
+from ves.generators import body_shape, build, frame, steps
 from ves.generators.__main__ import main
 from ves.generators.blueprint import FEATURE_LINES, Blueprint, load_blueprint
-from ves.generators.curves import Knot, interpolate, offset_inward, running_median, spread, through
+from ves.generators.curves import (
+    Knot,
+    corners,
+    interpolate,
+    offset_inward,
+    running_median,
+    spread,
+    through,
+)
 from ves.generators.inputs import Inputs
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures/generators"
@@ -272,7 +280,7 @@ def test_curve_helpers():
         ("frame", "sill_half_width", None, 900, None),
         ("body", "roof_length", None, 400, None),
         ("body", "roof_length", None, 3500, None),
-        ("body", "hood_width", None, 900, None),
+        ("body", "hood_width", None, 2600, None),
         ("body", "a_pillar_base", "z", 1200, None),
     ],
 )
@@ -334,3 +342,95 @@ def test_main_line_on_the_right_side_is_refused():
     }
     with pytest.raises(ValueError, match="left half"):
         Blueprint.model_validate(read("unibody-sedan") | {"feature_lines": {"shoulder": line}})
+
+
+def test_rail_has_a_section_at_each_bend():
+    line = [
+        (0, 0, 0),
+        (40, 0, 0),
+        (80, 0, 0),
+        (120, 30, 0),
+        (160, 60, 0),
+        (200, 60, 9),
+        (240, 60, 0),
+    ]
+    assert frame._bends(line, 0.5) == [0, 80, 160, 200, 240]
+    assert frame._bends(line, 100) == [0, 240]
+
+    steps = build.plan(load_blueprint(FIXTURES / "invented-ladder-pickup.json")).recipes["frame"][
+        "steps"
+    ]
+    lofts = [s for s in steps if s["id"].startswith("rail-left")]
+    assert all(s["ruled"] and len(s["sections"]) <= 32 for s in lofts)
+    for first, second in zip(lofts, lofts[1:], strict=False):
+        assert first["sections"][-1] == second["sections"][0]
+
+
+def test_built_rail_follows_a_bumpy_trace_within_the_tolerance():
+    """Brackets push the traced edge out in places, and the rail turns in sharply at the front."""
+    data = read("ladder-pickup")
+    front, rear = (data["rail_path"]["points"][i][0] for i in (0, -1))
+    points = []
+    for i in range(int((front - rear) / 20) + 1):
+        x = front - 20 * i
+        y = 520.0 - 1.4 * max(x - (front - 250), 0) + 0.8 * max(x - (front - 130), 0)
+        bump = 90.0 if any(abs(x - at) < 90 for at in (-600, -1500, -2600)) else 0.0
+        points.append([x, y + bump, 640.0])
+    data["rail_path"]["points"] = points
+    made = build.plan(Blueprint.model_validate(data))
+    sections = [
+        (s["placement"]["translation_mm"][0], *s["profile"]["center"])
+        for step in made.recipes["frame"]["steps"]
+        if step["id"].startswith("rail-left")
+        for s in step["sections"]
+    ]
+    sections = sorted(set(sections))
+    xs, ys = [s[0] for s in sections], [s[1] for s in sections]
+    width = data["dimensions"]["rail_width"]["value"]
+    marks = {k: p for k, p in made.frame.marks.items() if k.startswith("rail-outside@")}
+    assert len(marks) > 10
+    for x, y, _ in marks.values():
+        assert interpolate(xs, ys, x) + width / 2 == pytest.approx(y, abs=0.6)
+    # The bumps are gone, the bend at the front stays.
+    assert interpolate(xs, ys, -1500) == pytest.approx(520, abs=5)
+    assert ys[-1] == pytest.approx(points[0][1], abs=0.1)
+    moved = {a.name: a.value for a in made.inputs["frame"].assumptions}
+    assert moved["rail_moved_sideways_by"] == pytest.approx(90, abs=5)
+
+
+def test_large_change_of_a_blueprint_value_is_a_failed_check():
+    data = read("ladder-pickup")
+    assert build._change_checks(build.plan(Blueprint.model_validate(data))) == []
+    data["dimensions"]["floor_height"]["value"] = 480.0  # Below the top of the frame rails.
+    made = build.plan(Blueprint.model_validate(data))
+    (found,) = build._change_checks(made)
+    assert found["check"] == "blueprint: floor_height used as given"
+    assert found["result"] == "fail" and found["expected"] == 480
+    assert found["cause"] == "blueprint_contradiction"
+    data["dimensions"]["floor_height"]["value"] = 700.0
+    (found,) = build._change_checks(build.plan(Blueprint.model_validate(data)))
+    assert found["result"] == "pass" and found["measured"] > 700
+
+
+@pytest.mark.parametrize("width", [1250.0, 1500.0])
+def test_hood_edge_has_the_given_width(width):
+    data = read("unibody-sedan")
+    data["dimensions"]["hood_width"] = {"value": width, "source": "invented", "basis": "proposed"}
+    made = build.plan(Blueprint.model_validate(data))
+    assert "hood_width" not in {c.name for c in made.inputs["body"].changed}
+    edge = made.body.panels["hood_edge"]
+    assert 2 * max(p[1] for p in edge) == pytest.approx(width, abs=1)
+    x, y, z = edge[-1]
+    assert body_shape.skin_z(made.body, x, y) == pytest.approx(z)
+    assert any(name.startswith("hood_edge@") for name in build._surface_points(made))
+
+
+def test_corners_are_found_from_the_bend():
+    square = [(0, 0), (50, 0), (100, 0), (100, 50), (100, 100), (50, 100), (0, 100), (0, 50)]
+    assert corners(square, closed=True) == [0, 2, 4, 6]
+    assert corners(square[:5], closed=False) == [2]
+    circle = [(500 * math.cos(a / 20), 500 * math.sin(a / 20)) for a in range(126)]
+    assert corners(circle, closed=True) == []
+    # A corner drawn with a small radius counts once.
+    arc = [(100 + 10 * math.sin(a / 5), 10 - 10 * math.cos(a / 5)) for a in range(9)]
+    assert len(corners([(0, 0), (50, 0), *arc, (110, 60), (110, 120)], closed=False)) == 1

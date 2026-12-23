@@ -1,0 +1,46 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Shared checkpoint VES-0023-PR17-20261223. PR 17 passes at 41d8231e9ac8c9b3e1e44fada2bc9d2273b5ca4d once GitHub CI is green. D15-1 is fixed there."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr17-review.md"
+  ],
+  "tests": [
+    {
+      "command": "Python tests on PR 17 with Blender required: 394 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Desktop build, 16 unit tests and 6 browser tests on PR 17",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "One project edited in turn by main and PR 17",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "GitHub CI was still running on PR 17.",
+    "C23-1 stays on main until VES-0022 merges, and CAD jobs can now store such a part."
+  ],
+  "next_action": "Lead merges PR 17 when CI is green. Reviewer then tests the VES-0022 fix.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "817043f2-a7d8-4041-a622-cb21d718be1a",
+  "timestamp_utc": "2026-12-23T06:13:11.811104+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "cba0427cf39ddb76a8b89c34bc0f14fc470868ab",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -1,0 +1,46 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Shared checkpoint VES-0023-PR25-20261223. PR 25 at 03b5aa3aad6dd294a8da09cdeb584b925aa374cb passes once CI is green.",
+    "J25-1, low: damaged job rows and some other records are reported as good."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr25-review.md"
+  ],
+  "tests": [
+    {
+      "command": "PR 25: all Python tests with Blender, 426 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "PR 25: backup, verify and restore of a store with real CAD jobs, a crash state and concurrent backups",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "PR 25: backup of a store with garbled job rows is refused",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Desktop checks were still running at review time."
+  ],
+  "next_action": "The lead merges PR 25 on green CI. The reviewer then takes the next VES-0022 change.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "95d3c3f3-68e2-483e-ba88-c6541b2cf8de",
+  "timestamp_utc": "2026-12-23T07:02:28.452190+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "03ec0d6e2ffee87f9cb2db2af85886a81bbae40e",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -1,0 +1,36 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Shared checkpoint VES-0023-PR16-Scope-20261223. PR 16 passes at e91dcfc2e633a98c742178d993a82f79f3e53695. Its scope change lets the core parent fix D15-1."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr16-review.md"
+  ],
+  "tests": [
+    {
+      "command": "Core parent simulated: types regenerated, desktop build and coordination check",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "GitHub CI was still running on PR 16 at this commit.",
+    "D15-1 stays open until the core parent has the regenerated file."
+  ],
+  "next_action": "Lead merges PR 16 when CI is green and the owner approves, then regenerates the desktop types on the core parent.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "7b1ec67d-1882-420d-aab6-05ce356d6b32",
+  "timestamp_utc": "2026-12-23T06:00:29.701163+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "431c33f93fe526c6747972d2fef98e508461e63d",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

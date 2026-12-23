@@ -137,7 +137,41 @@ class Path3(Sourced):
         return self
 
 
-class FeatureLine(Path3):
+def crossing(points, closed: bool) -> tuple[float, float] | None:
+    """Where a line first crosses or touches itself."""
+    ends = [*points, points[0]] if closed and points[0] != points[-1] else list(points)
+    edges = list(zip(ends, ends[1:], strict=False))
+    boxes = [(min(a[0], b[0]), max(a[0], b[0]), min(a[1], b[1]), max(a[1], b[1])) for a, b in edges]
+
+    def turn(a, b, c):
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+    order = sorted(range(len(edges)), key=lambda i: boxes[i][0])
+    active = []
+    for i in order:
+        low, high, bottom, top = boxes[i]
+        active = [j for j in active if boxes[j][1] >= low]
+        for j in active:
+            if boxes[j][2] > top or boxes[j][3] < bottom:
+                continue
+            if abs(i - j) == 1 or (closed and abs(i - j) == len(edges) - 1):
+                continue
+            (a, b), (c, d) = edges[i], edges[j]
+            if turn(a, b, c) * turn(a, b, d) <= 0 and turn(c, d, a) * turn(c, d, b) <= 0:
+                return a
+        active.append(i)
+    return None
+
+
+class Tracing(Contract):
+    """How well a traced line is known. A side view, for example, gives heights but no widths."""
+
+    accuracy_mm: Positive | None = None  # None while nobody has measured it.
+    width_basis: Basis | None = None  # None means the same basis as the line itself.
+    height_basis: Basis | None = None
+
+
+class FeatureLine(Path3, Tracing):
     crease: bool = True  # False blends the surface smoothly across the line.
 
     @model_validator(mode="after")
@@ -147,7 +181,7 @@ class FeatureLine(Path3):
         return self
 
 
-class AccentLine(Sourced):
+class AccentLine(Sourced, Tracing):
     """Extra ridge or groove on the left half, in any direction and of any length.
 
     The points are the crest. Where they lie outside the body the line is raised, where they lie
@@ -169,17 +203,72 @@ class AccentLine(Sourced):
         return self
 
 
-class Outline(Sourced):
-    """Flat curve in one view. Side is (x, z), plan is (x, y), front and rear are (y, z)."""
+class Outline(Sourced, Tracing):
+    """Flat curve in one view. Side is (x, z), plan is (x, y), front and rear are (y, z).
+
+    A reference is only kept. The others shape the body:
+    - silhouette in the side view: closed, on the centre plane;
+    - silhouette in the plan view: half width along the vehicle, front to rear, from y = 0 up;
+    - section in the front or rear view: half width from bottom to top at station x;
+    - opening: closed, cuts through the body;
+    - panel: an edge between panels, lies on the body and does not cut it.
+    """
 
     view: Literal["side", "plan", "front", "rear"]
+    use: Literal["reference", "silhouette", "section", "opening", "panel"] = "reference"
+    drawing: Slug | None = None  # One of the blueprint's drawings.
     closed: bool
+    x: Coordinate | None = None  # Station of a section.
+    # Points where the drawing has a sharp corner. None: corners are found from the bend angle.
+    corners: Annotated[list[Annotated[int, Field(ge=0)]], Field(max_length=200)] | None = None
     points: Annotated[list[tuple[Coordinate, Coordinate]], Field(min_length=2, max_length=5000)]
 
     @model_validator(mode="after")
     def check(self):
         self._check_reason(False)
+        if self.corners and max(self.corners) >= len(self.points):
+            raise ValueError("A corner names a point that does not exist")
+        if (self.x is not None) != (self.use == "section"):
+            raise ValueError("A section needs its station x, and nothing else has one")
+        if self.use == "reference":
+            return self
+        if self.closed != (
+            self.use == "opening" or (self.use, self.view) == ("silhouette", "side")
+        ):
+            raise ValueError(
+                "An opening and a side silhouette are closed; other lines in use are open"
+            )
+        views = {"silhouette": ("side", "plan"), "section": ("front", "rear")}
+        if self.view not in views.get(self.use, (self.view,)):
+            raise ValueError(f"A {self.use} cannot come from the {self.view} view")
+        if self.view in ("front", "rear") and self.use != "opening" or self.view == "plan":
+            across = [p[0] if self.view in ("front", "rear") else p[1] for p in self.points]
+            if min(across) < 0:
+                raise ValueError("Points must lie on the left half; the right half is mirrored")
+        pairs = list(zip(self.points, self.points[1:], strict=False))
+        if (self.use, self.view) == ("silhouette", "plan"):
+            if any(a[0] <= b[0] for a, b in pairs):
+                raise ValueError("A plan silhouette runs rearward with one half width at each x")
+        if self.use == "section" and self.points[0][1] >= self.points[-1][1]:
+            raise ValueError("A section runs from bottom to top")
+        if self.closed and len(self.points) < 3:
+            raise ValueError("A closed line needs at least three points")
+        if any(math.dist(a, b) < 0.01 for a, b in pairs):
+            raise ValueError("Neighbouring points of a line in use must differ")
+        if at := crossing(self.points, self.closed):
+            raise ValueError(f"The line crosses itself near ({at[0]:.0f}, {at[1]:.0f})")
         return self
+
+
+class Drawing(Contract):
+    """One view as it was traced. Sizes are measured in it, before anything is fitted."""
+
+    view: Literal["side", "plan", "front", "rear"]
+    source: Slug
+    mm_per_unit: Positive  # Scale from the drawing's own units.
+    length: Positive | None = None
+    width: Positive | None = None
+    height: Positive | None = None
 
 
 class Member(Sourced):
@@ -219,6 +308,7 @@ class Blueprint(Contract):
     accent_lines: Annotated[dict[Slug, AccentLine], Field(max_length=24)] = Field(
         default_factory=dict
     )
+    drawings: Annotated[dict[Slug, Drawing], Field(max_length=32)] = Field(default_factory=dict)
     outlines: dict[Slug, Outline] = Field(default_factory=dict)
     conflicts: Annotated[list[Conflict], Field(max_length=64)] = Field(default_factory=list)
     not_imported: Annotated[list[str], Field(max_length=256)] = Field(default_factory=list)
@@ -241,11 +331,23 @@ class Blueprint(Contract):
             *self.feature_lines.values(),
             *self.accent_lines.values(),
             *self.outlines.values(),
+            *self.drawings.values(),
             *self.members,
             *([self.rail_path] if self.rail_path else []),
         ]
         if missing := sorted({i.source for i in items} - set(ids)):
             raise ValueError(f"Unlisted source: {', '.join(missing)}")
+        for name, line in self.outlines.items():
+            if line.drawing is not None:
+                drawing = self.drawings.get(line.drawing)
+                if drawing is None or drawing.view != line.view:
+                    raise ValueError(f"Outline {name} names no drawing of the {line.view} view")
+        for view in ("side", "plan"):
+            if len(self.traced("silhouette", view)) > 1:
+                raise ValueError(f"There can be only one {view} silhouette")
+        stations = [line.x for line in self.traced("section").values()]
+        if len(set(stations)) != len(stations):
+            raise ValueError("Two sections have the same station")
         # Keeps real vehicle data from being relabelled to pass a synthetic-only gate.
         invented = {s.kind == "invented" for s in self.sources}
         if invented != {self.purpose == "synthetic_test"}:
@@ -253,6 +355,13 @@ class Blueprint(Contract):
                 "synthetic_test needs invented sources only, and other purposes allow none"
             )
         return self
+
+    def traced(self, use: str, view: str | None = None) -> dict[str, Outline]:
+        return {
+            name: line
+            for name, line in self.outlines.items()
+            if line.use == use and view in (None, line.view)
+        }
 
     def size(self, name: str) -> float | None:
         found = self.dimensions.get(name)
@@ -295,6 +404,21 @@ def find_conflicts(blueprint: Blueprint) -> list[Conflict]:
                     detail=f"The roof ends {behind:.1f} mm behind the rear hinge",
                 )
             )
+    # Views that disagree are reported and never averaged.
+    for name, dimension in (("length", "length"), ("width", "body_width"), ("height", "height")):
+        given = {k: getattr(d, name) for k, d in blueprint.drawings.items() if getattr(d, name)}
+        if size(dimension):
+            given["the blueprint"] = size(dimension)
+        if len(given) > 1:
+            low, high = min(given, key=given.get), max(given, key=given.get)
+            if given[high] - given[low] > SUM_TOLERANCE_MM:
+                found.append(
+                    Conflict(
+                        subject=f"drawing-{name}",
+                        detail=f"The {name} is {given[high]:.1f} mm in {high} and "
+                        f"{given[low]:.1f} mm in {low}",
+                    )
+                )
     peak = blueprint.coordinate("roof_peak", "z")
     if peak and size("height") and abs(peak - size("height")) > SUM_TOLERANCE_MM:
         found.append(
