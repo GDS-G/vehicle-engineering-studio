@@ -103,6 +103,32 @@ def test_chordal_tolerance_holds_on_a_cylinder(chordal):
     assert 0 < worst <= chordal
 
 
+def scooped_ball():
+    """The kernel's own box is 48 mm too tall here."""
+    from build123d import Pos, Rot, Sphere
+
+    # Two balls of radius 50 whose centres are 70 apart meet at half that height.
+    return (Sphere(50) - Pos(0, 0, 70) * Rot(30, 0, 0) * Sphere(50)).solid()
+
+
+def test_bounds_follow_the_trimmed_surface():
+    part = tessellate(synthetic_assembly().parts[1], PartShape(scooped_ball()), Tolerance())
+    assert part.bounds.minimum_mm == pytest.approx((-50, -50, -50), abs=1e-6)
+    assert part.bounds.maximum_mm == pytest.approx((50, 50, 35), abs=1e-6)
+
+
+def test_unmeasurable_part_is_named(monkeypatch):
+    from ves.cad import CadError, kernel
+
+    def refuse(shape):
+        raise CadError("kernel_error", "No point was found")
+
+    monkeypatch.setattr(kernel, "exact_bounds", refuse)
+    shape = synthetic_shapes()[synthetic_assembly().parts[1].part_id, 1]
+    with pytest.raises(ValueError, match="arm: kernel_error"):
+        tessellate(synthetic_assembly().parts[1], shape, Tolerance())
+
+
 def test_pointed_and_round_shapes_have_usable_normals():
     from build123d import Cone, Sphere, Torus
 
@@ -160,6 +186,13 @@ def test_export_matches_the_source_assembly(blender, source, tmp_path):
     assert files == {"job.json", "assembly.glb", "report.json", "blender.log"}
     assert json.loads((tmp_path / "out" / "report.json").read_text("utf-8")) == report
     assert {s["verified"] for s in report["cad_sources"]} == {False}
+
+
+def test_trimmed_curved_part_is_not_refused(blender, tmp_path):
+    assembly, shapes = synthetic_assembly(), synthetic_shapes()
+    shapes[assembly.parts[1].part_id, 1] = PartShape(scooped_ball())
+    report = export_assembly(assembly, shapes, tmp_path / "out")
+    assert report["findings"] == [] and report["status"] == "pass"
 
 
 def test_report_names_the_verified_brep(blender, tmp_path):

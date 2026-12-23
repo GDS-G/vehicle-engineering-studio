@@ -49,21 +49,15 @@ def load_brep(
     return PartShape(import_brep(BytesIO(data)), face_slots, digest)
 
 
-def exact_bounds(shape) -> Bounds:
-    """Bounds of the CAD surfaces themselves, without stored triangles or shape tolerance."""
-    from OCP.Bnd import Bnd_Box
-    from OCP.BRepBndLib import BRepBndLib
+def _bounds(part: PartDefinition, shape) -> Bounds:
+    """Bounds of the CAD surfaces themselves, measured like the CAD worker's own report."""
+    from ves.cad import CadError, kernel
 
-    box = Bnd_Box()
-    BRepBndLib.AddOptimal_s(shape.wrapped, box, False, False)
-    if box.IsVoid():
-        raise ValueError("Shape has no bounds")
-    low, high = box.CornerMin(), box.CornerMax()
-    gap = box.GetGap()  # CornerMin and CornerMax include it.
-    return Bounds(
-        minimum_mm=(low.X() + gap, low.Y() + gap, low.Z() + gap),
-        maximum_mm=(high.X() - gap, high.Y() - gap, high.Z() - gap),
-    )
+    try:
+        low, high = kernel.exact_bounds(shape)
+    except CadError as error:
+        raise ValueError(f"{part.slug}: {error}") from error
+    return Bounds(minimum_mm=low, maximum_mm=high)
 
 
 def _slot_indices(part: PartDefinition, source: PartShape, faces: int) -> list[int]:
@@ -134,7 +128,7 @@ def tessellate(part: PartDefinition, source: PartShape, tolerance: Tolerance) ->
         revision=part.revision,
         slug=part.slug,
         material_slots=part.material_slots,
-        bounds=exact_bounds(source.shape),
+        bounds=_bounds(part, source.shape),
         source_brep=source.brep_sha256,
         positions_mm=positions,
         normals=normals,
