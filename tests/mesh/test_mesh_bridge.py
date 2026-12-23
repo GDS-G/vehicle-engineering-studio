@@ -6,17 +6,29 @@ import json
 import math
 import os
 import sys
+import time
+from pathlib import Path
+from uuid import UUID
 
 import pytest
 from mesh_support import DAMAGE, UNREADABLE, damaged
 
-from ves.assembly import SourceArtifact, inspect_assembly, world_transforms
+from ves.assembly import (
+    Assembly,
+    PartInstance,
+    SourceArtifact,
+    Transform,
+    inspect_assembly,
+    world_transforms,
+)
+from ves.cad.worker import run_recipe
 from ves.mesh import bridge
 from ves.mesh.bridge import BridgeError, export_assembly, run_blender, run_validator
 from ves.mesh.check import GlbError, check_glb
 from ves.mesh.fixture import synthetic_assembly, synthetic_shapes
 from ves.mesh.job import Tolerance
 from ves.mesh.tessellate import PartShape, build_job, load_brep, tessellate
+from ves.process import MEMORY_LIMITED
 
 pytestmark = [
     pytest.mark.cad,
@@ -25,14 +37,7 @@ pytestmark = [
     ),
 ]
 
-
-@pytest.fixture(scope="module")
-def blender():
-    if not os.environ.get("VES_BLENDER_PATH"):
-        # CI sets VES_REQUIRE_BLENDER, so a broken setup cannot pass as a skip.
-        if os.environ.get("VES_REQUIRE_BLENDER"):
-            pytest.fail("VES_REQUIRE_BLENDER is set but VES_BLENDER_PATH is not")
-        pytest.skip("VES_BLENDER_PATH is not set; see docs/runbooks/blender.md")
+CAD_FIXTURES = Path(__file__).parents[2] / "fixtures" / "cad"
 
 
 @pytest.fixture(scope="module")
@@ -174,6 +179,66 @@ def test_report_names_the_verified_brep(blender, tmp_path):
     assert digest in (tmp_path / "out" / "job.json").read_text("utf-8")
 
 
+@pytest.fixture(scope="module")
+def cad_parts(tmp_path_factory):
+    """The committed CAD fixtures, built by the CAD worker and read back from their BREP files."""
+    folder = tmp_path_factory.mktemp("cad")
+    results, shapes = {}, {}
+    for name in ("rim", "loft"):
+        result = run_recipe(CAD_FIXTURES / f"{name}.json", folder / name)
+        brep = next(a for a in result.report.artifacts if a.role == "brep")
+        shape = load_brep(result.part, result.output / brep.file)
+        assert shape.brep_sha256 == brep.sha256
+        results[name] = result
+        shapes[result.part.part_id, result.part.revision] = shape
+
+    def place(number, name, parent, translation, rotation):
+        part = results[name].part
+        return PartInstance(
+            instance_id=UUID(int=number),
+            slug=f"{name}-{number}",
+            part_id=part.part_id,
+            part_revision=part.revision,
+            parent_id=UUID(int=parent) if parent else None,
+            transform=Transform(translation_mm=translation, rotation_xyzw=rotation),
+        )
+
+    half = math.sqrt(0.5)
+    assembly = Assembly(
+        parts=[r.part for r in results.values()],
+        instances=[
+            place(1, "loft", None, (900, 0, 350), (0, 0, 0, 1)),
+            place(2, "rim", 1, (400, 700, -30), (0, 0, 0, 1)),
+            place(3, "rim", 1, (400, -700, -30), (0, 0, 1, 0)),  # Outboard faces -Y.
+            place(4, "loft", 2, (0, 150, 260), (half, 0, 0, half)),
+        ],
+    )
+    return assembly, shapes, results
+
+
+def test_cad_worker_parts_tessellate_to_their_reported_volume(cad_parts):
+    assembly, shapes, results = cad_parts
+    # Nothing is mated here, so open sockets are the only expected remark.
+    assert {f.rule for f in inspect_assembly(assembly)} == {"socket-open"}
+    parts = {p.slug: p for p in build_job(assembly, shapes).parts}
+    for result in results.values():
+        part = parts[result.part.slug]
+        assert volume(part) == pytest.approx(result.report.measured.volume_mm3, rel=0.01)
+
+
+def test_cad_worker_parts_export_as_verified_sources(blender, cad_parts, tmp_path):
+    assembly, shapes, results = cad_parts
+    report = export_assembly(assembly, shapes, tmp_path / "out")
+    assert report["findings"] == [] and report["status"] == "pass"
+    assert report["instances"] == 4 and report["meshes"] == 2
+    expected = {
+        r.part.slug: next(a.sha256 for a in r.report.artifacts if a.role == "brep")
+        for r in results.values()
+    }
+    assert {s["slug"]: s["brep"] for s in report["cad_sources"]} == expected
+    assert all(s["verified"] is True for s in report["cad_sources"])
+
+
 def failure(folder) -> dict:
     """A failed run must say so, and must not leave a file that looks finished."""
     assert not (folder / "assembly.glb").exists()
@@ -249,7 +314,7 @@ def test_blender_process_is_limited(blender, source, tmp_path, monkeypatch):
     slow.write_text("import time\nprint('STARTED', flush=True)\ntime.sleep(60)\n")
     with pytest.raises(BridgeError, match="exceeded"):
         run_blender(job, tmp_path / "slow", timeout=5, worker=slow)
-    assert "exceeded" in failure(tmp_path / "slow")["error"]
+    assert failure(tmp_path / "slow")["code"] == "timeout"
     assert "STARTED" in (tmp_path / "slow" / "blender.log").read_text("utf-8")
 
     log = tmp_path / "stopped" / "blender.log"
@@ -260,7 +325,7 @@ def test_blender_process_is_limited(blender, source, tmp_path, monkeypatch):
             worker=slow,
             cancelled=lambda: "STARTED" in log.read_text("utf-8"),
         )
-    assert "cancelled" in failure(tmp_path / "stopped")["error"]
+    assert failure(tmp_path / "stopped")["code"] == "cancelled"
 
     monkeypatch.setenv("VES_API_TOKEN", "secret-for-test")
     broken = tmp_path / "broken.py"
@@ -269,24 +334,40 @@ def test_blender_process_is_limited(blender, source, tmp_path, monkeypatch):
     )
     with pytest.raises(BridgeError, match="exit code 3"):
         run_blender(job, tmp_path / "broken", worker=broken)
-    failure(tmp_path / "broken")
+    assert failure(tmp_path / "broken")["code"] == "blender_failed"
     assert "TOKEN None" in (tmp_path / "broken" / "blender.log").read_text("utf-8")
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="The memory limit is only applied on Linux")
+@pytest.mark.skipif(not MEMORY_LIMITED, reason="No memory limit on this system")
 def test_blender_memory_is_limited(blender, source, tmp_path):
     greedy = tmp_path / "greedy.py"
-    greedy.write_text(
-        "import importlib.util, sys\n"
-        f"spec = importlib.util.spec_from_file_location('worker', {str(bridge.WORKER)!r})\n"
-        "worker = importlib.util.module_from_spec(spec)\n"
-        "spec.loader.exec_module(worker)\n"
-        "worker.limit_memory(4096)\n"
-        "block = bytearray(5 * 1024**3)\n"
-    )
-    with pytest.raises(BridgeError, match="MemoryError"):
-        run_blender(source[1], tmp_path / "greedy", worker=greedy)
+    greedy.write_text("block = bytearray(5 * 1024**3)\nprint('ALLOCATED', flush=True)\n")
+    with pytest.raises(BridgeError, match="exit code"):
+        run_blender(source[1], tmp_path / "greedy", worker=greedy, memory_mb=4096)
     failure(tmp_path / "greedy")
+    log = (tmp_path / "greedy" / "blender.log").read_text("utf-8")
+    assert "MemoryError" in log and "ALLOCATED" not in log
+
+
+@pytest.mark.parametrize("ending", ["import time; time.sleep(60)", "raise ValueError('stop')"])
+def test_programs_started_by_blender_are_stopped(blender, source, tmp_path, ending):
+    beat = tmp_path / "beat.txt"
+    child = (
+        "import time\nfor _ in range(600):\n"
+        f"    open({str(beat)!r}, 'a').write('x')\n    time.sleep(0.05)"
+    )
+    script = tmp_path / "parent.py"
+    script.write_text(
+        "import os, subprocess, time\n"
+        f"subprocess.Popen([{sys.executable!r}, '-c', {child!r}])\n"
+        f"while not os.path.exists({str(beat)!r}):\n    time.sleep(0.05)\n"
+        f"{ending}\n"
+    )
+    with pytest.raises(BridgeError):
+        run_blender(source[1], tmp_path / "out", worker=script, timeout=60, cancelled=beat.is_file)
+    size = beat.stat().st_size
+    time.sleep(0.5)
+    assert beat.stat().st_size == size
 
 
 def test_native_crash_report_is_kept(blender, source, tmp_path):
@@ -294,6 +375,22 @@ def test_native_crash_report_is_kept(blender, source, tmp_path):
     crash.write_text("import ctypes\nctypes.string_at(0)\n")
     with pytest.raises(BridgeError, match="exit code"):
         run_blender(source[1], tmp_path / "crash", worker=crash)
-    failure(tmp_path / "crash")
+    assert failure(tmp_path / "crash")["code"] == "blender_failed"
     if sys.platform == "linux":
         assert (tmp_path / "crash" / "blender.crash.txt").is_file()
+
+
+def test_other_bridge_errors_have_codes(blender, source, tmp_path, monkeypatch):
+    with pytest.raises(BridgeError) as missing:
+        run_blender(source[1], tmp_path / "missing", worker=tmp_path / "absent.py")
+    assert missing.value.code == "worker_missing" and not (tmp_path / "missing").exists()
+    silent = tmp_path / "silent.py"
+    silent.write_text("import sys\nopen(sys.argv[sys.argv.index('--output') + 1], 'w').close()\n")
+    with pytest.raises(BridgeError):
+        run_blender(source[1], tmp_path / "silent", worker=silent)
+    assert failure(tmp_path / "silent")["code"] == "version_unconfirmed"
+    # Python is a program that prints no validator report.
+    monkeypatch.setattr(bridge, "find_validator", lambda: sys.executable)
+    with pytest.raises(BridgeError) as validator:
+        run_validator(tmp_path / "absent.glb")
+    assert validator.value.code == "validator_failed"
