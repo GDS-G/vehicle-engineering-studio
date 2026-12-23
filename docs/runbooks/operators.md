@@ -34,6 +34,11 @@ See ADR-007.
 Traced outlines use `"schema_version": "1.3"`: `define_outline` and `remove_outline`. An outline traced
 from a private drawing is private too. See ADR-008.
 
+Vehicle sizes use `"schema_version": "1.4"` when they hold `construction` (`ladder` or `unibody`),
+`body_type` (`three_box`, `two_box`, `van` or `pickup`), or `front_track_mm` and `rear_track_mm` in
+place of `track_mm`. The length may differ from wheelbase plus overhangs by up to 1 mm, because
+published sizes are rounded; more than 0.01 mm needs version 1.4.
+
 ## Projects and revisions
 
 `ves list-projects` and `ves list-revisions <project id>` show 100 entries by default and up to 500 with
