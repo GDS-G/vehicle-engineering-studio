@@ -756,6 +756,103 @@ def replace_worker(monkeypatch, code, prepare=None):
     monkeypatch.setattr(worker, "Worker", fake)
 
 
+def exact_extent(shape):
+    from ves.cad.kernel import exact_bounds
+
+    minimum, maximum = exact_bounds(shape)
+    return pytest.approx([*minimum, *maximum], abs=1e-6)
+
+
+def test_bounds_of_trimmed_curved_parts_are_exact():
+    """In every case but the last the kernel's own box is too large on one side."""
+    from build123d import Cylinder, Pos, Rot, Sphere
+
+    from ves.cad.kernel import _combine
+
+    ball, turned = Sphere(5), Rot(90, 0, 0) * Sphere(5)
+    cases = [
+        (ball, Pos(0, 0, 7) * Rot(30, 0, 0) * ball, (-5, -5, -5, 5, 5, 3.5)),
+        (turned, Pos(0, 0, 7) * turned, (-5, -5, -5, 5, 5, 3.5)),
+        (Cylinder(5, 20), Pos(3, 4, 0) * ball, (-5, -5, -10, 5, 5, 10)),
+        (turned, Pos(7, 0, 0) * turned, (-5, -5, -5, 3.5, 5, 5)),
+    ]
+    for target, tool, expected in cases:
+        (result,) = _combine("cut", [target.solid()], [tool.solid()])
+        assert exact_extent(result) == list(expected)
+
+
+def test_bounds_of_tilted_curved_parts_are_exact():
+    from build123d import Cylinder, Rot, Torus
+
+    a, b = math.radians(20), math.radians(30)
+    axis = (math.sin(b), -math.sin(a) * math.cos(b), math.cos(a) * math.cos(b))
+    ring = [8 * math.sqrt(1 - c * c) + 3 for c in axis]
+    rod = [10 * abs(c) + 5 * math.sqrt(1 - c * c) for c in axis]
+    for shape, half in ((Torus(8, 3), ring), (Cylinder(5, 20), rod)):
+        assert exact_extent((Rot(20, 30, 0) * shape).solid()) == [*(-h for h in half), *half]
+
+
+def test_bounds_that_leave_out_the_part_are_refused(monkeypatch):
+    from build123d import Box
+
+    from ves.cad import kernel
+
+    class Far:
+        def __init__(self, *_):
+            pass
+
+        def IsDone(self):
+            return True
+
+        def Value(self):
+            return kernel.BOUNDS_MARGIN_MM + 1
+
+    monkeypatch.setattr(kernel, "BRepExtrema_DistShapeShape", Far)
+    with pytest.raises(CadError, match="leave out a point"):
+        kernel.exact_bounds(Box(10, 10, 10).solid())
+
+
+def long_ruled_body():
+    """An invented 5.3 m ruled body with three round holes, about the size of a vehicle."""
+    turn = {"rotation_xyzw": (0.5, 0.5, 0.5, 0.5)}
+    sections = []
+    for i in range(5):
+        u = i / 4
+        size = 0.55 + 0.45 * math.sin(PI * (0.1 + 0.8 * u))
+        angles = [2 * PI * k / 8 + 0.1 * u for k in range(8)]
+        points = [(700 * size * math.cos(t), 500 * size * math.sin(t)) for t in angles]
+        placement = {"translation_mm": (5300 * u, 0, 600), **turn}
+        sections.append({"profile": {"kind": "polygon", "points": points}, "placement": placement})
+    steps, last = [{"op": "loft", "id": "body", "ruled": True, "sections": sections}], "body"
+    across = {"rotation_xyzw": (-math.sqrt(0.5), 0, 0, math.sqrt(0.5))}
+    for i in range(3):
+        placement = {"translation_mm": (700 + 900 * i, -1500, 400), **across}
+        circle = {"kind": "circle", "radius": 150 + 7 * i}
+        rod = {"op": "extrude", "id": f"rod{i}", "profile": circle, "distance": 3000}
+        steps.append({**rod, "placement": placement})
+        steps.append({"op": "cut", "id": f"hole{i}", "target": last, "tools": [f"rod{i}"]})
+        last = f"hole{i}"
+    return solids(*steps)[0]
+
+
+def test_read_back_of_a_long_ruled_body(tmp_path):
+    """Default integration was 1.8e-4 mm off on such a body, so a good file was refused."""
+    from build123d import Box, Pos, export_step, import_step
+
+    from ves.cad.kernel import _combine, compare, measure
+
+    body = long_ruled_body()
+    export_step(body, tmp_path / "body.step")
+    source = measure(body)
+    found = compare(source, measure(import_step(tmp_path / "body.step")))
+    assert found["centroid_mm"] < 1e-6 and found["area_relative"] < 1e-10
+    for size in (5, 20):
+        hollow = _combine("cut", [body], [(Pos(3000, 0, 600) * Box(size, size, size)).solid()])[0]
+        changed = {**measure(hollow), "faces": source["faces"]}
+        with pytest.raises(CadError, match="roundtrip_mismatch"):
+            compare(source, changed)
+
+
 @pytest.mark.parametrize(
     ("change", "text"),
     [

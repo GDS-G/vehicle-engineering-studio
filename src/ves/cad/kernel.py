@@ -34,12 +34,13 @@ from OCP.BRepAlgoAPI import (
     BRepAlgoAPI_Cut,
     BRepAlgoAPI_Fuse,
 )
-from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
+from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy, BRepBuilderAPI_MakeFace
 from OCP.BRepClass import BRepClass_FaceClassifier
+from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepGProp import BRepGProp
 from OCP.BRepTools import BRepTools
 from OCP.collections import List_TopoDS_Shape
-from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d, gp_Quaternion, gp_Trsf, gp_Vec
+from OCP.gp import gp_Dir, gp_Lin, gp_Pln, gp_Pnt, gp_Pnt2d, gp_Quaternion, gp_Trsf, gp_Vec
 from OCP.GProp import GProp_GProps
 from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
@@ -51,7 +52,9 @@ from ves.cad.report import TOLERANCES, CadError
 MAX_FACES = 5000
 MIN_VOLUME_MM3 = 1e-6
 STEP_TIMESTAMP = "1970-01-01T00:00:00"  # Fixed so that it never adds digest noise.
-VOLUME_PRECISION = 1e-12
+INTEGRATION_PRECISION = 1e-12
+BOUNDS_MARGIN_MM = 10.0
+BOUNDS_CHECK_MM = 1e-3  # Above the gaps that the kernel allows between faces and edges.
 MERGE_VOLUME_RELATIVE = 1e-8
 MERGE_BOUNDS_MM = 1e-5
 CHECK_SEED = 22
@@ -138,10 +141,20 @@ def _sweep(step) -> Solid:
     return Solid.sweep(face, path, transition=Transition.RIGHT)
 
 
-def _solid_volume(solid: Solid) -> float:
-    """Adaptive integration: the default one is up to 0.04% off on some trimmed curved solids."""
+def _volume_properties(solid: Solid) -> GProp_GProps:
+    """Adaptive integration: the default one is up to 0.05% off on some trimmed curved solids."""
     props = GProp_GProps()
-    BRepGProp.VolumeProperties_s(solid.wrapped, props, VOLUME_PRECISION, False, False)
+    BRepGProp.VolumeProperties_s(solid.wrapped, props, INTEGRATION_PRECISION, False, False)
+    return props
+
+
+def _solid_volume(solid: Solid) -> float:
+    return _volume_properties(solid).Mass()
+
+
+def _solid_area(solid: Solid) -> float:
+    props = GProp_GProps()
+    BRepGProp.SurfaceProperties_s(solid.wrapped, props, INTEGRATION_PRECISION, False)
     return props.Mass()
 
 
@@ -439,21 +452,52 @@ def evaluate(recipe: Recipe) -> list[Solid]:
     return result
 
 
+def exact_bounds(shape) -> tuple[list[float], list[float]]:
+    """Bounds from the distance to six planes outside the shape.
+
+    The kernel's own box, its optimal one included, can reach past a trimmed curved face.
+    """
+    box = shape.bounding_box()
+    loose = tuple(box.min), tuple(box.max)
+    center = [(a + b) / 2 for a, b in zip(*loose, strict=True)]
+    half = max(b - a for a, b in zip(*loose, strict=True)) + BOUNDS_MARGIN_MM
+    found = [], []
+    for side, sign in ((0, -1), (1, 1)):
+        for axis in range(3):
+            origin = list(center)
+            origin[axis] = loose[side][axis] + sign * BOUNDS_MARGIN_MM
+            plane = gp_Pln(gp_Pnt(*origin), gp_Dir(*(float(i == axis) for i in range(3))))
+            wall = BRepBuilderAPI_MakeFace(plane, -half, half, -half, half).Face()
+            distance = BRepExtrema_DistShapeShape(wall, shape.wrapped)
+            if not distance.IsDone():
+                raise CadError("kernel_error", "The kernel could not measure the bounds")
+            found[side].append(origin[axis] - sign * distance.Value())
+    # The search could miss an extreme point, so points known to be on the part must lie inside.
+    for point in (tuple(e.position_at(i / 8)) for e in shape.edges() for i in range(9)):
+        if any(
+            v < a - BOUNDS_CHECK_MM or v > b + BOUNDS_CHECK_MM
+            for v, a, b in zip(point, *found, strict=True)
+        ):
+            raise CadError("kernel_error", "The measured bounds leave out a point of the part")
+    return found
+
+
 def measure(shape) -> dict:
     solids = list(shape.solids())
     if not solids:
         raise CadError("empty_result", "No solid was found")
-    volume = _volume(solids)
-    centers = [(_solid_volume(s), s.center()) for s in solids]
-    box = shape.bounding_box()
+    props = [_volume_properties(s) for s in solids]
+    volume = sum(p.Mass() for p in props)
+    centers = [(p.Mass(), p.CentreOfMass()) for p in props]
+    minimum, maximum = exact_bounds(shape)
     return {
         "valid": bool(shape.is_valid) and all(s.is_valid for s in solids),
         "solids": len(solids),
         "faces": len(shape.faces()),
         "volume_mm3": volume,
-        "area_mm2": sum(s.area for s in solids),
-        "centroid_mm": [sum(v * tuple(c)[i] for v, c in centers) / volume for i in range(3)],
-        "bounds": {"minimum_mm": tuple(box.min), "maximum_mm": tuple(box.max)},
+        "area_mm2": sum(_solid_area(s) for s in solids),
+        "centroid_mm": [sum(v * c.Coord(i) for v, c in centers) / volume for i in (1, 2, 3)],
+        "bounds": {"minimum_mm": minimum, "maximum_mm": maximum},
     }
 
 
