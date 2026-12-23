@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Added src/ves/cad/job.py to VES-0022, for the retry rule of its new boolean_mismatch error code.",
+    "The independent check found C23-1: the CAD worker on main can accept wrong unions, cuts and intersections. VES-0022 fixes it first."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "coordination check and its tests",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "register only; no application code changed"
+    }
+  ],
+  "risks": [
+    "C23-1 stays on main until VES-0022 merges",
+    "The fix is tested by its author on Linux only"
+  ],
+  "next_action": "Merge PR 14 into the core parent, then core to main.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "e4b73dac-0300-4d41-adc1-e6f1210fe185",
+  "timestamp_utc": "2026-12-23T05:20:33.689658+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "b22e9f1f6136cb8da2e6b49cae01afab00041fec",
+  "base_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/development/register.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

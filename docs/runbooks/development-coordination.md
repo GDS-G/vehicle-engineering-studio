@@ -112,6 +112,8 @@ There are two levels below main, by owner instruction of 23 December 2026:
 - Every child is one row in the live tracker and one task in `register.json`, with its parent as
   `base_branch`. The lead adds both; ask for a task ID before creating the branch. A parent is a task that
   lists its children under `integrates`, and its PR into main needs a checkpoint of its own.
+- One exception: the lead edits the shared documents and the register directly on `claude/tooling/parent`.
+  Lead work on tools or tests uses a child like any other subtask.
 - Task branches made before this rule keep their names and history.
 
 ### Records
