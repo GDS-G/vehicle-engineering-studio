@@ -1,0 +1,35 @@
+{
+  "task_id": "VES-0018",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "Lead integration of the CAD parent into main.",
+    "Contains only the first part of VES-0022, PR 20 at bf5db851b3ec1be4db9463c264a09c3fc69a201f, which passed independent retest: wrong unions, cuts and intersections are refused (C23-1, C23-2)."
+  ],
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "Merged tree: CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "Reported bounds can be too large for some cut curved shapes; do not compare them with a drawing until VES-0022 fixes that"
+  ],
+  "next_action": "Merge into main when CI passes. VES-0022 continues with the preliminary-test purpose.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "c32f0399-e364-455d-8f79-62f088db0388",
+  "timestamp_utc": "2026-12-23T07:01:23.339433+00:00",
+  "branch": "claude/cad/parent",
+  "source_sha": "4847e98d76ad246873017633bcb07ba59f9d4f5b",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
