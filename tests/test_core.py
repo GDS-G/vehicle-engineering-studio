@@ -199,7 +199,7 @@ def test_missing_project_and_revision(service):
 
 def test_future_store_version_rejected(service):
     with service._connect() as db:
-        db.execute("PRAGMA user_version=2")
+        db.execute("PRAGMA user_version=99")
     with pytest.raises(DomainError, match="unsupported"):
         ProjectService(service.root)
 

@@ -28,6 +28,63 @@
     },
     "Command": {
       "$defs": {
+        "Bounds": {
+          "additionalProperties": false,
+          "properties": {
+            "maximum_mm": {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                }
+              ],
+              "title": "Maximum Mm",
+              "type": "array"
+            },
+            "minimum_mm": {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                }
+              ],
+              "title": "Minimum Mm",
+              "type": "array"
+            }
+          },
+          "required": [
+            "minimum_mm",
+            "maximum_mm"
+          ],
+          "title": "Bounds",
+          "type": "object"
+        },
         "CheckpointArgs": {
           "additionalProperties": false,
           "properties": {
@@ -42,6 +99,713 @@
             "label"
           ],
           "title": "CheckpointArgs",
+          "type": "object"
+        },
+        "InstanceRef": {
+          "additionalProperties": false,
+          "properties": {
+            "instance_id": {
+              "format": "uuid",
+              "title": "Instance Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "instance_id"
+          ],
+          "title": "InstanceRef",
+          "type": "object"
+        },
+        "Joint": {
+          "additionalProperties": false,
+          "description": "Motion of child relative to its parent. Units: rad for revolute, mm for prismatic.",
+          "properties": {
+            "axis": {
+              "anyOf": [
+                {
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Axis"
+            },
+            "child_instance_id": {
+              "format": "uuid",
+              "title": "Child Instance Id",
+              "type": "string"
+            },
+            "drive_channel": {
+              "anyOf": [
+                {
+                  "maxLength": 96,
+                  "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Drive Channel"
+            },
+            "joint_id": {
+              "format": "uuid",
+              "title": "Joint Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "fixed",
+                "revolute",
+                "prismatic"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "maximum": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Maximum"
+            },
+            "minimum": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Minimum"
+            },
+            "origin_mm": {
+              "default": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                }
+              ],
+              "title": "Origin Mm",
+              "type": "array"
+            },
+            "rest": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Rest"
+            },
+            "slug": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          "required": [
+            "joint_id",
+            "slug",
+            "kind",
+            "child_instance_id"
+          ],
+          "title": "Joint",
+          "type": "object"
+        },
+        "Mate": {
+          "additionalProperties": false,
+          "properties": {
+            "a": {
+              "$ref": "#/$defs/SocketRef"
+            },
+            "b": {
+              "$ref": "#/$defs/SocketRef"
+            },
+            "mate_id": {
+              "format": "uuid",
+              "title": "Mate Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "mate_id",
+            "a",
+            "b"
+          ],
+          "title": "Mate",
+          "type": "object"
+        },
+        "Material": {
+          "additionalProperties": false,
+          "description": "Metallic-roughness definition. Colours are linear, not sRGB.",
+          "properties": {
+            "base_color_rgba": {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                }
+              ],
+              "title": "Base Color Rgba",
+              "type": "array"
+            },
+            "emissive_rgb": {
+              "default": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                }
+              ],
+              "title": "Emissive Rgb",
+              "type": "array"
+            },
+            "material_id": {
+              "format": "uuid",
+              "title": "Material Id",
+              "type": "string"
+            },
+            "metallic": {
+              "default": 0.0,
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Metallic",
+              "type": "number"
+            },
+            "roughness": {
+              "default": 0.5,
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Roughness",
+              "type": "number"
+            },
+            "slug": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Slug",
+              "type": "string"
+            },
+            "transmission": {
+              "default": 0.0,
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Transmission",
+              "type": "number"
+            }
+          },
+          "required": [
+            "material_id",
+            "slug",
+            "base_color_rgba"
+          ],
+          "title": "Material",
+          "type": "object"
+        },
+        "MaterialSlot": {
+          "additionalProperties": false,
+          "properties": {
+            "material_id": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Material Id"
+            },
+            "name": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "title": "MaterialSlot",
+          "type": "object"
+        },
+        "PartDefinition": {
+          "additionalProperties": false,
+          "properties": {
+            "artifacts": {
+              "items": {
+                "$ref": "#/$defs/SourceArtifact"
+              },
+              "maxItems": 32,
+              "title": "Artifacts",
+              "type": "array"
+            },
+            "bounds": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Bounds"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "family": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Family",
+              "type": "string"
+            },
+            "generator": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Generator",
+              "type": "string"
+            },
+            "generator_version": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Generator Version",
+              "type": "string"
+            },
+            "geometry_kind": {
+              "enum": [
+                "cad",
+                "mesh_native"
+              ],
+              "title": "Geometry Kind",
+              "type": "string"
+            },
+            "mass_kg": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 1000000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Mass Kg"
+            },
+            "material_slots": {
+              "items": {
+                "$ref": "#/$defs/MaterialSlot"
+              },
+              "maxItems": 64,
+              "title": "Material Slots",
+              "type": "array"
+            },
+            "parameters": {
+              "maxProperties": 256,
+              "patternProperties": {
+                "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "propertyNames": {
+                "maxLength": 96
+              },
+              "title": "Parameters",
+              "type": "object"
+            },
+            "part_id": {
+              "format": "uuid",
+              "title": "Part Id",
+              "type": "string"
+            },
+            "provenance": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Provenance",
+              "type": "string"
+            },
+            "revision": {
+              "minimum": 1,
+              "title": "Revision",
+              "type": "integer"
+            },
+            "slug": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Slug",
+              "type": "string"
+            },
+            "sockets": {
+              "items": {
+                "$ref": "#/$defs/Socket"
+              },
+              "maxItems": 256,
+              "title": "Sockets",
+              "type": "array"
+            },
+            "unknown_reasons": {
+              "additionalProperties": {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              "title": "Unknown Reasons",
+              "type": "object"
+            }
+          },
+          "required": [
+            "part_id",
+            "revision",
+            "slug",
+            "family",
+            "generator",
+            "generator_version",
+            "geometry_kind",
+            "provenance"
+          ],
+          "title": "PartDefinition",
+          "type": "object"
+        },
+        "PartInstance": {
+          "additionalProperties": false,
+          "description": "transform is the rest pose in the parent instance frame, or the vehicle frame at root.",
+          "properties": {
+            "collision_role": {
+              "default": "none",
+              "enum": [
+                "none",
+                "static",
+                "dynamic",
+                "trigger"
+              ],
+              "title": "Collision Role",
+              "type": "string"
+            },
+            "instance_id": {
+              "format": "uuid",
+              "title": "Instance Id",
+              "type": "string"
+            },
+            "parent_id": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Parent Id"
+            },
+            "part_id": {
+              "format": "uuid",
+              "title": "Part Id",
+              "type": "string"
+            },
+            "part_revision": {
+              "minimum": 1,
+              "title": "Part Revision",
+              "type": "integer"
+            },
+            "slug": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Slug",
+              "type": "string"
+            },
+            "transform": {
+              "$ref": "#/$defs/Transform"
+            },
+            "visible": {
+              "default": true,
+              "title": "Visible",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "instance_id",
+            "slug",
+            "part_id",
+            "part_revision",
+            "transform"
+          ],
+          "title": "PartInstance",
+          "type": "object"
+        },
+        "Socket": {
+          "additionalProperties": false,
+          "description": "Part-local mounting datum. A mated pair is coincident with identical orientation.",
+          "properties": {
+            "angle_tolerance_rad": {
+              "exclusiveMinimum": 0,
+              "maximum": 3.141592653589793,
+              "title": "Angle Tolerance Rad",
+              "type": "number"
+            },
+            "interface_type": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Interface Type",
+              "type": "string"
+            },
+            "mates_with": {
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 16,
+              "minItems": 1,
+              "title": "Mates With",
+              "type": "array"
+            },
+            "name": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Name",
+              "type": "string"
+            },
+            "position_tolerance_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 100,
+              "title": "Position Tolerance Mm",
+              "type": "number"
+            },
+            "role": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Role",
+              "type": "string"
+            },
+            "socket_id": {
+              "format": "uuid",
+              "title": "Socket Id",
+              "type": "string"
+            },
+            "transform": {
+              "$ref": "#/$defs/Transform"
+            }
+          },
+          "required": [
+            "socket_id",
+            "name",
+            "role",
+            "interface_type",
+            "mates_with",
+            "transform",
+            "position_tolerance_mm",
+            "angle_tolerance_rad"
+          ],
+          "title": "Socket",
+          "type": "object"
+        },
+        "SocketRef": {
+          "additionalProperties": false,
+          "properties": {
+            "instance_id": {
+              "format": "uuid",
+              "title": "Instance Id",
+              "type": "string"
+            },
+            "socket_id": {
+              "format": "uuid",
+              "title": "Socket Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "instance_id",
+            "socket_id"
+          ],
+          "title": "SocketRef",
+          "type": "object"
+        },
+        "SourceArtifact": {
+          "additionalProperties": false,
+          "properties": {
+            "artifact_id": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "title": "Artifact Id",
+              "type": "string"
+            },
+            "role": {
+              "enum": [
+                "step",
+                "brep",
+                "mesh_source",
+                "runtime_mesh",
+                "reference",
+                "report"
+              ],
+              "title": "Role",
+              "type": "string"
+            }
+          },
+          "required": [
+            "role",
+            "artifact_id"
+          ],
+          "title": "SourceArtifact",
+          "type": "object"
+        },
+        "Transform": {
+          "additionalProperties": false,
+          "properties": {
+            "rotation_xyzw": {
+              "default": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "title": "Rotation Xyzw",
+              "type": "array"
+            },
+            "translation_mm": {
+              "default": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                }
+              ],
+              "title": "Translation Mm",
+              "type": "array"
+            }
+          },
+          "title": "Transform",
           "type": "object"
         },
         "VehicleSpec": {
@@ -211,6 +975,24 @@
             },
             {
               "$ref": "#/$defs/CheckpointArgs"
+            },
+            {
+              "$ref": "#/$defs/Material"
+            },
+            {
+              "$ref": "#/$defs/PartDefinition"
+            },
+            {
+              "$ref": "#/$defs/PartInstance"
+            },
+            {
+              "$ref": "#/$defs/InstanceRef"
+            },
+            {
+              "$ref": "#/$defs/Joint"
+            },
+            {
+              "$ref": "#/$defs/Mate"
             }
           ],
           "title": "Args"
@@ -234,7 +1016,13 @@
         "operation": {
           "enum": [
             "set_vehicle_spec",
-            "create_checkpoint"
+            "create_checkpoint",
+            "define_material",
+            "define_part",
+            "attach_component",
+            "detach_component",
+            "define_joint",
+            "connect_sockets"
           ],
           "title": "Operation",
           "type": "string"
@@ -245,8 +1033,11 @@
           "type": "string"
         },
         "schema_version": {
-          "const": "1.0",
           "default": "1.0",
+          "enum": [
+            "1.0",
+            "1.1"
+          ],
           "title": "Schema Version",
           "type": "string"
         }
@@ -263,6 +1054,110 @@
     },
     "CommandResult": {
       "$defs": {
+        "Assembly": {
+          "additionalProperties": false,
+          "properties": {
+            "instances": {
+              "items": {
+                "$ref": "#/$defs/PartInstance"
+              },
+              "maxItems": 4096,
+              "title": "Instances",
+              "type": "array"
+            },
+            "joints": {
+              "items": {
+                "$ref": "#/$defs/Joint"
+              },
+              "maxItems": 4096,
+              "title": "Joints",
+              "type": "array"
+            },
+            "materials": {
+              "items": {
+                "$ref": "#/$defs/Material"
+              },
+              "maxItems": 1024,
+              "title": "Materials",
+              "type": "array"
+            },
+            "mates": {
+              "items": {
+                "$ref": "#/$defs/Mate"
+              },
+              "maxItems": 8192,
+              "title": "Mates",
+              "type": "array"
+            },
+            "parts": {
+              "items": {
+                "$ref": "#/$defs/PartDefinition"
+              },
+              "maxItems": 4096,
+              "title": "Parts",
+              "type": "array"
+            }
+          },
+          "title": "Assembly",
+          "type": "object"
+        },
+        "Bounds": {
+          "additionalProperties": false,
+          "properties": {
+            "maximum_mm": {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                }
+              ],
+              "title": "Maximum Mm",
+              "type": "array"
+            },
+            "minimum_mm": {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                }
+              ],
+              "title": "Minimum Mm",
+              "type": "array"
+            }
+          },
+          "required": [
+            "minimum_mm",
+            "maximum_mm"
+          ],
+          "title": "Bounds",
+          "type": "object"
+        },
         "Checkpoint": {
           "additionalProperties": false,
           "properties": {
@@ -290,9 +1185,535 @@
           "title": "Checkpoint",
           "type": "object"
         },
+        "Joint": {
+          "additionalProperties": false,
+          "description": "Motion of child relative to its parent. Units: rad for revolute, mm for prismatic.",
+          "properties": {
+            "axis": {
+              "anyOf": [
+                {
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Axis"
+            },
+            "child_instance_id": {
+              "format": "uuid",
+              "title": "Child Instance Id",
+              "type": "string"
+            },
+            "drive_channel": {
+              "anyOf": [
+                {
+                  "maxLength": 96,
+                  "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Drive Channel"
+            },
+            "joint_id": {
+              "format": "uuid",
+              "title": "Joint Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "fixed",
+                "revolute",
+                "prismatic"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "maximum": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Maximum"
+            },
+            "minimum": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Minimum"
+            },
+            "origin_mm": {
+              "default": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                }
+              ],
+              "title": "Origin Mm",
+              "type": "array"
+            },
+            "rest": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Rest"
+            },
+            "slug": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          "required": [
+            "joint_id",
+            "slug",
+            "kind",
+            "child_instance_id"
+          ],
+          "title": "Joint",
+          "type": "object"
+        },
+        "Mate": {
+          "additionalProperties": false,
+          "properties": {
+            "a": {
+              "$ref": "#/$defs/SocketRef"
+            },
+            "b": {
+              "$ref": "#/$defs/SocketRef"
+            },
+            "mate_id": {
+              "format": "uuid",
+              "title": "Mate Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "mate_id",
+            "a",
+            "b"
+          ],
+          "title": "Mate",
+          "type": "object"
+        },
+        "Material": {
+          "additionalProperties": false,
+          "description": "Metallic-roughness definition. Colours are linear, not sRGB.",
+          "properties": {
+            "base_color_rgba": {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                }
+              ],
+              "title": "Base Color Rgba",
+              "type": "array"
+            },
+            "emissive_rgb": {
+              "default": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                }
+              ],
+              "title": "Emissive Rgb",
+              "type": "array"
+            },
+            "material_id": {
+              "format": "uuid",
+              "title": "Material Id",
+              "type": "string"
+            },
+            "metallic": {
+              "default": 0.0,
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Metallic",
+              "type": "number"
+            },
+            "roughness": {
+              "default": 0.5,
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Roughness",
+              "type": "number"
+            },
+            "slug": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Slug",
+              "type": "string"
+            },
+            "transmission": {
+              "default": 0.0,
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Transmission",
+              "type": "number"
+            }
+          },
+          "required": [
+            "material_id",
+            "slug",
+            "base_color_rgba"
+          ],
+          "title": "Material",
+          "type": "object"
+        },
+        "MaterialSlot": {
+          "additionalProperties": false,
+          "properties": {
+            "material_id": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Material Id"
+            },
+            "name": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "title": "MaterialSlot",
+          "type": "object"
+        },
+        "PartDefinition": {
+          "additionalProperties": false,
+          "properties": {
+            "artifacts": {
+              "items": {
+                "$ref": "#/$defs/SourceArtifact"
+              },
+              "maxItems": 32,
+              "title": "Artifacts",
+              "type": "array"
+            },
+            "bounds": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Bounds"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "family": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Family",
+              "type": "string"
+            },
+            "generator": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Generator",
+              "type": "string"
+            },
+            "generator_version": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Generator Version",
+              "type": "string"
+            },
+            "geometry_kind": {
+              "enum": [
+                "cad",
+                "mesh_native"
+              ],
+              "title": "Geometry Kind",
+              "type": "string"
+            },
+            "mass_kg": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 1000000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Mass Kg"
+            },
+            "material_slots": {
+              "items": {
+                "$ref": "#/$defs/MaterialSlot"
+              },
+              "maxItems": 64,
+              "title": "Material Slots",
+              "type": "array"
+            },
+            "parameters": {
+              "maxProperties": 256,
+              "patternProperties": {
+                "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "propertyNames": {
+                "maxLength": 96
+              },
+              "title": "Parameters",
+              "type": "object"
+            },
+            "part_id": {
+              "format": "uuid",
+              "title": "Part Id",
+              "type": "string"
+            },
+            "provenance": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Provenance",
+              "type": "string"
+            },
+            "revision": {
+              "minimum": 1,
+              "title": "Revision",
+              "type": "integer"
+            },
+            "slug": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Slug",
+              "type": "string"
+            },
+            "sockets": {
+              "items": {
+                "$ref": "#/$defs/Socket"
+              },
+              "maxItems": 256,
+              "title": "Sockets",
+              "type": "array"
+            },
+            "unknown_reasons": {
+              "additionalProperties": {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              "title": "Unknown Reasons",
+              "type": "object"
+            }
+          },
+          "required": [
+            "part_id",
+            "revision",
+            "slug",
+            "family",
+            "generator",
+            "generator_version",
+            "geometry_kind",
+            "provenance"
+          ],
+          "title": "PartDefinition",
+          "type": "object"
+        },
+        "PartInstance": {
+          "additionalProperties": false,
+          "description": "transform is the rest pose in the parent instance frame, or the vehicle frame at root.",
+          "properties": {
+            "collision_role": {
+              "default": "none",
+              "enum": [
+                "none",
+                "static",
+                "dynamic",
+                "trigger"
+              ],
+              "title": "Collision Role",
+              "type": "string"
+            },
+            "instance_id": {
+              "format": "uuid",
+              "title": "Instance Id",
+              "type": "string"
+            },
+            "parent_id": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Parent Id"
+            },
+            "part_id": {
+              "format": "uuid",
+              "title": "Part Id",
+              "type": "string"
+            },
+            "part_revision": {
+              "minimum": 1,
+              "title": "Part Revision",
+              "type": "integer"
+            },
+            "slug": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Slug",
+              "type": "string"
+            },
+            "transform": {
+              "$ref": "#/$defs/Transform"
+            },
+            "visible": {
+              "default": true,
+              "title": "Visible",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "instance_id",
+            "slug",
+            "part_id",
+            "part_revision",
+            "transform"
+          ],
+          "title": "PartInstance",
+          "type": "object"
+        },
         "Snapshot": {
           "additionalProperties": false,
           "properties": {
+            "assembly": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Assembly"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "authoring_units": {
               "const": "mm",
               "default": "mm",
@@ -328,8 +1749,11 @@
               "type": "integer"
             },
             "schema_version": {
-              "const": "1.0",
               "default": "1.0",
+              "enum": [
+                "1.0",
+                "1.1"
+              ],
               "title": "Schema Version",
               "type": "string"
             },
@@ -357,6 +1781,183 @@
             "revision"
           ],
           "title": "Snapshot",
+          "type": "object"
+        },
+        "Socket": {
+          "additionalProperties": false,
+          "description": "Part-local mounting datum. A mated pair is coincident with identical orientation.",
+          "properties": {
+            "angle_tolerance_rad": {
+              "exclusiveMinimum": 0,
+              "maximum": 3.141592653589793,
+              "title": "Angle Tolerance Rad",
+              "type": "number"
+            },
+            "interface_type": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Interface Type",
+              "type": "string"
+            },
+            "mates_with": {
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 16,
+              "minItems": 1,
+              "title": "Mates With",
+              "type": "array"
+            },
+            "name": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Name",
+              "type": "string"
+            },
+            "position_tolerance_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 100,
+              "title": "Position Tolerance Mm",
+              "type": "number"
+            },
+            "role": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Role",
+              "type": "string"
+            },
+            "socket_id": {
+              "format": "uuid",
+              "title": "Socket Id",
+              "type": "string"
+            },
+            "transform": {
+              "$ref": "#/$defs/Transform"
+            }
+          },
+          "required": [
+            "socket_id",
+            "name",
+            "role",
+            "interface_type",
+            "mates_with",
+            "transform",
+            "position_tolerance_mm",
+            "angle_tolerance_rad"
+          ],
+          "title": "Socket",
+          "type": "object"
+        },
+        "SocketRef": {
+          "additionalProperties": false,
+          "properties": {
+            "instance_id": {
+              "format": "uuid",
+              "title": "Instance Id",
+              "type": "string"
+            },
+            "socket_id": {
+              "format": "uuid",
+              "title": "Socket Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "instance_id",
+            "socket_id"
+          ],
+          "title": "SocketRef",
+          "type": "object"
+        },
+        "SourceArtifact": {
+          "additionalProperties": false,
+          "properties": {
+            "artifact_id": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "title": "Artifact Id",
+              "type": "string"
+            },
+            "role": {
+              "enum": [
+                "step",
+                "brep",
+                "mesh_source",
+                "runtime_mesh",
+                "reference",
+                "report"
+              ],
+              "title": "Role",
+              "type": "string"
+            }
+          },
+          "required": [
+            "role",
+            "artifact_id"
+          ],
+          "title": "SourceArtifact",
+          "type": "object"
+        },
+        "Transform": {
+          "additionalProperties": false,
+          "properties": {
+            "rotation_xyzw": {
+              "default": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "title": "Rotation Xyzw",
+              "type": "array"
+            },
+            "translation_mm": {
+              "default": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                }
+              ],
+              "title": "Translation Mm",
+              "type": "array"
+            }
+          },
+          "title": "Transform",
           "type": "object"
         },
         "VehicleSpec": {
@@ -582,8 +2183,191 @@
       "title": "CreateProject",
       "type": "object"
     },
+    "Finding": {
+      "additionalProperties": false,
+      "properties": {
+        "allowed": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Allowed"
+        },
+        "measured": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Measured"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "rule": {
+          "maxLength": 96,
+          "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+          "title": "Rule",
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "error",
+            "warning"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "subject_ids": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Subject Ids",
+          "type": "array"
+        },
+        "units": {
+          "anyOf": [
+            {
+              "enum": [
+                "mm",
+                "rad"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Units"
+        }
+      },
+      "required": [
+        "rule",
+        "severity",
+        "subject_ids",
+        "message"
+      ],
+      "title": "Finding",
+      "type": "object"
+    },
     "Snapshot": {
       "$defs": {
+        "Assembly": {
+          "additionalProperties": false,
+          "properties": {
+            "instances": {
+              "items": {
+                "$ref": "#/$defs/PartInstance"
+              },
+              "maxItems": 4096,
+              "title": "Instances",
+              "type": "array"
+            },
+            "joints": {
+              "items": {
+                "$ref": "#/$defs/Joint"
+              },
+              "maxItems": 4096,
+              "title": "Joints",
+              "type": "array"
+            },
+            "materials": {
+              "items": {
+                "$ref": "#/$defs/Material"
+              },
+              "maxItems": 1024,
+              "title": "Materials",
+              "type": "array"
+            },
+            "mates": {
+              "items": {
+                "$ref": "#/$defs/Mate"
+              },
+              "maxItems": 8192,
+              "title": "Mates",
+              "type": "array"
+            },
+            "parts": {
+              "items": {
+                "$ref": "#/$defs/PartDefinition"
+              },
+              "maxItems": 4096,
+              "title": "Parts",
+              "type": "array"
+            }
+          },
+          "title": "Assembly",
+          "type": "object"
+        },
+        "Bounds": {
+          "additionalProperties": false,
+          "properties": {
+            "maximum_mm": {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                }
+              ],
+              "title": "Maximum Mm",
+              "type": "array"
+            },
+            "minimum_mm": {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                }
+              ],
+              "title": "Minimum Mm",
+              "type": "array"
+            }
+          },
+          "required": [
+            "minimum_mm",
+            "maximum_mm"
+          ],
+          "title": "Bounds",
+          "type": "object"
+        },
         "Checkpoint": {
           "additionalProperties": false,
           "properties": {
@@ -609,6 +2393,698 @@
             "source_revision"
           ],
           "title": "Checkpoint",
+          "type": "object"
+        },
+        "Joint": {
+          "additionalProperties": false,
+          "description": "Motion of child relative to its parent. Units: rad for revolute, mm for prismatic.",
+          "properties": {
+            "axis": {
+              "anyOf": [
+                {
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Axis"
+            },
+            "child_instance_id": {
+              "format": "uuid",
+              "title": "Child Instance Id",
+              "type": "string"
+            },
+            "drive_channel": {
+              "anyOf": [
+                {
+                  "maxLength": 96,
+                  "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Drive Channel"
+            },
+            "joint_id": {
+              "format": "uuid",
+              "title": "Joint Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "fixed",
+                "revolute",
+                "prismatic"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "maximum": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Maximum"
+            },
+            "minimum": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Minimum"
+            },
+            "origin_mm": {
+              "default": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                }
+              ],
+              "title": "Origin Mm",
+              "type": "array"
+            },
+            "rest": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Rest"
+            },
+            "slug": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          "required": [
+            "joint_id",
+            "slug",
+            "kind",
+            "child_instance_id"
+          ],
+          "title": "Joint",
+          "type": "object"
+        },
+        "Mate": {
+          "additionalProperties": false,
+          "properties": {
+            "a": {
+              "$ref": "#/$defs/SocketRef"
+            },
+            "b": {
+              "$ref": "#/$defs/SocketRef"
+            },
+            "mate_id": {
+              "format": "uuid",
+              "title": "Mate Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "mate_id",
+            "a",
+            "b"
+          ],
+          "title": "Mate",
+          "type": "object"
+        },
+        "Material": {
+          "additionalProperties": false,
+          "description": "Metallic-roughness definition. Colours are linear, not sRGB.",
+          "properties": {
+            "base_color_rgba": {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                }
+              ],
+              "title": "Base Color Rgba",
+              "type": "array"
+            },
+            "emissive_rgb": {
+              "default": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                }
+              ],
+              "title": "Emissive Rgb",
+              "type": "array"
+            },
+            "material_id": {
+              "format": "uuid",
+              "title": "Material Id",
+              "type": "string"
+            },
+            "metallic": {
+              "default": 0.0,
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Metallic",
+              "type": "number"
+            },
+            "roughness": {
+              "default": 0.5,
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Roughness",
+              "type": "number"
+            },
+            "slug": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Slug",
+              "type": "string"
+            },
+            "transmission": {
+              "default": 0.0,
+              "maximum": 1,
+              "minimum": 0,
+              "title": "Transmission",
+              "type": "number"
+            }
+          },
+          "required": [
+            "material_id",
+            "slug",
+            "base_color_rgba"
+          ],
+          "title": "Material",
+          "type": "object"
+        },
+        "MaterialSlot": {
+          "additionalProperties": false,
+          "properties": {
+            "material_id": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Material Id"
+            },
+            "name": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "title": "MaterialSlot",
+          "type": "object"
+        },
+        "PartDefinition": {
+          "additionalProperties": false,
+          "properties": {
+            "artifacts": {
+              "items": {
+                "$ref": "#/$defs/SourceArtifact"
+              },
+              "maxItems": 32,
+              "title": "Artifacts",
+              "type": "array"
+            },
+            "bounds": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Bounds"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "family": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Family",
+              "type": "string"
+            },
+            "generator": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Generator",
+              "type": "string"
+            },
+            "generator_version": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Generator Version",
+              "type": "string"
+            },
+            "geometry_kind": {
+              "enum": [
+                "cad",
+                "mesh_native"
+              ],
+              "title": "Geometry Kind",
+              "type": "string"
+            },
+            "mass_kg": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 1000000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Mass Kg"
+            },
+            "material_slots": {
+              "items": {
+                "$ref": "#/$defs/MaterialSlot"
+              },
+              "maxItems": 64,
+              "title": "Material Slots",
+              "type": "array"
+            },
+            "parameters": {
+              "maxProperties": 256,
+              "patternProperties": {
+                "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "propertyNames": {
+                "maxLength": 96
+              },
+              "title": "Parameters",
+              "type": "object"
+            },
+            "part_id": {
+              "format": "uuid",
+              "title": "Part Id",
+              "type": "string"
+            },
+            "provenance": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Provenance",
+              "type": "string"
+            },
+            "revision": {
+              "minimum": 1,
+              "title": "Revision",
+              "type": "integer"
+            },
+            "slug": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Slug",
+              "type": "string"
+            },
+            "sockets": {
+              "items": {
+                "$ref": "#/$defs/Socket"
+              },
+              "maxItems": 256,
+              "title": "Sockets",
+              "type": "array"
+            },
+            "unknown_reasons": {
+              "additionalProperties": {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              "title": "Unknown Reasons",
+              "type": "object"
+            }
+          },
+          "required": [
+            "part_id",
+            "revision",
+            "slug",
+            "family",
+            "generator",
+            "generator_version",
+            "geometry_kind",
+            "provenance"
+          ],
+          "title": "PartDefinition",
+          "type": "object"
+        },
+        "PartInstance": {
+          "additionalProperties": false,
+          "description": "transform is the rest pose in the parent instance frame, or the vehicle frame at root.",
+          "properties": {
+            "collision_role": {
+              "default": "none",
+              "enum": [
+                "none",
+                "static",
+                "dynamic",
+                "trigger"
+              ],
+              "title": "Collision Role",
+              "type": "string"
+            },
+            "instance_id": {
+              "format": "uuid",
+              "title": "Instance Id",
+              "type": "string"
+            },
+            "parent_id": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Parent Id"
+            },
+            "part_id": {
+              "format": "uuid",
+              "title": "Part Id",
+              "type": "string"
+            },
+            "part_revision": {
+              "minimum": 1,
+              "title": "Part Revision",
+              "type": "integer"
+            },
+            "slug": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Slug",
+              "type": "string"
+            },
+            "transform": {
+              "$ref": "#/$defs/Transform"
+            },
+            "visible": {
+              "default": true,
+              "title": "Visible",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "instance_id",
+            "slug",
+            "part_id",
+            "part_revision",
+            "transform"
+          ],
+          "title": "PartInstance",
+          "type": "object"
+        },
+        "Socket": {
+          "additionalProperties": false,
+          "description": "Part-local mounting datum. A mated pair is coincident with identical orientation.",
+          "properties": {
+            "angle_tolerance_rad": {
+              "exclusiveMinimum": 0,
+              "maximum": 3.141592653589793,
+              "title": "Angle Tolerance Rad",
+              "type": "number"
+            },
+            "interface_type": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Interface Type",
+              "type": "string"
+            },
+            "mates_with": {
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 16,
+              "minItems": 1,
+              "title": "Mates With",
+              "type": "array"
+            },
+            "name": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Name",
+              "type": "string"
+            },
+            "position_tolerance_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 100,
+              "title": "Position Tolerance Mm",
+              "type": "number"
+            },
+            "role": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Role",
+              "type": "string"
+            },
+            "socket_id": {
+              "format": "uuid",
+              "title": "Socket Id",
+              "type": "string"
+            },
+            "transform": {
+              "$ref": "#/$defs/Transform"
+            }
+          },
+          "required": [
+            "socket_id",
+            "name",
+            "role",
+            "interface_type",
+            "mates_with",
+            "transform",
+            "position_tolerance_mm",
+            "angle_tolerance_rad"
+          ],
+          "title": "Socket",
+          "type": "object"
+        },
+        "SocketRef": {
+          "additionalProperties": false,
+          "properties": {
+            "instance_id": {
+              "format": "uuid",
+              "title": "Instance Id",
+              "type": "string"
+            },
+            "socket_id": {
+              "format": "uuid",
+              "title": "Socket Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "instance_id",
+            "socket_id"
+          ],
+          "title": "SocketRef",
+          "type": "object"
+        },
+        "SourceArtifact": {
+          "additionalProperties": false,
+          "properties": {
+            "artifact_id": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "title": "Artifact Id",
+              "type": "string"
+            },
+            "role": {
+              "enum": [
+                "step",
+                "brep",
+                "mesh_source",
+                "runtime_mesh",
+                "reference",
+                "report"
+              ],
+              "title": "Role",
+              "type": "string"
+            }
+          },
+          "required": [
+            "role",
+            "artifact_id"
+          ],
+          "title": "SourceArtifact",
+          "type": "object"
+        },
+        "Transform": {
+          "additionalProperties": false,
+          "properties": {
+            "rotation_xyzw": {
+              "default": [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ],
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "title": "Rotation Xyzw",
+              "type": "array"
+            },
+            "translation_mm": {
+              "default": [
+                0.0,
+                0.0,
+                0.0
+              ],
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                }
+              ],
+              "title": "Translation Mm",
+              "type": "array"
+            }
+          },
+          "title": "Transform",
           "type": "object"
         },
         "VehicleSpec": {
@@ -771,6 +3247,17 @@
       },
       "additionalProperties": false,
       "properties": {
+        "assembly": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Assembly"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "authoring_units": {
           "const": "mm",
           "default": "mm",
@@ -806,8 +3293,11 @@
           "type": "integer"
         },
         "schema_version": {
-          "const": "1.0",
           "default": "1.0",
+          "enum": [
+            "1.0",
+            "1.1"
+          ],
           "title": "Schema Version",
           "type": "string"
         },
@@ -995,5 +3485,5 @@
       "type": "object"
     }
   },
-  "schema_version": "1.0"
+  "schema_version": "1.1"
 }

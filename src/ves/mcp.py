@@ -7,6 +7,7 @@ from uuid import UUID
 
 from mcp.server.fastmcp import FastMCP
 
+from ves.assembly import Finding
 from ves.capabilities import capabilities
 from ves.contracts import Command, CommandResult, CreateProject, Snapshot
 from ves.service import ProjectService
@@ -33,11 +34,18 @@ def create_server(root: Path | None = None) -> FastMCP:
 
     @server.tool()
     def submit_command(command: Command) -> CommandResult:
-        """Set draft spec (mm), or checkpoint; requires base revision and unique replay key.
+        """Edit the draft spec, checkpoint or assembly; needs base revision and unique replay key.
+
+        Units are mm, kg and rad. Assembly operations need schema_version 1.1.
 
         Rejects stale writes. No vehicle generation, source upload, approval or shell access.
         """
         return service.submit(command)
+
+    @server.tool()
+    def inspect_assembly(project_id: str, revision: int | None = None) -> list[Finding]:
+        """Report rest-pose socket gaps, misalignment and open sockets. Not a solid fit check."""
+        return service.inspect(UUID(project_id), revision)
 
     return server
 

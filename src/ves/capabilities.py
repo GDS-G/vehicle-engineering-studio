@@ -1,6 +1,7 @@
 from importlib.metadata import PackageNotFoundError, version
 
 from ves import __version__
+from ves.contracts import OPERATIONS, SCHEMA_VERSION
 
 
 def installed_version(name: str) -> str | None:
@@ -15,9 +16,9 @@ def capabilities() -> dict:
     return {
         "application": "Vehicle Engineering Studio",
         "version": __version__,
-        "schema_version": "1.0",
+        "schema_version": SCHEMA_VERSION,
         "stage": "production-foundation-prototype",
-        "operations": ["set_vehicle_spec", "create_checkpoint"],
+        "operations": list(OPERATIONS),
         "transports": ["cli", "local-rest-bearer", "local-mcp-stdio"],
         "coordinates": {
             "units": "mm",
@@ -32,7 +33,9 @@ def capabilities() -> dict:
             "build123d": cad,
             "qualification": "run ves cad-smoke; installation alone is not a pass",
         },
+        "assembly_checks": ["socket-position", "socket-angle", "socket-open"],
         "unavailable": {
+            "fit_and_motion": "Solid interference, clearance and joint sweeps not implemented",
             "vehicle_generation": "M04-M06 not implemented; approved images or AI CAD required",
             "source_intake": "M04 image/CAD admission and provenance gates not implemented",
             "desktop_viewport": "M07 not implemented",

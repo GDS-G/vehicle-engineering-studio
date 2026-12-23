@@ -10,6 +10,9 @@ from contextlib import contextmanager
 from pathlib import Path
 from uuid import UUID, uuid4
 
+from pydantic import ValidationError
+
+from ves.assembly import Assembly, Finding, inspect_assembly
 from ves.contracts import (
     Artifact,
     Checkpoint,
@@ -33,6 +36,52 @@ def canonical(value) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
+def upsert(items: list, item, field: str) -> list:
+    key = getattr(item, field)
+    if any(getattr(i, field) == key for i in items):
+        return [item if getattr(i, field) == key else i for i in items]
+    return [*items, item]
+
+
+def edit_assembly(assembly: Assembly, command: Command) -> Assembly:
+    """Apply one typed edit. The whole result is revalidated, so references cannot dangle."""
+    args, changes = command.args, {}
+    if command.operation == "define_material":
+        changes["materials"] = upsert(assembly.materials, args, "material_id")
+    elif command.operation == "define_part":
+        latest = max((p.revision for p in assembly.parts if p.part_id == args.part_id), default=0)
+        if args.revision != latest + 1:
+            raise DomainError(
+                "part_revision", f"Part revisions are immutable; next is {latest + 1}", 409
+            )
+        changes["parts"] = [*assembly.parts, args]
+    elif command.operation == "attach_component":
+        changes["instances"] = upsert(assembly.instances, args, "instance_id")
+    elif command.operation == "detach_component":
+        target = args.instance_id
+        if not any(i.instance_id == target for i in assembly.instances):
+            raise DomainError("not_found", "Instance does not exist", 404)
+        if any(i.parent_id == target for i in assembly.instances):
+            raise DomainError("has_children", "Detach or move child instances first", 409)
+        changes["instances"] = [i for i in assembly.instances if i.instance_id != target]
+        changes["joints"] = [j for j in assembly.joints if j.child_instance_id != target]
+        changes["mates"] = [
+            m for m in assembly.mates if target not in (m.a.instance_id, m.b.instance_id)
+        ]
+    elif command.operation == "define_joint":
+        changes["joints"] = upsert(assembly.joints, args, "joint_id")
+    elif command.operation == "connect_sockets":
+        changes["mates"] = upsert(assembly.mates, args, "mate_id")
+    else:
+        raise DomainError("unsupported_operation", f"{command.operation} is not an assembly edit")
+    fields = {name: getattr(assembly, name) for name in Assembly.model_fields}
+    try:
+        return Assembly(**{**fields, **changes})
+    except ValidationError as error:
+        reasons = "; ".join(e["msg"].removeprefix("Value error, ") for e in error.errors())
+        raise DomainError("invalid_assembly", reasons) from error
+
+
 class ProjectService:
     """Single-user local store. SQLite BEGIN IMMEDIATE serializes process writers."""
 
@@ -43,7 +92,7 @@ class ProjectService:
         with self._connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (0, 1):
+            if version not in (0, 1, 2):
                 raise DomainError(
                     "unsupported_store", f"Store version {version} is unsupported", 503
                 )
@@ -57,8 +106,9 @@ class ProjectService:
                 CREATE TABLE IF NOT EXISTS receipts (
                     project_id TEXT NOT NULL REFERENCES projects(id), key TEXT NOT NULL,
                     request TEXT NOT NULL, result TEXT NOT NULL, PRIMARY KEY(project_id, key));
-                PRAGMA user_version=1;
-            """)
+                """)
+            if version == 0:
+                db.execute("PRAGMA user_version=1")
 
     @contextmanager
     def _connect(self):
@@ -118,6 +168,10 @@ class ProjectService:
         with self._connect() as db:
             return self._snapshot(db, project_id, revision)
 
+    def inspect(self, project_id: UUID, revision: int | None = None) -> list[Finding]:
+        snapshot = self.get_project(project_id, revision)
+        return inspect_assembly(snapshot.assembly) if snapshot.assembly else []
+
     def submit(self, command: Command) -> CommandResult:
         request = canonical(command.model_dump(mode="json"))
         project_id = str(command.project_id)
@@ -144,7 +198,7 @@ class ProjectService:
                 if old and old.vehicle_id != command.args.vehicle_id:
                     raise DomainError("identity_change", "A vehicle ID cannot be replaced")
                 changes["vehicle_spec"] = command.args
-            else:
+            elif command.operation == "create_checkpoint":
                 if len(current.checkpoints) >= 256:
                     raise DomainError("checkpoint_limit", "This prototype allows 256 checkpoints")
                 changes["checkpoints"] = [
@@ -155,6 +209,9 @@ class ProjectService:
                         source_revision=current.revision,
                     ),
                 ]
+            else:
+                changes["schema_version"] = "1.1"
+                changes["assembly"] = edit_assembly(current.assembly or Assembly(), command)
             candidate = Snapshot.model_validate({**current.model_dump(), **changes})
             if command.dry_run:
                 return CommandResult(
@@ -173,6 +230,9 @@ class ProjectService:
                 "INSERT INTO revisions VALUES (?,?,?)",
                 (project_id, candidate.revision, candidate.model_dump_json()),
             )
+            if candidate.assembly is not None:
+                # Older builds cannot read 1.1 snapshots, so they must refuse this store.
+                db.execute("PRAGMA user_version=2")
             db.execute(
                 "UPDATE projects SET revision=? WHERE id=?", (candidate.revision, project_id)
             )

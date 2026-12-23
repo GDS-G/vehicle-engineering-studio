@@ -6,15 +6,25 @@ import math
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import Field, model_validator
 
-SCHEMA_VERSION = "1.0"
+from ves.assembly import (
+    Assembly,
+    Contract,
+    Finding,
+    InstanceRef,
+    Joint,
+    Mate,
+    Material,
+    PartDefinition,
+    PartInstance,
+)
+
+# Newest supported version. Requests that omit a version still mean 1.0, so old retries replay.
+SCHEMA_VERSION = "1.1"
+SchemaVersion = Literal["1.0", "1.1"]
 PositiveMM = Annotated[float, Field(gt=0, le=100_000, allow_inf_nan=False)]
 Label = Annotated[str, Field(min_length=1, max_length=160)]
-
-
-class Contract(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
 
 
 class CreateProject(Contract):
@@ -79,20 +89,52 @@ class CreateCheckpoint(Contract):
     args: CheckpointArgs
 
 
+OPERATIONS: dict[str, tuple[type[Contract], SchemaVersion]] = {
+    "set_vehicle_spec": (VehicleSpec, "1.0"),
+    "create_checkpoint": (CheckpointArgs, "1.0"),
+    "define_material": (Material, "1.1"),
+    "define_part": (PartDefinition, "1.1"),
+    "attach_component": (PartInstance, "1.1"),
+    "detach_component": (InstanceRef, "1.1"),
+    "define_joint": (Joint, "1.1"),
+    "connect_sockets": (Mate, "1.1"),
+}
+
+
 class Command(Contract):
-    schema_version: Literal["1.0"] = SCHEMA_VERSION
+    schema_version: SchemaVersion = "1.0"
     project_id: UUID
     base_revision: Annotated[int, Field(ge=0, strict=True)]
     idempotency_key: Annotated[str, Field(min_length=1, max_length=128)]
-    operation: Literal["set_vehicle_spec", "create_checkpoint"]
-    args: VehicleSpec | CheckpointArgs
+    operation: Literal[
+        "set_vehicle_spec",
+        "create_checkpoint",
+        "define_material",
+        "define_part",
+        "attach_component",
+        "detach_component",
+        "define_joint",
+        "connect_sockets",
+    ]
+    args: (
+        VehicleSpec
+        | CheckpointArgs
+        | Material
+        | PartDefinition
+        | PartInstance
+        | InstanceRef
+        | Joint
+        | Mate
+    )
     dry_run: bool = False
 
     @model_validator(mode="after")
     def check_operation_args(self):
-        expected = VehicleSpec if self.operation == "set_vehicle_spec" else CheckpointArgs
+        expected, since = OPERATIONS[self.operation]
         if not isinstance(self.args, expected):
             raise ValueError(f"{self.operation} has the wrong argument contract")
+        if self.schema_version < since:
+            raise ValueError(f"{self.operation} needs schema_version {since}")
         return self
 
 
@@ -103,7 +145,7 @@ class Checkpoint(Contract):
 
 
 class Snapshot(Contract):
-    schema_version: Literal["1.0"] = SCHEMA_VERSION
+    schema_version: SchemaVersion = "1.0"
     project_id: UUID
     name: Label
     revision: int
@@ -112,6 +154,13 @@ class Snapshot(Contract):
     frame: Literal["right-handed:X-forward,Y-left,Z-up"] = "right-handed:X-forward,Y-left,Z-up"
     vehicle_spec: VehicleSpec | None = None
     checkpoints: list[Checkpoint] = Field(default_factory=list)
+    assembly: Assembly | None = None
+
+    @model_validator(mode="after")
+    def check_version(self):
+        if (self.assembly is not None) != (self.schema_version == "1.1"):
+            raise ValueError("Assembly data and schema_version 1.1 go together")
+        return self
 
 
 class CommandResult(Contract):
@@ -134,6 +183,14 @@ def contract_schema() -> dict:
         "schema_version": SCHEMA_VERSION,
         "contracts": {
             model.__name__: model.model_json_schema()
-            for model in (CreateProject, VehicleSpec, Command, Snapshot, CommandResult, Artifact)
+            for model in (
+                CreateProject,
+                VehicleSpec,
+                Command,
+                Snapshot,
+                CommandResult,
+                Artifact,
+                Finding,
+            )
         },
     }

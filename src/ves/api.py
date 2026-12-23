@@ -10,6 +10,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from ves.assembly import Finding
 from ves.capabilities import capabilities
 from ves.contracts import Command, CommandResult, CreateProject, Snapshot
 from ves.service import DomainError, ProjectService
@@ -88,6 +89,10 @@ def create_app(root: Path | None = None, token: str | None = None) -> FastAPI:
     @app.get("/v1/projects/{project_id}/snapshot", response_model=Snapshot)
     def get_project(project_id: UUID, revision: int | None = Query(default=None, ge=0)):
         return store.get_project(project_id, revision)
+
+    @app.get("/v1/projects/{project_id}/findings", response_model=list[Finding])
+    def inspect_assembly(project_id: UUID, revision: int | None = Query(default=None, ge=0)):
+        return store.inspect(project_id, revision)
 
     @app.post("/v1/projects/{project_id}/commands", response_model=CommandResult)
     def submit_command(project_id: UUID, command: Command):

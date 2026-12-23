@@ -1,0 +1,52 @@
+{
+  "task_id": "VES-0004",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Added schema 1.1 part, socket, material, instance, joint and mate contracts, six typed assembly operations and rest-pose socket inspection through CLI, REST and MCP. Registered VES-0005 to VES-0009 with separate paths.",
+  "design_refs": [
+    "P17 sections 3, 9, 10",
+    "Work M02-02",
+    "docs/adr/006-assembly-contracts.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/test_core.py tests/test_assembly.py tests/test_adapters.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "61 passed on Linux, Python 3.12.3"
+    }
+  ],
+  "risks": [
+    "Full snapshots are stored twice per command",
+    "Artifact references are not verified against the store",
+    "Independent review pending"
+  ],
+  "next_action": "Publish the branch, open a pull request and start the parallel sessions.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "00c05bc5-3ae6-4f9e-a6ca-b06b5940e919",
+  "timestamp_utc": "2026-12-23T02:03:59.375220+00:00",
+  "branch": "claude/core/ves-0004-assembly-contracts",
+  "source_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
+  "base_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "contracts/foundation-v1.json",
+    "docs/adr/006-assembly-contracts.md",
+    "docs/development/register.json",
+    "src/ves/api.py",
+    "src/ves/assembly.py",
+    "src/ves/capabilities.py",
+    "src/ves/cli.py",
+    "src/ves/contracts.py",
+    "src/ves/mcp.py",
+    "src/ves/service.py",
+    "tests/test_adapters.py",
+    "tests/test_assembly.py",
+    "tests/test_core.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

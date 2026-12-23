@@ -31,6 +31,9 @@ def main() -> int:
     show = sub.add_parser("get-project")
     show.add_argument("project_id", type=UUID)
     show.add_argument("--revision", type=int)
+    inspect = sub.add_parser("inspect")
+    inspect.add_argument("project_id", type=UUID)
+    inspect.add_argument("--revision", type=int)
     command = sub.add_parser("command")
     command.add_argument("file", type=Path)
     sub.add_parser("mcp")
@@ -99,11 +102,16 @@ def main() -> int:
                 model = service.create_project(CreateProject(name=args.name, creation_key=args.key))
             elif args.verb == "get-project":
                 model = service.get_project(args.project_id, args.revision)
+            elif args.verb == "inspect":
+                model = None
+                findings = service.inspect(args.project_id, args.revision)
+                result = {"findings": [f.model_dump(mode="json") for f in findings]}
             else:
                 if args.file.stat().st_size > 64 * 1024:
                     raise DomainError("command_limit", "Command file exceeds 64 KiB")
                 model = service.submit(Command.model_validate_json(args.file.read_text("utf-8")))
-            result = model.model_dump(mode="json")
+            if model is not None:
+                result = model.model_dump(mode="json")
         print(json.dumps(result, indent=2, allow_nan=False))
         return 0
     except (DomainError, ValidationError, ValueError, OSError, subprocess.TimeoutExpired) as error:

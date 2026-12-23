@@ -84,6 +84,7 @@ def test_cli_create_read_and_json_errors(tmp_path):
     assert created.returncode == 0, created.stderr
     snapshot = json.loads(created.stdout)
     assert json.loads(run("get-project", snapshot["project_id"]).stdout) == snapshot
+    assert json.loads(run("inspect", snapshot["project_id"]).stdout) == {"findings": []}
     failure = run("get-project", "00000000-0000-0000-0000-000000000000")
     assert failure.returncode == 1 and json.loads(failure.stderr)["error"]["code"] == "not_found"
 
@@ -105,6 +106,7 @@ def test_real_local_mcp_stdio_uses_same_store(tmp_path):
                     "create_project",
                     "get_project",
                     "submit_command",
+                    "inspect_assembly",
                 }
                 created = await session.call_tool(
                     "create_project", {"name": "MCP fixture", "creation_key": "mcp-fixture"}
@@ -124,6 +126,8 @@ def test_real_local_mcp_stdio_uses_same_store(tmp_path):
                 assert not result.isError and result.structuredContent["new_revision"] == 1
                 repeated = await session.call_tool("submit_command", {"command": command})
                 assert repeated.structuredContent["replayed"]
+                findings = await session.call_tool("inspect_assembly", {"project_id": pid})
+                assert not findings.isError and findings.structuredContent == {"result": []}
                 return pid
 
     pid = asyncio.run(asyncio.wait_for(check(), timeout=30))

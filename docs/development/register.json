@@ -364,6 +364,218 @@
         "uv.lock"
       ],
       "next_action": "Independent reviewer to verify the live Drive requirement and interrupted-save procedure. Local provider qualification needs an actual scoped write and receiver readback."
+    },
+    {
+      "id": "VES-0004",
+      "title": "Versioned part and assembly contracts",
+      "system": "core",
+      "milestones": [
+        "M02"
+      ],
+      "status": "in_progress",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/core/ves-0004-assembly-contracts",
+      "base_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
+      "source_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0003"
+      ],
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0004-CLAUDE-2026-12-23",
+      "permitted_paths": [
+        "src/ves/",
+        "contracts/",
+        "tests/",
+        "docs/",
+        "handoffs/VES-0004/",
+        "HANDOFF.md",
+        "WORK_STATE.json"
+      ],
+      "protected_paths": [
+        "uv.lock",
+        "pyproject.toml",
+        "fixtures/kaito-lumi-planning.json"
+      ],
+      "next_action": "Independent review of schema 1.1 and ADR-006."
+    },
+    {
+      "id": "VES-0005",
+      "title": "Independent review of foundation, coordination and contracts",
+      "system": "qa",
+      "milestones": [
+        "M00",
+        "M01",
+        "M02",
+        "M03"
+      ],
+      "status": "ready",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/qa/ves-0005-foundation-review",
+      "base_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
+      "source_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0004"
+      ],
+      "active_claim": false,
+      "claim_id": "CLAIM-VES-0005-CLAUDE-2026-12-23",
+      "permitted_paths": [
+        "docs/reviews/"
+      ],
+      "protected_paths": [
+        "uv.lock",
+        "pyproject.toml",
+        "fixtures/kaito-lumi-planning.json"
+      ],
+      "next_action": "Review PR 2, 4, 5 and VES-0004 and record findings."
+    },
+    {
+      "id": "VES-0006",
+      "title": "CAD operations and part round trips",
+      "system": "cad",
+      "milestones": [
+        "M03"
+      ],
+      "status": "ready",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/cad/ves-0006-cad-operations",
+      "base_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
+      "source_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0004"
+      ],
+      "active_claim": false,
+      "claim_id": "CLAIM-VES-0006-CLAUDE-2026-12-23",
+      "permitted_paths": [
+        "src/ves/cad/",
+        "tests/cad/",
+        "fixtures/cad/",
+        "docs/runbooks/cad.md"
+      ],
+      "protected_paths": [
+        "uv.lock",
+        "pyproject.toml",
+        "fixtures/kaito-lumi-planning.json"
+      ],
+      "next_action": "Implement Work M03-02 with synthetic box, rim and loft fixtures."
+    },
+    {
+      "id": "VES-0007",
+      "title": "Blender toolchain and mesh bridge",
+      "system": "mesh",
+      "milestones": [
+        "M01",
+        "M03"
+      ],
+      "status": "ready",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/mesh/ves-0007-blender-bridge",
+      "base_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
+      "source_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0004"
+      ],
+      "active_claim": false,
+      "claim_id": "CLAIM-VES-0007-CLAUDE-2026-12-23",
+      "permitted_paths": [
+        "workers/",
+        "src/ves/mesh/",
+        "tests/mesh/",
+        "docs/runbooks/blender.md",
+        ".github/workflows/blender.yml"
+      ],
+      "protected_paths": [
+        "uv.lock",
+        "pyproject.toml",
+        "fixtures/kaito-lumi-planning.json"
+      ],
+      "next_action": "Implement Work M01-02 and M03-03."
+    },
+    {
+      "id": "VES-0008",
+      "title": "Durable jobs and dependency graph",
+      "system": "core",
+      "milestones": [
+        "M02"
+      ],
+      "status": "ready",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/core/ves-0008-durable-jobs",
+      "base_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
+      "source_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0004"
+      ],
+      "active_claim": false,
+      "claim_id": "CLAIM-VES-0008-CLAUDE-2026-12-23",
+      "permitted_paths": [
+        "src/ves/jobs.py",
+        "src/ves/graph.py",
+        "src/ves/service.py",
+        "src/ves/contracts.py",
+        "src/ves/api.py",
+        "src/ves/cli.py",
+        "src/ves/mcp.py",
+        "src/ves/capabilities.py",
+        "contracts/",
+        "tests/test_jobs.py",
+        "tests/test_graph.py",
+        "tests/test_core.py",
+        "tests/test_adapters.py",
+        "docs/adr/007-durable-jobs.md"
+      ],
+      "protected_paths": [
+        "uv.lock",
+        "pyproject.toml",
+        "fixtures/kaito-lumi-planning.json"
+      ],
+      "next_action": "Implement Work M02-03."
+    },
+    {
+      "id": "VES-0009",
+      "title": "Desktop studio shell against mock data",
+      "system": "desktop",
+      "milestones": [
+        "M07"
+      ],
+      "status": "ready",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/desktop/ves-0009-desktop-shell",
+      "base_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
+      "source_sha": "e97f3e19ede2a738b989465043d1f15d7f1fee1d",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0004"
+      ],
+      "active_claim": false,
+      "claim_id": "CLAIM-VES-0009-CLAUDE-2026-12-23",
+      "permitted_paths": [
+        "apps/desktop/",
+        "docs/runbooks/desktop.md",
+        ".github/workflows/desktop.yml"
+      ],
+      "protected_paths": [
+        "uv.lock",
+        "pyproject.toml",
+        "fixtures/kaito-lumi-planning.json"
+      ],
+      "next_action": "Implement Work M07-01 against the published contracts."
     }
   ]
 }
