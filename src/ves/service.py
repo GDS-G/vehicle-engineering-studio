@@ -175,7 +175,19 @@ def remove(items: list, key, field: str, label: str) -> list:
 
 
 def validation_reasons(error: ValidationError) -> str:
-    return "; ".join(e["msg"].removeprefix("Value error, ") for e in error.errors())
+    """Name the field of each problem, such as recipe.steps.0.extrude.distance."""
+    reasons = []
+    for problem in error.errors(include_url=False, include_input=False):
+        text = problem["msg"].removeprefix("Value error, ")
+        if problem["type"] == "union_tag_invalid":  # Pydantic's own text repeats the input.
+            text = f"{problem['ctx']['discriminator']} must be {problem['ctx']['expected_tags']}"
+        # A key can be any text from the request, so only a plain name is repeated.
+        names = (str(part) for part in problem["loc"])
+        field = ".".join(
+            n if re.fullmatch(r"[\w.\[\]-]{1,64}", n, re.ASCII) else "?" for n in names
+        )
+        reasons.append(f"{field}: {text}" if field else text)
+    return "; ".join(reasons)
 
 
 def edit_assembly(assembly: Assembly, command: Command) -> Assembly:
@@ -442,6 +454,7 @@ class ProjectService:
                 rule="artifact-missing",
                 severity="error",
                 subject_ids=[part.part_id],
+                part_revision=part.revision,
                 message=f"{part.slug} revision {part.revision} needs {source.artifact_id}",
             )
             for part in snapshot.assembly.parts
