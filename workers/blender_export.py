@@ -170,26 +170,39 @@ def read_pass(folder, name, width, height):
     return values.reshape(height, width, 4)[::-1, :, :3]  # Blender stores the bottom row first.
 
 
-def find_edges(ids, position, normal, back, crease_deg, step_mm):
-    """Mark the nearer pixel of each neighbouring pair that the surface does not join smoothly."""
-    depth = np.where(ids > 0, position @ back, -np.inf)
-    edges = np.zeros(ids.shape, bool)
-    limit = np.cos(np.radians(crease_deg))
-    for axis in (0, 1):
+def find_edges(ids, position, normal, right, down, settings):
+    """Mark the nearer pixel of each neighbouring pair that the surface does not join smoothly.
+
+    A pixel with several kinds of edge keeps the highest value.
+    """
+    values, back = settings["edge_values"], np.cross(right, -down)
+    height, facing = position @ back, np.maximum(normal @ back, 1e-3)
+    depth = np.where(ids > 0, height, -np.inf)
+    edges = np.zeros(ids.shape, np.uint8)
+    limit = np.cos(np.radians(settings["crease_deg"]))
+    for axis, across in ((0, down), (1, right)):
+        # Rise of the tangent plane of each pixel over the distance to the next pixel.
+        slope = -(normal @ across) / facing * settings["mm_per_pixel"]
         a = tuple(slice(None, -1) if i == axis else slice(None) for i in (0, 1))
         b = tuple(slice(1, None) if i == axis else slice(None) for i in (0, 1))
         both = (ids[a] > 0) & (ids[b] > 0)
         crease = np.einsum("ijk,ijk->ij", normal[a], normal[b]) < limit
-        # On a smooth surface the chord between two points is square to their mean normal.
-        chord = position[b] - position[a]
-        middle = normal[a] + normal[b]
-        middle /= np.maximum(np.linalg.norm(middle, axis=2, keepdims=True), 1e-6)
-        rise = np.abs(np.einsum("ijk,ijk->ij", chord, middle))
-        step = rise > np.maximum(step_mm, 0.3 * np.linalg.norm(chord, axis=2))
-        found = (ids[a] != ids[b]) | (both & (crease | step))
+        # The two tangent planes meet between the pixels on a smooth surface and at a fold. At a
+        # step they stay apart, by the smaller of their distances at the two pixels.
+        rise = height[b] - height[a]
+        at_a, at_b = slope[b] - rise, slope[a] - rise
+        gap = np.where(at_a * at_b > 0, np.minimum(np.abs(at_a), np.abs(at_b)), 0)
+        gap = gap * np.maximum(facing[a], facing[b])
+        # Near an outline a facet differs from its smooth normal, more so over a long distance.
+        distance = np.hypot(rise, settings["mm_per_pixel"])
+        step = gap > np.maximum(settings["step_mm"], 0.3 * distance)
+        found = np.zeros(both.shape, np.uint8)
+        found[both & crease] = values["crease"]
+        found[both & (step | (ids[a] != ids[b]))] = values["boundary"]
+        found[(ids[a] > 0) != (ids[b] > 0)] = values["outline"]
         nearer = depth[a] >= depth[b]
-        edges[a] |= found & nearer
-        edges[b] |= found & ~nearer
+        np.maximum(edges[a], found * nearer, out=edges[a])
+        np.maximum(edges[b], found * ~nearer, out=edges[b])
     return edges
 
 
@@ -235,12 +248,12 @@ def render_view(view, settings, folder, output):
         columns, rows_hit = np.flatnonzero(hit.any(axis=0)), np.flatnonzero(hit.any(axis=1))
         result["bounds_px"] = [int(columns[0]), int(rows_hit[0])]
         result["bounds_px"] += [int(columns[-1]) + 1, int(rows_hit[-1]) + 1]
-    edges = find_edges(ids, position, normal, back, settings["crease_deg"], settings["step_mm"])
+    edges = find_edges(ids, position, normal, right, down, settings)
     shaded = np.where(hit[..., None], shade(colour, normal, back, -down), 1.0)
     base = os.path.join(output, view["view"])
     write_png(base + ".shaded.png", np.rint(shaded * 255).astype(np.uint8))
     write_png(base + ".mask.png", hit.astype(np.uint8) * 255)
-    write_png(base + ".edges.png", edges.astype(np.uint8) * 255)
+    write_png(base + ".edges.png", edges)
     return result
 
 

@@ -183,6 +183,10 @@ def test_edges_are_features_and_not_mesh_facets(blender, tmp_path):
     expected = [-300, -100, 0, 50, 100, 200, 300, 400]
     assert len(lines) == len(expected)
     assert np.abs(np.array(lines) - expected).max() <= 1
+    # Outlines, the 3 mm step at 50 and the flush joint at 300 have their own values.
+    kinds = [int(middle[left - x]) for x in lines]
+    assert view["edge_values"] == {"outline": 255, "boundary": 170, "crease": 85}
+    assert kinds == [255, 255, 255, 170, 255, 255, 170, 255]
     # Nothing is drawn between the outlines of the cylinder.
     inside = edges[top - 57 : top + 57, left + 103 : left + 297]
     assert inside.size and not inside.any()
@@ -202,8 +206,21 @@ def test_crease_angle_is_an_input(blender, tmp_path, crease, seen):
     edges = read_png(tmp_path / "out" / "top.edges.png")
     assert view["crease_deg"] == crease
     column = view["origin_px"][0] - 100
-    rows = edges[20:-20, column - 2 : column + 2].any(axis=1)
-    assert rows.all() if seen else not rows.any()
+    rows = edges[20:-20, column - 2 : column + 2].max(axis=1)
+    assert (rows == (view["edge_values"]["crease"] if seen else 0)).all()
+
+
+def test_folds_of_a_turned_block_are_creases_and_not_steps(blender, tmp_path):
+    import numpy as np
+    from build123d import Box, Rot
+
+    # A lone convex block has outlines and folds only, seen here at uneven, partly flat angles.
+    for number, angles in enumerate([(25, 40, 10), (3, 80, 5), (50, 5, 70)]):
+        assembly, shapes = scene(Rot(*angles) * Box(300, 200, 120))
+        out = tmp_path / str(number)
+        render_views(assembly, shapes, out, views=tuple(VIEWS))
+        for name in VIEWS:
+            assert set(np.unique(read_png(out / f"{name}.edges.png"))) == {0, 85, 255}, name
 
 
 def test_same_input_gives_the_same_files(blender, tmp_path):

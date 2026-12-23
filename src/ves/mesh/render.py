@@ -36,6 +36,8 @@ VIEWS = {
 }
 DEFAULT_VIEWS = ("left", "front", "rear", "top", "underside")
 IMAGES = ("shaded", "mask", "edges")
+# Grey values in the edge image, highest first where kinds share a pixel.
+EDGE_VALUES = {"outline": 255, "boundary": 170, "crease": 85}
 MARGIN_PX = 8
 MAX_PIXELS = 16_000_000
 MAX_SIDE_PX = 16_384
@@ -127,8 +129,9 @@ def render_views(
     """Render a shaded image, a mask and an edge image of each view into a new folder.
 
     Edges are outlines, instance boundaries, steps of at least step_mm (one pixel by default) and
-    creases sharper than crease_deg. The folder always receives report.json. <view>.json, which
-    states the scale and origin, is written only after every view has passed.
+    creases sharper than crease_deg. EDGE_VALUES tells them apart. The folder always receives
+    report.json. <view>.json, which states the scale and origin, is written only after every view
+    has passed.
     """
     if not (math.isfinite(mm_per_pixel) and mm_per_pixel > 0):
         raise ValueError("mm_per_pixel must be a positive number")
@@ -152,6 +155,7 @@ def render_views(
         "mm_per_pixel": mm_per_pixel,
         "crease_deg": crease_deg,
         "step_mm": step_mm,
+        "edge_values": EDGE_VALUES,
         "views": list(frames.values()),
     }
     output = output.resolve()
@@ -186,6 +190,7 @@ def render_views(
                 "mm_per_pixel": mm_per_pixel,
                 "crease_deg": crease_deg,
                 "step_mm": step_mm,
+                "edge_values": EDGE_VALUES,
                 "images": images,
                 "job_sha256": digest,
             }

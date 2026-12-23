@@ -82,7 +82,7 @@ rendered by default. The front of the vehicle is on the left of the image in `le
 | --- | --- |
 | `<view>.shaded.png` | RGB image to look at. Glass and metal are drawn as solid, plain colours |
 | `<view>.mask.png` | 255 where the vehicle covers the pixel centre, otherwise 0 |
-| `<view>.edges.png` | 255 on a line, otherwise 0. Lines are about one pixel wide |
+| `<view>.edges.png` | 255 outline, 170 boundary or step, 85 crease, otherwise 0. Lines are about one pixel wide |
 | `<view>.json` | Scale, origin and axes for the three images. Present only after every view has passed |
 
 A point P in the VES frame, in millimetres, is at this place, counted from the top left corner of the
@@ -104,6 +104,7 @@ row    = origin_px[1] + dot(P, down) / mm_per_pixel
 | `right`, `down` | Directions of image right and image down, as unit vectors in the VES frame |
 | `mm_per_pixel` | Scale, the same in both directions |
 | `crease_deg`, `step_mm` | Limits used for the edge image |
+| `edge_values` | Grey value of `outline`, `boundary` and `crease` in the edge image |
 | `images` | File name and SHA-256 of `shaded`, `mask` and `edges` |
 | `job_sha256` | SHA-256 of the `job.json` that was rendered |
 
@@ -111,7 +112,8 @@ The scale is an input and is never fitted. The frame is the rendered mesh plus a
 so that the vehicle origin lies on a pixel corner. The same input gives the same frame, and images at
 the same scale line up by `origin_px`. **The image size is not the size of the vehicle.**
 
-The edge image shows outlines, boundaries between part instances, steps and creases:
+The edge image shows outlines against the background, boundaries between part instances, steps and
+creases. Steps have the same value as boundaries. Where kinds share a pixel, the highest value wins.
 
 - A crease is a place where the surface normal turns by more than `crease_deg` between two neighbouring
   pixels. It is 20 degrees by default and is an input. A smaller angle shows softer creases. A curve
