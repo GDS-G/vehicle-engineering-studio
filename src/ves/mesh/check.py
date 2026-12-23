@@ -21,14 +21,44 @@ ANGLE_RAD = 1e-5
 NORMAL_RAD = 2e-3
 SCALE = 1e-5
 COLOUR = 1e-5
+NORMAL_LENGTH = 1e-4
+EXTENSIONS = {"KHR_materials_transmission"}
 
 _COMPONENTS = {5121: ("B", 1), 5123: ("H", 2), 5125: ("I", 4), 5126: ("f", 4)}
 _WIDTHS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
+# Everything the worker is meant to write. Anything else is reported, never ignored.
+_KNOWN = {
+    "document": {
+        *("asset", "scene", "scenes", "nodes", "meshes", "materials"),
+        *("accessors", "bufferViews", "buffers", "extensionsUsed"),
+    },
+    "scene": {"name", "nodes", "extras"},
+    "node": {
+        *("name", "mesh", "children", "extras"),
+        *("translation", "rotation", "scale", "matrix"),
+    },
+    "mesh": {"name", "primitives", "extras"},
+    "primitive": {"attributes", "indices", "material", "mode"},
+    "attributes": {"POSITION", "NORMAL"},
+    "material": {
+        *("name", "extras", "extensions", "pbrMetallicRoughness"),
+        *("emissiveFactor", "alphaMode", "doubleSided"),
+    },
+    "pbrMetallicRoughness": {"baseColorFactor", "metallicFactor", "roughnessFactor"},
+    "material extensions": EXTENSIONS,
+}
 _AXES = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
 
 
 class GlbError(ValueError):
     """The file is not a GLB this reader can trust."""
+
+
+def _number(text: str) -> float:
+    value = float(text)
+    if not math.isfinite(value):
+        raise GlbError(f"GLB JSON holds a value that is not finite: {text}")
+    return value
 
 
 def read_glb(data: bytes) -> tuple[dict, bytes]:
@@ -50,7 +80,10 @@ def read_glb(data: bytes) -> tuple[dict, bytes]:
     if not chunks or chunks[0][0] != b"JSON":
         raise GlbError("GLB has no JSON chunk")
     try:
-        document = json.loads(chunks[0][1])
+        # Python accepts NaN, Infinity and 1e999 by default. JSON and glTF do not.
+        document = json.loads(chunks[0][1], parse_constant=_number, parse_float=_number)
+    except GlbError:
+        raise
     except ValueError as error:
         raise GlbError("GLB JSON is invalid") from error
     if document.get("asset", {}).get("version") != "2.0":
@@ -75,7 +108,10 @@ def _accessor(document: dict, binary: bytes, index: int) -> list[tuple]:
     if end > min(len(binary), view.get("byteOffset", 0) + view["byteLength"]):
         raise GlbError("Accessor reaches outside its buffer")
     layout = struct.Struct(f"<{width}{code}")
-    return [layout.unpack_from(binary, start + stride * i) for i in range(accessor["count"])]
+    rows = [layout.unpack_from(binary, start + stride * i) for i in range(accessor["count"])]
+    if code == "f" and not all(math.isfinite(v) for row in rows for v in row):
+        raise GlbError(f"Accessor {index} holds a value that is not finite")
+    return rows
 
 
 def _to_ves(point) -> tuple[float, float, float]:
@@ -118,19 +154,29 @@ def _angle(a, b) -> float:
     return math.atan2(math.hypot(*cross), sum(x * y for x, y in zip(a, b, strict=True)))
 
 
+def _worst(values) -> float:
+    """Largest value. max() alone can drop a NaN, so anything not finite becomes infinity."""
+    worst = 0.0
+    for value in values:
+        if not math.isfinite(value):
+            return math.inf
+        worst = max(worst, value)
+    return worst
+
+
 def _bounds(points) -> tuple[list[float], list[float]]:
     columns = list(zip(*points, strict=True))
     return [min(c) for c in columns], [max(c) for c in columns]
 
 
 def _bounds_error(a, b) -> float:
-    return max(abs(x - y) for i in (0, 1) for x, y in zip(a[i], b[i], strict=True))
+    return _worst(abs(x - y) for i in (0, 1) for x, y in zip(a[i], b[i], strict=True))
 
 
 class _Check:
     def __init__(self):
         self.findings: list[Finding] = []
-        self.measured: dict[str, float] = {}
+        self.measured: dict[str, float | None] = {}
 
     def add(self, rule, subjects, message, measured=None, allowed=None, units=None):
         self.findings.append(
@@ -146,9 +192,20 @@ class _Check:
         )
 
     def limit(self, rule, subjects, label, measured, allowed, units=None):
-        self.measured[rule] = max(self.measured.get(rule, 0.0), measured)
-        if not measured <= allowed:  # Also catches NaN.
+        if not math.isfinite(measured):
+            # JSON has no infinity, so the report holds null for it.
+            self.measured[rule] = None
+            self.add(rule, subjects, f"{label} could not be measured", None, allowed, units)
+            return
+        if self.measured.get(rule, 0.0) is not None:
+            self.measured[rule] = max(self.measured.get(rule, 0.0), measured)
+        if measured > allowed:
             self.add(rule, subjects, f"{label} differs from the source", measured, allowed, units)
+
+    def only_known(self, kind, label, content):
+        extra = sorted(set(content) - _KNOWN[kind])
+        if extra:
+            self.add("unexpected-content", [], f"{label} holds unexpected {', '.join(extra)}")
 
 
 def _uuid(extras: dict, key: str) -> UUID | None:
@@ -176,7 +233,7 @@ def _compare_transform(check, rule, item, matrix, expected: Transform):
         f"{rule}-angle",
         [item.instance_id],
         f"{item.slug} {rule} orientation",
-        max(_angle(a, b) for a, b in zip(axes, wanted, strict=True)),
+        _worst(_angle(a, b) for a, b in zip(axes, wanted, strict=True)),
         ANGLE_RAD,
         "rad",
     )
@@ -184,7 +241,7 @@ def _compare_transform(check, rule, item, matrix, expected: Transform):
         f"{rule}-scale",
         [item.instance_id],
         f"{item.slug} {rule} scale",
-        max(abs(math.hypot(*axis) - 1) for axis in axes),
+        _worst(abs(math.hypot(*axis) - 1) for axis in axes),
         SCALE,
     )
 
@@ -216,7 +273,7 @@ def _check_material(check, part, slot, material, assembly):
         source.transmission,
         *source.emissive_rgb,
     )
-    error = max(abs(a - b) for a, b in zip(actual, wanted, strict=True))
+    error = _worst(abs(a - b) for a, b in zip(actual, wanted, strict=True))
     check.limit("material-value", [part.part_id, source.material_id], label, error, COLOUR)
     if (source.base_color_rgba[3] < 1) != (material.get("alphaMode", "OPAQUE") == "BLEND"):
         check.add("material-alpha", subjects, f"{label} has the wrong alpha mode")
@@ -251,6 +308,13 @@ def _check_mesh(check, document, binary, mesh, part, source, assembly, chordal) 
         if len(normals) != len(points) or len(flat) % 3 or max(flat) >= len(points):
             raise GlbError(f"{part.slug} has inconsistent vertex data")
         vertices.extend(points)
+        check.limit(
+            "normal-length",
+            subjects,
+            f"{part.slug} normal length",
+            _worst(abs(math.hypot(*n) - 1) for n in normals),
+            NORMAL_LENGTH,
+        )
         if slot >= 0:
             index = primitive.get("material")
             material = None if index is None else document["materials"][index]
@@ -268,10 +332,11 @@ def _check_mesh(check, document, binary, mesh, part, source, assembly, chordal) 
                 (max(math.dist(points[found[(k + n) % 3]], wanted[k]) for k in range(3)), n)
                 for n in range(3)
             )
-            position_error = max(position_error, error)
+            position_error = _worst((position_error, error))
             for k, corner in enumerate(corners):
                 normal = source.normals[3 * corner : 3 * corner + 3]
-                normal_error = max(normal_error, _angle(normals[found[(k + shift) % 3]], normal))
+                angle = _angle(normals[found[(k + shift) % 3]], normal)
+                normal_error = _worst((normal_error, angle))
         check.limit(
             "vertex-position", subjects, f"{part.slug} mesh", position_error, POSITION_MM, "mm"
         )
@@ -296,6 +361,39 @@ def check_glb(data: bytes, assembly: Assembly, job: MeshJob, job_sha256: str) ->
         raise GlbError(f"GLB structure is invalid: {error!r}") from error
 
 
+def _check_content(check, document):
+    """Report anything the worker does not write, such as animation, skins or unused meshes."""
+    scene = document["scenes"][0]
+    check.only_known("document", "The file", document)
+    check.only_known("scene", "The scene", scene)
+    if scene.get("extras", {}).get("ves_forward") != "+X":
+        check.add("unexpected-content", [], "The scene does not state +X as vehicle forward")
+    unknown = sorted(set(document.get("extensionsUsed", [])) - EXTENSIONS)
+    if unknown:
+        check.add("unexpected-content", [], f"The file uses extensions {', '.join(unknown)}")
+    for index, node in enumerate(document.get("nodes", [])):
+        check.only_known("node", f"Node {index}", node)
+    used = set()
+    for index, mesh in enumerate(document.get("meshes", [])):
+        check.only_known("mesh", f"Mesh {index}", mesh)
+        for primitive in mesh["primitives"]:
+            check.only_known("primitive", f"Mesh {index}", primitive)
+            check.only_known("attributes", f"Mesh {index}", primitive["attributes"])
+            used.add(primitive.get("material"))
+    for index, material in enumerate(document.get("materials", [])):
+        label = f"Material {index}"
+        check.only_known("material", label, material)
+        pbr = material.get("pbrMetallicRoughness", {})
+        check.only_known("pbrMetallicRoughness", label, pbr)
+        check.only_known("material extensions", label, material.get("extensions", {}))
+        if index not in used:
+            check.add("unexpected-content", [], f"{label} is not used")
+    placed = {node.get("mesh") for node in document.get("nodes", [])}
+    for index in range(len(document.get("meshes", []))):
+        if index not in placed:
+            check.add("unexpected-content", [], f"Mesh {index} is not used")
+
+
 def _check(document, binary, assembly, job, job_sha256) -> dict:
     check = _Check()
     nodes, meshes = document.get("nodes", []), document.get("meshes", [])
@@ -304,6 +402,7 @@ def _check(document, binary, assembly, job, job_sha256) -> dict:
         raise GlbError("Expected exactly one scene")
     if scenes[0].get("extras", {}).get("ves_job_sha256") != job_sha256:
         check.add("job-digest", [], "The GLB was not made from this mesh job")
+    _check_content(check, document)
     parents: dict[int, int] = {}
     for index, node in enumerate(nodes):
         for child in node.get("children", []):

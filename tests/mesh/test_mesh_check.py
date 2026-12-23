@@ -4,9 +4,10 @@ import hashlib
 import io
 
 import pytest
-from mesh_support import DAMAGE, damaged, simple_job, write_reference
+from mesh_support import DAMAGE, UNREADABLE, damaged, simple_job, write_reference
 from pydantic import ValidationError
 
+from ves.assembly import Bounds
 from ves.mesh import toolchain
 from ves.mesh.check import GlbError, check_glb
 from ves.mesh.fixture import synthetic_assembly
@@ -37,6 +38,40 @@ def test_damage_is_found(reference, change, rule):
     assert rule in {f["rule"] for f in report["findings"]}
 
 
+@pytest.mark.parametrize("change", UNREADABLE.values(), ids=UNREADABLE.keys())
+def test_values_that_are_not_finite_are_refused(reference, change):
+    assembly, job, data = reference
+    with pytest.raises(GlbError, match="finite"):
+        check_glb(damaged(data, change), assembly, job, DIGEST)
+
+
+def test_number_too_large_for_json_is_refused(reference):
+    assembly, job, data = reference
+    data = data.replace(b'"roughnessFactor": 0.05', b'"roughnessFactor":1e999')
+    with pytest.raises(GlbError, match="finite"):
+        check_glb(data, assembly, job, DIGEST)
+
+
+@pytest.mark.parametrize("declared", [False, True], ids=["cad-bounds", "declared-bounds"])
+def test_mesh_outside_the_cad_bounds_is_found(reference, declared):
+    """Allowed: chordal tolerance 0.5 mm plus 0.01 mm. One face is moved by 0.4 and by 0.6 mm."""
+    assembly, job, data = reference
+    for shift, expected in ((0.4, set()), (0.6, {"cad-bounds"})):
+        exact = job.parts[1].bounds
+        x, y, z = exact.maximum_mm
+        moved = Bounds(minimum_mm=exact.minimum_mm, maximum_mm=(x, y + shift, z))
+        if declared:
+            part = assembly.parts[1].model_copy(update={"bounds": moved})
+            parts = [assembly.parts[0], part, assembly.parts[2]]
+            source, mesh_job = assembly.model_copy(update={"parts": parts}), job
+        else:
+            part = job.parts[1].model_copy(update={"bounds": moved})
+            parts = [job.parts[0], part, job.parts[2]]
+            source, mesh_job = assembly, job.model_copy(update={"parts": parts})
+        report = check_glb(data, source, mesh_job, DIGEST)
+        assert {f["rule"] for f in report["findings"]} == expected
+
+
 def test_unreadable_files_are_rejected(reference):
     assembly, job, data = reference
     for bad in (b"", b"nope" + data[4:], data[:-4], damaged(data, lambda d, b: b.clear())):
@@ -53,6 +88,10 @@ def test_job_rejects_broken_references_and_is_written_once(reference, tmp_path):
     content = job.model_dump(mode="json")
     content["parts"].pop()
     with pytest.raises(ValidationError, match="has no mesh"):
+        MeshJob.model_validate(content)
+    content = job.model_dump(mode="json")
+    content["parts"][0]["normals"][2] = 0.0
+    with pytest.raises(ValidationError, match="unit"):
         MeshJob.model_validate(content)
     path = tmp_path / "job.json"
     assert write_job(job, path) == hashlib.sha256(path.read_bytes()).hexdigest()

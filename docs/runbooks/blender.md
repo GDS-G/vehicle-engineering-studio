@@ -35,9 +35,14 @@ different axes. It exits with 1 if any check fails. The output folder must not e
 | File | Content |
 | --- | --- |
 | `job.json` | The only file the Blender worker reads |
-| `assembly.glb` | The export, carrying the SHA-256 of `job.json` |
-| `report.json` | Measured differences, findings, validator result and file hashes |
-| `blender.log` | Blender output |
+| `assembly.glb` | The export, carrying the SHA-256 of `job.json`. Present only after a pass |
+| `assembly.unverified.glb` | The export under its temporary name, kept if a check fails |
+| `report.json` | Status, measured differences, findings, CAD sources, validator result and hashes |
+| `blender.log` | Blender output, kept after a timeout or cancellation too |
+| `blender.crash.txt` | Only after a native Blender crash |
+
+A run that fails after the folder is created still writes `report.json`, with `"status": "fail"` and
+either findings or an `error`. Use a new folder for each attempt; an existing one is never reused.
 
 Tests that need Blender skip when `VES_BLENDER_PATH` is unset. Set `VES_REQUIRE_BLENDER=1` to make
 that a failure, as CI does.
@@ -47,6 +52,14 @@ that a failure, as CI does.
 `ves.mesh.bridge.export_assembly(assembly, shapes, output)` takes an `Assembly` and a `PartShape`
 for each part revision, keyed by `(part_id, revision)`. A part with several material slots also needs
 `face_slots`, one slot name per face in `shape.faces()` order.
+
+Load CAD worker output with `ves.mesh.tessellate.load_brep(part, path)`. It refuses a file whose
+digest is not the BREP artifact that the part declares. `cad_sources` in the report then lists that
+digest as verified. Any other shape is listed with `"verified": false`: the export can still pass, but
+nothing proves that the right shape was supplied.
+
+`timeout` and `cancelled` (a function polled every 0.1 s) stop Blender. `memory_mb` caps it on Linux,
+8192 by default.
 
 ## How it works
 
@@ -72,10 +85,13 @@ on node names: Blender cuts them at 63 bytes.
 | Local and world orientation | 0.00001 rad |
 | Scale | 0.00001 |
 | Vertex normals | 0.002 rad |
+| Normal length | 0.0001 |
 | Material values | 0.00001 |
 | Mesh bounds against exact CAD bounds | chordal tolerance + 0.01 mm |
 
-IDs, parents, slots, triangle order and winding must match exactly.
+IDs, parents, slots, triangle order and winding must match exactly. A NaN or infinite value makes the
+file unreadable. Content the worker does not write, such as animation, skins, morph targets, textures,
+unknown extensions or unused meshes, is a finding.
 
 ## Platforms
 
@@ -96,6 +112,7 @@ IDs, parents, slots, triangle order and winding must match exactly.
 - No UVs, textures, LODs or decimation (M08).
 - Materials are exported double-sided.
 - The job holds all geometry as JSON text. In the same trial
-  325,656 triangles took 17.5 MB and about 23 s in all on Linux. A full vehicle is not measured.
+  325,656 triangles took 17.5 MB and about 30 s in all on Linux. A full vehicle is not measured.
+- Windows has no memory limit, only the time limit and cancellation.
 - The worker is found in a source checkout and is not part of the built Python package.
 - The synthetic assembly is not a vehicle, and a pass does not approve one.

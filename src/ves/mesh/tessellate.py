@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from io import BytesIO
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -16,11 +19,34 @@ class PartShape:
     """A build123d shape in its part frame.
 
     face_slots names one material slot per face, in shape.faces() order. It is required when the
-    part has more than one slot.
+    part has more than one slot. load_brep sets brep_sha256. Leave it unset for any other shape, and
+    the report will list the part as not verified.
     """
 
     shape: Any
     face_slots: Sequence[str] | None = None
+    brep_sha256: str | None = None
+
+
+def _declared_breps(part: PartDefinition) -> set[str]:
+    return {a.artifact_id for a in part.artifacts if a.role == "brep"}
+
+
+def load_brep(
+    part: PartDefinition, path: Path, face_slots: Sequence[str] | None = None
+) -> PartShape:
+    """Load a part's BREP file, but only if it is the artifact that the part declares."""
+    from build123d import import_brep
+
+    declared = _declared_breps(part)
+    if not declared:
+        raise ValueError(f"{part.slug} declares no BREP artifact")
+
+    data = path.read_bytes()  # Read once, so the bytes checked are the bytes loaded.
+    digest = "sha256:" + hashlib.sha256(data).hexdigest()
+    if digest not in declared:
+        raise ValueError(f"{path.name} does not match the BREP artifact of {part.slug}")
+    return PartShape(import_brep(BytesIO(data)), face_slots, digest)
 
 
 def exact_bounds(shape) -> Bounds:
@@ -63,6 +89,8 @@ def tessellate(part: PartDefinition, source: PartShape, tolerance: Tolerance) ->
     from OCP.TopAbs import TopAbs_Orientation
     from OCP.TopLoc import TopLoc_Location
 
+    if source.brep_sha256 is not None and source.brep_sha256 not in _declared_breps(part):
+        raise ValueError(f"The shape does not match the BREP artifact of {part.slug}")
     # A copy without its mesh: triangles cached at another tolerance are never reused, and the
     # caller's shape is not changed.
     shape = Shape.cast(BRepBuilderAPI_Copy(source.shape.wrapped, True, False).Shape())
@@ -107,6 +135,7 @@ def tessellate(part: PartDefinition, source: PartShape, tolerance: Tolerance) ->
         slug=part.slug,
         material_slots=part.material_slots,
         bounds=exact_bounds(source.shape),
+        source_brep=source.brep_sha256,
         positions_mm=positions,
         normals=normals,
         triangles=triangles,

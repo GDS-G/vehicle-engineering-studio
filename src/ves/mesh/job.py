@@ -17,6 +17,7 @@ from pydantic import Field, model_validator
 from ves.assembly import (
     Bounds,
     Contract,
+    Digest,
     Finite,
     Material,
     MaterialSlot,
@@ -40,7 +41,8 @@ class JobPart(Contract):
     """Flat arrays: three values per vertex and per triangle, one slot index per triangle.
 
     bounds comes from the exact CAD surfaces, not from the mesh. A slot index of -1 means the part
-    has no material slots.
+    has no material slots. source_brep is the digest of the part's declared BREP artifact, or null
+    when the shape was not loaded from it.
     """
 
     part_id: UUID
@@ -48,6 +50,7 @@ class JobPart(Contract):
     slug: Slug
     material_slots: list[MaterialSlot]
     bounds: Bounds
+    source_brep: Digest | None = None
     positions_mm: list[Finite]
     normals: list[Finite]
     triangles: list[Index]
@@ -59,6 +62,10 @@ class JobPart(Contract):
             raise ValueError(f"{self.slug} mesh is empty or has incomplete rows")
         if len(self.normals) != len(self.positions_mm):
             raise ValueError(f"{self.slug} needs one normal per vertex")
+        n = self.normals
+        lengths = (math.hypot(*n[i : i + 3]) for i in range(0, len(n), 3))
+        if any(abs(length - 1) > 1e-4 for length in lengths):
+            raise ValueError(f"{self.slug} normals must be unit vectors")
         if len(self.triangle_slots) * 3 != len(self.triangles):
             raise ValueError(f"{self.slug} needs one slot index per triangle")
         if max(self.triangles) >= len(self.positions_mm) // 3:

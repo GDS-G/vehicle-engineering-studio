@@ -127,7 +127,7 @@ def write_reference(job: MeshJob, digest: str) -> bytes:
     document = {
         "asset": {"version": "2.0"},
         "scene": 0,
-        "scenes": [{"nodes": roots, "extras": {"ves_job_sha256": digest}}],
+        "scenes": [{"nodes": roots, "extras": {"ves_job_sha256": digest, "ves_forward": "+X"}}],
         "nodes": nodes,
         "meshes": meshes,
         "materials": [
@@ -146,6 +146,7 @@ def write_reference(job: MeshJob, digest: str) -> bytes:
             }
             for m in job.materials
         ],
+        "extensionsUsed": ["KHR_materials_transmission"],
         "accessors": accessors,
         "bufferViews": views,
         "buffers": [{"byteLength": len(binary)}],
@@ -264,6 +265,62 @@ def _reversed_winding(d, binary):
         binary[a : a + size], binary[b : b + size] = binary[b : b + size], binary[a : a + size]
 
 
+def _arm_vectors(d, name):
+    """Accessor, byte offset and spacing of an arm attribute. Blender packs each one tightly."""
+    accessor, start = _offset(d, d["meshes"][_node(d, "arm")["mesh"]]["primitives"][0], name)
+    return [start + 12 * i for i in range(accessor["count"])]
+
+
+def _tilted_normals(d, binary):
+    # About half a degree, far more than Blender's own rounding.
+    for at in _arm_vectors(d, "NORMAL"):
+        x, y, z = struct.unpack_from("<3f", binary, at)
+        struct.pack_into("<3f", binary, at, x - 0.01 * y, y + 0.01 * x, z)
+        if abs(x) + abs(y) < 0.1:
+            struct.pack_into("<3f", binary, at, x + 0.01 * z, y, z - 0.01 * x)
+
+
+def _zero_normals(d, binary):
+    for at in _arm_vectors(d, "NORMAL"):
+        struct.pack_into("<3f", binary, at, 0, 0, 0)
+
+
+def _long_normals(d, binary):
+    for at in _arm_vectors(d, "NORMAL"):
+        values = [2 * v for v in struct.unpack_from("<3f", binary, at)]
+        struct.pack_into("<3f", binary, at, *values)
+
+
+def _extra_mesh(d, _):
+    d["meshes"].append(dict(d["meshes"][0]))
+
+
+def _morph_target(d, _):
+    primitive = d["meshes"][0]["primitives"][0]
+    primitive["targets"] = [{"POSITION": primitive["attributes"]["POSITION"]}]
+
+
+def _skin(d, _):
+    d["skins"] = [{"joints": [0]}]
+
+
+def _animation(d, _):
+    d["animations"] = [{"channels": [], "samplers": []}]
+
+
+def _bright_lamp(d, _):
+    material = d["materials"][0].setdefault("extensions", {})
+    material["KHR_materials_emissive_strength"] = {"emissiveStrength": 50}
+
+
+def _other_forward(d, _):
+    d["scenes"][0]["extras"]["ves_forward"] = "+Z"
+
+
+def _hidden_node_data(d, _):
+    _node(d, "arm")["weights"] = [1.0]
+
+
 DAMAGE = [
     (_millimetres, "local-position"),
     (_z_up, "local-position"),
@@ -282,7 +339,50 @@ DAMAGE = [
     (_digest, "job-digest"),
     (_mirrored_mesh, "vertex-position"),
     (_reversed_winding, "vertex-position"),
+    (_tilted_normals, "vertex-normal"),
+    (_zero_normals, "normal-length"),
+    (_long_normals, "normal-length"),
+    (_extra_mesh, "unexpected-content"),
+    (_morph_target, "unexpected-content"),
+    (_skin, "unexpected-content"),
+    (_animation, "unexpected-content"),
+    (_bright_lamp, "unexpected-content"),
+    (_other_forward, "unexpected-content"),
+    (_hidden_node_data, "unexpected-content"),
 ]
+
+
+def _put(name, value, position):
+    def change(d, binary):
+        at = _arm_vectors(d, name)[position]
+        struct.pack_into("<f", binary, at + 4, value)
+
+    return change
+
+
+def _all_normals_nan(d, binary):
+    for at in _arm_vectors(d, "NORMAL"):
+        struct.pack_into("<3f", binary, at, *[float("nan")] * 3)
+
+
+def _nan_translation(d, _):
+    _node(d, "arm")["translation"][1] = float("nan")
+
+
+def _huge_translation(d, _):
+    _node(d, "arm")["translation"][1] = float("inf")
+
+
+# Not numbers at all, so the reader must refuse the file instead of measuring it.
+UNREADABLE = {
+    "nan-position-first": _put("POSITION", float("nan"), 0),
+    "nan-position-interior": _put("POSITION", float("nan"), 2),
+    "infinite-position": _put("POSITION", float("inf"), 1),
+    "nan-normal": _put("NORMAL", float("nan"), 1),
+    "all-normals-nan": _all_normals_nan,
+    "nan-translation": _nan_translation,
+    "infinite-translation": _huge_translation,
+}
 
 
 def damaged(data: bytes, change) -> bytes:
