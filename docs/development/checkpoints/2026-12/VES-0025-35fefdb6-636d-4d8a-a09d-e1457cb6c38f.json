@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0025",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "PR 50 is merged into claude/generators/parent as ae3836a921510bd07bc6dc26321ea5616262739d.",
+    "Frame rails follow sharp bends, the hood edge is its own line, a blueprint value changed by more than 100 mm fails with its cause, and blueprints can hold traced outlines."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 7bbb38bd1ec0958ca8ae807c406e3e2c118e9e5a",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "G50-1, G50-2 and G50-3, all low: an unclear message for one contradiction, missing floor strips that still pass, and a hood edge that can go unchecked."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "35fefdb6-636d-4d8a-a09d-e1457cb6c38f",
+  "timestamp_utc": "2026-12-23T10:53:10.324191+00:00",
+  "branch": "claude/generators/parent",
+  "source_sha": "ae3836a921510bd07bc6dc26321ea5616262739d",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

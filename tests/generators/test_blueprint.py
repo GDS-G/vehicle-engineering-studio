@@ -182,3 +182,53 @@ def test_more_vehicle_classes_have_a_body_type():
     kinds = ("Sport utility vehicle", "Convertible", "Passenger van", "Minivan", "Spaceship")
     found = [commonworlds._body_type(k) for k in kinds]
     assert found == ["two_box", "three_box", "van", "two_box", None]
+
+
+def outline(use, view, points, **values):
+    known = {"source": "invented", "basis": "traced", "closed": False}
+    return known | {"use": use, "view": view, "points": points} | values
+
+
+SIDE = [[900, 300], [900, 700], [-900, 1400], [-3800, 900], [-3800, 300]]
+
+
+def test_traced_outlines_are_accepted(sedan):
+    sedan["drawings"] = {
+        "side-view": {"view": "side", "source": "invented", "mm_per_unit": 5.1, "length": 4700},
+        "top-view": {"view": "plan", "source": "invented", "mm_per_unit": 4.9, "length": 4660},
+    }
+    sedan["outlines"] = {
+        "side": outline("silhouette", "side", SIDE, closed=True, drawing="side-view", corners=[1]),
+        "plan": outline("silhouette", "plan", [[900, 0], [890, 600], [-3800, 700]], accuracy_mm=4),
+        "nose": outline("section", "front", [[800, 300], [850, 600], [0, 900]], x=600),
+        "tail": outline("section", "rear", [[800, 300], [850, 600], [0, 950]], x=-3500),
+        "door": outline("opening", "side", [[0, 400], [-900, 400], [-900, 900]], closed=True),
+        "trunk": outline("panel", "plan", [[-3200, 600], [-3300, 0]], width_basis="derived"),
+        "old": outline("reference", "side", [[0, 0], [1, 1]]),
+    }
+    blueprint = Blueprint.model_validate(sedan)
+    assert list(blueprint.traced("section")) == ["nose", "tail"]
+    assert list(blueprint.traced("silhouette", "plan")) == ["plan"]
+    (found,) = (c for c in find_conflicts(blueprint) if c.subject == "drawing-length")
+    assert "4780.0 mm in the blueprint and 4660.0 mm in top-view" in found.detail
+
+
+@pytest.mark.parametrize(
+    ("line", "text"),
+    [
+        (outline("silhouette", "side", SIDE), "are closed"),
+        (outline("silhouette", "front", [[0, 0], [1, 1]]), "cannot come from"),
+        (outline("silhouette", "plan", [[0, 700], [0, 800]]), "one half width"),
+        (outline("silhouette", "plan", [[0, -700], [-10, 800]]), "left half"),
+        (outline("section", "front", [[800, 300], [0, 900]]), "station"),
+        (outline("section", "front", [[0, 900], [800, 300]], x=0), "bottom to top"),
+        (outline("panel", "side", [[0, 0], [5, 5]], corners=[2]), "does not exist"),
+        (outline("panel", "side", [[0, 0], [5, 5]], drawing="none"), "names no drawing"),
+        (
+            outline("opening", "side", [[0, 0], [100, 100], [100, 0], [0, 100]], closed=True),
+            "crosses itself",
+        ),
+    ],
+)
+def test_unusable_outlines_are_refused(sedan, line, text):
+    refuse(sedan | {"outlines": {"line": line}}, text)
