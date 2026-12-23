@@ -327,6 +327,7 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
               onPick={onPick}
               onMark={onMark}
               onView={setView}
+              onBroken={exports.fail}
               nameOf={nameOf}
             />
             {(instances.length > 0 || drawn) && (
