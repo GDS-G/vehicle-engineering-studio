@@ -1,0 +1,56 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "After the first trial of the lead on real art: long open lines that a hole or pressed square draws aside go back to their smooth course where an edge lies on it, and every larger swerve is reported; an open line can pick between two listed edges; the error of the edge is given apart from the disagreement of the pictures.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md",
+    "Message from the lead, 2026-12-23 18:38 UTC"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "82 passed, run in three parts"
+    },
+    {
+      "command": "Pillar edges beside a pressed square, 162 invented cases",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Largest error outside the reported stretches 3.2 pixels, before 7.0"
+    },
+    {
+      "command": "25 invented bodies with door frames and rocker",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Same number found and same largest errors as before the change"
+    },
+    {
+      "command": "First form of the check, also used for edges beside white paper",
+      "result": "fail",
+      "exit_code": 0,
+      "evidence": "Largest depth error rose from 2.9 to 3.9 mm, so such edges are left out"
+    }
+  ],
+  "risks": [
+    "Within a reported stretch that was left as found the line can still be 7 pixels off.",
+    "The check for swerves was not tried on real art yet.",
+    "Closed outlines are not checked for swerves."
+  ],
+  "next_action": "VES_Foundation_Review reviews PR 117; the lead repeats the pillar edges and the rocker; then ridges and beads.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "2e45ec42-82ee-476b-9869-ea66f485482b",
+  "timestamp_utc": "2026-12-23T19:14:00.906236+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "d06fd036176a5f2dc89820b0386d71723e540092",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

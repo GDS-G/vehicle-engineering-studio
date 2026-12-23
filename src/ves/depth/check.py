@@ -11,7 +11,7 @@ LARGER = 2
 PART, MAGNIFIED = 300, 4  # Size of an enlarged part in pixels of the file, and how much larger.
 
 
-def draw_checks(view: View, marks, snaps: dict):
+def draw_checks(view: View, marks, snaps: dict, steps=()):
     """Orange: the mark. Green: the edge that was found. Red: edges that fit about equally.
     Blue: other edges within reach of the mark, which may be the one that is meant.
 
@@ -30,17 +30,18 @@ def draw_checks(view: View, marks, snaps: dict):
         placed = [tuple(p) for p in ((points + 0.5) * LARGER).tolist()]
         pen.line(placed, fill=colour, width=width)
 
+    lines = [s[1:] for s in steps if s[0] == view.name]  # Mark, whether closed, snap and text.
     for mark in marks:
         rough = (
             mark.outline
             if view.name == "top"
             else next((m.points for m in mark.lines if m.view == view.name), None)
         )
-        if not rough:
-            continue
-        closed = view.name == "top"
+        if rough:
+            snap = snaps.get((mark.name, view.name))
+            lines.append((rough, view.name == "top", snap, f"{mark.name}: {mark.means}"))
+    for rough, closed, snap, text in lines:
         line(rough, ROUGH, closed, 1)
-        snap = snaps.get((mark.name, view.name))
         for place in snap.others if snap else ():
             line(place.points, OTHER if snap.best else UNCLEAR, closed, 1)
         if snap and snap.best:
@@ -53,7 +54,7 @@ def draw_checks(view: View, marks, snaps: dict):
             status += " (another edge near)"
         pen.text(
             (column * LARGER + 6, row * LARGER + 4),
-            f"{mark.name}{status}: {mark.means}".encode("latin-1", "replace").decode("latin-1"),
+            text.replace(":", f"{status}:", 1).encode("latin-1", "replace").decode("latin-1"),
             fill=(0, 0, 0),
             stroke_width=2,
             stroke_fill=(255, 255, 255),
