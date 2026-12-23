@@ -1,3 +1,7 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { rmSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import type { Instance, Part } from '../src/api';
 import { expect, QUEUE, test, type Page } from './test';
 
 const row = (page: Page, name: string) =>
@@ -368,6 +372,47 @@ test('revision history follows other clients and survives a project that disappe
   await expect(page.getByRole('heading', { name: 'This project could not be opened' })).toBeVisible();
   await page.getByRole('button', { name: 'All projects' }).click();
   await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible();
+});
+
+test('a missing file marks only the parts that use its revision', async ({ page }) => {
+  const id = await openSample(page, 'Missing file');
+  const { assembly, revision } = await snapshot(page, id);
+  const wheel = (assembly.parts as Part[]).find((part) => part.slug === 'wheel')!;
+  const wheels = (assembly.instances as Instance[]).filter((each) => each.part_id === wheel.part_id);
+  expect(wheels.length).toBe(4);
+
+  // Two of the four wheels get a new part revision that needs a stored file. Then the file is lost.
+  const bytes = randomUUID();
+  const digest = createHash('sha256').update(bytes).digest('hex');
+  const file = path.join(process.env.VES_E2E_DATA!, 'artifacts', digest);
+  writeFileSync(file, bytes);
+  const source = { role: 'report', artifact_id: `sha256:${digest}` };
+  const edits = [
+    ['define_part', { ...wheel, revision: 2, artifacts: [source] }],
+    ...wheels.slice(0, 2).map((each) => ['attach_component', { ...each, part_revision: 2 }]),
+  ];
+  for (const [i, [operation, args]] of edits.entries()) {
+    const base = { schema_version: '1.1', project_id: id, base_revision: revision + i, idempotency_key: randomUUID() };
+    const answer = await page.request.post(`/v1/projects/${id}/commands`, { data: { ...base, operation, args } });
+    expect(answer.ok(), await answer.text()).toBe(true);
+  }
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByTestId('revision')).toHaveText(`Revision ${revision + 3}`);
+  await expect(counts(page)).toHaveText(/1 error\s+2 warnings/);
+  // The sample already has an error on one of the other wheels.
+  const errors = async () => {
+    const marked = await Promise.all(wheels.map(({ slug }) => row(page, slug).locator('.mark.error').count()));
+    return wheels.flatMap(({ slug }, i) => (marked[i] ? [slug] : []));
+  };
+  const [first, second, , last] = wheels.map((each) => each.slug);
+  expect(await errors()).toEqual([last]);
+  rmSync(file);
+
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(counts(page)).toHaveText(/2 errors\s+2 warnings/);
+  const finding = page.getByRole('row', { name: /Missing file wheel revision 2 needs/ });
+  await expect(finding.getByRole('button')).toHaveText([first, second]);
+  expect(await errors()).toEqual([first, second, last]);
 });
 
 test('the proxy refuses other websites and the page never sees the token', async ({ page }) => {
