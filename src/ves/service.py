@@ -303,7 +303,7 @@ class ProjectService:
                 result = json.loads(text)
                 snapshot = canonical(result.pop("snapshot"))
                 stored = json.loads(read_revision(db, project_id, result["new_revision"]))
-            except (DomainError, ValueError, KeyError) as error:
+            except (DomainError, ValueError, KeyError, TypeError, AttributeError) as error:
                 raise not_upgraded(project_id, f"receipt {key!r} is damaged") from error
             # A receipt that disagrees with its revision keeps its own copy.
             if snapshot == canonical(stored):

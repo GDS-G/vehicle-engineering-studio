@@ -501,10 +501,11 @@ def test_invalid_latest_snapshot_stops_the_upgrade_safely(old_root):
     assert store_version(root)[0] == 1
 
 
-def test_damaged_old_receipt_stops_the_upgrade_safely(old_root):
+@pytest.mark.parametrize("result", ["{", "[]", "5", "null", "{}"])
+def test_damaged_old_receipt_stops_the_upgrade_safely(old_root, result):
     root, pid = old_root
     db = sqlite3.connect(root / "projects.sqlite")
-    db.execute("UPDATE receipts SET result='{'")
+    db.execute("UPDATE receipts SET result=?", (result,))
     db.commit()
     db.close()
     with pytest.raises(DomainError, match=f"{pid} receipt 'checkpoint' is damaged"):
