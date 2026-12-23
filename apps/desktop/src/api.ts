@@ -1,5 +1,6 @@
 // Transport to the VES API. In a browser the dev proxy adds the token. In the desktop shell the
 // Rust side makes the request, so the token never reaches the page in either case.
+import { specVersion } from './model';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import type {
   Assembly,
@@ -184,7 +185,7 @@ export const api = {
 /** Build one command. Keep the object and resend it unchanged if the outcome is unknown. */
 export function toCommand(projectId: string, baseRevision: number, edit: Edit): Command {
   return {
-    schema_version: edit.operation.endsWith('_outline') ? '1.3' : '1.1',
+    schema_version: edit.operation === 'set_vehicle_spec' ? specVersion(edit.args) : edit.operation.endsWith('_outline') ? '1.3' : '1.1',
     project_id: projectId,
     base_revision: baseRevision,
     idempotency_key: crypto.randomUUID(),
