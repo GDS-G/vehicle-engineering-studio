@@ -193,7 +193,7 @@ swerved beside a pressed square, which led to the check for swerves.
 
 The lead found on real art that the side drawing looks about 3.5 degrees down. Decisions:
 
-- The front (or rear) view is true, as the owner decided. The side view is compared with it.
+- The front view is true, as the owner decided. The side view is compared with it, never with the rear view.
 - Shown height = true height, plus a shift at the bottom and one at the top of the vehicle, minus the
   slope times the place toward the viewer. The two shifts are needed because the picture was stretched
   to the written height, although it also shows a part of the far side. A slope of the end view is fitted
@@ -252,6 +252,19 @@ to take the background disagree, the direction stays open.
 
 A tilt that is likely but rests on too few marks corrects nothing. What it may do to a height is part of
 the stated error, and a height that no other view confirms is listed.
+
+### Rear views
+
+On real art the rear view read the tail far too low. Its lowest line belonged to a part farther ahead, so
+the written height was laid over the wrong lines, and it looks slightly down as well. So its heights get
+a shift at the bottom, a shift at the top and a slope along the vehicle, from details that the corrected
+side view or the front view shows too. The three start from what is thinkable (200 mm, 100 mm, 3.4 degrees),
+so what the details do not settle stays in the error. Details that lie close together do not tell the tilt.
+
+At least three details must agree and leave something over to show a wrong one. If leaving out one of four
+or more makes the rest agree, and only that one, it is left out. The stated error includes how far the
+result moves without each detail, because among four or five a wrong one can hide. A side view counts only
+if its own tilt was checked: otherwise a straight rear view would be bent to a crooked side view.
 
 A place in three directions needs two views. In a pilot model a bar that only the rear view showed was
 built at the tail, although it lies far ahead of it. So the distance of a mark, step or ridge that one

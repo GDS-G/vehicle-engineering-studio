@@ -310,10 +310,14 @@ class Concern(Contract):
         # Seen nearly edge-on; on the outline that belongs to the far side; a mark that does not fit
         # the tilt of the others, or a height from a view whose tilt is likely but not corrected.
         "tangent", "far_side", "tilt",
+        # A height that only a rear view shows, which fewer than three agreeing details check, or a
+        # mark that does not fit the others there.
+        "unchecked",
     ]  # fmt: skip
     # For an unknown depth or distance: between which project coordinates it can lie at all.
     possible_mm: Range | None = None
     side: StepSide | None
+    shown_mm: Coordinate | None = None  # For a conflict: the height that this view gives.
     # Where pictures disagree, the front view counts, if it is one of them.
     preferred_view: Name | None
     preferred_mm: Coordinate | None  # The height of a mark there.
@@ -348,12 +352,12 @@ class Picture(Contract):
     reason: Text
     # For marked pictures, why the size of the part may be wrong in it, and with it every distance.
     # grain: the paper is grainy. border: the part reaches the edge of the picture.
-    # tilt: the view seems to look down or up; see `tilts`.
-    warnings: list[Literal["grain", "border", "tilt"]] = []
+    # tilt: the view seems to look down or up; see `tilts`. shift: see `shifts`.
+    warnings: list[Literal["grain", "border", "tilt", "shift"]] = []
 
 
 class Tilt(Contract):
-    """How far a side view looks down (positive) or up, against the front or rear view.
+    """How far a side view looks down (positive) or up, against the front view.
 
     A height read from such a view depends on how near the thing lies to the viewer.
     """
@@ -366,9 +370,31 @@ class Tilt(Contract):
     left_out: list[Slug]  # Marks that do not fit the others. Look at them in the pictures.
     stated: bool  # A person or an AI gave a value, which counts beside the marks.
     corrected: bool  # Whether the heights in this result are corrected for it.
-    # The same for the front or rear view along the vehicle. It is only told, never corrected.
+    # The same for the front view along the vehicle. It is only told, never corrected.
     end_view_degrees: Coordinate | None
     end_view_error_degrees: Size | None
+
+
+class Shift(Contract):
+    """How the heights of a rear view differ from those of the other views.
+
+    Between the two ends of the vehicle the shift changes evenly with the height.
+    """
+
+    view: Literal["rear"]
+    bottom_mm: Coordinate | None  # To add at the written bottom. Null: not checked.
+    top_mm: Coordinate | None  # To add at the written top.
+    # How far it looks down (positive) or up. Null: the details lie too close together along the
+    # vehicle to tell, so heights far from them have a large error.
+    degrees: Coordinate | None
+    error_degrees: Size | None
+    x: Range | None  # Where the details lie that led to it. Beyond them it is a guess.
+    z: Range | None
+    compared: list[Slug]
+    left_out: list[Slug]  # Marks that do not fit the others. Look at them in the pictures.
+    # At least three details agree. Otherwise no height from this view alone can be trusted.
+    checked: bool
+    corrected: bool  # Whether the heights in this result are corrected for it.
 
 
 class DepthPoints(Contract):
@@ -382,5 +408,6 @@ class DepthPoints(Contract):
     marks: list[Marked] = []
     steps: list[Step] = []
     tilts: list[Tilt] = []
+    shifts: list[Shift] = []
     ridges: list[Ridge] = []
     concerns: list[Concern] = []  # Everything about marks, steps and ridges that is not settled.

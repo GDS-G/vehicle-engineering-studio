@@ -2,7 +2,7 @@
 
 In such a view a thing appears the lower, the nearer it is to the viewer. So the same edge on the
 near and the far side of the vehicle shows at two heights, and a height is right only together with
-the place across the vehicle. The front (or rear) view gives both and is taken as true.
+the place across the vehicle. The front view gives both and is taken as true.
 """
 
 from __future__ import annotations
@@ -49,7 +49,7 @@ class Seen:
     low: float
     high: float
     along: float  # Place along the vehicle, toward the viewer of the front view.
-    true: float | None = None  # Height in the front or rear view.
+    true: float | None = None  # Height in the front view.
     true_error: float = 0.0
 
     @property
@@ -75,6 +75,9 @@ class Tilt:
     stated: bool
     corrected: bool
     end: tuple[float, float] | None  # Tilt of the front view and its error, in degrees.
+
+    warning = "tilt"
+    far_side = True  # What lies on the upper outline of a view looking down is on the far side.
 
     @property
     def likely(self) -> bool:
