@@ -12,7 +12,7 @@
     "historical_foundation_log": "https://docs.google.com/document/d/1la1u2iZ5Ukqm0HShbnZi2m_RDPjhLlUNKnL4yO3KN_g/edit"
   },
   "repository": "GDS-G/vehicle-engineering-studio",
-  "accepted_main": "9092e79305a25b27ee729e3b1753b3ef9b4c5152",
+  "accepted_main": "b43918ffb9570e3c54a7feba5a92ee09d0769068",
   "contributors": [
     "codex",
     "claude"
@@ -849,7 +849,8 @@
         "VES-0012",
         "VES-0020",
         "VES-0024",
-        "VES-0030"
+        "VES-0030",
+        "VES-0031"
       ],
       "active_claim": true,
       "claim_id": "CLAIM-VES-0015-CLAUDE-2026-12-23",
@@ -909,7 +910,8 @@
       ],
       "integrates": [
         "VES-0021",
-        "VES-0029"
+        "VES-0029",
+        "VES-0032"
       ],
       "active_claim": true,
       "claim_id": "CLAIM-VES-0017-CLAUDE-2026-12-23",
@@ -989,7 +991,7 @@
       "base_sha": "9092e79305a25b27ee729e3b1753b3ef9b4c5152",
       "source_sha": "9092e79305a25b27ee729e3b1753b3ef9b4c5152",
       "issue": null,
-      "pr": null,
+      "pr": 32,
       "dependencies": [
         "VES-0012",
         "VES-0013"
@@ -1326,19 +1328,19 @@
         "M05",
         "M07"
       ],
-      "status": "claimed",
+      "status": "merged",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/desktop/ves-0029-drawing-overlay",
       "base_branch": "claude/desktop/parent",
       "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
-      "source_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+      "source_sha": "870adb25a1c2e1a1cea6e4a1d0381b505658524c",
       "issue": null,
-      "pr": null,
+      "pr": 29,
       "dependencies": [
         "VES-0021"
       ],
-      "active_claim": true,
+      "active_claim": false,
       "claim_id": "CLAIM-VES-0029-CLAUDE-2026-12-23",
       "permitted_paths": [
         "apps/desktop/",
@@ -1351,7 +1353,7 @@
         "contracts/",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Show a local drawing behind the model at a set scale, with fixed side, front, rear and top views. Fix D21-2."
+      "next_action": "Merged into the desktop parent through PR 29."
     },
     {
       "id": "VES-0030",
@@ -1372,7 +1374,8 @@
       "pr": null,
       "dependencies": [
         "VES-0020",
-        "VES-0024"
+        "VES-0024",
+        "VES-0031"
       ],
       "active_claim": false,
       "claim_id": null,
@@ -1393,7 +1396,84 @@
         "apps/desktop/",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Start after VES-0020 releases contracts/. J25-1: name unreadable job rows. D21-1: give the part revision in a missing-file finding."
+      "next_action": "Start after VES-0031 releases contracts/. J25-1: name unreadable job rows. D21-1: give the part revision in a missing-file finding."
+    },
+    {
+      "id": "VES-0031",
+      "title": "Download route for the files of a job",
+      "system": "core",
+      "milestones": [
+        "M02",
+        "M07"
+      ],
+      "status": "ready",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/core/ves-0031-job-files",
+      "base_branch": "claude/core/parent",
+      "base_sha": "9092e79305a25b27ee729e3b1753b3ef9b4c5152",
+      "source_sha": "9092e79305a25b27ee729e3b1753b3ef9b4c5152",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0020"
+      ],
+      "active_claim": false,
+      "claim_id": null,
+      "permitted_paths": [
+        "src/ves/api.py",
+        "src/ves/jobs.py",
+        "src/ves/capabilities.py",
+        "tests/test_adapters.py",
+        "tests/test_jobs.py",
+        "contracts/",
+        "docs/adr/007-durable-jobs.md"
+      ],
+      "protected_paths": [
+        "uv.lock",
+        "pyproject.toml",
+        "src/ves/cad/",
+        "apps/desktop/",
+        "fixtures/kaito-lumi-planning.json"
+      ],
+      "next_action": "Start when VES-0020 is merged. Read-only GET /v1/jobs/{job_id}/artifacts/{name}, limited to files listed on that job."
+    },
+    {
+      "id": "VES-0032",
+      "title": "Start CAD and Blender jobs and view their results",
+      "system": "desktop",
+      "milestones": [
+        "M03",
+        "M07"
+      ],
+      "status": "claimed",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/desktop/ves-0032-job-window",
+      "base_branch": "claude/desktop/parent",
+      "base_sha": "b43918ffb9570e3c54a7feba5a92ee09d0769068",
+      "source_sha": "b43918ffb9570e3c54a7feba5a92ee09d0769068",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0020",
+        "VES-0029",
+        "VES-0031"
+      ],
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0032-CLAUDE-2026-12-23",
+      "permitted_paths": [
+        "apps/desktop/",
+        "docs/runbooks/desktop.md",
+        ".github/workflows/desktop.yml"
+      ],
+      "protected_paths": [
+        "uv.lock",
+        "src/",
+        "contracts/",
+        "fixtures/kaito-lumi-planning.json"
+      ],
+      "next_action": "Build the start and follow part first. Show results once VES-0031 is in the desktop parent."
     }
   ]
 }

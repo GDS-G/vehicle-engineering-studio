@@ -5,9 +5,10 @@ import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import type { AssemblyData } from './api';
+import { PLANES, raise, toPlane, type Drawing, type FixedView, type Point } from './drawing';
 import { localMatrix, partOf, worldMatrices, type Vec3 } from './model';
 
-export type View = 'iso' | 'front' | 'rear' | 'left' | 'right' | 'top';
+export type View = 'iso' | FixedView;
 export type Pick = { instanceId: string; point: Vec3; snapped: boolean };
 export type SceneState = {
   assembly: AssemblyData;
@@ -17,8 +18,11 @@ export type SceneState = {
   ortho: boolean;
   /** Unsaved move being previewed. The saved position stays visible as a dashed outline. */
   moved?: { id: string; translation: Vec3 };
-  measuring: boolean;
+  /** The next click picks a point on the model. */
+  aiming: boolean;
   points: Pick[];
+  /** A picture for the current fixed view. While it is shown, the view cannot rotate. */
+  drawing?: { view: FixedView; sheet: Drawing; marking: boolean };
 };
 
 const SELECT = 0x0a5fa8;
@@ -31,14 +35,19 @@ const DIRECTION: Record<View, Vec3> = {
   rear: [-1, 0, 0],
   left: [0, 1, 0],
   right: [0, -1, 0],
-  // A hair behind vertical, so vehicle forward points up the screen.
+  // A hair off vertical, so vehicle forward points up the screen.
   top: [-1e-4, 0, 1],
+  under: [1e-4, 0, -1],
 };
 
 type Solid = { mesh: THREE.Mesh; edges: THREE.LineSegments; offset: THREE.Vector3 };
 
 export class StudioScene {
   onPick: (pick: Pick | null) => void = () => {};
+  /** A click on the picture, in millimetres right and up in the view. */
+  onMark: (at: Point) => void = () => {};
+  /** The fixed view the camera looks along, or null after it is rotated or in perspective. */
+  onView: (view: FixedView | null) => void = () => {};
   onHover: (instanceId: string | null) => void = () => {};
 
   private renderer: THREE.WebGLRenderer;
@@ -49,6 +58,8 @@ export class StudioScene {
   private controls: OrbitControls;
   private solids = new Map<string, Solid>();
   private overlay = new THREE.Group();
+  private sheet: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | null = null;
+  private letters: THREE.Sprite[] = [];
   private pivot = new THREE.Vector3();
   private triad = new THREE.Scene();
   private triadCamera = new THREE.OrthographicCamera(-1.7, 1.7, 1.7, -1.7, -5, 5);
@@ -89,7 +100,10 @@ export class StudioScene {
 
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.zoomToCursor = true;
-    this.controls.addEventListener('change', this.invalidate);
+    this.controls.addEventListener('change', () => {
+      this.invalidate();
+      this.reportView();
+    });
     this.controls.target.set(0, 0, 500);
     this.camera.position.set(0, 0, 9500);
     this.look('iso');
@@ -105,7 +119,10 @@ export class StudioScene {
         this.pressed = null;
         if (e.button !== 0 || !start) return;
         // A drag orbits the camera, so only a still press picks.
-        if (Math.hypot(e.clientX - start.x, e.clientY - start.y) < 4) this.onPick(this.pick(e));
+        if (Math.hypot(e.clientX - start.x, e.clientY - start.y) >= 4) return;
+        const drawing = this.state?.drawing;
+        if (drawing?.marking) this.onMark(this.onPlane(e, drawing.view));
+        else this.onPick(this.pick(e));
       },
       { signal },
     );
@@ -126,6 +143,7 @@ export class StudioScene {
     this.controls.dispose();
     cancelAnimationFrame(this.frameRequest);
     this.clear();
+    this.removeSheet();
     this.renderer.dispose();
   }
 
@@ -140,8 +158,9 @@ export class StudioScene {
     if (last?.ortho !== next.ortho) this.setProjection(next.ortho);
     this.place();
     if (last && last.explode !== next.explode) this.follow(1 + last.explode, 1 + next.explode);
+    this.hang();
     this.decorate();
-    this.canvas.style.cursor = next.measuring ? 'crosshair' : 'default';
+    this.canvas.style.cursor = next.aiming || next.drawing?.marking ? 'crosshair' : 'default';
     this.invalidate();
   }
 
@@ -153,7 +172,29 @@ export class StudioScene {
       .multiplyScalar(distance)
       .add(this.controls.target);
     this.controls.update();
+    this.reportView();
     this.invalidate();
+  }
+
+  private reportView() {
+    const along = this.camera.position.clone().sub(this.controls.target).normalize();
+    const found = (Object.keys(PLANES) as FixedView[]).find(
+      (view) => along.dot(new THREE.Vector3(...DIRECTION[view]).normalize()) > 1 - 1e-9,
+    );
+    this.onView((this.camera === this.flat && found) || null);
+  }
+
+  /** What the visible parts cover in a fixed view, in millimetres right and up. */
+  extent(view: FixedView): { low: Point; high: Point } | null {
+    const box = new THREE.Box3();
+    for (const { mesh } of this.solids.values()) if (mesh.visible) box.expandByObject(mesh);
+    if (box.isEmpty()) return null;
+    const { right, up } = PLANES[view];
+    const ends = [right, up].map((axis) => {
+      const d = new THREE.Vector3(...axis);
+      return [box.min.dot(d), box.max.dot(d)].sort((a, b) => a - b);
+    });
+    return { low: [ends[0][0], ends[1][0]], high: [ends[0][1], ends[1][1]] };
   }
 
   /** Frame the given instances, or everything visible. */
@@ -162,6 +203,13 @@ export class StudioScene {
     for (const id of ids ?? this.solids.keys()) {
       const solid = this.solids.get(id);
       if (solid?.mesh.visible) box.expandByObject(solid.mesh);
+    }
+    const drawing = this.state?.drawing;
+    if (!ids && drawing) {
+      const { view, sheet } = drawing;
+      for (const corner of [[0, 0], [sheet.width, 0], [0, sheet.height], [sheet.width, sheet.height]]) {
+        box.expandByPoint(new THREE.Vector3(...raise(view, toPlane(sheet, corner as Point))));
+      }
     }
     if (box.isEmpty()) return;
     const sphere = box.getBoundingSphere(new THREE.Sphere());
@@ -177,7 +225,20 @@ export class StudioScene {
     this.invalidate();
   }
 
+  /** Arrow keys. Moves sideways instead while a drawing fixes the view. */
   orbit(yaw: number, pitch: number) {
+    const drawing = this.state?.drawing;
+    if (drawing) {
+      const { right, up } = PLANES[drawing.view];
+      const step = this.perPixel() * 400;
+      const by = new THREE.Vector3(...right)
+        .multiplyScalar(yaw * step)
+        .addScaledVector(new THREE.Vector3(...up), -pitch * step);
+      this.camera.position.add(by);
+      this.controls.target.add(by);
+      this.controls.update();
+      return this.invalidate();
+    }
     const s = new THREE.Spherical();
     // Spherical is Y-up, so swap axes on the way in and out.
     const v = this.camera.position.clone().sub(this.controls.target);
@@ -211,17 +272,7 @@ export class StudioScene {
     for (const [direction, color, name] of axes) {
       const d = new THREE.Vector3(...direction);
       this.triad.add(new THREE.ArrowHelper(d, new THREE.Vector3(), 1, color, 0.28, 0.16));
-      const label = document.createElement('canvas');
-      label.width = label.height = 64;
-      const ink = label.getContext('2d')!;
-      ink.font = '600 46px system-ui, sans-serif';
-      ink.textAlign = 'center';
-      ink.textBaseline = 'middle';
-      ink.fillStyle = `#${color.toString(16).padStart(6, '0')}`;
-      ink.fillText(name, 32, 34);
-      const map = new THREE.CanvasTexture(label);
-      map.colorSpace = THREE.SRGBColorSpace;
-      const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map }));
+      const sprite = this.letter(name, color);
       sprite.position.copy(d).multiplyScalar(1.32);
       sprite.scale.setScalar(0.55);
       this.triad.add(sprite);
@@ -229,11 +280,72 @@ export class StudioScene {
     this.triadCamera.up.set(0, 0, 1);
   }
 
+  private letter(name: string, color: number) {
+    const label = document.createElement('canvas');
+    label.width = label.height = 64;
+    const ink = label.getContext('2d')!;
+    ink.font = '600 46px system-ui, sans-serif';
+    ink.textAlign = 'center';
+    ink.textBaseline = 'middle';
+    ink.fillStyle = `#${color.toString(16).padStart(6, '0')}`;
+    ink.fillText(name, 32, 34);
+    const map = new THREE.CanvasTexture(label);
+    map.colorSpace = THREE.SRGBColorSpace;
+    return new THREE.Sprite(new THREE.SpriteMaterial({ map }));
+  }
+
+  private removeSheet() {
+    if (!this.sheet) return;
+    this.scene.remove(this.sheet);
+    this.free(this.sheet);
+    this.sheet = null;
+  }
+
+  /** Show the picture far behind the model, or on top of it, and stop the view from rotating. */
+  private hang() {
+    const drawing = this.state!.drawing;
+    this.controls.enableRotate = !drawing;
+    this.controls.mouseButtons.LEFT = drawing ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
+    this.controls.touches.ONE = drawing ? THREE.TOUCH.PAN : THREE.TOUCH.ROTATE;
+    if (!drawing) return this.removeSheet();
+    const { view, sheet: d } = drawing;
+    if (this.sheet?.userData.image !== d.image) {
+      this.removeSheet();
+      const map = new THREE.CanvasTexture(d.image);
+      map.colorSpace = THREE.SRGBColorSpace;
+      const material = new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false });
+      this.sheet = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material);
+      this.sheet.matrixAutoUpdate = false;
+      this.sheet.userData.image = d.image;
+      this.scene.add(this.sheet);
+    }
+    const mesh = this.sheet!;
+    mesh.material.opacity = d.opacity;
+    mesh.material.depthTest = !d.over;
+    mesh.renderOrder = d.over ? 4 : -1;
+    // Pushed back along the line of sight itself, so distance does not shift it on screen.
+    const back = new THREE.Vector3(...DIRECTION[view]).normalize().multiplyScalar(-20_000);
+    const corner = (x: number, y: number) => new THREE.Vector3(...raise(view, toPlane(d, [x, y])));
+    const middle = corner(d.width / 2, d.height / 2);
+    const x = corner(d.width, d.height / 2).sub(middle).multiplyScalar(2);
+    const y = corner(d.width / 2, 0).sub(middle).multiplyScalar(2);
+    mesh.matrix.makeBasis(x, y, x.clone().cross(y).normalize()).setPosition(middle.add(back));
+    mesh.matrixWorldNeedsUpdate = true;
+  }
+
+  /** Millimetres per screen pixel in an orthographic view. */
+  private perPixel() {
+    return (this.flat.top - this.flat.bottom) / this.flat.zoom / this.size.height;
+  }
+
   private free(root: THREE.Object3D) {
     root.traverse((node) => {
       const item = node as THREE.Mesh;
       item.geometry?.dispose();
-      for (const m of [item.material].flat()) m?.dispose();
+      for (const m of [item.material].flat()) {
+        (m as THREE.MeshBasicMaterial | undefined)?.map?.dispose();
+        m?.dispose();
+      }
     });
   }
 
@@ -359,7 +471,8 @@ export class StudioScene {
   private decorate() {
     this.free(this.overlay);
     this.overlay.clear();
-    const { assembly, selectedId, moved, points } = this.state!;
+    this.letters = [];
+    const { assembly, selectedId, moved, points, drawing } = this.state!;
     const outline = (solid: Solid, matrix: THREE.Matrix4, color: number, dashed: boolean) => {
       const line = this.fat(
         Array.from(solid.edges.geometry.getAttribute('position').array),
@@ -413,6 +526,18 @@ export class StudioScene {
       this.overlay.add(this.fat([...marks[0].toArray(), ...marks[1].toArray()], MARK, 2));
     }
     for (const at of marks) dot(at, MARK, 9);
+    drawing?.sheet.marks.forEach((pixel, i) => {
+      const at = new THREE.Vector3(...raise(drawing.view, toPlane(drawing.sheet, pixel)));
+      dot(at, 0xffffff, 11);
+      dot(at, MARK, 7);
+      const letter = this.letter('AB'[i], MARK);
+      letter.material.depthTest = false;
+      letter.renderOrder = 6;
+      letter.position.copy(at);
+      letter.center.set(-0.1, -0.1);
+      this.letters.push(letter);
+      this.overlay.add(letter);
+    });
   }
 
   private setProjection(ortho: boolean) {
@@ -432,6 +557,7 @@ export class StudioScene {
     this.camera = next;
     this.controls.object = next;
     this.controls.update();
+    this.reportView();
   }
 
   private setFlatHeight(height: number) {
@@ -455,13 +581,26 @@ export class StudioScene {
     this.invalidate();
   }
 
-  private hit(event: PointerEvent) {
+  private aim(event: PointerEvent) {
     const box = this.canvas.getBoundingClientRect();
     const pointer = new THREE.Vector2(
       ((event.clientX - box.left) / box.width) * 2 - 1,
       1 - ((event.clientY - box.top) / box.height) * 2,
     );
     this.raycaster.setFromCamera(pointer, this.camera);
+    return pointer;
+  }
+
+  private onPlane(event: PointerEvent, view: FixedView): Point {
+    this.aim(event);
+    const [right, up] = [PLANES[view].right, PLANES[view].up].map((v) => new THREE.Vector3(...v));
+    const at = new THREE.Vector3();
+    this.raycaster.ray.intersectPlane(new THREE.Plane(right.clone().cross(up)), at);
+    return [at.dot(right), at.dot(up)];
+  }
+
+  private hit(event: PointerEvent) {
+    const pointer = this.aim(event);
     const meshes = [...this.solids.values()].map((s) => s.mesh).filter((m) => m.visible);
     const found = this.raycaster.intersectObjects(meshes, false)[0];
     return found && { id: found.object.userData.id as string, point: found.point, pointer };
@@ -497,6 +636,12 @@ export class StudioScene {
     const { width, height } = this.size;
     this.renderer.setViewport(0, 0, width, height);
     this.renderer.clear();
+    // Fitting a large drawing moves the camera far away, so its reach grows with the distance.
+    const reach = this.camera.position.distanceTo(this.controls.target) + 50_000;
+    if (this.camera === this.flat) this.camera.near = -reach;
+    this.camera.far = Math.max(reach, 100_000);
+    this.camera.updateProjectionMatrix();
+    for (const letter of this.letters) letter.scale.setScalar(this.perPixel() * 26);
     this.renderer.render(this.scene, this.camera);
     this.triadCamera.position.copy(this.camera.position).sub(this.controls.target).normalize();
     this.triadCamera.lookAt(0, 0, 0);

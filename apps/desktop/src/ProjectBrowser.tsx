@@ -26,15 +26,19 @@ export function ProjectBrowser({ onOpen }: { onOpen: (id: string) => void }) {
   // One key per intended project, so a retry after a lost answer cannot create a second one.
   const creation = useRef({ name: '', key: '' });
   const live = useRef(true);
+  const asked = useRef(0);
 
   const load = useCallback(async () => {
+    // Requests can overlap. Only the latest one may change the page.
+    const request = ++asked.current;
+    const current = () => live.current && request === asked.current;
     try {
       const all = inOrder(await api.projects());
-      if (!live.current) return;
+      if (!current()) return;
       setProjects(all);
       setListError('');
     } catch (e) {
-      if (live.current) setListError((e as ApiError).message);
+      if (current()) setListError((e as ApiError).message);
     }
   }, []);
   useEffect(() => {
