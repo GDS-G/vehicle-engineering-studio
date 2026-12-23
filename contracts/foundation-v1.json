@@ -4353,6 +4353,43 @@
     }
   },
   "job_types": {
+    "blender-export": {
+      "params": {
+        "$defs": {
+          "Tolerance": {
+            "additionalProperties": false,
+            "description": "Requested tessellation limits: absolute chordal distance and angle between facets.",
+            "properties": {
+              "angular_rad": {
+                "default": 0.2,
+                "exclusiveMinimum": 0,
+                "maximum": 1.5707963267948966,
+                "title": "Angular Rad",
+                "type": "number"
+              },
+              "chordal_mm": {
+                "default": 0.5,
+                "exclusiveMinimum": 0,
+                "maximum": 100,
+                "title": "Chordal Mm",
+                "type": "number"
+              }
+            },
+            "title": "Tolerance",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "tolerance": {
+            "$ref": "#/$defs/Tolerance"
+          }
+        },
+        "title": "BlenderExportParams",
+        "type": "object"
+      },
+      "version": "1"
+    },
     "cad-recipe": {
       "params": {
         "$defs": {

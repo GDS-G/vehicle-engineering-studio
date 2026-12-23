@@ -4,10 +4,12 @@ on:
     paths:
       - 'src/ves/assembly.py'
       - 'src/ves/cad/**'
+      - 'src/ves/jobs.py'
       - 'src/ves/mesh/**'
       - 'src/ves/process.py'
       - 'workers/**'
       - 'tests/mesh/**'
+      - 'tests/test_blender_jobs.py'
       - 'fixtures/cad/**'
       - 'pyproject.toml'
       - 'uv.lock'
@@ -42,6 +44,16 @@ jobs:
       - run: uv sync --locked --extra cad
       - name: Install pinned Blender and glTF Validator
         shell: bash
-        run: uv run --locked python -m ves.mesh install --dest Build/toolchain >> "$GITHUB_ENV"
-      - run: uv run --locked pytest tests/mesh --basetemp=Build/test-tmp
+        # The download server sometimes refuses a request. The last failure still fails the job.
+        run: |
+          for pause in 15 45 90 0; do
+            if settings=$(uv run --locked python -m ves.mesh install --dest Build/toolchain); then
+              echo "$settings" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            echo "::warning::Tool installation failed. Pause before another attempt: ${pause} s"
+            sleep "$pause"
+          done
+          exit 1
+      - run: uv run --locked pytest tests/mesh tests/test_blender_jobs.py --basetemp=Build/test-tmp
       - run: uv run --locked python -m ves.mesh smoke --output Build/ci-blender-smoke

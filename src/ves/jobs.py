@@ -27,9 +27,10 @@ from uuid import UUID, uuid4
 
 from pydantic import Field, StrictBool, ValidationError
 
-from ves.assembly import Contract
+from ves.assembly import Assembly, Contract
 from ves.cad import CadReport, Recipe, part_definition, part_provenance
 from ves.contracts import Command, GraphNode, Job, JobArtifact, JobRequest, Label, Snapshot
+from ves.mesh import job_type as blender
 from ves.process import Worker
 from ves.service import (
     ArtifactStore,
@@ -66,6 +67,8 @@ class JobContext:
     materials: list[dict] = field(default_factory=list)
     upstream: dict[str, list[dict]] = field(default_factory=dict)
     artifact_root: Path | None = None
+    assembly: Assembly | None = None
+    base_revision: int | None = None
 
     def artifact(self, artifact_id: str) -> bytes:
         return ArtifactStore(self.artifact_root).get(artifact_id)
@@ -80,6 +83,8 @@ class JobType:
     commit may turn a finished job into one project command: (operation, args) or None.
     needs_commit is asked at submission and again in the success transaction. It returns False when
     the project already holds the result, and raises DomainError when the job can never commit.
+    With uses_assembly the worker gets the assembly of the job's base revision, and check_assembly
+    may refuse it at submission. check_ready names what this computer lacks, beyond requires.
     """
 
     name: str
@@ -91,14 +96,20 @@ class JobType:
     memory_bytes: int = 4 * GIB
     commit: Callable[[Any, dict, list[JobArtifact]], tuple[str, dict] | None] | None = None
     needs_commit: Callable[[Any, Any, Snapshot], bool] | None = None
+    uses_assembly: bool = False
+    check_assembly: Callable[[Assembly | None], None] | None = None
+    check_ready: Callable[[], str | None] | None = None
+
+    def missing(self) -> str | None:
+        if self.requires is not None:
+            try:
+                version(self.requires)
+            except PackageNotFoundError:
+                return f"Install {self.requires}"
+        return self.check_ready() if self.check_ready else None
 
     def available(self) -> bool:
-        if self.requires is None:
-            return True
-        try:
-            return bool(version(self.requires))
-        except PackageNotFoundError:
-            return False
+        return self.missing() is None
 
 
 JOB_TYPES: dict[str, JobType] = {}
@@ -219,6 +230,20 @@ register(
         needs_commit=cad_recipe_needs_commit,
     )
 )
+register(
+    JobType(
+        "blender-export",
+        "1",
+        blender.BlenderExportParams,
+        "ves.mesh.job_type:build",
+        "Export the placed parts of one project revision to a checked GLB file",
+        requires="build123d",
+        memory_bytes=10 * GIB,  # Blender alone may use 8 GiB.
+        uses_assembly=True,
+        check_assembly=blender.check_assembly,
+        check_ready=blender.check_ready,
+    )
+)
 
 
 # --- Requests ------------------------------------------------------------------------------------
@@ -309,6 +334,9 @@ class JobService:
             kind = JOB_TYPES.get(job_type)
             if kind is None:
                 raise DomainError("unsupported_job", f"{job_type} is not an allowed job type")
+            if request.node_id is not None and kind.uses_assembly:
+                # A node's fingerprint does not cover the assembly, so it would stay clean too long.
+                raise DomainError("unsupported_job", f"{job_type} cannot build a graph node")
             if request.node_id is not None and node.generator_version != kind.version:
                 raise DomainError(
                     "generator_version", f"{job_type} is at version {kind.version}", 409
@@ -320,8 +348,11 @@ class JobService:
             params = typed.model_dump(mode="json")
             if kind.needs_commit:
                 kind.needs_commit(typed, db, current)
-            if not kind.available():
-                raise DomainError("adapter_unavailable", f"Install {kind.requires}", 503)
+            if kind.check_assembly:
+                kind.check_assembly(current.assembly)
+            missing = kind.missing()
+            if missing:
+                raise DomainError("adapter_unavailable", missing, 503)
             job_id = str(uuid4())
             db.execute(
                 """INSERT INTO jobs (id,project_id,key,request,job_type,params,inputs,node_id,
@@ -396,7 +427,7 @@ class JobService:
 PASSED_ENVIRONMENT = {
     "APPDATA", "COMSPEC", "HOME", "LANG", "LC_ALL", "LD_LIBRARY_PATH", "LOCALAPPDATA",
     "NUMBER_OF_PROCESSORS", "PATH", "PATHEXT", "SYSTEMDRIVE", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR",
-    "USERPROFILE", "WINDIR",
+    "USERPROFILE", "VES_BLENDER_PATH", "VES_GLTF_VALIDATOR_PATH", "WINDIR",
 }  # fmt: skip
 
 
@@ -557,9 +588,13 @@ class JobRunner:
             "job_type": job.job_type,
             "params": json.loads(job.params),
             "attempt": job.attempts,
+            "base_revision": job.base_revision,
             "artifact_root": str(self.projects.artifacts.root),
             **inputs,
         }
+        if kind.uses_assembly:  # Revisions never change, so this is what the job was queued for.
+            source = self.projects.get_project(UUID(job.project_id), job.base_revision)
+            request["assembly"] = source.assembly and source.assembly.model_dump(mode="json")
         (directory / "request.json").write_text(canonical(request), encoding="utf-8")
         try:
             with (directory / "worker.log").open("wb") as log:
@@ -756,6 +791,8 @@ def work(directory: Path) -> dict:
             materials=request.get("materials", []),
             upstream=request.get("upstream", {}),
             artifact_root=Path(request["artifact_root"]),
+            base_revision=request.get("base_revision"),
+            assembly=(a := request.get("assembly")) and Assembly.model_validate(a),
         )
         return {"report": getattr(importlib.import_module(module), function)(context)}
     except JobFailure as error:
