@@ -202,6 +202,7 @@ export function useBuild(state: ProjectState, onShow: () => void) {
   const [pending, setPending] = useState<string | null>(null);
   const [opened, setOpened] = useState<OpenBuild | null>(null);
   const [loading, setLoading] = useState<string | null>(null);
+  /** The file being saved, as its job and name. */
   const [saving, setSaving] = useState<string | null>(null);
   const asked = useRef({ show: 0, check: 0 }); // Only the latest request of each kind counts.
 
@@ -269,7 +270,7 @@ export function useBuild(state: ProjectState, onShow: () => void) {
     setLoading(null);
   }
   async function saveFile(job: JobData, name: string) {
-    setSaving(name);
+    setSaving(`${job.job_id}/${name}`);
     try {
       const path = await api.saveArtifact(job.job_id, name);
       setNotice({ text: path ? `Saved ${path}` : `Downloaded ${name}.` });

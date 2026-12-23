@@ -180,7 +180,7 @@ function BuildResult({ job, build, selectedId, onSelect, onField }: Pick<Props, 
           {files.map(({ name, label }) => (
             <li key={name}>
               <button className="link" disabled={build.saving !== null} onClick={() => void build.saveFile(job, name)} title={name}>
-                {build.saving === name ? 'Saving' : 'Save'} {label}
+                {build.saving === `${job.job_id}/${name}` ? 'Saving' : 'Save'} {label}
               </button>
             </li>
           ))}

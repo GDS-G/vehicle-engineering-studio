@@ -95,7 +95,7 @@ export function Dock({ state, selectedId, onSelect, onPlaced, exports, build, un
         {tab === 'revisions' && <Revisions state={state} />}
         {tab === 'generation' && <Generation state={state} />}
         {tab === 'build' && <BuildPanel {...{ state, build, selectedId, onSelect, unsaved, onField }} />}
-        {tab === 'jobs' && <Jobs state={state} form={form} onPlaced={onPlaced} exports={exports} />}
+        {tab === 'jobs' && <Jobs state={state} form={form} onPlaced={onPlaced} exports={exports} files={build} />}
       </div>
     </section>
   );

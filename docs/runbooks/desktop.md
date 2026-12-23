@@ -201,6 +201,7 @@ Without it, the tab says so.
    changes. **Show project** goes back.
 6. **Save** writes a file. The desktop app uses your Downloads folder and shows the full path. It never overwrites a
    file, and adds a number instead. A browser downloads the file as usual.
+   Files of other jobs are saved in the **Jobs** tab, under **Save files** in the job's row.
 
 ## Start a job
 
