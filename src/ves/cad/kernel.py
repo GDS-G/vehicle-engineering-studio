@@ -45,12 +45,27 @@ from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.BRepTools import BRepTools
 from OCP.collections import List_TopoDS_Shape
 from OCP.GCPnts import GCPnts_QuasiUniformDeflection
-from OCP.GeomAbs import GeomAbs_Line, GeomAbs_Plane
+from OCP.GeomAbs import (
+    GeomAbs_BezierCurve,
+    GeomAbs_BezierSurface,
+    GeomAbs_BSplineCurve,
+    GeomAbs_BSplineSurface,
+    GeomAbs_Circle,
+    GeomAbs_Cone,
+    GeomAbs_Cylinder,
+    GeomAbs_Ellipse,
+    GeomAbs_Line,
+    GeomAbs_Plane,
+    GeomAbs_Sphere,
+    GeomAbs_SurfaceOfExtrusion,
+    GeomAbs_Torus,
+)
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d, gp_Quaternion, gp_Trsf, gp_Vec
 from OCP.GProp import GProp_GProps
 from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
 from OCP.IntTools import IntTools_FClass2d
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
+from OCP.Standard import Standard_NullObject
 from OCP.TopAbs import TopAbs_IN, TopAbs_OUT
 from OCP.TopLoc import TopLoc_Location
 
@@ -66,6 +81,9 @@ BOUNDS_CHECK_MM = 0.01
 MERGE_VOLUME_RELATIVE = 1e-8
 MERGE_BOUNDS_MM = 1e-5
 NEAR_FACE_MM = 0.01
+BOX_SLACK_MM = 0.05  # on top of the tolerances of the part
+ENDLESS = ((-math.inf,) * 3, (math.inf,) * 3)
+CHECK_RAY_TRIES = 5
 CHECK_SEED = 22
 CHECK_VOLUME_POINTS = 1000
 CHECK_FACE_POINTS = 300
@@ -195,14 +213,80 @@ def _merge_faces(solid: Solid) -> Solid:
         return solid
 
 
-def _outer_box(shape) -> tuple[tuple, tuple]:
-    """Low and high corner of a box that surely holds the shape. It can be larger than needed.
+def _outer_box(faces: list[Face]) -> tuple[tuple, tuple]:
+    """Low and high corner of a box proven to hold the faces, and so a solid that they bound.
 
-    Shape.bounding_box can be a little too small on smooth faces.
+    The kernel's own boxes can be too small: AddOptimal on smooth lofts, Add on tilted rings.
+    Where no bound is proven the box is endless, so it can cost time but never hide a point.
     """
-    box = Bnd_Box()
-    BRepBndLib.Add_s(shape.wrapped, box, False)
-    return _xyz(box.CornerMin()), _xyz(box.CornerMax())
+    corners = [corner for face in faces for corner in _face_corners(face)]
+    if not corners:
+        return ENDLESS
+    low, high = (tuple(pick(axis) for axis in zip(*corners, strict=True)) for pick in (min, max))
+    return low, high
+
+
+def _face_corners(face: Face) -> list[tuple]:
+    surface = BRepAdaptor_Surface(face.wrapped)
+    kind = surface.GetType()
+    slack = BOX_SLACK_MM + BRep_Tool.Tolerance_s(face.wrapped)
+    if kind == GeomAbs_Sphere:
+        ball = surface.Sphere()
+        return _around(_xyz(ball.Location()), [ball.Radius() + slack] * 3)
+    if kind == GeomAbs_Torus:
+        ring = surface.Torus()
+        axis = _xyz(ring.Axis().Direction())
+        reach = [ring.MajorRadius() * math.sqrt(max(0.0, 1 - a * a)) for a in axis]
+        return _around(_xyz(ring.Location()), [r + ring.MinorRadius() + slack for r in reach])
+    if kind in (GeomAbs_BSplineSurface, GeomAbs_BezierSurface):
+        # The surface lies in the convex hull of its control points.
+        net = surface.BSpline() if kind == GeomAbs_BSplineSurface else surface.Bezier()
+        rows, columns = range(1, net.NbUPoles() + 1), range(1, net.NbVPoles() + 1)
+        return _hull([_xyz(net.Pole(i, j)) for i in rows for j in columns], slack)
+    if kind in (GeomAbs_Plane, GeomAbs_Cylinder, GeomAbs_Cone, GeomAbs_SurfaceOfExtrusion):
+        # A straight line through any point of the face ends on its outline at both sides.
+        corners = []
+        for edge in face.edges():
+            found = _edge_corners(edge)
+            if not found:
+                return list(ENDLESS)
+            corners += found
+        return corners or list(ENDLESS)
+    return list(ENDLESS)
+
+
+def _edge_corners(edge: Edge) -> list[tuple]:
+    """Corners of a box proven to hold the edge, or nothing."""
+    ends = [BRep_Tool.Pnt_s(v.wrapped) for v in edge.vertices()]
+    slack = BOX_SLACK_MM + BRep_Tool.Tolerance_s(edge.wrapped)
+    slack += max((BRep_Tool.Tolerance_s(v.wrapped) for v in edge.vertices()), default=0.0)
+    if BRep_Tool.Degenerated_s(edge.wrapped):
+        return _hull([_xyz(p) for p in ends], slack)
+    curve = BRepAdaptor_Curve(edge.wrapped)
+    kind = curve.GetType()
+    if kind == GeomAbs_Line:
+        ends = [curve.Value(curve.FirstParameter()), curve.Value(curve.LastParameter())]
+        return _hull([_xyz(p) for p in ends], slack)
+    if kind in (GeomAbs_Circle, GeomAbs_Ellipse):
+        whole = curve.Circle() if kind == GeomAbs_Circle else curve.Ellipse()
+        radius = whole.Radius() if kind == GeomAbs_Circle else whole.MajorRadius()
+        return _around(_xyz(whole.Location()), [radius + slack] * 3)
+    if kind in (GeomAbs_BSplineCurve, GeomAbs_BezierCurve):
+        line = curve.BSpline() if kind == GeomAbs_BSplineCurve else curve.Bezier()
+        return _hull([_xyz(line.Pole(i + 1)) for i in range(line.NbPoles())], slack)
+    return []
+
+
+def _around(centre, reach) -> list[tuple]:
+    pairs = list(zip(centre, reach, strict=True))
+    return [tuple(c - r for c, r in pairs), tuple(c + r for c, r in pairs)]
+
+
+def _hull(points: list[tuple], slack: float) -> list[tuple]:
+    if not points:
+        return []
+    axes = list(zip(*points, strict=True))
+    return [tuple(min(a) - slack for a in axes), tuple(max(a) + slack for a in axes)]
 
 
 def _boxes_meet(first, second, margin: float = 0.0) -> bool:
@@ -212,28 +296,37 @@ def _boxes_meet(first, second, margin: float = 0.0) -> bool:
 
 
 class _Probe:
-    """Tells whether a point is inside a solid by counting surface crossings along rays."""
+    """Tells whether a point is inside a solid by counting surface crossings along rays.
+
+    Only the rays decide. A box here that is too small hides the same strip of the inputs and of
+    the result, so a wrong result would agree with them.
+    """
 
     def __init__(self, solids: list[Solid]):
         self.parts = []
         for solid in solids:
             rays = IntCurvesFace_ShapeIntersector()
             rays.Load(solid.wrapped, 1e-7)
-            self.parts.append((*_outer_box(solid), rays))
+            self.parts.append(rays)
 
     def holders(self, point, rng: random.Random, count: int) -> int:
         """How many of the solids contain the point."""
         return sum(
-            all(a <= v <= b for a, v, b in zip(low, point, high, strict=True))
-            and 2 * sum(self._odd(rays, point, rng) for _ in range(count)) > count
-            for low, high, rays in self.parts
+            2 * sum(self._odd(rays, point, rng) for _ in range(count)) > count
+            for rays in self.parts
         )
 
     @staticmethod
     def _odd(rays, point, rng: random.Random) -> bool:
-        direction = gp_Dir(*(rng.gauss(0, 1) for _ in range(3)))
-        # The kernel can miss a crossing at the very start of a ray, so start behind the point.
-        rays.Perform(gp_Lin(gp_Pnt(*point), direction), -CHECK_RAY_START_MM, 1e7)
+        for left in reversed(range(CHECK_RAY_TRIES)):
+            direction = gp_Dir(*(rng.gauss(0, 1) for _ in range(3)))
+            try:
+                # The kernel can miss a crossing at the very start of a ray, so start behind it.
+                rays.Perform(gp_Lin(gp_Pnt(*point), direction), -CHECK_RAY_START_MM, 1e7)
+                break
+            except Standard_NullObject:  # rare, and tied to this direction
+                if not left:
+                    raise
         hits = sorted(w for i in range(rays.NbPnt()) if (w := rays.WParameter(i + 1)) > 0)
         return sum(b - a > 1e-7 for a, b in zip([-1.0, *hits], hits, strict=False)) % 2 == 1
 
@@ -334,7 +427,7 @@ def _is_clean(solids: list[Solid], checked: list[Solid] = ()) -> bool:
         known = {_face_key(face) for solid in checked for face in solid.faces()}
         faces = [face for solid in solids for face in solid.faces()]
         is_new = [_face_key(face) not in known for face in faces]
-        boxes = [_outer_box(face) for face in faces]
+        boxes = [_outer_box([face]) for face in faces]
         new_boxes = [box for box, new in zip(boxes, is_new, strict=True) if new]
 
         def near_new(box) -> bool:
@@ -389,7 +482,7 @@ def _shared_point(target: list[Solid], tool: list[Solid], others: list[Solid]):
     """A confirmed point inside the target and this tool but no other tool, or None."""
     rng = random.Random(CHECK_SEED)
     body, own, rest = _Probe(target), _Probe(tool), _Probe(others)
-    boxes = [_outer_box(solid) for solid in tool]
+    boxes = [_outer_box(solid.faces()) for solid in tool]
 
     def shared(point, rays: int) -> bool:
         return bool(
@@ -399,7 +492,7 @@ def _shared_point(target: list[Solid], tool: list[Solid], others: list[Solid]):
         )
 
     faces = [face for solid in target for face in solid.faces()]
-    faces = [f for f in faces if any(_boxes_meet(_outer_box(f), box) for box in boxes)]
+    faces = [f for f in faces if any(_boxes_meet(_outer_box([f]), box) for box in boxes)]
     points = (
         _points_beside(faces, rng),
         _face_points(tool, rng),
