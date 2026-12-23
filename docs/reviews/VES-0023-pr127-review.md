@@ -3,7 +3,7 @@
 Task VES-0023, independent Claude review. PR 127 (VES-0022), head `5b09364e46cf5b207528d82f6d97e87703cebc47`, base `claude/cad/parent`.
 The reviewer shares a model with the author. Owner acceptance is open.
 
-**Verdict: not passed.** The new volume measurement is 37% wrong on a car body, and a test in CI fails for it.
+**Verdict at the first head: not passed.** The new volume measurement is 37% wrong on a car body, and a test in CI fails for it.
 
 ## Findings
 
@@ -49,3 +49,16 @@ Not checked: beads that run to the edge of a part, two beads side by side.
 - K127-3: of 19 random beads refused before, 12 build and are right by rays, 4 get a radius that fits, 3 lie
   0.0015 to 0.0042 mm off the skin. That limit is accepted.
 - The 14 planted errors are still refused. CI was still running at the time of this retest.
+
+## Retest at `23edea587f884b69dd61cd5b9341ba2068f66915`
+
+**Verdict: pass once CI is green.** K127-1 to K127-4 are closed.
+
+- K127-4: all 74 tubes, rods, ellipses and strips are measured, the 16 refused before among them.
+- Volumes, areas and centres of eight shapes agree with fine meshes as before. 16 bends build, and the 14 planted
+  errors are refused.
+- Faces or pieces taken away on purpose, on the traced-doors body, three wavy plates and a skin: every loss above 1% of
+  the area is refused (22 of 22).
+- **K127-5, low, open.** A loss below 1% passes, and it can weigh more in the volume. One piece with 0.55% of the area
+  of the traced-doors body made the volume 12.4% too small. The kernel was not seen to lose such a piece by
+  itself. Comparing face by face should show it; that was not tested.
