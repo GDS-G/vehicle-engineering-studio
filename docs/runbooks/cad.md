@@ -12,6 +12,7 @@ approves source references. The box, rim and loft use invented dimensions, not K
 uv sync --locked --extra cad
 uv run python -m ves.cad --recipe fixtures/cad/rim.json --output Build/rim-01
 uv run pytest --basetemp=Build/test-tmp tests/cad
+$env:VES_CAD_FULL_SWEEP = "1"; uv run pytest --basetemp=Build/test-sweep tests/cad -k primitive_pairs   # all 375 pairs
 uv run python -m ves.cad.fixtures fixtures/cad   # rewrite the committed fixture recipes
 ```
 
@@ -39,6 +40,7 @@ Every failure raises `CadError` with `code`, `message`, `step_id` and `evidence`
 | `invalid_recipe`, `invalid_request`, `output_exists` | Rejected before the worker started |
 | `invalid_profile`, `invalid_axis`, `edge_selection`, `invalid_target` | A step's input does not fit its geometry |
 | `no_effect`, `empty_result`, `solid_count` | A step ran but gave the wrong kind of result |
+| `boolean_mismatch` | A Boolean gave a valid solid of the wrong shape, so the step was refused |
 | `invalid_solid`, `self_intersection`, `too_complex`, `kernel_error` | The kernel failed or its result was rejected |
 | `export_failed`, `roundtrip_mismatch`, `invalid_report` | Files or measurements could not be trusted |
 | `timeout`, `cancelled`, `cancel_check_failed`, `worker_crashed` | The process did not finish |
@@ -146,6 +148,34 @@ Each file is read back and must keep the same solid and face counts, within thes
 | Volume and area | 1e-6 relative |
 | Centroid and bounds | 1e-4 mm |
 
+Volumes are integrated adaptively to 1e-9 relative; the kernel's default was up to 0.04% off on some
+trimmed curved solids.
+
+### Unions, cuts and intersections
+
+The kernel can return a valid solid of the wrong shape, for example from two equal rings. So after
+each of these steps VES compares the result with the inputs, without using another Boolean:
+
+- About 1,000 points spread through the bounds of the inputs, and pairs of points 0.0137 mm to either
+  side of each input face, at least four pairs per face. The seed is fixed, so a run repeats exactly.
+- Each point is inside or outside by counting surface crossings along a ray. A difference counts
+  only if a vote of 15 new rays repeats it. Points inside two result solids at once also count.
+- Any difference refuses the step with `boolean_mismatch`. Change the shapes slightly or build the
+  part another way; the check makes a hard case safe, it does not solve it.
+
+**What it can miss: a wrong region smaller than about 1% of an input's bounds can pass.** With balls
+missing from the union of two 20 mm boxes, it found 25 of 25 at 1.4% of a box, 23 of 25 at 0.8%,
+23 of 25 at 0.4%, 12 of 25 at 0.18% and 7 of 25 at 0.05%.
+
+**Build time:** the check adds time to every such step. On a 4-core Linux machine a full rim run took
+about 9 s instead of 6 s, and up to 14 s with four running at once. The default limit is 120 s.
+
+**Face merging:** the kernel splits faces, and VES then merges them on a copy. The merged solid is kept
+only if it is one valid solid with volume within 1e-8 relative and bounds within 1e-5 mm of the
+unmerged one, and if several result solids still pass the argument check together. Otherwise
+the split faces stay. That changes face and edge counts, so an edge rule for a later fillet or
+chamfer may then select a different number and stop with `edge_selection`.
+
 The parent process then checks both file digests again. Bounds carry about 1e-7 mm of kernel padding.
 
 Fixture volumes on Linux against values calculated without the kernel:
@@ -164,6 +194,8 @@ other platforms or versions; compare geometry within tolerance instead.
 - STEP files carry the slug only. Part ID and revision are in `part.json`.
 - A union tool lying wholly inside its target has no effect and gives no warning.
 - `python -m ves.cad` does not stop two recipes using one part ID and revision. Only jobs do.
+- Some valid Booleans on tangent or equal curved shapes are refused, most often as `boolean_mismatch`
+  or `self_intersection`. In 175 random steps on two equal rings, 18 were refused and none was wrong.
 - No import of outside STEP or BREP files. The worker reads back only what it wrote.
 - No curvature continuity, offsets, shells, trimmed surfaces, open surfaces, drafts or threads.
 - No mass, because no material density is assigned.
