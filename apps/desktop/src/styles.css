@@ -171,6 +171,8 @@ dd { overflow-wrap: anywhere; }
 .compare { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .compare th { font-weight: 400; text-align: left; }
 .compare td, .compare thead th:not(:first-child) { text-align: right; }
+.compare { table-layout: fixed; }
+.compare thead th:first-child { width: 34%; }
 .compare td, .compare th { padding: 2px 0; }
 .compare tbody tr:last-child * { font-weight: 600; }
 .draft-note { padding: 8px 12px; background: var(--select-wash); }

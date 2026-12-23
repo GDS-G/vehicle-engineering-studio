@@ -91,6 +91,7 @@ export class StudioScene {
     this.controls.zoomToCursor = true;
     this.controls.addEventListener('change', this.invalidate);
     this.controls.target.set(0, 0, 500);
+    this.camera.position.set(0, 0, 9500);
     this.look('iso');
 
     const { signal } = this.abort;
@@ -392,8 +393,8 @@ export class StudioScene {
         const at = new THREE.Vector3().setFromMatrixPosition(
           solid.mesh.matrix.clone().multiply(localMatrix(socket.transform)),
         );
-        dot(at, 0xffffff, 11 * this.renderer.getPixelRatio());
-        dot(at, SELECT, 7 * this.renderer.getPixelRatio());
+        dot(at, 0xffffff, 11);
+        dot(at, SELECT, 7);
       }
       const joint = assembly.joints.find((j) => j.child_instance_id === item.instance_id);
       if (joint?.axis && item.parent_id) {
@@ -411,7 +412,7 @@ export class StudioScene {
     if (marks.length === 2) {
       this.overlay.add(this.fat([...marks[0].toArray(), ...marks[1].toArray()], MARK, 2));
     }
-    for (const at of marks) dot(at, MARK, 9 * this.renderer.getPixelRatio());
+    for (const at of marks) dot(at, MARK, 9);
   }
 
   private setProjection(ortho: boolean) {

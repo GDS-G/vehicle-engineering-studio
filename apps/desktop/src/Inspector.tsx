@@ -29,7 +29,9 @@ function MoveForm({ state, item }: { state: ProjectState; item: Instance }) {
   const saved = item.transform.translation_mm;
   const stale = mine !== null && !mine.pending && mine.baseRevision !== latest!.project.revision;
   const locked = busy || state.past !== null || (draft !== null && !mine) || Boolean(mine?.pending) || stale;
-  const valid = !mine || draftValue(mine) !== null;
+  const value = mine && draftValue(mine);
+  const valid = !mine || value !== null;
+  const ready = valid && value?.some((v, i) => v !== saved[i]);
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>, axis: number) {
     if (event.key === 'Escape' && mine && !mine.pending) return discard();
@@ -41,7 +43,7 @@ function MoveForm({ state, item }: { state: ProjectState; item: Instance }) {
   }
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (mine && !locked && valid) void apply();
+    if (mine && !locked && ready) void apply();
   };
   return (
     <form className="move" onSubmit={submit} aria-label={`Position of ${item.slug}`}>
@@ -70,7 +72,7 @@ function MoveForm({ state, item }: { state: ProjectState; item: Instance }) {
         <>
           <p className="hint">Preview only. Findings update after you apply the move.</p>
           <div className="actions">
-            <button className="primary" disabled={busy || !valid}>
+            <button className="primary" disabled={busy || !ready}>
               Apply move
             </button>
             <button type="button" onClick={discard} disabled={busy}>
@@ -302,7 +304,7 @@ function InstanceDetails({
       <Section title={parent ? `Position in ${parent.slug}, mm` : 'Position in vehicle, mm'}>
         <MoveForm state={state} item={item} />
         <dl>
-          <Row name={moved ? 'Preview in vehicle' : 'In vehicle'}>{vector(at(world))} mm</Row>
+          <Row name={moved ? 'Preview' : 'In vehicle'}>{vector(at(world))} mm</Row>
           <Row name="Yaw, pitch, roll">
             {yawPitchRoll(item.transform.rotation_xyzw).map((v) => `${number(v)}°`).join(', ')}
           </Row>

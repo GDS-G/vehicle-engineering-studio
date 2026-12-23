@@ -110,7 +110,11 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
   }
   function look(view: View) {
     if (view !== 'iso') setOrtho(true);
-    requestAnimationFrame(() => scene.current?.look(view));
+    // Wait for the projection change to reach the scene.
+    requestAnimationFrame(() => {
+      scene.current?.look(view);
+      scene.current?.fit();
+    });
   }
   const fit = () => scene.current?.fit(selected ? subtree(instances, selected.instance_id) : undefined);
   function toggleMeasure() {

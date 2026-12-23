@@ -112,9 +112,9 @@ export function useProject(projectId: string) {
             };
       const next = [...base.text] as Draft['text'];
       next[axis] = text;
-      const values = next.map(parseMm);
-      const unchanged = values.every((v, i) => v === base.from[i]);
-      return unchanged ? null : { ...base, text: next, error: undefined };
+      // Compare text, not numbers. "50." is on the way to "50.5" and must not be reset to "50".
+      const untouched = next.every((t, i) => t === String(base.from[i]));
+      return untouched ? null : { ...base, text: next, error: undefined };
     });
   }
 

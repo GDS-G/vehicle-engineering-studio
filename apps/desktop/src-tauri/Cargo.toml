@@ -2,14 +2,14 @@
 name = "ves-desktop"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.86"
+rust-version = "1.92"
 publish = false
 
 [build-dependencies]
-tauri-build = "2"
+tauri-build = { version = "2", features = [] }
 
 [dependencies]
 getrandom = "0.3"
 serde = { version = "1", features = ["derive"] }
-tauri = "2"
+tauri = { version = "2", features = [] }
 ureq = { version = "3", default-features = false }

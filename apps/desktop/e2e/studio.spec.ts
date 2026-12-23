@@ -155,9 +155,15 @@ test('the whole edit works from the keyboard', async ({ page }) => {
   await expect(y(page)).toHaveValue('430');
   await page.keyboard.press('Escape');
   await expect(y(page)).toHaveValue('420');
-  await page.keyboard.press('ArrowUp');
+  // Type key by key. "420." equals the saved number but must stay as typed.
+  await page.keyboard.press('End');
+  await page.keyboard.type('.');
+  await expect(y(page)).toHaveValue('420.');
+  await expect(page.getByRole('button', { name: 'Apply move' })).toBeDisabled();
+  await page.keyboard.type('5');
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('revision')).toHaveText(`Revision ${start + 1}`);
+  expect(await positionOf(page, id, 'arm-fl')).toEqual([1300, 420.5, 20]);
 });
 
 test('the proxy refuses other websites and the page never sees the token', async ({ page }) => {
