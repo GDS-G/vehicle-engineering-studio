@@ -10,6 +10,7 @@ import sqlite3
 import time
 import zlib
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -23,6 +24,8 @@ from ves.contracts import (
     Command,
     CommandResult,
     CreateProject,
+    ProjectSummary,
+    RevisionSummary,
     Snapshot,
 )
 from ves.graph import GenerationGraph, GraphStatus, dirty_nodes, fingerprints
@@ -54,6 +57,9 @@ TABLES = """
     CREATE TABLE IF NOT EXISTS revision_data (
         project_id TEXT NOT NULL REFERENCES projects(id), revision INTEGER NOT NULL,
         data BLOB NOT NULL, sha256 TEXT NOT NULL, PRIMARY KEY(project_id, revision));
+    CREATE TABLE IF NOT EXISTS revision_log (
+        project_id TEXT NOT NULL REFERENCES projects(id), revision INTEGER NOT NULL,
+        operation TEXT, created_at TEXT, PRIMARY KEY(project_id, revision)) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS identities (
         project_id TEXT NOT NULL REFERENCES projects(id), kind TEXT NOT NULL, id TEXT NOT NULL,
         latest INTEGER NOT NULL, PRIMARY KEY(project_id, kind, id)) WITHOUT ROWID;
@@ -72,6 +78,33 @@ TABLES = """
         UNIQUE(project_id, key));
     CREATE INDEX IF NOT EXISTS jobs_by_status ON jobs(status, next_run)
 """
+
+
+# Receipts name the command behind each older revision. Nothing recorded its time.
+FILL_REVISION_LOG = """
+    INSERT OR IGNORE INTO revision_log
+    SELECT project_id, revision,
+        coalesce(operation, CASE revision WHEN 0 THEN 'create_project' END), NULL
+    FROM revision_data LEFT JOIN (
+        SELECT project_id,
+            CASE WHEN json_valid(result) THEN json_extract(result, '$.new_revision') END revision,
+            CASE WHEN json_valid(request) THEN json_extract(request, '$.operation') END operation
+        FROM receipts) USING (project_id, revision)
+"""
+
+
+def page_size(limit: int) -> int:
+    return max(1, min(limit, 500))
+
+
+def now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def log_revision(db, project_id: str, revision: int, operation: str):
+    db.execute(
+        "INSERT INTO revision_log VALUES (?,?,?,?)", (project_id, revision, operation, now())
+    )
 
 
 def write_revision(db, project_id: str, revision: int, data: bytes):
@@ -189,8 +222,13 @@ class ProjectService:
         with self._connect() as db:
             if db.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
                 db.execute("PRAGMA journal_mode=WAL")
-            if self._version(db) < STORE_VERSION:
+            if not self._current(db):
                 self._migrate(db)
+
+    def _current(self, db) -> bool:
+        """The first builds of version 3 had no revision log. They ignore it when it is there."""
+        log = db.execute("SELECT 1 FROM sqlite_master WHERE name='revision_log'").fetchone()
+        return self._version(db) == STORE_VERSION and log is not None
 
     @staticmethod
     def _version(db) -> int:
@@ -202,9 +240,9 @@ class ProjectService:
     def _migrate(self, db):
         """Move any older store to version 3 in one transaction, after a full backup."""
         db.execute("BEGIN IMMEDIATE")
-        version = self._version(db)
-        if version == STORE_VERSION:  # Another process finished first.
+        if self._current(db):  # Another process finished first.
             return
+        version = self._version(db)
         # Version 0 is a new file, or an old build stopped before it recorded version 1.
         old = db.execute("SELECT 1 FROM sqlite_master WHERE name='revisions'").fetchone()
         if old:
@@ -215,6 +253,7 @@ class ProjectService:
             for project_id, head in db.execute("SELECT id,revision FROM projects").fetchall():
                 self._migrate_project(db, project_id, head)
             db.execute("DROP TABLE revisions")
+        db.execute(FILL_REVISION_LOG)
         db.execute(f"PRAGMA user_version={STORE_VERSION}")
         db.commit()
         if old:
@@ -332,6 +371,7 @@ class ProjectService:
                 (str(snapshot.project_id), 0, request.creation_key, encoded),
             )
             write_revision(db, str(snapshot.project_id), 0, snapshot.model_dump_json().encode())
+            log_revision(db, str(snapshot.project_id), 0, "create_project")
             return snapshot
 
     @staticmethod
@@ -347,6 +387,34 @@ class ProjectService:
     def get_project(self, project_id: UUID, revision: int | None = None) -> Snapshot:
         with self._connect() as db:
             return self._snapshot(db, project_id, revision)
+
+    def list_projects(self, limit: int = 100, after: UUID | None = None) -> list[ProjectSummary]:
+        """Ordered by ID. For the next page, pass the last ID received as after."""
+        with self._connect() as db:
+            rows = db.execute(
+                """SELECT id,json_extract(create_request,'$.name'),revision FROM projects
+                   WHERE id>? ORDER BY id LIMIT ?""",
+                (str(after or ""), page_size(limit)),
+            ).fetchall()
+        return [ProjectSummary(project_id=i, name=name, revision=head) for i, name, head in rows]
+
+    def list_revisions(
+        self, project_id: UUID, limit: int = 100, before: int | None = None
+    ) -> list[RevisionSummary]:
+        """Newest first. For the next page, pass the last revision received as before."""
+        with self._connect() as db:
+            head = db.execute(
+                "SELECT revision FROM projects WHERE id=?", (str(project_id),)
+            ).fetchone()
+            if not head:
+                raise DomainError("not_found", "Project does not exist", 404)
+            rows = db.execute(
+                """SELECT revision,operation,created_at
+                   FROM revision_data LEFT JOIN revision_log USING (project_id, revision)
+                   WHERE project_id=? AND revision<? ORDER BY revision DESC LIMIT ?""",
+                (str(project_id), head[0] + 1 if before is None else before, page_size(limit)),
+            ).fetchall()
+        return [RevisionSummary(revision=r, operation=o, created_at=t) for r, o, t in rows]
 
     def inspect(self, project_id: UUID, revision: int | None = None) -> list[Finding]:
         snapshot = self.get_project(project_id, revision)
@@ -520,6 +588,7 @@ class ProjectService:
             snapshot=candidate,
         )
         write_revision(db, project_id, candidate.revision, candidate.model_dump_json().encode())
+        log_revision(db, project_id, candidate.revision, command.operation)
         if command.operation == "define_part":
             self._claim(db, project_id, "part", command.args.part_id, command.args.revision)
         elif command.operation == "set_vehicle_spec":

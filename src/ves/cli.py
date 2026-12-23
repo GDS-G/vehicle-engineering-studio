@@ -35,6 +35,13 @@ def main() -> int:
     create = sub.add_parser("create-project")
     create.add_argument("--name", required=True)
     create.add_argument("--key", required=True)
+    projects = sub.add_parser("list-projects", help="ordered by ID")
+    projects.add_argument("--limit", type=int, default=100)
+    projects.add_argument("--after", type=UUID, help="last project ID of the previous page")
+    revisions = sub.add_parser("list-revisions", help="newest first")
+    revisions.add_argument("project_id", type=UUID)
+    revisions.add_argument("--limit", type=int, default=100)
+    revisions.add_argument("--before", type=int, help="last revision of the previous page")
     show = sub.add_parser("get-project")
     show.add_argument("project_id", type=UUID)
     show.add_argument("--revision", type=int)
@@ -119,6 +126,14 @@ def main() -> int:
             jobs = JobService(service)
             if args.verb == "create-project":
                 model = service.create_project(CreateProject(name=args.name, creation_key=args.key))
+            elif args.verb == "list-projects":
+                model = None
+                found = service.list_projects(args.limit, args.after)
+                result = {"projects": [p.model_dump(mode="json") for p in found]}
+            elif args.verb == "list-revisions":
+                model = None
+                found = service.list_revisions(args.project_id, args.limit, args.before)
+                result = {"revisions": [r.model_dump(mode="json") for r in found]}
             elif args.verb == "get-project":
                 model = service.get_project(args.project_id, args.revision)
             elif args.verb == "inspect":

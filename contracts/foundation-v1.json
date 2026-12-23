@@ -2923,6 +2923,73 @@
       "title": "JobRequest",
       "type": "object"
     },
+    "ProjectSummary": {
+      "additionalProperties": false,
+      "description": "revision is the current one. Read the snapshot for the design.",
+      "properties": {
+        "name": {
+          "maxLength": 160,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "project_id": {
+          "format": "uuid",
+          "title": "Project Id",
+          "type": "string"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_id",
+        "name",
+        "revision"
+      ],
+      "title": "ProjectSummary",
+      "type": "object"
+    },
+    "RevisionSummary": {
+      "additionalProperties": false,
+      "description": "operation is the command that made this revision, or create_project for revision 0.\n\nA null operation or time was not recorded. Revisions made by older builds have no time.",
+      "properties": {
+        "created_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Created At"
+        },
+        "operation": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Operation"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "revision",
+        "operation",
+        "created_at"
+      ],
+      "title": "RevisionSummary",
+      "type": "object"
+    },
     "Snapshot": {
       "$defs": {
         "Assembly": {

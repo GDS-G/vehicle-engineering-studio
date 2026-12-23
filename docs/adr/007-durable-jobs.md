@@ -86,6 +86,10 @@ reach thousands of parts or tens of thousands of commands.
   once migrate it once. A 220 MB store written by the version 2 build took 7 seconds.
 - Opening a version 3 store takes no write lock, so it can be opened and read while another process is
   writing. A new store or an older one needs the lock once, to create or migrate its tables.
+- The `revision_log` table holds the command and UTC time of each revision for `list-revisions`. The
+  first builds of version 3 did not have it. A current build adds and fills it on opening, and those
+  builds ignore it, so the version number stays 3. Revisions made by a build without the log have no
+  time, and the listing says so with a null.
 - Old revisions are kept byte for byte, and old retries replay. A receipt that disagrees with its
   revision keeps its own copy.
 - Damaged history stops the upgrade of the whole store: a revision that is missing, is not JSON or

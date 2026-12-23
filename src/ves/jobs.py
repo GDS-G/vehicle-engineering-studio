@@ -20,7 +20,6 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Annotated, Any
@@ -37,6 +36,8 @@ from ves.service import (
     ProjectService,
     canonical,
     dirty_nodes,
+    now,
+    page_size,
     validation_reasons,
 )
 
@@ -177,10 +178,6 @@ register(
 # --- Requests ------------------------------------------------------------------------------------
 
 
-def now() -> str:
-    return datetime.now(UTC).isoformat()
-
-
 class JobService:
     """Submit, query and cancel. Shares the project store and never runs a worker itself."""
 
@@ -239,7 +236,7 @@ class JobService:
             rows = db.execute(
                 f"SELECT {self.COLUMNS} FROM jobs WHERE project_id=? "
                 "ORDER BY created_at DESC,id LIMIT ?",
-                (str(project_id), max(1, min(limit, 500))),
+                (str(project_id), page_size(limit)),
             ).fetchall()
         return [self._view(row) for row in rows]
 

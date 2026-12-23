@@ -6,6 +6,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -781,3 +782,70 @@ def test_part_artifacts_must_exist_when_defined(service):
     with pytest.raises(DomainError) as error:
         service.submit(edit(pid, 3, "define_part", {**definition, "revision": 2}))
     assert error.value.code == "artifact_missing"
+
+
+def test_projects_are_listed_in_pages(service):
+    made = {project(service).project_id}
+    for i in range(4):
+        made.add(
+            service.create_project(CreateProject(name=f"P{i}", creation_key=f"p{i}")).project_id
+        )
+    pid = max(made)
+    service.submit(checkpoint(pid))
+    everything = service.list_projects()
+    assert {p.project_id for p in everything} == made
+    current = service.get_project(pid)
+    assert (everything[-1].name, everything[-1].revision) == (current.name, 1)
+    pages, after = [], None
+    while page := service.list_projects(2, after):
+        assert len(page) <= 2
+        pages += page
+        after = page[-1].project_id
+    assert pages == everything
+    assert len(service.list_projects(0)) == 1  # Never unlimited.
+
+
+def test_revisions_are_listed_in_pages(service):
+    pid = project(service).project_id
+    service.submit(checkpoint(pid))
+    service.submit(edit(pid, 1, "define_part", part()))
+    service.submit(edit(pid, 2, "rollback", {"revision": 0}))
+    listed = service.list_revisions(pid)
+    assert [(r.revision, r.operation) for r in listed] == [
+        (3, "rollback"),
+        (2, "define_part"),
+        (1, "create_checkpoint"),
+        (0, "create_project"),
+    ]
+    times = [datetime.fromisoformat(r.created_at) for r in listed]
+    assert times == sorted(times, reverse=True) and times[0].utcoffset() == timedelta(0)
+    assert service.list_revisions(pid, 2) == listed[:2]
+    assert service.list_revisions(pid, 2, before=2) == listed[2:]
+    assert service.list_revisions(pid, before=0) == []
+    with pytest.raises(DomainError, match="Project does not exist"):
+        service.list_revisions(uuid4())
+
+
+@pytest.mark.parametrize("version", [1, 3])
+def test_older_revisions_keep_their_operation_without_a_time(service, tmp_path, version):
+    """Version 3 stores from before the revision log are filled in once, without a backup."""
+    pid = project(service).project_id
+    service.submit(checkpoint(pid))
+    service.submit(checkpoint(pid, base=1, key="second"))
+    root = service.root
+    if version == 1:
+        root = tmp_path / "old"
+        old_store(service, root, 1)
+    else:
+        with service._connect() as db:
+            db.execute("DROP TABLE revision_log")
+            db.execute("UPDATE receipts SET request='{' WHERE key='second'")
+    opened = ProjectService(root)
+    second = "create_checkpoint" if version == 1 else None
+    expected = [(2, second, None), (1, "create_checkpoint", None), (0, "create_project", None)]
+    found = opened.list_revisions(pid)
+    assert [(r.revision, r.operation, r.created_at) for r in found] == expected
+    assert len(list(root.glob("*.backup.sqlite"))) == (1 if version == 1 else 0)
+    opened.submit(checkpoint(pid, base=2, key="third"))
+    newest = ProjectService(root).list_revisions(pid, 1)[0]
+    assert newest.operation == "create_checkpoint" and newest.created_at

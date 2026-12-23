@@ -209,6 +209,25 @@ class CommandResult(Contract):
     approval_required: bool = False
 
 
+class ProjectSummary(Contract):
+    """revision is the current one. Read the snapshot for the design."""
+
+    project_id: UUID
+    name: Label
+    revision: int
+
+
+class RevisionSummary(Contract):
+    """operation is the command that made this revision, or create_project for revision 0.
+
+    A null operation or time was not recorded. Revisions made by older builds have no time.
+    """
+
+    revision: int
+    operation: str | None
+    created_at: str | None
+
+
 class Artifact(Contract):
     artifact_id: Annotated[str, Field(pattern=r"^sha256:[0-9a-f]{64}$")]
     sha256: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
@@ -298,6 +317,8 @@ def contract_schema() -> dict:
                 Command,
                 Snapshot,
                 CommandResult,
+                ProjectSummary,
+                RevisionSummary,
                 Artifact,
                 Finding,
                 GraphStatus,
