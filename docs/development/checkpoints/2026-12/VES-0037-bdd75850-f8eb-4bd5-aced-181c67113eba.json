@@ -1,0 +1,49 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "Outlines now fit what VES_Vehicle_Generator needs for a recipe: 3 to 200 points at least 1 mm apart, counter-clockwise, no crossings, and no pixel stairs. A line names its mirror image on the other side of the vehicle (new field pair). Strings of single pixels no longer count as lines.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "Answer of VES_Vehicle_Generator to the format proposal, 2026-12-23"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/depth --basetemp=Build/test-tmp-a",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "29 passed. Invented parts only."
+    },
+    {
+      "command": "24 random layouts in six kinds of pictures, run by hand",
+      "result": "fail",
+      "exit_code": null,
+      "evidence": "As before, not free of errors. Tuning layouts: 894 heights, 0 wrong. The 12 others: 998 heights, the same 7 wrong. This replaces the count of 994 in checkpoint 30c062e0. The script is not in the repository."
+    }
+  ],
+  "risks": [
+    "A round outline can be off by about one and a half pixels.",
+    "The other risks of checkpoint 30c062e0 still hold."
+  ],
+  "next_action": "CI and independent review by VES_Foundation_Review. Then shading.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "bdd75850-f8eb-4bd5-aced-181c67113eba",
+  "timestamp_utc": "2026-12-23T16:46:20.463665+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "4cfa2ae909e89be48ae4584bb29c65605d2668f0",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md",
+    "src/ves/depth/contours.py",
+    "src/ves/depth/match.py",
+    "src/ves/depth/result.py",
+    "tests/depth/test_points.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -103,6 +103,7 @@ class Plan:
                     "traced": [list(p) for p in traced.marked],
                     "derived": [list(p) for p in traced.derived],
                 }
+            parts["body"]["closed_over"] = outlines.closed_over(self.body, self.blueprint.body_type)
             parts["body"]["regions"] = {k: list(v) for k, v in body_shape.REGIONS.items()}
         return {
             "schema_version": REPORT_VERSION,
@@ -267,6 +268,12 @@ def _unmeasured(made: Plan) -> dict[str, dict]:
     return {name: c for name, c in counts.items() if c["not_measured"]}
 
 
+def _cut_away(made: Plan, name: str) -> bool:
+    """Whether a line on the skin lies in an opening with all its places."""
+    line = made.body.panels.get(name) or made.body.accents.get(name)
+    return bool(line) and all(outlines.in_opening(made.body, at) for at in line)
+
+
 def _outline_spots(made: Plan) -> dict[str, outlines.Spot]:
     """Every place of a traced outline, also those that cannot be measured."""
     if made.body.traced is None:
@@ -325,6 +332,7 @@ def _line_points(made: Plan) -> dict[str, list[float] | None]:
         # The ends sink into the skin, so only the middle of an extra line is a fixed place.
         for i in (8, 12, 16):
             inside = body.tail + END_MM < crests[i][0] < body.nose - END_MM
+            inside = inside and not outlines.in_opening(body, crests[i])
             points[f"{name}@{i}"] = list(crests[i]) if inside else None
     return points
 
@@ -407,12 +415,21 @@ def _change_checks(made: Plan) -> list[dict]:
         _near(f"blueprint: {name} used as given", c.used, c.given, CHANGE_LIMIT_MM)
         | {"cause": c.cause}
         for name, c in sorted(changed.items())
+        # How far down an opening is cut is no measure of the vehicle; it is listed as changed.
+        if not (name.startswith("opening-") and name.endswith("_depth"))
     ]
 
 
-def _size_checks(blueprint: Blueprint, parts: dict[str, dict]) -> list[dict]:
-    """parts holds what was measured on the mesh of each part that was built."""
+def _size_checks(
+    blueprint: Blueprint, parts: dict[str, dict], taken: tuple[float, float] = (0.0, 0.0)
+) -> list[dict]:
+    """parts holds what was measured on the mesh of each part that was built.
+
+    taken is what openings in nose and tail take off its length, because the foremost place of a
+    rounded nose may lie in the middle of the grille.
+    """
     size, checks = blueprint.size, []
+    less = {"length": taken[0] + taken[1], "front_overhang": taken[0]}
     # A traced body must have the size of its outlines. Where the stated size is another one, the
     # report lists a conflict; the body is not wrong for that.
     drawn = drawn_sizes(blueprint)
@@ -429,7 +446,10 @@ def _size_checks(blueprint: Blueprint, parts: dict[str, dict]) -> list[dict]:
             if name == "front_overhang" and drawn:
                 continue  # The nose of the outline is where it is; its length is checked.
             if (expected := drawn.get(name, size(name))) is not None:
-                found = _near(f"body: {name}", measured, expected, SIZE_TOLERANCE_MM)
+                gone = less.get(name, 0.0)
+                found = _near(f"body: {name}", measured, expected - gone, SIZE_TOLERANCE_MM)
+                if gone:
+                    found["taken_by_openings"] = round(gone, 1)
                 checks.append({**found, "mesh_tolerance": MESH_MM})
     if "frame" in bounds and size("ground_clearance") is not None:
         low = bounds["frame"][0][2]
@@ -516,6 +536,25 @@ def _strip_checks(made: Plan) -> list[dict]:
             continue
         checks.append(_check(name, good, measured=round(left, 1), at_least=LEAST_WALL_MM))
     lines = sorted(made.placed.traced("opening").items())
+    glazed = {c.name for c in made.body.cuts if c.glass}
+    for (bay, other), (left, y) in sorted(outlines.strips(made.body).items()):
+        # An opening may run on from the top into the nose or tail, but never into the glass.
+        joined = left < 1 and other not in glazed
+        name = f"body: material between {bay} and {other}, least at y = {y:.0f}"
+        values = {"measured": round(left, 1), "at_least": LEAST_WALL_MM, "joined": joined}
+        checks.append(_check(name, joined or left >= LEAST_WALL_MM, **values))
+    for c in made.inputs["body"].changed:
+        if c.name.startswith("opening-") and c.name.endswith("_depth"):
+            name = f"body: {c.name.removesuffix('_depth')} is cut less deep than the drawing asks"
+            checks.append(_check(name, True, asked=c.given, used=c.used, reason=c.reason))
+    for (bay, window), apart in sorted(made.body.joined.items()):
+        # The window is not cut on its own, so no skin is left between the two to be measured.
+        name = f"body: {bay} and {window} are one opening"
+        checks.append(_check(name, True, joined=True, largest_sideways_distance=round(apart, 1)))
+    for bay, (left, (x, y)) in sorted(outlines.rims(made.body).items()):
+        name = f"body: rim around {bay}, least at {x:.0f}, {y:.0f}"
+        good = left >= LEAST_WALL_MM
+        checks.append(_check(name, good, measured=round(left, 1), at_least=LEAST_WALL_MM))
     for i, (first, a) in enumerate(lines):
         for second, b in lines[i + 1 :]:
             if a.view == b.view:
@@ -551,6 +590,11 @@ def _fit_checks(made: Plan, found: dict, request: dict, controls: dict[str, str]
         worst = max(surface, key=lambda k: abs(surface[k]))
         name = f"body: feature lines, worst at {worst}"
         checks.append(_near(name, surface[worst], 0.0, SURFACE_TOLERANCE_MM))
+    behind = {k: v for k, v in points.items() if k.startswith("inside ")}
+    if behind:
+        worst = max(behind, key=behind.get)
+        name = f"body: floor and housings below the openings are whole, worst at {worst[7:]}"
+        checks.append(_near(name, behind[worst], 0.0, SIZE_TOLERANCE_MM))
     followed: dict[str, dict[str, float]] = {}
     spots = _outline_spots(made) if made.body else {}
     for name in spots:
@@ -563,6 +607,9 @@ def _fit_checks(made: Plan, found: dict, request: dict, controls: dict[str, str]
         name = f"body: distance to the {outline} outline"
         _, total, enough = _measured_share(counts, outline)
         share = {"places": total or len(values), "places_measured": len(values)}
+        if reduced := sum(spots[name].reduced for name in values):
+            # Compared with the skin that stays beside an opening, not with the outline itself.
+            share["places_beside_openings"] = reduced
         if not enough or not values:
             checks.append({"check": name, "result": "not_measured", **share})
             continue
@@ -612,6 +659,10 @@ def _request(made: Plan, output: Path) -> tuple[dict, dict[str, str]]:
             for name, spot in _outline_spots(made).items()
             if not spot.why
         }
+        points |= {
+            f"inside {name}": {"part": "body", "at": list(at)}
+            for name, at in made.body.inside.items()
+        }
     if "frame" in parts:
         points |= {
             f"frame {name}": {"part": "frame", "at": list(at)}
@@ -660,7 +711,8 @@ def build(blueprint: Blueprint, output: Path, timeout_s: float = DEFAULT_TIMEOUT
     if "body" in built:
         # A check without anything to measure must not read as passed.
         record["not_measured"] = _unmeasured(made)
-        record["left_out"] |= _missing_checks(record["not_measured"])
+        counts = {n: c for n, c in record["not_measured"].items() if not _cut_away(made, n)}
+        record["left_out"] |= _missing_checks(counts)
     if built:
         request, controls = _request(made, output)
         try:
@@ -669,7 +721,10 @@ def build(blueprint: Blueprint, output: Path, timeout_s: float = DEFAULT_TIMEOUT
             record["measuring_failed"] = error.message
         else:
             record["measured"] = found
-            record["checks"] += _size_checks(blueprint, found["parts"])
+            taken = (0.0, 0.0)
+            if "body" in built and any(c.view == "front" and not c.glass for c in made.body.cuts):
+                taken = outlines.ends_left(made.body)
+            record["checks"] += _size_checks(blueprint, found["parts"], taken)
             if "frame" in built:
                 record["checks"] += _frame_checks(made, found)
             record["checks"] += _fit_checks(made, found, request, controls)
