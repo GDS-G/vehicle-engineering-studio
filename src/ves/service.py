@@ -756,7 +756,8 @@ class ArtifactStore:
         self.root.mkdir(parents=True, exist_ok=True)
 
     def put(self, data: bytes, limit: int = LIMIT) -> Artifact:
-        if len(data) > min(limit, self.MAX):
+        limit = min(limit, self.MAX)
+        if len(data) > limit:
             raise DomainError("artifact_limit", f"Artifact exceeds {limit // 1024**2} MiB")
         digest = hashlib.sha256(data).hexdigest()
         path = self.root / digest
