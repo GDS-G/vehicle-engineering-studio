@@ -1,0 +1,45 @@
+{
+  "task_id": "VES-0005",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Reviewed PRs 2, 4, 5 and 6 at 55ee303, d43e917, e97f3e1 and a05899b. Shared checkpoint VES-0005-Review-20261223.",
+    "Verdicts: PR 2 pass with follow-ups, PR 4 fail, PR 5 pass with one documentation fix, PR 6 fail.",
+    "High severity: R4-1 protected-path checks miss committed changes; R6-1 the new build makes 1.0-only stores unreadable to the PR 5 build; R6-2 an accepted assembly can make inspection fail.",
+    "Report: docs/reviews/VES-0005-foundation-review.md. No source changed."
+  ],
+  "design_refs": [
+    "ADR-001 to ADR-006",
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest from clean clones: 32, 48, 48 and 78 pass at 55ee303, d43e917, e97f3e1 and a05899b",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "PR 5 build opening a 1.0-only store written by a05899b",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Claude review; the reviewer shares a model with the PR 6 author. Owner acceptance is open.",
+    "Windows, real provider clients, power loss and dependency vulnerabilities were not checked."
+  ],
+  "next_action": "Lead to assign fixes for R4-1, R6-1 and R6-2, then request a re-review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "94fcd4a7-28ca-489d-a5b6-3911a9957114",
+  "timestamp_utc": "2026-12-23T02:11:54.969137+00:00",
+  "branch": "claude/qa/ves-0005-foundation-review",
+  "source_sha": "089eaeaf0e9458f6e7d91374df6a8fcdf7f29a5d",
+  "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
