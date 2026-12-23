@@ -12,7 +12,7 @@
     "historical_foundation_log": "https://docs.google.com/document/d/1la1u2iZ5Ukqm0HShbnZi2m_RDPjhLlUNKnL4yO3KN_g/edit"
   },
   "repository": "GDS-G/vehicle-engineering-studio",
-  "accepted_main": "4e33858360cc3fcbd542e3453b01f67b609cc3d9",
+  "accepted_main": "42b095fc4641154b19d60e2fb1f762da79868d13",
   "contributors": [
     "codex",
     "claude"
@@ -983,7 +983,7 @@
         "M02",
         "M03"
       ],
-      "status": "claimed",
+      "status": "merged",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/core/ves-0020-blender-job",
@@ -996,7 +996,7 @@
         "VES-0012",
         "VES-0013"
       ],
-      "active_claim": true,
+      "active_claim": false,
       "claim_id": "CLAIM-VES-0020-CLAUDE-2026-12-23",
       "permitted_paths": [
         "src/ves/jobs.py",
@@ -1014,7 +1014,7 @@
         "fixtures/kaito-lumi-planning.json",
         "src/ves/cad/"
       ],
-      "next_action": "PR 32: retest after the B32-1 fix, then merge."
+      "next_action": "PR 32 is merged into claude/core/parent. PR 41 brings it into main."
     },
     {
       "id": "VES-0021",
@@ -1067,7 +1067,7 @@
       "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
       "source_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
       "issue": null,
-      "pr": 38,
+      "pr": 42,
       "dependencies": [
         "VES-0006"
       ],
@@ -1093,7 +1093,7 @@
         "contracts/",
         "src/ves/jobs.py"
       ],
-      "next_action": "PR 27 is merged. PR 38 brings the false-refusal fix and the faster check. Then fit.py and fit_kernel.py."
+      "next_action": "PR 38 is merged. PR 42 adds the gap and overlap measurement. Then a design for bodies that follow traced outlines."
     },
     {
       "id": "VES-0023",
@@ -1407,20 +1407,20 @@
         "M02",
         "M07"
       ],
-      "status": "ready",
+      "status": "claimed",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/core/ves-0031-job-files",
       "base_branch": "claude/core/parent",
-      "base_sha": "9092e79305a25b27ee729e3b1753b3ef9b4c5152",
-      "source_sha": "9092e79305a25b27ee729e3b1753b3ef9b4c5152",
+      "base_sha": "6ea511f239ab0d22b28137b2230251539f5e3a31",
+      "source_sha": "6ea511f239ab0d22b28137b2230251539f5e3a31",
       "issue": null,
       "pr": null,
       "dependencies": [
         "VES-0020"
       ],
-      "active_claim": false,
-      "claim_id": null,
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0031-CLAUDE-2026-12-23",
       "permitted_paths": [
         "src/ves/api.py",
         "src/ves/jobs.py",
