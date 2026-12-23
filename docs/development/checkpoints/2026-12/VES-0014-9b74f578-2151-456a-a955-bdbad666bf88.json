@@ -1,0 +1,42 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "Register update after PR 34 and PR 36: main is 4e33858360cc3fcbd542e3453b01f67b609cc3d9.",
+    "VES-0027 (reference tracing) is claimed. VES-0022 gains src/ves/cad/fit_kernel.py. VES-0030 gains apps/desktop/src/contracts.gen.ts, which VES-0032 may not change."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 4e33858360cc3fcbd542e3453b01f67b609cc3d9",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "VES-0027 and VES-0028 wait for the owner's permission to push from their sessions"
+  ],
+  "next_action": "Merge after review, then update all parents and tell the task owners.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "9b74f578-2151-456a-a955-bdbad666bf88",
+  "timestamp_utc": "2026-12-23T08:50:56.892373+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "4e33858360cc3fcbd542e3453b01f67b609cc3d9",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/development/register.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

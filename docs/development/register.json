@@ -12,7 +12,7 @@
     "historical_foundation_log": "https://docs.google.com/document/d/1la1u2iZ5Ukqm0HShbnZi2m_RDPjhLlUNKnL4yO3KN_g/edit"
   },
   "repository": "GDS-G/vehicle-engineering-studio",
-  "accepted_main": "b43918ffb9570e3c54a7feba5a92ee09d0769068",
+  "accepted_main": "4e33858360cc3fcbd542e3453b01f67b609cc3d9",
   "contributors": [
     "codex",
     "claude"
@@ -1014,7 +1014,7 @@
         "fixtures/kaito-lumi-planning.json",
         "src/ves/cad/"
       ],
-      "next_action": "Add the blender-export job type. Run its real exports in blender.yml and retry the Blender download there."
+      "next_action": "PR 32: retest after the B32-1 fix, then merge."
     },
     {
       "id": "VES-0021",
@@ -1067,7 +1067,7 @@
       "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
       "source_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
       "issue": null,
-      "pr": 27,
+      "pr": 38,
       "dependencies": [
         "VES-0006"
       ],
@@ -1084,7 +1084,8 @@
         "src/ves/cad/report.py",
         "src/ves/cad/worker.py",
         "tests/cad/test_cad_recipes.py",
-        "tests/cad/test_cad_jobs.py"
+        "tests/cad/test_cad_jobs.py",
+        "src/ves/cad/fit_kernel.py"
       ],
       "protected_paths": [
         "uv.lock",
@@ -1092,7 +1093,7 @@
         "contracts/",
         "src/ves/jobs.py"
       ],
-      "next_action": "Fix K27-1 and K27-2 in PR 27. Then the false refusal near the skin, the faster check between steps, and fit.py."
+      "next_action": "PR 27 is merged. PR 38 brings the false-refusal fix and the faster check. Then fit.py and fit_kernel.py."
     },
     {
       "id": "VES-0023",
@@ -1210,7 +1211,7 @@
       "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
       "source_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
       "issue": null,
-      "pr": null,
+      "pr": 35,
       "dependencies": [
         "VES-0006",
         "VES-0022"
@@ -1232,7 +1233,7 @@
         "src/ves/jobs.py",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Start with the blueprint importer and generators on synthetic fixtures. Build through the CAD kernel once the VES-0022 purpose and join fixes reach the generator parent."
+      "next_action": "PR 35 waits for PR 38 and its second review. Then a small blueprint change: accuracy per line, separate basis for width and height, panel lines, traced outlines."
     },
     {
       "id": "VES-0027",
@@ -1242,21 +1243,21 @@
         "M04",
         "M05"
       ],
-      "status": "ready",
+      "status": "claimed",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/generators/ves-0027-reference-tracing",
       "base_branch": "claude/generators/parent",
-      "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
-      "source_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+      "base_sha": "4e33858360cc3fcbd542e3453b01f67b609cc3d9",
+      "source_sha": "4e33858360cc3fcbd542e3453b01f67b609cc3d9",
       "issue": null,
       "pr": null,
       "dependencies": [
         "VES-0026",
         "VES-0028"
       ],
-      "active_claim": false,
-      "claim_id": null,
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0027-CLAUDE-2026-12-23",
       "permitted_paths": [
         "src/ves/references/",
         "tests/references/",
@@ -1270,7 +1271,7 @@
         "src/ves/cli.py",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Calibrate the views, trace outlines and creases, and measure how far a rendered body is from the drawing."
+      "next_action": "Prototype of tracing and comparison on invented drawings. Only the \"references\" extra may change in pyproject.toml and uv.lock. Pull request after PR 35."
     },
     {
       "id": "VES-0028",
@@ -1318,7 +1319,7 @@
         ".github/workflows/blender.yml",
         "src/ves/mesh/job_type.py"
       ],
-      "next_action": "Render side, front, rear and top views at a known scale for comparison with drawings. Fix M19-1."
+      "next_action": "Finished locally with the B32-2 fix; the owner approves the push in that session. Then review and merge."
     },
     {
       "id": "VES-0029",
@@ -1387,16 +1388,16 @@
         "src/ves/assembly.py",
         "tests/test_assembly.py",
         "tests/test_core.py",
-        "contracts/"
+        "contracts/",
+        "apps/desktop/src/contracts.gen.ts"
       ],
       "protected_paths": [
         "uv.lock",
         "pyproject.toml",
         "src/ves/cad/",
-        "apps/desktop/",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Start after VES-0031 releases contracts/. J25-1: name unreadable job rows. D21-1: give the part revision in a missing-file finding."
+      "next_action": "Start after VES-0031 releases contracts/. J25-1, D21-1, and the field path in validation messages. contracts.gen.ts is regenerated with npm run types only."
     },
     {
       "id": "VES-0031",
@@ -1454,7 +1455,7 @@
       "base_sha": "b43918ffb9570e3c54a7feba5a92ee09d0769068",
       "source_sha": "b43918ffb9570e3c54a7feba5a92ee09d0769068",
       "issue": null,
-      "pr": null,
+      "pr": 37,
       "dependencies": [
         "VES-0020",
         "VES-0029",
@@ -1471,9 +1472,10 @@
         "uv.lock",
         "src/",
         "contracts/",
-        "fixtures/kaito-lumi-planning.json"
+        "fixtures/kaito-lumi-planning.json",
+        "apps/desktop/src/contracts.gen.ts"
       ],
-      "next_action": "Build the start and follow part first. Show results once VES-0031 is in the desktop parent."
+      "next_action": "PR 37 is part one: start, follow and cancel jobs. Part two shows results after VES-0031. contracts.gen.ts belongs to VES-0030."
     }
   ]
 }
