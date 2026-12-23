@@ -1711,7 +1711,10 @@
         "tests/test_data_folder.py",
         "docs/adr/007-durable-jobs.md",
         "docs/adr/009-vehicle-build.md",
-        "docs/runbooks/backup.md"
+        "docs/runbooks/backup.md",
+        "src/ves/graph.py",
+        "tests/test_graph.py",
+        ".env.example"
       ],
       "protected_paths": [
         "uv.lock",
