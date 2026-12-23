@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import json
 import os
 import re
 import sqlite3
+import sys
 import time
 import zlib
 from collections.abc import Iterator
@@ -225,6 +227,54 @@ def edit_assembly(assembly: Assembly, command: Command) -> Assembly:
         return Assembly(**{**fields, **changes})
     except ValidationError as error:
         raise DomainError("invalid_assembly", validation_reasons(error)) from error
+
+
+FORMER_FOLDER = Path("Build/projects")  # The default of older builds, inside the checkout.
+
+
+def user_folder() -> Path:
+    """The project folder of the installed window, see main.rs. It lies outside any checkout."""
+    if sys.platform == "win32":
+        found = ctypes.create_unicode_buffer(260)
+        if ctypes.windll.shell32.SHGetFolderPathW(None, 26, None, 0, found):  # Roaming AppData.
+            raise DomainError("no_data_folder", "Windows names no AppData folder; use --data-dir")
+        base = Path(found.value)
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library/Application Support"
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME", ""))
+        if not base.is_absolute():
+            base = Path.home() / ".local/share"
+    return base / "studio.ves.desktop" / "projects"
+
+
+def is_store(folder: Path) -> bool:
+    return (folder / "projects.sqlite").exists()
+
+
+def default_folder() -> Path:
+    """Where projects are when nobody names a folder. Projects in the former folder stay in use."""
+    if named := os.environ.get("VES_DATA_DIR"):
+        return Path(named)
+    return FORMER_FOLDER if is_store(FORMER_FOLDER) else user_folder()
+
+
+def folder_note(folder: Path) -> str | None:
+    """How to leave the former folder, for a person who did not choose it."""
+    if folder != FORMER_FOLDER or os.environ.get("VES_DATA_DIR"):
+        return None
+    old, new = folder.resolve(), user_folder()
+    if is_store(new):
+        way = f"Other projects are in {new}, the folder of the desktop window. Open them with"
+        way += " --data-dir."
+    else:
+        way = f"The new default is {new}. To change over, stop VES, run `ves backup NEW_FILE` and"
+        way += f' `ves restore NEW_FILE "{new}"`, then rename the old folder.'
+    return (
+        f"Your projects are in {old}, the former default folder. VES goes on using them there, but"
+        f" vehicles from real drawings cannot be built inside a Git checkout. {way}"
+        " See docs/runbooks/backup.md."
+    )
 
 
 class ProjectService:

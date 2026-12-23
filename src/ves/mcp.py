@@ -1,6 +1,5 @@
 """Trusted local stdio only. The client inherits the current OS user's project access."""
 
-import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -22,11 +21,11 @@ from ves.contracts import (
     Snapshot,
 )
 from ves.jobs import JobRunner, JobService
-from ves.service import ProjectService
+from ves.service import ProjectService, default_folder
 
 
 def create_server(root: Path | None = None) -> FastMCP:
-    service = ProjectService(root or Path(os.environ.get("VES_DATA_DIR", "Build/projects")))
+    service = ProjectService(root or default_folder())
     jobs, runner = JobService(service), JobRunner(service)
 
     @asynccontextmanager
