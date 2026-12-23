@@ -174,7 +174,7 @@ def check_line(
     if view not in views.get(use, (view,)):
         raise ValueError(f"A {use} cannot come from the {view} view")
     across = {"side": None, "plan": 1}.get(view, 0)  # Which coordinate is the half width.
-    half = view == "plan" or view != "side" and use != "opening"
+    half = view != "side" and use != "opening"
     if half and min(p[across] for p in points) < 0:
         raise ValueError("Points must lie on the left half; the right half is mirrored")
     if closed and len(points) < 3:
