@@ -101,6 +101,110 @@
           "title": "CheckpointArgs",
           "type": "object"
         },
+        "GraphNode": {
+          "additionalProperties": false,
+          "description": "One generation step. generator is a job type when the node is built by a job.",
+          "properties": {
+            "generator": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Generator",
+              "type": "string"
+            },
+            "generator_version": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Generator Version",
+              "type": "string"
+            },
+            "inputs": {
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 256,
+              "title": "Inputs",
+              "type": "array"
+            },
+            "kind": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Kind",
+              "type": "string"
+            },
+            "material_ids": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 256,
+              "title": "Material Ids",
+              "type": "array"
+            },
+            "node_id": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Node Id",
+              "type": "string"
+            },
+            "parameters": {
+              "maxProperties": 256,
+              "patternProperties": {
+                "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "propertyNames": {
+                "maxLength": 96
+              },
+              "title": "Parameters",
+              "type": "object"
+            },
+            "spec_fields": {
+              "items": {
+                "enum": [
+                  "length_mm",
+                  "width_mm",
+                  "height_mm",
+                  "wheelbase_mm",
+                  "front_overhang_mm",
+                  "rear_overhang_mm",
+                  "track_mm",
+                  "rim_diameter_in"
+                ],
+                "type": "string"
+              },
+              "maxItems": 8,
+              "title": "Spec Fields",
+              "type": "array"
+            }
+          },
+          "required": [
+            "node_id",
+            "kind",
+            "generator",
+            "generator_version"
+          ],
+          "title": "GraphNode",
+          "type": "object"
+        },
         "InstanceRef": {
           "additionalProperties": false,
           "properties": {
@@ -441,6 +545,22 @@
           "title": "MaterialSlot",
           "type": "object"
         },
+        "NodeRef": {
+          "additionalProperties": false,
+          "properties": {
+            "node_id": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Node Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "node_id"
+          ],
+          "title": "NodeRef",
+          "type": "object"
+        },
         "PartDefinition": {
           "additionalProperties": false,
           "properties": {
@@ -660,6 +780,22 @@
             "transform"
           ],
           "title": "PartInstance",
+          "type": "object"
+        },
+        "RollbackArgs": {
+          "additionalProperties": false,
+          "description": "Restore the design of an earlier revision as a new revision. History is kept.",
+          "properties": {
+            "revision": {
+              "minimum": 0,
+              "title": "Revision",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "revision"
+          ],
+          "title": "RollbackArgs",
           "type": "object"
         },
         "Socket": {
@@ -1030,6 +1166,15 @@
             },
             {
               "$ref": "#/$defs/JointRef"
+            },
+            {
+              "$ref": "#/$defs/GraphNode"
+            },
+            {
+              "$ref": "#/$defs/NodeRef"
+            },
+            {
+              "$ref": "#/$defs/RollbackArgs"
             }
           ],
           "title": "Args"
@@ -1061,7 +1206,10 @@
             "define_joint",
             "connect_sockets",
             "disconnect_sockets",
-            "remove_joint"
+            "remove_joint",
+            "define_node",
+            "remove_node",
+            "rollback"
           ],
           "title": "Operation",
           "type": "string"
@@ -1075,7 +1223,8 @@
           "default": "1.0",
           "enum": [
             "1.0",
-            "1.1"
+            "1.1",
+            "1.2"
           ],
           "title": "Schema Version",
           "type": "string"
@@ -1222,6 +1371,125 @@
             "source_revision"
           ],
           "title": "Checkpoint",
+          "type": "object"
+        },
+        "GenerationGraph": {
+          "additionalProperties": false,
+          "properties": {
+            "nodes": {
+              "items": {
+                "$ref": "#/$defs/GraphNode"
+              },
+              "maxItems": 4096,
+              "title": "Nodes",
+              "type": "array"
+            }
+          },
+          "title": "GenerationGraph",
+          "type": "object"
+        },
+        "GraphNode": {
+          "additionalProperties": false,
+          "description": "One generation step. generator is a job type when the node is built by a job.",
+          "properties": {
+            "generator": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Generator",
+              "type": "string"
+            },
+            "generator_version": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Generator Version",
+              "type": "string"
+            },
+            "inputs": {
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 256,
+              "title": "Inputs",
+              "type": "array"
+            },
+            "kind": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Kind",
+              "type": "string"
+            },
+            "material_ids": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 256,
+              "title": "Material Ids",
+              "type": "array"
+            },
+            "node_id": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Node Id",
+              "type": "string"
+            },
+            "parameters": {
+              "maxProperties": 256,
+              "patternProperties": {
+                "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "propertyNames": {
+                "maxLength": 96
+              },
+              "title": "Parameters",
+              "type": "object"
+            },
+            "spec_fields": {
+              "items": {
+                "enum": [
+                  "length_mm",
+                  "width_mm",
+                  "height_mm",
+                  "wheelbase_mm",
+                  "front_overhang_mm",
+                  "rear_overhang_mm",
+                  "track_mm",
+                  "rim_diameter_in"
+                ],
+                "type": "string"
+              },
+              "maxItems": 8,
+              "title": "Spec Fields",
+              "type": "array"
+            }
+          },
+          "required": [
+            "node_id",
+            "kind",
+            "generator",
+            "generator_version"
+          ],
+          "title": "GraphNode",
           "type": "object"
         },
         "Joint": {
@@ -1773,6 +2041,17 @@
               "title": "Frame",
               "type": "string"
             },
+            "graph": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/GenerationGraph"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "name": {
               "maxLength": 160,
               "minLength": 1,
@@ -1792,7 +2071,8 @@
               "default": "1.0",
               "enum": [
                 "1.0",
-                "1.1"
+                "1.1",
+                "1.2"
               ],
               "title": "Schema Version",
               "type": "string"
@@ -2302,6 +2582,347 @@
       "title": "Finding",
       "type": "object"
     },
+    "GraphStatus": {
+      "additionalProperties": false,
+      "description": "All lists are topological, so dirty can be regenerated front to back.\n\nmissing_outputs names the dirty nodes that were built but have lost an output file.",
+      "properties": {
+        "dirty": {
+          "items": {
+            "maxLength": 96,
+            "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+            "type": "string"
+          },
+          "title": "Dirty",
+          "type": "array"
+        },
+        "missing_outputs": {
+          "items": {
+            "maxLength": 96,
+            "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+            "type": "string"
+          },
+          "title": "Missing Outputs",
+          "type": "array"
+        },
+        "order": {
+          "items": {
+            "maxLength": 96,
+            "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+            "type": "string"
+          },
+          "title": "Order",
+          "type": "array"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "revision",
+        "order",
+        "dirty",
+        "missing_outputs"
+      ],
+      "title": "GraphStatus",
+      "type": "object"
+    },
+    "Job": {
+      "$defs": {
+        "JobArtifact": {
+          "additionalProperties": false,
+          "properties": {
+            "artifact_id": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "title": "Artifact Id",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "size_bytes": {
+              "title": "Size Bytes",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "name",
+            "artifact_id",
+            "size_bytes"
+          ],
+          "title": "JobArtifact",
+          "type": "object"
+        },
+        "JobError": {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "message": {
+              "title": "Message",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "title": "JobError",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "succeeded, failed and cancelled are final. new_revision is set only if a job committed.",
+      "properties": {
+        "artifacts": {
+          "items": {
+            "$ref": "#/$defs/JobArtifact"
+          },
+          "title": "Artifacts",
+          "type": "array"
+        },
+        "attempts": {
+          "title": "Attempts",
+          "type": "integer"
+        },
+        "base_revision": {
+          "title": "Base Revision",
+          "type": "integer"
+        },
+        "cancel_requested": {
+          "title": "Cancel Requested",
+          "type": "boolean"
+        },
+        "created_at": {
+          "title": "Created At",
+          "type": "string"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JobError"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Finished At"
+        },
+        "idempotency_key": {
+          "title": "Idempotency Key",
+          "type": "string"
+        },
+        "job_id": {
+          "format": "uuid",
+          "title": "Job Id",
+          "type": "string"
+        },
+        "job_type": {
+          "maxLength": 96,
+          "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+          "title": "Job Type",
+          "type": "string"
+        },
+        "max_attempts": {
+          "title": "Max Attempts",
+          "type": "integer"
+        },
+        "new_revision": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "New Revision"
+        },
+        "node_id": {
+          "anyOf": [
+            {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Node Id"
+        },
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        },
+        "project_id": {
+          "format": "uuid",
+          "title": "Project Id",
+          "type": "string"
+        },
+        "replayed": {
+          "default": false,
+          "title": "Replayed",
+          "type": "boolean"
+        },
+        "report": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Report"
+        },
+        "started_at": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Started At"
+        },
+        "status": {
+          "enum": [
+            "queued",
+            "running",
+            "succeeded",
+            "failed",
+            "cancelled"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "timeout_s": {
+          "title": "Timeout S",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "job_id",
+        "project_id",
+        "job_type",
+        "base_revision",
+        "idempotency_key",
+        "params",
+        "status",
+        "cancel_requested",
+        "attempts",
+        "max_attempts",
+        "timeout_s",
+        "created_at"
+      ],
+      "title": "Job",
+      "type": "object"
+    },
+    "JobRequest": {
+      "additionalProperties": false,
+      "description": "Queue one allowlisted job. A retry with the same key and input returns the same job.\n\nWith node_id the job builds that graph node: its job type and parameters come from the node,\nand success marks the node clean. Without node_id, job_type is required.",
+      "properties": {
+        "base_revision": {
+          "minimum": 0,
+          "title": "Base Revision",
+          "type": "integer"
+        },
+        "idempotency_key": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Idempotency Key",
+          "type": "string"
+        },
+        "job_type": {
+          "anyOf": [
+            {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Job Type"
+        },
+        "max_attempts": {
+          "default": 3,
+          "maximum": 5,
+          "minimum": 1,
+          "title": "Max Attempts",
+          "type": "integer"
+        },
+        "node_id": {
+          "anyOf": [
+            {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Node Id"
+        },
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        },
+        "project_id": {
+          "format": "uuid",
+          "title": "Project Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.2",
+          "default": "1.2",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "timeout_s": {
+          "default": 120,
+          "maximum": 3600,
+          "minimum": 1,
+          "title": "Timeout S",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_id",
+        "base_revision",
+        "idempotency_key"
+      ],
+      "title": "JobRequest",
+      "type": "object"
+    },
     "Snapshot": {
       "$defs": {
         "Assembly": {
@@ -2433,6 +3054,125 @@
             "source_revision"
           ],
           "title": "Checkpoint",
+          "type": "object"
+        },
+        "GenerationGraph": {
+          "additionalProperties": false,
+          "properties": {
+            "nodes": {
+              "items": {
+                "$ref": "#/$defs/GraphNode"
+              },
+              "maxItems": 4096,
+              "title": "Nodes",
+              "type": "array"
+            }
+          },
+          "title": "GenerationGraph",
+          "type": "object"
+        },
+        "GraphNode": {
+          "additionalProperties": false,
+          "description": "One generation step. generator is a job type when the node is built by a job.",
+          "properties": {
+            "generator": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Generator",
+              "type": "string"
+            },
+            "generator_version": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Generator Version",
+              "type": "string"
+            },
+            "inputs": {
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 256,
+              "title": "Inputs",
+              "type": "array"
+            },
+            "kind": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Kind",
+              "type": "string"
+            },
+            "material_ids": {
+              "items": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "maxItems": 256,
+              "title": "Material Ids",
+              "type": "array"
+            },
+            "node_id": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Node Id",
+              "type": "string"
+            },
+            "parameters": {
+              "maxProperties": 256,
+              "patternProperties": {
+                "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "propertyNames": {
+                "maxLength": 96
+              },
+              "title": "Parameters",
+              "type": "object"
+            },
+            "spec_fields": {
+              "items": {
+                "enum": [
+                  "length_mm",
+                  "width_mm",
+                  "height_mm",
+                  "wheelbase_mm",
+                  "front_overhang_mm",
+                  "rear_overhang_mm",
+                  "track_mm",
+                  "rim_diameter_in"
+                ],
+                "type": "string"
+              },
+              "maxItems": 8,
+              "title": "Spec Fields",
+              "type": "array"
+            }
+          },
+          "required": [
+            "node_id",
+            "kind",
+            "generator",
+            "generator_version"
+          ],
+          "title": "GraphNode",
           "type": "object"
         },
         "Joint": {
@@ -3318,6 +4058,17 @@
           "title": "Frame",
           "type": "string"
         },
+        "graph": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GenerationGraph"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "name": {
           "maxLength": 160,
           "minLength": 1,
@@ -3337,7 +4088,8 @@
           "default": "1.0",
           "enum": [
             "1.0",
-            "1.1"
+            "1.1",
+            "1.2"
           ],
           "title": "Schema Version",
           "type": "string"
@@ -3526,5 +4278,66 @@
       "type": "object"
     }
   },
-  "schema_version": "1.1"
+  "job_types": {
+    "cad-smoke": {
+      "params": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "NoParams",
+        "type": "object"
+      },
+      "version": "1"
+    },
+    "mock": {
+      "params": {
+        "additionalProperties": false,
+        "description": "Test worker. checkpoint_label makes success commit one checkpoint to the project.",
+        "properties": {
+          "checkpoint_label": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Checkpoint Label"
+          },
+          "crash_attempts": {
+            "default": 0,
+            "maximum": 10,
+            "minimum": 0,
+            "title": "Crash Attempts",
+            "type": "integer"
+          },
+          "fail": {
+            "default": false,
+            "title": "Fail",
+            "type": "boolean"
+          },
+          "seconds": {
+            "default": 0,
+            "maximum": 600,
+            "minimum": 0,
+            "title": "Seconds",
+            "type": "number"
+          },
+          "text": {
+            "default": "mock",
+            "maxLength": 1000,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "title": "MockParams",
+        "type": "object"
+      },
+      "version": "1"
+    }
+  },
+  "schema_version": "1.2"
 }

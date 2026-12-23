@@ -1,0 +1,65 @@
+{
+  "task_id": "VES-0008",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Implemented Work M02-03: durable jobs, the generation graph, rollback, store version 3 with migration and backup, artifact existence checks, and the same operations through CLI, REST and MCP. Fixed review findings R2-1 to R2-4. Schema is 1.2.",
+  "design_refs": [
+    "P17 sections 3, 4, 9, 10 and 15",
+    "Work M02-03",
+    "docs/adr/007-durable-jobs.md",
+    "docs/reviews/VES-0005-foundation-review.md in PR 7"
+  ],
+  "tests": [
+    {
+      "command": "pytest, all test files",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "137 passed on Linux, Python 3.12.3"
+    },
+    {
+      "command": "ruff, format, contract check, doctor, cad-smoke",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    },
+    {
+      "command": "Kill the job runner 37 times over 48 committing jobs",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Every job committed exactly one revision"
+    },
+    {
+      "command": "Migrate a 220 MB version 2 store written by the old build",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "601 revisions byte-identical, 30 of 30 sampled retries replayed, e97f3e1 and 4755b00 refuse the result"
+    },
+    {
+      "command": "8 processes open a new store together, 25 times",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "0 of 200 opens failed; 35 of 200 failed at 4755b00"
+    }
+  ],
+  "risks": [
+    "Windows is covered by CI only",
+    "Workers have no CPU or memory cap and are not a security sandbox",
+    "Each command still adds one compressed snapshot, about 50 KB at 300 parts",
+    "Artifact upload and download are not exposed",
+    "No independent review yet"
+  ],
+  "next_action": "Open the pull request, check CI on both platforms, then hand off for independent review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a84274c9-ec81-4e3e-985b-1307405d7f98",
+  "timestamp_utc": "2026-12-23T02:25:24.387129+00:00",
+  "branch": "claude/core/ves-0008-durable-jobs",
+  "source_sha": "d67c600149f276f4da94c621511eb27e2696786c",
+  "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
