@@ -14,9 +14,9 @@ from parts import jpeg  # noqa: E402
 from PIL import Image  # noqa: E402
 
 from ves.depth.guided import Mark, MarkLine, find_marked  # noqa: E402
-from ves.depth.match import DepthError  # noqa: E402
+from ves.depth.match import DepthError, find_faces  # noqa: E402
 from ves.depth.result import Sizes  # noqa: E402
-from ves.depth.snap import Edges, pick, snap_curve, snap_level  # noqa: E402
+from ves.depth.snap import Edges, pick, snap_curve, snap_level, soft_extent  # noqa: E402
 from ves.depth.views import View  # noqa: E402
 
 ROWS, COLUMNS = np.mgrid[:200, :300].astype(float)
@@ -85,6 +85,41 @@ def test_jpeg_traces_beside_a_dark_part_are_not_its_edge(dark, quality):
         assert found.best.points[:, 1].mean() == pytest.approx(row + 0.5, abs=0.5)
 
 
+def test_a_paper_boundary_with_known_brightness():
+    """Rows read from a real file: the part ends between the first two, the rest are traces."""
+    rows = [0.439, 0.996, 0.973, 0.969, 0.973, 0.984, 0.996, 0.996]
+    picture = np.ones(ROWS.shape)
+    picture[60:100] = 0.439
+    picture[99:107] = np.array(rows)[:, None]
+    edges = Edges(picture)
+    found = snap_level(edges, np.array([[80.0, 101], [230, 101]]), 6)
+    assert found.best.points[:, 1].mean() == pytest.approx(99.5, abs=0.5)
+    line = np.column_stack([np.arange(80.0, 230), np.full(150, 99.5)])
+    assert edges.paper_edge(line, np.array([[0.0, 1.0]]), 5) == pytest.approx(0, abs=0.5)
+
+
+def test_traces_do_not_stretch_the_whole_picture():
+    """The range of the part sets the scale of every height in a view."""
+    picture = np.where((abs(ROWS - 99.5) < 60) & (abs(COLUMNS - 149.5) < 110), 0.44, 1.0)
+    for shift in range(8):
+        moved = jpeg(np.roll(picture, (shift, shift), (0, 1)), 40)
+        view = View("front", moved, 1.0, (0.0, 0.0))
+        across, up = soft_extent(view, *find_faces(view))
+        assert np.ptp(across) == pytest.approx(220, abs=1)
+        assert np.ptp(up) == pytest.approx(120, abs=1)
+
+
+@pytest.mark.parametrize("kind", ["sharpened", "gradual"])
+def test_a_step_is_not_moved_onto_brighter_shading_beside_it(kind):
+    picture = np.where(ROWS < 99.5, 0.7, 0.3)
+    if kind == "sharpened":
+        picture = picture + 0.6 * (picture - ndimage.gaussian_filter(picture, 2))
+    else:
+        picture = picture + np.where(ROWS < 99.5, 0.12 * np.exp((ROWS - 99.5) / 8), 0)
+    found = snap_level(Edges(paint(picture)), np.array([[80.0, 101], [230, 101]]), 6)
+    assert found.best.points[:, 1].mean() == pytest.approx(99.5, abs=0.7)
+
+
 def front(left_row, right_row, second=None):
     """A body from the front with a dark step on both sides, 1 mm for each pixel."""
     picture = np.where((ROWS >= 20) & (ROWS < 180) & (abs(COLUMNS - 149.5) < 130), 0.65, 1.0)
@@ -134,6 +169,22 @@ def test_a_clear_twin_settles_an_open_one():
     assert [m.lines[0].chosen_by for m in (near, far)] == ["edge", "mirror"]
     assert near.z_mm == far.z_mm == pytest.approx(80, abs=1.5)
     assert far.lines[0].others_mm == [pytest.approx(68, abs=2)]
+
+
+def test_two_open_twins_settle_on_the_only_pair_that_agrees():
+    picture = front(100, 112, second=100).picture.copy()
+    left = (abs(COLUMNS - 90) < 25) & (ROWS >= 88) & (ROWS < 100)
+    picture[left] = 0.52  # Steps at rows 88 and 100 on one side, 100 and 112 on the other.
+    marks = [
+        Mark(
+            name=name, mirror=mirror, means="edge", source="test", reach_px=15,
+            lines=[MarkLine(view="front", points=[(c - 20, row), (c + 20, row)])],
+        )
+        for name, mirror, c, row in (("near", "far", 90, 94), ("far", "near", 210, 106))
+    ]  # fmt: skip
+    points, _ = find_marked([TOP, View("front", picture, 1.0, (0.0, 80.0))], marks, SIZES)
+    assert [m.lines[0].chosen_by for m in points.marks] == ["mirror", "mirror"]
+    assert [m.z_mm for m in points.marks] == pytest.approx([80, 80], abs=1.5)
 
 
 def test_edge_errors_do_not_hold_the_disagreement_of_pictures():

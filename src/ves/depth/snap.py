@@ -103,24 +103,36 @@ class Edges:
         first = int(np.argmax(solid))
         inside = values[min(first + 8, len(values) - 1)]  # Two pixels further in.
         k = first + int(np.argmax(values[first:] <= max((self.paper + inside) / 2, values.min())))
-        return float(offsets[k]) if abs(offsets[k]) <= most else None
+        if abs(offsets[k]) > most:
+            return None
+        before, after = (
+            np.median(self.strength(points + move * across, np.broadcast_to(across, points.shape)))
+            for move in (0.0, offsets[k])
+        )
+        return float(offsets[k]) if after >= before / 4 else 0.0  # Never onto a far weaker edge.
 
     def strip(self, points: np.ndarray, across: np.ndarray) -> tuple[float, float]:
-        """Middle and width, across a line, of a strip brighter or darker than both sides."""
+        """Middle and width, across a line, of a strip brighter or darker than both sides.
+
+        Shading that grows toward a step, and the seam of a sharpened picture, are no strips: they
+        stand out little against the step itself. In between, the middle counts in part.
+        """
         offsets = np.arange(-8, 8.25, 0.25)
         values = self.profile(points, across, offsets)
         middle, best = len(offsets) // 2, (self.unlike, 0.0, 0.0)
         for sign in (1, -1):
             line = sign * values
             k = middle - 8 + int(np.argmax(line[middle - 8 : middle + 9]))  # Within two pixels.
-            side = max(line[k - 20 : k - 11].mean(), line[k + 12 : k + 21].mean())
+            sides = line[k - 20 : k - 11].mean(), line[k + 12 : k + 21].mean()
+            side, step = max(sides), abs(sides[0] - sides[1])
             higher = line[k] - side
-            if higher > best[0]:
+            clear = float(np.clip((higher / max(higher + step, 1e-9) - 0.15) / 0.1, 0, 1))
+            if higher > best[0] and clear:
                 low = line < side + higher / 2
                 left, right = np.flatnonzero(low[:k]), np.flatnonzero(low[k:])
                 start = offsets[left[-1]] if len(left) else -8.0
                 end = offsets[k + right[0]] if len(right) else 8.0
-                best = (higher, float(start + end) / 2, float(end - start))
+                best = (higher, clear * float(start + end) / 2, clear * float(end - start))
         return best[1], best[2]
 
     def ghost(self, points: np.ndarray, across: np.ndarray) -> bool:
@@ -286,6 +298,9 @@ def snap_curve(edges: Edges, points: np.ndarray, reach: float) -> Snap:
             place = follow(edges, place, most, closed=False)
         if any(distance(place, other) <= 1 for other in places):
             continue
+        change = place.points - line
+        away = float(np.sqrt(np.mean(np.sum((change - change.mean(axis=0)) ** 2, axis=1))))
+        shape = float(np.exp(-0.5 * (away / (1 + reach / 4)) ** 2))  # Like the marked shape.
         sides = normals(place.points, closed=False)
         paper = edges.paper_edge(place.points, sides, 5.0)
         pieces = np.array_split(np.arange(len(sides)), max(len(sides) // 8, 1))
@@ -297,7 +312,7 @@ def snap_curve(edges: Edges, points: np.ndarray, reach: float) -> Snap:
                 place,
                 points=place.points
                 + (beside if paper is None else beside * 0 + paper)[:, None] * sides,
-                score=place.support * place.near,
+                score=place.support * place.near * shape,
                 error=0.5 if paper is not None else float(np.hypot(0.5, width / 2)),
                 strength=float(np.median(edges.strength(place.points, sides))),
                 ghost=edges.ghost(place.points, sides),

@@ -251,27 +251,32 @@ def edge_error(picture: Placed, place: Place) -> float:
 
 
 def use_twins(marks: Sequence[Mark], snaps: dict, fitted: dict[str, Placed]) -> set:
-    """Settle an open line by the clear one of its twin, if exactly one listed edge agrees."""
+    """Settle an open line by its twin, if exactly one pair of their edges has the same height."""
     named, helped = {mark.name: mark for mark in marks}, set()
-    clear = {key for key, snap in snaps.items() if snap.best}
     for mark in marks:
         for line in mark.lines if mark.mirror else ():
             key, other = (mark.name, line.view), (mark.mirror, line.view)
-            if other not in clear or key not in snaps or snaps[key].status != "ambiguous":
+            twin = next((m for m in named[mark.mirror].lines if m.view == line.view), None)
+            if twin is None or key not in snaps or snaps[key].status != "ambiguous":
                 continue
-            picture, listed = fitted[line.view], snaps[key].others
-            twin = next(m for m in named[mark.mirror].lines if m.view == line.view)
-            z = height(picture, twin, snaps[other].best)
-            error = edge_error(picture, snaps[other].best)
+            if snaps[other].status == "faint":
+                continue
+            picture = fitted[line.view]
+            theirs = [snaps[other].best] if snaps[other].best else snaps[other].others
             fitting = [
-                p
-                for p in listed
-                if abs(height(picture, line, p) - z) <= np.hypot(error, edge_error(picture, p))
+                (p, q)
+                for p in snaps[key].others
+                for q in theirs
+                if abs(height(picture, line, p) - height(picture, twin, q))
+                <= np.hypot(edge_error(picture, p), edge_error(picture, q))
             ]
-            if len(fitting) == 1:
-                rest = [p for p in listed if p is not fitting[0]]
-                snaps[key] = Snap("snapped", fitting[0], rest)
-                helped.add(key)
+            if len(fitting) != 1:
+                continue
+            for name, chosen in zip((key, other), fitting[0], strict=True):
+                if snaps[name].status == "ambiguous":
+                    rest = [p for p in snaps[name].others if p is not chosen]
+                    snaps[name] = Snap("snapped", chosen, rest)
+                    helped.add(name)
     return helped
 
 

@@ -317,3 +317,21 @@ def test_a_box_outside_the_picture_is_refused(tmp_path):
     done = command(request, tmp_path / "out")
     assert done.returncode == 1
     assert "does not lie in its picture" in done.stderr
+
+
+def test_hidden_parts_in_rows_stay_open():
+    """A hidden box fits one edge of its row and one of its column, both equally high."""
+    columns, rows = {-300: 160, 100: 200, 400: 120}, {-250: 120, 0: 160, 250: 100}
+    heights = {(-300, -250): 45, (400, -250): 150, (-300, 250): 150, (100, 0): 95, (400, 250): 75}
+    boxes = [
+        ((x, y), (length, width), heights.get((x, y), 60), 0, False)
+        for x, length in columns.items()
+        for y, width in rows.items()
+    ]
+    pictures = [draw(part(shapes=boxes), name) for name in ("top", "front", "left")]
+    points = find_points(pictures, Sizes(x=(-600, 600), y=(-400, 400), z=(0, 250)))
+    (hidden,) = [f for f in points.features if abs(f.x[0] + 380) < 5 and abs(f.y[0] + 310) < 5]
+    assert [v.z_mm for v in hidden.levels if v.side == "inside"] == []  # Its real height is 145.
+    (found,) = [o for o in hidden.open if o.side == "inside"]
+    assert found.reason == "shared"
+    assert [c.z_mm for c in found.candidates] == pytest.approx([250, 250], abs=3)

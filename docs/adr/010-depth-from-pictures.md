@@ -19,6 +19,8 @@ patches and the comparison of a CAD render with the picture are not implemented 
   Different heights in different pictures are a conflict, also when two of three pictures agree.
 - Something in front can hide the lower edge of a face and make it look higher. A lower edge seen
   from one direction alone therefore counts only if it agrees with the height of the area around it.
+- In rows of equal parts, a hidden part fits an edge of its row and one of its column. Two directions
+  therefore settle a height only if at least one of the two edges can belong to no other line.
 - A height read from one direction may not lie above the skyline of another picture at that place.
 - Outlines fit a CAD recipe: at most 200 points, at least 1 mm apart, without crossings. A line that
   has a mirror image on the other side of the vehicle names it, so that a generator can even out
@@ -52,6 +54,11 @@ nothing was changed because of them.
 About 172 and 182 heights could be seen. Six of the seven wrong ones are narrow flanks whose two
 lines merged, with errors up to 160 mm.
 
+Aligned parts are harder. On 60 layouts with boxes in four columns and three rows, about one in six
+heights was wrong before the rule for rows above, all with a confidence of 1.0. With the rule none is
+wrong, but only about a quarter of the right ones are still given; the others are listed as `shared`.
+On the random layouts the rule changes nothing.
+
 Thirteen more heights lie on pieces of lines without an exact counterpart, so they are not judged here.
 
 ## Result on real art
@@ -73,6 +80,9 @@ A second trial with eleven marks at the rear, within 6 pixels, gave nine right h
 one wrong without a warning. The edge itself was found, but JPEG traces beside it were taken for the
 start of the paper, about 3 pixels away. Now only a clear drop in brightness counts as the boundary.
 
+A repeat after the first changes moved some heights by about 2 pixels. Shading that brightened toward
+an edge had been taken for a highlight strip. Now a strip must stand out against the step beside it.
+
 ## Guided mode
 
 - A person or an AI marks a feature roughly: an outline in the top picture and a level line in each
@@ -86,7 +96,7 @@ start of the paper, about 3 pixels away. Now only a clear drop in brightness cou
 - An arc, such as the rim of a round tower, is marked as a curve. The mark says which point of it
   gives the height.
 - Mirrored features name each other. A clear one can settle an open one if exactly one listed edge
-  agrees. Both get the mean height, or stay open if they differ by more than their edge errors.
+  agrees; two open ones settle if exactly one pair of their edges agrees. Both get the mean height, or stay open if they differ by more than their edge errors.
 - The error of the edge itself is stated apart from the disagreement of the pictures.
 - A faint line with nearly white on both sides is not an edge if a far stronger one is near.
 - Written stations between the ends, such as the axles, correct art that is stretched unevenly.

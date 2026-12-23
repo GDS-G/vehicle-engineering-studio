@@ -93,7 +93,12 @@ def different(found: list[Candidate]) -> list[Candidate]:
 
 
 def resolve(
-    found: list[Candidate], chance: Sequence[float], owners: dict, height: float, around=()
+    found: list[Candidate],
+    chance: Sequence[float],
+    owners: dict,
+    height: float,
+    around=(),
+    doubtful: bool = False,
 ):
     """The candidates that agree on one height with their confidence, or why there is none.
 
@@ -101,6 +106,7 @@ def resolve(
     that with how often a line is really seen. Two directions must also agree on the height.
     `around` is the height of the area around the line: something in front may hide the real lower
     edge of a face, so one direction alone does not settle that edge unless this height agrees.
+    `doubtful` says that both edges of a match may belong to other lines.
     """
     agree = [c for c in found if c.lower and any(c.near(*known) for known in around)]
     if agree:  # Something in front can only make a lower edge look higher.
@@ -111,6 +117,8 @@ def resolve(
         pairs = [(a, b) for a in along[0] for b in along[1] if a.near(b.level, b.error)]
         if len(pairs) != 1:
             return [], 0.0, "ambiguous" if pairs else "conflict"
+        if doubtful:
+            return [], 0.0, "shared"
         window = 2 * SAME * float(np.hypot(pairs[0][0].error, pairs[0][1].error))
         accident = chance[0] * chance[1] * min(window / height, 1.0)
         confidence = 1 / (1 + accident / USUAL)
@@ -121,7 +129,7 @@ def resolve(
     confidence = 1 / (1 + chance[single[0].axis] / USUAL)
     if single[0].too_high:
         return [], 0.0, "conflict"
-    if owners[single[0].key()] > 1:
+    if len(owners[single[0].key()]) > 1:
         return [], 0.0, "shared"
     if confidence < LEAST:
         return [], 0.0, "weak"
@@ -185,7 +193,7 @@ def fit_views(views: Sequence[View], sizes: Sizes, measure=extent) -> tuple[Fitt
 
 
 def share_out(candidates: dict, contours: list[Contour], side: str) -> dict:
-    """Count how many separate lines fit an edge, after giving it to the outermost of a nest."""
+    """The separate lines that fit each edge, after giving it to the outermost of a nest."""
     claims: dict[tuple, list[int]] = {}
     axes = {}
     for (i, where), found in candidates.items():
@@ -202,8 +210,53 @@ def share_out(candidates: dict, contours: list[Contour], side: str) -> dict:
                 candidates[i, side] = [c for c in candidates[i, side] if c.key() != key]
             else:
                 outer.append(i)
-        owners[key] = len(outer)
+        owners[key] = outer
     return owners
+
+
+def find_doubtful(candidates: dict, owners: dict, side: str) -> set[int]:
+    """Lines whose match along X and Y uses two edges that other lines may explain.
+
+    In rows of equal parts, a hidden part fits one edge of its row and one of its column. If those
+    are equally high, both directions seem to agree. A match counts only if at least one of its
+    edges can belong to no other line, also because another picture shows nothing so high there.
+    """
+    impossible = {
+        (i, c.key())
+        for (i, where), found in candidates.items()
+        for c in found
+        if where == side and c.too_high
+    }
+    uses: dict[int, set] = {}
+    for (i, where), found in candidates.items():
+        if where != side:
+            continue
+        along = [different([c for c in found if c.axis == axis]) for axis in (0, 1)]
+        if all(along):
+            pairs = [(a, b) for a in along[0] for b in along[1] if a.near(b.level, b.error)]
+            if len(pairs) == 1:
+                uses[i] = {
+                    c.key() for c in found if any(c.near(p.level, p.error) for p in pairs[0])
+                }
+        elif len(along[0] + along[1]) == 1:
+            uses[i] = {(along[0] + along[1])[0].key()}
+    settled: set[int] = set()
+    while True:  # A line that is settled frees the other edges that it fits.
+        more = {
+            i
+            for i, keys in uses.items()
+            if i not in settled
+            and any(
+                all(
+                    j == i or (j, key) in impossible or (j in settled and key not in uses[j])
+                    for j in owners[key]
+                )
+                for key in keys
+            )
+        }
+        if not more:
+            return set(uses) - settled
+        settled |= more
 
 
 def find_points(
@@ -263,6 +316,7 @@ def find_points(
                 found[k] = replace(c, too_high=True)
     settled, added = apply_decisions(decisions, contours, candidates, top.mm_per_pixel)
     owners = {side: share_out(candidates, contours, side) for side in SIDES}
+    doubtful = {side: find_doubtful(candidates, owners[side], side) for side in SIDES}
     features: dict[int, result.Feature] = {}
     largest = sorted(range(len(contours)), key=lambda i: -int(contours[i].mask.sum()))
     for i in largest:  # What surrounds a line comes before the line.
@@ -273,7 +327,9 @@ def find_points(
             if (i, side) in settled:
                 levels.append(settled[i, side])
             elif found := candidates.get((i, side)):
-                parts, confidence, reason = resolve(found, chance, owners[side], height, around)
+                parts, confidence, reason = resolve(
+                    found, chance, owners[side], height, around, i in doubtful[side]
+                )
                 if parts:
                     levels.append(level(side, parts, confidence))
                 else:
