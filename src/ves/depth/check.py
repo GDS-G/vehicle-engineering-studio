@@ -6,12 +6,13 @@ import numpy as np
 
 from .views import View
 
-ROUGH, FOUND, UNCLEAR = (255, 150, 0), (0, 190, 60), (225, 0, 60)
+ROUGH, FOUND, UNCLEAR, OTHER = (255, 150, 0), (0, 190, 60), (225, 0, 60), (0, 110, 255)
 LARGER = 2
 
 
 def draw_checks(view: View, marks, snaps: dict):
     """Orange: the mark. Green: the edge that was found. Red: edges that fit about equally.
+    Blue: other edges within reach of the mark, which may be the one that is meant.
 
     "beside white" warns that the edge may be another one, seen through an opening.
     """
@@ -40,13 +41,15 @@ def draw_checks(view: View, marks, snaps: dict):
         line(rough, ROUGH, closed, 1)
         snap = snaps.get((mark.name, view.name))
         for place in snap.others if snap else ():
-            line(place.points, UNCLEAR, closed, 1)
+            line(place.points, OTHER if snap.best else UNCLEAR, closed, 1)
         if snap and snap.best:
             line(snap.best.points, FOUND, closed, 2)
         column, row = min(rough, key=lambda p: p[0] + p[1])
         status = "" if snap and snap.best else f" ({snap.status if snap else 'missing'})"
         if snap and snap.best and snap.best.beside_paper:
             status = " (beside white)"
+        if snap and snap.best and snap.others:
+            status += " (another edge near)"
         pen.text(
             (column * LARGER + 6, row * LARGER + 4),
             f"{mark.name}{status}: {mark.means}".encode("latin-1", "replace").decode("latin-1"),

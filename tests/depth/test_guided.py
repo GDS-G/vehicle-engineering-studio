@@ -14,6 +14,7 @@ pytest.importorskip("PIL", reason="Depth needs the cad extra")
 from parts import draw, part  # noqa: E402
 from PIL import Image  # noqa: E402
 
+from ves.depth.check import draw_checks  # noqa: E402
 from ves.depth.guided import Mark, MarkLine, Station, find_marked  # noqa: E402
 from ves.depth.match import DepthError  # noqa: E402
 from ves.depth.result import Sizes  # noqa: E402
@@ -110,6 +111,35 @@ def test_a_stronger_edge_does_not_win_over_a_closer_one():
     (line,) = points.marks[0].lines
     assert (line.status, line.z_mm) == ("ambiguous", None)
     assert sorted(line.others_mm) == pytest.approx([190, 205], abs=6)
+
+
+def test_a_parallel_edge_within_reach_is_reported():
+    """Seen from the left, the lower box stands in front of the higher one."""
+    low = ((250, 60), (200, 100), 90, 0, False)
+    high = ((250, -60), (200, 100), 105, 0, False)
+    pictures = views(low, high, names=("top", "left"))
+    sizes = Sizes(x=SIZES.x, y=SIZES.y, z=(0, 205))
+    near = mark(high, pictures, shift=(0, 0), outline=[])
+    points, snaps = find_marked(pictures, [near], sizes)
+    (line,) = points.marks[0].lines
+    assert (line.status, line.z_mm) == ("snapped", pytest.approx(205, abs=3))
+    assert min(abs(z - 190) for z in line.others_mm) < 6
+    blue = (0, 110, 255)
+    colours = {c for _, c in draw_checks(pictures[1], [near], snaps).getcolors(1 << 24)}
+    assert blue in colours
+    near = mark(high, pictures, shift=(0, 0), outline=[], reach_px=5)
+    points, _ = find_marked(pictures, [near], sizes)
+    assert points.marks[0].lines[0].others_mm == []
+
+
+def test_the_other_line_of_a_flank_is_reported():
+    slope = ((0, 0), (400, 300), 60, 28, False)  # Foot and top edge are 23 pixels apart.
+    pictures = views(slope, names=("top", "front"))
+    sizes = Sizes(x=SIZES.x, y=SIZES.y, z=(0, 160))
+    foot = mark(slope, pictures, shift=(1, -1), height=100, side="outside", reach_px=22)
+    points, _ = find_marked(pictures, [foot], sizes)
+    assert points.marks[0].outline == "snapped"
+    assert min(abs(d - 28) for d in points.marks[0].outline_others_mm) < 4
 
 
 def test_pictures_that_disagree_are_a_conflict():

@@ -133,7 +133,9 @@ class MarkedLine(Contract):
     support: Unit  # Share of the line that lies on an edge.
     # The edge has white paper on one side: an outer edge, or something seen through an opening.
     beside_paper: bool
-    others_mm: list[Coordinate]  # Heights that fit nearly as well, or the best one of a faint mark.
+    # Heights of other edges within reach. A rough mark cannot tell them apart from `z_mm`, so check
+    # the picture. Without `z_mm`: the edges that are left open, or the best one of a faint mark.
+    others_mm: list[Coordinate]
 
 
 class Marked(Contract):
@@ -145,6 +147,8 @@ class Marked(Contract):
     source: Text
     outline: Status
     outline_support: Unit
+    # How far away other outlines within reach lie, if the outline was snapped.
+    outline_others_mm: list[Size]
     lines: list[MarkedLine]
     z_mm: Coordinate | None
     error_mm: Size | None

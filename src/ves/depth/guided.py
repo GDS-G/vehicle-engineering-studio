@@ -266,6 +266,7 @@ def measure(mark: Mark, snaps: dict, fitted: dict[str, Placed], agreement_mm: fl
         source=mark.source,
         outline=top.status if top else "missing",
         outline_support=min(top.best.support, 1) if top and top.best else 0,
+        outline_others_mm=[d * fitted["top"].view.mm_per_pixel for d in top.apart] if top else [],
         lines=lines,
         z_mm=level.z_mm if level else None,
         error_mm=level.error_mm if level else None,

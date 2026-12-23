@@ -81,8 +81,9 @@ Work in rounds:
 
 1. Mark roughly and run the tool.
 2. Look at every `check-<view>.png`. Orange is the mark, green the edge that was found, red are edges
-   between which the tool could not decide. Check that green lies on the edge that `means` names.
-   "beside white" warns of another edge seen through an opening, such as a rear window behind the
+   between which the tool could not decide, and blue other edges within reach of the mark. Check that green lies on the edge that `means` names.
+   "another edge near" means that a rough mark cannot tell the green and the blue edge apart; the
+   heights are in `others_mm`, the distances of outlines in `outline_others_mm`. "beside white" warns of another edge seen through an opening, such as a rear window behind the
    windshield.
 3. Move the marks to within a few pixels, set `reach_px` to about 8, and run again.
 

@@ -95,10 +95,15 @@ marks up to 4 pixels. The first twelve layouts were used to improve the method, 
 What counts for other art is the error in pixels: at most 2.5 here with corrected marks. At 4.7 mm for
 each pixel that would be about 12 mm.
 
-Outlines are less exact than heights. With corrected marks 55 of 59 outlines were found, typically
-within 2 pixels and at worst about 3 for most of the line. With rough marks only 19 of 59 were found,
-and a few of these lay on the neighbouring line of a narrow flank, 12 to 17 pixels away, without a
-warning. Only the check picture shows that.
+A rough mark cannot tell two parallel edges apart if both lie within its reach. The result then lists
+the other edges too, and the check picture shows them. Both rough heights that were 20 mm off had the
+right height in that list. About one in seven right height lines from rough marks also lists another
+edge; with corrected marks it is one in thirty.
+
+Outlines are less exact than heights. On twelve layouts, six of them not used for tuning, 168 of 181
+corrected outlines were found, 113 of them within 2 pixels, none more than 6 pixels off. With rough
+marks only 64 of 181 were found. Ten of these lay on a neighbouring line, and seven of the ten came
+with the warning. So the check picture is needed in every case.
 
 ## Limits
 

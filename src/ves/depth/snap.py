@@ -16,6 +16,7 @@ LEAST_SUPPORT = 0.5  # Share of a line that must lie on an edge.
 CLOSER = 0.6  # The same for a place that lies closer to the mark than the best one.
 NEARLY = 0.85  # Another place with this share of the best score leaves the mark open.
 APART = 4.0  # Pixels; nearer places are the same edge.
+PARALLEL = 0.5  # Share of an outline that must have another edge beside it to report that edge.
 STEEPEST = 0.05  # Rise over run that a level line may have in a picture.
 
 
@@ -35,7 +36,10 @@ class Place:
 class Snap:
     status: str  # snapped, ambiguous or faint.
     best: Place | None
+    # Snapped: other edges within reach, which a rough mark cannot tell apart from the best one.
+    # Otherwise the edges between which the choice is open, or the best place of a faint mark.
     others: list[Place] = field(default_factory=list)
+    apart: list[float] = field(default_factory=list)  # Pixels from the best place to each other.
 
 
 class Edges:
@@ -168,7 +172,7 @@ def choose(places: list[Place], distance) -> Snap:
     ]
     if rivals:
         return Snap("ambiguous", None, [kept[0], *rivals])
-    return Snap("snapped", kept[0])
+    return Snap("snapped", kept[0], kept[1:], [distance(p, kept[0]) for p in kept[1:]])
 
 
 def snap_level(edges: Edges, points: np.ndarray, reach: float) -> Snap:
@@ -297,7 +301,30 @@ def snap_outline(edges: Edges, points: np.ndarray, reach: float) -> Snap:
         place = replace(place, score=place.score * place.support)
         if all(distance(place, other) > 1 for other in places):
             places.append(place)
-    return choose(places, distance)
+    snap = choose(places, distance)
+    if snap.best:
+        for place, apart in parallel(edges, snap.best, reach):
+            if all(distance(place, other) > APART for other in snap.others):
+                snap.others.append(place)
+                snap.apart.append(apart)
+    return snap
+
+
+def parallel(edges: Edges, place: Place, reach: float) -> list[tuple[Place, float]]:
+    """Edges that run beside most of an outline, inside or outside it, and how far away."""
+    across = normals(place.points)
+    offsets = np.arange(-reach, reach + 0.25, 0.5)
+    grid = place.points[None] + offsets[:, None, None] * across[None]
+    strength = edges.at(grid, np.broadcast_to(across, grid.shape))
+    strength = ndimage.maximum_filter1d(strength, 5, axis=0)  # The line is not exactly parallel.
+    support = strength.mean(axis=1)
+    peaks = support == ndimage.maximum_filter1d(support, 2 * int(2 * APART) + 1)
+    found = []
+    for k in np.flatnonzero(peaks & (support >= PARALLEL) & (abs(offsets) > APART)):
+        if not found or offsets[k] - found[-1][1] > APART:  # A flat peak counts once.
+            line = replace(place, points=grid[k], support=float(support[k]))
+            found.append((line, float(offsets[k])))
+    return [(line, abs(offset)) for line, offset in found]
 
 
 def follow(edges: Edges, place: Place, most: float = 6.0) -> Place:
