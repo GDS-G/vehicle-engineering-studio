@@ -3,7 +3,7 @@ from importlib.metadata import PackageNotFoundError, version
 from ves import __version__
 from ves.contracts import OPERATIONS, SCHEMA_VERSION
 from ves.jobs import JOB_TYPES
-from ves.process import MEMORY_LIMITED
+from ves.process import applied_memory_limit
 
 
 def installed_version(name: str) -> str | None:
@@ -43,7 +43,7 @@ def capabilities() -> dict:
                 "summary": kind.summary,
                 "available": kind.available(),
                 "requires": kind.requires,
-                "memory_limit_bytes": kind.memory_bytes if MEMORY_LIMITED else None,
+                "memory_limit_bytes": applied_memory_limit(kind.memory_bytes),
                 "params": kind.params.model_json_schema(),
             }
             for kind in JOB_TYPES.values()

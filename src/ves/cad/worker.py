@@ -22,7 +22,7 @@ from pydantic import ValidationError
 from ves.assembly import PartDefinition
 from ves.cad.recipe import MAX_RECIPE_BYTES, Recipe, recipe_digest
 from ves.cad.report import TOLERANCES, CadError, CadReport, part_definition
-from ves.process import MEMORY_LIMITED, Worker
+from ves.process import Worker, applied_memory_limit
 
 DEFAULT_TIMEOUT_S = 120.0
 MAX_TIMEOUT_S = 3600.0
@@ -225,7 +225,7 @@ def main() -> int:
                 f"The CAD kernel did not load: {type(error).__name__}: {error}",
             ) from error
         built = kernel.build(recipe, stage)
-        memory = MEMORY_LIMIT_BYTES if MEMORY_LIMITED else None
+        memory = applied_memory_limit(MEMORY_LIMIT_BYTES)
         report = CadReport(memory_limit_bytes=memory, tolerances=TOLERANCES, **built)
         text = report.model_dump_json(indent=2) + "\n"
         (stage / "report.json").write_text(text, encoding="utf-8", newline="\n")

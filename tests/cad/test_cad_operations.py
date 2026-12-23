@@ -5,6 +5,7 @@ import importlib.util
 import json
 import math
 import os
+import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -470,6 +471,18 @@ def test_memory_limit_is_applied_and_enforced(tmp_path, monkeypatch, built):
     # The worker may lack the memory to report the reason itself, above all on Windows.
     assert caught.value.code in ("kernel_load_failed", "worker_crashed"), str(caught.value)
     only_evidence(tmp_path, caught.value)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Uses a POSIX resource limit")
+def test_report_gives_the_limit_that_is_in_force(tmp_path):
+    script = (
+        "import resource, sys; from pathlib import Path; from ves.cad.worker import run_recipe\n"
+        "resource.setrlimit(resource.RLIMIT_AS, (3 * 1024**3, 3 * 1024**3))\n"
+        "print(run_recipe(Path(sys.argv[1]), Path(sys.argv[2])).report.memory_limit_bytes)"
+    )
+    command = [sys.executable, "-c", script, str(FOLDER / "box.json"), str(tmp_path / "box")]
+    done = subprocess.run(command, capture_output=True, text=True, timeout=60)
+    assert done.stdout.strip() == str(3 * 1024**3), done.stderr
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="File size is limited on Linux only")

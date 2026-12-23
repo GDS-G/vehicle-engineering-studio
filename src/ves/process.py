@@ -31,6 +31,22 @@ _GUARD = ["/bin/sh", "-c", "read _; kill -KILL 0"]
 _LIMITED = ["/bin/sh", "-c", 'ulimit -v "$0" || exit 126; exec "$@"']
 
 
+def applied_memory_limit(memory_bytes: int) -> int | None:
+    """What a requested limit comes to here. On Linux a lower limit set outside stays in force.
+
+    A lower limit that Windows applies from outside, for example to a container, is not seen.
+    """
+    if not MEMORY_LIMITED:
+        return None
+    if os.name != "nt":
+        import resource
+
+        hard = resource.getrlimit(resource.RLIMIT_AS)[1]
+        if hard != resource.RLIM_INFINITY:
+            memory_bytes = min(memory_bytes, hard)
+    return memory_bytes
+
+
 class Worker:
     """command[0] must be the path of an existing program. Output and errors go to log."""
 
@@ -103,13 +119,9 @@ class _Group:
 
 
 def _start_posix(command: list[str], options: dict, memory_bytes: int | None):
-    if memory_bytes and MEMORY_LIMITED:
-        import resource
-
-        hard = resource.getrlimit(resource.RLIMIT_AS)[1]
-        if hard != resource.RLIM_INFINITY:  # A lower limit set outside stays in force.
-            memory_bytes = min(memory_bytes, hard)
-        command = [*_LIMITED, str(memory_bytes // 1024), *command]
+    limit = applied_memory_limit(memory_bytes) if memory_bytes else None
+    if limit:
+        command = [*_LIMITED, str(limit // 1024), *command]
     group = _Group()
     try:
         return subprocess.Popen(command, process_group=group.guard.pid, **options), group
