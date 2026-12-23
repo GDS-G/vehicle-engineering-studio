@@ -1,0 +1,48 @@
+{
+  "task_id": "VES-0031",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "GET /v1/jobs/{job_id}/artifacts/{name} returns one checked output file of a job. The name is only compared with the job record. Files are always sent as downloads. Contracts are unchanged. Includes claude/core/parent at 68e9cb4. Commit e96d1a8 was pushed before this checkpoint existed, although the coordination check had failed.",
+  "design_refs": [
+    "Work M07",
+    "docs/adr/007-durable-jobs.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest, all test files, with Blender 4.5.9",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "528 passed on Linux after merging claude/core/parent at 68e9cb4"
+    },
+    {
+      "command": "raw path tricks and requests without a token against a running server",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Run before the move to the merged parent: 404 for every path trick, 403 without a token"
+    },
+    {
+      "command": "ruff, format, contract check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    }
+  ],
+  "risks": [
+    "Not yet verified on Windows",
+    "The whole file, up to 16 MiB, is held in memory for each download"
+  ],
+  "next_action": "Read CI on Windows and Linux, then VES_Foundation_Review reviews.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a66f1d74-1dc1-457f-8815-a5698f9da946",
+  "timestamp_utc": "2026-12-23T09:17:44.990140+00:00",
+  "branch": "claude/core/ves-0031-job-files",
+  "source_sha": "a8a960a11dc5bf73f6ff45bba6d3801c3c963f7f",
+  "base_sha": "6ea511f239ab0d22b28137b2230251539f5e3a31",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -212,15 +212,25 @@ export class StudioScene {
       }
     }
     if (box.isEmpty()) return;
-    const sphere = box.getBoundingSphere(new THREE.Sphere());
-    const radius = Math.max(sphere.radius, 60);
+    const center = box.getCenter(new THREE.Vector3());
+    const half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
     const direction = this.camera.position.clone().sub(this.controls.target).normalize();
-    this.controls.target.copy(sphere.center);
-    const aspect = Math.min(1, this.size.width / this.size.height);
-    const angle = THREE.MathUtils.degToRad(this.perspective.fov / 2);
-    const distance = (radius / Math.sin(angle) / aspect) * 0.76;
-    this.camera.position.copy(sphere.center).addScaledVector(direction, distance);
-    if (this.camera === this.flat) this.setFlatHeight((radius * 1.8) / aspect);
+    const aspect = this.size.width / this.size.height;
+    const slope = Math.tan(THREE.MathUtils.degToRad(this.perspective.fov / 2));
+    const turn = this.camera.quaternion.clone().invert();
+    let height = 60; // Half of what the view must show, so that a tiny part is not blown up.
+    let distance = height / slope;
+    for (const x of [-1, 1])
+      for (const y of [-1, 1])
+        for (const z of [-1, 1]) {
+          const corner = new THREE.Vector3(x, y, z).multiply(half).applyQuaternion(turn);
+          const reach = Math.max(Math.abs(corner.y), Math.abs(corner.x) / aspect) * 1.12;
+          height = Math.max(height, reach);
+          distance = Math.max(distance, reach / slope + corner.z);
+        }
+    this.controls.target.copy(center);
+    this.camera.position.copy(center).addScaledVector(direction, distance);
+    if (this.camera === this.flat) this.setFlatHeight(height * 2);
     this.controls.update();
     this.invalidate();
   }

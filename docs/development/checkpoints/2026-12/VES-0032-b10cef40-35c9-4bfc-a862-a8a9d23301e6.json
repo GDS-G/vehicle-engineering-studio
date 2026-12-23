@@ -1,0 +1,49 @@
+{
+  "task_id": "VES-0032",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "Part one of VES-0032. The Jobs tab starts CAD recipe and GLB export jobs, follows them, cancels them and shows the full reason for a failure. Types and availability come from /v1/capabilities. A recipe file is sent exactly as written, because a round trip through JavaScript changes 10.0 to 10 and the service then sees another recipe. A lost answer is resent with the same key. Place at origin puts a finished part in the assembly for viewing only. Fit now keeps a whole part in view. No backend or contract change.",
+  "design_refs": [
+    "VES-0032 design and decisions, messages between VES_Desktop_Studio and the lead, 2026-12-23"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "22 unit tests"
+    },
+    {
+      "command": "npm run e2e -- --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "20 browser tests, with real CAD builds. The recipe test fails if the file is rewritten (recipe_conflict), and its Fit check fails on the previous code."
+    },
+    {
+      "command": "npm run native:build && npm run native:smoke",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "The existing Linux window test still passes. It does not start a job."
+    }
+  ],
+  "risks": [
+    "The export form was tested with stand-in answers only, because VES-0020 is not merged.",
+    "Windows is checked by CI only and macOS is untested.",
+    "The service does not say where in a recipe an error is. That text comes from src/ves/service.py.",
+    "Results cannot be opened until VES-0031 is merged."
+  ],
+  "next_action": "CI, then review of part one. Part two shows an export in the view after VES-0020 and VES-0031.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "b10cef40-35c9-4bfc-a862-a8a9d23301e6",
+  "timestamp_utc": "2026-12-23T08:34:18.381761+00:00",
+  "branch": "claude/desktop/ves-0032-job-window",
+  "source_sha": "796bd2a756893c5c24da81f7c525f24e61469782",
+  "base_sha": "b43918ffb9570e3c54a7feba5a92ee09d0769068",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
