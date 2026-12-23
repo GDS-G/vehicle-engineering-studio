@@ -13,6 +13,7 @@ export type Offered = keyof typeof OFFERED;
 /** A recipe file as the user chose it. text is sent unchanged. */
 export type RecipeFile = { file: string; text: string; slug: string; revision: number; purpose: string };
 
+const USUAL_SECONDS = 600; // The service names 2 minutes for a CAD job, which is short for a large part.
 const LONGEST_MINUTES = 60; // The service's own limit for a job.
 
 /** Twice the time, for a job that its limit stopped. Null when no longer limit is possible. */
@@ -46,6 +47,22 @@ export async function readRecipe(file: File): Promise<RecipeFile> {
   };
 }
 
+type Sent = { job: JobData; pending?: undefined } | { job?: undefined; pending?: string; error: string };
+/** Starts a job. pending is the request without an answer, to be sent again unchanged. */
+export async function sendJob(state: ProjectState, body: string): Promise<Sent> {
+  try {
+    return { job: await api.startJob(state.latest!.project.project_id, body) };
+  } catch (e) {
+    const { status, code, message } = e as ApiError;
+    if (code === 'stale_revision') {
+      await state.refresh();
+      return { error: 'The job was not started, because the project has changed. Start it again to use the latest revision.' };
+    }
+    if (status === 0 || (status >= 500 && code !== 'adapter_unavailable')) return { pending: body, error: message };
+    return { error: `The job was not started. ${message}` };
+  }
+}
+
 /** The unsent job form. It is kept above the tabs, so changing tabs cannot lose an unanswered request. */
 export function useJobs(state: ProjectState) {
   const [open, setOpen] = useState(false);
@@ -54,7 +71,8 @@ export function useJobs(state: ProjectState) {
   const [recipe, setRecipe] = useState<RecipeFile | null>(null);
   const [chordal, setChordal] = useState('0.5');
   const [angular, setAngular] = useState('0.2');
-  const [minutes, setMinutes] = useState('10');
+  /** null until somebody types a limit. Then a job gets 10 minutes, or more if the service gives its type more. */
+  const [typed, setMinutes] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   // Sent, but no answer arrived. Resent unchanged, so it cannot start twice.
@@ -77,6 +95,7 @@ export function useJobs(state: ProjectState) {
   }, [open]);
 
   const kind = types?.find((t) => t.name === type);
+  const minutes = typed ?? String(Math.ceil(Math.max(kind?.timeout_s ?? 0, USUAL_SECONDS) / 60));
   const limit = parseMm(minutes);
   const tolerance = { chordal_mm: parseMm(chordal), angular_rad: parseMm(angular) };
   const filled =
@@ -91,29 +110,15 @@ export function useJobs(state: ProjectState) {
       pending ?? jobBody(state.latest!.project.project_id, revision, type!, params, Math.round(limit! * 60));
     setBusy(true);
     setError('');
-    try {
-      const job = await api.startJob(state.latest!.project.project_id, body);
-      if (recipe) sent.current.set(job.job_id, recipe);
-      setPending(null);
-      setRecipe(null);
-      setOpen(false);
-      state.setNotice({ text: `Started ${OFFERED[type!]} on revision ${job.base_revision}.` });
-    } catch (e) {
-      const { status, code, message } = e as ApiError;
-      if (code === 'stale_revision') {
-        await state.refresh();
-        setPending(null);
-        setError('The job was not started, because the project has changed. Start it again to use the latest revision.');
-      } else if (status === 0 || (status >= 500 && code !== 'adapter_unavailable')) {
-        setPending(body);
-        setError(message);
-      } else {
-        setPending(null);
-        setError(`The job was not started. ${message}`);
-      }
-    } finally {
-      setBusy(false);
-    }
+    const answer = await sendJob(state, body);
+    setBusy(false);
+    setPending(answer.pending ?? null);
+    if (!answer.job) return setError(answer.error);
+    if (recipe) sent.current.set(answer.job.job_id, recipe);
+    setRecipe(null);
+    setMinutes(null);
+    setOpen(false);
+    state.setNotice({ text: `Started ${OFFERED[type!]} on revision ${answer.job.base_revision}.` });
   }
   async function choose(file: File) {
     setError('');

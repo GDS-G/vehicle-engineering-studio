@@ -245,3 +245,28 @@ dt, dd { overflow-wrap: anywhere; }
 .job-form .form-error { padding: 0; }
 .job-form .actions { align-items: center; margin: 0; }
 .result { overflow-wrap: anywhere; }
+.result ul { margin: 0; padding: 0; list-style: none; }
+.result summary { cursor: pointer; }
+
+.build { display: grid; gap: 10px; padding: 8px 10px; }
+.build p, .build h4, .build ul { margin: 0; }
+.build ul { padding: 0; list-style: none; }
+.build section { display: grid; gap: 8px; }
+.build .build-more { gap: 2px; }
+.build-start, .build-head, .build-files { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.build h3 { font-size: 13px; }
+.build select { height: 28px; padding: 2px 6px; border: 1px solid #a9b3b5; border-radius: 3px; background: #fff; }
+.build .preliminary { padding: 1px 8px; background: var(--alert-wash); border: 1px solid #dcb873; border-radius: 3px; }
+.build summary { cursor: pointer; }
+.build .concerns { display: grid; gap: 12px; }
+.concerns li { display: flex; flex-wrap: wrap; gap: 8px 14px; padding-top: 8px; border-top: 1px solid #dfe4e4; }
+.concerns li > div:last-child { flex: 1 1 260px; }
+.concerns dl { display: block; margin: 4px 0; }
+.concerns dt { color: var(--muted); }
+.concerns dd { margin: 0 0 4px; }
+.concerns .link + .link { margin-left: 12px; }
+.pictures { display: flex; gap: 8px; }
+.pictures figure { width: 240px; margin: 0; }
+.pictures canvas, .pictures p { display: grid; place-items: center; box-sizing: border-box; width: 240px; height: 160px; border: 1px solid var(--line); }
+.build .pictures p { padding: 0 16px; text-align: center; color: var(--muted); }
+.pictures figcaption { color: var(--muted); }

@@ -1,0 +1,49 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "Review finding D110-1: the Build tab says passed only when the job, the report, every part and every check do; unreadable entries count as unknown. D110-2: parts missing from the 3D model are named. Trying the tab against the service of PR 111 with its stand-in found three smaller flaws, also corrected.",
+  "design_refs": [
+    "Lead, 2026-12-23: the result is a list of parts with their own results; a build with failed checks still delivers its files, clearly marked",
+    "Agreement with VES-0036 on the job, its report and the quick check"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "56 unit tests; 20 reports that must not count as passed."
+    },
+    {
+      "command": "npm run build && npx playwright test --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "59 browser tests on Linux. The one with a real Blender export was skipped in this run; it passed just before the last changes, which do not touch exports."
+    },
+    {
+      "command": "Build tab in Chromium against PR 111 at a5e0377 with its stand-in generator",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "By script, not in the repository, before the change for D110-1: unavailable, missing sizes, start, step, cancel, refused, failed, incomplete and passed builds, saving, and an invented GLB in the view."
+    }
+  ],
+  "risks": [
+    "No real generator exists yet, so no real build was tried.",
+    "The Build tab was not tried in the real desktop window. Windows only through CI.",
+    "CI has not run on this change yet."
+  ],
+  "next_action": "Independent review. The lead merges after claude/desktop/parent has gone to main. Then try the tab against the service of VES-0036.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "1f6f5ce7-8ca3-4896-897c-a8161fc5d53a",
+  "timestamp_utc": "2026-12-23T18:07:37.554459+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "ce55fa1e7fe55ca737fa5f5937fa113388ee621f",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

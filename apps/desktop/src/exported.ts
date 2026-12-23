@@ -1,4 +1,4 @@
-// Reads the GLB of an export job into one shape for each placed part.
+// Reads the GLB of an export job into one shape for each placed part, or that of a build for each built part.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -58,15 +58,65 @@ function refuseLinks(glb: ArrayBuffer) {
  * assembly is the project revision that was exported. Shapes are taken from where the file puts them,
  * relative to where that revision puts the part, so a wrong scale or position in the file stays visible.
  */
-export async function readExport(glb: ArrayBuffer, assembly: AssemblyData): Promise<Shapes> {
+export const readExport = (glb: ArrayBuffer, assembly: AssemblyData): Promise<Shapes> =>
+  readable(async () => {
+    const world = worldMatrices(assembly.instances);
+    const found = await meshesBy(
+      glb,
+      (node) => node.userData.ves_instance_id,
+      (id) => world.has(id),
+      'It contains a shape that is not in the exported revision.',
+    );
+    const shapes: Shapes = new Map();
+    for (const item of assembly.instances) {
+      const meshes = found.get(item.instance_id);
+      if (!meshes) continue;
+      const toPart = world.get(item.instance_id)!.clone().invert().multiply(TO_VEHICLE);
+      const materials = meshes.map((mesh) => {
+        const { color, transmission = 0, side, userData } = mesh.material as THREE.MeshPhysicalMaterial;
+        return { color: userData.ves_material_id ? color : null, seeThrough: transmission > 0.3, side };
+      });
+      shapes.set(item.instance_id, { partId: item.part_id, partRevision: item.part_revision, materials, ...solid(meshes, toPart) });
+    }
+    return shapes;
+  });
+
+/** The parts of a vehicle build by name, exactly where the file puts them in the project. */
+export const readBuild = (glb: ArrayBuffer, parts: string[]): Promise<Shapes> =>
+  readable(async () => {
+    const found = await meshesBy(
+      glb,
+      ({ name, userData }) => userData.ves_part ?? (parts.includes(name) ? name : undefined),
+      (name) => parts.includes(name),
+      'It contains a shape that its report does not name.',
+    );
+    const materials = (meshes: THREE.Mesh[]) =>
+      meshes.map((mesh) => ({ color: null, seeThrough: false, side: (mesh.material as THREE.Material).side }));
+    return new Map(
+      [...found].map(([name, meshes]) => [
+        name,
+        { partId: name, partRevision: 1, materials: materials(meshes), ...solid(meshes, TO_VEHICLE) },
+      ]),
+    );
+  });
+
+async function readable(read: () => Promise<Shapes>): Promise<Shapes> {
   try {
-    return await read(glb, assembly);
+    const shapes = await read();
+    if (!shapes.size) throw new Refused('It contains no shapes.');
+    return shapes;
   } catch (e) {
     throw e instanceof Refused ? e : new Refused(DAMAGED); // The loader's own messages are for programmers.
   }
 }
 
-async function read(glb: ArrayBuffer, assembly: AssemblyData): Promise<Shapes> {
+/** All meshes of the file under the part that carries them. A mesh of no known part is refused. */
+async function meshesBy(
+  glb: ArrayBuffer,
+  idOf: (node: THREE.Object3D) => string | undefined,
+  known: (id: string) => boolean,
+  stranger: string,
+) {
   refuseLinks(glb);
   // Whatever the checks above miss, the loader cannot request anything.
   const offline = new THREE.LoadingManager().setURLModifier(() => {
@@ -74,39 +124,23 @@ async function read(glb: ArrayBuffer, assembly: AssemblyData): Promise<Shapes> {
   });
   const { scene } = await new GLTFLoader(offline).parseAsync(glb, '');
   scene.updateMatrixWorld(true);
-  const world = worldMatrices(assembly.instances);
   const found = new Map<string, THREE.Mesh[]>();
   scene.traverse((node) => {
     if (!(node as THREE.Mesh).isMesh) return;
     // A mesh with several materials is loaded as children of the node that carries the ID.
     let owner: THREE.Object3D | null = node;
-    while (owner && owner.userData.ves_instance_id === undefined) owner = owner.parent;
-    const id = owner?.userData.ves_instance_id;
-    if (!world.has(id)) throw new Refused('It contains a shape that is not in the exported revision.');
+    while (owner && idOf(owner) === undefined) owner = owner.parent;
+    const id = owner && idOf(owner);
+    if (!id || !known(id)) throw new Refused(stranger);
     found.set(id, [...(found.get(id) ?? []), node as THREE.Mesh]);
   });
-  const shapes: Shapes = new Map();
-  for (const item of assembly.instances) {
-    const meshes = found.get(item.instance_id);
-    if (!meshes) continue;
-    const toPart = world.get(item.instance_id)!.clone().invert().multiply(TO_VEHICLE);
-    const pieces = meshes.map((mesh) =>
-      mesh.geometry.clone().applyMatrix4(toPart.clone().multiply(mesh.matrixWorld)),
-    );
-    // null when the pieces carry different data, such as one with normals and one without.
-    const geometry = mergeGeometries(pieces, true);
-    if (!geometry) throw new Refused('The pieces of one part do not fit together.');
-    shapes.set(item.instance_id, {
-      partId: item.part_id,
-      partRevision: item.part_revision,
-      geometry,
-      edges: new THREE.EdgesGeometry(geometry, SHARP),
-      materials: meshes.map((mesh) => {
-        const { color, transmission = 0, side, userData } = mesh.material as THREE.MeshPhysicalMaterial;
-        return { color: userData.ves_material_id ? color : null, seeThrough: transmission > 0.3, side };
-      }),
-    });
-  }
-  if (!shapes.size) throw new Refused('It contains no shapes.');
-  return shapes;
+  return found;
+}
+
+function solid(meshes: THREE.Mesh[], toPart: THREE.Matrix4) {
+  const pieces = meshes.map((mesh) => mesh.geometry.clone().applyMatrix4(toPart.clone().multiply(mesh.matrixWorld)));
+  // null when the pieces carry different data, such as one with normals and one without.
+  const geometry = mergeGeometries(pieces, true);
+  if (!geometry) throw new Refused('The pieces of one part do not fit together.');
+  return { geometry, edges: new THREE.EdgesGeometry(geometry, SHARP) };
 }
