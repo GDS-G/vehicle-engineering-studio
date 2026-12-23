@@ -2400,3 +2400,38 @@ def test_bead_with_a_right_angle_and_long_legs():
     step = {**bead(**top), "line": line}
     kernel.evaluate(load_recipe(recipe(box("skin", (400, 400, 30)), step)), notes)
     assert notes["beads"][0]["steepest_slant_rad"] == pytest.approx(0, abs=1e-6)
+
+
+SLIM = {
+    "brake line": {
+        "op": "sweep",
+        "profile": {"kind": "circle", "radius": 1.5},
+        "path": {
+            "kind": "spline",
+            "points": [(0, 0, 0), (900, 60, 0), (2000, -40, 80), (3000, 50, 20), (4000, 0, 0)],
+        },
+        "x_axis": (0, 1, 0),
+    },
+    "round rod": {"op": "extrude", "profile": oval(2, 2, 12), "distance": 4000},
+    "flat ellipse": {
+        "op": "extrude",
+        "profile": {"kind": "ellipse", "x_radius": 600, "y_radius": 5},
+        "distance": 10,
+    },
+    "wire": {"op": "extrude", "profile": {"kind": "circle", "radius": 0.5}, "distance": 4000},
+}
+
+
+@pytest.mark.parametrize("name", SLIM)
+def test_slim_parts_can_be_measured(name):
+    from ves.cad import kernel
+
+    found = kernel.measure(kernel.Compound(solids({"id": "slim", **SLIM[name]})))
+    if name == "wire":
+        assert found["volume_mm3"] == pytest.approx(PI * 0.25 * 4000, rel=1e-9)
+        assert found["area_mm2"] == pytest.approx(PI * 4000 + PI / 2, rel=1e-9)
+    if name == "flat ellipse":
+        assert found["volume_mm3"] == pytest.approx(PI * 600 * 5 * 10, rel=1e-9)
+    if name == "round rod":
+        assert found["volume_mm3"] == pytest.approx(4000 * area_inside(oval(2, 2, 12)), rel=1e-6)
+    assert found["valid"]

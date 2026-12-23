@@ -6,6 +6,7 @@ import hashlib
 import math
 import random
 from collections import deque
+from functools import partial
 from importlib.metadata import PackageNotFoundError, version
 from itertools import chain
 from pathlib import Path
@@ -106,8 +107,9 @@ STEP_TIMESTAMP = "1970-01-01T00:00:00"  # Fixed so that it never adds digest noi
 INTEGRATION_PRECISION = 1e-12  # 1e-7 was 2e-5 off for an ellipse
 DIVIDE_MM = 1e-7
 SWEPT_PARTS = 8
-MESH_DEVIATION = 1e-3  # of the size of the part
-MESH_AREA_RELATIVE = 0.01
+# Deviation as a share of the size of the part, and angle; the first that fits.
+MESH_CHECKS = ((1e-3, 0.3), (1e-4, 0.1), (1e-5, 0.05))
+AREA_RELATIVE = 0.01
 CROSSING_PIECES = 16  # between two knots
 CLOSED_MM = 1e-6
 BOUNDS_STARTS = 12
@@ -528,28 +530,50 @@ def _properties(solid: Solid) -> tuple[GProp_GProps, float]:
     for shape, *known in _KNOWN_PROPERTIES:
         if shape.IsEqual(solid.wrapped):
             return tuple(known)
-    # A mesh shows whether a piece of a face was lost. It stays on its shape, so it needs a copy.
-    copy, size = Shape.cast(BRepBuilderAPI_Copy(solid.wrapped).Shape()), solid.bounding_box()
-    BRepMesh_IncrementalMesh(copy.wrapped, size.diagonal * MESH_DEVIATION, False, 0.3, True)
-    builder, pieces, area, off = BRep_Builder(), TopoDS_Compound(), 0.0, 0.0
+    builder, pieces, areas = BRep_Builder(), TopoDS_Compound(), []
     builder.MakeCompound(pieces)
-    for face, meshed in zip(solid.faces(), copy.faces(), strict=True):
-        divided = _cut_at_knots(face)
+    for face in solid.faces():
+        divided, area = _cut_at_knots(face), GProp_GProps()
         builder.Add(pieces, divided)
-        exact, rough = GProp_GProps(), GProp_GProps()
-        BRepGProp.SurfaceProperties_s(divided, exact, False)
-        BRepGProp.SurfaceProperties_s(meshed.wrapped, rough, False, True)
-        area += abs(exact.Mass())
-        off += abs(abs(exact.Mass()) - abs(rough.Mass()))
-    volume = GProp_GProps()
-    BRepGProp.VolumeProperties_s(pieces, volume, INTEGRATION_PRECISION, False, False)
-    if off > MESH_AREA_RELATIVE * area:
+        BRepGProp.SurfaceProperties_s(divided, area, False)
+        areas.append(abs(area.Mass()))
+    # Cutting can lose a piece of a face without an error, so compare with the uncut faces. Their
+    # own area can be wrong on a curve with many knots, and then a mesh decides.
+    area = sum(areas)
+    for source in (_uncut_areas, *(partial(_mesh_areas, *check) for check in MESH_CHECKS)):
+        off = sum(abs(a - b) for a, b in zip(areas, source(solid), strict=True))
+        if off <= AREA_RELATIVE * area:
+            break
+    else:
         raise CadError(
             "kernel_error",
             f"The measurement is uncertain: {off:.1f} of {area:.1f} mm2 differ from a mesh",
         )
+    volume = GProp_GProps()
+    BRepGProp.VolumeProperties_s(pieces, volume, INTEGRATION_PRECISION, False, False)
     _KNOWN_PROPERTIES.append((solid.wrapped, volume, area))
     return volume, area
+
+
+def _uncut_areas(solid: Solid) -> list[float]:
+    areas = []
+    for face in solid.faces():
+        area = GProp_GProps()
+        BRepGProp.SurfaceProperties_s(face.wrapped, area, False)
+        areas.append(abs(area.Mass()))
+    return areas
+
+
+def _mesh_areas(deviation: float, angle: float, solid: Solid) -> list[float]:
+    # A mesh stays on its shape, so it needs a copy.
+    copy, size = Shape.cast(BRepBuilderAPI_Copy(solid.wrapped).Shape()), solid.bounding_box()
+    BRepMesh_IncrementalMesh(copy.wrapped, size.diagonal * deviation, False, angle, True)
+    areas = []
+    for face in copy.faces():
+        area = GProp_GProps()
+        BRepGProp.SurfaceProperties_s(face.wrapped, area, False, True)
+        areas.append(abs(area.Mass()))
+    return areas
 
 
 def _cut_at_knots(face: Face):
