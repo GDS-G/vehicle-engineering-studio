@@ -12,7 +12,7 @@
     "historical_foundation_log": "https://docs.google.com/document/d/1la1u2iZ5Ukqm0HShbnZi2m_RDPjhLlUNKnL4yO3KN_g/edit"
   },
   "repository": "GDS-G/vehicle-engineering-studio",
-  "accepted_main": "c0cad12ff13e66a2d2a64591412d3dcc50af6577",
+  "accepted_main": "01b2b860532fb98d4440e3f3be523c6b6a395963",
   "contributors": [
     "codex",
     "claude"
@@ -649,13 +649,13 @@
         "M02",
         "M03"
       ],
-      "status": "in_progress",
+      "status": "merged",
       "contributor": "claude",
       "reviewer": null,
       "branch": "claude/tooling/ves-0011-integration",
       "base_branch": "main",
       "base_sha": "c0cad12ff13e66a2d2a64591412d3dcc50af6577",
-      "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "source_sha": "9b628bb8799b4cfe8752ac05af609bf16d32f3cd",
       "issue": null,
       "pr": "https://github.com/GDS-G/vehicle-engineering-studio/pull/13",
       "dependencies": [
@@ -676,7 +676,7 @@
         "VES-0009",
         "VES-0010"
       ],
-      "active_claim": true,
+      "active_claim": false,
       "claim_id": "CLAIM-VES-0011-CLAUDE-2026-12-23",
       "permitted_paths": [
         "docs/architecture.md",
@@ -691,7 +691,7 @@
         "docs/runbooks/development-coordination.md"
       ],
       "protected_paths": [],
-      "next_action": "Merge PR 13 to main, then create the parent branches."
+      "next_action": "None. Merged to main through PR 13."
     },
     {
       "id": "VES-0012",
@@ -794,16 +794,16 @@
       "reviewer": null,
       "branch": "claude/tooling/parent",
       "base_branch": "main",
-      "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
-      "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "base_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
+      "source_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
       "issue": null,
       "pr": null,
       "dependencies": [
         "VES-0011"
       ],
       "integrates": [],
-      "active_claim": false,
-      "claim_id": null,
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0014-CLAUDE-2026-12-23",
       "permitted_paths": [
         "docs/architecture.md",
         "docs/runbooks/operators.md",
@@ -822,7 +822,7 @@
         "CLAUDE.md"
       ],
       "protected_paths": [],
-      "next_action": "Collect reviewed children, then merge to main."
+      "next_action": "Keep shared documents and the register current, then merge to main."
     },
     {
       "id": "VES-0015",
@@ -837,8 +837,8 @@
       "reviewer": null,
       "branch": "claude/core/parent",
       "base_branch": "main",
-      "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
-      "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "base_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
+      "source_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
       "issue": null,
       "pr": null,
       "dependencies": [
@@ -867,8 +867,8 @@
       "reviewer": null,
       "branch": "claude/mesh/parent",
       "base_branch": "main",
-      "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
-      "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "base_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
+      "source_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
       "issue": null,
       "pr": null,
       "dependencies": [
@@ -896,8 +896,8 @@
       "reviewer": null,
       "branch": "claude/desktop/parent",
       "base_branch": "main",
-      "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
-      "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "base_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
+      "source_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
       "issue": null,
       "pr": null,
       "dependencies": [
@@ -924,8 +924,8 @@
       "reviewer": null,
       "branch": "claude/cad/parent",
       "base_branch": "main",
-      "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
-      "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "base_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
+      "source_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
       "issue": null,
       "pr": null,
       "dependencies": [
@@ -952,8 +952,8 @@
       "reviewer": null,
       "branch": "claude/qa/parent",
       "base_branch": "main",
-      "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
-      "source_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+      "base_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
+      "source_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
       "issue": null,
       "pr": null,
       "dependencies": [
@@ -1045,7 +1045,7 @@
     },
     {
       "id": "VES-0022",
-      "title": "Clearance and interference checks between solids",
+      "title": "Solid fit checks and reliable curved intersections",
       "system": "cad",
       "milestones": [
         "M02",
@@ -1068,7 +1068,9 @@
       "permitted_paths": [
         "src/ves/cad/fit.py",
         "tests/cad/test_cad_fit.py",
-        "docs/runbooks/cad.md"
+        "docs/runbooks/cad.md",
+        "src/ves/cad/kernel.py",
+        "tests/cad/test_cad_operations.py"
       ],
       "protected_paths": [
         "uv.lock",
@@ -1076,7 +1078,7 @@
         "contracts/",
         "src/ves/jobs.py"
       ],
-      "next_action": "Measure gaps and overlap between placed synthetic parts. Start after VES-0012 releases src/ves/cad/."
+      "next_action": "Fix the sphere intersection and volume accuracy in kernel.py, then measure gaps and overlap. Start after VES-0012 releases src/ves/cad/."
     },
     {
       "id": "VES-0023",
