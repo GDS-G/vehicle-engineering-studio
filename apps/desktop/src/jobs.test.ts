@@ -64,6 +64,7 @@ describe('the report of a build', () => {
       'an unreadable check': { ...good, checks: [null] },
       'an object for the checks': { ...good, checks: {} },
       'something left out': { ...good, left_out: [{}] },
+      'something missing': { ...good, missing: [{ sentence: 'a' }] },
     };
     for (const [name, report] of Object.entries(unsure)) expect([name, result(report)]).toEqual([name, 'incomplete']);
   });

@@ -137,7 +137,8 @@ export function verdict(job: JobData, report: Report): { result: Result | null; 
     report.parts.length > 0 &&
     report.parts.every((p) => resultOf(p) === 'pass') &&
     report.checks.every((c) => c.result === 'pass') &&
-    !report.lists.left_out.length;
+    !report.lists.left_out.length &&
+    !report.lists.missing.length;
   return passed
     ? { result: 'pass', words: 'Built, and its checks passed.' }
     : { result: 'incomplete', words: 'Built, but not everything was made or checked.' };
