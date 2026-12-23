@@ -1,0 +1,52 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 53 at 25d7892 fails. A pass was given and withdrawn. K53-1, high: the outer box is too small for turned rings, up to 2.8 mm on one face, so the point check accepts wrong unions and cuts that the kernel before it refused.",
+    "PR 50 at 5b78a59 passes with three low findings, G50-1 to G50-3. G35-6 is fixed.",
+    "PR 51 at d21bc79, PR 57 at 44a7420 and PR 60 at 2c05bf1 pass. D51-1 and D57-1 are fixed.",
+    "PR 48 at 76942d5 and PR 49 at 48fb204 pass."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr48-pr49-review.md",
+    "docs/reviews/VES-0023-pr50-review.md",
+    "docs/reviews/VES-0023-pr51-pr57-pr60-review.md",
+    "docs/reviews/VES-0023-pr53-review.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/cad tests/test_cad.py (PR 53 head): 195 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "box against dense surface points of random turned solids (PR 53 head): too small for 18 of 415",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "npm run e2e -- --trace off (PR 60 head): 26 passed",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "PR 58 must stay out of main until K53-1 is fixed and reviewed.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the K53-1 fix together with PR 53 against main, then PR 54 at its final head",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "91923e29-49e0-4aaa-a420-0131329552d2",
+  "timestamp_utc": "2026-12-23T11:42:07.265410+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "f91873977e3388351ae90afa6bc45c2909ba7473",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
