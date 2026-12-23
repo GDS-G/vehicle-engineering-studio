@@ -1,0 +1,49 @@
+{
+  "task_id": "VES-0032",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "Found and fixed the cause of the lost request in the Windows browser tests. The browser reported net::ERR_NO_BUFFER_SPACE at e465884. The local web proxy passed the API's 'connection: close' header to the browser, so every request opened a new connection, and on Windows new Chromium connections sometimes fail with that error (Chromium issue 572515601). The proxy no longer passes the header, and 100 requests now use 1 connection instead of 100. The native window makes its requests in Rust and is not affected. No backend or contract change.",
+  "design_refs": [
+    "VES-0032 design and decisions, messages between VES_Desktop_Studio and the lead, 2026-12-23"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "23 unit tests"
+    },
+    {
+      "command": "npm run e2e -- --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "23 browser tests, with real CAD builds. The new connection count test fails on the previous proxy with 100 connections."
+    },
+    {
+      "command": "npm run native:build && npm run native:smoke",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Passed on Linux before the proxy change, which the native window does not use."
+    }
+  ],
+  "risks": [
+    "A few new connections remain, so the Chromium fault is much less likely but not impossible in a browser on Windows. A failed request can be sent again safely.",
+    "The export form was tested with stand-in answers only.",
+    "macOS is untested.",
+    "The service does not say where in a recipe an error is. VES-0030 takes this."
+  ],
+  "next_action": "Independent review of part one. Part two shows an export in the view after VES-0020 and VES-0031.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "f3d9e7f4-2d41-44bb-8c44-ed186ebfc7db",
+  "timestamp_utc": "2026-12-23T09:16:04.199875+00:00",
+  "branch": "claude/desktop/ves-0032-job-window",
+  "source_sha": "861426893d79d5ef3180a9eb4269e643ea4d5dc1",
+  "base_sha": "b43918ffb9570e3c54a7feba5a92ee09d0769068",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
