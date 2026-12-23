@@ -114,8 +114,6 @@ edges, and likeness to a drawing.
 
 ## Known limits
 
-- The CAD kernel can refuse a correct body by chance, with `boolean_mismatch` at one sample point.
-  The invented sedan with its extra lines meets this. VES-0022 is changing that check.
 - Assumed shapes are plain. They show that the method works, not what a vehicle looks like.
 - Nose and tail are single rounded surfaces without lamps, grille or bumpers.
 - Doors, hood and other panels are not separate parts yet.
