@@ -177,6 +177,15 @@ it('draws the same plan line as the generator', () => {
   // Traced from tail to nose it is the same line.
   const turned = halfWidths(outline([...plan].reverse(), [], false), 8).reverse();
   expect(worst(smooth, turned)).toBeLessThan(1e-6);
+  // So is a line with a square bumper, where the smooth piece goes back and forth in X (D80-1).
+  const bumper: Point[] = [
+    [2305, 0], [2300, 791], [2297, 940], [1078, 989], [341, 960], [-961, 975], [-975, 1029], [-2224, 950],
+    [-2281, 791], [-2306, 0],
+  ];
+  for (const corners of [[], [2, 5]]) {
+    const back = outline([...bumper].reverse(), corners.map((c) => 9 - c).reverse(), false);
+    same(halfWidths(back, 8).reverse(), halfWidths(outline(bumper, corners, false), 8));
+  }
 });
 
 it('names what is wrong with a plan outline', () => {

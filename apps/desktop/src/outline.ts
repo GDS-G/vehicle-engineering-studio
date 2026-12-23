@@ -159,12 +159,17 @@ const rearward = (points: Point[]) => (points[0][0] >= points[points.length - 1]
 export function halfWidths(outline: Outline, parts?: number): Point[] {
   const { points } = outline;
   if (points.length < 2) return points;
-  const way = rearward(points);
+  if (rearward(points) < 0) {
+    // What is cut depends on the direction, and the generator always goes from nose to tail.
+    const last = points.length - 1;
+    const corners = outline.corners.map((c) => last - c).reverse();
+    return halfWidths({ ...outline, points: [...points].reverse(), corners }, parts).reverse();
+  }
   const kept = [points[0]];
   pieces(outline, parts).forEach((piece, i) => {
     const end = points[i + 1];
     for (const [x, y] of piece.slice(1, -1)) {
-      if (end[0] * way < x * way && x * way < kept[kept.length - 1][0] * way) kept.push([x, Math.max(y, 0)]);
+      if (end[0] < x && x < kept[kept.length - 1][0]) kept.push([x, Math.max(y, 0)]);
     }
     kept.push(end);
   });
