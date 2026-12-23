@@ -98,6 +98,29 @@ def _failure(stage: Path, returncode: int) -> CadError:
         )
 
 
+def check_timeout(timeout_s: float):
+    if not 0 < timeout_s <= MAX_TIMEOUT_S:
+        raise CadError(
+            "invalid_request", f"timeout_s must be above 0 and at most {MAX_TIMEOUT_S:g}"
+        )
+
+
+def run_child(module: str, stage: Path, timeout_s: float, cancelled: Callable[[], bool] | None):
+    """Run a module of this package in its own process, inside stage. Raise if it fails."""
+    with (stage / "worker.log").open("wb") as log:
+        worker = Worker(
+            [sys.executable, "-I", "-m", module],
+            cwd=stage,
+            env={k: v for k, v in os.environ.items() if k.upper() in PASSED_ENVIRONMENT},
+            log=log,
+            memory_bytes=MEMORY_LIMIT_BYTES,
+        )
+        with worker:
+            returncode = _wait(worker, timeout_s, cancelled)
+    if returncode != 0:
+        raise _failure(stage, returncode)
+
+
 def _verify(recipe: Recipe, stage: Path) -> CadResult:
     """Do not trust the child: recheck its report, limits and digests from this process."""
     try:
@@ -152,10 +175,7 @@ def run_recipe(
     work in a sibling folder named in error.evidence. Safe to call from several threads.
     """
     recipe = load_recipe(recipe)
-    if not 0 < timeout_s <= MAX_TIMEOUT_S:
-        raise CadError(
-            "invalid_request", f"timeout_s must be above 0 and at most {MAX_TIMEOUT_S:g}"
-        )
+    check_timeout(timeout_s)
     run_id = uuid4().hex[:12]
     try:
         output = Path(output).resolve()
@@ -168,18 +188,7 @@ def run_recipe(
     try:
         text = json.dumps(recipe.model_dump(mode="json"), indent=2, ensure_ascii=False) + "\n"
         (stage / "recipe.json").write_text(text, encoding="utf-8", newline="\n")
-        with (stage / "worker.log").open("wb") as log:
-            worker = Worker(
-                [sys.executable, "-I", "-m", "ves.cad.worker"],
-                cwd=stage,
-                env={k: v for k, v in os.environ.items() if k.upper() in PASSED_ENVIRONMENT},
-                log=log,
-                memory_bytes=MEMORY_LIMIT_BYTES,
-            )
-            with worker:
-                returncode = _wait(worker, timeout_s, cancelled)
-        if returncode != 0:
-            raise _failure(stage, returncode)
+        run_child("ves.cad.worker", stage, timeout_s, cancelled)
         result = _verify(recipe, stage)
         part = result.part.model_dump_json(indent=2) + "\n"
         (stage / "part.json").write_text(part, encoding="utf-8", newline="\n")
@@ -206,35 +215,48 @@ def _limit_file_size():
         pass
 
 
-def main() -> int:
-    """Child process. Reads recipe.json from its working folder and writes beside it."""
+def load_kernel():
+    try:
+        from ves.cad import kernel
+    except Exception as error:
+        if isinstance(error, ModuleNotFoundError) and error.name in ("build123d", "OCP"):
+            raise CadError(
+                "kernel_missing",
+                "The CAD extra is not installed; run uv sync --locked --extra cad",
+            ) from error
+        raise CadError(
+            "kernel_load_failed",
+            f"The CAD kernel did not load: {type(error).__name__}: {error}",
+        ) from error
+    return kernel
+
+
+def child_main(work: Callable[[Path], None]) -> int:
+    """Child process. Run work in the working folder and write a CadError to failure.json."""
     stage = Path.cwd()
     _limit_file_size()
     try:
-        # The parent validated this file, so the input size limit does not apply to its rewrite.
-        recipe = Recipe.model_validate_json((stage / "recipe.json").read_bytes())
-        try:
-            from ves.cad import kernel
-        except Exception as error:
-            if isinstance(error, ModuleNotFoundError) and error.name in ("build123d", "OCP"):
-                raise CadError(
-                    "kernel_missing",
-                    "The CAD extra is not installed; run uv sync --locked --extra cad",
-                ) from error
-            raise CadError(
-                "kernel_load_failed",
-                f"The CAD kernel did not load: {type(error).__name__}: {error}",
-            ) from error
-        built = kernel.build(recipe, stage)
-        memory = applied_memory_limit(MEMORY_LIMIT_BYTES)
-        report = CadReport(memory_limit_bytes=memory, tolerances=TOLERANCES, **built)
-        text = report.model_dump_json(indent=2) + "\n"
-        (stage / "report.json").write_text(text, encoding="utf-8", newline="\n")
+        work(stage)
         return 0
     except CadError as error:
         failure = {"code": error.code, "message": error.message, "step_id": error.step_id}
         (stage / "failure.json").write_text(json.dumps(failure, indent=2), encoding="utf-8")
         return 2
+
+
+def _build(stage: Path):
+    # The parent validated this file, so the input size limit does not apply to its rewrite.
+    recipe = Recipe.model_validate_json((stage / "recipe.json").read_bytes())
+    built = load_kernel().build(recipe, stage)
+    memory = applied_memory_limit(MEMORY_LIMIT_BYTES)
+    report = CadReport(memory_limit_bytes=memory, tolerances=TOLERANCES, **built)
+    text = report.model_dump_json(indent=2) + "\n"
+    (stage / "report.json").write_text(text, encoding="utf-8", newline="\n")
+
+
+def main() -> int:
+    """Reads recipe.json from the working folder and writes beside it."""
+    return child_main(_build)
 
 
 if __name__ == "__main__":
