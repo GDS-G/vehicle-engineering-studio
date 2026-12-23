@@ -764,6 +764,51 @@ def test_kernel_failures_name_the_step_and_reason():
     assert volume(a, far, joined, expected_solids=2) == pytest.approx(2000)
 
 
+def test_cut_tool_that_the_kernel_ignores_is_refused():
+    """The kernel's cut misses this shallow contact of a ball and a ring, whatever else it cuts."""
+    circle = {"kind": "circle", "radius": 3, "center": [10, 0]}
+    upright = {"rotation_xyzw": [math.sqrt(0.5), 0, 0, math.sqrt(0.5)]}
+    axis = {"direction": [0, 0, 1]}
+    ring = {"op": "revolve", "id": "ring", "profile": circle, "placement": upright, "axis": axis}
+    half = {
+        "kind": "curve",
+        "start": [0, -4],
+        "segments": [
+            {"kind": "arc", "through": [4, 0], "to": [0, 4]},
+            {"kind": "line", "to": [0, -4]},
+        ],
+    }
+    ball = {"op": "revolve", "id": "ball", "profile": half, "placement": upright, "axis": axis}
+    at = {"translation_mm": [10.04, 0, 6.98]}
+    placed = {"op": "place", "id": "placed", "target": "ball", "transform": at}
+    block = box("block", (4, 4, 20), (-10, 0, -10))
+    cut = {"op": "cut", "id": "c", "target": "ring", "tools": ["block", "placed"]}
+    fails("boolean_mismatch", ring, ball, placed, block, cut, step_id="c")
+
+
+def test_each_cut_tool_must_take_material_away(monkeypatch):
+    """A Boolean that drops one tool is caught even where the sample points miss it."""
+    from ves.cad import kernel
+
+    steps = [
+        box("a", (100, 100, 10)),
+        box("b", (5, 5, 20), (-20, 0, -5)),
+        box("c", (5, 5, 20), (20, 0, -5)),
+        {"op": "cut", "id": "d", "target": "a", "tools": ["b", "c"]},
+    ]
+    assert volume(*steps) == pytest.approx(100_000 - 500)
+    combine = kernel._combine
+    monkeypatch.setattr(kernel, "_combine", lambda op, a, b: combine(op, a, b[:1]))
+    monkeypatch.setattr(kernel, "_check_boolean", lambda *_: True)
+    assert "left material" in fails("boolean_mismatch", *steps, step_id="d")
+
+
+def test_tool_covered_by_the_other_tools_still_counts():
+    small, large = box("small", (4, 4, 30), (0, 0, -5)), box("large", (6, 6, 30), (0, 0, -5))
+    cut = {"op": "cut", "id": "c", "target": "a", "tools": ["small", "large"]}
+    assert volume(box("a", (20, 20, 10)), small, large, cut) == pytest.approx(4000 - 360)
+
+
 def test_self_intersections_are_rejected():
     hairpin = {"kind": "spline", "points": [(0, 0, 0), (20, 0, 0), (20, 10, 0), (0, 10, 0)]}
     step = {
@@ -967,6 +1012,30 @@ def test_bounds_of_smooth_lofts_are_not_too_small():
         for shift, found in ((-0.01, True), (0.001, False)):
             slab = (Pos(0, top + shift + size / 2, 0) * Box(size, size, 2 * size)).solid()
             assert bool(_combine("intersect", [body], [slab])) == found
+
+
+def test_a_point_at_the_widest_place_of_a_smooth_part_is_inside():
+    """Shape.bounding_box is 0.17 mm too small here, so the point check refused good parts."""
+    import random
+
+    from build123d import Box, Pos
+
+    from ves.cad.fit_kernel import _distance
+    from ves.cad.kernel import _outer_box, _Probe, exact_bounds
+
+    for body in reviewed_lofts():
+        low, high = exact_bounds(body)
+        outer = _outer_box(body)
+        assert all(a <= b for a, b in zip(outer[0], low, strict=True))
+        assert all(a >= b for a, b in zip(outer[1], high, strict=True))
+    wall = (Pos(low[0] - 2, 0, 0) * Box(2, 500, 500)).solid()
+    _, ((x, y, z), _) = _distance(body.wrapped, wall.wrapped)
+    assert x == pytest.approx(low[0], abs=1e-3)
+    point = (x + 0.05, y, z)
+    assert body.bounding_box().min.X > point[0]
+    probe, rng = _Probe([body]), random.Random(1)
+    assert probe.holders(point, rng, 15) == 1
+    assert probe.holders((x - 0.05, y, z), rng, 15) == 0
 
 
 def test_bounds_find_the_top_of_an_edge_wherever_it_is_sampled():
