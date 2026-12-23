@@ -112,6 +112,42 @@ the pictures may disagree.
 
 The grids and check pictures contain the art, so they are as private as the art.
 
+### Steps in side and end views
+
+`steps` measure lines where the surface steps in or out, such as door frames, sills and rockers. They
+may stand beside `marks` or alone. The rules for marks above hold here too.
+
+```json
+"steps": [
+  {"name": "door-outer", "view": "left", "means": "outer edge of the frame around the front door",
+   "source": "Marked by an AI", "outline": [[310, 560], [420, 560], [420, 700], [310, 700]],
+   "depths": [{"side": "outside", "view": "front", "points": [[150, 560], [156, 630], [157, 700]]}]},
+  {"name": "door-inner", "view": "left", "within": "door-outer", "means": "inner edge of that frame",
+   "source": "Marked by an AI", "outline": [[318, 568], [412, 568], [412, 692], [318, 692]]},
+  {"name": "rocker", "view": "left", "closed": false, "means": "upper edge of the rocker",
+   "source": "Marked by an AI", "outline": [[250, 720], [560, 720]],
+   "depths": [{"side": "above", "view": "front", "points": [[157, 640], [157, 718]]},
+              {"side": "below", "view": "front", "points": [[150, 722], [150, 745]]}]}
+]
+```
+
+- `outline` is closed unless `closed` is false. A closed one has the sides `inside` and `outside`, an
+  open one `above` and `below`.
+- `depths` mark where another picture shows one of these surfaces as an edge. For the left side that is
+  an edge that runs up in the front or rear view, or one that runs across in the top view. Give two
+  points if it is straight and hardly leans, more if it leans or bends.
+- Mark the edge up to the height of the step. A depth that ends far from it is `misplaced`.
+- The outer edge of a front view shows the widest place of the vehicle at each height. If the step lies
+  where the vehicle is narrower, that depth is wrong for it. Leave it out then.
+- `only` gives the columns of the side view for which a depth holds, if it does not hold for the whole
+  outline.
+- `within` names the outline around this one.
+
+In `depth.json` each step has its `outline` in the plane of the view, and `surfaces` with a `profile`:
+places along the outline and the project coordinate of the surface there. For the left side Y is
+positive. `unknown` lists the sides without a depth. **Do not fill them in without saying so**: a value
+that a person or a generator assumes must be marked as assumed.
+
 | `open` of a mark | Meaning |
 |---|---|
 | `conflict` | The pictures show different heights |

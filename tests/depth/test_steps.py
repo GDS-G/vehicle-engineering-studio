@@ -1,0 +1,213 @@
+"""Steps in the side of an invented vehicle body: door frames, rockers and their depths."""
+
+import json
+from functools import cache
+
+import pytest
+
+np = pytest.importorskip("numpy", reason="Depth needs the cad extra")
+pytest.importorskip("scipy", reason="Depth needs the cad extra")
+pytest.importorskip("PIL", reason="Depth needs the cad extra")
+
+from parts import body  # noqa: E402
+from PIL import Image  # noqa: E402
+
+from ves.depth.guided import Station  # noqa: E402
+from ves.depth.match import DepthError, find_faces  # noqa: E402
+from ves.depth.request import run  # noqa: E402
+from ves.depth.result import DepthPoints, Sizes  # noqa: E402
+from ves.depth.snap import Edges, snap_level, soft_extent  # noqa: E402
+from ves.depth.steps import DepthLine, StepMark, find_all  # noqa: E402
+from ves.depth.views import FRAMES  # noqa: E402
+
+# Middle and size in the plane of the side, step out of the skin, flank width, round.
+OUTER = ((-50, 50), (420, 440), -15, 0, False)  # From Z = 230 to 670.
+INNER = ((-50, 50), (360, 380), -40, 0, False)
+ROCKER = ((0, -350), (1300, 100), -30, 0, False)  # Along the whole side, up to Z = 100.
+SKIN = 100  # Distance of the side from the middle plane.
+CROWN = 25
+
+
+@cache
+def pictures(crown=0):
+    return body([OUTER, INNER, ROCKER], crown=crown)[1]
+
+
+def silhouette(z, crown=0):
+    return SKIN + crown * (1 - ((z - 400) / 400) ** 2)
+
+
+def sizes(crown=0):
+    y = SKIN + crown
+    return Sizes(x=(-600, 600), y=(-y, y), z=(0, 800))
+
+
+def pixels(name, across, up, crown=0, shift=(3, -3)):
+    """Column and row, a few pixels off, as from someone who does not measure well."""
+    view = next(v for v in pictures(crown) if v.name == name)
+    height, width = view.picture.shape
+    column = (across - view.centre_mm[0]) * FRAMES[name][0][1] / view.mm_per_pixel
+    row = (up - view.centre_mm[1]) / view.mm_per_pixel
+    return column + (width - 1) / 2 + shift[0], (height - 1) / 2 - row + shift[1]
+
+
+def frame(shape, name, crown=0, **options):
+    (x, y), (length, width) = shape[:2]
+    signs = ((-1, -1), (1, -1), (1, 1), (-1, 1))
+    outline = [pixels("left", x + a * length / 2, 400 + y + b * width / 2, crown) for a, b in signs]
+    data = {"name": name, "means": "edge", "source": "test", "view": "left", "outline": outline}
+    return StepMark(**(data | options))
+
+
+def side(which, low, high, off=0, crown=0, **options):
+    """The outer edge of the front picture between two heights."""
+    heights = np.linspace(low, high, 9 if crown else 2)
+    points = [pixels("front", silhouette(z, crown) + off, z, crown) for z in heights]
+    return DepthLine(side=which, view="front", points=points, **options)
+
+
+def rocker(*depths, crown=0):
+    outline = [pixels("left", x, 100, crown) for x in (-590, 590)]
+    data = {"name": "rocker", "means": "top of the rocker", "source": "test", "view": "left"}
+    return StepMark(outline=outline, closed=False, depths=depths, **data)
+
+
+def test_a_door_frame_has_two_outlines_and_only_the_depth_that_is_seen():
+    steps = [
+        frame(OUTER, "outer", depths=[side("outside", 230, 670)]),
+        frame(INNER, "inner", within="outer"),
+    ]
+    points, _, _ = find_all(pictures(), [], steps, sizes())
+    for found, shape in zip(points.steps, (OUTER, INNER), strict=True):
+        assert (found.open, found.plane, found.depth_axis, found.toward) == (None, "xz", "y", 1)
+        low, high = np.min(found.outline, axis=0), np.max(found.outline, axis=0)
+        (x, y), (length, width) = shape[:2]
+        assert low == pytest.approx([x - length / 2, 400 + y - width / 2], abs=6)
+        assert high == pytest.approx([x + length / 2, 400 + y + width / 2], abs=6)
+    outer, inner = points.steps
+    assert inner.within_gap_mm == pytest.approx(30, abs=6)
+    assert outer.unknown == ["inside"]  # No picture shows how deep the frame lies.
+    assert inner.unknown == ["inside", "outside"]
+    (skin,) = outer.surfaces
+    assert (skin.open, skin.along, skin.covers) == (None, "z", 1)
+    assert [d for _, d in skin.profile] == pytest.approx([SKIN] * 2, abs=2)
+    assert DepthPoints.model_validate_json(points.model_dump_json()) == points
+
+
+def test_a_curved_side_has_its_depth_at_the_line_itself():
+    pictures_, step = pictures(CROWN), frame(OUTER, "outer", CROWN)
+    step = step.model_copy(update={"depths": [side("outside", 230, 670, crown=CROWN)]})
+    points, _, _ = find_all(pictures_, [], [step], sizes(CROWN))
+    (skin,) = points.steps[0].surfaces
+    assert len(skin.profile) > 2
+    for z, depth in skin.profile:
+        assert 224 < z < 676
+        assert depth == pytest.approx(silhouette(z, CROWN), abs=4)
+
+
+def test_a_rocker_has_a_depth_above_and_below():
+    step = rocker(side("above", 102, 700), side("below", 6, 98, off=-30))
+    points, _, shown = find_all(pictures(), [], [step], sizes())
+    (found,) = points.steps
+    assert (found.closed, found.open, found.unknown) == (False, None, [])
+    assert [z for _, z in found.outline] == pytest.approx([100] * len(found.outline), abs=3)
+    above, below = found.surfaces
+    for surface, depth in ((above, SKIN), (below, SKIN - 30)):
+        ((z, there),) = surface.profile  # One place: the line runs level.
+        assert (z, there) == (pytest.approx(100, abs=3), pytest.approx(depth, abs=2.5))
+    assert len(shown) == 3  # The line and two depths, for the check pictures.
+
+
+def test_a_depth_from_another_height_does_not_count():
+    points, _, _ = find_all(pictures(), [], [rocker(side("above", 300, 700))], sizes())
+    (found,) = points.steps
+    assert [s.open for s in found.surfaces] == ["misplaced"]
+    assert found.unknown == ["above", "below"]
+
+
+def test_a_depth_can_hold_for_a_part_of_the_outline():
+    front = [pixels("left", x, 0)[0] for x in (400, 0)]  # Forward is to the left.
+    step = frame(OUTER, "outer", depths=[side("outside", 230, 670, only=front)])
+    points, _, _ = find_all(pictures(), [], [step], sizes())
+    (skin,) = points.steps[0].surfaces
+    assert skin.between == pytest.approx((-3.7, 396.3), abs=2)
+    assert 0.3 < skin.covers < 0.6
+
+
+def test_nested_outlines_on_the_same_edge_are_reported():
+    steps = [frame(OUTER, "outer"), frame(OUTER, "inner", within="outer")]
+    points, _, _ = find_all(pictures(), [], steps, sizes())
+    assert [s.open for s in points.steps] == [None, "crosses"]
+
+
+def test_wrong_marks_are_refused():
+    line = side("outside", 230, 670)
+    for depth in (
+        line.model_copy(update={"side": "above"}),  # A closed outline has an inside.
+        line.model_copy(update={"view": "right"}),  # It looks along the depth.
+        line.model_copy(update={"view": "top"}),  # There the edge would run across.
+        line.model_copy(update={"pick": "upper"}),  # The edge runs up.
+    ):
+        with pytest.raises(ValueError):
+            frame(OUTER, "outer", depths=[depth.model_dump()])
+    with pytest.raises(DepthError, match="no such outline"):
+        find_all(pictures(), [], [frame(INNER, "inner", within="outer")], sizes())
+    with pytest.raises(DepthError, match="missing"):
+        find_all(pictures()[:2], [], [frame(OUTER, "outer", depths=[line])], sizes())
+
+
+def test_a_request_with_steps_writes_depths_and_check_pictures(tmp_path):
+    """The files show more than one view, so every pixel is counted from the corner of its box."""
+    entries, corner = [], (20, 30)
+    for view in pictures():
+        height, width = view.picture.shape
+        sheet = np.ones((height + corner[1], width + corner[0]))
+        sheet[corner[1] :, corner[0] :] = view.picture
+        Image.fromarray((sheet * 255).round().astype(np.uint8)).save(tmp_path / f"{view.name}.png")
+        box = [*corner, width + corner[0], height + corner[1]]
+        entry = {"view": view.name, "file": f"{view.name}.png", "box": box}
+        entries.append(entry | {"mm_per_pixel": view.mm_per_pixel})
+    only = [pixels("left", x, 0)[0] for x in (400, 0)]
+    step = frame(OUTER, "outer", depths=[side("outside", 230, 670, only=only)])
+    data = step.model_dump(mode="json")
+    data["outline"] = [np.add(p, corner).tolist() for p in data["outline"]]
+    (depth,) = data["depths"]
+    depth["points"] = [np.add(p, corner).tolist() for p in depth["points"]]
+    depth["only"] = [c + corner[0] for c in only]
+    station = Station(
+        axis="x", written_mm=0, pixels={"left": pixels("left", 0, 0, shift=(0, 0))[0]}
+    )
+    station = station.model_copy(update={"pixels": {"left": station.pixels["left"] + corner[0]}})
+    request = {
+        "purpose": "synthetic_test", "pictures": entries, "sizes": sizes().model_dump(),
+        "steps": [data], "stations": [station.model_dump()],
+    }  # fmt: skip
+    (tmp_path / "request.json").write_text(json.dumps(request), "utf-8")
+    found = run(tmp_path / "request.json", tmp_path / "out")
+    (skin,) = found.steps[0].surfaces
+    assert skin.between == pytest.approx((-3.7, 396.3), abs=2)
+    assert [d for _, d in skin.profile] == pytest.approx([SKIN] * 2, abs=2)
+    assert {p.name for p in (tmp_path / "out").glob("check-*.png")} == {
+        "check-top.png",
+        "check-left.png",
+        "check-front.png",
+    }
+
+
+def test_a_slanted_line_between_two_edges_is_no_edge():
+    """A band 17 pixels high; a line from its lower to its upper edge crosses both in part."""
+    rows, _ = np.mgrid[:200, :700].astype(float)
+    picture = np.where((rows > 90) & (rows < 107), 0.65, 0.45)
+    picture[:10] = picture[190:] = 1
+    found = snap_level(Edges(picture), np.array([[50.0, 99], [650, 99]]), 15)
+    listed = [found.best, *found.others] if found.best else found.others
+    assert len(listed) == 2
+    assert all(abs(np.ptp(p.points[:, 1])) < 2 for p in listed)
+
+
+def test_a_pointed_end_counts_to_its_outermost_point():
+    """The rocker stands out of a curved side, so the front view is widest at one corner of it."""
+    shape, views = body([((0, -360), (1300, 80), 25, 0, False)], crown=30)
+    across, up = soft_extent(views[2], *find_faces(views[2]))
+    assert np.ptp(across) == pytest.approx(2 * np.nanmax(shape.z), abs=2.5)
+    assert np.ptp(up) == pytest.approx(800, abs=2.5)

@@ -120,7 +120,31 @@ def find_marked(
 
     The marks are given in pixels of the views.
     """
+    return measure_marks(marks, *fit_marked(views, sizes, agreement_mm, stations))
+
+
+def fit_marked(views, sizes: Sizes | None, agreement_mm: float, stations: Sequence[Station]):
+    """What is known before any mark is measured, and the fitted pictures by name."""
+    if not (np.isfinite(agreement_mm) and agreement_mm >= 0):
+        raise DepthError("The agreement of the pictures is zero or more millimetres")
     sizes = sizes or Sizes()
+    first, others = fit_views(views, sizes, soft_extent)
+    fitted = {p.view.name: Placed.at(p, stations) for p in (first, *others)}
+    unknown = {name for s in stations for name in s.pixels} - set(fitted)
+    if unknown:
+        raise DepthError(f"A station names a view that is missing: {', '.join(sorted(unknown))}")
+    known = DepthPoints(
+        sizes=sizes,
+        agreement_mm=agreement_mm,
+        pictures=[p.data() for p in fitted.values()],
+        features=[],
+    )
+    edges = {name: Edges(p.view.picture) for name, p in fitted.items() if p.fitted.used}
+    return known, fitted, edges
+
+
+def measure_marks(marks: Sequence[Mark], known: DepthPoints, fitted: dict[str, Placed], edges):
+    agreement_mm = known.agreement_mm
     named = {mark.name: mark for mark in marks}
     if len(named) != len(marks):
         raise DepthError("Each mark needs its own name")
@@ -130,14 +154,6 @@ def find_marked(
             raise DepthError(f"{mark.name} and its mirror must name each other")
         if twin and twin.side != mark.side:
             raise DepthError(f"{mark.name} and its mirror must show the same side")
-    if not (np.isfinite(agreement_mm) and agreement_mm >= 0):
-        raise DepthError("The agreement of the pictures is zero or more millimetres")
-    first, others = fit_views(views, sizes, soft_extent)
-    fitted = {p.view.name: Placed.at(p, stations) for p in (first, *others)}
-    unknown = {name for s in stations for name in s.pixels} - set(fitted)
-    if unknown:
-        raise DepthError(f"A station names a view that is missing: {', '.join(sorted(unknown))}")
-    edges = {name: Edges(p.view.picture) for name, p in fitted.items() if p.fitted.used}
     snaps: dict[tuple[str, str], Snap] = {}
     marked, features = [], []
     for mark in marks:
@@ -153,7 +169,7 @@ def find_marked(
                 found = snap(edges[line.view], points, mark.reach_px)
                 snaps[mark.name, line.view] = pick(found, line.pick) if line.pick else found
         if mark.outline:
-            inside_picture(mark, mark.outline, first.view)
+            inside_picture(mark, mark.outline, fitted["top"].view)
             points = np.array(mark.outline, float)
             snaps[mark.name, "top"] = snap_outline(edges["top"], points, mark.reach_px)
     helped = use_twins(marks, snaps, fitted)
@@ -162,14 +178,7 @@ def find_marked(
         marked.append(found)
         features += [feature] if feature else []
     marked, features = even_out(marked, features)
-    points = DepthPoints(
-        sizes=sizes,
-        agreement_mm=agreement_mm,
-        pictures=[p.data() for p in fitted.values()],
-        features=features,
-        marks=marked,
-    )
-    return points, snaps
+    return known.model_copy(update={"features": features, "marks": marked}), snaps
 
 
 def inside_picture(mark: Mark, points: Sequence[Spot], view: View):

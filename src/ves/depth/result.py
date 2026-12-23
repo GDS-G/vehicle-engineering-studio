@@ -10,6 +10,7 @@ from ves.assembly import Contract, Coordinate, Slug, Text, Unit
 
 Name = Literal["top", "left", "right", "front", "rear"]
 Side = Literal["inside", "outside"]
+StepSide = Literal["inside", "outside", "above", "below"]
 Size = Annotated[float, Field(gt=0, le=1_000_000, allow_inf_nan=False)]
 Range = tuple[Coordinate, Coordinate]
 
@@ -167,6 +168,57 @@ class Marked(Contract):
     open: Literal["conflict", "misplaced", "uneven", "unmeasured"] | None
 
 
+class StepSurface(Contract):
+    """Where the surface on one side of a step lies, from a picture that shows it as an edge."""
+
+    side: StepSide
+    view: Name  # The picture that shows the depth.
+    status: Status
+    chosen_by: Literal["edge", "pick"] | None
+    along: Literal["x", "y", "z"]
+    # Places along that axis, rising, and the depth there: project coordinates in mm, at the outline
+    # itself. A level line has one place. In between the depth runs straight; beyond the first and
+    # last place it is not known.
+    profile: list[tuple[Coordinate, Coordinate]]
+    # The depth holds only for outline points in this range of the first axis of the plane. Null:
+    # for all outline points between the ends of the profile.
+    between: Range | None
+    covers: Unit  # Share of the outline for which the depth is known.
+    edge_error_mm: Size | None
+    error_mm: Size | None  # The same with the stated disagreement of the pictures.
+    support: Unit
+    beside_paper: bool
+    others_mm: list[Coordinate]  # Mean depth of the other edges within reach.
+    # misplaced: no point of the outline lies beside this edge.
+    open: Literal["unmeasured", "misplaced"] | None
+
+
+class Step(Contract):
+    """A line where the surface steps in or out, as a side or end picture shows it."""
+
+    name: Slug
+    means: Text
+    source: Text
+    view: Literal["left", "right", "front", "rear"]
+    plane: Literal["xz", "yz"]  # The two axes of the outline.
+    depth_axis: Literal["x", "y"]
+    toward: Literal[-1, 1]  # Direction along that axis toward the viewer, out of the vehicle.
+    closed: bool
+    status: Status
+    support: Unit
+    others_mm: list[Size]  # How far away other lines within reach lie.
+    # Closed: counter-clockwise in the plane, without repeating the first point. Empty if not clear.
+    outline: list[tuple[Coordinate, Coordinate]]
+    error_mm: Size | None  # Of each point of the outline.
+    within: Slug | None
+    # Least distance to the outline around it.
+    within_gap_mm: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None
+    surfaces: list[StepSurface]
+    unknown: list[StepSide]  # Sides whose depth no picture gave. Do not fill them in silently.
+    # crosses: the line does not lie clear inside the one around it, so one of the two is wrong.
+    open: Literal["unmeasured", "crosses"] | None
+
+
 class Fit(Contract):
     """One axis of one picture against the written size, or against the top picture."""
 
@@ -205,3 +257,4 @@ class DepthPoints(Contract):
     pictures: list[Picture]
     features: list[Feature]
     marks: list[Marked] = []
+    steps: list[Step] = []

@@ -260,3 +260,27 @@ def truth_at(z, x, y):
     column = np.clip(np.floor(np.asarray(x) + LENGTH / 2 + MARGIN).astype(int), 0, z.shape[1] - 1)
     row = np.clip(np.floor(np.asarray(y) + WIDTH / 2 + MARGIN).astype(int), 0, z.shape[0] - 1)
     return z[row, column]
+
+
+def body(shapes, crown=0.0, pixels=985, seed=0):
+    """Top, left and front pictures of an invented vehicle body with steps in both its sides.
+
+    The left side is a plate that stands upright: its length runs along X, its width up from Z = 0,
+    and its height is the distance from the middle plane. The right side is its mirror image.
+    """
+    shape = part(shapes=shapes, crown=crown)
+    size = LENGTH / pixels
+
+    def picture(name):
+        return draw(shape, name, pixels=pixels, painted=True, seed=seed).picture
+
+    margin = MARGIN / size
+    end = picture("front").T[::-1, ::-1]  # Up is Z, to the right is the distance from the middle.
+    top = picture("left")[:, ::-1]
+    half = end[:, int(round(margin)) :]
+    over = top[: top.shape[0] - int(round(margin))]
+    return shape, [
+        View("top", np.vstack([over, over[::-1]]), size, (0.0, 0.0)),
+        View("left", picture("top")[:, ::-1], size, (0.0, WIDTH / 2)),
+        View("front", np.hstack([half[:, ::-1], half]), size, (0.0, WIDTH / 2)),
+    ]

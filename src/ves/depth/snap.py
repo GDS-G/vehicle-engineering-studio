@@ -154,9 +154,10 @@ class Edges:
 
 
 def soft_extent(view: View, faces, dark) -> tuple | None:
-    """Range of the whole part across and upward, at the middle of its outer edge.
+    """Range of the whole part across and upward, out to its outermost places.
 
-    In a painting the bright rim of the part runs into the paper, so the faces end inside it.
+    In a painting the bright rim of the part runs into the paper, so the faces end inside it. An end
+    may be curved or pointed, so its boundary is looked for in short pieces, not as one line.
     """
     solid = whole(view, faces)
     if not solid.any():
@@ -177,8 +178,16 @@ def soft_extent(view: View, faces, dark) -> tuple | None:
             strength = edges.strength(grid, np.broadcast_to(across, grid.shape)).mean(axis=1)
             k = int(strength.argmax())
             direction = across * end
-            beyond = edges.paper_edge(grid[k], direction, 5.0)
-            both.append(float(place(steps[k] + end * (beyond or 0.0))))
+            near = solid.take(last - end * np.arange(9), axis=axis).any(axis=axis)
+            spots = np.flatnonzero(near).astype(float)
+            line = np.zeros((len(spots), 2))
+            line[:, 1 - axis], line[:, axis] = steps[k], spots
+            pieces = np.array_split(line, max(len(line) // 5, 1))
+            beyond = [edges.paper_edge(piece, direction, 10.0) for piece in pieces]
+            beyond = [b for b in beyond if b is not None] or [0.0]
+            if len(beyond) > 2:  # One stray piece does not count.
+                beyond = ndimage.median_filter(beyond, 3, mode="nearest")
+            both.append(float(place(steps[k] + end * max(beyond))))
         ends.append((min(both), max(both)))
     return ends[0], ends[1]
 
@@ -276,7 +285,18 @@ def snap_level(edges: Edges, points: np.ndarray, reach: float) -> Snap:
                 paper is not None,
             )
         )
+    # A slanted line can run from one edge to the next, so it meets each of them only in part.
+    places = [
+        p for p in places if not any(p.support < q.support and crossing(p, q) for q in places)
+    ]
     return choose(places, lambda p, q: abs(p.points[:, 1].mean() - q.points[:, 1].mean()))
+
+
+def crossing(one: Place, other: Place) -> bool:
+    """Whether two level lines cross clear of their ends, and lie apart by more than one edge."""
+    away = one.points[:, 1] - other.points[:, 1]
+    kept = away[len(away) // 10 : len(away) - len(away) // 10]
+    return bool(kept.min() < 0 < kept.max() and np.ptp(away) > APART)
 
 
 def snap_curve(edges: Edges, points: np.ndarray, reach: float) -> Snap:
