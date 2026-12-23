@@ -125,11 +125,26 @@ To go back to an older build, use the backup. All work done after the upgrade is
 - Existing revisions, retries and rollbacks are never rejected for a missing artifact. `inspect`
   reports each gap as an `artifact-missing` error instead. It checks presence only.
 - Artifacts live in `artifacts/` below the data directory and are shared by all its projects. Only
-  jobs and local Python code can add them; upload and download are not exposed yet.
+  jobs and local Python code can add them; upload is not exposed.
 
 A type that can clash with the project sets `needs_commit`. It is asked at submission, so a job that can
 never succeed is refused before it runs, and again inside the success transaction. `cad-recipe` uses it
 so that one part ID and revision can mean only one recipe. See docs/runbooks/cad.md.
+
+### Job files over REST
+
+`GET /v1/jobs/{job_id}/artifacts/{name}` returns one output file of a job, with the same bearer token as
+every other route. `name` is only compared with the files in the job record, so a request can never give
+a path. The whole file is read and checked against its digest and the 16 MiB limit before the first byte
+is sent.
+
+- The content type is always `application/octet-stream`, sent as an attachment with `nosniff`, so a
+  browser never opens a file as a page.
+- 404 `not_found`: no such job, or the job does not list that file.
+- 404 `artifact_missing`: the job lists the file, but it is no longer in the store.
+- 409 `artifact_corrupt`: the stored bytes do not match their digest.
+- 422 `artifact_limit`: the stored file has grown past the limit, so it is damaged.
+- 503 `store_error`: the file cannot be read now.
 
 ## Worker processes
 
