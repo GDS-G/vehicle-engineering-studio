@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0018",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "PR 38 is merged into claude/cad/parent as 4d20dc7f3d4f634a239fd45f7268582f952afb67.",
+    "A correct body is no longer refused at points near its skin, and the check between steps is faster."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base ae7ba800ab1c3b90665ff6d04acf66283e86be74",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "Reviews are made by another Claude session; milestone acceptance stays with the owner"
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "e0e3510b-ef7a-434e-a283-59c7b8ac9eef",
+  "timestamp_utc": "2026-12-23T09:06:57.779474+00:00",
+  "branch": "claude/cad/parent",
+  "source_sha": "4d20dc7f3d4f634a239fd45f7268582f952afb67",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
