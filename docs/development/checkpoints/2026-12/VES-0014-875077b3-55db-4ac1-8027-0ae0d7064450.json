@@ -1,0 +1,44 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "VES-0037 is claimed: depth and contours from shaded reference pictures.",
+    "The owner confirmed on 2026-12-23: depth comes from the pictures, a detailed CAD file is built from them part by part, the written vehicle sizes apply, and the result is refined until it is close to one to one.",
+    "VES-0035 also covers SpecForm.tsx."
+  ],
+  "design_refs": [
+    "P17 sections 6, 7 and 14",
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 94f7fcff0448c626d0699ff785949cbf9a540a16",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "Pictures constrain depth but do not fix hidden geometry; such places must be reported as assumed.",
+    "The refinement loop needs VES-0027 and VES-0028, which are not pushed yet."
+  ],
+  "next_action": "Merge into main after review and when CI is green.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "875077b3-55db-4ac1-8027-0ae0d7064450",
+  "timestamp_utc": "2026-12-23T15:32:14.675690+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/development/register.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

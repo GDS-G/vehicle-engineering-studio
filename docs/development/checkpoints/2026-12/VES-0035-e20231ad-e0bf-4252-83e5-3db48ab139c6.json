@@ -1,0 +1,59 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "Two aids in the outline editor, asked for by the lead: the panel marks where the smooth line goes more than 2 mm past the outermost point and offers a point there, and it compares the traced length and height with the vehicle specification. No contract change.",
+  "design_refs": [
+    "Messages between VES_Desktop_Studio and the lead, 2026-12-23",
+    "docs/runbooks/desktop.md"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "33 unit tests. On an invented rounded box the four sides are named, and a point on the true nose ends that remark only."
+    },
+    {
+      "command": "npm run build && npx playwright test --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "34 browser tests on Linux, one with a real Blender export. A missing top point is named and added, and a height that is 100 mm short is marked."
+    },
+    {
+      "command": "comparison with fixtures/generators/invented-curves.json of PR 72 at ff3a91a",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "All nine cases agree to 1e-12 mm. Run once by hand; the file is not in this branch."
+    }
+  ],
+  "risks": [
+    "VES_Vehicle_Generator may change the curve rule (O72-1); then the copy and its numbers must follow.",
+    "Bulges between inner points, such as hood and windshield, are not detected.",
+    "CI has not run on this change yet."
+  ],
+  "next_action": "Independent review of PR 74. Then connect saving when VES-0034 is merged.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "e20231ad-e0bf-4252-83e5-3db48ab139c6",
+  "timestamp_utc": "2026-12-23T13:17:27.708039+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "ec439a25b7e26f55625c1686ff73a8315c9f0c0c",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "apps/desktop/e2e/outline.spec.ts",
+    "apps/desktop/src/OutlinePanel.tsx",
+    "apps/desktop/src/Studio.tsx",
+    "apps/desktop/src/outline.test.ts",
+    "apps/desktop/src/outline.ts",
+    "apps/desktop/src/scene.ts",
+    "apps/desktop/src/styles.css",
+    "apps/desktop/src/useOutlines.ts",
+    "docs/runbooks/desktop.md"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

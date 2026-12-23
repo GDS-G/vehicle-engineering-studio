@@ -1,0 +1,46 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "VES-0034 is closed; its pull request 83 is in main through pull request 86.",
+    "VES-0036 is claimed: build a vehicle from the studio, with a private default folder for projects first.",
+    "VES-0035 also covers the form for vehicle sizes in Inspector.tsx.",
+    "The architecture page and the operator runbook name schema 1.3."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md",
+    "docs/adr/008-outlines.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 07822f74c4231eb3c2076abf5d845f348083762f",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "Saving outlines in the studio goes to main only after pull request 82, which makes reading upright lines fast."
+  ],
+  "next_action": "Merge into main after review and when CI is green.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "d2a98564-ea57-43bf-80d5-df9c0229898c",
+  "timestamp_utc": "2026-12-23T15:05:39.047978+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/architecture.md",
+    "docs/development/register.json",
+    "docs/runbooks/operators.md"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

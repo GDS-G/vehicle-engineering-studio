@@ -48,7 +48,7 @@ Every failure raises `CadError` with `code`, `message`, `step_id` and `evidence`
 | Codes | Meaning |
 | --- | --- |
 | `invalid_recipe`, `invalid_request`, `output_exists` | Rejected before the worker started |
-| `invalid_profile`, `invalid_axis`, `edge_selection`, `invalid_target` | A step's input does not fit its geometry |
+| `invalid_profile`, `invalid_axis`, `edge_selection`, `face_selection`, `invalid_target` | A step's input does not fit its geometry |
 | `no_effect`, `empty_result`, `solid_count` | A step ran but gave the wrong kind of result |
 | `boolean_mismatch` | A Boolean gave a valid solid of the wrong shape, so the step was refused |
 | `invalid_solid`, `self_intersection`, `too_complex`, `kernel_error` | The kernel failed or its result was rejected |
@@ -132,6 +132,10 @@ faster. But each loft then changes its end sections a little, so neighbouring lo
 all four invented vehicle bodies at that union. Look at it again only if a real body takes more than about 400 s, and then as a
 choice for a single loft that has no neighbour.
 
+**What works instead: place the points at equal shares.** If the points of a spline divide its chord length in the same shares in
+every section, the loft gets few knots and neighbours still meet exactly. VES_Vehicle_Generator reported 12 knots instead of 242
+and a traced body in 161 s instead of 496 s.
+
 ## Limits
 
 | Limit | Value |
@@ -199,6 +203,9 @@ each of these steps VES compares the result with the inputs, without using anoth
 
 - About 1,000 points spread through the bounds of the inputs, and pairs of points 0.0137 mm to either
   side of each face of the inputs and of the result, at least four pairs per face. The seed is fixed, so a run repeats exactly.
+- Pairs of points at four places along each edge of the inputs, two of them close to its ends, each moved a little
+  sideways because a face of another input often runs through an edge. Points that no
+  other input can hold are left out.
 - Each point is inside or outside by counting surface crossings along a ray. The ray starts 1 mm behind the
   point, because the kernel can miss a crossing at the very start. A difference counts only if a vote of 15 new rays repeats it.
   The kernel's own solid classifier is no substitute: it cleared 318 of 319 wrong points on a known wrong ring cut. Points inside two result solids at once also count.
@@ -210,6 +217,23 @@ small part of one large face. Planted holes and stray pieces have faces of their
 size tried: 150 of 150 balls down to 0.007% of a part, 60 of 60 cubes of 2 to 80 mm in a 2,000 mm plate, and
 180 of 180 stray pieces from 0.1 mm outside the inputs. A hole side moved by 0.005 mm passed 12 of 12 times;
 moved by 0.02 mm it was found 12 of 12 times.
+
+**Shallow contacts:** the kernel can ignore a tool that only just reaches into the target. The check then depends
+on a sample point falling into the contact. The table simulates a tool that the kernel lost completely, on a
+300 mm block, and shows how often 20 different seeds found it. Depth is a share of the block's size.
+
+| Tool | 0.02% | 0.1% | 0.25% | 0.5% | 1% | 2% | 4% |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Corner of a turned block | 100% | 100% | 100% | 100% | 100% | 100% | 100% |
+| Ridge of a turned bar | 100% | 100% | 100% | 100% | 100% | 100% | 100% |
+| Round rod lying on the face | 90% | 100% | 100% | 100% | 100% | 100% | 100% |
+| Ball a tenth as large as the block | 5% | 45% | 65% | 95% | 100% | 100% | 100% |
+| Ball as large as the block | 0% | 15% | 45% | 65% | 100% | 100% | 100% |
+| The same ball, block with 36 holes | 0% | 5% | 10% | 15% | 30% | 70% | 100% |
+
+So a round contact can be missed below about 1% of the part's size, and below about 4% on a part with many faces,
+because the points are shared among the faces. Let such parts overlap deeper, or measure them with the gap and
+overlap check. It is not known how often the kernel really loses a corner or a ridge.
 
 **Build time:** the check adds time to every such step. On a 4-core Linux machine a full rim run took
 about 13 s instead of 6 s, and up to 15 s with four running at once. The default limit is 120 s.
@@ -263,6 +287,49 @@ same point check as recipe steps.
 **Limits:** a missed gap error smaller than that allowance is possible. A gap says nothing about direction, or about how deep an
 overlap goes. An invented 186-face car body and its frame took 12 s.
 Large round shapes nested with an even gap are the slowest: balls of 800 mm radius with a 3 mm gap took 57 s.
+
+### Do two parts touch all along a flange?
+
+`touching` and `gap_mm` speak of the closest place only. A plate that touched a shell at one place stood 0.37 mm away
+at another. `seam` measures chosen faces of part B against the skin of part A:
+
+```python
+from ves.cad.fit import Seam
+
+faces = {
+    "minimum_mm": (-700, 700, 340),
+    "maximum_mm": (700, 840, 1010),
+    "facing": (0, 1, 0),
+    "expected_count": 2,
+}
+report = measure_fit(shell, sheet, seam=Seam(faces_b=faces, limit_mm=0.05))
+```
+
+Faces count if they lie wholly in the box, in B's own frame. `facing` keeps those whose outward normal at the middle is
+within 45 degrees of it; use it for thin sheets. Another number of faces than `expected_count` stops with `face_selection`.
+
+| Field of `report.result.seam` | Meaning |
+| --- | --- |
+| `smallest_mm`, `largest_mm`, `largest_at_mm` | Distances from at most 1,000 points, spread evenly over the chosen faces, and the place of the largest |
+| `points`, `reach_mm` | Number of points. Any place on the faces lies within `reach_mm` of one |
+| `within_limit` | `largest_mm` is at most `limit_mm`, and the parts do not overlap. Missing without a limit |
+| `reason` | Why nothing was measured. `within_limit` is then missing, never true |
+
+- The limit is the caller's. VES has no approved fit tolerance.
+- `within_limit` speaks for the measured points. A narrower dent can be missed: the true largest distance is at most
+  `largest_mm` plus `reach_mm`. On a 1,400 by 650 mm sheet `reach_mm` was 35 mm.
+- If `reach_mm` would be more than a quarter of the largest chosen face, nothing is measured and `reason` says so.
+- Distances are the shortest ones. A gap stated in an outline is the gap seen from the side, straight on. Where the skin
+  leans, the shortest distance at the outer skin is a little larger: 4.00 mm stated gave up to 4.09 mm on a trial door.
+- It measures from B to A only. A face of B that sticks out past A gives a large distance; swap the parts to see where A sticks out.
+- It took 8 to 26 s on a simple shell.
+
+### Parts that are welded in reality
+
+Let them meet in contact, with gap 0. Cut both with the same loft: the same sections with the same points, all of them, also
+when one part covers only a short piece. Cut that part to size afterwards. A loft with fewer sections is another surface:
+in a trial it overlapped the shell in one place and stood 0.69 mm away in another.
+Moving the points of an outline sideways gives a smaller gap where the skin leans: 1 mm sideways gave 0.96 mm.
 
 ## Not covered
 

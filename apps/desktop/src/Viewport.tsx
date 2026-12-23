@@ -6,13 +6,16 @@ type Props = {
   sceneRef: RefObject<StudioScene | null>;
   onPick: StudioScene['onPick'];
   onMark: StudioScene['onMark'];
+  onOutline: StudioScene['onOutline'];
+  /** Keys the outline takes before the camera does. Returns whether it used the key. */
+  onKey: (event: KeyboardEvent) => boolean;
   onView: StudioScene['onView'];
   /** The exported shapes in the state could not be drawn. */
   onBroken: () => void;
   nameOf: (id: string) => string;
 };
 
-export function Viewport({ state, sceneRef, onPick, onMark, onView, onBroken, nameOf }: Props) {
+export function Viewport({ state, sceneRef, onPick, onMark, onOutline, onKey, onView, onBroken, nameOf }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -41,10 +44,11 @@ export function Viewport({ state, sceneRef, onPick, onMark, onView, onBroken, na
     }
   }, [state, sceneRef, onBroken]);
   useEffect(() => {
-    if (sceneRef.current) Object.assign(sceneRef.current, { onPick, onMark });
-  }, [onPick, onMark, sceneRef]);
+    if (sceneRef.current) Object.assign(sceneRef.current, { onPick, onMark, onOutline });
+  }, [onPick, onMark, onOutline, sceneRef]);
 
   function onKeyDown(event: KeyboardEvent) {
+    if (onKey(event)) return event.preventDefault();
     const scene = sceneRef.current;
     if (!scene || event.ctrlKey || event.metaKey || event.altKey) return;
     const step = 0.12;

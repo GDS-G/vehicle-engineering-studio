@@ -1,0 +1,50 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "Plan outline in the Top and Under views: the left half from nose to tail, cut to one half width per X as in half_widths of the generator, with the other half shown as a mirrored line. The Back button asks before an unsaved outline is lost. Runbook sentence on nudged points. Saving is still not available.",
+  "design_refs": [
+    "src/ves/outline.py in PR 72 at b428050",
+    "docs/runbooks/desktop.md",
+    "Lead message of 2026-12-23 13:41 UTC"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "36 unit tests, with a plan line written by the Python half_widths."
+    },
+    {
+      "command": "npm run build && npx playwright test --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "37 browser tests on Linux, one with a real Blender export. New: an invented plan traced in 17 clicks, both halves on the drawing, and Back asks twice."
+    },
+    {
+      "command": "comparison with check_line and half_widths of PR 72 at b428050",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "4000 random plan outlines, run once by hand: lines equal to 3e-12 mm. Verdicts differ only for 47 outlines traced from tail to nose, which the studio accepts on purpose."
+    }
+  ],
+  "risks": [
+    "A line traced from tail to nose must be turned round when it is saved.",
+    "CI has not run on this change yet.",
+    "Not tried: a real drawing, the real desktop window."
+  ],
+  "next_action": "Review by VES_Foundation_Review. Then connect saving when VES-0034 is merged.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "2f3839cf-b7d8-4bda-aa1f-bc42b78cb2e1",
+  "timestamp_utc": "2026-12-23T13:51:23.469676+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "e515704d83da0884c693b7aa04835ba31767ad3c",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
