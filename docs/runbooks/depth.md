@@ -112,6 +112,69 @@ the pictures may disagree.
 
 The grids and check pictures contain the art, so they are as private as the art.
 
+### Steps in side and end views
+
+`steps` measure lines where the surface steps in or out, such as door frames, sills and rockers. They
+may stand beside `marks` or alone. The rules for marks above hold here too.
+
+```json
+"steps": [
+  {"name": "door-outer", "view": "left", "means": "outer edge of the frame around the front door",
+   "source": "Marked by an AI", "outline": [[310, 560], [420, 560], [420, 700], [310, 700]],
+   "depths": [{"side": "outside", "view": "front", "points": [[150, 560], [156, 630], [157, 700]]}]},
+  {"name": "door-inner", "view": "left", "within": "door-outer", "means": "inner edge of that frame",
+   "source": "Marked by an AI", "outline": [[318, 568], [412, 568], [412, 692], [318, 692]]},
+  {"name": "rocker", "view": "left", "closed": false, "means": "upper edge of the rocker",
+   "source": "Marked by an AI", "outline": [[250, 720], [560, 720]],
+   "depths": [{"side": "above", "view": "front", "points": [[157, 640], [157, 718]]},
+              {"side": "below", "view": "front", "points": [[150, 722], [150, 745]]}]}
+]
+```
+
+- `outline` is closed unless `closed` is false. A closed one has the sides `inside` and `outside`, an
+  open one `above` and `below`. An open line that runs up, such as an edge of the B-pillar, has the
+  sides `ahead` and `behind` in a side view, and `left` and `right` of the vehicle in an end view.
+- `depths` mark where another picture shows one of these surfaces as an edge. For the left side that is
+  an edge that runs up in the front or rear view, or one that runs across in the top view. Give two
+  points if it is straight and hardly leans, more if it leans or bends.
+- Mark the edge up to the height of the step. A depth that ends far from it is `misplaced`.
+- The outer edge of a front view shows the widest place of the vehicle at each height. If the step lies
+  where the vehicle is narrower, that depth is wrong for it. Leave it out then.
+- `only` gives the columns of the side view for which a depth holds, if it does not hold for the whole
+  outline.
+- `pick` chooses between the edges that the result lists: `upper` or `lower` for an open line that runs
+  across, `left` or `right` in the picture for one that runs up, or `paper`. It stands beside `outline`
+  for the line itself, and in a depth for that depth.
+- Give a long line that leans or bends more than two points.
+- `within` names the outline around this one.
+
+**Use clean pictures.** Each picture in the result has `warnings`. `grain` means that the paper is grainy, as
+in a scan or a strongly compressed file. `border` means that the vehicle reaches the edge of its picture or
+box. In both cases the size of the vehicle may be wrong in that picture, and with it every distance: do
+not use the numbers before the picture is cleaned or the box is made larger.
+
+The written sizes set the scale of each picture, so the ends of the vehicle have to be clear in it.
+`size_differences_mm` in the summary says how far the found size was from the written one. Look at the
+ends of the vehicle in that picture if it is above 10 mm. These lead the tool astray without another
+warning: a soft shadow on the paper under the vehicle, dots or dimension lines within about 8 pixels of
+it, and parts thinner than about 8 pixels that stick out farthest, such as a mirror.
+
+`edge_error_mm` is about 2.5 pixels, so it falls with a larger picture. For 10 mm a pixel may show at
+most 4 mm.
+
+`edge_error_mm` says how well the edge itself is known. Use it for lines of the same picture against
+each other, such as two parts that meet. `error_mm` also holds the disagreement of the pictures.
+
+`swerves` lists stretches where an open line left its smooth course, which often happens beside a hole
+or a pressed square. `straightened` means that an edge lies on the smooth course too, so the line was
+laid there. Otherwise it was left as found. Compare both kinds with the picture.
+
+In `depth.json` each step has its `outline` in the plane of the view, and `surfaces` with a `profile`:
+places along the outline and the project coordinate of the surface there. For the left side Y is
+positive. `conflict` means that two pictures give one side different depths;
+both are listed. `unknown` lists the sides without a depth. **Do not fill them in without saying so**: a value
+that a person or a generator assumes must be marked as assumed.
+
 | `open` of a mark | Meaning |
 |---|---|
 | `conflict` | The pictures show different heights |

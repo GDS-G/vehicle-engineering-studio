@@ -1,0 +1,34 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "PR 90 (saving outlines) is merged into claude/desktop/parent. The studio guide names the new default folder for projects; the text is from VES_Job_Engine and describes PR 93.",
+  "design_refs": [
+    "PR 93 (VES-0036)"
+  ],
+  "tests": [
+    {
+      "command": "git diff origin/claude/desktop/parent",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Only the paragraph about the folder changed. No code changed, so no test was run for it."
+    }
+  ],
+  "risks": [
+    "The text is wrong until PR 93 is merged, so both should reach main together."
+  ],
+  "next_action": "Merge together with PR 93. Then the form for the vehicle sizes, which is written and tested locally.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "9542d979-edfc-40ec-ab0f-33a6eaa47c41",
+  "timestamp_utc": "2026-12-23T15:54:54.861028+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "6532b4120f23ce6c8ab54367d42571580059a2af",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

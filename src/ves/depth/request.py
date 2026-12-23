@@ -13,9 +13,10 @@ from pydantic import Field, model_validator
 from ves.assembly import Contract, Coordinate, Text
 
 from .check import draw_checks, draw_grids
-from .guided import Mark, Station, find_marked
+from .guided import Mark, Station
 from .match import DepthError, find_points
 from .result import Decision, DepthPoints, Name, Size, Sizes
+from .steps import StepMark, find_all
 from .views import FRAMES, View, grey
 
 Pixel = Annotated[int, Field(ge=0, le=100_000)]
@@ -42,14 +43,16 @@ class Request(Contract):
     decisions: Annotated[list[Decision], Field(max_length=2000)] = []
     # With marks, only these are measured. Without them, all closed lines are searched for.
     marks: Annotated[list[Mark], Field(max_length=500)] = []
-
-    stations: Annotated[list[Station], Field(max_length=50)] = []  # For marks only.
+    # Steps in side and end pictures, such as door frames and sills.
+    steps: Annotated[list[StepMark], Field(max_length=200)] = []
+    stations: Annotated[list[Station], Field(max_length=50)] = []  # For marks and steps.
 
     @model_validator(mode="after")
     def check(self):
-        if self.stations and not self.marks:
+        marked = self.marks or self.steps
+        if self.stations and not marked:
             raise ValueError("Stations are used with marks only")
-        if self.marks and self.decisions:
+        if marked and self.decisions:
             raise ValueError("Decisions belong to the search for lines, not to marks")
         return self
 
@@ -90,16 +93,37 @@ def check_output(request: Request, output: Path):
         raise DepthError("Output from private pictures must stay outside any Git checkout")
 
 
-def in_view(mark: Mark, pictures: list[PictureFile]) -> Mark:
-    """The same mark, counted from the corner of each view's box instead of the file's."""
+def moved(name: str, pictures: list[PictureFile]):
+    """The corner of each view's box, and how to count points from there."""
     corner = {p.view: p.box[:2] if p.box else (0, 0) for p in pictures}
 
     def shift(points, view):
         left, top = corner.get(view, (0, 0))
         if any(c < left or r < top for c, r in points):
-            raise DepthError(f"{mark.name} has a point outside the {view} view")
+            raise DepthError(f"{name} has a point outside the {view} view")
         return [(c - left, r - top) for c, r in points]
 
+    return corner, shift
+
+
+def step_in_view(step: StepMark, pictures: list[PictureFile]) -> StepMark:
+    """The same step, counted from the corner of each view's box."""
+    corner, shift = moved(step.name, pictures)
+    depths = []
+    for line in step.depths:
+        change = {"points": shift(line.points, line.view)}
+        if line.only:
+            left = corner.get(step.view, (0, 0))[0]
+            if line.only[0] < left:
+                raise DepthError(f"{step.name} has columns outside the {step.view} view")
+            change["only"] = tuple(c - left for c in line.only)
+        depths.append(line.model_copy(update=change))
+    return step.model_copy(update={"outline": shift(step.outline, step.view), "depths": depths})
+
+
+def in_view(mark: Mark, pictures: list[PictureFile]) -> Mark:
+    """The same mark, counted from the corner of each view's box instead of the file's."""
+    corner, shift = moved(mark.name, pictures)
     lines = []
     for line in mark.lines:
         change = {"points": shift(line.points, line.view)}
@@ -147,11 +171,14 @@ def run(path: Path, output: Path) -> DepthPoints:
     read = [read_picture(entry, path.parent) for entry in request.pictures]
     views = [view for view, _ in read]
     checks = {}
-    if request.marks:
+    if request.marks or request.steps:
         marks = [in_view(mark, request.pictures) for mark in request.marks]
         stations = [station_in_view(s, request.pictures) for s in request.stations]
-        found, snaps = find_marked(views, marks, request.sizes, request.agreement_mm, stations)
-        checks = {view.name: draw_checks(view, marks, snaps) for view in views}
+        steps = [step_in_view(step, request.pictures) for step in request.steps]
+        found, snaps, shown = find_all(
+            views, marks, steps, request.sizes, request.agreement_mm, stations
+        )
+        checks = {view.name: draw_checks(view, marks, snaps, shown) for view in views}
     else:
         found = find_points(views, request.sizes, request.decisions, request.agreement_mm)
     source = {

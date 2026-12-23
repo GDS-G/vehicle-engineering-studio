@@ -18,8 +18,12 @@ Open http://127.0.0.1:5173. Create a project, then choose **Load synthetic sampl
 made-up boxes for trying the tool, not a vehicle design. One wheel is seated 4 mm off on purpose, so
 the findings list has something to fix.
 
-Projects are stored in `Build/projects`. Options go after `--`:
-`npm run studio -- --port 5200 --data-dir D:\ves-data`. Add `--preview` to serve the last
+Without `--data-dir` or `VES_DATA_DIR`, projects are stored in the same folder as those of the desktop
+window, for example `%APPDATA%\studio.ves.desktop\projects` on Windows. If an older build left projects in
+`Build/projects`, the studio goes on using them and says so at the start. [backup.md](backup.md) explains how to
+change over. The studio prints the folder that it uses.
+
+Options go after `--`: `npm run studio -- --port 5200 --data-dir D:\ves-data`. Add `--preview` to serve the last
 `npm run build` instead of the live source.
 
 ## Start it as a desktop app
@@ -129,29 +133,86 @@ with these differences:
 - Click the last point again, or press **Finish line**, to finish. **Continue line** goes on after the last point.
 - A click within 20 mm of the centre plane counts as on it.
 - Each place along the vehicle has one width, so the line may not turn back. For a flat nose, start at its left end.
-- You can also trace from tail to nose. The studio will turn the line round when it saves it, because the project
-  keeps it from nose to tail.
+- You can also trace from tail to nose. The studio turns the line round when it saves it.
 - The smooth line is cut at the X of its points, as in the generator. The panel names a line that swings more than
   100 mm past two points, or more than 10 mm across the centre plane.
 - The panel compares length and width with the vehicle specification.
 
-### Not saved yet
+### Save an outline
 
-**Outlines cannot be saved yet.** Saving follows with VES-0034. Until then an outline is lost when you close the
-project or the window. **All projects** and the Back button ask first, and so does a browser when you close the tab.
-The desktop app's own window does not ask.
+Press **Save outline** once the line is finished and nothing is wrong with it. Each save is one new revision, and
+the outline keeps its ID. Nothing is saved without that press: **Not saved** stands beside the title until then, and
+**All projects**, the Back button and a browser that closes the tab ask first. The desktop app's own window does not
+ask.
+
+- The project keeps the points, the corners, and where the drawing lay. It does not keep the picture or its file
+  name, only a digest. Load the same file again, and it goes back to its scale and position by itself.
+- If all points come from one place of one drawing, that place is saved. Otherwise the project names no drawing.
+- After a restart, the points you had typed count as placed on the drawing too, so **Move them with the drawing**
+  moves them as well.
+- A plan outline is kept from nose to tail, whichever way you traced it.
+- **Clear outline** clears it in the window only. **Remove from project** then removes it there too.
+- If somebody else saved another version while you changed yours, the panel asks which one to use. **Use the saved
+  version** can be undone. **Keep mine** lets you save over it.
+- If somebody else removed the outline, the panel says so and keeps your line. **Keep mine** then saves it as a new
+  outline, and never over another one.
+- If no answer arrives, press **Save outline** again. That cannot save it twice.
+- An earlier revision shows the outline as it was then. You can edit only in the latest revision.
+- The studio edits one side outline and one plan outline: the first ones in the project with the use `silhouette`.
+  It stays with that one, and names it if the project has more.
 
 The curve is the one the generator uses, `chords()` between corners. The points decide how well it fits: on an
 invented arch 4.2 m long and 1.15 m high, 17 evenly spread points leave 1.4 mm between the points. Traced by a
 program that clicks exactly, on a drawing with 4 mm per pixel, the whole outline was within 2.4 mm. A person adds
 their own error.
 
+## Vehicle sizes
+
+Select no part, then press **Set sizes** or **Edit sizes** under **Vehicle specification** in the inspector.
+
+- The written sizes apply, and drawings are fitted to them. A finished outline shows its size below the written one,
+  with the difference. The form does not suggest replacing a written size.
+- An empty size is unknown and needs a reason. If an outline has that size, **Use** takes it, rounded to 1 mm. If three
+  of the four lengths are known, **Use** takes the fourth.
+- **Body type** and **Construction** stay **Not chosen** until you choose them, and need no reason.
+- Front and rear track are separate. An older project with one track shows it at both, and keeps it as one until you
+  change either.
+- **Where the sizes come from** is one text for all sizes. A size taken with **Use** adds a sentence there, and
+  typing another size removes that sentence again.
+- A contradiction stands at its field, and nothing can be saved until it is solved. The length may differ from
+  wheelbase plus overhangs by up to 1 mm, because published sizes are rounded.
+- **Save sizes** or Enter saves everything as one revision. Typed sizes stay while you select parts. Leaving the
+  project asks first, except when you close the desktop app's own window.
+- If somebody else changed the sizes in the meantime, **Put my changes on them** keeps their other changes
+  and their text on where the sizes come from. The form names what both of you changed; there yours counts.
+
+## Build a vehicle
+
+The **Build** tab turns the saved outlines and vehicle sizes into parts. It needs a service that has the `vehicle-build` job.
+Without it, the tab says so.
+
+1. Open the **Build** tab. It lists what is missing, where views and sizes disagree, and what will be assumed.
+   **Go to input** leads to the field or the view. This check is quick and does not find everything.
+2. Save your outlines and sizes. A build uses only what is saved.
+3. Press **Build revision N**. It can take several minutes, and you can go on working.
+4. The result lists each part with its checks, then the difference from the drawings in each view. A build with a failed
+   check still has its files, and is marked. Every build is a PRELIMINARY TEST.
+   **Unclear in the drawing** lists what was built with an assumption, and **Design notes** lists flaws in the design,
+   such as a tyre that touches the arch. Neither stops a build or changes whether it passed. Each entry shows the same
+   place in your drawing and in the model. For that, show the build in the view and load the drawing with its scale and
+   position. The drawing stays in this window, so load it again after a restart.
+5. **Show in view** puts the built parts in the tree and the view in place of the project's. Nothing in the project
+   changes. **Show project** goes back.
+6. **Save** writes a file. The desktop app uses your Downloads folder and shows the full path. It never overwrites a
+   file, and adds a number instead. A browser downloads the file as usual.
+   Files of other jobs are saved in the **Jobs** tab, under **Save files** in the job's row.
+
 ## Start a job
 
 1. Open the **Jobs** tab and press **New job**.
 2. Choose the job. **Build CAD part** needs a recipe file such as `fixtures/cad/box.json`. **Export to GLB**
    takes two tolerances; smaller values give smoother surfaces and larger files.
-3. Check the **Time limit**. It starts at 10 minutes and can be up to 60.
+3. Check the **Time limit**. It starts at 10 minutes and can be up to 60 minutes.
 4. Press **Start job**. The list shows its progress, and **Cancel** stops it.
 
 A job that reaches its time limit says so, and offers to try again with twice the time.
@@ -226,10 +287,11 @@ It is in `src-tauri/target/window-test`, apart from the normal build.
 
 - The start page has no project dates, because the API does not return them. Projects cannot be renamed
   or deleted.
-- Position is the only editable value. Rotation, parameters, sockets and joints are read-only.
+- Of a part, only the position can be edited. Rotation, parameters, sockets and joints are read-only.
 - Drawings must be loaded again each time a project is opened. PDF files, mirroring and an automatic match
   score are not supported. Placeholder solids show only the bounds of a part. Show an export to compare its shape.
-- Only the closed side outline can be traced, one per window, with at most 500 points, and it cannot be saved yet.
+- Only the side outline and the plan outline can be traced, one of each, with at most 500 points. Front sections,
+  openings and panel lines cannot be traced yet.
 - Findings cover socket fit at rest, not clearance, collision or motion.
 - Joint axes and limits are shown, but joints do not move.
 - The Generation tab is read-only. Steps, and jobs that build a step, are added through the command line or

@@ -53,6 +53,14 @@ test('a recipe file becomes a part, which is then placed to be seen', async ({ p
   await expect(page.getByRole('row', { name: /^Build CAD part synthetic-box Succeeded .*Saved revision 1/ })).toBeVisible(QUEUE);
   await expect(page.getByTestId('revision')).toHaveText('Revision 1');
 
+  // Every file of a job can be saved, also those that the window does not show.
+  await page.getByText(/^Save files/).click();
+  const saved = page.waitForEvent('download');
+  await page.getByRole('button', { name: /^Save .+\.step$/ }).first().click();
+  const file = await saved;
+  expect(readFileSync(await file.path(), 'latin1')).toMatch(/^ISO-10303-21;/);
+  await expect(notice(page)).toHaveText(`Downloaded ${file.suggestedFilename()}.`);
+
   // The same file from another client is the same recipe, so numbers were not rewritten on the way.
   const again = await post(page, id, 1, `"job_type":"cad-recipe","params":{"recipe":${box}}`);
   expect(again.status(), await again.text()).toBe(202);

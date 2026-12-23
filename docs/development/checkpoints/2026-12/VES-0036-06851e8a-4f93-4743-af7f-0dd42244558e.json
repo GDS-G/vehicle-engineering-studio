@@ -1,0 +1,54 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Fourth part: the vehicle-build job, the check before it over REST, MCP and command line, and progress of a running job. The generator functions of VES-0026 do not exist yet, so the job type is not available and says why. The tests use a stand-in with the agreed functions.",
+  "design_refs": [
+    "docs/adr/009-vehicle-build.md",
+    "docs/adr/007-durable-jobs.md"
+  ],
+  "changed_interfaces": [
+    "Job type vehicle-build",
+    "GET /v1/projects/{id}/vehicle-check, MCP tool check_vehicle, ves vehicle-check",
+    "Job: optional checks and progress",
+    "Contracts VehicleCheck, VehicleItem, JobProgress"
+  ],
+  "tests": [
+    {
+      "command": "pytest, all test files, with Blender 4.5.9",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "811 passed, 1 skipped on Linux; the vehicle tests use a stand-in that writes small text files"
+    },
+    {
+      "command": "desktop types check, build, unit tests and browser tests",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "36 unit tests and 38 browser tests passed on Linux"
+    },
+    {
+      "command": "ruff, format, contract check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    }
+  ],
+  "risks": [
+    "Never run with the real generator: no real geometry, build time or memory is tested",
+    "Not yet verified on Windows; CI runs there"
+  ],
+  "next_action": "Read CI, then review. Then connect and measure the real generator functions from VES-0026.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "06851e8a-4f93-4743-af7f-0dd42244558e",
+  "timestamp_utc": "2026-12-23T17:56:40.196807+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "9d9c095653c184eef33547dbe05df91f037666ee",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

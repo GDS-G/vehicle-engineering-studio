@@ -925,11 +925,13 @@ def test_an_opened_artifact_is_checked_and_read_in_blocks(service):
 
 
 def test_an_opened_artifact_does_not_fill_the_memory(service):
-    artifact = service.artifacts.put(os.urandom(service.artifacts.LIMIT)).artifact_id
+    artifact = service.artifacts.put(
+        os.urandom(service.artifacts.MAX), service.artifacts.MAX
+    ).artifact_id
     tracemalloc.start()
     try:
         file = service.artifacts.open(artifact)
-        assert sum(len(part) for part in file) == service.artifacts.LIMIT
+        assert sum(len(part) for part in file) == service.artifacts.MAX
         peak = tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()
@@ -959,12 +961,25 @@ def test_a_block_that_changed_after_the_check_is_never_handed_out(service, chang
     file.close()
 
 
+def test_a_new_file_over_its_limit_is_refused(service):
+    store = service.artifacts
+    for size, limit in (
+        (store.LIMIT + 1, {}),
+        (4, {"limit": 3}),
+        (store.MAX + 1, {"limit": 2**40}),
+    ):
+        with pytest.raises(DomainError) as error:
+            store.put(bytes(size), **limit)
+        assert error.value.code == "artifact_limit"
+    assert not list(store.root.iterdir())
+
+
 def test_a_refused_artifact_is_not_left_open(service):
     artifact = service.artifacts.put(b"data")
     path = service.artifacts.root / artifact.sha256
     for content, code in (
         (b"Data", "artifact_corrupt"),
-        (b"x" * (service.artifacts.LIMIT + 1), "artifact_limit"),
+        (b"x" * (service.artifacts.MAX + 1), "artifact_limit"),
     ):
         path.write_bytes(content)
         for read in (service.artifacts.open, service.artifacts.get):
