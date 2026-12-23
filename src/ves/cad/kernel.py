@@ -27,23 +27,31 @@ from build123d import (
     import_brep,
     import_step,
 )
-from OCP.BRepAdaptor import BRepAdaptor_Surface
+from OCP.Bnd import Bnd_Box
+from OCP.BRep import BRep_Tool
+from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import (
     BRepAlgoAPI_Check,
     BRepAlgoAPI_Common,
     BRepAlgoAPI_Cut,
     BRepAlgoAPI_Fuse,
 )
+from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
 from OCP.BRepClass import BRepClass_FaceClassifier
 from OCP.BRepGProp import BRepGProp
+from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.BRepTools import BRepTools
 from OCP.collections import List_TopoDS_Shape
+from OCP.GCPnts import GCPnts_QuasiUniformDeflection
+from OCP.GeomAbs import GeomAbs_Line, GeomAbs_Plane
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d, gp_Quaternion, gp_Trsf, gp_Vec
 from OCP.GProp import GProp_GProps
 from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
+from OCP.IntTools import IntTools_FClass2d
 from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
-from OCP.TopAbs import TopAbs_IN
+from OCP.TopAbs import TopAbs_IN, TopAbs_OUT
+from OCP.TopLoc import TopLoc_Location
 
 from ves.cad.recipe import Recipe, recipe_digest
 from ves.cad.report import TOLERANCES, CadError
@@ -51,7 +59,9 @@ from ves.cad.report import TOLERANCES, CadError
 MAX_FACES = 5000
 MIN_VOLUME_MM3 = 1e-6
 STEP_TIMESTAMP = "1970-01-01T00:00:00"  # Fixed so that it never adds digest noise.
-VOLUME_PRECISION = 1e-12
+INTEGRATION_PRECISION = 1e-12
+BOUNDS_STARTS = 12
+BOUNDS_CHECK_MM = 0.01
 MERGE_VOLUME_RELATIVE = 1e-8
 MERGE_BOUNDS_MM = 1e-5
 CHECK_SEED = 22
@@ -138,10 +148,20 @@ def _sweep(step) -> Solid:
     return Solid.sweep(face, path, transition=Transition.RIGHT)
 
 
-def _solid_volume(solid: Solid) -> float:
-    """Adaptive integration: the default one is up to 0.04% off on some trimmed curved solids."""
+def _volume_properties(solid: Solid) -> GProp_GProps:
+    """Adaptive integration: the default one is up to 0.05% off on some trimmed curved solids."""
     props = GProp_GProps()
-    BRepGProp.VolumeProperties_s(solid.wrapped, props, VOLUME_PRECISION, False, False)
+    BRepGProp.VolumeProperties_s(solid.wrapped, props, INTEGRATION_PRECISION, False, False)
+    return props
+
+
+def _solid_volume(solid: Solid) -> float:
+    return _volume_properties(solid).Mass()
+
+
+def _solid_area(solid: Solid) -> float:
+    props = GProp_GProps()
+    BRepGProp.SurfaceProperties_s(solid.wrapped, props, INTEGRATION_PRECISION, False)
     return props.Mass()
 
 
@@ -439,21 +459,188 @@ def evaluate(recipe: Recipe) -> list[Solid]:
     return result
 
 
+def _xyz(point) -> tuple[float, float, float]:
+    return point.X(), point.Y(), point.Z()
+
+
+def _climb_edge(height, before: float, at: float, after: float) -> float:
+    """Highest value between the neighbours of a sampled edge point, by golden section."""
+    ratio = (math.sqrt(5) - 1) / 2
+    low, high = before, after
+    a, b = high - ratio * (high - low), low + ratio * (high - low)
+    at_a, at_b = height(a), height(b)
+    best = max(height(at), at_a, at_b)
+    for _ in range(45):
+        if at_a >= at_b:
+            high, b, at_b = b, a, at_a
+            a = high - ratio * (high - low)
+            at_a = height(a)
+        else:
+            low, a, at_a = a, b, at_b
+            b = low + ratio * (high - low)
+            at_b = height(b)
+        best = max(best, at_a, at_b)
+    return best
+
+
+def _climb_face(surface, inside, axis: int, sign: int, at: tuple[float, float]) -> float:
+    """Height of the peak that Newton steps reach uphill from a face point.
+
+    Minus infinity if the edge of the face stops the climb. The kernel's edges are approximate, so
+    a point beside one may lie off the part, and the edges are searched as well.
+    """
+    point, du, dv, duu, dvv, duv = gp_Pnt(), *(gp_Vec() for _ in range(5))
+    best = sign * surface.Value(*at).Coord(axis)
+    for _ in range(40):
+        surface.D2(*at, point, du, dv, duu, dvv, duv)
+        # Slope and curvature per millimetre along the face, then one step per curvature direction.
+        size_u, size_v = max(du.Magnitude(), 1e-9), max(dv.Magnitude(), 1e-9)
+        gu, gv = sign * du.Coord(axis) / size_u, sign * dv.Coord(axis) / size_v
+        huu, hvv = sign * duu.Coord(axis) / size_u**2, sign * dvv.Coord(axis) / size_v**2
+        huv = sign * duv.Coord(axis) / (size_u * size_v)
+        turn = math.atan2(2 * huv, huu - hvv) / 2
+        step_u = step_v = 0.0
+        for a, b in ((math.cos(turn), math.sin(turn)), (-math.sin(turn), math.cos(turn))):
+            slope = gu * a + gv * b
+            bend = huu * a * a + 2 * huv * a * b + hvv * b * b
+            if abs(slope) < 1e-11:
+                continue
+            # Without a peak in this direction go far uphill; the loop below shortens the move.
+            move = slope / -bend if bend < -1e-12 else math.copysign(50.0, slope)
+            step_u, step_v = step_u + move * a / size_u, step_v + move * b / size_v
+        if not step_u and not step_v:
+            return best
+        scale, stopped = 1.0, False
+        while scale > 1e-6:
+            tried = at[0] + scale * step_u, at[1] + scale * step_v
+            value = sign * surface.Value(*tried).Coord(axis)
+            if value > best:
+                if inside(*tried):
+                    break
+                stopped = True
+            scale /= 2
+        else:
+            return -math.inf if stopped else best
+        gain, at, best = value - best, tried, value
+        if gain < 1e-10:
+            return best
+    if stopped:  # still creeping along the edge
+        return -math.inf
+    raise CadError("kernel_error", "The bounds of a curved face could not be measured")
+
+
+def exact_bounds(shape) -> tuple[list[float], list[float]]:
+    """Bounds from points on the part itself, each moved uphill to its local extreme.
+
+    The kernel's box can reach past a trimmed curved face, and its distance search can miss the
+    farthest point of a smooth one. A mesh finds every candidate within its own deviation, and
+    only points on the part count, so the result cannot be too large.
+    """
+    rough = Bnd_Box()
+    BRepBndLib.Add_s(shape.wrapped, rough)
+    size = math.sqrt(rough.SquareExtent())
+    deviation = min(max(0.05, size * 1e-4), size * 1e-3)
+    copy = Shape.cast(BRepBuilderAPI_Copy(shape.wrapped).Shape())  # a mesh stays on its shape
+    curved = [
+        (face, BRepAdaptor_Surface(face.wrapped))
+        for face in copy.faces()
+        if BRepAdaptor_Surface(face.wrapped).GetType() != GeomAbs_Plane
+    ]
+    if curved:
+        faces = Compound([face for face, _ in curved]).wrapped
+        BRepMesh_IncrementalMesh(faces, deviation, False, 0.3, True)
+
+    # The kernel stores a curved edge only approximately, so read it from the faces it bounds.
+    on_faces = {}
+    for face, _ in curved:
+        for edge in face.edges():
+            on_faces.setdefault(edge, []).append(BRepAdaptor_Curve(edge.wrapped, face.wrapped))
+    edges = []
+    for edge in copy.edges():
+        if BRep_Tool.Degenerated_s(edge.wrapped):
+            continue
+        curve = BRepAdaptor_Curve(edge.wrapped)
+        first, last = curve.FirstParameter(), curve.LastParameter()
+        at = {first, last}
+        if curve.GetType() != GeomAbs_Line:
+            at.update(first + (last - first) * i / 16 for i in range(1, 16))
+            spread = GCPnts_QuasiUniformDeflection(curve, deviation)
+            if spread.IsDone():
+                at.update(spread.Parameter(i + 1) for i in range(spread.NbPoints()))
+        # Two points in almost the same place would hide a peak beside them.
+        at, step = sorted(at), 1e-6 * (last - first)
+        at = [t for i, t in enumerate(at) if i == 0 or t - at[i - 1] > step]
+        curves = on_faces.get(edge, [curve])
+        edges.append((curves, at, [[_xyz(c.Value(t)) for c in curves] for t in at]))
+    surfaces = []
+    for face, surface in curved:
+        mesh = BRep_Tool.Triangulation_s(face.wrapped, TopLoc_Location())
+        if mesh is None or not mesh.HasUVNodes():
+            raise CadError("kernel_error", "The kernel could not mesh a face to find the bounds")
+        nodes = [mesh.UVNode(i + 1) for i in range(mesh.NbNodes())]
+        nodes = [(n.X(), n.Y()) for n in nodes]
+        spans = [max(n[i] for n in nodes) - min(n[i] for n in nodes) for i in (0, 1)]
+        near = [2 * span / max(2, math.sqrt(len(nodes))) for span in spans]
+        trim = IntTools_FClass2d(face.wrapped, 1e-7)
+
+        def inside(u, v, trim=trim):
+            return trim.Perform(gp_Pnt2d(u, v)) != TopAbs_OUT
+
+        surfaces.append((surface, nodes, [_xyz(surface.Value(*n)) for n in nodes], near, inside))
+
+    def extreme(axis, sign):
+        heights = [[min(sign * p[axis] for p in at) for at in points] for *_, points in edges]
+        best = max((max(h) for h in heights), default=-math.inf)
+        for (curves, at, _), values in zip(edges, heights, strict=True):
+
+            def height(t, curves=curves):
+                return min(sign * c.Value(t).Coord(axis + 1) for c in curves)
+
+            for i, value in enumerate(values):  # every local peak that could be the highest
+                before, after = max(i - 1, 0), min(i + 1, len(at) - 1)
+                peak = value >= values[before] and value >= values[after]
+                if len(at) > 2 and peak and value >= best - 2 * deviation:
+                    best = max(best, _climb_edge(height, at[before], at[i], at[after]))
+        for surface, nodes, points, near, inside in surfaces:
+            values, starts = [sign * p[axis] for p in points], []
+            if max(values) < best - 2 * deviation:
+                continue
+            for i in sorted(range(len(nodes)), key=values.__getitem__, reverse=True):
+                if values[i] < best - 2 * deviation or len(starts) == BOUNDS_STARTS:
+                    break
+                u, v = nodes[i]
+                known = any(abs(u - a) <= near[0] and abs(v - b) <= near[1] for a, b in starts)
+                if known or not inside(u, v):  # a mesh can have a stray node off the face
+                    continue
+                starts.append((u, v))
+                best = max(best, _climb_face(surface, inside, axis + 1, sign, (u, v)))
+        for _, nodes, points, _, inside in surfaces:
+            for node, point in zip(nodes, points, strict=True):
+                if sign * point[axis] > best + BOUNDS_CHECK_MM and inside(*node):
+                    raise CadError("kernel_error", "A point of the part lies outside its bounds")
+        if not math.isfinite(best):
+            raise CadError("kernel_error", "No point was found to measure the bounds")
+        return sign * best
+
+    return [extreme(axis, -1) for axis in range(3)], [extreme(axis, 1) for axis in range(3)]
+
+
 def measure(shape) -> dict:
     solids = list(shape.solids())
     if not solids:
         raise CadError("empty_result", "No solid was found")
-    volume = _volume(solids)
-    centers = [(_solid_volume(s), s.center()) for s in solids]
-    box = shape.bounding_box()
+    props = [_volume_properties(s) for s in solids]
+    volume = sum(p.Mass() for p in props)
+    centers = [(p.Mass(), p.CentreOfMass()) for p in props]
+    minimum, maximum = exact_bounds(shape)
     return {
         "valid": bool(shape.is_valid) and all(s.is_valid for s in solids),
         "solids": len(solids),
         "faces": len(shape.faces()),
         "volume_mm3": volume,
-        "area_mm2": sum(s.area for s in solids),
-        "centroid_mm": [sum(v * tuple(c)[i] for v, c in centers) / volume for i in range(3)],
-        "bounds": {"minimum_mm": tuple(box.min), "maximum_mm": tuple(box.max)},
+        "area_mm2": sum(_solid_area(s) for s in solids),
+        "centroid_mm": [sum(v * c.Coord(i) for v, c in centers) / volume for i in (1, 2, 3)],
+        "bounds": {"minimum_mm": minimum, "maximum_mm": maximum},
     }
 
 
