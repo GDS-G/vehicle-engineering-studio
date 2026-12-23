@@ -1,0 +1,63 @@
+{
+  "task_id": "VES-0009",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Fixed two follow-ups from the VES-0005 review of PR 12. D12-2: the desktop window no longer has Tauri's default core commands, and the native test checks that they are refused. D12-3: Rust is pinned to 1.97.0 in apps/desktop/rust-toolchain.toml. D12-1, regenerating types for PR 11, waits for the lead to give the base.",
+  "design_refs": [
+    "Work M07-01",
+    "docs/reviews/VES-0005-pr12-desktop-review.md on PR 7"
+  ],
+  "tests": [
+    {
+      "command": "npm run native:smoke",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    },
+    {
+      "command": "npm run native:smoke with core:default restored",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Expected: shows the new check catches the old permission"
+    },
+    {
+      "command": "cargo test --locked",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "1 test on Rust 1.97.0"
+    },
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "16 tests"
+    },
+    {
+      "command": "CI for this commit",
+      "result": "not_run",
+      "exit_code": null
+    }
+  ],
+  "risks": [
+    "No test has driven the desktop window on Windows"
+  ],
+  "next_action": "Read CI, then regenerate types when the lead gives the base.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "545a9224-59e2-445d-a6cb-8b01882c253e",
+  "timestamp_utc": "2026-12-23T02:49:50.771531+00:00",
+  "branch": "claude/desktop/ves-0009-desktop-shell",
+  "source_sha": "7eae94f5d0ff389ebaf0a1f14c657a98b8de2c34",
+  "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "apps/desktop/rust-toolchain.toml",
+    "apps/desktop/scripts/native-smoke.mjs",
+    "apps/desktop/src-tauri/capabilities/main.json",
+    "docs/runbooks/desktop.md"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

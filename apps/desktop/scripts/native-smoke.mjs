@@ -69,6 +69,13 @@ try {
   writeFileSync(path.join(out, 'window.png'), Buffer.from(await call('GET', `${s}/screenshot`), 'base64'));
   console.log(await text('//*[@data-testid="notice"]'));
 
+  const core = await call('POST', `${s}/execute/async`, {
+    script: `const done = arguments[0];
+      window.__TAURI_INTERNALS__.invoke('plugin:app|version').then(() => done('allowed'), (e) => done(String(e)));`,
+    args: [],
+  });
+  assert.match(core, /not allowed/, 'the window cannot call Tauri core commands');
+
   assert.equal(processes(`serve.py --data-dir ${data}`).length, 1, 'one API process is running');
   process.kill(Number(processes('target/debug/ves-desktop')[0]), 'SIGKILL');
   await until('the API to stop', () => processes(`serve.py --data-dir ${data}`).length === 0);

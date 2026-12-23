@@ -24,7 +24,8 @@ Projects are stored in `Build/projects`. Options go after `--`:
 
 ## Start it as a desktop app
 
-You also need Rust 1.92 or later and the [Tauri system packages](https://tauri.app/start/prerequisites/).
+You also need Rust through [rustup](https://rustup.rs/), which installs the version pinned in
+`apps/desktop/rust-toolchain.toml`, and the [Tauri system packages](https://tauri.app/start/prerequisites/).
 On Ubuntu 24.04 those are `libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev`. In `apps/desktop`:
 
 ```
