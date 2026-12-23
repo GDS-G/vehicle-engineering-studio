@@ -3,6 +3,7 @@ from importlib.metadata import PackageNotFoundError, version
 from ves import __version__
 from ves.contracts import OPERATIONS, SCHEMA_VERSION
 from ves.jobs import JOB_TYPES
+from ves.process import applied_memory_limit
 
 
 def installed_version(name: str) -> str | None:
@@ -42,17 +43,28 @@ def capabilities() -> dict:
                 "summary": kind.summary,
                 "available": kind.available(),
                 "requires": kind.requires,
+                "memory_limit_bytes": applied_memory_limit(kind.memory_bytes),
                 "params": kind.params.model_json_schema(),
             }
             for kind in JOB_TYPES.values()
+        ],
+        "separate_commands": [
+            {
+                "command": "python -m ves.cad --recipe FILE --output NEW_FOLDER",
+                "summary": "Build one synthetic CAD recipe to STEP and BREP",
+            },
+            {
+                "command": "python -m ves.mesh smoke --output NEW_FOLDER",
+                "summary": "Export the synthetic assembly to GLB with a pinned Blender",
+            },
         ],
         "unavailable": {
             "fit_and_motion": "Solid interference, clearance and joint sweeps not implemented",
             "vehicle_generation": "M04-M06 not implemented; approved images or AI CAD required",
             "source_intake": "M04 image/CAD admission and provenance gates not implemented",
             "desktop_viewport": "M07 not implemented",
-            "blender": "M03/M08 bridge not implemented or qualified",
-            "job_limits": "No CPU or memory caps on workers; timeouts and cancel only",
+            "blender": "The mesh bridge is a separate command, not a job type yet",
+            "job_limits": "No CPU cap on workers. Memory caps on Windows and Linux only",
             "artifact_transfer": "Artifact upload and download are not exposed",
             "publication": "Human approval and G0-G6 validation not implemented",
             "engine_adapters": "Neutral/engine/Common World export qualification pending",

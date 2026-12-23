@@ -19,7 +19,6 @@ Install Git and [uv](https://docs.astral.sh/uv/getting-started/installation/), t
 ```powershell
 git clone https://github.com/GDS-G/vehicle-engineering-studio.git
 cd vehicle-engineering-studio
-git switch claude/tooling/ves-0011-integration   # until this work is merged to main
 uv sync --locked --extra cad
 uv run --locked ves doctor
 uv run --locked pytest --basetemp=Build/test-tmp
@@ -62,8 +61,8 @@ Read [AGENTS.md](AGENTS.md), [HANDOFF.md](HANDOFF.md), [architecture](docs/archi
 tracks this first slice. The live [P17](https://docs.google.com/document/d/1svbUWnXSPcOREguSeMYMYNiiv-Vg2HloP8FCyrNjRjo/edit)
 and [P17.1](https://docs.google.com/document/d/1a7eg9qtDpIK1ZLxwOom5GemIDy9nm-aTOx58_V8Pqds/edit)
 govern the product and its milestone gates. See [design authority](docs/design/authority.md) for
-revisioned local mirrors and related documents. M00–M03 remain partial. The desktop
-studio is on a separate branch. Source intake, two-provider qualification and owner acceptance are outstanding.
+revisioned local mirrors and related documents. M00–M03 remain partial. See the
+[desktop runbook](docs/runbooks/desktop.md) for the studio window. Source intake, two-provider qualification and owner acceptance are outstanding.
 
 ## Shared development state
 

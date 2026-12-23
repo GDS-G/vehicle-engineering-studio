@@ -1,0 +1,52 @@
+{
+  "task_id": "VES-0005",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Shared checkpoint VES-0005-PR8-10-11-12-20261223. Reviewed PR 11 at 04b3cec and PR 12 at 7eae94f; retested PR 8 at 375cced and PR 10 at 100cc58.",
+    "PR 8 pass: C8-1 to C8-5 fixed. PR 10 pass: B10-1 to B10-6 fixed; the earlier fail is replaced.",
+    "PR 11 pass with follow-ups: J11-1 to J11-4 medium, J11-5 and J11-6 low. R2-1 to R2-4 and R6-8 fixed.",
+    "PR 12 pass with follow-ups: D12-1 medium, contract types must be regenerated with PR 11; D12-2 and D12-3 low.",
+    "No reviewed branch was edited."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0005-pr11-jobs-review.md",
+    "docs/reviews/VES-0005-pr12-desktop-review.md",
+    "docs/reviews/VES-0005-addendum-pr8-pr10-retest.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest at PR 8 (154), PR 10 (177), PR 11 (138) and PRs 6, 8, 10, 11, 12 merged (295)",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "npm test, build and e2e at PR 12 head",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "npm run types:check with PR 11 and PR 12 merged",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Same-model review; owner acceptance is open.",
+    "Repeated runner kills around a job commit were not independently tested; the probe was blocked by the session permission check."
+  ],
+  "next_action": "Owners fix J11-1 to J11-4 and D12-1. Reviewer retests on request.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "5514ebeb-316f-4ac1-bb17-929e31f150b3",
+  "timestamp_utc": "2026-12-23T02:47:00.768555+00:00",
+  "branch": "claude/qa/ves-0005-foundation-review",
+  "source_sha": "a0f50a99d6b340f7db4845f5e68cac5cfccd0f9e",
+  "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

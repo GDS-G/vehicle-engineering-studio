@@ -18,6 +18,7 @@ not implemented services. See ADR-005.
 | cad_worker.py | Allowlisted 10×20×30 mm box, STEP/BREP roundtrip and hashes | Separate bounded subprocess, not an OS sandbox |
 | cad/ | Typed recipes built in a separate process, STEP and BREP read-back | Synthetic test parts only; not a job type yet |
 | mesh/ and workers/ | Assembly to GLB through pinned Blender, checked without Blender | Rest pose, source checkout only; not a job type yet |
+| apps/desktop/ | Tauri window over the REST API; starts and stops it | Read-only; opens a project by its ID |
 | capabilities.py | Actual installed versions and unavailable reasons | Installation is not qualification |
 
 `BEGIN IMMEDIATE` serializes project writers across local processes. A command checks its persisted
@@ -40,6 +41,6 @@ Job success, its project command and its graph build are one transaction, so a f
 interrupted job never changes the project. CAD and Blender run from their own commands and are not
 connected to jobs yet.
 
-Production approval, project ACLs, geometric intake, viewport, archive export and all engine adapters
+Production approval, project ACLs, geometric intake, archive export and all engine adapters
 are outstanding. The source CAD test is independent of project
 admission, so a passing box cannot be used to bypass the mandatory vehicle-input gate.

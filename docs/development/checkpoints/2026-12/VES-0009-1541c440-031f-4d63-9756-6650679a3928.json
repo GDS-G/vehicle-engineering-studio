@@ -1,0 +1,71 @@
+{
+  "task_id": "VES-0009",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Found why the studio did not start on Windows. Both launchers send the API's stdout to the null device, which Python on Windows reports as a terminal, so uvicorn put colour codes around its address. The browser launcher missed the line and the Tauri shell would have kept the codes in the address. Both now read only the address. The earlier stdin explanation in checkpoint 566963c3-a82b-4be8-858a-4f75665fba73 was wrong and that change is reverted.",
+  "design_refs": [
+    "Work M07-01"
+  ],
+  "tests": [
+    {
+      "command": "CI Studio in Chromium (windows-latest) at 73c6ddc and 1244a20",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "The log at 1244a20 shows the API running and colour codes around its address"
+    },
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "16 tests on Linux, including the line logged on Windows"
+    },
+    {
+      "command": "cargo test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "1 test on Linux"
+    },
+    {
+      "command": "npm run e2e",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "5 tests on Linux"
+    },
+    {
+      "command": "npm run native:smoke",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    },
+    {
+      "command": "Windows CI with this fix",
+      "result": "not_run",
+      "exit_code": null
+    }
+  ],
+  "risks": [
+    "No test has driven the desktop window on Windows"
+  ],
+  "next_action": "Read the Windows CI result and record it.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "1541c440-031f-4d63-9756-6650679a3928",
+  "timestamp_utc": "2026-12-23T02:38:49.120563+00:00",
+  "branch": "claude/desktop/ves-0009-desktop-shell",
+  "source_sha": "1244a203be5bb99db68510904248bb52f0c77be4",
+  "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": false,
+  "changed_paths": [
+    ".github/workflows/desktop.yml",
+    "apps/desktop/scripts/studio.mjs",
+    "apps/desktop/sidecar/ready.mjs",
+    "apps/desktop/sidecar/serve.py",
+    "apps/desktop/sidecar/serve.test.ts",
+    "apps/desktop/src-tauri/src/main.rs",
+    "apps/desktop/tsconfig.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

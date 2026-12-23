@@ -1,0 +1,41 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 14 is merged into claude/core/parent at 3d217db, allowed by the owner. VES-0012 is closed.",
+    "VES-0021 and VES-0022 are claimed so their chats can start when VES-0012 reaches their parents."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "coordination check and its tests",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "register only; no application code changed"
+    }
+  ],
+  "risks": [
+    "C23-1 stays on main until VES-0022 merges",
+    "The fix is tested by its author on Linux only"
+  ],
+  "next_action": "Merge PR 16 to main when the owner approves, then the core parent.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "df2b0fb9-2fad-4fd6-b7d8-f9a6b17fc861",
+  "timestamp_utc": "2026-12-23T05:55:48.007073+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "5866ad1487ef6b1ccb33e1d395b477d3e26d52b9",
+  "base_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "WORK_STATE.json",
+    "docs/development/register.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -1,0 +1,46 @@
+{
+  "task_id": "VES-0005",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Shared checkpoint VES-0005-PR6-8-9-10-20261223. Reviewed PR 8 at a591d27 and PR 10 at bea1bc6; retested PR 6 at e697b86 and PR 9 at 42199a8.",
+    "PR 6 pass: R6-1 to R6-6 fixed; R6-8 low is new; R2-1 to R2-3 stay open. PR 9 pass: A9-1 to A9-4 and R6-7 fixed.",
+    "PR 8 pass with follow-ups: C8-1 to C8-3 medium. PR 10 fail for B10-1: the GLB check passes NaN positions and invalid normals when no validator is set.",
+    "No reviewed branch was edited."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0005-pr8-cad-review.md",
+    "docs/reviews/VES-0005-pr10-blender-review.md",
+    "docs/reviews/VES-0005-addendum-pr6-pr9-retest.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest at PR 6 (87), PR 8 (127), PR 9 (108) and PR 10 (125) heads",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "check_glb on a real export with one NaN vertex must fail",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Same-model review; owner acceptance is open.",
+    "PR 8 recipes accept text parameters longer than the PR 6 part contract allows."
+  ],
+  "next_action": "Lead to fix B10-1, then C8-1. Reviewer retests on request.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "f9064913-201d-40b2-aef1-71ee1f3e5f2b",
+  "timestamp_utc": "2026-12-23T02:29:39.691449+00:00",
+  "branch": "claude/qa/ves-0005-foundation-review",
+  "source_sha": "a8cbfed75e3a601b03330c17fda26d3790fe5a16",
+  "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

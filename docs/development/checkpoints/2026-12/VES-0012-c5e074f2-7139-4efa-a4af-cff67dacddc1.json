@@ -1,0 +1,75 @@
+{
+  "task_id": "VES-0012",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Steps 2, 3, 5 and 6: project and revision lists in REST, CLI and MCP, the cad-recipe job type, and fixes for J11-7 and I13-2. The Windows CI failure on df83324 was a wrong assumption in one new test and is corrected.",
+  "design_refs": [
+    "Work M02-03",
+    "docs/adr/007-durable-jobs.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest, all test files",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux; the listed skips need Blender, which is not installed here"
+    },
+    {
+      "command": "CI on df83324, Windows",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "303 passed, 1 failed: a worker starts within 24 MiB on Windows, so the new test expected a crash that did not come. Memory limit, crash and service kill tests passed there"
+    },
+    {
+      "command": "CI on df83324, Linux",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "GitHub Actions"
+    },
+    {
+      "command": "test_cancel_during_a_run_kills_the_worker, 20 runs before the test fix",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "7 of 20 failed: the test looked for the worker before it had started. 20 of 20 pass after the fix"
+    },
+    {
+      "command": "New J11-7 cases on the old code",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Expected: 3 of 5 cases fail"
+    },
+    {
+      "command": "ves submit-job and run-jobs with fixtures/cad/rim.json",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Part defined at revision 1, no findings"
+    },
+    {
+      "command": "ruff, format, contract check, doctor, cad-smoke",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    }
+  ],
+  "risks": [
+    "Steps after df83324 are not yet verified on Windows",
+    "Revisions made before this change have no recorded time and are listed with null",
+    "A CAD recipe cannot be a generation graph node yet, because node parameters hold single values only",
+    "On Linux the memory limit is per process"
+  ],
+  "next_action": "Read CI. Then the Blender job type, which waits for VES-0013 to package the worker script.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "c5e074f2-7139-4efa-a4af-cff67dacddc1",
+  "timestamp_utc": "2026-12-23T03:53:53.641141+00:00",
+  "branch": "claude/core/ves-0012-generator-jobs",
+  "source_sha": "1306ccfe3df59e1613cd60caf5e7f91525fa5ffc",
+  "base_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

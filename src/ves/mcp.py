@@ -17,6 +17,8 @@ from ves.contracts import (
     GraphStatus,
     Job,
     JobRequest,
+    ProjectSummary,
+    RevisionSummary,
     Snapshot,
 )
 from ves.jobs import JobRunner, JobService
@@ -46,6 +48,24 @@ def create_server(root: Path | None = None) -> FastMCP:
     def create_project(name: str, creation_key: str) -> Snapshot:
         """Create draft project; same creation key/input replays revision zero safely."""
         return service.create_project(CreateProject(name=name, creation_key=creation_key))
+
+    @server.tool()
+    def list_projects(limit: int = 100, after: str | None = None) -> list[ProjectSummary]:
+        """List project IDs, names and current revisions, ordered by ID, at most 500 at a time.
+
+        For the next page, pass the last project ID as after.
+        """
+        return service.list_projects(limit, UUID(after) if after else None)
+
+    @server.tool()
+    def list_revisions(
+        project_id: str, limit: int = 100, before: int | None = None
+    ) -> list[RevisionSummary]:
+        """List revisions, newest first, with their command and UTC time, at most 500 at a time.
+
+        For the next page, pass the last revision as before.
+        """
+        return service.list_revisions(UUID(project_id), limit, before)
 
     @server.tool()
     def get_project(project_id: str, revision: int | None = None) -> Snapshot:

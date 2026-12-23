@@ -32,9 +32,8 @@ New VES entries go here. Continuing task IDs link back; do not move/delete or re
 3. Acquire the task's scoped claim by a fresh native board read and a requiredRevisionId update
    of only the owned claim/status section, then native readback. On conflict reread/reconcile.
    This guarded agreement is not a filesystem lock. Do not claim another session has read it.
-4. Use an isolated task worktree and output root. Branch from current main; explicitly bring in
-   an unmerged prerequisite only when recorded. A dependent PR may target that prerequisite and
-   must be retargeted/revalidated before main. One writer owns shared contracts and indexes.
+4. Use an isolated task worktree and output root. Branch from your parent branch after bringing it
+   up to date with main; see "Branch levels". One writer owns shared contracts and indexes.
 
 ## Live Drive access for every AI session
 
@@ -92,6 +91,32 @@ the whole checkpoint before proceeding. A proposed edit, local file or exported 
 cannot count as a saved checkpoint. A receiver must verify the live records independently.
 
 ## Branch and milestone status
+
+### Branch levels
+
+There are two levels below main, by owner instruction of 23 December 2026:
+
+| Level | Name | Created from | Merges into |
+| --- | --- | --- | --- |
+| Parent, one per chat | `<contributor>/<system>/parent` | `main` | `main` |
+| Child, one per subtask | `<contributor>/<system>/<task-id>-<name>` | its parent | its parent |
+
+- Never create a branch from a child. If a subtask needs another subtask's work, merge that child into
+  the parent first, then create the next child from the parent.
+- Open a new child only for a different piece of work. Bugs, failed tests, review findings and CI
+  repairs of a subtask stay in the same child.
+- Work from another chat arrives through main: its parent merges into main, then you merge main into
+  your parent, and your parent into any open child.
+- A child merges into its parent when CI and the independent review pass. The lead merges parents into
+  main, under the owner's approval. Use merge commits. Do not reuse a merged child.
+- Every child is one row in the live tracker and one task in `register.json`, with its parent as
+  `base_branch`. The lead adds both; ask for a task ID before creating the branch. A parent is a task that
+  lists its children under `integrates`, and its PR into main needs a checkpoint of its own.
+- One exception: the lead edits the shared documents and the register directly on `claude/tooling/parent`.
+  Lead work on tools or tests uses a child like any other subtask.
+- Task branches made before this rule keep their names and history.
+
+### Records
 
 Branches use `<contributor>/<system>/<task>` from the registered vocabulary. Branch records state
 base, prerequisite, actual published head, dirty/candidate state, PR target/status, CI evidence,

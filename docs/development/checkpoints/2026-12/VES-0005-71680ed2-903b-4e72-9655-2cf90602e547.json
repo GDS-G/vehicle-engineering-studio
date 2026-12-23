@@ -1,0 +1,37 @@
+{
+  "task_id": "VES-0005",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Shared checkpoint VES-0005-PR12-Retest2-20261223. PR 12 passes at caeaeb5: D12-4 to D12-6 fixed, no open findings.",
+    "No reviewed branch was edited."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0005-addendum-pr12-pr13-retest.md"
+  ],
+  "tests": [
+    {
+      "command": "PR 12 build, 16 unit and 6 browser tests; the new refresh test against old and fixed code; CI window logs",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Same-model review; owner acceptance is open.",
+    "The environment variable removal in D12-4 has no Windows test."
+  ],
+  "next_action": "Owner acceptance. Reviewer waits for VES-0012 and VES-0013.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "71680ed2-903b-4e72-9655-2cf90602e547",
+  "timestamp_utc": "2026-12-23T03:27:51.372388+00:00",
+  "branch": "claude/qa/ves-0005-foundation-review",
+  "source_sha": "af7964a0cb9fe1ebad6bea0fc6baa3ab4291ee02",
+  "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

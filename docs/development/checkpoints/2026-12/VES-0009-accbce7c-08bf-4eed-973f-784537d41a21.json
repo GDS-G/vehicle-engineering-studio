@@ -1,0 +1,73 @@
+{
+  "task_id": "VES-0009",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "The real desktop window passes on Windows and Linux in CI at bc20c1fd4e822649473cd59d533d549a2cc1d4c6. Merged the combined base 412d965b038a0b73410437f761dafd5bd129be19 and regenerated the types for schema 1.2 (D12-1). Added read-only Generation and Jobs tabs on the existing REST routes. Revision history now describes generation steps and rollbacks.",
+  "design_refs": [
+    "Work M07-01"
+  ],
+  "tests": [
+    {
+      "command": "CI at bc20c1f, all six jobs",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "https://github.com/GDS-G/vehicle-engineering-studio/pull/12/checks"
+    },
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "16 tests on Linux"
+    },
+    {
+      "command": "npm run e2e",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "6 tests on Linux, one new for generation, jobs and rollback"
+    },
+    {
+      "command": "npm run native:smoke",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux, on the new base"
+    },
+    {
+      "command": "pytest --ignore=tests/test_cad.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "250 passed, 88 skipped, including tests that need the CAD extra"
+    },
+    {
+      "command": "CI on the new base",
+      "result": "not_run",
+      "exit_code": null
+    }
+  ],
+  "risks": [
+    "The desktop app has not run on macOS"
+  ],
+  "next_action": "Read CI on the new base, then ask VES-0005 to retest.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "accbce7c-08bf-4eed-973f-784537d41a21",
+  "timestamp_utc": "2026-12-23T03:06:26.645909+00:00",
+  "branch": "claude/desktop/ves-0009-desktop-shell",
+  "source_sha": "fe409b622d1b2bf3ec9037970259a7ba5c4894eb",
+  "base_sha": "756f04f35220e8bb240aa9c46a8cca1c793cdb3a",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "apps/desktop/e2e/studio.spec.ts",
+    "apps/desktop/src/Dock.tsx",
+    "apps/desktop/src/Generation.tsx",
+    "apps/desktop/src/api.ts",
+    "apps/desktop/src/contracts.gen.ts",
+    "apps/desktop/src/model.test.ts",
+    "apps/desktop/src/model.ts",
+    "apps/desktop/src/styles.css",
+    "docs/runbooks/desktop.md"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

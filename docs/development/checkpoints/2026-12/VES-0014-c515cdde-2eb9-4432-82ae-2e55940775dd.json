@@ -1,0 +1,41 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 13 is merged; main is 01b2b86. VES-0011 is released.",
+    "VES_CAD_Kernel reports that build123d intersect can return wrong sphere intersections, which the worker rejects as invalid.",
+    "Widened VES-0022 to kernel.py and its tests, because the fix and the fit checks share code."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "coordination check and its tests",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "register only; no application code changed"
+    }
+  ],
+  "risks": [
+    "The CAD fault is reported by its author and not reproduced by the lead"
+  ],
+  "next_action": "Merge PR 14 into the core parent, then core to main.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "c515cdde-2eb9-4432-82ae-2e55940775dd",
+  "timestamp_utc": "2026-12-23T04:33:40.849947+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
+  "base_sha": "01b2b860532fb98d4440e3f3be523c6b6a395963",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "WORK_STATE.json",
+    "docs/development/register.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

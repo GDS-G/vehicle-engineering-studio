@@ -1,0 +1,76 @@
+{
+  "task_id": "VES-0009",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "Desktop studio ready for review. Fixed a position field that dropped a typed decimal point, found by the native window test. Named views now frame the vehicle. Added the desktop runbook, a CI workflow and a native WebDriver smoke test.",
+  "design_refs": [
+    "P17 sections 5, 9, 10",
+    "Work M07-01",
+    "docs/runbooks/desktop.md"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "14 unit tests"
+    },
+    {
+      "command": "npm run e2e",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "5 Playwright tests, production build, real API, Linux Chromium"
+    },
+    {
+      "command": "npm run native:smoke",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Tauri 2.13.1 window under Xvfb. Created a project, loaded the sample, moved a part, and the API stopped when the app was killed. The first run exposed the decimal point bug."
+    },
+    {
+      "command": "pytest --ignore=tests/test_cad.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "77 passed"
+    },
+    {
+      "command": "tests/test_cad.py",
+      "result": "not_run",
+      "exit_code": null,
+      "evidence": "CAD extra is not installed here"
+    }
+  ],
+  "risks": [
+    "The API cannot list projects, so the browser lists only projects opened in it",
+    "The Python service is not bundled with the shell",
+    "Windows is covered only by the new CI workflow and has not been seen running",
+    "Revision history reads full snapshots"
+  ],
+  "next_action": "Independent review of the pull request, then owner visual review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "e75bbc4f-00c6-4387-9376-ce9d592e7aee",
+  "timestamp_utc": "2026-12-23T02:25:56.339642+00:00",
+  "branch": "claude/desktop/ves-0009-desktop-shell",
+  "source_sha": "823f4098400d3efebb9379966ffed82063c1c96d",
+  "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": false,
+  "changed_paths": [
+    ".github/workflows/desktop.yml",
+    "apps/desktop/e2e/studio.spec.ts",
+    "apps/desktop/package.json",
+    "apps/desktop/scripts/native-smoke.mjs",
+    "apps/desktop/src-tauri/Cargo.lock",
+    "apps/desktop/src-tauri/Cargo.toml",
+    "apps/desktop/src/Inspector.tsx",
+    "apps/desktop/src/Studio.tsx",
+    "apps/desktop/src/scene.ts",
+    "apps/desktop/src/styles.css",
+    "apps/desktop/src/useProject.ts",
+    "docs/runbooks/desktop.md"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

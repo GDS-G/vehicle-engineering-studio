@@ -1,0 +1,37 @@
+{
+  "task_id": "VES-0005",
+  "contributor": "claude",
+  "local_date": "2026-12-22",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Shared checkpoint VES-0005-PR13-Review-20261223. Reviewed PR 13 at 412d965: pass with follow-ups I13-1 medium and I13-2 to I13-5 low. Merged source equals the reviewed heads.",
+    "No reviewed branch was edited."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0005-pr13-integration-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest at PR 13 head with Blender required (339), independent merge comparison, upgrade probes, PR 12 trial merge",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Same-model review; owner acceptance is open.",
+    "New PR 12 commits after 7eae94f are not reviewed."
+  ],
+  "next_action": "Lead handles I13-1 to I13-5. Reviewer retests on request and reviews PR 12 on the new base.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "0a9797a6-5662-455e-a6fa-e7f212e9c11b",
+  "timestamp_utc": "2026-12-23T03:06:46.504221+00:00",
+  "branch": "claude/qa/ves-0005-foundation-review",
+  "source_sha": "5df0e67ed5b28b1da969afc84162b7bf7fe87831",
+  "base_sha": "64b0f6c0c51befb771f8c1a4bfc01ce7b13544fc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
