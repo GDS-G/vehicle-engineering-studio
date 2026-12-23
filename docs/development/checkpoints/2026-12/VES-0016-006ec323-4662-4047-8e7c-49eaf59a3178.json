@@ -1,0 +1,37 @@
+{
+  "task_id": "VES-0016",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "Lead integration of the mesh parent into main through PR 22.",
+    "Contains only VES-0013, which passed independent review in PR 19 at 5b636557317c507b23699292260490f812a237df, merged at 3f8604124fe1617ba7b209cca0ca2ec1bdcba37d."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "GitHub CI on the merged code, Ubuntu foundation job",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "PR 22: every step passed except the coordination check, which needed this checkpoint"
+    }
+  ],
+  "risks": [
+    "M19-1 (low): a relative VES_BLENDER_PATH fails late"
+  ],
+  "next_action": "Merge PR 22 when CI passes, then start VES-0028.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "006ec323-4662-4047-8e7c-49eaf59a3178",
+  "timestamp_utc": "2026-12-23T06:45:42.480002+00:00",
+  "branch": "claude/mesh/parent",
+  "source_sha": "3f8604124fe1617ba7b209cca0ca2ec1bdcba37d",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
