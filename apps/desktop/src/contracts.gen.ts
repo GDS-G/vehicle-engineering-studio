@@ -9,6 +9,8 @@ export interface Contracts {
   CheckpointArgs: CheckpointArgs;
   Command: Command;
   CommandResult: CommandResult;
+  ConcernPicture: ConcernPicture;
+  ConcernValue: ConcernValue;
   CreateProject: CreateProject;
   Finding: Finding;
   GenerationGraph: GenerationGraph;
@@ -41,6 +43,7 @@ export interface Contracts {
   SourceArtifact: SourceArtifact;
   Transform: Transform;
   VehicleCheck: VehicleCheck;
+  VehicleConcern: VehicleConcern;
   VehicleItem: VehicleItem;
   VehicleSpec: VehicleSpec;
 }
@@ -425,6 +428,17 @@ export interface GenerationGraph {
    */
   nodes?: GraphNode[];
 }
+/**
+ * The drawing that a concern is about. box_px is left, top, right and bottom in it.
+ */
+export interface ConcernPicture {
+  box_px?: [number, number, number, number] | null;
+  sha256: string;
+}
+export interface ConcernValue {
+  amount: number;
+  unit: string;
+}
 export interface CreateProject {
   creation_key: string;
   name: string;
@@ -567,4 +581,29 @@ export interface VehicleItem {
   field?: string | null;
   part?: string | null;
   sentence: string;
+}
+/**
+ * An entry of "concerns" in the report of a vehicle build, for a person to look at.
+ *
+ * unclear is a place that was built with an assumption, design a flaw of the design itself.
+ * A concern never changes checks. box_mm has the lowest and then the highest x, y and z in the
+ * project frame of ADR-002.
+ */
+export interface VehicleConcern {
+  assumed?: string | null;
+  box_mm?: [number, number, number, number, number, number] | null;
+  camera?: {
+    [k: string]: unknown;
+  } | null;
+  code: string;
+  field?: string | null;
+  id: string;
+  kind: "unclear" | "design";
+  part?: string | null;
+  picture?: ConcernPicture | null;
+  settle?: string | null;
+  title: string;
+  unclear?: string | null;
+  value?: ConcernValue | null;
+  view?: ("side" | "plan" | "front" | "rear") | null;
 }

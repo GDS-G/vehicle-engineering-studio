@@ -38,6 +38,15 @@ Without that module, `ves capabilities` shows the job type as not available and 
 Only `pass` may be shown as passed. `checks` is the `result` of the summary. Other job types do not have it.
 A summary with another result, or one that names a file that is not there, fails the job.
 
+## Quality concerns
+
+The summary can have a list `concerns`: places for a person to look at. Each entry is a `VehicleConcern` of
+the contract. `unclear` is a place that was built with a marked assumption, `design` a flaw of the design
+itself. The generator writes the entries, and `shortened.concerns` says how many it left out, as for the
+other lists. Concerns never change `checks`, and the job does not look at them, so a wrong entry cannot lose
+a finished build. `box_mm` is in the project frame of ADR 002. The studio window cuts the pictures of the
+drawing and the model itself: there are no picture files, and no drawing leaves the project.
+
 ## Before the build
 
 `GET /v1/projects/{id}/vehicle-check?revision=N`, the MCP tool `check_vehicle` and `ves vehicle-check` answer
