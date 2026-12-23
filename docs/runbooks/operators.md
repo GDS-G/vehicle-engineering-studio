@@ -38,6 +38,7 @@ Vehicle sizes use `"schema_version": "1.4"` when they hold `construction` (`ladd
 `body_type` (`three_box`, `two_box`, `van` or `pickup`), or `front_track_mm` and `rear_track_mm` in
 place of `track_mm`. The length may differ from wheelbase plus overhangs by up to 1 mm, because
 published sizes are rounded; more than 0.01 mm needs version 1.4.
+A graph node that depends on one of these new fields needs 1.4 too.
 
 ## Projects and revisions
 
