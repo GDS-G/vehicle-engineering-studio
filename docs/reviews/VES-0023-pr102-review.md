@@ -24,3 +24,21 @@ aligned and mirrored parts.
 
 Trial: leaving a pair open when both edges also fit other lines removed all 27 wrong heights, and also about 40% of the right ones in these
 grids.
+
+## Retest at `2879a83a28f6f7402de46dc29b2a440fa7665d1d`
+
+**Verdict: changes needed.** P102-1 is still open, P102-2 (medium) and P102-3 (low) are new. All pictures were drawn by the reviewer and
+saved as JPEG.
+
+- The lead's case, a dark part beside white or off-white paper, is fixed: 72 of 72 right, 1.3 mm off at most.
+- With a rim nearly as bright as the paper the edge lies 3 to 7 mm further in, about the width of the 6 mm rim. The author names this limit.
+- Curves: 100 of 120 right, 20 left open, none wrong.
+- 30 new random layouts for the automatic search: no wrong height. 57 depth tests pass.
+
+**P102-2, medium.** `pick` with `upper` or `lower` answers even when only one edge is listed. Two edges 20 mm apart, the lower one with 0 to 4
+grey levels of contrast, `pick: lower`: 48 of 48 give the upper edge, 20 mm off, as `snapped`, with no other edge listed. The same happened
+in 2 of 24 pictures with 8 or 30 levels.
+
+**P102-3, low.** A clear mark settles its open twin wrongly if the two sides really differ by 10 to 14 mm and the open side also has an edge at
+the twin's height: 14 of 36. The result says `chosen_by: mirror` and lists the other edge, but `mirror_difference_mm` is then near 0 without
+being an independent check.
