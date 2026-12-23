@@ -24,11 +24,37 @@ export const pixelOf = ([x, z]: [number, number], nose: 'left' | 'right'): [numb
   SHEET.origin[1] - z / SHEET.scale,
 ];
 
+/** An invented plan view, seen from above with the nose up: an ellipse. The same scale as the side view. */
+export const PLAN = { width: 600, height: 1200, origin: [300, 600] as [number, number], half: 900 };
+/** X and half width in millimetres at t from 0 to 1, from nose to tail. */
+export const flank = (t: number): [number, number] => [SHEET.a * Math.cos(Math.PI * t), PLAN.half * Math.sin(Math.PI * t)];
+export const planPixel = ([x, y]: [number, number]): [number, number] => [
+  PLAN.origin[0] - y / SHEET.scale,
+  PLAN.origin[1] - x / SHEET.scale,
+];
+
 /** The picture as a PNG, with two magenta squares whose middles are 1000 pixels apart. */
-export async function sheet(page: Page, nose: 'left' | 'right', turned = false) {
+export function sheet(page: Page, nose: 'left' | 'right', turned = false) {
   const path = Array.from({ length: 401 }, (_, i) => pixelOf(arch(i / 400), nose));
+  return paint(page, path, SHEET.width, SHEET.height, [[90, 460], [1090, 460]], turned);
+}
+/** The plan as a PNG, with squares whose middles are 500 pixels apart. */
+export function planSheet(page: Page) {
+  const left = Array.from({ length: 401 }, (_, i) => flank(i / 400));
+  const path = [...left, ...left.map(([x, y]): [number, number] => [x, -y]).reverse()].map(planPixel);
+  return paint(page, path, PLAN.width, PLAN.height, [[40, 1170], [540, 1170]]);
+}
+
+async function paint(
+  page: Page,
+  path: [number, number][],
+  width: number,
+  height: number,
+  squares: [number, number][],
+  turned = false,
+) {
   const url = await page.evaluate(
-    ({ path, width, height, turned }) => {
+    ({ path, width, height, squares, turned }) => {
       const canvas = document.createElement('canvas');
       [canvas.width, canvas.height] = turned ? [height, width] : [width, height];
       const ink = canvas.getContext('2d')!;
@@ -43,11 +69,10 @@ export async function sheet(page: Page, nose: 'left' | 'right', turned = false) 
       ink.closePath();
       ink.stroke();
       ink.fillStyle = '#d000d0';
-      ink.fillRect(90, 460, 20, 20);
-      ink.fillRect(1090, 460, 20, 20);
+      for (const [x, y] of squares) ink.fillRect(x, y, 20, 20);
       return canvas.toDataURL('image/png');
     },
-    { path, width: SHEET.width, height: SHEET.height, turned },
+    { path, width, height, squares, turned },
   );
   return Buffer.from(url.split(',')[1], 'base64');
 }
