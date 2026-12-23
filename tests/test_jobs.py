@@ -14,6 +14,7 @@ from uuid import uuid4
 
 import pytest
 
+from ves.capabilities import capabilities
 from ves.contracts import Command, CreateProject, JobRequest
 from ves.jobs import (
     JOB_TYPES,
@@ -414,6 +415,13 @@ def test_job_type_file_limit(bench, monkeypatch):
     assert bench.jobs.get(fits.job_id).status == "succeeded"
     done = bench.jobs.get(large.job_id)
     assert (done.status, done.error.code, done.artifacts) == ("failed", "artifact_limit", [])
+
+
+def test_capabilities_say_why_a_job_type_is_unavailable(monkeypatch):
+    kind = replace(JOB_TYPES["mock"], check_ready=lambda: "Install it")
+    monkeypatch.setitem(JOB_TYPES, "mock", kind)
+    listed = {k["name"]: (k["available"], k["missing"]) for k in capabilities()["job_types"]}
+    assert listed["mock"] == (False, "Install it") and listed["cad-smoke"][1] is None
 
 
 def test_job_type_time_limit_applies_when_none_is_named(bench, monkeypatch):

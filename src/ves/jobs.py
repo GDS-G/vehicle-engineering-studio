@@ -112,9 +112,6 @@ class JobType:
                 return f"Install {self.requires}"
         return self.check_ready() if self.check_ready else None
 
-    def available(self) -> bool:
-        return self.missing() is None
-
 
 JOB_TYPES: dict[str, JobType] = {}
 
