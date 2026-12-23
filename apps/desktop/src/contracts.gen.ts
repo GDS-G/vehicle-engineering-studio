@@ -18,6 +18,7 @@ export interface Contracts {
   Job: Job;
   JobArtifact: JobArtifact;
   JobError: JobError;
+  JobProgress: JobProgress;
   JobRequest: JobRequest;
   Joint: Joint;
   JointRef: JointRef;
@@ -452,6 +453,7 @@ export interface GraphStatus {
  * succeeded, failed and cancelled are final. new_revision is set only if a job committed.
  *
  * checks is only there for a finished job that checks what it built. Nothing but pass is passed.
+ * progress is only there while a job runs that reports it.
  */
 export interface Job {
   artifacts?: JobArtifact[];
@@ -471,6 +473,7 @@ export interface Job {
   params: {
     [k: string]: unknown;
   };
+  progress?: JobProgress | null;
   project_id: string;
   replayed?: boolean;
   report?: {
@@ -488,6 +491,14 @@ export interface JobArtifact {
 export interface JobError {
   code: string;
   message: string;
+}
+/**
+ * What a running job does now. done of total steps are finished; steps differ in length.
+ */
+export interface JobProgress {
+  done: number;
+  step: string;
+  total: number;
 }
 /**
  * Queue one allowlisted job. A retry with the same key and input returns the same job.

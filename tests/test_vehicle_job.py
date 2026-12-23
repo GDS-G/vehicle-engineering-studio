@@ -52,9 +52,10 @@ def unsuitable_folder(purpose, folder):
     if any((f / "git-stand-in").exists() for f in (folder, *folder.parents)):
         return "Keep real vehicles outside any Git checkout"
 
-def build_vehicle(blueprint, output, timeout_s):
+def build_vehicle(blueprint, output, timeout_s, progress):
     output.mkdir()
     name = blueprint.slug
+    progress("Building the frame", 0, 2)
     if name == "refused":
         raise GeneratorError("purpose_refused", "Not this one")
     if name == "slow":
@@ -166,7 +167,7 @@ def listed():
 
 def test_the_job_has_its_own_limits(stand_in):
     kind = listed()
-    assert (kind["timeout_s"], kind["file_limit_bytes"]) == (900, 64 * 1024**2)
+    assert (kind["timeout_s"], kind["file_limit_bytes"]) == (1800, 64 * 1024**2)
 
 
 def test_a_missing_generator_makes_the_job_unavailable(tmp_path, monkeypatch):
@@ -195,7 +196,7 @@ def test_the_worker_gets_the_saved_revision_and_not_a_later_one(vehicle):
     vehicle.save(front_track_mm=1600)
     JobRunner(vehicle.service, poll_s=0.02).run_until_idle()
     report = vehicle.jobs.get(job.job_id).report
-    assert (report["tracks"], report["timeout_s"]) == ([1500, 1520], 900)
+    assert (report["tracks"], report["timeout_s"]) == ([1500, 1520], 1800)
 
 
 @pytest.mark.parametrize(
@@ -219,12 +220,18 @@ def test_a_slow_build_can_be_stopped(vehicle):
         deadline = time.monotonic() + 20
         while vehicle.jobs.get(job.job_id).status == "queued" and time.monotonic() < deadline:
             time.sleep(0.02)
+        while not vehicle.jobs.get(job.job_id).progress and time.monotonic() < deadline:
+            time.sleep(0.02)
+        shown = vehicle.jobs.get(job.job_id).progress
+        assert shown and (shown.step, shown.done, shown.total) == ("Building the frame", 0, 2)
+        assert vehicle.jobs.list(vehicle.id)[0].progress == shown
         vehicle.jobs.cancel(job.job_id)
         while vehicle.jobs.get(job.job_id).status == "running" and time.monotonic() < deadline:
             time.sleep(0.02)
     finally:
         runner.stop()
-    assert vehicle.jobs.get(job.job_id).status == "cancelled"
+    ended = vehicle.jobs.get(job.job_id)
+    assert ended.status == "cancelled" and "progress" not in ended.model_dump()
 
 
 def test_a_job_that_can_only_fail_is_refused_at_once(vehicle, tmp_path):

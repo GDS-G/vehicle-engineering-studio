@@ -30,7 +30,16 @@ from pydantic import Field, StrictBool, ValidationError
 from ves import vehicle_job
 from ves.assembly import Assembly, Contract
 from ves.cad import CadReport, Recipe, part_definition, part_provenance
-from ves.contracts import Command, GraphNode, Job, JobArtifact, JobRequest, Label, Snapshot
+from ves.contracts import (
+    Command,
+    GraphNode,
+    Job,
+    JobArtifact,
+    JobProgress,
+    JobRequest,
+    Label,
+    Snapshot,
+)
 from ves.mesh import job_type as blender
 from ves.process import Worker
 from ves.service import (
@@ -48,6 +57,7 @@ from ves.service import (
 MAX_OUTPUT_FILES = 64
 MAX_REPORT_BYTES = 256 * 1024
 GIB = 1024**3
+PROGRESS = "progress.json"  # In the work folder of the attempt, so it goes with the attempt.
 
 
 class JobFailure(Exception):
@@ -76,6 +86,16 @@ class JobContext:
 
     def artifact(self, artifact_id: str) -> bytes:
         return ArtifactStore(self.artifact_root).get(artifact_id)
+
+    def progress(self, step: str, done: int, total: int):
+        """Say what the job does now. Never worth a failed job, so a lost update is fine."""
+        shown = JobProgress(step=step[:200], done=done, total=total)
+        staging = self.output.with_name("progress.staging")
+        try:
+            staging.write_text(shown.model_dump_json(), encoding="utf-8")
+            os.replace(staging, self.output.with_name(PROGRESS))
+        except OSError:  # Windows refuses the change while the service reads the file.
+            pass
 
 
 @dataclass(frozen=True)
@@ -263,7 +283,7 @@ register(
         "Build and check the vehicle of one project revision from its sizes and outlines",
         requires="build123d",
         memory_bytes=5 * GIB,  # The parts are built one after the other, each with up to 4 GiB.
-        timeout_s=900,
+        timeout_s=1800,
         artifact_bytes=ArtifactStore.MAX,
         check_ready=vehicle_job.check_ready,
         uses_project=True,
@@ -326,7 +346,18 @@ class JobService:
 
     def get(self, job_id: UUID) -> Job:
         with self.projects._connect() as db:
-            return self._get(db, job_id)
+            return self._progress(db, self._get(db, job_id))
+
+    def _progress(self, db, job: Job) -> Job:
+        if job.status != "running":
+            return job
+        row = db.execute("SELECT lease FROM jobs WHERE id=?", (str(job.job_id),)).fetchone()
+        path = self.projects.root / "jobs" / str(job.job_id) / str(row[0]) / PROGRESS
+        try:
+            shown = JobProgress.model_validate_json(path.read_bytes())
+        except (OSError, ValidationError):  # Nothing said yet, or the attempt has just ended.
+            return job
+        return job.model_copy(update={"progress": shown})
 
     def artifact(self, job_id: UUID, name: str) -> CheckedFile:
         """One checked output file of a job, to be closed by the caller.
@@ -357,7 +388,7 @@ class JobService:
                 "ORDER BY created_at DESC,id LIMIT ?",
                 (str(project_id), page_size(limit)),
             ).fetchall()
-        return [self._view(row) for row in rows]
+            return [self._progress(db, self._view(row)) for row in rows]
 
     def submit(self, request: JobRequest) -> Job:
         encoded = canonical(request.model_dump(mode="json"))

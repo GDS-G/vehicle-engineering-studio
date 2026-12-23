@@ -376,10 +376,19 @@ class JobArtifact(Contract):
     size_bytes: int
 
 
+class JobProgress(Contract):
+    """What a running job does now. done of total steps are finished; steps differ in length."""
+
+    done: Annotated[int, Field(ge=0)]
+    total: Annotated[int, Field(ge=1)]
+    step: Annotated[str, Field(min_length=1, max_length=200)]
+
+
 class Job(Contract):
     """succeeded, failed and cancelled are final. new_revision is set only if a job committed.
 
     checks is only there for a finished job that checks what it built. Nothing but pass is passed.
+    progress is only there while a job runs that reports it.
     """
 
     job_id: UUID
@@ -405,6 +414,7 @@ class Job(Contract):
     checks: Literal["pass", "incomplete", "fail"] | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    progress: JobProgress | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 def contract_schema() -> dict:

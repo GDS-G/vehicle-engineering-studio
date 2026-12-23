@@ -3247,10 +3247,39 @@
           ],
           "title": "JobError",
           "type": "object"
+        },
+        "JobProgress": {
+          "additionalProperties": false,
+          "description": "What a running job does now. done of total steps are finished; steps differ in length.",
+          "properties": {
+            "done": {
+              "minimum": 0,
+              "title": "Done",
+              "type": "integer"
+            },
+            "step": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Step",
+              "type": "string"
+            },
+            "total": {
+              "minimum": 1,
+              "title": "Total",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "done",
+            "total",
+            "step"
+          ],
+          "title": "JobProgress",
+          "type": "object"
         }
       },
       "additionalProperties": false,
-      "description": "succeeded, failed and cancelled are final. new_revision is set only if a job committed.\n\nchecks is only there for a finished job that checks what it built. Nothing but pass is passed.",
+      "description": "succeeded, failed and cancelled are final. new_revision is set only if a job committed.\n\nchecks is only there for a finished job that checks what it built. Nothing but pass is passed.\nprogress is only there while a job runs that reports it.",
       "properties": {
         "artifacts": {
           "items": {
@@ -3364,6 +3393,17 @@
           "additionalProperties": true,
           "title": "Params",
           "type": "object"
+        },
+        "progress": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/JobProgress"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "project_id": {
           "format": "uuid",

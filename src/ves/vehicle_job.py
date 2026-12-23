@@ -86,7 +86,12 @@ def build(context) -> dict:
 
     made = generator()
     try:
-        report = made.build_vehicle(blueprint(context.project), context.output, context.timeout_s)
+        report = made.build_vehicle(
+            blueprint(context.project),
+            context.output,
+            timeout_s=context.timeout_s,
+            progress=context.progress,
+        )
     except (GeneratorError, DomainError) as error:
         raise JobFailure(error.code, error.message) from error
     summary = made.summary(report)

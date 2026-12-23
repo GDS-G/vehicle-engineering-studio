@@ -17,7 +17,7 @@ the store, and nothing else may repeat its rules. The module `ves.generators.veh
 | `project_blueprint(spec, outlines, slug)` | The blueprint, with its `purpose` |
 | `quick_check(blueprint, plan)` | `buildable`, `missing`, `assumptions`, `conflicts`, `left_out`. No CAD kernel |
 | `unsuitable_folder(purpose, folder)` | A sentence, or None |
-| `build_vehicle(blueprint, output, timeout_s)` | The report, also when a part or a check fails |
+| `build_vehicle(blueprint, output, timeout_s, progress)` | The report, also when a part or a check fails |
 | `summary(report)` | At most 256 KB, with `result`, `parts` and `files` |
 
 Without that module, `ves capabilities` shows the job type as not available and says why.
@@ -45,7 +45,14 @@ Submitting asks the same quick question and refuses a job that can only fail: `n
 
 ## Limits
 
-- 900 s unless the request says otherwise, 64 MiB for each file, and 5 GiB of memory (ADR 007). The parts are
-  built one after the other. These are planned values: they are not yet measured with the real generator.
+- 1800 s unless the request says otherwise (at most 3600 s), 64 MiB for each file, and 5 GiB of memory (ADR 007). The parts are
+  built one after the other. These are planned values: this job has not yet run with the real generator.
 - A graph node cannot run this job, because its fingerprint does not cover the outlines.
-- A build cannot show progress in percent.
+
+## Progress
+
+The generator calls `progress(step, done, total)` before each step, for example `("Building the body", 1, 4)`.
+A running job then has `progress` with these three values in REST, MCP and the command line. Steps differ in
+length, so show the step and the count, not a percentage of the time. The worker writes it to its work
+folder, not to the store, so it needs no store version and disappears with the attempt. Any job type may
+report it through `JobContext.progress`.
