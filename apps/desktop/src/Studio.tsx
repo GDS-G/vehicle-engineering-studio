@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Dock } from './Dock';
+import {
+  flatten,
+  placeA,
+  readDrawing,
+  setMark,
+  toPixel,
+  type Drawing,
+  type FixedView,
+  type Point,
+} from './drawing';
+import { DrawingPanel, type DrawingTask } from './DrawingPanel';
 import { Inspector } from './Inspector';
 import { EMPTY, number, subtree, vector, worldMatrices, type Vec3 } from './model';
 import { remember } from './recent';
@@ -15,6 +26,7 @@ const VIEWS: [View, string, string][] = [
   ['left', 'Left', '3'],
   ['right', 'Right', '4'],
   ['top', 'Top', '5'],
+  ['under', 'Under', '6'],
 ];
 
 export function Studio({ projectId, onClose }: { projectId: string; onClose: () => void }) {
@@ -27,7 +39,15 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
   const [explode, setExplode] = useState(0);
   const [measuring, setMeasuring] = useState(false);
   const [points, setPoints] = useState<Pick[]>([]);
+  // The fixed view the camera is in. The scene reports it, so a rotated view has none.
+  const [view, setView] = useState<FixedView | null>(null);
+  const [drawings, setDrawings] = useState<Partial<Record<FixedView, Drawing>>>({});
+  const [drawingOpen, setDrawingOpen] = useState(false);
+  const [drawingTask, setDrawingTask] = useState<DrawingTask>(null);
+  const sheet = view ? drawings[view] : undefined;
+  const drawn = sheet?.visible ? sheet : undefined;
   const scene = useRef<StudioScene | null>(null);
+  const asked = useRef<Partial<Record<FixedView, number>>>({});
 
   const project = data?.project;
   const assembly = project?.assembly ?? EMPTY;
@@ -47,6 +67,8 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
   // A measurement belongs to the revision it was taken on.
   useEffect(() => setPoints([]), [project?.revision]);
 
+  useEffect(() => setDrawingTask(null), [view, drawn?.visible, drawn?.image]);
+
   // Hiding and isolating are view choices for this window. They are never written to the project.
   const shown = useMemo(() => {
     const only =
@@ -65,23 +87,62 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
       assembly,
       selectedId,
       shown,
-      explode,
+      explode: drawn ? 0 : explode, // An exploded model cannot be compared with a drawing.
       ortho,
       moved: preview && draft ? { id: draft.instanceId, translation: preview } : undefined,
-      measuring,
+      aiming: measuring || drawingTask === 'place',
       points,
+      drawing: view && drawn ? { view, sheet: drawn, marking: drawingTask === 'mark' } : undefined,
     }),
     // eslint-disable-next-line -- previewKey stands for the preview values
-    [assembly, selectedId, shown, explode, ortho, previewKey, draft?.instanceId, measuring, points],
+    [assembly, selectedId, shown, explode, ortho, previewKey, draft?.instanceId, measuring, points, view, drawn, drawingTask],
   );
 
   const onPick = useCallback(
     (pick: Pick | null) => {
+      if (drawingTask === 'place' && view && drawn) {
+        if (!pick) return;
+        changeDrawing(view, placeA(drawn, flatten(view, pick.point)));
+        return setDrawingTask(null);
+      }
       if (!measuring) return setSelectedId(pick?.instanceId ?? null);
       if (pick) setPoints((old) => (old.length === 2 ? [pick] : [...old, pick]));
     },
-    [measuring],
+    [measuring, drawingTask, view, drawn],
   );
+  const onMark = useCallback(
+    (at: Point) => {
+      if (!view || !drawn) return;
+      changeDrawing(view, setMark(drawn, drawn.marks.length, toPixel(drawn, at)));
+      if (drawn.marks.length === 1) setDrawingTask(null);
+    },
+    [view, drawn],
+  );
+  function changeDrawing(of: FixedView, next: Drawing | null) {
+    setDrawings((old) => ({ ...old, [of]: next ?? undefined }));
+  }
+  async function loadDrawing(of: FixedView, file: File) {
+    // A large file can take longer than the next one, so only the latest request for a view counts.
+    const request = askDrawing(of);
+    try {
+      const next = await readDrawing(file, scene.current?.extent(of) ?? null);
+      if (request === asked.current[of]) changeDrawing(of, next);
+    } catch (error) {
+      if (request === asked.current[of]) throw error;
+    }
+  }
+  function askDrawing(of: FixedView) {
+    return (asked.current[of] = (asked.current[of] ?? 0) + 1);
+  }
+  function removeDrawing(of: FixedView) {
+    askDrawing(of);
+    changeDrawing(of, null);
+  }
+  function startDrawingTask(task: DrawingTask) {
+    setMeasuring(false);
+    setPoints([]);
+    setDrawingTask(task);
+  }
 
   function toggleHidden(id: string) {
     setHidden((old) => {
@@ -118,6 +179,7 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
   }
   const fit = () => scene.current?.fit(selected ? subtree(instances, selected.instance_id) : undefined);
   function toggleMeasure() {
+    setDrawingTask(null);
     setMeasuring((on) => !on);
     setPoints([]);
   }
@@ -133,9 +195,11 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
     else if (event.key === 'H') showAll();
     else if (event.key === 'i') toggleIsolate();
     else if (event.key === 'm') toggleMeasure();
+    else if (event.key === 'd') setDrawingOpen((on) => !on);
     else if (event.key === 'p') setOrtho((on) => !on);
     else if (event.key === 'Escape') {
-      if (measuring) toggleMeasure();
+      if (drawingTask) setDrawingTask(null);
+      else if (measuring) toggleMeasure();
       else setSelectedId(null);
     } else return;
     event.preventDefault();
@@ -205,14 +269,14 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
       <main className="stage">
         <div className="toolbar" role="group" aria-label="View tools">
           <div className="set">
-            {VIEWS.map(([view, name, key]) => (
-              <button key={view} onClick={() => look(view)} title={`${name} view (${key})`}>
+            {VIEWS.map(([each, name, key]) => (
+              <button key={each} aria-pressed={each === view} onClick={() => look(each)} title={`${name} view (${key})`}>
                 {name}
               </button>
             ))}
           </div>
-          <button aria-pressed={ortho} onClick={() => setOrtho(!ortho)} title="Orthographic projection (P)">
-            Orthographic
+          <button aria-pressed={ortho} onClick={() => setOrtho(!ortho)} aria-label="Orthographic" title="Orthographic projection (P)">
+            Ortho
           </button>
           <button onClick={fit} title="Fit the selection, or everything (F)">
             Fit
@@ -226,51 +290,80 @@ export function Studio({ projectId, onClose }: { projectId: string; onClose: () 
           <button aria-pressed={measuring} onClick={toggleMeasure} title="Measure between two points (M)">
             Measure
           </button>
-          <label className="slider">
+          <button aria-pressed={drawingOpen} onClick={() => setDrawingOpen(!drawingOpen)} title="Compare with a drawing (D)">
+            Drawing
+          </button>
+          <label className="slider" title={drawn && 'Hide the drawing to explode the model'}>
             Explode
             <input
               type="range"
               min={0}
               max={1}
               step={0.05}
-              value={explode}
-              aria-valuetext={`${Math.round(explode * 100)} percent`}
+              disabled={Boolean(drawn)}
+              value={drawn ? 0 : explode}
+              aria-valuetext={`${Math.round(drawn ? 0 : explode * 100)} percent`}
               onChange={(e) => setExplode(Number(e.target.value))}
             />
           </label>
         </div>
-        <Viewport state={sceneState} sceneRef={scene} onPick={onPick} nameOf={nameOf} />
-        {instances.length > 0 && (
-          <p className="legend">
-            <b>Placeholder solids</b> drawn from part bounds, not real geometry. Grid 500 mm.
-          </p>
-        )}
-        {measuring && (
-          <div className="measure" role="status" aria-label="Measurement">
-            {delta ? (
-              <>
-                <b>{number(Math.hypot(...delta))} mm</b>
-                <span>X, Y, Z: {vector(delta)} mm</span>
-                <span>
-                  {nameOf(points[0].instanceId)} to {nameOf(points[1].instanceId)}
-                  {explode > 0 && ', as assembled'}
-                </span>
-              </>
-            ) : (
-              <span>{points.length ? 'Pick the second point.' : 'Pick two points. Corners snap.'}</span>
+        <div className="stage-body">
+          <div className="view">
+            <Viewport
+              state={sceneState}
+              sceneRef={scene}
+              onPick={onPick}
+              onMark={onMark}
+              onView={setView}
+              nameOf={nameOf}
+            />
+            {(instances.length > 0 || drawn) && (
+              <p className="legend">
+                {instances.length > 0 && <b>Placeholder solids</b>}
+                {drawn
+                  ? `${instances.length ? ', not real geometry. ' : ''}View fixed for the drawing.`
+                  : ' drawn from part bounds, not real geometry. Grid 500 mm.'}
+              </p>
             )}
-            <button
-              disabled={!selected}
-              onClick={() => {
-                const point = originOf();
-                if (point) onPick({ instanceId: selected!.instance_id, point, snapped: true });
-              }}
-            >
-              Use selected part’s origin
-            </button>
+            {measuring && (
+              <div className="measure" role="status" aria-label="Measurement">
+                {delta ? (
+                  <>
+                    <b>{number(Math.hypot(...delta))} mm</b>
+                    <span>X, Y, Z: {vector(delta)} mm</span>
+                    <span>
+                      {nameOf(points[0].instanceId)} to {nameOf(points[1].instanceId)}
+                      {explode > 0 && !drawn && ', as assembled'}
+                    </span>
+                  </>
+                ) : (
+                  <span>{points.length ? 'Pick the second point.' : 'Pick two points. Corners snap.'}</span>
+                )}
+                <button
+                  disabled={!selected}
+                  onClick={() => {
+                    const point = originOf();
+                    if (point) onPick({ instanceId: selected!.instance_id, point, snapped: true });
+                  }}
+                >
+                  Use selected part’s origin
+                </button>
+              </div>
+            )}
           </div>
-        )}
-        {instances.length === 0 && !past && (
+          {drawingOpen && (
+            <DrawingPanel
+              view={view}
+              drawings={drawings}
+              task={drawingTask}
+              onTask={startDrawingTask}
+              onLoad={loadDrawing}
+              onChange={changeDrawing}
+              onRemove={removeDrawing}
+            />
+          )}
+        </div>
+        {instances.length === 0 && !past && !drawn && (
           <div className="start">
             <h2>{state.loading ? 'Loading the synthetic sample' : 'This project has no parts yet'}</h2>
             {state.loading && state.busy ? (
