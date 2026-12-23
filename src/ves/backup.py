@@ -164,26 +164,32 @@ def examine(path: Path) -> Contents:
         for project_id, head in db.execute("SELECT id,revision FROM projects ORDER BY id"):
             found.projects += 1
             examine_project(db, found, project_id, head)
-        for job_id, artifacts in db.execute("SELECT id,artifacts FROM jobs ORDER BY id"):
+        # As bytes, because one text that is not valid UTF-8 would stop the whole query.
+        columns = "rowid,CAST(id AS BLOB),CAST(artifacts AS BLOB)"
+        for row, name, artifacts in db.execute(f"SELECT {columns} FROM jobs ORDER BY id"):
             found.jobs += 1
+            job_id = (name or b"").decode("utf-8", "backslashreplace")
             try:
-                for artifact in JobArtifacts.validate_json(artifacts or "[]"):
+                for artifact in JobArtifacts.validate_json(artifacts or b"[]"):
                     found.need(artifact.artifact_id, f"job {job_id}")
             except ValidationError:
                 found.damage.append(f"job {job_id} has an unreadable file list")
                 continue
-            if not readable_job(db, job_id):
+            if not readable_job(db, row):
                 found.damage.append(f"job {job_id} cannot be read")
         return found
     finally:
         db.close()
 
 
-def readable_job(db, job_id) -> bool:
-    """Read the row the way the job list does. One bad row there hides every job of its project."""
+def readable_job(db, row: int) -> bool:
+    """Read and write the row the way the job list does.
+
+    One bad row there hides every job of its project.
+    """
     try:
-        query = f"SELECT {JobService.COLUMNS} FROM jobs WHERE id=?"
-        JobService._view(db.execute(query, (job_id,)).fetchone())
+        query = f"SELECT {JobService.COLUMNS} FROM jobs WHERE rowid=?"
+        JobService._view(db.execute(query, (row,)).fetchone()).model_dump_json()
     except (sqlite3.OperationalError, ValueError, TypeError, RecursionError):
         return False  # OperationalError: a text is not valid UTF-8.
     return True
