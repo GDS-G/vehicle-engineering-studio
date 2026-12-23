@@ -41,3 +41,17 @@ and known overhang leave no length" (`service.py`, `_candidate`). Nothing wrong 
 ## Not covered
 
 A real vehicle, the real desktop window, macOS.
+
+## Retest at `ebee756401e54d3a27b3f82d1d888399b7ef184d`
+
+D98-1 (also with 522 revisions), D98-2 and D98-4 closed. D98-3 was closed for sizes but not for the source text: after a lost save
+the text that this window had sent was stored twice, or came back although it had been put back.
+
+## Retest at `1ccbabebc9f7c5ce701f0880696bebe0e9bdeffa`
+
+**Verdict: PASS.** All findings closed. 47 unit tests pass here, and ten source-text cases of my own give the expected text. CI is green.
+Not run again in the browser at this head.
+
+For the time when schema 1.4 (PR 101) is in the same branch: `toCommand` sends version 1.1, so sizes of a project with construction,
+body type, separate tracks or a rounded length are refused. The form also asks for a reason for `track_mm` when both separate tracks
+are known, allows a length difference of 0.01 mm where the service allows 1 mm, and `sameSpec` ignores the new fields.
