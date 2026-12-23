@@ -1081,7 +1081,8 @@
         "src/ves/cad/worker.py",
         "tests/cad/test_cad_recipes.py",
         "contracts/",
-        "src/ves/jobs.py"
+        "src/ves/jobs.py",
+        "tests/cad/test_cad_jobs.py"
       ],
       "protected_paths": [
         "uv.lock",
