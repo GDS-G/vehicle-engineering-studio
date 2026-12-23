@@ -852,7 +852,8 @@
         "VES-0030",
         "VES-0031",
         "VES-0033",
-        "VES-0034"
+        "VES-0034",
+        "VES-0036"
       ],
       "active_claim": true,
       "claim_id": "CLAIM-VES-0015-CLAUDE-2026-12-23",
@@ -1190,7 +1191,8 @@
       ],
       "integrates": [
         "VES-0026",
-        "VES-0027"
+        "VES-0027",
+        "VES-0037"
       ],
       "active_claim": true,
       "claim_id": "CLAIM-VES-0025-CLAUDE-2026-12-23",
@@ -1238,7 +1240,7 @@
         "src/ves/jobs.py",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "First a small pull request: src/ves/outline.py with the outline model, its checks and the curve rule, plus test numbers for the desktop. Then finished parts in the ADR-002 frame, bodies that follow traced outlines, and G50-1 to G50-3."
+      "next_action": "PR 82: corners follow the plan line, the report counts unmeasured places, written sizes are fixed. Then openings from above, then separate parts cut from one master surface."
     },
     {
       "id": "VES-0027",
@@ -1608,7 +1610,7 @@
         "src/ves/generators/",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "PR 83 is merged into claude/core/parent. PR 86 brings it into main."
+      "next_action": "None. PR 86 brought it into main."
     },
     {
       "id": "VES-0035",
@@ -1652,7 +1654,8 @@
         "apps/desktop/e2e/",
         "docs/runbooks/desktop.md",
         "apps/desktop/src/App.tsx",
-        "apps/desktop/src/Inspector.tsx"
+        "apps/desktop/src/Inspector.tsx",
+        "apps/desktop/src/SpecForm.tsx"
       ],
       "protected_paths": [
         "uv.lock",
@@ -1719,6 +1722,47 @@
         "fixtures/kaito-lumi-planning.json"
       ],
       "next_action": "First pull request: one private default folder for projects. Then schema 1.4 (construction, body type, two tracks), the vehicle-build job and the check of what is missing. The conversion and the report come from ves.generators."
+    },
+    {
+      "id": "VES-0037",
+      "title": "Depth and contours from shaded reference pictures",
+      "system": "generators",
+      "milestones": [
+        "M04",
+        "M05"
+      ],
+      "status": "claimed",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/generators/ves-0037-depth-from-pictures",
+      "base_branch": "claude/generators/parent",
+      "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+      "source_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0025",
+        "VES-0027",
+        "VES-0028"
+      ],
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0037-CLAUDE-2026-12-23",
+      "permitted_paths": [
+        "src/ves/depth/",
+        "tests/depth/",
+        "docs/runbooks/depth.md",
+        "docs/adr/010-depth-from-pictures.md"
+      ],
+      "protected_paths": [
+        "uv.lock",
+        "pyproject.toml",
+        "contracts/",
+        "src/ves/cad/",
+        "src/ves/generators/",
+        "src/ves/references/",
+        "fixtures/kaito-lumi-planning.json"
+      ],
+      "next_action": "Heights from the same feature in two views, local shape from shading between them, then comparison of a shaded render with the picture to refine the CAD. Invented parts with known depth only. Rendering comes from VES-0028, picture reading from VES-0027."
     }
   ]
 }
