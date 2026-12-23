@@ -1,0 +1,118 @@
+# Blender bridge: CAD parts to GLB
+
+Covers Work M01-02 and M03-03. The bridge turns a VES assembly and its CAD shapes into one GLB in
+which every part instance is still a separate node with its own ID, pivot and materials.
+
+## Install the pinned tools
+
+```
+uv sync --locked --extra cad
+uv run python -m ves.mesh install --dest Build/toolchain
+```
+
+This downloads Blender 4.5.9 LTS and glTF Validator 2.0.0-dev.3.10, checks their SHA-256 before
+unpacking, and prints two settings. Set both in your environment (`export` on Linux, `$env:` in
+PowerShell):
+
+- `VES_BLENDER_PATH`: the Blender executable. Any version other than 4.5.9 is refused.
+- `VES_GLTF_VALIDATOR_PATH`: optional. Without it the report says `not_run`.
+
+The pins are in `src/ves/mesh/toolchain.py`. Blender's hashes come from its published list. Khronos
+publishes none, so those were computed from the release files on 2026-12-23. The binaries stay in
+ignored `Build/`. On a minimal Linux host Blender also needs these system packages: `libegl1
+libgl1 libice6 libsm6 libxfixes3 libxi6 libxkbcommon0 libxrender1 libxxf86vm1`.
+
+## Run and test
+
+```
+uv run python -m ves.mesh smoke --output Build/<new-folder>
+uv run pytest tests/mesh --basetemp=Build/test-tmp
+```
+
+The smoke test exports a synthetic assembly of four instances, nested three deep and turned about
+different axes. It exits with 1 if any check fails. The output folder must not exist yet. It receives:
+
+| File | Content |
+| --- | --- |
+| `job.json` | The only file the Blender worker reads |
+| `assembly.glb` | The export, carrying the SHA-256 of `job.json`. Present only after a pass |
+| `assembly.unverified.glb` | The export under its temporary name, kept if a check fails |
+| `report.json` | Status, measured differences, findings, CAD sources, validator result and hashes |
+| `blender.log` | Blender output, kept after a timeout or cancellation too |
+| `blender.crash.txt` | Only after a native Blender crash |
+
+A run that fails after the folder is created still writes `report.json`, with `"status": "fail"` and
+either findings or an `error`. Use a new folder for each attempt; an existing one is never reused.
+
+Tests that need Blender skip when `VES_BLENDER_PATH` is unset. Set `VES_REQUIRE_BLENDER=1` to make
+that a failure, as CI does.
+
+## Use from code
+
+`ves.mesh.bridge.export_assembly(assembly, shapes, output)` takes an `Assembly` and a `PartShape`
+for each part revision, keyed by `(part_id, revision)`. A part with several material slots also needs
+`face_slots`, one slot name per face in `shape.faces()` order.
+
+Load CAD worker output with `ves.mesh.tessellate.load_brep(part, path)`. It refuses a file whose
+digest is not the BREP artifact that the part declares. `cad_sources` in the report then lists that
+digest as verified. Any other shape is listed with `"verified": false`: the export can still pass, but
+nothing proves that the right shape was supplied.
+
+`timeout` and `cancelled` (a function polled every 0.1 s) stop Blender. `memory_mb` caps it on Linux,
+8192 by default.
+
+## How it works
+
+1. `tessellate.py` meshes each part revision once, in its own part frame. Defaults are 0.5 mm chordal
+   and 0.2 rad angular. Normals come from the CAD surfaces.
+2. `job.py` defines the job. It stays in millimetres, X forward, Y left, Z up, with parent-local
+   transforms.
+3. `workers/blender_export.py` runs in a separate Blender process with a time limit, an empty user
+   profile and no VES tokens. It runs no code from the project.
+4. The worker converts millimetres to metres. Blender's exporter converts Z-up to Y-up. Each happens
+   once: a VES point `(x, y, z)` mm appears at `(x, z, -y) / 1000`.
+5. `check.py` reads the GLB with the Python standard library and compares it with the source.
+
+Vehicle forward stays +X in the GLB. glTF's own convention is +Z, so engine adapters must turn it.
+Identity is in node, mesh, material and scene `extras`, with keys that start with `ves_`. Do not rely
+on node names: Blender cuts them at 63 bytes.
+
+## Tolerances
+
+| Check | Allowed |
+| --- | --- |
+| Local and world position, vertices, world bounds | 0.01 mm |
+| Local and world orientation | 0.00001 rad |
+| Scale | 0.00001 |
+| Vertex normals | 0.002 rad |
+| Normal length | 0.0001 |
+| Material values | 0.00001 |
+| Mesh bounds against exact CAD bounds | chordal tolerance + 0.01 mm |
+
+IDs, parents, slots, triangle order and winding must match exactly. A NaN or infinite value makes the
+file unreadable. Content the worker does not write, such as animation, skins, morph targets, textures,
+unknown extensions or unused meshes, is a finding.
+
+## Platforms
+
+- Linux x64: tested in the development container (Python 3.12, build123d 0.14.0).
+- Linux x64 (`ubuntu-26.04`) and Windows x64 (`windows-2025-vs2026`): tested on GitHub runners by
+  `.github/workflows/blender.yml` on 2026-12-23 at 5c9e9d7, with the same measurements on both:
+  https://github.com/GDS-G/vehicle-engineering-studio/actions/runs/51226620527
+- macOS and arm64: not tested and not pinned.
+
+## Limits
+
+- Only the rest pose is exported. Joints, sockets and collision shapes are not in the GLB. An instance
+  pivot is its own origin, so a joint with an offset origin needs the later manifest (M08-02).
+- The kernel treats chordal tolerance as a target. Tests measure it on a cylinder, and exports check
+  bounds only. A one-off trial with the VES-0006 rim and loft sampled 250 triangle centres per part:
+  at most 0.41 mm off at 0.5 mm requested, and 0.0075 mm at 0.01 mm.
+- Neighbouring parts are meshed separately, so a shared seam may not have matching vertices.
+- No UVs, textures, LODs or decimation (M08).
+- Materials are exported double-sided.
+- The job holds all geometry as JSON text. In the same trial
+  325,656 triangles took 17.5 MB and about 30 s in all on Linux. A full vehicle is not measured.
+- Windows has no memory limit, only the time limit and cancellation.
+- The worker is found in a source checkout and is not part of the built Python package.
+- The synthetic assembly is not a vehicle, and a pass does not approve one.

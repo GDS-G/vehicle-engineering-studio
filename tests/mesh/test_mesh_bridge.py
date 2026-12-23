@@ -1,0 +1,299 @@
+"""CAD tessellation, and the real Blender bridge when VES_BLENDER_PATH is set."""
+
+import hashlib
+import importlib.util
+import json
+import math
+import os
+import sys
+
+import pytest
+from mesh_support import DAMAGE, UNREADABLE, damaged
+
+from ves.assembly import SourceArtifact, inspect_assembly, world_transforms
+from ves.mesh import bridge
+from ves.mesh.bridge import BridgeError, export_assembly, run_blender, run_validator
+from ves.mesh.check import GlbError, check_glb
+from ves.mesh.fixture import synthetic_assembly, synthetic_shapes
+from ves.mesh.job import Tolerance
+from ves.mesh.tessellate import PartShape, build_job, load_brep, tessellate
+
+pytestmark = [
+    pytest.mark.cad,
+    pytest.mark.skipif(
+        importlib.util.find_spec("build123d") is None, reason="Optional CAD extra absent"
+    ),
+]
+
+
+@pytest.fixture(scope="module")
+def blender():
+    if not os.environ.get("VES_BLENDER_PATH"):
+        # CI sets VES_REQUIRE_BLENDER, so a broken setup cannot pass as a skip.
+        if os.environ.get("VES_REQUIRE_BLENDER"):
+            pytest.fail("VES_REQUIRE_BLENDER is set but VES_BLENDER_PATH is not")
+        pytest.skip("VES_BLENDER_PATH is not set; see docs/runbooks/blender.md")
+
+
+@pytest.fixture(scope="module")
+def source():
+    assembly = synthetic_assembly()
+    return assembly, build_job(assembly, synthetic_shapes())
+
+
+@pytest.fixture(scope="module")
+def export(blender, source, tmp_path_factory):
+    return run_blender(source[1], tmp_path_factory.mktemp("bridge") / "out")
+
+
+def volume(part) -> float:
+    p, total = part.positions_mm, 0.0
+    for i in range(0, len(part.triangles), 3):
+        a, b, c = (p[3 * t : 3 * t + 3] for t in part.triangles[i : i + 3])
+        total += (
+            a[0] * (b[1] * c[2] - b[2] * c[1])
+            - a[1] * (b[0] * c[2] - b[2] * c[0])
+            + a[2] * (b[0] * c[1] - b[1] * c[0])
+        )
+    return total / 6
+
+
+def test_tessellation_is_closed_outward_and_uses_every_slot(source):
+    assembly, job = source
+    shapes = synthetic_shapes()
+    assert inspect_assembly(assembly) == []
+    for part in job.parts:
+        cad = shapes[part.part_id, part.revision].shape
+        # A hole, missing face or reversed winding would change the signed volume far more.
+        assert volume(part) == pytest.approx(cad.volume, rel=0.02)
+        assert set(part.triangle_slots) == set(range(len(part.material_slots)))
+        assert all(
+            math.isclose(math.hypot(*part.normals[i : i + 3]), 1, abs_tol=1e-6)
+            for i in range(0, len(part.normals), 3)
+        )
+    hub = job.parts[2]
+    lamp = [i for i, s in enumerate(hub.triangle_slots) if hub.material_slots[s].name == "lamp"]
+    heights = [hub.positions_mm[3 * hub.triangles[3 * i + k] + 2] for i in lamp for k in range(3)]
+    assert min(heights) == pytest.approx(80)  # Slots follow the caller's face order.
+
+
+@pytest.mark.parametrize("chordal", [2.0, 0.1])
+def test_chordal_tolerance_holds_on_a_cylinder(chordal):
+    from build123d import Cylinder
+
+    definition = synthetic_assembly().parts[1]
+    shape = Cylinder(90, 40)
+    limits = Tolerance(chordal_mm=chordal, angular_rad=1.5)
+    part = tessellate(definition, PartShape(shape), limits)
+    worst = 0.0
+    for i in range(0, len(part.triangles), 3):
+        rows = part.triangles[i : i + 3]
+        if any(abs(part.normals[3 * t + 2]) > 1e-6 for t in rows):
+            continue  # An end cap. Its long edges lie in the flat face.
+        corners = [part.positions_mm[3 * t : 3 * t + 3] for t in rows]
+        assert all(math.hypot(*p[:2]) == pytest.approx(90, abs=1e-5) for p in corners)
+        for a, b in zip(corners, corners[1:] + corners[:1], strict=True):
+            worst = max(worst, 90 - math.hypot((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))
+    print(f"largest measured deviation {worst:.4f} mm")
+    assert 0 < worst <= chordal
+
+
+def test_pointed_and_round_shapes_have_usable_normals():
+    from build123d import Cone, Sphere, Torus
+
+    part = synthetic_assembly().parts[1]
+    for shape in (Cone(20, 0, 40), Sphere(25), Torus(40, 9)):
+        assert tessellate(part, PartShape(shape), Tolerance()).triangles  # JobPart checks them.
+
+
+def with_brep(part, path):
+    digest = "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+    artifact = SourceArtifact(role="brep", artifact_id=digest)
+    return part.model_copy(update={"artifacts": [artifact]}), digest
+
+
+def test_brep_is_loaded_only_when_its_digest_matches(tmp_path):
+    from build123d import Box, Cylinder, export_brep
+
+    part = synthetic_assembly().parts[1]
+    right, wrong = tmp_path / "right.brep", tmp_path / "wrong.brep"
+    export_brep(Box(40, 30, 20), right)
+    export_brep(Box(40, 30, 20) - Cylinder(5, 20), wrong)  # Same bounds, different part.
+    declared, digest = with_brep(part, right)
+    source = load_brep(declared, right)
+    assert source.brep_sha256 == digest
+    assert tessellate(declared, source, Tolerance()).source_brep == digest
+    assert tessellate(declared, PartShape(source.shape), Tolerance()).source_brep is None
+    with pytest.raises(ValueError, match="does not match"):
+        load_brep(declared, wrong)
+    with pytest.raises(ValueError, match="no BREP artifact"):
+        load_brep(part, right)
+    # A digest set by hand must still be the one the part declares.
+    with pytest.raises(ValueError, match="does not match"):
+        tessellate(declared, PartShape(source.shape, None, "sha256:" + "0" * 64), Tolerance())
+
+
+def test_several_slots_need_one_valid_name_per_face():
+    bracket = synthetic_assembly().parts[0]
+    shape = synthetic_shapes()[bracket.part_id, 1].shape
+    for names in (None, ["body"], ["missing"] * len(shape.faces())):
+        with pytest.raises(ValueError, match="slot"):
+            tessellate(bracket, PartShape(shape, names), Tolerance())
+
+
+def test_export_matches_the_source_assembly(blender, source, tmp_path):
+    assembly, _ = source
+    report = export_assembly(assembly, synthetic_shapes(), tmp_path / "out")
+    assert report["findings"] == [] and report["status"] == "pass"
+    assert report["instances"] == 4 and report["meshes"] == 3
+    # The far corner is only right if parent and child transforms combine in the right order.
+    hub = next(i for i in assembly.instances if i.slug.startswith("synthetic"))
+    assert world_transforms(assembly)[hub.instance_id].translation_mm != pytest.approx(
+        hub.transform.translation_mm, abs=100
+    )
+    files = {p.name for p in (tmp_path / "out").iterdir()}
+    assert files == {"job.json", "assembly.glb", "report.json", "blender.log"}
+    assert json.loads((tmp_path / "out" / "report.json").read_text("utf-8")) == report
+    assert {s["verified"] for s in report["cad_sources"]} == {False}
+
+
+def test_report_names_the_verified_brep(blender, tmp_path):
+    from build123d import export_brep
+
+    assembly, shapes = synthetic_assembly(), synthetic_shapes()
+    arm = assembly.parts[1]
+    path = tmp_path / "arm.brep"
+    export_brep(shapes[arm.part_id, 1].shape, path)
+    declared, digest = with_brep(arm, path)
+    parts = [assembly.parts[0], declared, assembly.parts[2]]
+    shapes[arm.part_id, 1] = load_brep(declared, path)
+    report = export_assembly(assembly.model_copy(update={"parts": parts}), shapes, tmp_path / "out")
+    assert report["status"] == "pass"
+    sources = {s["slug"]: (s["brep"], s["verified"]) for s in report["cad_sources"]}
+    assert sources["arm"] == (digest, True) and sources["hub"] == (None, False)
+    assert digest in (tmp_path / "out" / "job.json").read_text("utf-8")
+
+
+def failure(folder) -> dict:
+    """A failed run must say so, and must not leave a file that looks finished."""
+    assert not (folder / "assembly.glb").exists()
+    report = json.loads((folder / "report.json").read_text("utf-8"))
+    assert report["status"] == "fail" and report["job_sha256"]
+    return report
+
+
+def rewrite_output(monkeypatch, change):
+    real = bridge.run_blender
+
+    def run(*args, **kwargs):
+        export = real(*args, **kwargs)
+        export.glb.write_bytes(damaged(export.glb.read_bytes(), change))
+        return export
+
+    monkeypatch.setattr(bridge, "run_blender", run)
+
+
+def test_rejected_files_keep_a_report_but_not_the_final_name(
+    blender, source, tmp_path, monkeypatch
+):
+    assembly, _ = source
+    changes = dict((c.__name__, c) for c, _ in DAMAGE)
+    with monkeypatch.context() as patch:
+        rewrite_output(patch, changes["_zero_normals"])
+        patch.delenv("VES_GLTF_VALIDATOR_PATH", raising=False)
+        report = export_assembly(assembly, synthetic_shapes(), tmp_path / "found")
+    assert report == failure(tmp_path / "found")
+    assert "normal-length" in {f["rule"] for f in report["findings"]}
+    assert (tmp_path / "found" / "assembly.unverified.glb").is_file()
+    with monkeypatch.context() as patch:
+        rewrite_output(patch, UNREADABLE["all-normals-nan"])
+        with pytest.raises(GlbError, match="finite"):
+            export_assembly(assembly, synthetic_shapes(), tmp_path / "refused")
+    assert "finite" in failure(tmp_path / "refused")["error"]
+
+
+@pytest.mark.parametrize("change,rule", DAMAGE, ids=[d[0].__name__ for d in DAMAGE])
+def test_damage_to_blender_output_is_found(export, source, change, rule):
+    assembly, job = source
+    data = damaged(export.glb.read_bytes(), change)
+    report = check_glb(data, assembly, job, export.job_sha256)
+    assert rule in {f["rule"] for f in report["findings"]}
+
+
+@pytest.mark.parametrize("change", UNREADABLE.values(), ids=UNREADABLE.keys())
+def test_blender_output_with_values_that_are_not_finite_is_refused(export, source, change):
+    assembly, job = source
+    with pytest.raises(GlbError, match="finite"):
+        check_glb(damaged(export.glb.read_bytes(), change), assembly, job, export.job_sha256)
+
+
+def test_khronos_validator_reports_no_errors(export):
+    report = run_validator(export.glb)
+    if report is None:
+        if os.environ.get("VES_REQUIRE_BLENDER"):
+            pytest.fail("VES_GLTF_VALIDATOR_PATH is not set")
+        pytest.skip("VES_GLTF_VALIDATOR_PATH is not set")
+    assert report["issues"]["numErrors"] == 0, report["issues"]["messages"]
+
+
+def test_existing_output_is_never_overwritten(export, source):
+    before = export.glb.read_bytes()
+    with pytest.raises(FileExistsError):
+        run_blender(source[1], export.glb.parent)
+    assert export.glb.read_bytes() == before
+
+
+def test_blender_process_is_limited(blender, source, tmp_path, monkeypatch):
+    _, job = source
+    slow = tmp_path / "slow.py"
+    slow.write_text("import time\nprint('STARTED', flush=True)\ntime.sleep(60)\n")
+    with pytest.raises(BridgeError, match="exceeded"):
+        run_blender(job, tmp_path / "slow", timeout=5, worker=slow)
+    assert "exceeded" in failure(tmp_path / "slow")["error"]
+    assert "STARTED" in (tmp_path / "slow" / "blender.log").read_text("utf-8")
+
+    log = tmp_path / "stopped" / "blender.log"
+    with pytest.raises(BridgeError, match="cancelled"):
+        run_blender(
+            job,
+            tmp_path / "stopped",
+            worker=slow,
+            cancelled=lambda: "STARTED" in log.read_text("utf-8"),
+        )
+    assert "cancelled" in failure(tmp_path / "stopped")["error"]
+
+    monkeypatch.setenv("VES_API_TOKEN", "secret-for-test")
+    broken = tmp_path / "broken.py"
+    broken.write_text(
+        "import os\nprint('TOKEN', os.environ.get('VES_API_TOKEN'))\nraise ValueError('stop')\n"
+    )
+    with pytest.raises(BridgeError, match="exit code 3"):
+        run_blender(job, tmp_path / "broken", worker=broken)
+    failure(tmp_path / "broken")
+    assert "TOKEN None" in (tmp_path / "broken" / "blender.log").read_text("utf-8")
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="The memory limit is only applied on Linux")
+def test_blender_memory_is_limited(blender, source, tmp_path):
+    greedy = tmp_path / "greedy.py"
+    greedy.write_text(
+        "import importlib.util, sys\n"
+        f"spec = importlib.util.spec_from_file_location('worker', {str(bridge.WORKER)!r})\n"
+        "worker = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(worker)\n"
+        "worker.limit_memory(4096)\n"
+        "block = bytearray(5 * 1024**3)\n"
+    )
+    with pytest.raises(BridgeError, match="MemoryError"):
+        run_blender(source[1], tmp_path / "greedy", worker=greedy)
+    failure(tmp_path / "greedy")
+
+
+def test_native_crash_report_is_kept(blender, source, tmp_path):
+    crash = tmp_path / "crash.py"
+    crash.write_text("import ctypes\nctypes.string_at(0)\n")
+    with pytest.raises(BridgeError, match="exit code"):
+        run_blender(source[1], tmp_path / "crash", worker=crash)
+    failure(tmp_path / "crash")
+    if sys.platform == "linux":
+        assert (tmp_path / "crash" / "blender.crash.txt").is_file()
