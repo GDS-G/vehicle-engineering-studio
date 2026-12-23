@@ -195,15 +195,31 @@ def _merge_faces(solid: Solid) -> Solid:
         return solid
 
 
+def _outer_box(shape) -> tuple[tuple, tuple]:
+    """Low and high corner of a box that surely holds the shape. It can be larger than needed.
+
+    Shape.bounding_box can be a little too small on smooth faces.
+    """
+    box = Bnd_Box()
+    BRepBndLib.Add_s(shape.wrapped, box, False)
+    return _xyz(box.CornerMin()), _xyz(box.CornerMax())
+
+
+def _boxes_meet(first, second, margin: float = 0.0) -> bool:
+    return all(
+        a <= d + margin and c <= b + margin for a, b, c, d in zip(*first, *second, strict=True)
+    )
+
+
 class _Probe:
     """Tells whether a point is inside a solid by counting surface crossings along rays."""
 
     def __init__(self, solids: list[Solid]):
         self.parts = []
         for solid in solids:
-            box, rays = solid.bounding_box(), IntCurvesFace_ShapeIntersector()
+            rays = IntCurvesFace_ShapeIntersector()
             rays.Load(solid.wrapped, 1e-7)
-            self.parts.append((tuple(box.min), tuple(box.max), rays))
+            self.parts.append((*_outer_box(solid), rays))
 
     def holders(self, point, rng: random.Random, count: int) -> int:
         """How many of the solids contain the point."""
@@ -318,15 +334,11 @@ def _is_clean(solids: list[Solid], checked: list[Solid] = ()) -> bool:
         known = {_face_key(face) for solid in checked for face in solid.faces()}
         faces = [face for solid in solids for face in solid.faces()]
         is_new = [_face_key(face) not in known for face in faces]
-        boxes = [face.bounding_box() for face in faces]
+        boxes = [_outer_box(face) for face in faces]
         new_boxes = [box for box, new in zip(boxes, is_new, strict=True) if new]
 
         def near_new(box) -> bool:
-            return any(
-                all(a <= b + NEAR_FACE_MM for a, b in zip(box.min, other.max, strict=True))
-                and all(a <= b + NEAR_FACE_MM for a, b in zip(other.min, box.max, strict=True))
-                for other in new_boxes
-            )
+            return any(_boxes_meet(box, other, NEAR_FACE_MM) for other in new_boxes)
 
         chosen = [
             f for f, box, new in zip(faces, boxes, is_new, strict=True) if new or near_new(box)
@@ -377,15 +389,7 @@ def _shared_point(target: list[Solid], tool: list[Solid], others: list[Solid]):
     """A confirmed point inside the target and this tool but no other tool, or None."""
     rng = random.Random(CHECK_SEED)
     body, own, rest = _Probe(target), _Probe(tool), _Probe(others)
-    boxes = [solid.bounding_box() for solid in tool]
-
-    def near(face) -> bool:
-        box = face.bounding_box()
-        return any(
-            all(a <= b for a, b in zip(box.min, other.max, strict=True))
-            and all(a <= b for a, b in zip(other.min, box.max, strict=True))
-            for other in boxes
-        )
+    boxes = [_outer_box(solid) for solid in tool]
 
     def shared(point, rays: int) -> bool:
         return bool(
@@ -394,7 +398,8 @@ def _shared_point(target: list[Solid], tool: list[Solid], others: list[Solid]):
             and not rest.holders(point, rng, rays)
         )
 
-    faces = [face for solid in target for face in solid.faces() if near(face)]
+    faces = [face for solid in target for face in solid.faces()]
+    faces = [f for f in faces if any(_boxes_meet(_outer_box(f), box) for box in boxes)]
     points = (
         _points_beside(faces, rng),
         _face_points(tool, rng),

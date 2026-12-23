@@ -127,6 +127,11 @@ geometry. Placements use the assembly `Transform`, and profiles lie in its local
 
 Profiles: rectangle, circle, ellipse, polygon, or a closed chain of lines, arcs and splines.
 
+**Tried and left out: one shared point spacing for the splines of a loft.** It made a body of two crossed lofts build four times
+faster. But each loft then changes its end sections a little, so neighbouring lofts no longer meet exactly, and the check refused
+all four invented vehicle bodies at that union. Look at it again only if a real body takes more than about 400 s, and then as a
+choice for a single loft that has no neighbour.
+
 ## Limits
 
 | Limit | Value |

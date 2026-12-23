@@ -1014,6 +1014,30 @@ def test_bounds_of_smooth_lofts_are_not_too_small():
             assert bool(_combine("intersect", [body], [slab])) == found
 
 
+def test_a_point_at_the_widest_place_of_a_smooth_part_is_inside():
+    """Shape.bounding_box is 0.17 mm too small here, so the point check refused good parts."""
+    import random
+
+    from build123d import Box, Pos
+
+    from ves.cad.fit_kernel import _distance
+    from ves.cad.kernel import _outer_box, _Probe, exact_bounds
+
+    for body in reviewed_lofts():
+        low, high = exact_bounds(body)
+        outer = _outer_box(body)
+        assert all(a <= b for a, b in zip(outer[0], low, strict=True))
+        assert all(a >= b for a, b in zip(outer[1], high, strict=True))
+    wall = (Pos(low[0] - 2, 0, 0) * Box(2, 500, 500)).solid()
+    _, ((x, y, z), _) = _distance(body.wrapped, wall.wrapped)
+    assert x == pytest.approx(low[0], abs=1e-3)
+    point = (x + 0.05, y, z)
+    assert body.bounding_box().min.X > point[0]
+    probe, rng = _Probe([body]), random.Random(1)
+    assert probe.holders(point, rng, 15) == 1
+    assert probe.holders((x - 0.05, y, z), rng, 15) == 0
+
+
 def test_bounds_find_the_top_of_an_edge_wherever_it_is_sampled():
     """The same slanted cut through a cylinder, turned so that its top moves along the edge."""
     from build123d import Box, Cylinder, Pos, Rot
