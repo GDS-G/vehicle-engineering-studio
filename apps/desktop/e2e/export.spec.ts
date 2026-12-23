@@ -50,8 +50,8 @@ test('an export replaces the placeholders at the same size and place, and says w
     report: { status: 'pass', preliminary_parts: preliminary },
     ...more,
   });
-  const list = [job({}, 2), job({}), job({}), job({}), job({}, null), job({})];
-  const [good, large, damaged, wrong, , mixed] = list.map((each) => each.job_id);
+  const list = [job({}, 2), job({}), job({}), job({}), job({}, null), job({}), job({})];
+  const [good, large, damaged, wrong, , mixed, forged] = list.map((each) => each.job_id);
   const files: Record<string, { status?: number; body: Buffer } | { status: number; json: object }> = {
     [good]: { body: Buffer.from(glb(boxes)) },
     [large]: { body: Buffer.from(glb(boxes, { scale: 1.1 })) },
@@ -65,7 +65,11 @@ test('an export replaces the placeholders at the same size and place, and says w
         }),
       ),
     },
+    // The loader uses the second JSON, which links to another file.
+    [forged]: { body: Buffer.from(glb(boxes, { second: { buffers: [{ byteLength: 72, uri: '/leak.bin' }] } })) },
   };
+  const leaks: string[] = [];
+  page.on('request', (request) => request.url().includes('leak') && leaks.push(request.url()));
   await page.route('**/jobs', (route) => route.fulfill({ json: list }));
   await page.route('**/artifacts/assembly.glb', (route) => route.fulfill(files[route.request().url().split('/').at(-3)!]));
 
@@ -75,7 +79,7 @@ test('an export replaces the placeholders at the same size and place, and says w
   await page.keyboard.press('Escape');
   await page.getByRole('tab', { name: 'Jobs' }).click();
   const show = page.getByRole('button', { name: 'Show in view' });
-  await expect(show).toHaveCount(6);
+  await expect(show).toHaveCount(7);
   const placeholder = await outline(page, 'windscreen');
   await expect(page.locator('.legend')).toContainText('Placeholder solids');
 
@@ -117,11 +121,13 @@ test('an export replaces the placeholders at the same size and place, and says w
     [3, 'It is not a GLB file.'],
     [4, 'Its report does not count the preliminary parts.'],
     [5, 'The pieces of one part do not fit together.'],
+    [6, 'The file is damaged or incomplete.'],
   ] as const) {
     await show.nth(row).click();
     await expect(notice(page)).toHaveText(`The export could not be shown. ${reason}`);
     await expect(note(page)).toHaveCount(0);
   }
+  expect(leaks).toEqual([]);
 });
 
 test('several placed parts are exported by Blender and shown where the project has them', async ({ page }) => {

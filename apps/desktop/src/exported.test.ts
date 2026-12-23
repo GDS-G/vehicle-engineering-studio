@@ -18,7 +18,7 @@ const assembly = {
 } as AssemblyData;
 const SIZE = [100, 40, 10]; // Each part is a slab from its own origin to this corner, in millimetres.
 
-type Fault = { scale?: number; shift?: number; id?: string; json?: object };
+type Fault = { scale?: number; shift?: number; id?: string; json?: object; second?: object };
 const glb = ({ id = 'arm', json, ...fault }: Fault = {}) => {
   const [frame, arm] = assembly.instances.map((item) => ({ ...item, low: [0, 0, 0], high: SIZE }));
   const materials = [
@@ -85,6 +85,9 @@ test('files that are not plain exports of the revision are refused', async () =>
   new DataView(hidden.buffer).setUint32(8, hidden.length, true);
   new DataView(hidden.buffer).setUint32(12, 4, true);
   await expect(read(hidden.buffer)).rejects.toThrow('The file is damaged or incomplete.');
+  // The loader would use the second JSON.
+  const second = { buffers: [{ byteLength: 72, uri: 'http://example.com/a.bin' }] };
+  await expect(read(glb({ second }))).rejects.toThrow('The file is damaged or incomplete.');
   await expect(read(glb({ id: 'other' }))).rejects.toThrow('not in the exported revision');
   await expect(read(glb({ json: { buffers: [{ byteLength: 72, uri: 'http://example.com/a.bin' }] } }))).rejects.toThrow('links');
   await expect(read(glb({ json: { images: [{ uri: 'a.png' }] } }))).rejects.toThrow('links');

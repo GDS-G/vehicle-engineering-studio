@@ -7,10 +7,10 @@ type Box = Pick<Instance, 'instance_id' | 'parent_id' | 'transform'> & {
   /** Indices into the materials of the document. One primitive is written for each. */
   materials?: number[];
 };
-type Fault = { scale?: number; shift?: number; json?: object };
+type Fault = { scale?: number; shift?: number; json?: object; /** Changes in a second JSON chunk. */ second?: object };
 
 /** What the exporter writes for plain boxes: metres, Y up, and nested nodes that carry their instance ID. */
-export function glb(boxes: Box[], { scale = 1, shift = 0, json = {} }: Fault = {}): ArrayBuffer {
+export function glb(boxes: Box[], { scale = 1, shift = 0, json = {}, second }: Fault = {}): ArrayBuffer {
   // Two triangles for each side: the axis it faces, and the side of the box it is on.
   const corners = [0, 1, 2].flatMap((axis) =>
     [0, 1].flatMap((side) => {
@@ -50,15 +50,21 @@ export function glb(boxes: Box[], { scale = 1, shift = 0, json = {} }: Fault = {
     buffers: [{ byteLength: points.byteLength }],
     ...json,
   };
-  const text = new TextEncoder().encode(JSON.stringify(document));
-  const length = Math.ceil(text.length / 4) * 4;
-  const file = new Uint8Array(28 + length + points.byteLength).fill(0x20);
+  const texts = [document, ...(second ? [{ ...document, ...second }] : [])].map((each) => JSON.stringify(each));
+  const chunks: [number, Uint8Array][] = [
+    ...texts.map((text): [number, Uint8Array] => [0x4e4f534a, new TextEncoder().encode(text)]),
+    [0x004e4942, new Uint8Array(points.buffer)],
+  ];
+  const lengths = chunks.map(([, bytes]) => Math.ceil(bytes.length / 4) * 4);
+  const file = new Uint8Array(lengths.reduce((sum, length) => sum + 8 + length, 12)).fill(0x20);
   const view = new DataView(file.buffer);
-  const header = [0x46546c67, 2, file.length, length, 0x4e4f534a];
-  header.forEach((value, i) => view.setUint32(i * 4, value, true));
-  file.set(text, 20);
-  view.setUint32(20 + length, points.byteLength, true);
-  view.setUint32(24 + length, 0x004e4942, true);
-  file.set(new Uint8Array(points.buffer), 28 + length);
+  [0x46546c67, 2, file.length].forEach((value, i) => view.setUint32(i * 4, value, true));
+  let at = 12;
+  chunks.forEach(([type, bytes], i) => {
+    view.setUint32(at, lengths[i], true);
+    view.setUint32(at + 4, type, true);
+    file.set(bytes, at + 8);
+    at += 8 + lengths[i];
+  });
   return file.buffer;
 }
