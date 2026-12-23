@@ -310,16 +310,19 @@ within 45 degrees of it; use it for thin sheets. Another number of faces than `e
 
 | Field of `report.result.seam` | Meaning |
 | --- | --- |
-| `smallest_mm`, `largest_mm`, `largest_at_mm` | Distances from up to about 1,000 points on the chosen faces, and the place of the largest |
+| `smallest_mm`, `largest_mm`, `largest_at_mm` | Distances from at most 1,000 points, spread evenly over the chosen faces, and the place of the largest |
 | `points`, `reach_mm` | Number of points. Any place on the faces lies within `reach_mm` of one |
 | `within_limit` | `largest_mm` is at most `limit_mm`, and the parts do not overlap. Missing without a limit |
 | `reason` | Why nothing was measured. `within_limit` is then missing, never true |
 
 - The limit is the caller's. VES has no approved fit tolerance.
 - `within_limit` speaks for the measured points. A narrower dent can be missed: the true largest distance is at most
-  `largest_mm` plus `reach_mm`. On a 1,400 by 650 mm sheet `reach_mm` was 41 mm.
+  `largest_mm` plus `reach_mm`. On a 1,400 by 650 mm sheet `reach_mm` was 35 mm.
+- If `reach_mm` would be more than a quarter of the largest chosen face, nothing is measured and `reason` says so.
+- Distances are the shortest ones. A gap stated in an outline is the gap seen from the side, straight on. Where the skin
+  leans, the shortest distance at the outer skin is a little larger: 4.00 mm stated gave up to 4.09 mm on a trial door.
 - It measures from B to A only. A face of B that sticks out past A gives a large distance; swap the parts to see where A sticks out.
-- It took 5 to 17 s on a simple shell.
+- It took 8 to 26 s on a simple shell.
 
 ### Parts that are welded in reality
 

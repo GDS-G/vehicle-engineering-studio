@@ -347,13 +347,55 @@ def test_seam_points_lie_on_the_face_and_every_place_is_within_reach():
         for face in shape.faces():
             points, reach = _seam_grid([face])
             measured = [at for *_, at in points]
-            assert len(measured) > 100
+            assert 100 < len(measured) <= 1000
             assert reach < 0.2 * face.bounding_box().diagonal
             assert max(off(at, face) for at in measured) < 1e-5
             for _ in range(100):
                 place = tuple(face.position_at(rng.random(), rng.random()))
                 if off(place, face) < 1e-6:
                     assert min(math.dist(place, at) for at in measured) <= reach
+
+
+def test_seam_points_cover_a_plate_between_its_holes():
+    """The rims of 40 holes alone have more mesh nodes than there are points."""
+    from build123d import Box, Compound, Cylinder, GeomType, Pos
+
+    table = Pos(700, 325, -20) * Box(1400, 650, 40) - Pos(1100, 330, -1.5) * Cylinder(200, 3)
+    holes = [
+        Pos(30 + 45 * i, 30 + 45 * j, 5) * Cylinder(15, 20) for i in range(10) for j in range(4)
+    ]
+    plate = Pos(700, 325, 5) * Box(1400, 650, 10) - Compound(holes)
+    below = seam_of(plate, table, lambda f: f.normal_at().Z < -0.9, limit=0.05)
+    assert below.largest_mm == pytest.approx(3, abs=1e-6)
+    assert below.within_limit is False
+    assert below.reach_mm < 50
+    walls = seam_of(plate, table, lambda f: f.geom_type == GeomType.CYLINDER)
+    assert walls.points <= 1000
+    assert walls.largest_mm == pytest.approx(10, abs=1e-6)
+
+
+def test_seam_measures_a_wavy_face():
+    from build123d import Face, Vector
+
+    from ves.cad.fit_kernel import _seam_grid
+
+    grid = [
+        [Vector(10 * i, 10 * j, 4 * math.sin(1.1 * i) * math.cos(0.9 * j)) for j in range(41)]
+        for i in range(41)
+    ]
+    points, reach = _seam_grid([Face.make_surface_from_array_of_points(grid)])
+    assert 100 < len(points) <= 1000
+    assert reach < 30
+
+
+def test_seam_with_too_few_points_gives_no_answer(monkeypatch):
+    from build123d import Box, Pos
+
+    from ves.cad import fit_kernel
+
+    monkeypatch.setattr(fit_kernel, "SEAM_POINTS", 3)
+    seam = seam_of(Pos(0, 0, 10) * Box(10, 10, 10), Box(10, 10, 10), lambda f: True, limit=50)
+    assert (seam.points, seam.within_limit) == (0, None)
 
 
 def test_seam_without_points_is_never_within_the_limit(monkeypatch):

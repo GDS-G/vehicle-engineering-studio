@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
@@ -59,7 +60,7 @@ class FaceSelector(Contract):
     def check_order(self):
         if any(a > b for a, b in zip(self.minimum_mm, self.maximum_mm, strict=True)):
             raise ValueError("Face region minimum cannot exceed maximum")
-        if self.facing is not None and not any(self.facing):
+        if self.facing is not None and math.hypot(*self.facing) < 1e-6:
             raise ValueError("facing needs a direction")
         return self
 
