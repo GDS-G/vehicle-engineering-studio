@@ -4,7 +4,9 @@ Claude review, 23 December 2026 UTC. The reviewer shares a model with the author
 
 Reviewed: VES-0026 at `ff8a9b78ddc042fe9d36b3cbc221bd70983df55a`, base `88e0e2105852cc3dd53f88adab7133beb9811cd1`.
 
-**Verdict: changes requested, for G35-1 and G35-2.** The design is sound, and the body checks are good. The frame has almost no checks, and some
+**Update: pass on retest** at `4293640064daaf97314e2cdfdb36b804edd4c21e`, see the end of this file.
+
+First verdict: changes requested, for G35-1 and G35-2. The design is sound, and the body checks are good. The frame has almost no checks, and some
 blueprint values are changed without a note. The sedan test also has to pass before the merge, as the author says.
 
 ## G35-1, medium: a wrong or missing frame still gives "pass"
@@ -68,3 +70,20 @@ body. State what `hood_width` controls.
 - **Other:** the remaining generator tests, lint and the coordination check pass.
 
 Not tested: real vehicle data, traced lines over a whole body, and the wagon.
+
+## Retest at `4293640`
+
+**Verdict: pass.** G35-1 to G35-5 are fixed. The generator code is the same as at `fa82b2bf9ce565a2452ed1952ae667dee645b90e`, where the tests below ran together
+with the CAD fix from PR 38. The later commits add that fix from `main`, one checkpoint and a shorter list of limits.
+
+- 45 tests that need no CAD build pass. All eight GitHub checks pass, the sedan build included.
+- All four invented vehicles build and pass: pickup 51 checks, wagon 52, sedan 45, van 42.
+- A frame moved by 5 or 10 mm is noticed. So is a pickup frame without its six crossmembers.
+
+### G35-6, low, open: some frame damage still passes
+
+- Tubes left solid instead of hollow have about 3.4 times the metal, and no check fails.
+- A 400 mm cube cut from the rear corner of the unibody frame passes. Most losses below 2% of the frame go unnoticed.
+
+A frame "pass" therefore does not prove that the tubes are hollow or that the rear floor is complete. The author plans the fix, with these two cases as tests,
+for the next VES-0026 pull request.

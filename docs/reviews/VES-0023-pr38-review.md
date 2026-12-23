@@ -26,7 +26,7 @@ The invented sedan body, which stopped with `boolean_mismatch` before, builds in
 
 ## The shorter check between steps
 
-About 2,300 middle results, most of them deliberately bad, were given to both the short and the full check.
+About 1,860 middle results, most of them deliberately bad, were given to both the short and the full check.
 
 - The kernel's own results: both checks agree in every case.
 - Moved copies and leftover tools: the short check finds all that the full check finds.
