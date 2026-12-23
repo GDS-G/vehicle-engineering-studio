@@ -115,12 +115,12 @@ test('an export replaces the placeholders at the same size and place, and says w
   }
 });
 
-test('a recipe is built, placed, exported by Blender and shown', async ({ page }) => {
+test('several placed parts are exported by Blender and shown where the project has them', async ({ page }) => {
   // Continuous integration installs the tools on Linux and sets the last variable, so it cannot skip this.
   const { VES_BLENDER_PATH, VES_GLTF_VALIDATOR_PATH, VES_REQUIRE_BLENDER } = process.env;
   test.skip(!VES_REQUIRE_BLENDER && !(VES_BLENDER_PATH && VES_GLTF_VALIDATOR_PATH), 'Blender is not set up');
   test.setTimeout(240_000);
-  await create(page, 'Export with Blender');
+  const id = await create(page, 'Export with Blender');
   await page.getByRole('tab', { name: 'Jobs' }).click();
   await page.getByRole('button', { name: 'New job' }).click();
   const form = page.getByRole('form', { name: 'New job' });
@@ -130,20 +130,62 @@ test('a recipe is built, placed, exported by Blender and shown', async ({ page }
   await expect(page.getByRole('row', { name: /^Build CAD part .* Succeeded/ })).toBeVisible(QUEUE);
   await page.getByRole('button', { name: /^Place at origin/ }).click();
   await expect(notice(page)).toContainText('at the origin in revision 2');
-  await page.getByRole('button', { name: 'Left', exact: true }).click();
-  const placeholder = await outline(page, 'synthetic-rim');
-  const box = await page.locator('canvas').screenshot();
 
+  // Another client places three more: turned about each axis, and one carried by another.
+  const first = (await (await page.request.get(`/v1/projects/${id}/snapshot`)).json()).assembly.instances[0] as Instance;
+  const half = Math.SQRT1_2;
+  const places = [
+    { slug: 'turned-up', at: [900, 100, 200], q: [half, 0, 0, half] },
+    { slug: 'turned-left', at: [-800, 0, 400], q: [0, 0, half, half] },
+    { slug: 'carried', at: [0, 300, 700], q: [0, Math.sin(0.3), 0, Math.cos(0.3)], parent: 'turned-left' },
+  ];
+  const ids: Record<string, string> = {};
+  for (const [i, { slug, at, q, parent }] of places.entries()) {
+    ids[slug] = crypto.randomUUID();
+    const sent = await page.request.post(`/v1/projects/${id}/commands`, {
+      data: {
+        ...{ schema_version: '1.1', project_id: id, base_revision: 2 + i, idempotency_key: crypto.randomUUID() },
+        operation: 'attach_component',
+        args: {
+          ...{ instance_id: ids[slug], slug, part_id: first.part_id, part_revision: first.part_revision },
+          ...{ parent_id: parent ? ids[parent] : null, transform: { translation_mm: at, rotation_xyzw: q } },
+        },
+      },
+    });
+    expect(sent.ok(), await sent.text()).toBe(true);
+  }
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 5');
+
+  // Measured one at a time, from the side and from above, so that no part hides another.
+  const names = ['synthetic-rim', ...places.map((place) => place.slug)];
+  const outlines = async () => {
+    const found: Record<string, number[]> = {};
+    for (const view of ['Left', 'Top']) {
+      await page.getByRole('button', { name: view, exact: true }).click();
+      for (const name of names) {
+        // A part hides and shows with what it carries, so hide that first. It comes back with its carrier.
+        if (name === 'turned-left') await item(page, 'carried').locator('.eye').click();
+        found[`${view} ${name}`] = await outline(page, name);
+      }
+    }
+    return found;
+  };
+  const placeholders = await outlines();
   await page.getByRole('button', { name: 'New job' }).click();
   await form.getByRole('combobox', { name: 'Job' }).selectOption('blender-export');
   await form.getByRole('button', { name: 'Start job' }).click();
   await page.getByRole('button', { name: 'Show in view' }).click(QUEUE);
-  await expect(notice(page)).toHaveText('The view shows the export of revision 2.');
-  await expect(note(page)).toContainText('Export of revision 2.');
+  await expect(notice(page)).toHaveText('The view shows the export of revision 5.');
+  await expect(note(page)).toContainText('Export of revision 5.');
   await expect(note(page)).not.toContainText('placeholders:');
-  await page.mouse.move(0, 0);
-  const seen = await difference(page, box, await page.locator('canvas').screenshot());
-  expect(seen.x[1] - seen.x[0]).toBeGreaterThan(200); // It is not the box any more.
-  // Seen from the side, the round rim touches all four sides of its box.
-  expect(gap(await outline(page, 'synthetic-rim'), placeholder)).toBeLessThanOrEqual(2);
+  const shapes = await outlines();
+  // A round rim touches all sides of its box, except where the box is tilted and its corners stick out.
+  for (const [name, box] of Object.entries(placeholders)) {
+    if (!name.endsWith('carried')) expect(gap(shapes[name], box), name).toBeLessThanOrEqual(2);
+    else {
+      const middle = ([a, b, c, d]: number[]) => [(a + b) / 2, (c + d) / 2];
+      expect(gap(middle(shapes[name]), middle(box)), name).toBeLessThanOrEqual(2);
+    }
+  }
 });

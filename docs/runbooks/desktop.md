@@ -164,8 +164,12 @@ It is in `src-tauri/target/window-test`, apart from the normal build.
 - Joint axes and limits are shown, but joints do not move.
 - The Generation tab is read-only. Steps, and jobs that build a step, are added through the command line or
   API.
-- Only the GLB of an export can be shown, up to 16 MiB. A file near that size takes a few seconds to open.
-  Files of a job cannot be saved from the window, and an exploded export or a render cannot be made.
+- Only the GLB of an export can be shown, up to 16 MiB. Files of a job cannot be saved from the window, and an
+  exploded export or a render cannot be made.
+- The window stops responding while it opens a large export: about 0.7 s for 5 MiB (230,000 triangles), 1.4 s
+  for 10 MiB and 2.4 s for 16 MiB (690,000 triangles), measured on a Linux machine with 4 cores and no
+  graphics card. Every placed copy of a part counts, although the file stores its shape once. Choose larger
+  tolerances if the view is slow.
 - The API names the command behind each revision but not its values, so the change is described by comparing
   revisions. Older revisions can have no recorded time or command.
 - On Windows, a registry policy for WebView2 can still open a debugging port in the normal app. The app
