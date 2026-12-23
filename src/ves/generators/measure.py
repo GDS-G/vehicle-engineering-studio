@@ -7,6 +7,7 @@ This stands in for the solid fit checks planned for ves.cad and can be replaced 
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -46,7 +47,18 @@ def measure(request: dict, folder: Path, timeout_s: float) -> dict:
     if code != 0:
         tail = log_path.read_text("utf-8", "replace").strip().splitlines()[-1:]
         raise CadError("worker_crashed", f"Measuring failed: {tail[0] if tail else 'no output'}")
-    return json.loads((folder / "measure-result.json").read_text("utf-8"))
+    result = json.loads((folder / "measure-result.json").read_text("utf-8"))
+    if result.get("program") != _program():
+        raise CadError(
+            "wrong_program",
+            "The measuring process ran another copy of this program. It starts without PYTHONPATH, "
+            "so install this copy in the Python environment that you use",
+        )
+    return result
+
+
+def _program() -> str:
+    return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 
 def _mesh_points(shape) -> list[tuple[float, float, float]]:
@@ -177,7 +189,9 @@ def run(request: dict) -> dict:
 def main() -> int:
     folder = Path.cwd()
     request = json.loads((folder / "measure-request.json").read_text("utf-8"))
-    (folder / "measure-result.json").write_text(json.dumps(run(request), indent=1), "utf-8")
+    (folder / "measure-result.json").write_text(
+        json.dumps(run(request) | {"program": _program()}, indent=1), "utf-8"
+    )
     return 0
 
 

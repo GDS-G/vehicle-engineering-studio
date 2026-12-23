@@ -117,9 +117,22 @@ The body is what two lofts share: the side outline carried across the car, and t
 along it at the width of the plan outline. The drawings do not show everything, so these stay
 assumptions and are listed in the report:
 
-- a section keeps its shape along the car, scaled to the plan width, and blends into the next one;
-- hood and roof fall towards the sides as the section shows it;
+- below the belt a section keeps its shape along the car, scaled to the plan width, and blends into
+  the next one;
+- pillars and roof keep the width of the nearest section that shows them; a section through hood or
+  trunk does not change them;
+- the roof falls towards the sides as the cabin section shows it, hood and trunk as their own
+  sections show it, or by 60 mm without one;
 - without a plan outline, nose and tail are rounded by a fixed amount.
+
+Sections through hood, cabin and trunk give the best result; one through the cabin is enough. If the
+side outline would fold over itself with the falls and roundings of the other views, the body is
+left out and the report says where a section is needed.
+
+A windshield or rear window traced across the centre is made even: both halves get their mean. The
+glass is cut only where the side outline slopes, so a lower edge that reaches below the hood or trunk
+does not cut a groove into them. The report states both under the assumptions, as well as places
+where the smooth side line leaves the straight one by more than 20 mm between two distant points.
 
 The body is one closed solid with a 30 mm wall, wheel arches, housings and window openings. In
 ladder vehicles it carries its own floor. In unibody vehicles the floor is part of the frame.
@@ -150,11 +163,13 @@ beside each size.
 | The middle of each extra line lies on the body | 5 mm |
 | Windshield base, roof peak and A-pillar base lie on the body | 3 mm |
 | Feature lines and the hood edge lie on the body, halfway between sections | 5 mm |
-| The middle of each window and each traced opening is open | 40 mm |
+| The middle of each window and each traced opening is open | 40 mm, or 80% of the way to its edge |
+| Left and right half of a window traced across the centre | 15 mm |
 | Distance from the points of each traced outline to the body, on average | 2 mm |
 | The same, at the farthest point; `at` says where it lies | 10 mm |
 | Wall of the body along the sides and roof, and from outside into nose and tail | at least 20 mm |
 | Material between two traced openings of the same view | at least 20 mm |
+| Pillar between a windshield or rear window and the next side opening | at least 20 mm |
 | Frame, body and tyres do not touch or overlap | gap above 0 |
 | Control: a tyre moved into the frame, and one moved into the body, is reported | 1000 mm³ |
 
@@ -163,10 +178,14 @@ part or step was left out for missing data; `left_out` names what is needed. Onl
 code 0.
 
 `not_measured` counts the places on a line that could not be measured, for example beside a wheel
-arch. A line without any measured place makes the result `incomplete`.
+arch or within 45 mm of an opening. A line without any measured place makes the result `incomplete`.
+An outline that has lost more than three quarters of its places shows `not_measured` instead of an
+average, which happens to the cabin section of a car with doors down to the sill. There is no skin
+to compare, so the overall result can still be `pass`.
 
 Outlines are compared at the points of the drawing, not at the reduced points used for building.
-Beside a windshield or rear window the pillar is measured. Not compared: the lowest part of the side
+Beside a windshield or rear window the pillar is measured. Where a door takes the widest place of the
+plan outline, the body is compared above or below it, at the width that the section gives. Not compared: the lowest part of the side
 outline, where the body is open below; the plan outline beside wheel arches; and sections above the
 bottom of the side windows. A section is compared at the width of the plan outline.
 
@@ -176,8 +195,7 @@ have straight faces with a section at each bend, and follow the smoothed line wi
 
 Not checked: feature lines within 250 mm of the nose and tail or beside a wheel arch, waves next to
 an extra line, the ends of extra lines, steering and suspension travel, engine and seat space, door
-edges, material between openings seen in different views (for example the windshield pillar), and
-likeness to a drawing beyond the traced outlines.
+edges, and likeness to a drawing beyond the traced outlines.
 
 ## Known limits
 

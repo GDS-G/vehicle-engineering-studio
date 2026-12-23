@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_right
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 
@@ -26,18 +27,26 @@ from ves.generators.curves import (
     through,
 )
 from ves.generators.inputs import Inputs, MissingInput
-from ves.outline import chords
+from ves.outline import chords, crossing
 
 Flat = tuple[float, float]
-MOST_POINTS = 180  # Of one side section. A whole recipe may hold 4096 points.
+Place = tuple[float, float, float]
+PILLAR_REACH = 400.0  # A side opening further behind the glass leaves more than a pillar.
+CUT_MARGIN = 45.0  # Nothing is measured this close to an opening.
+MOST_POINTS = 120  # Of one side section. The whole recipe may hold 4096 points.
 RUN_TOLERANCE = 1.0  # The curve through the chosen points stays this close to the traced ones.
 STATIONS = 32  # As many as a recipe allows; even ones, because uneven ones make a loft bulge.
 ACROSS = 9
-HEIGHTS = 12
+HEIGHTS = 14
 SHARE_ERROR = 1e-12
 BESIDE = 45.0  # Both volumes reach this far past the body.
 SNAP = 300.0  # A window line moves to a corner of the outline within this distance.
-END_BLEND = 700.0  # The rounding of the nose and tail fades out over this length.
+END_BLEND = 700.0  # The rounding of the nose and tail fades out over at least this length.
+CROWN_MM = 60.0  # Hood and trunk fall this far to the side when no section shows them,
+DECK = 0.92  # measured at this share of the largest half width.
+PILLAR_BLEND = 150.0  # Height over which the width passes from the lower body to the pillars.
+GAP_MM = 300.0  # Between traced points further apart, the smooth line is compared
+SAG_MM = 20.0  # with the straight one, and a larger difference is named.
 
 
 def _smooth(t: float) -> float:
@@ -114,16 +123,19 @@ class Wall:
 
     x: float
     widest: float
+    reach: float  # Height up to which the section shows the side.
     width: Curve  # Height to half width, as a share of the widest place.
     drop: float  # How far the roof falls from the centre to its edge.
     edge: float  # Half width of the roof at that edge.
     power: float
 
     def fall(self, y: float) -> float:
-        return self.drop * (abs(y) / self.edge) ** self.power
+        out = abs(y) / self.edge
+        return self.drop * (out**self.power if out < 1 else 1 + self.power * (out - 1))
 
 
-def wall(points: list[Flat], x: float) -> Wall:
+def wall(points: list[Flat], x: float, rail: Flat | None = None) -> Wall:
+    """`rail` is the edge of the roof. Without it the roof starts where the line turns inward."""
     line = [points[0]]
     for p in points[1:]:
         if math.dist(p, line[-1]) > 1:
@@ -135,6 +147,8 @@ def wall(points: list[Flat], x: float) -> Wall:
         if z1 - z0 < y0 - y1:
             end = max(i, 1)
             break
+    if rail is not None:
+        end = min(range(len(line)), key=lambda i: math.dist(line[i], rail))
     # Of several half widths at one height only the largest shows from outside.
     side: list[Flat] = []
     for y, z in line[: end + 1]:
@@ -159,17 +173,24 @@ def wall(points: list[Flat], x: float) -> Wall:
         [p[0] for p in reversed(roof)], [p[1] for p in reversed(roof)], edge / 2
     )
     power = math.log(min(max(half / drop, 0.13), 0.35)) / math.log(0.5)
-    return Wall(x, size, width, drop, edge, power)
+    return Wall(x, size, zs[-1], width, drop, edge, power)
 
 
-def _heights(walls: list[Wall], low: float, high: float) -> list[float]:
+def _heights(traced: Traced) -> list[float]:
     """A few heights through which a spline follows every section, closest where they bend."""
-    chosen = spread(low, high, 1, 6, 6)
-    tries = spread(low, high, 10, 2, 400)
+    low, high = traced.low - 100, traced.high + 100
+    chosen, tries = spread(low, high, 1, 6, 6), spread(low, high, 10, 2, 400)
+    wanted = {}
+    for w in traced.walls:
+        # Above the outline there is no body, so only the shape below it counts.
+        wanted[w.x] = {z: traced.wanted(w.x, z) for z in tries if z < traced.top(w.x) + 30}
     while len(chosen) < HEIGHTS:
-        curves = [(w, spline(chosen, [w.width(z) for z in chosen])) for w in walls]
-        free = [z for z in tries if min(abs(z - c) for c in chosen) >= 35]
-        off = {z: max(abs(w.width(z) - c(z)) * w.widest for w, c in curves) for z in free}
+        off = {}
+        for x, widths in wanted.items():
+            curve = spline(chosen, [traced.wanted(x, z) for z in chosen])
+            for z, width in widths.items():
+                if min(abs(z - c) for c in chosen) >= 30:
+                    off[z] = max(off.get(z, 0.0), abs(width - curve(z)))
         chosen = sorted([*chosen, max(off, key=off.get)])
     return chosen
 
@@ -232,18 +253,54 @@ class Traced:
         ]
         return min(found), max(found)
 
-    def _mix(self, x: float, value) -> float:
+    @cached_property
+    def _kinds(self) -> tuple[list[Wall], list[Wall], list[Wall]]:
+        """Sections through the roof, and the lower ones ahead of them and behind them."""
+        highest = max(w.reach for w in self.walls)
+        level = min(self.belt + (highest - self.belt) / 2, highest)
+        roofs = [w for w in self.walls if w.reach >= level]
+        low = [w for w in self.walls if w.reach < level]
+        middle = math.fsum(w.x for w in roofs) / len(roofs)
+        return roofs, [w for w in low if w.x > middle], [w for w in low if w.x <= middle]
+
+    def _mix(self, walls: list[Wall], x: float, value) -> float:
         """A section's value, blended smoothly between the stations of the sections."""
-        walls = self.walls
         i = bisect_right([w.x for w in walls], x) - 1
         if i < 0 or i == len(walls) - 1:
             return value(walls[max(i, 0)])
         share = _smooth((x - walls[i].x) / (walls[i + 1].x - walls[i].x))
         return value(walls[i]) * (1 - share) + value(walls[i + 1]) * share
 
+    def _roof(self, x: float) -> float:
+        """1 where the outline is as high as the roof, 0 where it is no higher than the belt."""
+        middle = min(self._kinds[0], key=lambda w: abs(w.x - x)).x
+        above = max(self.top(middle) - self.belt, 1.0)
+        return min(max((self.top(x) - self.belt) / above, 0.0), 1.0)
+
     def wanted(self, x: float, z: float) -> float:
-        """Half width from the outlines."""
-        return self.plan(x) * self._mix(x, lambda w: w.width(z))
+        """Half width from the outlines.
+
+        Below the belt a section follows the plan outline. Pillars and roof keep the width of the
+        nearest section that shows them; one through hood or trunk says nothing about them.
+        """
+        plan, roofs, high = self.plan(x), self._kinds[0], self._roof(x)
+        above = _smooth((z - self.belt) / PILLAR_BLEND)
+
+        def one(w: Wall) -> float:
+            own = w.width(z) * plan
+            if w not in roofs:
+                # Beside the cabin the side runs on into the pillars, without the rounded edge.
+                missing = max(
+                    _smooth((z - w.reach) / PILLAR_BLEND),
+                    high * _smooth((z - w.reach) / PILLAR_BLEND + 1),
+                )
+                roof = min(roofs, key=lambda r: abs(r.x - w.x))
+                return own * (1 - missing) + one(roof) * missing if missing else own
+            # At nose and tail the plan is narrower than the roof, which ends before them.
+            kept = w.width(z) * min(self.plan(w.x), 1.2 * plan)
+            return own * (1 - above) + kept * above
+
+        return self._mix(self.walls, x, one)
 
     @cached_property
     def _rows(self) -> list[Curve]:
@@ -277,14 +334,32 @@ class Traced:
         return _shares([(self.width(middle, z), z) for z in self.heights])
 
     def fall(self, x: float, y: float) -> float:
-        return self._mix(x, lambda w: w.fall(y))
+        """How far the top at y lies below the centre: that of the roof, or of hood or trunk."""
+        roofs, ahead, behind = self._kinds
+        roof = self._roof(x)
+        found = roof * self._mix(roofs, x, lambda w: w.fall(y)) if roof else 0.0
+        if roof < 1:
+            deck = ahead if x > roofs[len(roofs) // 2].x else behind
+            if deck:
+                low = self._mix(deck, x, lambda w: w.fall(y))
+            else:
+                # Not the plan at x: at the nose it shrinks fast, and the outline would fold.
+                low = CROWN_MM * (abs(y) / (DECK * self.half)) ** 2
+            found += (1 - roof) * low
+        return found
+
+    @cached_property
+    def _blends(self) -> tuple[float, float]:
+        """Lengths of the rounded ends, long enough that the outline never folds over itself."""
+        out = ((self.half + BESIDE) / self.half) ** 2
+        return tuple(max(END_BLEND, 2 * bow * out) for bow in self.bows)
 
     def moved(self, x: float, z: float, y: float) -> Flat:
         """A point of the side outline at the distance y from the centre plane."""
         share = _smooth((z - self.low) / (0.4 * (self.high - self.low)))
         front, rear = ((y / self.half) ** 2 * bow for bow in self.bows)
-        ahead = _smooth(1 - (self.nose - x) / END_BLEND)
-        behind = _smooth(1 - (x - self.tail) / END_BLEND)
+        ahead = _smooth(1 - (self.nose - x) / self._blends[0])
+        behind = _smooth(1 - (x - self.tail) / self._blends[1])
         return x - front * ahead + rear * behind, z - share * self.fall(x, y)
 
     def upper(self, x: float, y: float) -> float:
@@ -292,8 +367,8 @@ class Traced:
         front, rear = ((y / self.half) ** 2 * bow for bow in self.bows)
         at = x
         for _ in range(12):
-            ahead = _smooth(1 - (self.nose - at) / END_BLEND)
-            behind = _smooth(1 - (at - self.tail) / END_BLEND)
+            ahead = _smooth(1 - (self.nose - at) / self._blends[0])
+            behind = _smooth(1 - (at - self.tail) / self._blends[1])
             at = x + front * ahead - rear * behind
         return self.top(at) - self.fall(at, y)
 
@@ -314,6 +389,28 @@ class Traced:
         edge = self.width(x, rail)
         middle = 0.55 * edge
         return [*points, (edge, rail), (middle, self.upper(x, middle)), (0.0, top)]
+
+
+def assumed_section(body: BodyShape, x: float) -> list[Flat]:
+    rail, centre = body.at("roof_rail", x), body.at("centre", x)
+    crown = (0.55 * rail[0], centre[1] - 0.3 * (centre[1] - rail[1]))
+    return [*(body.at(n, x) for n in FEATURE_LINES[:-1]), crown, centre]
+
+
+def _sags(ring: list[Flat], runs: list[list[Flat]]) -> list[tuple[Flat, Flat, float]]:
+    """Wide gaps between traced points where the smooth line leaves the straight one."""
+    fine, found = [p for run in runs for p in chords(run)], []
+    for a, b in zip(ring, [*ring[1:], ring[0]], strict=True):
+        size = math.dist(a, b)
+        if size < GAP_MM:
+            continue
+        first, last = (min(range(len(fine)), key=lambda i: math.dist(fine[i], p)) for p in (a, b))
+        between = fine[first : last + 1] if first <= last else fine[first:] + fine[: last + 1]
+        ux, uz = (b[0] - a[0]) / size, (b[1] - a[1]) / size
+        away = [abs((x - a[0]) * uz - (z - a[1]) * ux) for x, z in between]
+        if away and max(away) > SAG_MM:
+            found.append((a, b, max(away)))
+    return found
 
 
 def read(bp: Blueprint, inputs: Inputs, body: BodyShape) -> Traced:
@@ -350,19 +447,28 @@ def read(bp: Blueprint, inputs: Inputs, body: BodyShape) -> Traced:
     if walls:
         inputs.assume(
             "section_between_stations",
-            "The section keeps its shape and follows the plan width; the roof's fall towards the "
-            "side is kept too",
+            "Below the belt a section keeps its shape and follows the plan width; pillars and roof "
+            "keep their width",
             "No view shows the section elsewhere",
             "text",
         )
     else:
         x = (body.windshield[1][0] + body.cab_end) / 2
-        crown = [(0.55 * body.at("roof_rail", x)[0], 0.0)]
-        rail, centre = body.at("roof_rail", x), body.at("centre", x)
-        crown = [(crown[0][0], centre[1] - 0.3 * (centre[1] - rail[1]))]
-        lines = [body.at(n, x) for n in FEATURE_LINES[:-1]]
-        walls = [wall([*lines, *crown, centre], x)]
+        walls = [wall(assumed_section(body, x), x, body.at("roof_rail", x))]
         inputs.assume("section", "The assumed feature lines in the middle of the cabin", SHAPE, "")
+
+    belt = body.at("glass_base", body.windshield[1][0])[1]
+    if all(w.reach < belt + 0.3 * (high - belt) for w in walls):
+        x = (body.windshield[1][0] + body.cab_end) / 2
+        walls.append(wall(assumed_section(body, x), x, body.at("roof_rail", x)))
+        inputs.assume("roof_section", "The assumed feature lines in the middle of the cabin", SHAPE)
+    for a, b, away in _sags(ring, runs):
+        inputs.assume(
+            f"side_line_near_{(a[0] + b[0]) / 2:.0f}",
+            round(away, 1),
+            f"The smooth line leaves the straight one between two points {math.dist(a, b):.0f} mm "
+            "apart; add points there or mark a corner",
+        )
 
     # Near the ends the plan outline turns across the vehicle. There the side volume follows it.
     def reach(sign: int) -> float:
@@ -392,7 +498,7 @@ def read(bp: Blueprint, inputs: Inputs, body: BodyShape) -> Traced:
             knots.append(Knot(x, w))
             last = x
     found = bends if side.corners is not None else corner_points + bends
-    return Traced(
+    traced = Traced(
         ring=ring,
         runs=runs,
         fine=[chords(r) for r in runs],
@@ -402,14 +508,15 @@ def read(bp: Blueprint, inputs: Inputs, body: BodyShape) -> Traced:
         tail=tail,
         low=low,
         high=high,
-        heights=_heights(sorted(walls, key=lambda w: w.x), low - 100, high + 100),
+        heights=[],
         xs=spread(tail - 60, nose + 60, 1, STATIONS, STATIONS),
         half=half,
         plan=through(knots),
         walls=sorted(walls, key=lambda w: w.x),
-        belt=body.at("glass_base", body.windshield[1][0])[1],
+        belt=belt,
         bows=bows,
     )
+    return replace(traced, heights=_heights(traced), _levels={})
 
 
 def reshape(inputs: Inputs, body: BodyShape) -> BodyShape:
@@ -489,6 +596,15 @@ def volumes(traced: Traced, name: str, inset: float = 0.0) -> list[dict]:
             return round(x, 4), round(-z, 4)
 
         placed = [[at(p) for p in run] for run in runs]
+        line = [p for run in placed for p in (chords(run) if len(run) > 2 else run)[:-1]]
+        if (place := crossing(line, True)) is not None:
+            raise MissingInput(
+                "body",
+                [
+                    f"a section near x = {place[0]:.0f}: with the falls and roundings taken from "
+                    f"the other views, the side outline folds over itself at y = {y:.0f}"
+                ],
+            )
         profile = {
             "kind": "curve",
             "start": placed[0][0],
@@ -521,6 +637,58 @@ def volumes(traced: Traced, name: str, inset: float = 0.0) -> list[dict]:
     ]
 
 
+@dataclass(frozen=True)
+class Cut:
+    """An opening as cut: its outline in (x, z) or (y, z), and from where to where along x."""
+
+    view: str
+    ring: list[Flat]
+    rear: float
+    front: float
+
+    def near(self, point, margin: float) -> bool:
+        x, y, z = point
+        if not self.rear - margin < x < self.front + margin:
+            return False
+        return clearance((x if self.view == "side" else y, z), self.ring) < margin
+
+
+def symmetric(ring: list[Flat]) -> list[Flat]:
+    """A hand-traced outline across the centre plane, with both halves made equal.
+
+    Each point moves halfway to the mirrored line. The left half is then mirrored.
+    """
+    mirrored = [(-y, z) for y, z in ring]
+    even = []
+    for p in ring:
+        _, near = _nearest(p, mirrored)
+        even.append(((p[0] + near[0]) / 2, (p[1] + near[1]) / 2))
+    crossings = [i for i in range(len(even)) if (even[i - 1][0] >= 0) != (even[i][0] >= 0)]
+    if len(crossings) != 2:
+        return ring
+    left = []
+    for i in range(len(even)):
+        a, b = even[i - 1], even[i]
+        if (a[0] >= 0) != (b[0] >= 0):
+            left.append((0.0, a[1] + (b[1] - a[1]) * a[0] / (a[0] - b[0])))
+        if b[0] >= 0:
+            left.append(b)
+    first = next(i for i in range(len(left)) if left[i][0] == 0 and left[i - 1][0] == 0)
+    left = left[first:] + left[:first]
+    return left + [(-y, z) for y, z in reversed(left[1:-1])]
+
+
+def _glass_foot(traced: Traced, head: float, sign: int) -> Flat:
+    """Where the outline leaves the glass for hood or trunk, seen from the upper edge."""
+    x, z = head, traced.top(head)
+    while traced.tail + 50 < x < traced.nose - 50:
+        ahead = x + 10 * sign
+        if z - traced.top(ahead) < 1.5 and z < traced.belt + 100:
+            break
+        x, z = ahead, traced.top(ahead)
+    return x, z
+
+
 def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str]]:
     """A prism for each traced opening, and the views that need no assumed window any more."""
     made, views, traced = [], set(), body.traced
@@ -536,36 +704,72 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str]]
         wide = traced.half + 80
         if line.view == "side":
             made.append(steps.along_y(step, points, -wide, wide))
+            body.cuts.append(Cut("side", points, traced.tail, traced.nose))
             at = (a, traced.width(a, b), b)
         elif line.view == "plan":
             inputs.skip(step, ["an opening in the side, front or rear view"])
             continue
         else:
             front = line.view == "front"
+            sign = 1 if front else -1
             glass = body.windshield if front else body.backlight
             end = traced.nose + 100 if front else traced.tail - 100
             place = traced.front(b) if front else traced.rear(b)
-            deep = 300 if front else -300
             window = glass and b > glass[0][1]
-            stop = glass[1][0] - deep / 2 if window else place - deep
-            made.append(steps.along_x(step, points, end, stop))
+            stop = glass[1][0] - sign * 150 if window else place - sign * 300
+            if window:
+                # Cut from the end of the vehicle, a low edge would leave a groove in the deck.
+                foot, level = _glass_foot(traced, glass[1][0], sign)
+                end = foot + sign * 10
+                hidden = level - min(p[1] for p in points)
+                if hidden > 0:
+                    points = [(y, max(z, level + 1)) for y, z in points]
+                    points = [p for i, p in enumerate(points) if p != points[i - 1]]
+                    if hidden > 5:
+                        inputs.assume(
+                            f"{step}_hidden",
+                            round(hidden, 1),
+                            "The outline reaches this far below the hood or trunk in front of it. "
+                            f"The glass is cut only as far as x = {foot:.0f}, where the slope of "
+                            "the side outline turns",
+                        )
+            sides = [points]
             if min(p[0] for p in points) >= 0 and a > 60:
-                mirrored = [(-y, z) for y, z in reversed(points)]
-                made.append(steps.along_x(f"{step}-right", mirrored, end, stop))
+                sides.append([(-y, z) for y, z in reversed(points)])
+            else:
+                even = symmetric(points)
+                mirrored = [(-y, z) for y, z in points]
+                body.uneven[step] = max(_nearest(p, mirrored)[0] for p in points)
+                if body.uneven[step] > 0.05:
+                    inputs.assume(
+                        f"{step}_evened",
+                        round(body.uneven[step], 1),
+                        "Largest difference between the left and right half; their mean is used",
+                    )
+                points, a = even, 0.0
+                sides = [points]
+            for ring, suffix in zip(sides, ("", "-right"), strict=False):
+                made.append(steps.along_x(step + suffix, ring, end, stop))
+                body.cuts.append(Cut("front", ring, *sorted((end, stop))))
             at = (place, a, b)
             if not window:
                 views.discard(line.view)
-                body.openings[step] = at
-                continue
-        views.add(line.view)
         body.openings[step] = at
+        body.room[step] = -clearance((a, b), points)
+        if line.view == "side" or window:
+            views.add(line.view)
     return made, views
 
 
-def comparison(bp: Blueprint, body: BodyShape) -> dict[str, dict[str, tuple]]:
-    """Places on each traced outline that the built body must meet, as traced."""
+def comparison(
+    bp: Blueprint, body: BodyShape, clear: Callable[[Place], bool]
+) -> dict[str, dict[str, Place | None]]:
+    """Places on each traced outline that the built body must meet, as traced.
+
+    None stands for a place that an opening, an arch or a rounded end removes.
+    """
     traced = body.traced
-    found: dict[str, dict[str, tuple]] = {"side": {}}
+    found: dict[str, dict[str, Place | None]] = {"side": {}}
     glass = [g for g in (body.windshield, body.backlight) if g]
     for i, (x, z) in enumerate(traced.ring):
         if z < traced.floor_line + 40:
@@ -575,39 +779,105 @@ def comparison(bp: Blueprint, body: BodyShape) -> dict[str, dict[str, tuple]]:
             # The window is open in the middle, so the pillar beside it is measured.
             y = body.at("roof_rail", x)[0] - 35
         at = traced.moved(x, z, y)
-        found["side"][str(i)] = (at[0], y, at[1])
+        place = (at[0], y, at[1])
+        # The rounded ends are part of the side outline, and no arch reaches its top.
+        found["side"][str(i)] = None if in_opening(body, place) else place
     for line in bp.traced("silhouette", "plan").values():
         found["plan"] = {}
         for i, (x, y) in enumerate(line.points):
+            low, high = traced.bottom(x) + 40, traced.left_points(x)[8][1]
             heights = [traced.low + (traced.belt - traced.low) * k / 40 for k in range(8, 41)]
-            z = max(heights, key=lambda z: traced.width(x, z))
-            if traced.bottom(x) + 40 < z < traced.left_points(x)[8][1]:
-                found["plan"][str(i)] = (x, y, z)
+            widths = {z: traced.wanted(x, z) for z in heights if low < z < high}
+            if not widths:
+                continue
+            # Where an opening takes the widest place, the section gives the width beside it.
+            widest = max(widths.values())
+            places = [
+                (x, y * w / widest, z)
+                for z, w in sorted(widths.items(), key=lambda item: -item[1])
+                if w > 0.9 * widest
+            ]
+            found["plan"][str(i)] = next((p for p in places if clear(p)), None)
     for name, line in bp.traced("section").items():
         size = max(p[0] for p in line.points)
         share = traced.plan(line.x) / size
         for i, (y, z) in enumerate(line.points):
             if traced.bottom(line.x) + 40 < z < min(traced.belt, traced.left_points(line.x)[8][1]):
-                found.setdefault(name, {})[str(i)] = (line.x, y * share, z)
+                place = (line.x, y * share, z)
+                found.setdefault(name, {})[str(i)] = place if clear(place) else None
     return found
 
 
-def apart(first: list[Flat], second: list[Flat]) -> float:
-    """Least distance between two closed lines with straight pieces; 0 where they meet."""
+def in_opening(body: BodyShape, point: Place) -> bool:
+    return any(cut.near(point, CUT_MARGIN) for cut in body.cuts)
 
-    def to_piece(p: Flat, a: Flat, b: Flat) -> float:
+
+def pillars(body: BodyShape) -> dict[str, tuple[float, float]]:
+    """Least material between a window at the front or rear and the next side opening.
+
+    At each height the skin is followed from the centre of the glass round to the side. Found for
+    each window: the length of skin that stays, and the height.
+    """
+    traced, found = body.traced, {}
+    ends = {"windshield": (body.windshield, -1), "backlight": (body.backlight, 1)}
+    sides = [c for c in body.cuts if c.view == "side"]
+    for name, (glass, inward) in ends.items():
+        if glass is None:
+            continue
+        (foot, low), (head, high) = glass
+        cuts = [c for c in body.cuts if c.view == "front" and c.rear < (foot + head) / 2 < c.front]
+        for z in spread(low + 20, high - 20, 40, 2, 30) if cuts and sides else ():
+            line = []
+            for i in range(int((abs(head - foot) + PILLAR_REACH) / 4)):
+                x = foot + inward * 4 * i
+                if traced.top(x) <= z:
+                    continue
+                inner, outer = 0.0, traced.width(x, z)
+                if traced.upper(x, outer) < z:
+                    for _ in range(20):
+                        y = (inner + outer) / 2
+                        inner, outer = (y, outer) if traced.upper(x, y) > z else (inner, y)
+                line.append((x, outer, z))
+            kept, length, glazed = [], 0.0, False
+            for i, point in enumerate(line):
+                if any(c.near(point, 0) for c in cuts):
+                    glazed, length = True, 0.0
+                elif any(c.near(point, 0) for c in sides):
+                    if glazed:
+                        kept.append(length)
+                    break
+                elif i:
+                    length += math.dist(point, line[i - 1])
+            if kept and kept[0] < found.get(name, (math.inf, 0.0))[0]:
+                found[name] = (kept[0], z)
+    return found
+
+
+def _nearest(p: Flat, ring: list[Flat]) -> tuple[float, Flat]:
+    """Distance to a closed line with straight pieces, and the place on it."""
+    best = (math.inf, ring[0])
+    for a, b in zip(ring, [*ring[1:], ring[0]], strict=True):
         dx, dy = b[0] - a[0], b[1] - a[1]
         size = dx * dx + dy * dy
         t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / size if size else 0.0
         t = min(max(t, 0.0), 1.0)
-        return math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)
+        at = (a[0] + t * dx, a[1] + t * dy)
+        best = min(best, (math.dist(p, at), at))
+    return best
 
-    def inside(p: Flat, ring: list[Flat]) -> bool:
-        found = False
-        for a, b in zip(ring, [*ring[1:], ring[0]], strict=True):
-            if (a[1] > p[1]) != (b[1] > p[1]):
-                found ^= p[0] < a[0] + (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1])
-        return found
+
+def clearance(p: Flat, ring: list[Flat]) -> float:
+    """Distance to a closed line, negative inside it."""
+    inside = False
+    for a, b in zip(ring, [*ring[1:], ring[0]], strict=True):
+        if (a[1] > p[1]) != (b[1] > p[1]):
+            inside ^= p[0] < a[0] + (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1])
+    away = _nearest(p, ring)[0]
+    return -away if inside else away
+
+
+def apart(first: list[Flat], second: list[Flat]) -> float:
+    """Least distance between two closed lines with straight pieces; 0 where they meet."""
 
     def turn(a: Flat, b: Flat, c: Flat) -> float:
         return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
@@ -617,11 +887,5 @@ def apart(first: list[Flat], second: list[Flat]) -> float:
         for c, d in pieces[1]:
             if turn(a, b, c) * turn(a, b, d) < 0 and turn(c, d, a) * turn(c, d, b) < 0:
                 return 0.0
-    if inside(first[0], second) or inside(second[0], first):
-        return 0.0
-    return min(
-        to_piece(p, a, b)
-        for ring, other in ((first, pieces[1]), (second, pieces[0]))
-        for p in ring
-        for a, b in other
-    )
+    least = [clearance(p, second) for p in first] + [clearance(p, first) for p in second]
+    return max(min(least), 0.0)

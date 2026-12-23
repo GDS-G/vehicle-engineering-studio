@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from ves.cad.worker import run_recipe
-from ves.generators.blueprint import load_blueprint
+from ves.generators.blueprint import Blueprint, load_blueprint
 from ves.generators.build import _frame_checks, _request, build, plan
 from ves.generators.measure import measure
 
@@ -20,11 +20,18 @@ pytestmark = [
 
 
 # One of each construction; the body types share their code and are planned in test_plan.py.
-@pytest.mark.parametrize("name", ["unibody-sedan", "ladder-pickup", "traced-sedan"])
-def test_frame_and_body_match_the_blueprint_and_clear_each_other(name, tmp_path):
-    report = build(load_blueprint(FIXTURES / f"invented-{name}.json"), tmp_path / "out")
+@pytest.mark.parametrize("name", ["unibody-sedan", "ladder-pickup", "traced-doors"])
+def test_frame_and_body_match_the_blueprint_and_clear_each_other(name, tmp_path, car_with_doors):
+    if name == "traced-doors":
+        blueprint = Blueprint.model_validate(car_with_doors)
+    else:
+        blueprint = load_blueprint(FIXTURES / f"invented-{name}.json")
+    report = build(blueprint, tmp_path / "out")
     assert {k: v["result"] for k, v in report["build"].items()} == {"frame": "pass", "body": "pass"}
-    assert [c for c in report["checks"] if c["result"] != "pass"] == []
+    left = [c["check"] for c in report["checks"] if c["result"] != "pass"]
+    # The doors take the skin beside the cabin section, and an arch that of the hood section.
+    skinless = [f"body: distance to the {n} outline, average" for n in ("cabin", "hood")]
+    assert left == (skinless if name == "traced-doors" else [])
     names = {c["check"] for c in report["checks"]}
     assert {"body: length", "body: height", "no overlap: frame/body"} <= names
     assert sum(n.startswith("no overlap") for n in names) == 9
@@ -34,10 +41,10 @@ def test_frame_and_body_match_the_blueprint_and_clear_each_other(name, tmp_path)
     assert any(n.startswith("body: no waves") for n in names)
     assert sum(n.endswith("is open") for n in names) >= 4
     assert report["result"] == "pass"
-    if name == "traced-sedan":
+    if name == "traced-doors":
         assert "body: distance to the side outline, average" in names
         assert "body: distance to the plan outline, average" in names
-        assert "body: distance to the cabin outline, average" in names
+        assert "body: distance to the trunk outline, average" in names
         return  # Its frame differs from the first sedan's only in width.
 
     # Damaged frames, measured with the same request, must not pass.

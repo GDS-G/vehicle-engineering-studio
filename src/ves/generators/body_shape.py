@@ -22,7 +22,7 @@ from ves.generators.inputs import Inputs, MissingInput
 from ves.outline import chords
 
 if TYPE_CHECKING:
-    from ves.generators.outlines import Traced
+    from ves.generators.outlines import Cut, Traced
 
 REGIONS = {
     "underside": ("rocker", "rocker"),
@@ -73,7 +73,9 @@ class BodyShape:
         default_factory=dict
     )  # On the skin.
     accents: dict[str, list[tuple[float, float, float]]] = field(default_factory=dict)  # Crests.
-
+    cuts: list[Cut] = field(default_factory=list)  # Traced openings.
+    room: dict[str, float] = field(default_factory=dict)  # From their middle to their edge.
+    uneven: dict[str, float] = field(default_factory=dict)  # Openings traced across the centre.
     traced: Traced | None = None  # Set when a side outline shapes the body.
 
     def at(self, name: str, x: float) -> tuple[float, float]:
