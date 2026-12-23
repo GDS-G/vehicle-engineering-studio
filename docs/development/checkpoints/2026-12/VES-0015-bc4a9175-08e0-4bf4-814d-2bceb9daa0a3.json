@@ -1,0 +1,35 @@
+{
+  "task_id": "VES-0015",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "Lead integration of the core parent into main.",
+    "Contains only VES-0024, PR 25 at 03b5aa3aad6dd294a8da09cdeb584b925aa374cb: back up, verify and restore a project store. It passed independent review."
+  ],
+  "design_refs": [
+    "docs/runbooks/backup.md"
+  ],
+  "tests": [
+    {
+      "command": "Merged tree: CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "J25-1, low: verify-backup reports some damaged records, such as unreadable job rows, as good"
+  ],
+  "next_action": "Merge into main when CI passes. VES-0020 starts when VES-0022 releases contracts/ and jobs.py.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "bc4a9175-08e0-4bf4-814d-2bceb9daa0a3",
+  "timestamp_utc": "2026-12-23T07:07:01.523221+00:00",
+  "branch": "claude/core/parent",
+  "source_sha": "8d932a258266404f954882b04374a6d7425fe549",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

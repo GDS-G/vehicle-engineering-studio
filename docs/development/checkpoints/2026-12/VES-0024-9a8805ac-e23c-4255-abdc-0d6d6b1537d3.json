@@ -1,0 +1,62 @@
+{
+  "task_id": "VES-0024",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Added ves backup, ves verify-backup and ves restore. One zip file with a manifest and digests; restore writes only to a new or empty folder; damaged stores need --allow-damaged. No contract, API or service.py change.",
+  "design_refs": [
+    "Work M12-02-a",
+    "docs/runbooks/backup.md",
+    "docs/adr/007-durable-jobs.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/test_backup.py, first versions",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Three test mistakes, and one real fault: a damaged zip trailer gave a raw Invalid argument error. All fixed"
+    },
+    {
+      "command": "pytest tests/test_backup.py, 12 runs",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "32 passed in each run on Linux"
+    },
+    {
+      "command": "6,000 randomly damaged backups through verify_backup",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "5,687 refused with backup_invalid; 313 accepted with identical contents"
+    },
+    {
+      "command": "pytest, all test files",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "384 passed, 42 skipped on Linux; no Blender here"
+    },
+    {
+      "command": "ruff, format, contract check, doctor",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    }
+  ],
+  "risks": [
+    "Not yet verified on Windows",
+    "Digests detect damage, not tampering",
+    "On a disk without hard links a kill in the last step can leave an empty file"
+  ],
+  "next_action": "Read CI, then VES_Foundation_Review reviews the pull request into claude/core/parent.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "9a8805ac-e23c-4255-abdc-0d6d6b1537d3",
+  "timestamp_utc": "2026-12-23T06:58:45.206630+00:00",
+  "branch": "claude/core/ves-0024-store-backup",
+  "source_sha": "3698b751a581d123e433216659735820013b1600",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

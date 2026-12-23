@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import math
+import random
 from importlib.metadata import PackageNotFoundError, version
+from itertools import chain
 from pathlib import Path
 
 from build123d import (
@@ -15,6 +17,7 @@ from build123d import (
     GeomType,
     Location,
     Plane,
+    Shape,
     Solid,
     Transition,
     Vector,
@@ -24,8 +27,23 @@ from build123d import (
     import_brep,
     import_step,
 )
-from OCP.BRepAlgoAPI import BRepAlgoAPI_Check
-from OCP.gp import gp_Quaternion, gp_Trsf, gp_Vec
+from OCP.BRepAdaptor import BRepAdaptor_Surface
+from OCP.BRepAlgoAPI import (
+    BRepAlgoAPI_Check,
+    BRepAlgoAPI_Common,
+    BRepAlgoAPI_Cut,
+    BRepAlgoAPI_Fuse,
+)
+from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
+from OCP.BRepClass import BRepClass_FaceClassifier
+from OCP.BRepGProp import BRepGProp
+from OCP.BRepTools import BRepTools
+from OCP.collections import List_TopoDS_Shape
+from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d, gp_Quaternion, gp_Trsf, gp_Vec
+from OCP.GProp import GProp_GProps
+from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
+from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
+from OCP.TopAbs import TopAbs_IN
 
 from ves.cad.recipe import Recipe, recipe_digest
 from ves.cad.report import TOLERANCES, CadError
@@ -33,6 +51,15 @@ from ves.cad.report import TOLERANCES, CadError
 MAX_FACES = 5000
 MIN_VOLUME_MM3 = 1e-6
 STEP_TIMESTAMP = "1970-01-01T00:00:00"  # Fixed so that it never adds digest noise.
+VOLUME_PRECISION = 1e-12
+MERGE_VOLUME_RELATIVE = 1e-8
+MERGE_BOUNDS_MM = 1e-5
+CHECK_SEED = 22
+CHECK_VOLUME_POINTS = 1000
+CHECK_FACE_POINTS = 300
+CHECK_MIN_FACE_POINTS = 4
+CHECK_OFFSET_MM = 0.0137
+CHECK_CONFIRM_RAYS = 15
 
 
 def location(transform) -> Location:
@@ -111,12 +138,177 @@ def _sweep(step) -> Solid:
     return Solid.sweep(face, path, transition=Transition.RIGHT)
 
 
-def _union(solids: list[Solid]) -> list[Solid]:
-    return solids if len(solids) == 1 else list(solids[0].fuse(*solids[1:]).solids())
+def _solid_volume(solid: Solid) -> float:
+    """Adaptive integration: the default one is up to 0.04% off on some trimmed curved solids."""
+    props = GProp_GProps()
+    BRepGProp.VolumeProperties_s(solid.wrapped, props, VOLUME_PRECISION, False, False)
+    return props.Mass()
 
 
 def _volume(solids: list[Solid]) -> float:
-    return sum(s.volume for s in solids)
+    return sum(_solid_volume(s) for s in solids)
+
+
+def _merge_faces(solid: Solid) -> Solid:
+    """Join split faces on a copy; keep the unmerged solid unless the merge changed nothing else.
+
+    The merge step can break sphere and torus faces, and it edits the shapes it is given.
+    """
+    try:
+        copy = BRepBuilderAPI_Copy(solid.wrapped).Shape()
+        merge = ShapeUpgrade_UnifySameDomain(copy, True, True, True)
+        merge.AllowInternalEdges(False)
+        merge.Build()
+        merged = Compound([Shape.cast(merge.Shape())]).solids()
+        if len(merged) != 1 or not merged[0].is_valid:
+            return solid
+        old, new = solid.bounding_box(), merged[0].bounding_box()
+        shift = max(
+            abs(a - b) for a, b in zip((*old.min, *old.max), (*new.min, *new.max), strict=True)
+        )
+        change = abs(_solid_volume(merged[0]) / _solid_volume(solid) - 1)
+        return merged[0] if change <= MERGE_VOLUME_RELATIVE and shift <= MERGE_BOUNDS_MM else solid
+    except Exception:  # any kernel failure here only costs the optional merge
+        return solid
+
+
+class _Probe:
+    """Tells whether a point is inside a solid by counting surface crossings along rays."""
+
+    def __init__(self, solids: list[Solid]):
+        self.parts = []
+        for solid in solids:
+            box, rays = solid.bounding_box(), IntCurvesFace_ShapeIntersector()
+            rays.Load(solid.wrapped, 1e-7)
+            self.parts.append((tuple(box.min), tuple(box.max), rays))
+
+    def holders(self, point, rng: random.Random, count: int) -> int:
+        """How many of the solids contain the point."""
+        return sum(
+            all(a <= v <= b for a, v, b in zip(low, point, high, strict=True))
+            and 2 * sum(self._odd(rays, point, rng) for _ in range(count)) > count
+            for low, high, rays in self.parts
+        )
+
+    @staticmethod
+    def _odd(rays, point, rng: random.Random) -> bool:
+        direction = gp_Dir(*(rng.gauss(0, 1) for _ in range(3)))
+        rays.Perform(gp_Lin(gp_Pnt(*point), direction), 0, 1e7)
+        hits = sorted(rays.WParameter(i) for i in range(1, rays.NbPnt() + 1))
+        return sum(b - a > 1e-7 for a, b in zip([-1.0, *hits], hits, strict=False)) % 2 == 1
+
+
+def _bounds_points(solids: list[Solid], rng: random.Random):
+    """Points spread through each solid's bounds."""
+    for solid in solids:
+        box = solid.bounding_box()
+        for _ in range(max(50, CHECK_VOLUME_POINTS // len(solids))):
+            yield tuple(rng.uniform(a, b) for a, b in zip(box.min, box.max, strict=True))
+
+
+def _face_points(solids: list[Solid], rng: random.Random):
+    """Pairs of points just inside and just outside each face."""
+    faces = [f for s in solids for f in s.faces()]
+    wanted = max(CHECK_MIN_FACE_POINTS, CHECK_FACE_POINTS // max(1, len(faces)))
+    for face in faces:
+        u0, u1, v0, v1 = BRepTools.UVBounds_s(face.wrapped)
+        surface, found = BRepAdaptor_Surface(face.wrapped), 0
+        for _ in range(wanted * 5):
+            u, v = rng.uniform(u0, u1), rng.uniform(v0, v1)
+            if BRepClass_FaceClassifier(face.wrapped, gp_Pnt2d(u, v), 1e-7).State() != TopAbs_IN:
+                continue
+            at, du, dv = gp_Pnt(), gp_Vec(), gp_Vec()
+            surface.D1(u, v, at, du, dv)
+            normal = du.Crossed(dv)
+            if normal.Magnitude() < 1e-12:
+                continue
+            normal.Normalize()
+            for side in (-CHECK_OFFSET_MM, CHECK_OFFSET_MM):
+                moved = at.Translated(normal.Multiplied(side))
+                yield moved.X(), moved.Y(), moved.Z()
+            found += 1
+            if found == wanted:
+                break
+
+
+def _check_boolean(op: str, target: list[Solid], tools: list[Solid], result: list[Solid]) -> bool:
+    """Compare points of the result with the inputs; return whether target and tools overlap.
+
+    The kernel can return a valid solid of the wrong shape, for example from two equal rings.
+    """
+    if any(not s.is_valid for s in result):
+        raise CadError("invalid_solid", "The kernel reports an invalid solid")
+    rng = random.Random(CHECK_SEED)
+    first, second, after = _Probe(target), _Probe(tools), _Probe(result)
+    overlap, both, count, wrong = False, False, 0, []
+
+    def agrees(point, rays: int) -> bool:
+        nonlocal overlap, both
+        a, b = (bool(p.holders(point, rng, rays)) for p in (first, second))
+        both = a and b
+        overlap = overlap or (both and rays == CHECK_CONFIRM_RAYS)
+        expected = {"union": a or b, "cut": a and not b, "intersect": a and b}[op]
+        # A count of two means overlapping solids that the kernel failed to join.
+        return after.holders(point, rng, rays) == int(expected)
+
+    inputs = [*target, *tools]
+    # The result's own faces show stray or missing pieces that points on the inputs can miss.
+    points = (_bounds_points(inputs, rng), _face_points(inputs, rng), _face_points(result, rng))
+    for point in chain(*points):
+        count += 1
+        # One ray can graze an edge, so a difference counts only if a vote of fresh rays repeats it.
+        if not agrees(point, 1) and not agrees(point, CHECK_CONFIRM_RAYS):
+            wrong.append(point)
+        elif not overlap and both:
+            agrees(point, CHECK_CONFIRM_RAYS)
+    if wrong:
+        where = ", ".join(f"{v:.3f}" for v in wrong[0])
+        raise CadError(
+            "boolean_mismatch",
+            f"The {op} result disagrees with its inputs at {len(wrong)} of {count} "
+            f"sample points, first at ({where}) mm",
+        )
+    return overlap
+
+
+def _is_clean(solids: list[Solid]) -> bool:
+    return BRepAlgoAPI_Check(Compound(solids).wrapped, True, True).IsValid()
+
+
+def _combine(op: str, target: list[Solid], tools: list[Solid]) -> list[Solid]:
+    """One Boolean straight from the kernel, without changing the input shapes."""
+    call = {"union": BRepAlgoAPI_Fuse, "cut": BRepAlgoAPI_Cut, "intersect": BRepAlgoAPI_Common}[
+        op
+    ]()
+    arguments, others = List_TopoDS_Shape(), List_TopoDS_Shape()
+    for solid in target:
+        arguments.Append(solid.wrapped)
+    for solid in tools:
+        others.Append(solid.wrapped)
+    call.SetArguments(arguments)
+    call.SetTools(others)
+    call.SetNonDestructive(True)
+    call.Build()
+    if not call.IsDone():
+        raise CadError("kernel_error", f"The kernel could not complete the {op}")
+    plain = list(Compound([Shape.cast(call.Shape())]).solids())
+    merged = [_merge_faces(s) for s in plain]
+    # Merging can drop a vertex where two solids touch, which then reads as an intersection.
+    return merged if len(merged) < 2 or _is_clean(merged) else plain
+
+
+def _union(solids: list[Solid]) -> list[Solid]:
+    if len(solids) == 1:
+        return solids
+    result = _combine("union", solids[:1], solids[1:])
+    _check_boolean("union", solids[:1], solids[1:], result)
+    return result
+
+
+def _removes_material(target: list[Solid], tools: list[Solid]) -> bool:
+    left = [part for body in target for part in _combine("cut", [body], tools)]
+    overlap = _check_boolean("cut", target, tools, left)
+    return overlap or _volume(target) - _volume(left) > MIN_VOLUME_MM3
 
 
 def _boolean(step, bodies) -> list[Solid]:
@@ -125,28 +317,31 @@ def _boolean(step, bodies) -> list[Solid]:
         return _union([*target, *(s for name in step.tools for s in bodies[name])])
     if step.op == "cut":
         tools = [s for name in step.tools for s in bodies[name]]
-        result = [part for body in target for part in body.cut(*tools).solids()]
+        result = [part for body in target for part in _combine("cut", [body], tools)]
     else:
         result = target
         for name in step.tools:
+            before = result
             result = [
                 part
-                for body in result
+                for body in before
                 for tool in bodies[name]
-                for common in body.intersect(tool) or []
-                for part in common.solids()
+                for part in _combine("intersect", [body], [tool])
             ]
+            _check_boolean("intersect", before, bodies[name], result)
+    if step.op == "cut":
+        overlap = _check_boolean("cut", target, tools, result)
+        removed = _volume(target) - _volume(result)
+        for name in step.tools:
+            touches = (
+                overlap or removed > MIN_VOLUME_MM3
+                if len(step.tools) == 1
+                else _removes_material(target, bodies[name])
+            )
+            if not touches:
+                raise CadError("no_effect", f"Cut tool {name} does not touch {step.target}")
     if not result:
         raise CadError("empty_result", f"The {step.op} left no solid")
-    if step.op == "cut":
-        for name in step.tools:
-            if not any(
-                common.volume > MIN_VOLUME_MM3
-                for body in target
-                for tool in bodies[name]
-                for common in body.intersect(tool) or []
-            ):
-                raise CadError("no_effect", f"Cut tool {name} does not touch {step.target}")
     return result
 
 
@@ -213,10 +408,10 @@ def check_solids(solids: list[Solid]):
         raise CadError("too_complex", f"The step has {faces} faces; the limit is {MAX_FACES}")
     if any(not s.is_valid for s in solids):
         raise CadError("invalid_solid", "The kernel reports an invalid solid")
-    if any(s.volume < MIN_VOLUME_MM3 for s in solids):
+    if any(_solid_volume(s) < MIN_VOLUME_MM3 for s in solids):
         raise CadError("invalid_solid", "The step has a solid with no positive volume")
     # is_valid accepts some self-intersecting sweeps, so run the Boolean argument checker too.
-    if not BRepAlgoAPI_Check(Compound(solids).wrapped, True, True).IsValid():
+    if not _is_clean(solids):
         raise CadError("self_intersection", "The solid intersects itself or another solid")
 
 
@@ -249,7 +444,7 @@ def measure(shape) -> dict:
     if not solids:
         raise CadError("empty_result", "No solid was found")
     volume = _volume(solids)
-    centers = [(s.volume, s.center()) for s in solids]
+    centers = [(_solid_volume(s), s.center()) for s in solids]
     box = shape.bounding_box()
     return {
         "valid": bool(shape.is_valid) and all(s.is_valid for s in solids),
