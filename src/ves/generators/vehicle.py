@@ -30,6 +30,7 @@ from ves.generators.blueprint import (
 )
 from ves.generators.build import GeneratorError
 from ves.generators.export import ASSEMBLY, GLB, export
+from ves.generators.outlines import OUTSIDE
 from ves.outline import Outline, curve, half_widths
 
 REPORT_VERSION = "ves.generators.vehicle-report.v1"
@@ -70,6 +71,12 @@ STEPS = {
     "tunnel": "the tunnel is",
 }
 NEEDED = ("body_type", "wheelbase", "front_overhang", "rear_overhang", "body_width", "height")
+OVERHANG_MM = 10.0  # A drawing this close to a written overhang agrees with it.
+OWN_SHARE = 0.95  # Of the time limit. The rest is for whoever stops the build at the limit.
+UNPLANNED = (
+    "The outlines could not be made into a body. Check that the side and plan outlines show the "
+    "whole vehicle at the right scale, and that no line crosses itself"
+)
 GLASS_SLOPE = 0.36  # 20 degrees. A hood is flatter, a windshield steeper.
 Flat = tuple[float, float]
 Progress = Callable[[str, int, int], None]
@@ -164,33 +171,33 @@ def _one_each(used: list[tuple[str, Outline]]) -> tuple[list[tuple[str, Outline]
 def _overhangs(spec: VehicleSpec, ends: Flat | None) -> tuple[dict[str, float], list[dict]]:
     """Both overhangs. Length and wheelbase stay as written, and the overhangs give way."""
     front, rear = spec.front_overhang_mm, spec.rear_overhang_mm
-    if spec.length_mm is None or spec.wheelbase_mm is None:
-        return {"front_overhang": front, "rear_overhang": rear}, []
-    both, given = spec.length_mm - spec.wheelbase_mm, None not in (front, rear)
-    if given and abs(front + rear - both) <= SUM_TOLERANCE_MM:
-        return {"front_overhang": front, "rear_overhang": rear}, []
-    ratio = None
-    if ends is not None and min(ends) > 0:
-        ratio = ends[0] / sum(ends)
-    elif given:
-        ratio = front / (front + rear)
-    found = []
-    if given:
-        by = "in the ratio of the side outline" if ends else "in their own ratio"
-        way = "lengthened" if both > front + rear else "shortened"
-        detail = (
-            f"The length is {spec.length_mm:g} mm, but wheelbase plus overhangs give "
-            f"{spec.wheelbase_mm + front + rear:g} mm. The overhangs were {way} to fit, {by}"
-        )
-        found.append({"subject": "length", "detail": detail})
-    elif ratio is None:
-        # One of them follows from the other; without either the split stays unknown.
-        front, rear = (
-            front if front is not None else rear and both - rear,
-            rear if rear is not None else front and both - front,
-        )
-        return {"front_overhang": front, "rear_overhang": rear}, []
-    return {"front_overhang": both * ratio, "rear_overhang": both * (1 - ratio)}, found
+    written, found = {"front": front, "rear": rear}, []
+    if spec.length_mm is not None and spec.wheelbase_mm is not None:
+        both = spec.length_mm - spec.wheelbase_mm
+        if None not in (front, rear) and abs(front + rear - both) > SUM_TOLERANCE_MM:
+            ratio = ends[0] / sum(ends) if ends else front / (front + rear)
+            by = "in the ratio of the side outline" if ends else "in their own ratio"
+            way = "lengthened" if both > front + rear else "shortened"
+            detail = (
+                f"The length is {spec.length_mm:g} mm, but wheelbase plus overhangs give "
+                f"{spec.wheelbase_mm + front + rear:g} mm. The overhangs were {way} to fit, {by}"
+            )
+            found.append({"subject": "length", "detail": detail})
+            return {"front_overhang": both * ratio, "rear_overhang": both * (1 - ratio)}, found
+        if front is None and rear is None and ends:
+            front, rear = (both * end / sum(ends) for end in ends)
+        elif rear is None and front is not None and front < both:
+            rear = both - front
+        elif front is None and rear is not None and rear < both:
+            front = both - rear
+    for name, drawn in zip(written, ends or (), strict=False):
+        if written[name] is not None and abs(written[name] - drawn) > OVERHANG_MM:
+            detail = (
+                f"The {name} overhang is {written[name]:g} mm, but the side outline shows "
+                f"{drawn:.0f} mm; the written size is used"
+            )
+            found.append({"subject": f"{name}-overhang", "detail": detail})
+    return {"front_overhang": front, "rear_overhang": rear}, found
 
 
 def project_blueprint(spec: VehicleSpec, outlines: list[Outline], slug: str) -> Blueprint:
@@ -208,6 +215,8 @@ def project_blueprint(spec: VehicleSpec, outlines: list[Outline], slug: str) -> 
     ends = None
     if ring is not None:
         ends = max(x for x, _ in ring) - half, -half - min(x for x, _ in ring)
+        if min(ends) <= 0:
+            ends = None  # Drawn at a wrong scale or place. The quick check says so.
     overhangs, found = _overhangs(spec, ends)
     conflicts += found
     # What is not written is measured on the outlines, where they show it.
@@ -216,7 +225,7 @@ def project_blueprint(spec: VehicleSpec, outlines: list[Outline], slug: str) -> 
         measured["ground_clearance"] = max(min(z for _, z in ring), 1.0)
         measured["height"] = max(z for _, z in ring)
         measured["length"] = max(x for x, _ in ring) - min(x for x, _ in ring)
-        if spec.length_mm is None and min(ends) > 0:
+        if spec.length_mm is None and ends:
             measured |= {"front_overhang": ends[0], "rear_overhang": ends[1]}
     if (plan := silhouettes.get("plan")) is not None:
         measured["body_width"] = 2 * max(y for _, y in half_widths(plan.points, plan.corners))
@@ -251,7 +260,7 @@ def project_blueprint(spec: VehicleSpec, outlines: list[Outline], slug: str) -> 
             "reason": "The side view shows no width",
         }
 
-    if ring is not None and spec.wheelbase_mm is not None:
+    if ends and spec.wheelbase_mm is not None:
         glass, basis = _glass(ring, True), "derived"
         if glass is None:
             top, basis = _top(ring), "proposed"
@@ -324,6 +333,8 @@ def _missing(part: str, step: str, names: Iterable[str]) -> list[Item]:
             text = f"The size of the frame rails is not known, so {consequence}"
         elif name == "tunnel_half_width":
             text = f"The width of the floor tunnel is not known, so {consequence}"
+        elif name == OUTSIDE:
+            text = f"The outline does not lie on the body, so {consequence}"
         elif name in CALLED:
             text = f"The {CALLED[name]} is not given, so {consequence}"
         elif field == SIDE:
@@ -358,6 +369,8 @@ def _conflict_item(conflict: Conflict) -> Item:
         ("height", "height_mm"),
         ("side", SIDE),
         ("plan", PLAN),
+        ("front-overhang", "front_overhang_mm"),
+        ("rear-overhang", "rear_overhang_mm"),
         ("front-track", "front_track_mm"),
         ("rear-track", "rear_track_mm"),
     ):
@@ -381,6 +394,8 @@ def _measured_items(blueprint: Blueprint) -> list[Item]:
         text = f"Windshield from {foot.z:.0f} to {head.z:.0f} mm above the ground"
         if foot.basis == "derived":
             text += ", found on the side outline by its slope"
+            if any(not line.corners for line in blueprint.traced("silhouette", "side").values()):
+                text += ". Mark the corners at the glass to place it exactly"
             items.append(_item("measured_from_outline", text, SIDE))
         elif foot.basis == "proposed":
             text += ". The side outline shows no clear windshield, so a plain proportion is used"
@@ -411,6 +426,22 @@ def _assumption_items(parts: dict[str, dict]) -> list[Item]:
 # Checking and building.
 
 
+def _misplaced(blueprint: Blueprint) -> Item | None:
+    """A side outline that does not reach past both axles was drawn at a wrong scale or place."""
+    wheelbase = blueprint.size("wheelbase")
+    for line in blueprint.traced("silhouette", "side").values():
+        xs = [x for x, _ in line.points]
+        if wheelbase and not (max(xs) > 0 and min(xs) < -wheelbase):
+            half = wheelbase / 2
+            text = (
+                f"The side outline runs from {max(xs) + half:.0f} to {min(xs) + half:.0f} mm, but "
+                f"the axles lie at {half:.0f} and {-half:.0f} mm, so it does not cover both. "
+                "Check its scale, and that its origin lies midway between the axles"
+            )
+            return _item("outline_misplaced", text, SIDE, "body")
+    return None
+
+
 def _basic_gaps(blueprint: Blueprint) -> list[Item]:
     """What the body cannot do without."""
     names = [
@@ -421,9 +452,10 @@ def _basic_gaps(blueprint: Blueprint) -> list[Item]:
     glass = [blueprint.coordinate(p, "x") for p in ("windshield_base", "a_pillar_top")]
     # Without the wheelbase no place can be named; that is its own item.
     unplaced = None in glass and blueprint.size("wheelbase") is not None
-    if blueprint.size("ground_clearance") is None or unplaced:
+    misplaced = _misplaced(blueprint)
+    if not misplaced and (blueprint.size("ground_clearance") is None or unplaced):
         names.append("ground_clearance")
-    return _missing("body", "body", names)
+    return [misplaced] * bool(misplaced) + _missing("body", "body", names)
 
 
 def _other_gaps(blueprint: Blueprint) -> list[Item]:
@@ -440,26 +472,29 @@ def _other_gaps(blueprint: Blueprint) -> list[Item]:
 def _planned(blueprint: Blueprint) -> builder.Plan:
     try:
         return builder.plan(blueprint)
-    except (ValueError, ArithmeticError, StopIteration, IndexError) as error:
-        raise GeneratorError(
-            "cannot_be_planned",
-            f"The body cannot be planned from these outlines: {str(error)[:300] or 'no reason'}",
-        ) from error
+    except (ValueError, ArithmeticError, StopIteration, LookupError) as error:
+        raise GeneratorError("cannot_be_planned", UNPLANNED) from error
 
 
 def quick_check(blueprint: Blueprint, plan: bool = False) -> VehicleCheck:
-    """Without `plan` in a moment; the assumptions are then not complete."""
+    """What a build would lack. Only with `plan` are the assumptions complete."""
     basic = _basic_gaps(blueprint)
     missing = basic + _other_gaps(blueprint)
     conflicts = [_conflict_item(c) for c in find_conflicts(blueprint)]
     assumptions, left_out, buildable = _measured_items(blueprint), missing, not basic
-    if plan and buildable:
-        made = _planned(blueprint)
-        buildable = "body" in made.recipes
-        left_out = _left_out(made.left_out())
-        assumptions += _assumption_items(made.record()["parts"])
-        # A reason that only planning finds, such as an outline that folds over itself.
-        missing = missing + [i for i in left_out if i not in missing]
+    if buildable:
+        # Planning takes well under a second. Without it a build could start that must fail.
+        try:
+            made = _planned(blueprint)
+        except GeneratorError as error:
+            missing = [_item(error.code, error.message, SIDE, "body"), *missing]
+            buildable = False
+        else:
+            buildable = "body" in made.recipes
+            left_out = _left_out(made.left_out())
+            if plan:
+                assumptions += _assumption_items(made.record()["parts"])
+            missing = missing + [i for i in left_out if i not in missing]
     return VehicleCheck(
         buildable=buildable,
         missing=missing,
@@ -491,14 +526,16 @@ def build_vehicle(
     A part that fails is reported, and the others are still written. Only what makes a build
     impossible from the start is refused.
     """
+    # The caller stops everything at timeout_s. Finished parts must be written before that.
+    timeout_s *= OWN_SHARE
     deadline = time.monotonic() + timeout_s
     builder.check_purpose(blueprint)
     if gaps := _basic_gaps(blueprint):
         raise GeneratorError("missing_input", " ".join(f"{i.sentence}." for i in gaps)[:1000])
     builder.check_output(blueprint, output)
-    progress("Planning the parts", 0, 5)
     made = _planned(blueprint)
     total = len(made.recipes) + 3
+    progress("Planning the parts", 0, total)
     if "body" not in made.recipes:
         items = _left_out(made.left_out())
         raise GeneratorError("nothing_to_build", " ".join(f"{i.sentence}." for i in items)[:1000])
@@ -657,6 +694,18 @@ def _report(blueprint: Blueprint, record: dict) -> dict:
         for part, data in record["parts"].items()
         for c in data["changed"]
     ]
+    # The record counts lengths from the front axle, the project from the middle of the axles.
+    middle = (blueprint.size("wheelbase") or 0.0) / 2
+    for m in record["moved_to_written_sizes"]:
+        shift = middle if m["place"] in ("nose", "tail") else 0.0
+        size = CALLED.get(m["size"], m["size"].replace("_", " "))
+        text = (
+            f"{m['outline'].replace('-', ' ')}, {m['place']}: drawn at "
+            f"{_number(m['drawn_mm'] + shift)} mm, moved to {_number(m['used_mm'] + shift)} mm "
+            f"to meet the written {size} (scale {m['scale']:.4f})"
+        )
+        field = PLAN if m["view"] == "plan" else SIDE
+        changed.append(_item("moved_to_written_size", text, field, "body").model_dump())
     assumed = _measured_items(blueprint) + _assumption_items(record["parts"])
     return {
         "schema_version": REPORT_VERSION,
@@ -687,12 +736,12 @@ def summary(report: dict) -> dict:
     rank = {"fail": 0, "not_measured": 1, "pass": 2}
     found["checks"] = sorted(found["checks"], key=lambda c: rank[c["result"]])
     found["shortened"] = {}
-    for key in ("assumptions", "changed", "conflicts", "checks"):
-        size = len(json.dumps(found, ensure_ascii=False).encode())
+    for key in ("assumptions", "changed", "conflicts", "left_out", "checks"):
+        size = len(json.dumps(found))  # As the job writes it, with escaped letters.
         if size <= SUMMARY_BYTES:
             break
         items = found[key]
-        own = len(json.dumps(items, ensure_ascii=False).encode())
+        own = len(json.dumps(items))
         share = max(1 - (size - SUMMARY_BYTES) / max(own, 1), 0.0)
         kept = math.floor(len(items) * share * 0.9)
         found[key] = items[:kept]

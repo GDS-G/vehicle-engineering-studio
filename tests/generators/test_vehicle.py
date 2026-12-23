@@ -1,6 +1,7 @@
 """From a studio project to a vehicle: the five functions of the vehicle-build job."""
 
 import json
+import math
 import struct
 import tempfile
 from pathlib import Path
@@ -76,7 +77,7 @@ def test_tyre_sizes_are_never_assumed():
     made = builder.plan(blueprint())
     assert list(made.recipes) == ["body"]
     assert not [s for s in made.recipes["body"]["steps"] if "housing" in s["id"]]
-    assert not vehicle.quick_check(blueprint(**TYRES)).missing
+    assert not [i for i in vehicle.quick_check(blueprint(**TYRES)).missing if "tyre" in i.sentence]
 
 
 def test_check_without_planning_says_that_its_assumptions_are_not_complete():
@@ -185,6 +186,7 @@ def test_long_reports_are_shortened_and_say_so():
         "assumptions": [check] * 300,
         "changed": [],
         "conflicts": [],
+        "left_out": [],
         "details": {"private": 1},
     }
     found = vehicle.summary(report)
@@ -281,3 +283,126 @@ def _away(p, a, b):
     dx, dz = b[0] - a[0], b[1] - a[1]
     t = max(0, min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dz) / (dx * dx + dz * dz)))
     return ((p[0] - a[0] - t * dx) ** 2 + (p[1] - a[1] - t * dz) ** 2) ** 0.5
+
+
+def by_hand(count):
+    """The side outline as a person clicks it: a few points, corners marked at the glass."""
+    side = next(o for o in project_outlines() if o.slug == "side")
+    line = curve(side.points, True, side.corners)[:-1]
+    marks = sorted(
+        {
+            min(range(len(line)), key=lambda i: math.dist(line[i], side.points[c]))
+            for c in side.corners
+        }
+    )
+    apart = sum(math.dist(a, b) for a, b in zip(line, [*line[1:], line[0]], strict=True)) / count
+    points, corners, run = [], [], math.inf
+    for i, p in enumerate(line):
+        run += math.dist(p, line[i - 1]) if i else 0
+        if i in marks:
+            corners.append(len(points))
+        elif run < apart:
+            continue
+        points.append(p)
+        run = 0.0
+    return side.model_copy(update={"points": points, "corners": corners})
+
+
+def with_side(side):
+    return [side, *(o for o in project_outlines() if o.slug != "side")]
+
+
+@pytest.mark.parametrize("count", [6, 8, 10, 12, 15, 20, 30, 60])
+def test_outline_clicked_by_hand_can_be_planned(count):
+    check = vehicle.quick_check(blueprint(with_side(by_hand(count)), **TYRES), plan=True)
+    assert check.buildable, check.missing
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda x, z: (0.05 * x, 0.05 * z),
+        lambda x, z: (0.3 * x, 0.3 * z),
+        lambda x, z: (0.5 * x, 0.5 * z),
+        lambda x, z: (x + 1400, z),
+        lambda x, z: (x - 1400, z),
+    ],
+)
+def test_side_outline_at_a_wrong_scale_or_place_says_so(change):
+    side = next(o for o in project_outlines() if o.slug == "side")
+    side = side.model_copy(update={"points": [change(*p) for p in side.points]})
+    found = blueprint(with_side(side))
+    check = vehicle.quick_check(found)
+    assert not check.buildable
+    [first] = [i for i in check.missing if i.code == "outline_misplaced"]
+    assert "does not cover both" in first.sentence and first.field == "outline:side"
+    assert len([i for i in check.missing if i.field == "outline:side"]) == 1
+    with pytest.raises(GeneratorError, match="scale"):
+        vehicle.build_vehicle(found, Path("never-made"))
+
+
+def test_opening_beside_the_body_is_left_out_and_the_car_is_built():
+    lines = [
+        o.model_copy(update={"points": [(y, z + 600) for y, z in o.points]})
+        if o.slug == "windshield"
+        else o
+        for o in project_outlines()
+    ]
+    check = vehicle.quick_check(blueprint(lines, **TYRES), plan=True)
+    assert check.buildable
+    assert any("does not lie on the body" in i.sentence for i in check.left_out)
+
+
+@pytest.mark.parametrize("name,other", [("front", "rear"), ("rear", "front")])
+def test_one_written_overhang_is_used_and_gives_the_other(name, other):
+    fields = {"front_overhang_mm": None, "rear_overhang_mm": None, f"{name}_overhang_mm": 700.0}
+    unknown = {f"{other}_overhang_mm": "?", "rim_diameter_in": "?"}
+    found = blueprint(**fields, unknown_reasons=unknown)
+    assert found.size(f"{name}_overhang") == 700 and found.size(f"{other}_overhang") == 1290
+    [item] = [i for i in vehicle.quick_check(found).conflicts if "overhang" in i.sentence]
+    assert item.field == f"{name}_overhang_mm" and "700" in item.sentence
+
+
+def test_written_overhangs_that_the_outline_does_not_show_are_named():
+    found = blueprint(front_overhang_mm=700.0, rear_overhang_mm=1290.0)
+    fields = {i.field for i in vehicle.quick_check(found).conflicts}
+    assert {"front_overhang_mm", "rear_overhang_mm"} <= fields
+
+
+def test_written_length_is_named_once_and_the_outline_is_moved():
+    spec = specification(**TYRES).model_copy(update={"length_mm": 4800.0})
+    found = vehicle.project_blueprint(spec, project_outlines(), "invented-car")
+    check = vehicle.quick_check(found, plan=True)
+    assert len([i for i in check.conflicts if "4800" in i.sentence]) == 1
+    made = builder.plan(found)
+    assert made.body.traced.nose - made.body.traced.tail == pytest.approx(4800, abs=1)
+
+
+def test_summary_is_measured_as_the_job_writes_it():
+    item = {"code": "x", "field": None, "part": "body", "sentence": "ü" * 400}
+    lists = ("assumptions", "changed", "conflicts", "left_out")
+    report = {name: [item] * 400 for name in lists}
+    report["checks"] = [item | {"result": "pass"}] * 400
+    assert len(json.dumps(vehicle.summary(report))) <= vehicle.SUMMARY_BYTES
+
+
+@pytest.mark.cad
+def test_car_from_outlines_clicked_by_hand_is_built(outside):
+    steps = []
+    spec = specification(**TYRES).model_copy(update={"length_mm": 4800.0})
+    found = vehicle.project_blueprint(spec, with_side(by_hand(15)), "invented-car")
+    report = vehicle.build_vehicle(found, outside / "new", 1800, lambda *s: steps.append(s))
+    assert all(p["built"] for p in report["parts"])
+    checks = report["details"]["checks"]
+    [length] = [c for c in checks if c["check"] == "body: length"]
+    assert length["result"] == "pass" and length["expected"] == 4800
+    used = {
+        (m["view"], m["place"]): m["used_mm"] for m in report["details"]["moved_to_written_sizes"]
+    }
+    for view in ("side", "plan"):
+        assert used[view, "nose"] - used[view, "tail"] == pytest.approx(4800, abs=0.1)
+    # In the project's coordinates, whose origin lies midway between the axles.
+    nose = used["side", "nose"] + 2790 / 2
+    [said] = [c["sentence"] for c in report["changed"] if c["sentence"].startswith("side, nose")]
+    assert f"moved to {nose:.1f} mm" in said
+    assert len({s[2] for s in steps}) == 1

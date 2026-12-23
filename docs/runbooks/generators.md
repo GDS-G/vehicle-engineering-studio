@@ -171,6 +171,18 @@ a blueprint. `half_widths` cuts the smooth line of a plan silhouette, because a 
 little past its first point. Programs in other languages check their copy of `curve` against
 `fixtures/generators/invented-curves.json`.
 
+### Written sizes
+
+Written sizes stand above drawings. Before anything is planned, `fit.py` moves the outlines so that
+the vehicle meets its length, overhangs, width, height and ground clearance. The wheels stay where
+the wheelbase puts them: only what lies ahead of the front axle and behind the rear axle is stretched
+or shortened. Openings move with their view. If the length is written and the views disagree about
+nose or tail, both use the places that the side view gives. The report lists every movement with its scale under
+`moved_to_written_sizes`; one of more than 100 mm fails. A size whose basis is `derived` or `traced`
+was read from a drawing itself and moves nothing.
+
+A built body must meet written sizes within 1 mm. Where openings take away its ends, 3 mm count.
+
 ## From a studio project to a vehicle
 
 `ves.generators.vehicle` is used by the vehicle-build job. It starts from the vehicle specification
@@ -189,6 +201,10 @@ missing details are reported, and the build goes on.
 
 - Written sizes stand above outlines. If the length differs from wheelbase plus overhangs, the
   overhangs give way, and a conflict names both lengths.
+- One written overhang gives the other. An outline that shows an overhang more than 10 mm longer or
+  shorter is a conflict, and the written size is used.
+- A side outline must reach past both axles. Otherwise its scale or origin is wrong, and the check
+  says so. An opening whose middle does not lie on the body is left out.
 - An overhang, width or height that is not written is measured on the outlines and listed as measured.
 - Ground clearance, windshield, rear window and roof length are found on the side outline. Without a
   side outline nothing can be built.
@@ -208,7 +224,7 @@ beside each size.
 | Check | Limit |
 | --- | --- |
 | Each part is one valid solid, also when read back from its files | CAD kernel |
-| Length, width, height, ground clearance and front overhang of the body | 3 mm |
+| Length, width, height, ground clearance and front overhang of the body | 3 mm; 1 mm for written sizes of a body from outlines |
 | Frame: both ends, rails or sills along their length, every crossmember and mount, firewall, floor, its rear edges and tunnel are in place, and tubes are hollow | 3 mm |
 | Blueprint values are used as given, or changed only a little | 100 mm |
 | Left and right mirror each other, at about 200 points spread over each part and 200 where a mirrored point is furthest from any other | 0.05 mm |

@@ -441,7 +441,10 @@ def find_conflicts(blueprint: Blueprint) -> list[Conflict]:
             )
     # Views that disagree are reported and never averaged.
     drawn = drawn_sizes(blueprint)
+    known = {c.subject for c in blueprint.conflicts}
     for name, dimension in (("length", "length"), ("width", "body_width"), ("height", "height")):
+        if name in known:
+            continue  # Already named, with both sizes.
         given = {k: getattr(d, name) for k, d in blueprint.drawings.items() if getattr(d, name)}
         if size(dimension):
             given["the blueprint"] = size(dimension)
