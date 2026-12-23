@@ -1,4 +1,4 @@
-// Generated from contracts/foundation-v1.json, schema 1.4. Do not edit.
+// Generated from contracts/foundation-v1.json, schema 1.5. Do not edit.
 // Run `npm run types` after a contract change.
 
 export interface Contracts {
@@ -260,7 +260,7 @@ export interface Command {
     | "define_outline"
     | "remove_outline";
   project_id: string;
-  schema_version?: "1.0" | "1.1" | "1.2" | "1.3" | "1.4";
+  schema_version?: "1.0" | "1.1" | "1.2" | "1.3" | "1.4" | "1.5";
 }
 export interface VehicleSpec {
   body_type?: ("three_box" | "two_box" | "van" | "pickup") | null;
@@ -275,6 +275,8 @@ export interface VehicleSpec {
   rear_track_mm?: number | null;
   rim_diameter_in?: number | null;
   track_mm?: number | null;
+  tyre_diameter_mm?: number | null;
+  tyre_width_mm?: number | null;
   unknown_reasons: {
     [k: string]: string;
   };
@@ -316,7 +318,7 @@ export interface GraphNode {
     [k: string]: boolean | number | string | null;
   };
   /**
-   * @maxItems 12
+   * @maxItems 14
    */
   spec_fields?: (
     | "length_mm"
@@ -331,6 +333,8 @@ export interface GraphNode {
     | "rear_track_mm"
     | "construction"
     | "body_type"
+    | "tyre_diameter_mm"
+    | "tyre_width_mm"
   )[];
 }
 export interface NodeRef {
@@ -411,7 +415,7 @@ export interface Snapshot {
   outlines?: Outline[] | null;
   project_id: string;
   revision: number;
-  schema_version?: "1.0" | "1.1" | "1.2" | "1.3" | "1.4";
+  schema_version?: "1.0" | "1.1" | "1.2" | "1.3" | "1.4" | "1.5";
   status?: "draft";
   vehicle_spec?: VehicleSpec | null;
 }
@@ -543,6 +547,7 @@ export interface RevisionSummary {
  * What a vehicle build of one revision would lack or assume, without building anything.
  *
  * complete is false for the quick answer: planning can find more, above all assumptions.
+ * missing means not given. Only buildable says whether a build can start.
  */
 export interface VehicleCheck {
   assumptions?: VehicleItem[];
