@@ -190,7 +190,10 @@ def test_cancel_during_a_run_kills_the_worker(live):
     job = live.submit(seconds=60, checkpoint_label="Never")
     live.wait(job.job_id, "running")
     if sys.platform == "linux":
-        assert worker_pids(job.job_id)
+        deadline = time.monotonic() + 10
+        while not worker_pids(job.job_id):  # A job is running just before its worker starts.
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
     assert live.jobs.cancel(job.job_id).cancel_requested
     done = live.wait(job.job_id, "cancelled", seconds=10)
     assert done.artifacts == [] and done.new_revision is None and live.revision == 0
