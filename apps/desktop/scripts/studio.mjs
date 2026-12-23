@@ -1,0 +1,72 @@
+// Runs the studio in a browser: starts the VES API on a random port with a one-session token,
+// then serves the UI and proxies /v1 to it. Usage: npm run studio -- [--preview] [--port N] [--data-dir DIR]
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { createServer, preview } from 'vite';
+
+const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const repo = path.resolve(app, '../..');
+const { values } = parseArgs({
+  options: {
+    preview: { type: 'boolean', default: false },
+    port: { type: 'string', default: '5173' },
+    'data-dir': { type: 'string', default: path.join(repo, 'Build/projects') },
+  },
+});
+
+const python =
+  process.env.VES_PYTHON ??
+  path.join(repo, process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python');
+if (!existsSync(python)) {
+  console.error(`No Python environment at ${python}. Run "uv sync --locked" in ${repo}.`);
+  process.exit(1);
+}
+
+const token = randomBytes(32).toString('hex');
+// Port 0 lets the API bind any free port itself, so no other process can take it first.
+const sidecar = spawn(
+  python,
+  [path.join(app, 'sidecar/serve.py'), '--data-dir', path.resolve(values['data-dir']), 'serve', '--port', '0'],
+  { cwd: repo, env: { ...process.env, VES_API_TOKEN: token }, stdio: ['pipe', 'ignore', 'pipe'] },
+);
+let stopping = false;
+function stop(code = 0) {
+  stopping = true;
+  sidecar.kill();
+  process.exit(code);
+}
+process.on('SIGINT', () => stop());
+process.on('SIGTERM', () => stop());
+process.on('exit', () => sidecar.kill());
+
+const url = await new Promise((resolve) => {
+  const recent = [];
+  createInterface({ input: sidecar.stderr }).on('line', (line) => {
+    const found = /running on (http:\/\/127\.0\.0\.1:\d+)/.exec(line);
+    if (found) resolve(found[1]);
+    recent.push(line);
+    if (recent.length > 20) recent.shift();
+  });
+  sidecar.on('error', (error) => {
+    console.error(`The VES API could not start: ${error.message}`);
+    process.exit(1);
+  });
+  sidecar.on('exit', (code) => {
+    if (stopping) return;
+    console.error(`The VES API stopped (exit ${code}).\n${recent.join('\n')}`);
+    process.exit(1);
+  });
+});
+
+process.env.VES_SIDECAR_URL = url;
+process.env.VES_SIDECAR_TOKEN = token;
+const options = { root: app, configFile: path.join(app, 'vite.config.ts') };
+const port = Number(values.port);
+if (values.preview) await preview({ ...options, preview: { port } });
+else await (await createServer({ ...options, server: { port } })).listen();
+console.log(`VES studio: http://127.0.0.1:${port}  (API ${url}, data ${path.resolve(values['data-dir'])})`);

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "The studio window can only call this app's own command.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

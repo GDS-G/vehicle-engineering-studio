@@ -1,0 +1,175 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const row = (page: Page, name: string) =>
+  page.getByRole('treeitem', { name: new RegExp(`^${name}(,|$)`) });
+const counts = (page: Page) => page.getByTestId('finding-counts');
+const notice = (page: Page) => page.getByTestId('notice');
+const y = (page: Page) => page.getByLabel('Y position in millimetres');
+
+async function openSample(page: Page, name: string) {
+  await page.goto('/');
+  await page.getByLabel('New project').fill(name);
+  await page.getByRole('button', { name: 'Create project' }).click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 0');
+  await page.getByRole('button', { name: 'Load synthetic sample' }).click();
+  await expect(notice(page)).toContainText('Loaded the synthetic sample', { timeout: 30_000 });
+  await expect(counts(page)).toHaveText(/1 error\s+2 warnings/);
+  return page.url().split('/').pop()!;
+}
+async function snapshot(page: Page, id: string) {
+  return (await page.request.get(`/v1/projects/${id}/snapshot`)).json();
+}
+/** Another client moves an instance, using the same API. */
+async function moveElsewhere(page: Page, id: string, slug: string, at: number[]) {
+  const project = await snapshot(page, id);
+  const item = project.assembly.instances.find((i: { slug: string }) => i.slug === slug);
+  const answer = await page.request.post(`/v1/projects/${id}/commands`, {
+    data: {
+      schema_version: '1.1',
+      project_id: id,
+      base_revision: project.revision,
+      idempotency_key: crypto.randomUUID(),
+      operation: 'attach_component',
+      args: { ...item, transform: { ...item.transform, translation_mm: at } },
+    },
+  });
+  expect(answer.ok()).toBe(true);
+}
+const positionOf = async (page: Page, id: string, slug: string) =>
+  (await snapshot(page, id)).assembly.instances.find((i: { slug: string }) => i.slug === slug).transform
+    .translation_mm;
+
+test('move a part, watch findings, recover from a stale edit', async ({ page }) => {
+  const id = await openSample(page, 'Main workflow');
+  const start = (await snapshot(page, id)).revision;
+
+  await row(page, 'wheel-fl').click();
+  await y(page).fill('62');
+  await expect(page.getByText('Preview only')).toBeVisible();
+  expect((await snapshot(page, id)).revision, 'a preview must not commit').toBe(start);
+
+  await page.getByRole('button', { name: 'Apply move' }).click();
+  await expect(notice(page)).toHaveText(`Moved wheel-fl in revision ${start + 1}. Findings: 1 new.`);
+  await expect(counts(page)).toContainText('2 errors');
+  await expect(page.getByRole('row', { name: /12 mm \(limit 1 mm\).*wheel-fl/ })).toBeVisible();
+
+  // Someone else saves first, so this move is based on an old revision.
+  await y(page).fill('50');
+  await moveElsewhere(page, id, 'wheel-fl', [0, 55, 0]);
+  await page.getByRole('button', { name: 'Apply move' }).click();
+  const alert = page.getByRole('alert').filter({ hasText: 'The project changed while you were editing' });
+  await expect(alert).toBeVisible();
+  await expect(alert.getByRole('row', { name: `Revision ${start + 2} 0 55 0` })).toBeVisible();
+  await expect(alert.getByRole('row', { name: 'Your move 0 50 0' })).toBeVisible();
+  expect(await positionOf(page, id, 'wheel-fl'), 'the stale move must not land').toEqual([0, 55, 0]);
+
+  await alert.getByRole('button', { name: `Apply to revision ${start + 2}` }).click();
+  await expect(alert).toBeHidden();
+  await expect(counts(page)).toHaveText(/1 error\s+2 warnings/);
+  expect(await positionOf(page, id, 'wheel-fl')).toEqual([0, 50, 0]);
+
+  // History shows every change, and an old revision opens read-only with its own findings.
+  await page.getByRole('tab', { name: 'Revisions' }).click();
+  await expect(page.getByRole('row', { name: `${start + 3} Moved wheel-fl by 0, −5, 0 mm` })).toBeVisible();
+  await page.getByRole('row', { name: new RegExp(`^${start + 1} `) }).getByRole('button', { name: 'View' }).click();
+  await expect(page.getByText('Read-only.')).toBeVisible();
+  await expect(counts(page)).toContainText('2 errors');
+  await expect(y(page)).toHaveValue('62');
+  await expect(y(page)).not.toBeEditable();
+  await page.getByRole('button', { name: 'Return to latest' }).first().click();
+  await expect(y(page)).toHaveValue('50');
+
+  await page.getByRole('button', { name: 'All projects' }).click();
+  await page.getByRole('button', { name: 'Main workflow', exact: true }).click();
+  await expect(page.getByTestId('revision')).toHaveText(`Revision ${start + 3}`);
+});
+
+test('a lost answer never applies a move twice', async ({ page }) => {
+  const id = await openSample(page, 'Lost answer');
+  const start = (await snapshot(page, id)).revision;
+  await row(page, 'wheel-rr').click();
+  await y(page).fill('50');
+
+  // The API saves the move, but the answer never reaches the page.
+  let dropped = false;
+  await page.route('**/commands', async (route) => {
+    if (dropped) return route.continue();
+    dropped = true;
+    await route.fetch();
+    return route.abort();
+  });
+  await page.getByRole('button', { name: 'Apply move' }).click();
+  await expect(page.getByRole('heading', { name: 'Move not confirmed' })).toBeVisible();
+  await page.getByRole('button', { name: 'Check again' }).click();
+  await expect(notice(page)).toHaveText(`Moved wheel-rr in revision ${start + 1}. Findings: 1 cleared.`);
+  expect((await snapshot(page, id)).revision).toBe(start + 1);
+});
+
+test('tree, visibility, picking and measuring', async ({ page }) => {
+  await openSample(page, 'View tools');
+
+  await page.getByLabel('Search the assembly').fill('door');
+  await expect(page.getByRole('treeitem')).toHaveCount(4); // Two doors and their two ancestors.
+  await page.getByLabel('Search the assembly').fill('');
+
+  await row(page, 'wiring-harness').click();
+  const inspector = page.getByRole('complementary', { name: 'Inspector' });
+  await expect(inspector).toContainText('Unknown. Routing has not been designed');
+
+  // Isolate one part, clear the selection, then pick it in the 3D view.
+  await row(page, 'roof').click();
+  await page.getByRole('button', { name: 'Isolate' }).click();
+  await expect(page.getByText('33 hidden')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(inspector.getByRole('heading', { name: 'View tools' })).toBeVisible();
+  const canvas = page.locator('canvas');
+  await canvas.click();
+  await expect(row(page, 'roof')).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Show all' }).click();
+  await expect(page.getByText('33 hidden')).toBeHidden();
+
+  // Front wheel origins sit at y = 730 and y = -730. Exploding must not change the distance.
+  await page.getByRole('slider', { name: 'Explode' }).fill('0.5');
+  await page.getByRole('button', { name: 'Measure' }).click();
+  const origin = page.getByRole('button', { name: 'Use selected part’s origin' });
+  await row(page, 'wheel-fl').click();
+  await origin.click();
+  await row(page, 'wheel-fr').click();
+  await origin.click();
+  await expect(page.getByLabel('Measurement')).toContainText('1460 mm');
+});
+
+test('the whole edit works from the keyboard', async ({ page }) => {
+  const id = await openSample(page, 'Keyboard');
+  const start = (await snapshot(page, id)).revision;
+  await page.getByLabel('Search the assembly').focus();
+  await page.keyboard.press('Tab');
+  await expect(row(page, 'frame')).toBeFocused();
+  await page.keyboard.press('ArrowDown'); // Selects the focused row.
+  await page.keyboard.press('ArrowDown');
+  await expect(row(page, 'arm-fl')).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(row(page, 'arm-fl')).toHaveAttribute('aria-expanded', 'false');
+  await y(page).focus();
+  await page.keyboard.press('Shift+ArrowUp');
+  await expect(y(page)).toHaveValue('430');
+  await page.keyboard.press('Escape');
+  await expect(y(page)).toHaveValue('420');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('revision')).toHaveText(`Revision ${start + 1}`);
+});
+
+test('the proxy refuses other websites and the page never sees the token', async ({ page }) => {
+  await page.goto('/');
+  const refused = await page.request.post('/v1/projects', {
+    headers: { origin: 'https://example.com', 'content-type': 'text/plain' },
+    data: '{"name":"x","creation_key":"x"}',
+  });
+  expect(refused.status()).toBe(403);
+  const [request] = await Promise.all([
+    page.waitForRequest('**/v1/projects'),
+    page.getByLabel('New project').fill('Token check').then(() => page.keyboard.press('Enter')),
+  ]);
+  expect(await request.headerValue('authorization')).toBeNull();
+});

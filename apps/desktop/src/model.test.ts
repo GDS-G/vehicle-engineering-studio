@@ -1,0 +1,67 @@
+import { Vector3 } from 'three';
+import { describe, expect, it } from 'vitest';
+import type { Instance, Project } from './api';
+import { describeChange, number, parseMm, subtree, worldMatrices, type Vec3 } from './model';
+import { sampleEdits } from './sample';
+
+const item = (id: string, parent: string | null, at: Vec3, q: [number, number, number, number]): Instance => ({
+  instance_id: id,
+  slug: id,
+  part_id: 'p',
+  part_revision: 1,
+  parent_id: parent,
+  transform: { translation_mm: at, rotation_xyzw: q },
+  visible: true,
+  collision_role: 'none',
+});
+const h = Math.SQRT1_2;
+// The child is listed first on purpose. Order must not matter.
+const pair = [item('child', 'root', [50, 0, 7], [0, 0, 0, 1]), item('root', null, [100, 0, 0], [0, 0, h, h])];
+const place = (all: Instance[], id: string, moved?: Parameters<typeof worldMatrices>[1]) =>
+  new Vector3().setFromMatrixPosition(worldMatrices(all, moved).get(id)!).toArray();
+
+describe('worldMatrices', () => {
+  it('matches the API test case for compose()', () => {
+    // Same numbers as test_compose_order_and_direction in tests/test_assembly.py.
+    place(pair, 'child').forEach((v, i) => expect(v).toBeCloseTo([100, 50, 7][i], 9));
+  });
+  it('previews a parent move through its children', () => {
+    const at = place(pair, 'child', { id: 'root', translation: [0, 0, 0] });
+    at.forEach((v, i) => expect(v).toBeCloseTo([0, 50, 7][i], 9));
+  });
+});
+
+it('collects a subtree', () => {
+  expect(subtree(pair, 'root')).toEqual(new Set(['root', 'child']));
+  expect(subtree(pair, 'child')).toEqual(new Set(['child']));
+});
+
+it.each([
+  ['12.5', 12.5],
+  [' -3 ', -3],
+  ['.5', 0.5],
+  ['', null],
+  ['1e3', null],
+  ['1,5', null],
+  ['NaN', null],
+  ['1000001', null],
+])('parses %j as %s', (text, value) => expect(parseMm(text)).toBe(value));
+
+it('formats without trailing zeros or a negative zero', () => {
+  expect(number(100)).toBe('100');
+  expect(number(1.5)).toBe('1.5');
+  expect(number(-0.001)).toBe('0');
+});
+
+it('describes a move between revisions', () => {
+  const snapshot = (instances: Instance[]) =>
+    ({ checkpoints: [], vehicle_spec: null, assembly: { parts: [], materials: [], joints: [], mates: [], instances } }) as unknown as Project;
+  const moved = item('root', null, [100, 5, 0], [0, 0, h, h]);
+  expect(describeChange(snapshot(pair), snapshot([pair[0], moved]))).toBe('Moved root by 0, 5, 0 mm');
+  expect(describeChange(null, snapshot([]))).toBe('Project created');
+});
+
+it('gives every sample instance a unique name', () => {
+  const names = sampleEdits().flatMap((e) => (e.operation === 'attach_component' ? [e.args.slug] : []));
+  expect(new Set(names).size).toBe(names.length);
+});
