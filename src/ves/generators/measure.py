@@ -7,6 +7,7 @@ This stands in for the solid fit checks planned for ves.cad and can be replaced 
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -19,6 +20,8 @@ from ves.process import Worker
 MESH_MM = 0.2  # Largest distance between the measuring mesh and the surface.
 MIRROR_POINTS = 200
 MEMORY_LIMIT_BYTES = 4 * 1024**3
+LOOK_MM = 100.0  # Skin further than this from its place is missing.
+WALL_REACH_MM = 200.0  # Rays through a wall run this far to both sides of the skin.
 ENVIRONMENT = {
     "APPDATA", "HOME", "LANG", "LC_ALL", "LD_LIBRARY_PATH", "LOCALAPPDATA", "PATH", "SYSTEMROOT",
     "TEMP", "TMP", "TMPDIR", "USERPROFILE", "WINDIR",
@@ -45,7 +48,18 @@ def measure(request: dict, folder: Path, timeout_s: float) -> dict:
     if code != 0:
         tail = log_path.read_text("utf-8", "replace").strip().splitlines()[-1:]
         raise CadError("worker_crashed", f"Measuring failed: {tail[0] if tail else 'no output'}")
-    return json.loads((folder / "measure-result.json").read_text("utf-8"))
+    result = json.loads((folder / "measure-result.json").read_text("utf-8"))
+    if result.get("program") != _program():
+        raise CadError(
+            "wrong_program",
+            "The measuring process ran another copy of this program. It starts without PYTHONPATH, "
+            "so install this copy in the Python environment that you use",
+        )
+    return result
+
+
+def _program() -> str:
+    return hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 
 def _mesh_points(shape) -> list[tuple[float, float, float]]:
@@ -90,9 +104,76 @@ def _heights(shape, lines: dict) -> dict:
         for at, direction in samples:
             rays.Perform(gp_Lin(gp_Pnt(*at), gp_Dir(*direction)), -200, 200)
             hits = [rays.WParameter(i) for i in range(1, rays.NbPnt() + 1)]
-            # The inner side of the wall also counts as a hit, but it lies further away.
-            found.append(min(hits, key=abs) if hits else None)
+            # The inner side of the wall also counts as a hit, but the outer one comes first.
+            found.append(max((h for h in hits if h <= LOOK_MM), default=None))
         result[name] = found
+    return result
+
+
+def _skin(shape, spots: dict) -> dict:
+    """How far the body lies beyond each place in its outward direction, negative if short of it.
+
+    With an axis, what counts is the outline of the whole body seen along that axis. None: no skin
+    or outline within LOOK_MM.
+    """
+    from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
+    from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
+
+    rays = IntCurvesFace_ShapeIntersector()
+    rays.Load(shape.wrapped, 1e-6)
+    result = {}
+    for name, spot in spots.items():
+        at, out, along = spot["at"], spot["out"], spot["along"]
+        if not along:
+            rays.Perform(gp_Lin(gp_Pnt(*at), gp_Dir(*out)), -LOOK_MM, LOOK_MM)
+            result[name] = max(
+                (rays.WParameter(i) for i in range(1, rays.NbPnt() + 1)), default=None
+            )
+            continue
+        axis = gp_Dir(*(float(a == along) for a in "xyz"))
+
+        def covered(far: float, at=at, out=out, axis=axis) -> bool:
+            place = gp_Pnt(*(a + far * o for a, o in zip(at, out, strict=True)))
+            rays.Perform(gp_Lin(place, axis), -1e5, 1e5)
+            return rays.NbPnt() > 0
+
+        far = next((k for k in range(int(LOOK_MM), -int(LOOK_MM) - 1, -5) if covered(k)), None)
+        if far is not None:
+            low, high = float(far), far + 5.0
+            while high - low > 0.02:
+                middle = (low + high) / 2
+                low, high = (middle, high) if covered(middle) else (low, middle)
+            far = low
+        result[name] = far
+    return result
+
+
+def _walls(shape, rays: dict) -> dict:
+    """Thickness of the first wall that a ray meets when it comes from outside."""
+    from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+    from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
+    from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
+    from OCP.TopAbs import TopAbs_State
+
+    finder = IntCurvesFace_ShapeIntersector()
+    finder.Load(shape.wrapped, 1e-6)
+    result = {}
+    for name, (at, outward) in rays.items():
+        finder.Perform(gp_Lin(gp_Pnt(*at), gp_Dir(*outward)), -WALL_REACH_MM, WALL_REACH_MM)
+        hits = []
+        for place in sorted(finder.WParameter(i) for i in range(1, finder.NbPnt() + 1)):
+            # A ray through an edge meets both faces beside it.
+            if not hits or place - hits[-1] > 0.01:
+                hits.append(place)
+        if not hits:
+            result[name] = None
+            continue
+        # With one hit the wall is thicker than the ray is long, unless both its sides were one hit.
+        inner = hits[-2] if len(hits) > 1 else -WALL_REACH_MM
+        middle = (inner + hits[-1]) / 2
+        behind = gp_Pnt(*(a + middle * o for a, o in zip(at, outward, strict=True)))
+        solid = BRepClass3d_SolidClassifier(shape.wrapped, behind, 1e-6)
+        result[name] = hits[-1] - inner if solid.State() == TopAbs_State.TopAbs_IN else 0.0
     return result
 
 
@@ -121,7 +202,10 @@ def _shared_volume(a, b) -> float:
 def run(request: dict) -> dict:
     from build123d import Plane, Solid, Vertex, import_brep
 
-    shapes, result = {}, {"points": {}, "pairs": {}, "parts": {}, "heights": {}}
+    shapes, result = (
+        {},
+        {"points": {}, "pairs": {}, "parts": {}, "heights": {}, "walls": {}, "skin": {}},
+    )
     for name, file in request["parts"].items():
         solids = import_brep(Path(file)).solids()
         if len(solids) != 1:
@@ -142,6 +226,10 @@ def run(request: dict) -> dict:
         result["points"][name] = _gap(shell, Vertex(*point["at"]))
     if request["lines"]:
         result["heights"] = _heights(shapes["body"], request["lines"])
+    if request["walls"]:
+        result["walls"] = _walls(shapes["body"], request["walls"])
+    if request["skin"]:
+        result["skin"] = _skin(shapes["body"], request["skin"])
     for a, b in request["pairs"]:
         gap = _gap(shapes[a], shapes[b])
         # The distance does not depend on the kernel's intersections, which have failed before.
@@ -153,7 +241,9 @@ def run(request: dict) -> dict:
 def main() -> int:
     folder = Path.cwd()
     request = json.loads((folder / "measure-request.json").read_text("utf-8"))
-    (folder / "measure-result.json").write_text(json.dumps(run(request), indent=1), "utf-8")
+    (folder / "measure-result.json").write_text(
+        json.dumps(run(request) | {"program": _program()}, indent=1), "utf-8"
+    )
     return 0
 
 

@@ -1663,7 +1663,9 @@
         "apps/desktop/src/exported.ts",
         "apps/desktop/src/exported.test.ts",
         "apps/desktop/src/useExport.ts",
-        "apps/desktop/src-tauri/"
+        "apps/desktop/src-tauri/",
+        "apps/desktop/src/Jobs.tsx",
+        "apps/desktop/scripts/native-smoke.mjs"
       ],
       "protected_paths": [
         "uv.lock",
