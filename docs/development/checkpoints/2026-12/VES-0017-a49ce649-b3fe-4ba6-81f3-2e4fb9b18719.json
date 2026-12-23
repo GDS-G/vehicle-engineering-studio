@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0017",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "PR 74, the first part of the outline editor, is merged into claude/desktop/parent as fbd4a2ce6fdbc98cacc558cb244671e0b61fe7f4 after a passing review.",
+    "main 45ec6013466c82afccb513059a361b76cf23bb23 is merged in, so that VES-0035 can use its claim on App.tsx."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 45ec6013466c82afccb513059a361b76cf23bb23",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "Outlines cannot be saved until VES-0034 is in main."
+  ],
+  "next_action": "Open the pull request into main after PR 79.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a49ce649-b3fe-4ba6-81f3-2e4fb9b18719",
+  "timestamp_utc": "2026-12-23T13:51:00.580712+00:00",
+  "branch": "claude/desktop/parent",
+  "source_sha": "f70ce23dd4e3845a64f779ae2d2fcfe35373c062",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
