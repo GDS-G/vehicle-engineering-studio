@@ -58,7 +58,7 @@ Not checked: beads that run to the edge of a part, two beads side by side.
 - Volumes, areas and centres of eight shapes agree with fine meshes as before. 16 bends build, and the 14 planted
   errors are refused.
 - Faces or pieces taken away on purpose, on the traced-doors body, three wavy plates and a skin: every loss above 1% of
-  the area is refused (22 of 22).
+  the area is refused (28 of 28; the receipt says 22 by mistake).
 - **K127-5, low, open.** A loss below 1% passes, and it can weigh more in the volume. One piece with 0.55% of the area
   of the traced-doors body made the volume 12.4% too small. The kernel was not seen to lose such a piece by
   itself. Comparing face by face should show it; that was not tested.
