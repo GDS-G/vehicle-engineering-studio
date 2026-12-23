@@ -299,6 +299,22 @@ class JobService:
         with self.projects._connect() as db:
             return self._get(db, job_id)
 
+    def artifact(self, job_id: UUID, name: str) -> bytes:
+        """One output file of a job. name is only compared with the job record, never a path."""
+        found = [a for a in self.get(job_id).artifacts if a.name == name]
+        if not found:
+            raise DomainError("not_found", "The job has no such file", 404)
+        try:
+            return self.projects.artifacts.get(found[0].artifact_id)
+        except DomainError as error:
+            if error.code != "not_found":
+                raise
+            raise DomainError(
+                "artifact_missing", "The file is no longer in the store", 404
+            ) from error
+        except OSError as error:
+            raise DomainError("store_error", "The file cannot be read", 503) from error
+
     def list(self, project_id: UUID, limit: int = 100) -> list[Job]:
         """Newest first."""
         with self.projects._connect() as db:
