@@ -538,10 +538,14 @@ class _Line:
         there = self.height(self.a, at, up, out * far)
         if None in near or there is None:
             return {**found, "fault": "no_skin"}
+        near, (there, normal) = [height for height, _ in near], there
         # The parabola through the edge and two places on B, carried on to the skin of A.
         half, full = near
         bend, slope = 2 * (full - 2 * half) / far**2, (full - 4 * half) / far
         found["flush"] = there - (bend * far**2 + slope * far)
+        found["slope"] = math.degrees(
+            math.atan(-normal.dot(out) / normal.dot(up)) - math.atan(2 * bend * far + slope)
+        )
         return found
 
     def walls(self, at: Vector, out: Vector) -> tuple | str:
@@ -571,11 +575,12 @@ class _Line:
         own = self.own_wall(at - up * self.depth, out)
         return own and own[1].cross(out.cross(up)).normalized()
 
-    def height(self, rays: _Rays, at: Vector, up: Vector, aside: Vector) -> float | None:
-        """How far the skin lies above the plane that touches B at this place."""
+    def height(self, rays: _Rays, at: Vector, up: Vector, aside: Vector) -> tuple | None:
+        """How far the skin lies above the plane that touches B at this place, and its normal."""
         start = at + aside + up * LINE_REACH_MM
         hits = [hit for hit in rays.hits(start, up * -1, 2 * LINE_REACH_MM) if hit[1].dot(up) > 0]
-        return min((LINE_REACH_MM - hit[0] for hit in hits), key=abs, default=None)
+        heights = ((LINE_REACH_MM - way, normal) for way, normal in hits)
+        return min(heights, key=lambda one: abs(one[0]), default=None)
 
 
 def _smoothness(line: _Line) -> dict:
@@ -697,7 +702,8 @@ def read_line(first: list[Solid], second: list[Solid], rule, overlap: dict | Non
     only if the one from `measure_solids` is given.
 
     - `places` in order along the outline: `at_mm`, `length_mm` of the piece around it, `gap_mm`,
-      `flush_mm`, and `fault` if one of the two could not be measured.
+      `flush_mm`, `slope_degrees`, and `fault` if one of them could not be measured. The slope is
+      by how much A's skin rises more steeply, away from B, than B's skin carried on to there.
     - `kinks` between the edges, whatever the limit: `value` in degrees, `at_mm` and `kind`, which
       is `kink` or `corner`.
     - `dents`, all stretches that bend the wrong way: `value` as depth, `at_mm`, `length_mm`,
@@ -822,6 +828,7 @@ def _read_line(faces, first, second, rule, overlap) -> dict:
                 "length_mm": 2 * half * line.lengths[index],
                 "gap_mm": one.get("gap"),
                 "flush_mm": one.get("flush"),
+                "slope_degrees": one.get("slope"),
                 "fault": one.get("fault"),
             }
             for one, (index, _, half) in zip(found, places, strict=True)

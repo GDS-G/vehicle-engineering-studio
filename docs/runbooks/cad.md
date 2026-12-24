@@ -584,7 +584,7 @@ counts the sharp corners of the design, and `inward_bends` its rounded bends to 
   on both sides, if that is less than 300 mm; its depth counts from there, also with a flat bottom. If it is longer, only the part
   that bends inwards is measured.
 - For rules of other modules `ves.cad.fit_kernel.read_line(first, second, rule)` gives everything at once, whatever the limits: each
-  place along the outline with its gap, flush or fault, and all kinks, dents and bends with place, length and turn.
+  place along the outline with its gap, flush, slope across the seam or fault, and all kinks, dents and bends with place, length and turn.
 - **Limits:** a wave on a tight curve that only weakens the bend, and never turns it round, is not a dent; if the other side has
   no such wave, the gap shows it. Only B's outline is checked for smoothness: swap the parts for the other side. A burr
   narrower than `step_mm` can be missed.

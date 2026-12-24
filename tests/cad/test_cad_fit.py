@@ -744,6 +744,47 @@ def test_a_stated_bend_beside_long_straight_sides_is_no_dent():
     assert "dent" not in kinds(line)
 
 
+def places_of(first, second):
+    from ves.cad.fit_kernel import _read_line
+
+    anywhere = {"minimum_mm": (-1e3,) * 3, "maximum_mm": (1e3,) * 3, "expected_count": 1}
+    line = SeamLine(faces_b=anywhere, depth_mm=5, step_mm=10)
+    skin = [max(second.faces(), key=lambda f: (f.normal_at().Z > 0.9, f.center().Z))]
+    none = {"overlap_mm3": 0, "overlap_bounds": None}
+    return _read_line(skin, [first], [second], line, none)["places"]
+
+
+@pytest.mark.parametrize("rounds", [0, 2])
+def test_slope_across_a_seam_of_a_crowned_skin_is_zero(rounds):
+    places = places_of(*door_pair(rounds=rounds))
+    slopes = [p["slope_degrees"] for p in places if p["fault"] is None]
+    assert len(slopes) == len(places)
+    assert max(map(abs, slopes)) < 0.1
+
+
+@pytest.mark.parametrize("turn", [-2, 0.8, 2])
+def test_slope_across_a_seam_is_the_angle_between_both_skins(turn):
+    """A flat door turned about its middle in a flat plate."""
+    from build123d import Plane, Rectangle, Rot, extrude
+
+    def block(width, height):
+        return extrude(Plane.XY.offset(-20) * Rectangle(width, height), 20)
+
+    plate, door = (block(500, 400) - block(306, 206)).solid(), block(300, 200).solid()
+    places = places_of(plate, Rot(turn, 0, 0) * door)
+    sides = {"upper": [], "lower": [], "ends": []}
+    for place in places:
+        x, y, _ = place["at_mm"]
+        if place["fault"] is None:
+            side = "ends" if abs(x) > 149 else "upper" if y > 0 else "lower"
+            sides[side].append(place["slope_degrees"])
+    assert all(len(found) > 15 for found in sides.values())
+    # Turned about x, the door rises by `turn` towards its upper edge, and the plate does not.
+    assert sides["upper"] == pytest.approx([-turn] * len(sides["upper"]), abs=0.01)
+    assert sides["lower"] == pytest.approx([turn] * len(sides["lower"]), abs=0.01)
+    assert sides["ends"] == pytest.approx([0] * len(sides["ends"]), abs=0.01)
+
+
 def test_everything_along_a_line_can_be_read():
     from ves.cad import fit_kernel
 
