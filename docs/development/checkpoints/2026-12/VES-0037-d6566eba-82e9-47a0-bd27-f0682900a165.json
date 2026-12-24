@@ -1,0 +1,44 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Where a second edge runs all around a closed outline, the mark now decides which one counts, and the outline is named. Line drawings no longer give a needless note, and labels in the check pictures move off the lines.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md",
+    "Review findings D159-2 and D159-3 on PR 159"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "225 on Linux in four parts"
+    },
+    {
+      "command": "tests/depth/test_smooth.py on the code before, with the helper adapted to the old call",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "11 of 65 fail there"
+    }
+  ],
+  "risks": [
+    "A mark about 3 pixels off may pick the wrong one of two edges; the outline is named then.",
+    "A notch about 12 pixels wide and 10 deep is still cut off without a word.",
+    "Not tried on real art."
+  ],
+  "next_action": "Independent review; trial on real art by the lead; then seams as one middle line with their drawn width.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "d6566eba-82e9-47a0-bd27-f0682900a165",
+  "timestamp_utc": "2026-12-24T06:51:42.086831+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "e42382f6953d9b26200e95ac9654f3c755e56907",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
