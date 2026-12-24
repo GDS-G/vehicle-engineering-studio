@@ -165,7 +165,7 @@ def test_the_largest_job_file_is_served_and_restored(tmp_path, monkeypatch):
 
 def test_backups_during_commits_and_jobs_are_consistent(store, tmp_path):
     JobRunner(store.service, poll_s=0.02).run_until_idle()
-    stop, errors = threading.Event(), []
+    stop, saved, errors = threading.Event(), threading.Event(), []
 
     def commits():
         service, base = ProjectService(store.root), 1
@@ -174,8 +174,11 @@ def test_backups_during_commits_and_jobs_are_consistent(store, tmp_path):
             while not stop.is_set():
                 edit(service, store.other, base, "rollback", revision=0)
                 base += 1
+                saved.set()
+                stop.wait(0.005)  # Without a pause the other writers hardly get the lock.
         except Exception as error:
             errors.append(error)
+            saved.set()
 
     runner = JobRunner(store.service, poll_s=0.02)
     writer = threading.Thread(target=commits)
@@ -184,6 +187,9 @@ def test_backups_during_commits_and_jobs_are_consistent(store, tmp_path):
     results = []
     try:
         for number in range(6):
+            # Six backups can be over before a slow machine has run the writer even once.
+            saved.clear()
+            assert saved.wait(60) and not errors
             queue(store.service, store.id, 4, f"busy-{number}")
             results.append(create_backup(store.root, tmp_path / f"{number}.zip"))
     finally:
@@ -192,13 +198,33 @@ def test_backups_during_commits_and_jobs_are_consistent(store, tmp_path):
         runner.stop()
     assert not errors
     revisions = [r["revisions"] for r in results]
-    assert revisions == sorted(revisions) and revisions[0] < revisions[-1]
+    assert all(a < b for a, b in zip(revisions, revisions[1:], strict=False))
     for number, result in enumerate(results):
         assert verify_backup(tmp_path / f"{number}.zip")["revisions"] == result["revisions"]
     restore_backup(tmp_path / "5.zip", tmp_path / "restored")
     restored = ProjectService(tmp_path / "restored")
     head = restored.get_project(store.other).revision
     assert edit(restored, store.other, head, "rollback", revision=0).new_revision == head + 1
+
+
+def test_a_save_does_not_wait_for_a_backup(store, tmp_path, monkeypatch):
+    """The copy of the database is one long read. A save in the middle of such a read must pass."""
+    copy = module.copy_database
+
+    def save_meanwhile(source, target):
+        reader = module.open_database(source, "mode=ro")
+        try:
+            reader.execute("BEGIN")
+            before = reader.execute("SELECT count(*) FROM revision_data").fetchone()
+            edit(store.service, store.other, 0)  # Would end as store_busy after 10 s.
+            assert reader.execute("SELECT count(*) FROM revision_data").fetchone() == before
+        finally:
+            reader.close()
+        copy(source, target)
+
+    monkeypatch.setattr(module, "copy_database", save_meanwhile)
+    monkeypatch.setattr("ves.service.LOCK_TIMEOUT_S", 1)
+    assert create_backup(store.root, tmp_path / "a.zip")["revisions"] == 6
 
 
 def test_backup_never_replaces_or_enters_anything(store, saved, tmp_path):

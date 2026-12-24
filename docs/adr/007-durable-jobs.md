@@ -28,7 +28,16 @@ ADR-006 under "Compatibility". Its schema 1.0 and 1.1 rules still hold.
   failure retryable.
 - Cancel wins until the success transaction commits.
 - Output files become digest-addressed artifacts. Failed attempts keep their request, log and
-  partial output under `jobs/<job>/<attempt>/`. Successful and cancelled attempts are removed.
+  partial output under `jobs/<job>/<attempt>/`. The successful attempt is removed. A cancelled job
+  keeps nothing, not even its earlier failed attempts.
+  If a folder cannot be deleted, for example because another program holds a file open on Windows, the
+  runner tries again for a few seconds, says so in its output and leaves the note
+  `jobs/<job>/<attempt>.remove`. Each start of a runner deletes the noted folders,
+  everything of cancelled jobs, and finished attempts of jobs that succeeded. It only looks into the
+  folders of jobs that are in the store.
+- Open: nothing deletes the folders of failed attempts of other jobs, and they can hold a copy of a
+  person's model. They will not go by themselves after some time. A later step lists them with date and
+  size and lets the person delete one or all.
 
 ### Adding a job type
 
