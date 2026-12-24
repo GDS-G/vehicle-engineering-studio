@@ -30,6 +30,9 @@ const whereOf = ({ place, parts }: Pick<RuleFinding, 'place' | 'parts'>) => {
   const words = [place, parts?.join(' and ')].filter(Boolean).join(', ').replace(/[-_.]/g, ' ');
   return words && words[0].toUpperCase() + words.slice(1);
 };
+/** The reason of a finding, for a reader who does not know how the check works. */
+const reasonOf = (words: string) =>
+  /^The build states no [a-z_ -]+\.?$/.test(words) ? 'The app does not know yet where this is on the car.' : words.replace(/\.?$/, '.');
 /** Whether a deviation is about this finding of this rule. */
 const isAbout = (d: Deviation, rule: RuleSummary, f: RuleFinding) =>
   d.rule_id === rule.rule_id &&
@@ -218,7 +221,7 @@ function RuleLine({ job, rule, projectId, shapes, compare, deviations, first, ma
             {rule.proposed && ', only proposed by an AI'}
             {rule.limits_basis === 'proposed' && ', limits only proposed'}
           </span>
-          {!open && reasons.length > 0 && <span className="why">{reasons.map((words) => words.replace(/\.?$/, '.')).join(' ')}</span>}
+          {!open && reasons.length > 0 && <span className="why">Not checked. {reasons.map(reasonOf).join(' ')}</span>}
         </summary>
         {error && <p className="form-error">The places could not be read. {error}</p>}
         <ul className="findings">
@@ -231,7 +234,7 @@ function RuleLine({ job, rule, projectId, shapes, compare, deviations, first, ma
               <li key={n}>
                 <span>
                   {words && <b>{words}. </b>}
-                  {sizeOf(f)} {f.reason && `${f.reason.replace(/\.?$/, '.')} `}
+                  {sizeOf(f)} {f.reason && `${reasonOf(f.reason)} `}
                   {f.at_mm && <span className="muted">At {vector(f.at_mm, 0)} mm. </span>}
                   {f.spacing_mm != null && <span className="muted">Holes smaller than {number(f.spacing_mm)} mm can be missed. </span>}
                 </span>

@@ -112,6 +112,7 @@ found = {
         Finding(status="not_met", place="door-front-edge", parts=["body"], value=5.25, limit=3.5, unit="mm", at_mm=(500, 800, 700)),
         Finding(status="met", place="door-rear-edge", parts=["body"], value=3.1, limit=3.5, unit="mm", at_mm=(-500, 800, 700)),
     ],
+    "S2": [Finding(status="not_checked", reason="The build states no seam")],
     "S6": [Finding(status="met", parts=["body"])],
 }
 report = make_report(vehicle, parts, public_rules(), found)
@@ -153,7 +154,10 @@ test('a report puts what is not met first, shows its place, and a person accepts
   await expect(broken.getByRole('heading')).toHaveText('Not met (1)');
   await expect(broken).toContainText('Door front edge, body. 1.75 mm too much. Measured: 5.25 mm, limit: 3.5 mm. At 500, 800, 700 mm.');
   // The reason is there without opening the rule.
-  await expect(report.getByRole('region', { name: 'Not checked' }).getByRole('listitem').first().locator('.why')).toBeVisible();
+  const unknown = report.getByRole('region', { name: 'Not checked' });
+  await expect(unknown.getByRole('listitem').first().locator('.why')).toHaveText(/^Not checked\. ./);
+  await expect(unknown.getByRole('listitem').filter({ hasText: 'S2' })).toContainText('The app does not know yet where this is on the car.');
+  await expect(unknown).not.toContainText('The build states no');
   await expect(report.getByRole('region', { name: 'Met', exact: true }).getByRole('heading')).toHaveText('Met (1)');
   await expect(report.getByRole('button', { name: 'Check again' })).toBeEnabled();
 
