@@ -32,6 +32,7 @@ from .guided import (
 from .match import SAME, DepthError
 from .regions import outermost
 from .result import Name, Range, StepSide
+from .smooth import steady_ring
 from .snap import APART, Edges, Place, Snap, pick, snap_curve, snap_level, snap_outline, steady
 from .tilt import paper_beyond, toward
 from .views import FRAMES
@@ -187,9 +188,13 @@ def find_steps(
                 return None
             points = np.array(points, float)
             if snap_closed:
-                return snap_outline(edges[view], points, step.reach_px)
+                snap = snap_outline(edges[view], points, step.reach_px)
+                if snap.best:
+                    snap = replace(snap, best=steady_ring(edges[view], snap.best))
+                return snap
             if upright and view not in lying:
-                lying[view] = Edges(fitted[view].view.picture.T)
+                seen = fitted[view].view
+                lying[view] = Edges(seen.picture.T, seen.mm_per_pixel)
             source = lying[view] if upright else edges[view]
             return snap_open(source, points, step.reach_px, upright, wanted)
 
@@ -359,7 +364,8 @@ def clipped(values: list, low: float, high: float, scale: float) -> list[tuple[f
     close = 3 * scale
     if high - low <= close:  # A level line: one place.
         low = high = (low + high) / 2
-    wanted = sorted({low, high, *(p for p in places if low + close < p < high - close)})
+    between = places if len(places) > 2 else ()  # A straight surface needs its ends only.
+    wanted = sorted({low, high, *(p for p in between if low + close < p < high - close)})
 
     def at(place):
         if place < places[0]:

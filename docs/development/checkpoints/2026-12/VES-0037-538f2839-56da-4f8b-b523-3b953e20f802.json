@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Closed outlines are smooth between their corners: dents go back to the smooth course where the picture has an edge there, real steps stay and are reported. The front view alone gives a height that the rear view shows too.",
+  "design_refs": [
+    "docs/runbooks/depth.md",
+    "docs/adr/010-depth-from-pictures.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "180 on Linux in three parts; two that failed at first were corrected and run again, the first test for a rounding difference, the second because it asked for more than the stated limit"
+    },
+    {
+      "command": "tests/depth/test_smooth.py without the new check",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "14 of 21 fail"
+    }
+  ],
+  "risks": [
+    "Not tried on real art.",
+    "On roundings wider than about 60 pixels a dark block close to the edge may still draw the outline in; it is then reported.",
+    "Closed outlines of marks in the top view are not checked yet."
+  ],
+  "next_action": "Review; trial by the lead; then seams as one middle line with their drawn width.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "538f2839-56da-4f8b-b523-3b953e20f802",
+  "timestamp_utc": "2026-12-24T04:20:52.238337+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "117ccc878b37a152d8a61acdafc06d4114a6eb64",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

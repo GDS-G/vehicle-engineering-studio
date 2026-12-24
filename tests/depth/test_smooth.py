@@ -1,0 +1,135 @@
+"""Closed outlines: smooth between their corners, and real steps are kept and reported."""
+
+import pytest
+
+np = pytest.importorskip("numpy", reason="Depth needs the cad extra")
+pytest.importorskip("scipy", reason="Depth needs the cad extra")
+
+from scipy import ndimage  # noqa: E402
+
+from ves.depth.smooth import steady_ring  # noqa: E402
+from ves.depth.snap import Edges, snap_outline  # noqa: E402
+
+ROWS, COLUMNS = np.mgrid[:500, :700].astype(float)
+HALF = np.array([220, 150])  # Of a window with round corners around (350, 250).
+
+
+def window(radius):
+    """Distance to the edge of the window, positive inside."""
+    beyond = np.stack([abs(COLUMNS - 350), abs(ROWS - 250)], -1) - (HALF - radius)
+    outside = np.hypot(*np.maximum(beyond, 0).transpose(2, 0, 1))
+    return radius - outside - np.minimum(beyond.max(axis=-1), 0)
+
+
+def marked(radius):
+    """Its outline as a person marks it, about 2 pixels off."""
+    points, random = [], np.random.default_rng(5)
+    for k, corner in enumerate(((-1, -1), (1, -1), (1, 1), (-1, 1))):
+        angles = np.pi + (k + np.linspace(0, 1, 5)) * np.pi / 2
+        around = np.column_stack([np.cos(angles), np.sin(angles)])
+        points.append((350, 250) + np.array(corner) * (HALF - radius) + radius * around)
+    return np.vstack(points) + 2 + random.normal(0, 1, (20, 2))
+
+
+def fitted(shade, points, seed=0, mm=None):
+    picture = ndimage.gaussian_filter(shade, 1.2)
+    picture = picture + np.random.default_rng(seed).normal(0, 0.01, picture.shape)
+    picture[:8] = picture[-8:] = 1
+    edges = Edges(picture, mm)
+    return steady_ring(edges, snap_outline(edges, points, 8).best)
+
+
+def off(place, distance):
+    """How far the points lie from the true edge."""
+    return abs(ndimage.map_coordinates(distance, place.points.T[::-1], order=1))
+
+
+@pytest.mark.parametrize("seed", [0, 1])
+@pytest.mark.parametrize("radius", [15, 30, 60, 100, 140])
+def test_a_round_window_is_smooth_and_keeps_its_shape(radius, seed):
+    distance = window(radius)
+    place = fitted(np.where(distance > 0, 0.5, 0.7), marked(radius), seed)
+    assert off(place, distance).max() < 1.8
+    assert place.swerves == ()
+
+
+@pytest.mark.parametrize("radius", [15, 30, 60, 100, 140])
+def test_a_dark_block_does_not_draw_the_outline_in(radius):
+    """It lies 5 pixels within the edge, so that the edge has no peak of its own there."""
+    distance = window(radius)
+    shade = np.where(distance > 0, 0.5, 0.7)
+    shade[220:261, 135:160] = 0
+    place = fitted(shade, marked(radius))
+    assert off(place, distance).max() < 1.8
+
+
+@pytest.mark.parametrize("length", [40, 80, 170])
+@pytest.mark.parametrize("gap", [5, 6, 7])
+@pytest.mark.parametrize("radius", [15, 60])
+def test_a_dark_seal_within_the_edge_is_left_or_named(radius, gap, length):
+    """The outline may lie on the seal only a little, or with a word."""
+    distance = window(radius)
+    shade = np.where(distance > 0, 0.5, 0.7)
+    shade[(abs(ROWS - 100 - gap) <= 1.5) & (abs(COLUMNS - 350) < length / 2)] = 0
+    place = fitted(shade, marked(radius))
+    assert off(place, distance).max() < (4.5 if place.swerves else 3.1)
+
+
+@pytest.mark.parametrize("gap", [5, 6, 7])
+def test_a_seal_all_around_is_named(gap):
+    distance = window(60)
+    shade = np.where(distance > 0, 0.5, 0.7)
+    shade[abs(distance - gap) < 1.5] = 0
+    place = fitted(shade, marked(60))
+    assert any(
+        s.away == pytest.approx(np.median(off(place, distance)), abs=1.5) for s in place.swerves
+    )
+
+
+@pytest.mark.parametrize("gap", [7, 9])
+def test_a_frame_beside_a_white_opening_needs_no_word(gap):
+    """The border to the paper is the opening itself, as in a door without its panel."""
+    distance = window(60)
+    shade = np.where(distance > 0, 1.0, 0.55)
+    shade[(distance < -gap) & (COLUMNS < 450)] = 0.75
+    place = fitted(shade, marked(60))
+    assert off(place, distance).max() < 1.8
+    assert place.swerves == ()
+
+
+def test_seals_that_stay_are_named_once():
+    distance = window(30)
+    shade = np.where(distance > 0, 0.5, 0.7)
+    shade[(abs(distance - 6) < 1.5) & (abs(ROWS - 250) < 100)] = 0  # On the left and the right.
+    place = fitted(shade, marked(30))
+    assert len([s for s in place.swerves if not s.straightened]) <= 1
+    assert off(place, distance).max() < 3.1 or place.swerves
+
+
+def test_a_coarse_picture_names_every_dent_of_10_mm():
+    assert [Edges(ROWS, mm).reported * mm for mm in (2, 4.5, 5.2)] == pytest.approx([5, 9, 9])
+
+
+@pytest.mark.parametrize("depth", [3, 7, 10])
+@pytest.mark.parametrize("radius", [15, 30, 60, 100, 140])
+def test_a_real_step_is_kept_and_reported(radius, depth):
+    distance = window(radius)
+    notch = (abs(COLUMNS - 330) < 25) & (ROWS < 250)
+    distance = np.where(notch, np.minimum(distance, ROWS - 100 - depth), distance)
+    place = fitted(np.where(distance > 0, 0.5, 0.7), marked(radius))
+    within = (abs(place.points[:, 0] - 330) < 15) & (place.points[:, 1] < 200)
+    assert place.points[within, 1] == pytest.approx(99.5 + depth, abs=2)
+    assert not any(s.straightened for s in place.swerves)
+    assert place.swerves or depth == 3  # Evened out by up to 1.5 pixels, that is not named.
+
+
+def test_blunt_corners_are_no_swerves():
+    corners = np.array([(120, 380), (140, 120), (330, 100), (520, 130), (600, 380), (360, 392)])
+    following = np.roll(corners, -1, axis=0)
+    along = following - corners
+    across = np.column_stack([-along[:, 1], along[:, 0]]) / np.hypot(*along.T)[:, None]
+    grid = np.stack([COLUMNS, ROWS], -1)
+    distance = np.min([(grid - c) @ a for c, a in zip(corners, across, strict=True)], axis=0)
+    place = fitted(np.where(distance > 0, 0.5, 0.7), corners + 2.0)
+    assert np.percentile(off(place, distance), 95) < 1
+    assert place.swerves == ()

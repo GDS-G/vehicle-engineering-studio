@@ -291,6 +291,21 @@ fits the written one. In the top view only what differs between the two axes cou
 harms nothing. In the other views the height excuses nothing, because a tilt changes it. Where the front
 view shows the same depth of a step, it counts; the other is kept and marked.
 
+### Closed outlines without dents
+
+The owner wants edges that never dip in and out along a curve. A long outline was fitted with points up to 12
+pixels apart, which cut off corners and short steps. It is now followed again point by point, and every piece
+between two corners is compared with a stiff curve that dents hardly pull. A dent goes back to that curve
+only if the brightness changes at the curve itself. So a dark block beside the edge does not dent the outline, while
+a real notch stays and is reported. On invented windows with round corners the largest error went from 2.5 to
+less than 1.8 pixels, and notches of 3 to 10 pixels, of which many were cut or lost before, were kept.
+
+A first version followed the strongest edge nearby and so was drawn onto a dark seal within the outline (finding
+D159-1). Now a strong edge counts no more than a faint one, the search starts from the smooth course, and a second
+change of brightness farther out is taken as a sign of a seal. A finer edge filter made it worse, because the faint
+edge of a window then drowned in the noise. Of 72 seals none was off by more than 3 pixels without a word, and the
+largest error went from 7.2 to 4.3 pixels. A seal all around cannot be told from a frame, so it is only named.
+
 ### Surfaces that curve both ways
 
 An outer edge shows the outermost place along the direction of view. On a flat side that is nearly the

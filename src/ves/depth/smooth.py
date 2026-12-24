@@ -1,0 +1,266 @@
+"""Closed outlines without dents: smooth between the corners, and what leaves the course named.
+
+An open line is compared with one smooth course along its whole length. A closed outline has corners
+and rounded ends, so each piece between two corners is compared with a stiff curve of its own.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import numpy as np
+from scipy import linalg, ndimage
+
+from .snap import SMOOTH, SWERVE, Edges, Place, Swerve, normals, resample
+
+STEP = 1.5  # Pixels between the points of the outline.
+DENSE = 8.0  # Pixels that a point may still move.
+PULL = 0.3  # What the farthest of them costs, against an edge of 1.
+JUMP = 0.1  # What a move of one pixel from one point to the next costs.
+ARM = 20  # Points on both sides that tell the direction at a corner.
+CORNER = 45.0  # Degrees between the two arms, or more.
+STIFF = (3e6, 1e6, 3e5)  # The first that follows the roundings bridges dents of 60 pixels.
+FOLLOWS = 0.8  # Share of a piece that its smooth course must follow.
+SOFT = 30.0  # Evens out only the wobble from point to point.
+BACK = 30.0  # Degrees that a swerve turns back at least.
+AGAIN = 0.1  # Share of the change at the line that a second change farther out has at least.
+LAST = 0.3  # Share of the steepest change out there that the farthest one has at least.
+WHOLE = 0.8  # Share of the course that must lie on an edge to lay a swerve back.
+SHARE = 0.25  # Of the whole change of brightness, that lies at the smooth course itself.
+LEAST = 24  # Points; a shorter piece cannot tell a swerve from its shape.
+
+
+def steady_ring(edges: Edges, place: Place) -> Place:
+    """The outline with its swerves laid back where an edge lies on the smooth course too."""
+    ring = resample(place.points, True, STEP)
+    if len(ring) < 2 * LEAST:
+        return place
+    # A long outline was fitted with points far apart, which cut corners and short steps.
+    ring = resample(closely(edges, smooth_ring(ring)), True, STEP)
+    ring, swerves = off_seals(edges, ring)
+    lines = []
+    for piece, lap in pieces(ring):
+        line, found = steady_piece(edges, piece)
+        lines.append(line[lap : len(line) - lap] if lap else line[:-1])
+        for first, swerve in found:
+            if not lap or lap <= first < len(piece) - lap:
+                swerves.append(swerve)
+    return replace(place, points=np.vstack(lines), swerves=tuple(swerves))
+
+
+def pieces(ring: np.ndarray) -> list[tuple[np.ndarray, int]]:
+    """The pieces of a ring between its corners, and by how many points each laps over."""
+    at = corners(ring)
+    if not len(at):  # Once round and a third more on both sides, so that the ends meet.
+        lap = len(ring) // 3
+        return [(np.vstack([ring[-lap:], ring, ring[:lap]]), lap)]
+    ring = np.roll(ring, -at[0], axis=0)
+    cuts = [*(at - at[0]), len(ring)]
+    whole = np.vstack([ring, ring[:1]])
+    return [(whole[a : b + 1], 0) for a, b in zip(cuts[:-1], cuts[1:], strict=True)]
+
+
+def smooth_ring(ring: np.ndarray) -> np.ndarray:
+    """The smooth course of every piece, where the piece follows one."""
+    lines = []
+    for piece, lap in pieces(ring):
+        line = piece
+        if len(piece) >= LEAST:
+            course, off = smooth_course(piece)
+            if np.mean(off <= SWERVE) >= FOLLOWS:
+                line = course
+                if not lap:  # At a corner nothing holds the course from the other side.
+                    line[:ARM], line[-ARM:] = piece[:ARM], piece[-ARM:]
+        lines.append(line[lap : len(line) - lap] if lap else line[:-1])
+    return np.vstack(lines)
+
+
+def closely(edges: Edges, ring: np.ndarray) -> np.ndarray:
+    """Every point moved to the edge across the ring.
+
+    A strong edge counts no more than a faint one: otherwise a dark seal within the outline draws
+    it in. Of two edges the one that lies on the course of the ring counts.
+    """
+    across = normals(ring)
+    offsets = np.arange(-DENSE, DENSE + 0.25, 0.5)
+    grid = ring + offsets[:, None, None] * across
+    wide = np.broadcast_to(across, grid.shape)
+    strength = edges.strength(grid, wide)
+    peak = strength / np.maximum(ndimage.maximum_filter1d(strength, 5, axis=0), 1e-9)
+    cost = PULL * (offsets[:, None] / DENSE) ** 2 - edges.at(grid, wide) * peak**2
+    jump = JUMP * (offsets[:, None] - offsets) ** 2
+    count = len(ring)
+    cost = np.concatenate([cost, cost], axis=1)  # Twice round, so that the ends meet.
+    total, back = cost[:, 0], []
+    for column in cost.T[1:]:
+        ways = total + jump
+        back.append(ways.argmin(axis=1))
+        total = ways.min(axis=1) + column
+    path = [int(total.argmin())]
+    for step in reversed(back):
+        path.append(int(step[path[-1]]))
+    chosen = np.array(path[::-1])[count // 2 : count // 2 + count]
+    return ring + offsets[np.roll(chosen, count // 2)][:, None] * across
+
+
+def off_seals(edges: Edges, ring: np.ndarray) -> tuple[np.ndarray, list[Swerve]]:
+    """The ring without the stretches that lie on a dark line within the outline, such as a seal.
+
+    There the brightness changes once more, a few pixels farther out. A stretch moves out if it
+    then runs on from both its sides, and is named. Of those that stay only the longest is named.
+    """
+    x, y = ring.T
+    turn = np.sign(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y))
+    out = normals(ring) * turn
+    offsets = np.arange(0, 10.25, 0.25)
+    grid = ring + offsets[:, None, None] * out
+    shade = ndimage.map_coordinates(
+        edges.picture, [grid[..., 1], grid[..., 0]], order=1, mode="nearest"
+    )
+    shade = ndimage.gaussian_filter1d(shade, 3, axis=1, mode="wrap")
+    shade = ndimage.gaussian_filter1d(shade, 2, axis=0)
+    beyond = abs(shade[-1] - shade[14])  # From 3.5 to 10 pixels.
+    beside = beyond > np.maximum(edges.unlike, AGAIN * abs(shade[-1] - shade[0]))
+    beside = ndimage.binary_closing(np.tile(beside, 3), np.ones(5))
+    runs, count = ndimage.label(ndimage.binary_opening(beside, np.ones(16)))
+    slope = abs(np.gradient(shade, axis=0))[10:37]  # From 2.5 to 9 pixels.
+    top = (slope[1:-1] >= slope[:-2]) & (slope[1:-1] > slope[2:])
+    top &= slope[1:-1] > slope.max(axis=0) * LAST
+    last = len(top) - 1 - top[::-1].argmax(axis=0)  # The farthest one, not the seal's own edge.
+    far, size = offsets[11 + np.where(top.any(axis=0), last, slope[1:-1].argmax(axis=0))], len(ring)
+    # The border of an opening that shows the paper is the opening itself, whatever runs beside it.
+    within = (ring - 3 * out).T[::-1]
+    white = ndimage.map_coordinates(edges.picture, within, order=1) > edges.paper - edges.unlike
+    moved, found, stay = ring.copy(), [], []
+    for (run,) in ndimage.find_objects(runs, count):
+        long = min(run.stop - run.start, size)
+        at = np.arange(run.start, run.start + long) % size
+        # The ring is there three times, so that a stretch over its start is whole in the middle.
+        if white[at].mean() > 0.5 or (long < size and not size <= run.start < 2 * size):
+            continue
+        away = float(np.median(far[at]))
+        new = ring.copy()
+        new[at] = ring[at] + ndimage.median_filter(far[at], 9)[:, None] * out[at]
+        around = np.arange(run.start - 12, run.start + long + 12) % size
+        if long < size / 2 and to_and_fro(new[around]) < to_and_fro(ring[around]):
+            moved[at] = new[at]
+            found.append(Swerve(new[at][[0, -1]], away, True))
+        else:
+            ends = new[at][[0, -1]] if long < size else ring[[0, size // 2]]
+            stay.append((long, Swerve(ends, away, False)))
+    if stay:  # One word is enough that a second edge runs beside the outline.
+        found.append(max(stay, key=lambda pair: pair[0])[1])
+    return moved, found
+
+
+def smooth_course(line: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The stiffest curve that a line follows, and how far each point lies off it."""
+    for stiffness in STIFF:
+        weights = np.ones(len(line))
+        for near in np.geomspace(8, 0.5, 30):  # A course that stretches off it hardly pull.
+            course = curve(line, weights, stiffness)
+            off = np.hypot(*(line - course).T)
+            weights = 1 / (1 + (off / near) ** 2) ** 2
+        if np.mean(off <= SWERVE) >= FOLLOWS:
+            break
+    return course, off
+
+
+def steady_piece(edges: Edges, line: np.ndarray) -> tuple[np.ndarray, list[tuple[int, Swerve]]]:
+    """A piece between two corners, and its swerves with the number of their first point."""
+    if len(line) < LEAST:
+        return line, []
+    course, off = smooth_course(line)
+    found, flat = [], line.copy()
+    share = np.mean(off <= SWERVE)
+    if share >= SMOOTH:  # One that follows it less well has swerves too, but none is laid back.
+        across = normals(course, closed=False)
+        runs, count = ndimage.label(ndimage.binary_closing(off > 0.75, np.ones(3)))
+        for (run,) in ndimage.find_objects(runs, count):
+            away = float(off[run].max())
+            # At a corner nothing holds the course from the other side.
+            if run.start < 3 or run.stop > len(line) - 3:
+                continue
+            if away <= SWERVE:  # Too small to tell from the wobble of a painted rim.
+                flat[run] = course[run]
+                continue
+            if to_and_fro(line[max(run.start - 6, 0) : run.stop + 6]) < BACK:
+                continue  # A blunt corner turns one way only.
+            there = share >= FOLLOWS and (
+                on_edge(edges, course[run], across[run], away)
+                or shade_ends(edges, course[run], line[run])
+            )
+            if away > edges.reported or not there:
+                ends = course[[run.start, run.stop - 1]]
+                found.append((run.start, Swerve(ends, away, there)))
+            if there:
+                flat[run] = course[run]
+        same = off <= 0.75  # No more than the wobble of an edge.
+        flat[same] = course[same]
+    even = curve(flat, np.ones(len(flat)), SOFT)
+    even[[0, -1]] = line[[0, -1]]
+    return even, found
+
+
+def curve(line: np.ndarray, weights: np.ndarray, stiffness: float) -> np.ndarray:
+    """The curve near a line whose bend changes least: D takes the third difference."""
+    count = len(line)
+    bands = np.zeros((4, count))  # The upper ones of weights + stiffness * D'D.
+    d = np.array([-1.0, 3.0, -3.0, 1.0])
+    for i in range(4):
+        for j in range(i, 4):
+            bands[3 - (j - i), j : count - 3 + j] += stiffness * d[i] * d[j]
+    bands[3] += weights + 1e-6
+    return linalg.solveh_banded(bands, line * (weights + 1e-6)[:, None])
+
+
+def to_and_fro(line: np.ndarray) -> float:
+    """Degrees that a stretch turns and turns back again."""
+    even = curve(line, np.ones(len(line)), 10 * SOFT)
+    runs = np.diff(even, axis=0)
+    turns = np.degrees(np.diff(np.unwrap(np.arctan2(runs[:, 1], runs[:, 0]))))
+    return float(abs(turns).sum() - abs(turns.sum()))
+
+
+def corners(ring: np.ndarray) -> np.ndarray:
+    """Numbers of the points at corners, among them roundings too narrow to look for swerves."""
+    before, after = ring - np.roll(ring, ARM, axis=0), np.roll(ring, -ARM, axis=0) - ring
+    cross = before[:, 0] * after[:, 1] - before[:, 1] * after[:, 0]
+    turn = abs(np.degrees(np.arctan2(cross, (before * after).sum(axis=1))))
+    peak = (turn >= ndimage.maximum_filter1d(turn, 2 * ARM + 1, mode="wrap")) & (turn > CORNER)
+    return np.flatnonzero(peak)
+
+
+def on_edge(edges: Edges, course: np.ndarray, across: np.ndarray, away: float) -> bool:
+    """Whether an edge of its own lies on the course, not only the one that was found."""
+    moves = np.arange(-2, 2.25, 0.25)
+    grid = course + moves[:, None, None] * across
+    strength = edges.strength(grid, np.broadcast_to(across, grid.shape)).mean(axis=1)
+    inner = strength[1:-1]
+    for k in np.flatnonzero((inner >= strength[:-2]) & (inner > strength[2:])) + 1:
+        if abs(moves[k]) < away / 2 and edges.at(grid[k], across).mean() >= WHOLE:
+            return True
+    return False
+
+
+def shade_ends(edges: Edges, course: np.ndarray, found: np.ndarray) -> bool:
+    """Whether the brightness changes at the course already, before the line that was found.
+
+    So close to a stronger edge the weaker one has no peak of its own. Where the part really steps
+    aside, the brightness stays the same up to the line that was found.
+    """
+    aside = found - course
+    away = np.hypot(*aside.T)
+    far = away > away.max() / 2
+    course, aside, away = course[far], aside[far], away[far, None]
+    way = aside / away
+
+    def shade(points):
+        where = [points[:, 1], points[:, 0]]
+        return ndimage.map_coordinates(edges.picture, where, order=1, mode="nearest")
+
+    before, between = shade(course - 2.5 * way), shade(course + way * away / 2)
+    beyond = shade(found[far] + 2.5 * way)
+    change = abs(before - between)
+    clear = change > np.maximum(edges.unlike, SHARE * abs(before - beyond))
+    return bool(clear.mean() >= WHOLE)
