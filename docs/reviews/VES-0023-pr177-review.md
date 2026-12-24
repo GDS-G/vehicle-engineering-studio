@@ -3,7 +3,8 @@
 Task VES-0023, independent Claude review. PR 177, head `3a0dae015d879bdc90dd47d108b4cdb69ddb58fb`, base `claude/core/parent` at `804427d`.
 The reviewer shares a model with the author. Owner acceptance is open.
 
-**Verdict: not passed** because of J177-1. Nothing outside the folders of a job was deleted in any test.
+**Verdict at the first head: not passed** because of J177-1. **At `c7deebd`: PASS** once CI is green.
+Nothing outside the folders of a job was deleted in any test.
 
 **Findings**
 
@@ -24,3 +25,12 @@ The reviewer shares a model with the author. Owner acceptance is open.
 - 73 tests in `test_jobs.py` and `test_adapters.py` pass here.
 
 **Not covered:** Windows, where junctions and open files behave differently; CI runs those tests.
+
+## Retest at `c7deebd7dc97a07dd0394589771f9cc30ae830e9`
+
+J177-1 and J177-2 are closed.
+
+- With 12 kinds of damaged rows, the other jobs stay listed, and the files of the damaged job can be deleted. Fields that cannot be read are null. Only a
+  damaged job ID is left out.
+- A full disk together with a file held open gives the error `files_in_use` instead of a promise that the next start does not keep.
+- Listing and deleting by three threads while 24 jobs ran: every job ended as expected, no error, nothing left. 87 job and adapter tests pass here.
