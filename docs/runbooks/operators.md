@@ -57,12 +57,7 @@ stored creation request is damaged has no name; use its ID.
 Queue a job with `ves submit-job <file>`, then read it with `ves get-job <id>`. Jobs run while the REST
 or MCP server is open, or with `ves run-jobs`. `ves list-jobs`, `ves cancel-job` and
 `ves graph-status` cover the rest. Use a new key for each new job; the same key and input returns the
-same job. `ves capabilities` lists the job types and their parameters.
-
-Failed attempts keep their files, which can hold a copy of the model. `ves kept-files` lists them.
-`ves delete-kept-files --job-id <id>` deletes those of one job, `--all --yes` those of all ended jobs.
-
-Example job file:
+same job. `ves capabilities` lists the job types and their parameters. Example file:
 
 ```json
 {
