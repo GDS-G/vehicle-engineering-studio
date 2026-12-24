@@ -448,6 +448,8 @@ def test_real_local_mcp_stdio_uses_same_store(tmp_path):
                     "list_build_rules",
                     "propose_build_rule",
                     "list_deviations",
+                    "get_rule_report",
+                    "get_rule_findings",
                 }
                 created = await session.call_tool(
                     "create_project", {"name": "MCP fixture", "creation_key": "mcp-fixture"}

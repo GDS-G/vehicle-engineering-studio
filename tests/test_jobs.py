@@ -400,7 +400,10 @@ def test_only_old_files_of_failed_and_cancelled_jobs_are_cleared(bench, monkeypa
         )
         db.execute("UPDATE jobs SET finished_at=NULL WHERE id=?", (str(undated.job_id),))
     size = {job.job_id: job.size_bytes for job in bench.jobs.kept_files().jobs}
-    done = bench.jobs.clear_old_kept_files()
+    done = bench.jobs.clear_old_kept_files("ai")
+    (entry,) = bench.service.activity().entries
+    assert (entry.action, entry.by) == ("job_files_deleted", "ai")
+    assert (entry.subject, entry.size_bytes) == (str(old.job_id), size[old.job_id])
     assert [job.job_id for job in done.jobs] == [old.job_id]
     assert (done.freed_bytes, done.failed_jobs) == (size[old.job_id], [])
     left = {job.job_id for job in bench.jobs.kept_files().jobs}
