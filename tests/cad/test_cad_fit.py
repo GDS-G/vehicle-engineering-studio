@@ -699,7 +699,7 @@ def pieces(at, ways, length):
 
 
 def test_a_kink_between_straight_pieces_is_not_a_dent_too():
-    plate, door = plate_with_upper_line([(-100, 0), (0, -1.5), (100, 0)])
+    plate, door = plate_with_upper_line([(-200, 0), (0, -3), (200, 0)])
     line = line_of(plate, door, corners=4, step_mm=20)
     assert kinds(line) == {"kink"}
     assert line.sharpest_kink.value == pytest.approx(1.719, abs=0.01)
@@ -714,14 +714,34 @@ def test_a_bend_in_straight_pieces_is_one_bend():
     plate, door = plate_with_upper_line([(-250, 0), *hollow, (250, hollow[-1][1])])
     line = line_of(plate, door, corners=4, step_mm=20)
     assert kinds(line) == {"dent"}
-    # The part that bends inwards is the six pieces in the middle, and some mm on both sides.
-    deep = 15 * sum(math.sin(math.radians(way)) for way in (0.9, 0.45))
-    assert deep < line.deepest_dent.value < deep + 0.12
+    # Down to where the line turns outwards for the last time on both sides.
+    inner = [y for _, y in hollow[2:13]]
+    assert line.deepest_dent.value == pytest.approx(max(inner) - min(inner), abs=0.1)
     assert abs(line.deepest_dent.at_mm[0]) < 20
     # Seven pieces that turn by 3 degrees each are one rounded bend to the inside.
     arch = pieces((-100, 0), [-9 + 3 * k for k in range(7)], 25)
     line = line_of(*plate_with_upper_line(arch), corners=4, inward_bends=1, step_mm=20)
     assert kinds(line) == {"kink"} and line.inward_bends == 1
+
+
+@pytest.mark.parametrize("bottom", [40, 95, 110, 130])
+def test_a_flat_hollow_is_as_deep_as_its_bottom(bottom):
+    """All its kinks have 0.45 degrees. The bottom does not turn, however long it is."""
+    side, deep = 40, 80 * math.sin(math.radians(0.45))
+    run = bottom / 2
+    shape = [(run + 2 * side, 0), (run + side, -deep / 2), (run, -deep / 2 - 0.3)]
+    deep = deep / 2 + 0.3
+    points = [(-x, y) for x, y in shape] + [(x, y) for x, y in shape[::-1]]
+    plate, door = plate_with_upper_line([(-300, 0), *points, (300, 0)])
+    line = line_of(plate, door, corners=4, step_mm=20)
+    assert "dent" in kinds(line)
+    assert line.deepest_dent.value == pytest.approx(deep, abs=0.1)
+
+
+def test_a_stated_bend_beside_long_straight_sides_is_no_dent():
+    bend = [(-200, 60), (-20, 60), (0, 40), (0, 0), (200, 0)]
+    line = line_of(*plate_with_upper_line(bend), corners=7, inward_bends=1, step_mm=20)
+    assert "dent" not in kinds(line)
 
 
 def test_everything_along_a_line_can_be_read():

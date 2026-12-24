@@ -617,10 +617,17 @@ def _smoothness(line: _Line) -> dict:
     turns = np.arcsin(turns.clip(-1, 1)) / SMOOTH_SPAN  # for each step along the line
     main = 1 if turns.sum() > 0 else -1
     dents, no_wall = [], []
-    for start, size in _stretches(
-        turns * main, np.linalg.norm(points - np.roll(points, 1, 0), axis=1)
-    ):
-        chosen = points[np.arange(start - 1, start + size + 1) % count]
+    turns_in, steps = turns * main, np.linalg.norm(points - np.roll(points, 1, 0), axis=1)
+    for start, size in _stretches(turns_in, steps):
+        inside = np.arange(start, start + size) % count
+        turn = math.degrees(abs(turns[inside].sum()))
+        around = _to_outward(turns_in, steps, start, size) if turn < CORNER_DEGREES else None
+        first, last = around or (start - 1, start + size)
+        # One kink alone is no dent: over so few places its depth would come from the step size.
+        kink = max(joints.get(int(i), 0) for i in inside)
+        if turn < CORNER_DEGREES and last - first <= 4 * SMOOTH_SPAN and kink > 0.9 * turn:
+            continue
+        chosen = points[np.arange(first, last + 1) % count]
         middle = (start + size // 2) % count
         up, down = ups[middle], downs[middle]
         offsets = chosen - chosen[0]
@@ -632,11 +639,6 @@ def _smoothness(line: _Line) -> dict:
         offsets -= np.outer(offsets @ chord / length**2, chord)
         side = np.cross(chord / length, up)
         depth = np.abs(offsets @ side)
-        inside = np.arange(start, start + size) % count
-        turn = math.degrees(abs(turns[inside].sum()))
-        # One kink between straight pieces is no dent: its depth would come from the step size.
-        if turn < CORNER_DEGREES and max(joints.get(int(i), 0) for i in inside) > 0.9 * turn:
-            continue
         dents.append((float(depth.max()), length, turn, Vector(*chosen[int(depth.argmax())])))
         no_wall.append(not walled[inside].all())
     return {"kinks": kinks, "dents": dents, "no_wall": no_wall}
@@ -668,6 +670,20 @@ def _stretches(turns, steps) -> list[tuple[int, int]]:
         start = against[(k + 1) % len(against)]
         runs.append((start, (against[end] - start) % count + 1))
     return runs
+
+
+def _to_outward(turns, steps, start: int, size: int) -> tuple[int, int] | None:
+    """The places beside a stretch where the line turns outwards again, if no more than 300 mm lie
+    between them. Straight pieces up to there belong to the dent."""
+    count, ends, length = len(turns), [], 0.0
+    for at, way in ((start, -1), (start + size - 1, 1)):
+        while turns[at % count] < SMOOTH_TURN:
+            length += steps[(at + (way > 0)) % count]
+            at += way
+            if length >= DENT_LENGTH_MM:
+                return None
+        ends.append(at)
+    return ends[0], ends[1]
 
 
 def measure_line(faces: list, first: list[Solid], second: list[Solid], rule, overlap: dict) -> dict:
