@@ -1,4 +1,4 @@
-import { filesOf, progressOf, readReport, verdict } from './useBuild';
+import { filesOf, progressOf, readReport, resultOf, verdict } from './useBuild';
 import { describe, expect, it, test } from 'vitest';
 import { jobBody, type JobData } from './api';
 import { longerLimit, readRecipe } from './useJobs';
@@ -85,17 +85,52 @@ describe('the report of a build', () => {
     expect(verdict(job('fail'), readReport(good)).words).toBe('Built, but a check failed.');
   });
 
+  it('takes the checks of a part from the whole list when the part only counts them', () => {
+    // As the generator writes it: each part has a number, and every check stands in the list of the report.
+    const checks = [
+      { sentence: 'No tunnel', part: 'b', result: 'not_measured' },
+      { sentence: 'Length', part: 'a', result: 'pass' },
+      { sentence: 'No overlap', part: null, result: 'pass' },
+      { sentence: 'Of another part', part: 'z', result: 'pass' },
+    ];
+    const report = readReport({ result: 'incomplete', parts: [{ ...part, checks: 1 }, { ...part, name: 'b', result: 'incomplete', checks: 1 }], checks });
+    expect(report.parts.map((p) => [p.checks.map((c) => c.sentence), resultOf(p)])).toEqual([
+      [['Length'], 'pass'],
+      [['No tunnel'], 'incomplete'],
+    ]);
+    expect(report.checks.map((c) => c.sentence)).toEqual(['No overlap', 'Of another part']);
+    const cut = readReport({ parts: [{ ...part, checks: 5 }, { ...part, name: 'b', checks: 1 }], checks, shortened: { checks: 6 } });
+    expect(cut.parts.map((p) => p.more)).toEqual([4, 0]);
+    expect(report.parts.map((p) => p.more)).toEqual([0, 0]);
+    const failed = readReport({ ...good, parts: [{ ...part, checks: 1 }], checks: [{ sentence: 'x', part: 'a', result: 'fail' }] });
+    expect(verdict(job('pass'), failed).words).toBe('Built, 1 check failed.');
+  });
+
+  it('says once what counts for several parts, and how much a shortened list leaves out', () => {
+    const same = { sentence: 'Roof width assumed' };
+    const report = readReport({
+      ...{ assumptions: [{ ...same, part: 'frame' }, { ...same, part: 'body' }, { ...same, part: 'body' }] },
+      ...{ missing: [{ sentence: 'a', part: 'x' }], left_out: [{ sentence: 'a', part: 'x' }, { sentence: 'b', part: 'x' }] },
+      ...{ concerns: [{ title: 't' }], shortened: { concerns: 2, checks: 0, changed: 'x' } },
+    });
+    expect(report.lists.assumptions.map((i) => i.part)).toEqual(['frame, body']);
+    expect(report.lists.left_out.map((i) => i.sentence)).toEqual(['b']);
+    expect(report.shortened).toEqual({ concerns: 2 });
+    expect(verdict(job('pass'), report).words).toContain('3 ');
+  });
+
   it('counts concerns, reads what it can of them, and still says passed', () => {
     const box_mm = [0, 0, 0, 100, 50, 20];
     const full = {
       ...{ id: '1', kind: 'design', title: 'Tyre touches the arch', part: 'a', field: 'tyre_width_mm', view: 'side', box_mm },
-      ...{ unclear: 'u', assumed: 'b', settle: 'c', value: { amount: 12.345, unit: 'mm' }, picture: { sha256: 'sha256:x' } },
+      ...{ unclear: 'u', assumed: 'b', settle: 'c', value: { amount: 12.345, unit: 'mm' }, picture: { sha256: 'sha256:x', box_px: [10, 20, 30, 40] } },
     };
-    const bad = [null, 'x', { kind: 'new', box_mm: [1, 2, 3, 0, 5, 6], view: 'top', value: { amount: 'much' } }, { box_mm: [1, 2, null, 4, 5, 6] }];
+    const bad = [{ picture: { box_px: [9, 0, 1, 2] } }, 'x', { kind: 'new', box_mm: [1, 2, 3, 0, 5, 6], view: 'top', value: { amount: 'much' } }, { box_mm: [1, 2, null, 4, 5, 6] }];
     const report = readReport({ ...good, concerns: [full, ...bad] });
     expect(verdict(job('pass'), report)).toEqual({ result: 'pass', words: 'Built, and its checks passed. 5 quality concerns.' });
-    expect(report.concerns[0]).toMatchObject({ kind: 'design', value: '12.35 mm', box: box_mm, view: 'side', sha256: 'sha256:x' });
-    for (const c of report.concerns.slice(1)) expect(c).toMatchObject({ kind: 'unclear', box: null, view: null, value: null });
+    expect(report.concerns[0]).toMatchObject({ kind: 'design', value: '12.35 mm', box: box_mm, view: 'side', sha256: 'sha256:x', pixels: [10, 20, 30, 40] });
+    for (const c of report.concerns.slice(1)) expect(c).toMatchObject({ kind: 'unclear', box: null, view: null, value: null, pixels: null });
+    expect(new Set(report.concerns.map((c) => c.id)).size).toBe(5);
     expect(report.concerns[2].title).toBe('x');
   });
 

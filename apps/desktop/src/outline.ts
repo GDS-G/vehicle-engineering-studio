@@ -3,18 +3,25 @@
 import type { OutlineData } from './api';
 import { flatten, raise, type Drawing, type FixedView, type Point } from './drawing';
 
-/** Millimetres in the project's own frame: X and Z from the side, X and Y in the plan. */
+/** Millimetres in the project's own frame: X and Z from the side, X and Y in the plan, Y and Z from front and rear. */
 export type Outline = { points: Point[]; corners: number[]; closed: boolean };
 /**
  * The side outline is one closed line. The plan outline is the left half of the body from nose to
- * tail: one half width for each X. The right half is its mirror image.
+ * tail: one half width for each X. The right half is its mirror image. An opening is one closed line
+ * in any plane. The project may have many of them.
  */
-export type Kind = 'side' | 'plan';
-/** The views that show an outline. Both views of a kind edit the same one. */
-export type OutlineView = 'left' | 'right' | 'top' | 'under';
-export const outlineView = (view: FixedView | null): OutlineView | null =>
-  view === 'front' || view === 'rear' ? null : view;
-export const kindOf = (view: OutlineView): Kind => (view === 'left' || view === 'right' ? 'side' : 'plan');
+export type Kind = 'side' | 'plan' | 'opening';
+/** The planes that outlines lie in. Left and right show the same one, and so do top and under. */
+export type Plane = OutlineData['view'];
+export const planeOf = (view: FixedView): Plane =>
+  view === 'left' || view === 'right' ? 'side' : view === 'top' || view === 'under' ? 'plan' : view;
+/** What the two numbers of a point are, by plane. */
+export const AXES: Record<Plane, readonly ['X' | 'Y', 'Y' | 'Z']> = {
+  side: ['X', 'Z'],
+  plan: ['X', 'Y'],
+  front: ['Y', 'Z'],
+  rear: ['Y', 'Z'],
+};
 
 export const EMPTY_OUTLINE: Outline = { points: [], corners: [], closed: false };
 export const MOST_POINTS = 500;
@@ -26,13 +33,16 @@ const fineness = (points: Point[]) => Math.min(Math.max(Math.ceil(800 / points.l
 /** Closer neighbours are refused, as in the generator. */
 const APART = 0.01;
 
-/** Millimetres right and up in the view to the outline's own X and Z or Y, and back. */
-export function toFlat(view: OutlineView, at: Point): Point {
+/** Millimetres right and up in the view to the outline's own two numbers, and back. */
+export function toFlat(view: FixedView, at: Point): Point {
   const [x, y, z] = raise(view, at);
-  return [x, kindOf(view) === 'side' ? z : y];
+  const plane = planeOf(view);
+  return plane === 'side' ? [x, z] : plane === 'plan' ? [x, y] : [y, z];
 }
-export const fromFlat = (view: OutlineView, [x, v]: Point): Point =>
-  flatten(view, kindOf(view) === 'side' ? [x, 0, v] : [x, v, 0]);
+export function fromFlat(view: FixedView, [a, b]: Point): Point {
+  const plane = planeOf(view);
+  return flatten(view, plane === 'side' ? [a, 0, b] : plane === 'plan' ? [a, b, 0] : [0, a, b]);
+}
 
 const apart = (a: Point, b: Point) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
@@ -141,8 +151,8 @@ export function crossing(line: Point[], closed: boolean): Point | null {
 
 export type Problem = { text: string; at?: Point };
 
-/** Why the outline cannot be used yet, or null. */
-export function problem(outline: Outline, line: Point[]): Problem | null {
+/** Why a closed outline cannot be used yet, or null. */
+export function problem(outline: Outline, line: Point[], plane: Plane = 'side'): Problem | null {
   const { points, closed } = outline;
   const same = samePlace(points, closed);
   if (same !== null) {
@@ -150,7 +160,8 @@ export function problem(outline: Outline, line: Point[]): Problem | null {
     return { text: `Points ${same + 1} and ${next + 1} are in the same place.`, at: points[same] };
   }
   const at = crossing(line, closed);
-  if (at) return { text: `The line crosses itself near X ${Math.round(at[0])}, Z ${Math.round(at[1])}.`, at };
+  const [a, b] = AXES[plane];
+  if (at) return { text: `The line crosses itself near ${a} ${Math.round(at[0])}, ${b} ${Math.round(at[1])}.`, at };
   return tooSharp(outline) ?? (closed ? null : { text: 'The line is not closed yet.' });
 }
 
@@ -239,7 +250,7 @@ const SLIGHT = 2;
 
 /** Where the smooth line goes past the outermost point, so nobody has said how far the body really goes. */
 export function bulges(outline: Outline, kind: Kind = 'side'): Bulge[] {
-  if (kind === 'side' && !outline.closed) return [];
+  if (kind === 'opening' || (kind === 'side' && !outline.closed)) return [];
   const all = pieces(outline);
   const sides = [['nose', 0, 1], ['tail', 0, -1], ['top', 1, 1], ['bottom', 1, -1]] as const;
   // The line of a plan outline is cut at its ends, so only its width can be too large.
@@ -277,8 +288,8 @@ export function toggleCorner(outline: Outline, index: number): Outline {
 }
 
 /** How a picture lay when a point was placed on it. */
-export type Basis = { view: OutlineView } & Pick<Drawing, 'sha256' | 'turns' | 'scale' | 'at'>;
-export const basisOf = (view: OutlineView, d: Drawing): Basis => ({
+export type Basis = { view: FixedView } & Pick<Drawing, 'sha256' | 'turns' | 'scale' | 'at'>;
+export const basisOf = (view: FixedView, d: Drawing): Basis => ({
   view,
   sha256: d.sha256,
   turns: d.turns,
@@ -302,19 +313,53 @@ export function follow(point: Point, from: Basis, to: Basis): Point {
   return toFlat(to.view, [to.at[0] + a * c - b * s, to.at[1] + a * s + b * c]);
 }
 
-/** Length, and height above the ground or full width. The line of a plan outline is half of the width. */
+/** Length, and height above the ground or full width. The line of a plan outline is half of the width. An opening has its own two sizes. */
 export function lineSize(kind: Kind, line: Point[]): [number, number] {
   const reach = (axis: 0 | 1, sign: 1 | -1) => line.reduce((m, p) => Math.max(m, p[axis] * sign), -Infinity);
-  return [reach(0, 1) + reach(0, -1), reach(1, 1) * (kind === 'plan' ? 2 : 1)];
+  return [reach(0, 1) + reach(0, -1), kind === 'opening' ? reach(1, 1) + reach(1, -1) : reach(1, 1) * (kind === 'plan' ? 2 : 1)];
 }
 
-/** The outline of a kind that the studio edits. A project may hold others. */
+/** The outlines of a kind. The studio edits one silhouette for each plane, and every opening. */
 export const storedOutlines = (all: OutlineData[] | undefined, kind: Kind) =>
-  (all ?? []).filter((o) => o.use === 'silhouette' && o.view === kind);
+  (all ?? []).filter((o) => (kind === 'opening' ? o.use === 'opening' : o.use === 'silhouette' && o.view === kind));
+
+/** This near the centre plane, a half opening ends on it, as in the generator. */
+const ON_CENTRE = 10;
+/**
+ * Whether an opening stands for its mirror image as well: 'apart' from the centre plane, or as the 'half' of one
+ * opening that ends on it. An opening from the side always goes through both sides and needs no mirror.
+ */
+export function mirrored(plane: Plane, points: Point[]): 'apart' | 'half' | null {
+  if (plane === 'side' || !points.length) return null;
+  const across = points.map((p) => p[plane === 'plan' ? 1 : 0]);
+  const [low, high] = [Math.min(...across), Math.max(...across)];
+  if (low < -ON_CENTRE && high > ON_CENTRE) return null;
+  return Math.min(Math.abs(low), Math.abs(high)) <= ON_CENTRE ? 'half' : 'apart';
+}
+/** The other half of a line in the plan, the front or the rear. */
+export const mirror = (plane: Plane, line: Point[]) =>
+  line.map(([a, b]): Point => (plane === 'plan' ? [a, -b] : [-a, b]));
+
+/** Names as the project takes them. */
+const NAME = /^[a-z0-9]+(?:[-_.][a-z0-9]+)*$/;
+export const nameProblem = (name: string, taken: string[]): string | null =>
+  !name
+    ? 'Give the opening a name.'
+    : !NAME.test(name) || name.length > 96
+      ? 'Use small letters and numbers, with a hyphen between words.'
+      : taken.includes(name)
+        ? 'Another outline has this name.'
+        : null;
+export function freeName(start: string, taken: Iterable<string>): string {
+  const all = new Set(taken);
+  let name = start;
+  for (let n = 2; all.has(name); n++) name = `${start}-${n}`;
+  return name;
+}
 
 /** Points and corners in the order that the project keeps: a plan outline runs from nose to tail. */
 export function inOrder<T extends Pick<Outline, 'points' | 'corners'>>(kind: Kind, line: T): T {
-  if (kind === 'side' || line.points.length < 2 || rearward(line.points) > 0) return line;
+  if (kind !== 'plan' || line.points.length < 2 || rearward(line.points) > 0) return line;
   const last = line.points.length - 1;
   return { ...line, points: [...line.points].reverse(), corners: line.corners.map((c) => last - c).reverse() };
 }
@@ -332,7 +377,7 @@ function drawingOf(on: (Basis | null)[]): OutlineData['drawing'] {
   };
 }
 export const basisFrom = (d: OutlineData['drawing']): Basis | null =>
-  d && { view: d.view as OutlineView, sha256: d.sha256, scale: d.mm_per_pixel, at: d.position_mm, turns: d.quarter_turns };
+  d && { view: d.view, sha256: d.sha256, scale: d.mm_per_pixel, at: d.position_mm, turns: d.quarter_turns };
 
 type Traced = Pick<Outline, 'points' | 'corners'> & { on: (Basis | null)[] };
 type Shape = Pick<OutlineData, 'points' | 'corners' | 'drawing'>;
@@ -355,16 +400,15 @@ export function toStored(
   old: OutlineData | null,
   all: OutlineData[] | undefined,
   id: string,
+  /** Of an opening. */
+  own?: { plane: Plane; name: string },
 ): OutlineData {
-  const taken = new Set(all?.map((o) => o.slug));
-  let slug = `${kind}-outline`;
-  for (let n = 2; taken.has(slug); n++) slug = `${kind}-outline-${n}`;
   return {
     outline_id: old?.outline_id ?? id,
-    slug: old?.slug ?? slug,
-    view: kind,
-    use: 'silhouette',
-    closed: kind === 'side',
+    slug: own?.name ?? old?.slug ?? freeName(`${kind}-outline`, (all ?? []).map((o) => o.slug)),
+    view: kind === 'opening' ? own!.plane : kind,
+    use: kind === 'opening' ? 'opening' : 'silhouette',
+    closed: kind !== 'plan',
     x: null,
     ...shapeOf(kind, line),
     accuracy_mm: null, // Nobody has measured the line as it is now.

@@ -204,9 +204,13 @@ export const SIZES = {
   front_track_mm: 'Front track',
   rear_track_mm: 'Rear track',
   rim_diameter_in: 'Rim diameter',
+  tyre_diameter_mm: 'Tyre diameter',
+  tyre_width_mm: 'Tyre width',
 } as const;
 export type Size = keyof typeof SIZES;
 export const sizes = Object.keys(SIZES) as Size[];
+/** Sizes that may stay empty without a reason. */
+export const isOptional = (size: Size) => size === 'tyre_diameter_mm' || size === 'tyre_width_mm';
 
 /** What has no size. Nothing chosen means unknown, and needs no reason. */
 export const CHOICES = {
@@ -250,8 +254,34 @@ export function sizeOf(form: SpecForm, size: Size): number | null {
   return value !== null && value > 0 && value <= (size === 'rim_diameter_in' ? 40 : 100_000) ? value : null;
 }
 
-/** The service refuses a length that is further from its parts. Published sizes are rounded. */
+/** A length may be this far from its parts without a warning. Published sizes are rounded. */
 const LENGTH_SLACK = 1;
+const lengthParts = ['wheelbase_mm', 'front_overhang_mm', 'rear_overhang_mm'] as const;
+type Known = (size: Size) => number | null;
+/** How far the length is from its parts, or 0 while one of them is unknown. */
+function lengthGap(of: Known) {
+  const [length, ...parts] = (['length_mm', ...lengthParts] as const).map(of);
+  if (length === null || parts.includes(null)) return 0;
+  return Number((length - parts.reduce<number>((sum, each) => sum + each!, 0)).toFixed(6)); // 4500.1 - 4499.1 is not exactly 1.
+}
+const tooWide = (of: Known) => sizes.filter((s) => isTrack(s) && of('width_mm') !== null && (of(s) ?? 0) > of('width_mm')!);
+
+/** Sizes that do not fit together. They can be saved, because the app points out flaws and does not refuse a design. */
+export function specWarnings(form: SpecForm): Partial<Record<Size, string>> {
+  const found: ReturnType<typeof specWarnings> = {};
+  const of = (size: Size) => sizeOf(form, size);
+  const mm = (value: number) => `${number(value, 3)} mm`;
+  const length = of('length_mm');
+  const parts = lengthParts.reduce((sum, s) => sum + (of(s) ?? 0), 0);
+  const gap = lengthGap(of);
+  if (Math.abs(gap) > LENGTH_SLACK) {
+    found.length_mm = `The length is ${mm(length!)}, but wheelbase plus overhangs are ${mm(parts)}: ${mm(Math.abs(gap))} ${gap > 0 ? 'less' : 'more'}.`;
+  } else if (length !== null && lengthParts.some((s) => of(s) === null) && parts >= length) {
+    found.length_mm = `The length is ${mm(length)}, and its known parts are already ${mm(parts)}.`;
+  }
+  for (const s of tooWide(of)) found[s] = `The track is ${mm(of(s)!)}, wider than the vehicle with ${mm(of('width_mm')!)}.`;
+  return found;
+}
 
 /** What the service would refuse, at the field where the person can solve it. */
 export function specProblems(form: SpecForm): Partial<Record<Size | 'name' | 'provenance', string>> {
@@ -265,34 +295,24 @@ export function specProblems(form: SpecForm): Partial<Record<Size | 'name' | 'pr
   for (const s of sizes) {
     if (!form.text[s].trim()) {
       const reason = form.reasons[s].trim();
+      if (isOptional(s)) continue;
       if (!reason) found[s] = 'Say why this is unknown.';
       else if (reason.length > 500) found[s] = 'A reason has at most 500 characters.';
     } else if (sizeOf(form, s) === null) {
       found[s] = s === 'rim_diameter_in' ? 'Enter inches above 0, up to 40.' : 'Enter millimetres above 0, up to 100,000.';
     }
   }
-  const [length, wheelbase, front, rear, width] = sizes.map((s) => sizeOf(form, s));
-  if (length !== null && wheelbase !== null && wheelbase >= length) {
-    found.wheelbase_mm = 'The wheelbase must be shorter than the length.';
-  } else if (length !== null && wheelbase !== null && front !== null && rear !== null) {
-    const off = length - (wheelbase + front + rear);
-    // 4500.1 - 4499.1 is not exactly 1.
-    if (Number(Math.abs(off).toFixed(6)) > LENGTH_SLACK) {
-      found.length_mm = `${number(Math.abs(off), 3)} mm ${off > 0 ? 'more' : 'less'} than wheelbase plus overhangs.`;
-    }
-  } else if (length !== null && (wheelbase ?? 0) + (front ?? 0) + (rear ?? 0) >= length) {
-    found.length_mm = 'The known parts of the length leave nothing for the unknown ones.';
-  }
-  for (const s of sizes.filter(isTrack)) {
-    const track = sizeOf(form, s);
-    if (track !== null && width !== null && track > width) found[s] = 'The track cannot be wider than the vehicle.';
+  const [length, wheelbase, rim, tyre] = (['length_mm', 'wheelbase_mm', 'rim_diameter_in', 'tyre_diameter_mm'] as const).map((s) => sizeOf(form, s));
+  if (length !== null && wheelbase !== null && wheelbase >= length) found.wheelbase_mm = 'The wheelbase must be shorter than the length.';
+  if (rim !== null && tyre !== null && tyre <= rim * 25.4) {
+    found.tyre_diameter_mm = `The tyre must be larger than the rim, which is ${number(rim * 25.4, 3)} mm.`;
   }
   return found;
 }
 
 /** The one empty length that follows from the other three. It is only ever offered. */
 export function fourthLength(form: SpecForm): { size: Size; value: number } | null {
-  const parts = ['wheelbase_mm', 'front_overhang_mm', 'rear_overhang_mm'] as const;
+  const parts = lengthParts;
   const all = ['length_mm', ...parts] as const;
   const empty = all.filter((s) => !form.text[s].trim());
   if (empty.length !== 1 || all.some((s) => s !== empty[0] && sizeOf(form, s) === null)) return null;
@@ -312,8 +332,10 @@ export function compareSize(form: SpecForm, size: Size, traced: number) {
 /** The specification to save, or null while something is wrong. It keeps what the form does not show. */
 export function toSpec(form: SpecForm, old: VehicleSpec | null, id: string): VehicleSpec | null {
   if (Object.keys(specProblems(form)).length) return null;
-  const others = Object.entries(old?.unknown_reasons ?? {}).filter(([key]) => !(key in SIZES) && key !== 'track_mm');
-  const unknown = sizes.filter((s) => sizeOf(form, s) === null).map((s) => [s, form.reasons[s].trim()]);
+  const others = Object.entries(old?.unknown_reasons ?? {}).filter(
+    ([key]) => (key in SIZES ? isOptional(key as Size) && sizeOf(form, key as Size) === null : key !== 'track_mm'),
+  );
+  const unknown = sizes.filter((s) => sizeOf(form, s) === null && !isOptional(s)).map((s) => [s, form.reasons[s].trim()]);
   const why = unknown.filter(([s]) => isTrack(s as Size));
   // The service asks for one reason under track_mm. The single ones are only needed if they differ.
   const reasons = why.every(([, reason]) => reason === why[0][1]) ? unknown.filter((each) => !why.includes(each)) : unknown;
@@ -333,11 +355,11 @@ export function toSpec(form: SpecForm, old: VehicleSpec | null, id: string): Veh
   };
 }
 
-/** The schema version that a specification needs. Older ones refuse the newer fields and a rounded length. */
-export function specVersion(spec: VehicleSpec): '1.1' | '1.4' {
-  const parts = [spec.wheelbase_mm, spec.front_overhang_mm, spec.rear_overhang_mm];
-  const known = spec.length_mm != null && parts.every((each) => each != null);
-  const gap = known ? Math.abs(spec.length_mm! - parts.reduce<number>((sum, each) => sum + each!, 0)) : 0;
+/** The schema version that a specification needs. Older ones refuse the newer fields and sizes that do not fit together. */
+export function specVersion(spec: VehicleSpec): '1.1' | '1.4' | '1.5' {
+  const of = (size: Size) => sizeIn(spec, size);
+  const gap = Math.abs(lengthGap(of));
+  if (gap > LENGTH_SLACK || tooWide(of).length || sizes.some((s) => isOptional(s) && of(s) !== null)) return '1.5';
   const fields = [spec.construction, spec.body_type, spec.front_track_mm, spec.rear_track_mm];
   return gap > 0.01 || fields.some((each) => each != null) ? '1.4' : '1.1';
 }
