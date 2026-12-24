@@ -531,8 +531,8 @@ class JobService:
 # --- Work folders --------------------------------------------------------------------------------
 
 
-def attempt_folders(*jobs: Path) -> list[Path]:
-    return [path for job in jobs for path in job.glob("*") if path.is_dir()]
+def attempt_folders(job: Path) -> list[Path]:
+    return [path for path in job.glob("*") if path.is_dir()]
 
 
 def has_report(directory: Path) -> bool:
@@ -676,21 +676,24 @@ class JobRunner:
             self._remove(directory)
 
     def _remove_left(self):
-        """Delete at the start what an earlier runner could not delete before it ended."""
-        for note in self.work.glob(f"*/?*{REMOVE}"):
-            directory = note.with_name(note.name.removesuffix(REMOVE))
-            self._remove(directory, pauses=())
-            if not directory.exists():
-                with contextlib.suppress(OSError):
-                    note.unlink(missing_ok=True)
+        """Delete at the start what an earlier runner could not delete before it ended.
+
+        Only below the folders of jobs in the store. Anything else in the work folder stays.
+        """
         with self.projects._connect() as db:
-            query = "SELECT id,status FROM jobs WHERE status IN ('cancelled','succeeded')"
-            ended = dict(db.execute(query).fetchall())
-        for directory in attempt_folders(*self.work.glob("*")):
-            status = ended.get(directory.parent.name)
-            # The other attempts of a job that succeeded have failed, and those are kept.
-            if status == "cancelled" or status == "succeeded" and has_report(directory):
+            jobs = db.execute("SELECT id,status FROM jobs").fetchall()
+        for job_id, status in jobs:
+            folder = self.work / job_id
+            for note in folder.glob(f"?*{REMOVE}"):
+                directory = note.with_name(note.name.removesuffix(REMOVE))
                 self._remove(directory, pauses=())
+                if not directory.exists():
+                    with contextlib.suppress(OSError):
+                        note.unlink(missing_ok=True)
+            for directory in attempt_folders(folder):
+                # The other attempts of a job that succeeded have failed, and those are kept.
+                if status == "cancelled" or status == "succeeded" and has_report(directory):
+                    self._remove(directory, pauses=())
 
     def _claim_next(self, lost: list[str] | None = None) -> Claimed | None:
         with self.projects._connect() as db:

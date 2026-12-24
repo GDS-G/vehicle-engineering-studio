@@ -320,16 +320,21 @@ def test_a_cancelled_job_keeps_nothing_of_an_earlier_attempt(bench, monkeypatch)
 
 
 def test_a_start_deletes_what_a_dead_service_left_without_a_note(bench):
-    """It ended between the commit and the delete. Attempts that failed are kept."""
+    """It ended between the commit and the delete. Failed attempts and unknown folders stay."""
     done = bench.submit("done", crash_attempts=1)
     failed = bench.submit("failed", fail=True)
     cancelled = bench.submit("cancelled")
     bench.jobs.cancel(cancelled.job_id)
     bench.runner.run_until_idle()
+    foreign = bench.runner.work / str(uuid4())
+    (foreign / "folder").mkdir(parents=True)
+    (foreign / "folder" / "result.json").write_text('{"report": {}}')
+    (foreign / "folder.remove").touch()
     kept = files(bench)
     assert {path.relative_to(bench.runner.work).parts[0] for path in kept} == {
         str(done.job_id),
         str(failed.job_id),
+        foreign.name,
     }
     for job in (done, cancelled):
         folder = bench.runner.work / str(job.job_id) / "left"
