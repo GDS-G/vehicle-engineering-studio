@@ -354,6 +354,7 @@ def test_the_front_view_counts_before_a_top_view_that_was_stretched():
     above, ahead = points.steps[0].surfaces
     assert points.steps[0].open is None
     assert (above.second_to, ahead.second_to) == ("front", None)
+    assert above.outermost and ahead.outermost
     assert above.stretch_mm == pytest.approx(0.12 / 0.88 * SKIN, abs=2)
     assert above.error_mm > above.stretch_mm
     assert ahead.stretch_mm < 1

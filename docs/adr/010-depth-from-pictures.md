@@ -291,6 +291,15 @@ fits the written one. In the top view only what differs between the two axes cou
 harms nothing. In the other views the height excuses nothing, because a tilt changes it. Where the front
 view shows the same depth of a step, it counts; the other is kept and marked.
 
+### Surfaces that curve both ways
+
+An outer edge shows the outermost place along the direction of view. On a flat side that is nearly the
+surface itself, on a nose it is not. With S the reach at a height, T the reach at a place across and M the
+tip, the depth is taken as S + T - M: exact if the two curves add up. The surface cannot lie farther out than
+the smaller of S and T, which a box reaches; a sphere lies farther in than the sum. So half of the smaller
+of the two falls, M - S and M - T, counts as an error. Two outer edges along different axes therefore do not
+contradict each other, and neither counts before the other, except the front view.
+
 ## Limits
 
 - The tilt was not tried on real art yet. It is taken to be the same everywhere, without perspective.
