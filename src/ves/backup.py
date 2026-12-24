@@ -1,8 +1,9 @@
 """Back up, verify and restore one project store. See docs/runbooks/backup.md.
 
-A backup is one zip file: manifest.json, projects.sqlite and artifacts/<digest>. The live store is
-only read. Every result is built under a temporary name beside its target, checked, and renamed
-last, so an interrupted run never leaves an incomplete result under the final name.
+A backup is one zip file: manifest.json, projects.sqlite, artifacts/<digest> and, if projects keep
+drawings, drawings/<project ID>/<digest>. The live store is only read. Every result is built under a
+temporary name beside its target, checked, and renamed last, so an interrupted run never leaves an
+incomplete result under the final name.
 
 Digests detect damage. They do not prove who made a backup.
 """
@@ -23,19 +24,21 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Literal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
-from pydantic import Field, TypeAdapter, ValidationError
+from pydantic import Field, TypeAdapter, ValidationError, model_validator
 
 from ves.assembly import Contract
 from ves.capabilities import installed_version
 from ves.contracts import JobArtifact, Snapshot
 from ves.jobs import JobService
 from ves.service import (
+    ADDED_TABLES,
     LOCK_TIMEOUT_S,
     STORE_VERSION,
     TABLES,
     ArtifactStore,
+    CheckedFile,
     DomainError,
     now,
     read_revision,
@@ -56,11 +59,24 @@ class StoredFile(Contract):
     size_bytes: Count
 
 
+class StoredDrawing(StoredFile):
+    project_id: UUID
+
+    @property
+    def key(self) -> tuple[str, str]:
+        return str(self.project_id), self.sha256
+
+
+def drawing_file(key: tuple[str, str]) -> str:
+    return f"drawings/{key[0]}/{key[1]}"
+
+
 class Manifest(Contract):
     """damage names every item that was already lost in the live store. It is normally empty."""
 
     format: Literal["ves-backup"] = "ves-backup"
-    format_version: Literal[1] = 1
+    # 2 if projects keep drawings. Older builds do not know them and refuse such a backup.
+    format_version: Literal[1, 2] = 1
     store_version: Literal[3] = STORE_VERSION
     ves_version: str | None
     created_at: str
@@ -69,7 +85,14 @@ class Manifest(Contract):
     jobs: Count
     database: StoredFile
     artifacts: list[StoredFile]
+    drawings: list[StoredDrawing] = Field(default_factory=list, exclude_if=lambda value: not value)
     damage: list[str]
+
+    @model_validator(mode="after")
+    def check_version(self):
+        if self.drawings and self.format_version == 1:
+            raise ValueError("Drawings need format version 2")
+        return self
 
     def summary(self) -> dict:
         return {
@@ -79,6 +102,8 @@ class Manifest(Contract):
             "revisions": self.revisions,
             "jobs": self.jobs,
             "artifacts": len(self.artifacts),
+            "drawings": len(self.drawings),
+            "drawing_bytes": sum(d.size_bytes for d in self.drawings),
             "damage": self.damage,
         }
 
@@ -91,17 +116,26 @@ class Contents:
     revisions: int = 0
     jobs: int = 0
     needed: dict[str, str] = field(default_factory=dict)
+    drawings: set[tuple[str, str]] = field(default_factory=set)  # Project ID and digest.
     damage: list[str] = field(default_factory=list)
 
     def need(self, artifact_id: str, user: str):
         self.needed.setdefault(artifact_id.removeprefix("sha256:"), user)
 
-    def all_damage(self, included: set[str]) -> list[str]:
+    def all_damage(self, included: set[str], drawings: set[tuple[str, str]]) -> list[str]:
         lost = sorted(self.needed.keys() - included)
         return [
             *self.damage,
             *(f"artifact sha256:{d} is missing or damaged, used by {self.needed[d]}" for d in lost),
+            *lost_drawings(self.drawings - drawings),
         ]
+
+
+def lost_drawings(keys: set[tuple[str, str]]) -> list[str]:
+    return [
+        f"drawing sha256:{digest} of project {project} is missing or damaged"
+        for project, digest in sorted(keys)
+    ]
 
 
 def invalid(message: str) -> DomainError:
@@ -177,7 +211,101 @@ def examine(path: Path) -> Contents:
                 continue
             if not readable_job(db, row):
                 found.damage.append(f"job {job_id} cannot be read")
+        if has_drawings(db):
+            examine_drawings(db, found)
         return found
+    finally:
+        db.close()
+
+
+def has_drawings(db) -> bool:
+    """False for a store that no newer build has opened yet."""
+    query = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='drawings'"
+    return db.execute(query).fetchone() is not None
+
+
+def examine_drawings(db, found: Contents):
+    columns = "rowid,CAST(project_id AS BLOB),CAST(sha256 AS BLOB)"
+    for row, *texts in db.execute(f"SELECT {columns} FROM drawings WHERE state='kept'"):
+        project, digest = ((t or b"").decode("utf-8", "backslashreplace") for t in texts)
+        try:
+            stored = StoredDrawing(
+                project_id=project, sha256=digest.removeprefix("sha256:"), size_bytes=0
+            )
+        except ValidationError:
+            found.damage.append(f"drawing record {row} cannot be read")
+            continue
+        found.drawings.add(stored.key)
+
+
+def prepare_drawings(path: Path, leave_out: bool) -> int:
+    """Take uploads and deletions that did not finish out of the copy, or all drawings.
+
+    Returns how many kept drawings it took out.
+    """
+    db = sqlite3.connect(path)
+    try:
+        if not has_drawings(db):
+            return 0
+        count = db.execute("SELECT count(*) FROM drawings WHERE state='kept'").fetchone()[0]
+        with db:
+            db.execute("DELETE FROM drawings WHERE ? OR state<>'kept'", (leave_out,))
+            if leave_out:
+                db.execute("DELETE FROM drawing_views")
+        if leave_out and count:
+            db.execute("VACUUM")  # Their names must not stay in free pages.
+        return count if leave_out else 0
+    finally:
+        db.close()
+
+
+def save_drawings(
+    archive: zipfile.ZipFile, data_dir: Path, copy: Path, found: Contents
+) -> list[StoredDrawing]:
+    """Add the pictures. One that a person deleted meanwhile leaves the copy too."""
+    saved, gone = [], []
+    for key in sorted(found.drawings):
+        try:
+            with (data_dir / drawing_file(key)).open("rb") as stream:
+                checked = CheckedFile(stream, key[1], ArtifactStore.MAX)
+                entry = zipfile.ZipInfo(drawing_file(key))  # Not compressed: pictures already are.
+                with archive.open(entry, "w") as out:
+                    for block in checked:
+                        out.write(block)
+        except (FileNotFoundError, PermissionError, DomainError):
+            if not still_kept(data_dir / DATABASE, key):
+                gone.append(key)
+            continue  # Otherwise reported as missing or damaged.
+        saved.append(StoredDrawing(project_id=key[0], sha256=key[1], size_bytes=checked.size_bytes))
+    db = sqlite3.connect(copy)
+    try:
+        with db:
+            for project, digest in gone:
+                key = (project, f"sha256:{digest}")
+                db.execute("DELETE FROM drawings WHERE project_id=? AND sha256=?", key)
+                db.execute("DELETE FROM drawing_views WHERE project_id=? AND sha256=?", key)
+    finally:
+        db.close()
+    found.drawings.difference_update(gone)
+    return saved
+
+
+def still_kept(database: Path, key: tuple[str, str]) -> bool:
+    live = open_database(database, "mode=ro")
+    try:
+        query = "SELECT 1 FROM drawings WHERE project_id=? AND sha256=? AND state='kept'"
+        return live.execute(query, (key[0], f"sha256:{key[1]}")).fetchone() is not None
+    finally:
+        live.close()
+
+
+def stop_sharing(path: Path):
+    """On another computer, or later, the person decides again what AI clients may see."""
+    db = sqlite3.connect(path)
+    try:
+        if has_drawings(db):
+            with db:
+                db.execute("DELETE FROM settings WHERE name='ai_may_see_drawings'")
     finally:
         db.close()
 
@@ -205,7 +333,7 @@ def check_schema(db):
     finally:
         fresh.close()
     present = {name for (name,) in db.execute(query)}
-    if missing := expected - present - {"revision_log"}:  # Opening a store adds the log.
+    if missing := expected - present - ADDED_TABLES:  # Opening a store adds these.
         raise DomainError("store_error", f"Database has no table {', '.join(sorted(missing))}")
     if db.execute("SELECT 1 FROM sqlite_master WHERE type IN ('trigger','view')").fetchone():
         raise DomainError("store_error", "Database holds triggers or views, which VES never makes")
@@ -296,7 +424,9 @@ def add(archive: zipfile.ZipFile, name: str, stream) -> StoredFile:
     return StoredFile(sha256=digest.hexdigest(), size_bytes=size)
 
 
-def create_backup(data_dir: Path, target: Path, allow_damaged: bool = False) -> dict:
+def create_backup(
+    data_dir: Path, target: Path, allow_damaged: bool = False, leave_out_drawings: bool = False
+) -> dict:
     data_dir, target = data_dir.resolve(), new_target(target)
     if not (data_dir / DATABASE).is_file():
         raise DomainError("not_found", f"No project store in {data_dir}", 404)
@@ -306,9 +436,13 @@ def create_backup(data_dir: Path, target: Path, allow_damaged: bool = False) -> 
         raise DomainError("output_path", f"Already exists and is not replaced: {target}", 409)
     with clear_errors(), staging_folder(target) as folder:
         copy_database(data_dir / DATABASE, folder / DATABASE)
+        left_out = prepare_drawings(folder / DATABASE, leave_out_drawings)
         found = examine(folder / DATABASE)
         store, artifacts, staged = ArtifactStore(data_dir / "artifacts"), [], folder / "backup.zip"
         with zipfile.ZipFile(staged, "x", zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
+            drawings = []
+            if found.drawings:  # First, because this can still change the copy of the database.
+                drawings = save_drawings(archive, data_dir, folder / DATABASE, found)
             with (folder / DATABASE).open("rb") as stream:
                 database = add(archive, DATABASE, stream)
             for digest in sorted(found.needed):
@@ -319,6 +453,7 @@ def create_backup(data_dir: Path, target: Path, allow_damaged: bool = False) -> 
                 archive.writestr(f"artifacts/{digest}", data)
                 artifacts.append(StoredFile(sha256=digest, size_bytes=len(data)))
             manifest = Manifest(
+                format_version=2 if found.drawings else 1,
                 ves_version=installed_version("vehicle-engineering-studio"),
                 created_at=now(),
                 projects=found.projects,
@@ -326,7 +461,8 @@ def create_backup(data_dir: Path, target: Path, allow_damaged: bool = False) -> 
                 jobs=found.jobs,
                 database=database,
                 artifacts=artifacts,
-                damage=found.all_damage({a.sha256 for a in artifacts}),
+                drawings=drawings,
+                damage=found.all_damage({a.sha256 for a in artifacts}, {d.key for d in drawings}),
             )
             refuse_damage(manifest.damage, allow_damaged, "The store")
             archive.writestr(MANIFEST, manifest.model_dump_json(indent=2))
@@ -338,7 +474,10 @@ def create_backup(data_dir: Path, target: Path, allow_damaged: bool = False) -> 
         except FileExistsError as error:
             message = f"Already exists and is not replaced: {target}"
             raise DomainError("output_path", message, 409) from error
-    return {**manifest.summary(), "backup": str(target), "size_bytes": target.stat().st_size}
+    result = {**manifest.summary(), "backup": str(target), "size_bytes": target.stat().st_size}
+    if left_out:
+        result["drawings_left_out"] = left_out
+    return result
 
 
 @contextmanager
@@ -377,14 +516,16 @@ def read_manifest(archive: zipfile.ZipFile) -> Manifest:
             raw = json.loads(entry.read())
         if not isinstance(raw, dict) or raw.get("format") != "ves-backup":
             raise invalid("the manifest is not from VES")
-        if (raw.get("format_version"), raw.get("store_version")) != (1, STORE_VERSION):
+        if raw.get("format_version") not in (1, 2) or raw.get("store_version") != STORE_VERSION:
             raise DomainError("unsupported_backup", "This backup needs another version of VES")
         manifest = Manifest.model_validate(raw)
     except (ValueError, RecursionError) as error:
         raise invalid("the manifest cannot be read") from error
     files = {DATABASE: manifest.database}
     files |= {f"artifacts/{a.sha256}": a for a in manifest.artifacts}
-    if len(files) != len(manifest.artifacts) + 1 or entries.keys() != {MANIFEST, *files}:
+    files |= {drawing_file(d.key): d for d in manifest.drawings}
+    count = 1 + len(manifest.artifacts) + len(manifest.drawings)
+    if len(files) != count or entries.keys() != {MANIFEST, *files}:
         raise invalid("its files are not the ones in the manifest")
     for name, stored in files.items():
         too_large = name != DATABASE and stored.size_bytes > ArtifactStore.MAX
@@ -394,7 +535,8 @@ def read_manifest(archive: zipfile.ZipFile) -> Manifest:
 
 
 def read_files(archive: zipfile.ZipFile, manifest: Manifest, folder: Path | None = None):
-    """Check every digest. With a folder, also write the database there, and artifacts if possible.
+    """Check every digest. With a folder, also write the database there, and the other files if it
+    has a folder for artifacts.
 
     Target names come from the checked manifest and never from the archive.
     """
@@ -403,6 +545,11 @@ def read_files(archive: zipfile.ZipFile, manifest: Manifest, folder: Path | None
     for stored in manifest.artifacts:
         name = f"artifacts/{stored.sha256}"
         copy_entry(archive, name, stored, folder / "artifacts" / stored.sha256 if keep else None)
+    for stored in manifest.drawings:
+        name = drawing_file(stored.key)
+        if keep:
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        copy_entry(archive, name, stored, folder / name if keep else None)
 
 
 def copy_entry(archive: zipfile.ZipFile, name: str, stored: StoredFile, target: Path | None):
@@ -431,11 +578,16 @@ def check_contents(folder: Path, manifest: Manifest) -> Manifest:
     except (sqlite3.DatabaseError, DomainError) as error:
         raise invalid(f"the database cannot be used ({error})") from error
     included = {a.sha256 for a in manifest.artifacts}
+    drawings = {d.key for d in manifest.drawings}
     counts = (manifest.projects, manifest.revisions, manifest.jobs)
-    if (found.projects, found.revisions, found.jobs) != counts or included - found.needed.keys():
+    if (found.projects, found.revisions, found.jobs) != counts:
         raise invalid("its contents are not the ones in the manifest")
-    damage = found.all_damage(included)
+    if included - found.needed.keys() or drawings - found.drawings:
+        raise invalid("its contents are not the ones in the manifest")
+    damage = found.all_damage(included, drawings)
     unnoticed = set(found.damage) - set(manifest.damage)
+    if manifest.format_version == 1:  # A build that does not know drawings left them out.
+        unnoticed |= set(lost_drawings(found.drawings))
     if [item for item in damage if item not in unnoticed] != manifest.damage:
         raise invalid(f"the manifest names damage {manifest.damage}, but it has {damage}")
     return manifest.model_copy(update={"damage": damage})
@@ -470,15 +622,20 @@ def restore_backup(source: Path, target: Path, allow_damaged: bool = False) -> d
         raise DomainError("output_path", f"Restore outside the existing store in {store}")
     with clear_errors(), open_backup(source) as (archive, manifest):
         refuse_damage(manifest.damage, allow_damaged, "This backup")
-        size = manifest.database.size_bytes + sum(a.size_bytes for a in manifest.artifacts)
+        if manifest.drawings and any((p / ".git").exists() for p in target.parents):
+            message = "This backup holds drawings. Restore it to a folder outside any Git checkout"
+            raise DomainError("unsuitable_folder", message, 409)
+        files = [manifest.database, *manifest.artifacts, *manifest.drawings]
+        size = sum(stored.size_bytes for stored in files)
         require_space(target.parent, size)
         with staging_folder(target) as folder:
             (folder / "artifacts").mkdir()
             read_files(archive, manifest, folder)
             manifest = check_contents(folder, manifest)
             refuse_damage(manifest.damage, allow_damaged, "This backup")
-            flush(folder / "artifacts")
-            flush(folder)
+            stop_sharing(folder / DATABASE)
+            for place in (folder / DATABASE, *(p for p in folder.rglob("*") if p.is_dir()), folder):
+                flush(place)
             if os.name == "nt" and target.exists():
                 target.rmdir()  # Fails if something was added meanwhile.
             os.rename(folder, target)  # POSIX replaces only an empty folder.
