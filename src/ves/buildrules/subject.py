@@ -6,6 +6,7 @@ millimetres. Every part lies where it belongs in the vehicle.
 
 from __future__ import annotations
 
+import itertools
 import math
 from pathlib import PurePosixPath
 from typing import Annotated, Literal
@@ -131,7 +132,56 @@ class Ledge(Contract):
         return self
 
 
-Place = Annotated[Opening | Pillar | Seam | Edge | Slope | Ledge, Field(discriminator="kind")]
+Course = Annotated[list[Vec3], Field(min_length=2, max_length=2000)]  # Points, end to end.
+
+
+def check_course(points: list) -> None:
+    if any(math.dist(a, b) < 0.01 for a, b in itertools.pairwise(points)):
+        raise ValueError("Two points in a row lie at the same place")
+
+
+class Joint(Contract):
+    """Where two parts meet along a line, such as the rear body and the frame.
+
+    A `seam` is the whole edge of one part. A joint can end, and either part can go on beyond it.
+    """
+
+    kind: Literal["joint"] = "joint"
+    name: Slug
+    source: Text
+    parts: Annotated[list[Slug], Field(min_length=2, max_length=2)]
+    points: Course  # In the middle between the parts, or where they touch.
+
+    @model_validator(mode="after")
+    def check_joint(self):
+        if self.parts[0] == self.parts[1]:
+            raise ValueError("A joint needs two different parts")
+        check_course(self.points)
+        return self
+
+
+class Line(Contract):
+    """A crease or a ridge on the visible side of a part."""
+
+    kind: Literal["line"] = "line"
+    name: Slug
+    source: Text
+    part: Slug
+    form: Literal["crease", "ridge"]  # A ridge has a crest and two sides.
+    points: Course  # On the skin, along the middle of the crease or the crest of the ridge.
+    outward: Vec3  # Roughly out of the metal, on the side from which one sees the line.
+
+    @model_validator(mode="after")
+    def check_line(self):
+        if math.hypot(*self.outward) < 1e-6:
+            raise ValueError("outward needs a direction")
+        check_course(self.points)
+        return self
+
+
+Place = Annotated[
+    Opening | Pillar | Seam | Edge | Slope | Ledge | Joint | Line, Field(discriminator="kind")
+]
 
 
 class Subject(Contract):
@@ -151,6 +201,7 @@ class Subject(Contract):
         for place in self.places:
             if place.kind == "pillar" and (wrong := doors & set(place.parts)):
                 raise ValueError(f"{place.name} is closed without its door: {sorted(wrong)[0]}")
-            if missing := set(getattr(place, "parts", ())) - known:
+            own = {place.part} if place.kind == "line" else set(getattr(place, "parts", ()))
+            if missing := own - known:
                 raise ValueError(f"{place.name} names an unknown part: {sorted(missing)[0]}")
         return self
