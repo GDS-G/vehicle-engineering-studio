@@ -12,12 +12,13 @@ from dataclasses import dataclass
 
 from .blueprint import SUM_TOLERANCE_MM, Blueprint, Outline
 from .curves import built_line
-from .outlines import side_runs
+from .outlines import plan_line, side_runs
 
 Flat = tuple[float, float]
 Map = Callable[[float], float]
 WRITTEN = ("stated", "proposed")  # The others were read from a drawing themselves.
 LEAST_MOVE_MM = 0.05
+PASSES = 5
 
 
 @dataclass(frozen=True)
@@ -83,7 +84,20 @@ def _range(values) -> Flat:
 
 
 def fitted(bp: Blueprint) -> tuple[Blueprint, list[Moved]]:
-    """The blueprint with its outlines moved to the written sizes, and what was moved."""
+    """The blueprint with its outlines moved to the written sizes, and what was moved.
+
+    Through a few points far apart the smooth line changes a little when they move. So the result is
+    measured and moved again; the first movement tells how far the drawing was off.
+    """
+    found, moved = _once(bp)
+    for _ in range(PASSES):
+        found, more = _once(found)
+        if not more:
+            break
+    return found, moved
+
+
+def _once(bp: Blueprint) -> tuple[Blueprint, list[Moved]]:
     moved: list[Moved] = []
     maps: dict[str, tuple[Map, Map]] = {}
 
@@ -102,10 +116,12 @@ def fitted(bp: Blueprint) -> tuple[Blueprint, list[Moved]]:
         for name, line in bp.traced("silhouette", view).items():
             # The smooth line bulges a little past the points of a rounded end.
             points = (
-                [p for run in side_runs(line)[1] for p in built_line(run)] if view == "side" else []
+                [p for run in side_runs(line).runs for p in built_line(run)]
+                if view == "side"
+                else plan_line(line)
             )
-            tail, nose = _range(p[0] for p in points or line.points)
-            low, high = _range(p[1] for p in points or line.points)
+            tail, nose = _range(p[0] for p in points)
+            low, high = _range(p[1] for p in points)
             along = across = stay
             # Nose and tail are one place in both views. The side view shows them best.
             if ends is None or not along_written:
@@ -126,11 +142,26 @@ def fitted(bp: Blueprint) -> tuple[Blueprint, list[Moved]]:
                 across = _upward((0.0, high), (0.0, width / 2))
                 note(name, view, "body_width", "widest place", high, width / 2, 0.0)
             maps[view] = along, across
+    for view in ("front", "rear"):
+        for name, line in bp.traced("silhouette", view).items():
+            wide = max(p[0] for p in line.points)
+            low, high = _range(p[1] for p in line.points)
+            aside = upward = stay
+            if width := _written(bp, "body_width"):
+                aside = _upward((0.0, wide), (0.0, width / 2))
+                note(name, view, "body_width", "widest place", wide, width / 2, 0.0)
+            floor = _written(bp, "ground_clearance") or low
+            roof = _written(bp, "height") or high
+            if roof > floor:
+                upward = _upward((low, high), (floor, roof))
+                note(name, view, "ground_clearance", "underside", low, floor, 0.0)
+                note(name, view, "height", "roof", high, roof, floor)
+            maps[view] = aside, upward
     if not moved:
         return bp, []
 
     def line(o: Outline) -> Outline:
-        if o.view in maps:
+        if o.view in maps and o.use != "section":
             along, across = maps[o.view]
             return o.model_copy(update={"points": [(along(a), across(b)) for a, b in o.points]})
         # Front and rear views show no length; only the station moves.

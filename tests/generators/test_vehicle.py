@@ -87,8 +87,8 @@ def test_check_without_planning_says_that_its_assumptions_are_not_complete():
     names = [i.sentence.split(":")[0] for i in full.assumptions]
     assert "A pillar base, height above the ground" in names
     assert not [n for n in names if n.endswith((".x", ".y", ".z")) or "_" in n]
-    [tunnel] = full.left_out
-    assert tunnel.part == "frame" and "tunnel" in tunnel.sentence
+    assert not full.left_out
+    assert any(i.sentence.startswith("Tunnel half width") for i in full.assumptions)
 
 
 @pytest.mark.parametrize(
@@ -117,11 +117,11 @@ def test_only_what_gives_no_body_at_all_is_refused(changes, outlines, field, tmp
     assert not (tmp_path / "new").exists()
 
 
-def test_ladder_vehicle_gets_its_body_and_names_the_missing_rail():
+def test_ladder_vehicle_gets_its_body_and_an_assumed_rail():
     check = vehicle.quick_check(blueprint(construction="ladder", **TYRES), plan=True)
     assert check.buildable
-    [rail] = check.left_out
-    assert (rail.part, rail.field) == ("frame", None) and "rails" in rail.sentence
+    assert check.left_out == []
+    assert any(i.sentence.startswith("Rail path") for i in check.assumptions)
 
 
 def test_length_and_wheelbase_stay_and_the_overhangs_give_way():
@@ -229,15 +229,12 @@ def test_project_becomes_parts_an_assembly_and_a_view(outside):
     output = outside / "new"
     found = blueprint(**TYRES)
     report = vehicle.build_vehicle(found, output, 1800, lambda *step: steps.append(step))
-    # A studio project cannot give the floor tunnel yet, so the vehicle is not complete.
-    assert report["result"] == "incomplete"
+    # Nobody gave the floor tunnel. It is assumed and shown, and the vehicle is complete.
+    assert "assumed-tunnel_half_width" in {c["id"] for c in report["concerns"]}
+    assert report["result"] == "pass"
     assert [c["sentence"] for c in report["checks"] if c["result"] == "fail"] == []
-    gaps = [c for c in report["checks"] if c["result"] == "not_measured"]
-    assert [c["code"] for c in gaps] == ["missing"]
-    assert {p["name"]: p["result"] for p in report["parts"]} == {
-        "frame": "incomplete",
-        "body": "pass",
-    }
+    assert [c for c in report["checks"] if c["result"] == "not_measured"] == []
+    assert {p["name"]: p["result"] for p in report["parts"]} == {"frame": "pass", "body": "pass"}
 
     named = [report["files"], *(p["files"] for p in report["parts"])]
     files = {name for group in named for name in group.values()}
@@ -380,7 +377,7 @@ def test_written_length_is_named_once_and_the_outline_is_moved():
 
 def test_summary_is_measured_as_the_job_writes_it():
     item = {"code": "x", "field": None, "part": "body", "sentence": "ü" * 400}
-    lists = ("assumptions", "changed", "conflicts", "left_out")
+    lists = ("assumptions", "changed", "concerns", "conflicts", "left_out")
     report = {name: [item] * 400 for name in lists}
     report["checks"] = [item | {"result": "pass"}] * 400
     assert len(json.dumps(vehicle.summary(report))) <= vehicle.SUMMARY_BYTES
@@ -406,3 +403,7 @@ def test_car_from_outlines_clicked_by_hand_is_built(outside):
     [said] = [c["sentence"] for c in report["changed"] if c["sentence"].startswith("side, nose")]
     assert f"moved to {nose:.1f} mm" in said
     assert len({s[2] for s in steps}) == 1
+    # The clicked nose lies 91 mm behind the one in the plan, and nobody measured the tunnel.
+    shown = {c["id"] for c in report["concerns"]}
+    assert {"assumed-tunnel_half_width", "moved-side-nose", "moved-plan-nose"} <= shown
+    assert vehicle.summary(report)["concerns"] == report["concerns"]

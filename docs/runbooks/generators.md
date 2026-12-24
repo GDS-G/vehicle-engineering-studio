@@ -63,6 +63,15 @@ list for each part:
 - `missing` and `skipped`: parts and steps left out, with the fields they need;
 - `feature_lines`: whether each line was traced or assumed.
 
+A frame that no drawing shows is built from assumptions and listed under `concerns`:
+
+- **Floor tunnel:** 24% of the floor between centre plane and wheel housing, to each side.
+- **Ladder rails:** straight, 75 x 120 mm, 24% of the body width from the centre plane, at least 40 mm
+  from every tyre, below a given floor and above the ground clearance.
+- **Crossmembers and body mounts:** six and four, evenly spaced.
+
+Tyre sizes are never assumed.
+
 ## Body
 
 The left side follows six named lines from bottom to top: `rocker`, `lower_crease`, `shoulder`,
@@ -108,7 +117,10 @@ See `fixtures/generators/invented-traced-sedan.json`.
 
 `corners` lists the points where the drawing has a sharp corner. The line is smooth between them.
 Without the list, corners are found from the bend. The report lists found corners as `derived` under
-`outline_corners`, never as traced. `accuracy_mm` says how well a line is known. `width_basis` and `height_basis` are for
+`outline_corners`, never as traced. An outline clicked with few points (on average more than 75 mm
+apart) is built as the line that the drawing window shows. Only between two points far apart on the
+underside, where that line would sink below both, the underside is straight, and the report lists
+that as `underside_straight`. `accuracy_mm` says how well a line is known. `width_basis` and `height_basis` are for
 lines where one of the two was not seen in the view. `drawings` holds scale and size of each view.
 Views that give different sizes are reported as conflicts and never averaged. A line that crosses
 itself is refused.
@@ -183,6 +195,38 @@ and the drawing is what is off. A size whose basis is `derived` or `traced` was 
 itself and moves nothing.
 
 A built body must meet written sizes within 1 mm. Where openings take away its ends, 3 mm count.
+
+### View from the front
+
+A silhouette from the front, drawn as the left half from the lowest to the highest point, stands
+above the plan outline and the sections: the body is made as wide as it at every height. Above the
+belt a section keeps its drawn width, so the cabin does not follow a waist of the plan outline.
+Without any section, the front view also gives the shape of the cabin. A silhouette from the rear is
+used only without one from the front. The finished body is compared with it over its whole length.
+
+### Places to look at
+
+`concerns` in the report lists places that a person should look at. A concern never changes the
+result and never stops a build.
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Stays the same from build to build |
+| `kind` | `unclear`: a drawing or size leaves something open. `design`: a flaw of the vehicle itself |
+| `code`, `title`, `part` | What it is about; `part` is the name of a part or null |
+| `unclear`, `assumed`, `settle` | One sentence each or null: what is open, what was built instead, what would settle it |
+| `value` | The difference or assumed size as `amount` and `unit`, or null |
+| `field`, `view` | Where to change it, and the view that shows it best |
+| `box_mm` | The place in the project frame, as x0, y0, z0, x1, y1, z1, or null |
+| `picture`, `camera` | Null for now |
+
+Listed are outlines more than 10 mm away from a written size, front and rear drawings that differ by
+more than 10 mm, places where the body leaves a drawn line by more than 10 mm, a track wider than the
+body, sections that are only a proposal, and assumptions that shape something visible: the floor
+tunnel, the rails of a ladder frame, the cabin seen from the front, and the rounding of nose and tail.
+
+A section with the basis `proposed` was not traced. The body is compared with it under `compared`,
+and a difference is never a failed check.
 
 ## From a studio project to a vehicle
 
@@ -290,7 +334,8 @@ edges, and likeness to a drawing beyond the traced outlines.
 
 ## Known limits
 
-- A traced side outline with many bends or much noise needs more than 180 points and is refused.
+- A traced side outline with many bends or much noise is followed less closely, up to 4 mm away.
+  One that then still needs more than 74 points is refused.
 - Feature lines cannot be combined with traced outlines; they are listed as skipped. Extra lines can,
   but no such body has been built yet.
 

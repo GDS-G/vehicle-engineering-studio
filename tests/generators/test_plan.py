@@ -327,8 +327,10 @@ def test_vehicle_with_a_part_left_out_is_not_complete():
     whole = build.plan(load_blueprint(FIXTURES / "invented-unibody-van.json"))
     assert whole.left_out() == {}  # A van has no rear window; that is not missing data.
     ladder = read("ladder-pickup") | {"members": []}
-    steps = build.plan(Blueprint.model_validate(ladder)).left_out()
-    assert set(steps) == {"frame: crossmembers", "frame: body-mounts"}
+    made = build.plan(Blueprint.model_validate(ladder))
+    assert made.left_out() == {}  # Nobody drew them, so usual ones are assumed.
+    assumed = {a.name for a in made.inputs["frame"].assumptions}
+    assert {"crossmembers", "body_mounts"} <= assumed and "rail_path" not in assumed
 
 
 def test_frame_marks_notice_a_missing_place():
@@ -582,9 +584,10 @@ def test_rising_underside_belongs_to_the_open_underside(car_with_doors):
 def test_message_names_the_cavity_when_only_that_folds(monkeypatch, car_with_doors):
     real = outlines.crossing
     count = iter(range(100))
-    monkeypatch.setattr(outlines, "ACROSS", (9,))
     monkeypatch.setattr(
-        outlines, "crossing", lambda *a: (0.0, 0.0) if next(count) >= 9 else real(*a)
+        outlines,
+        "crossing",
+        lambda *a: (0.0, 0.0) if next(count) >= outlines.SKIN_SLICES else real(*a),
     )
     made = build.plan(Blueprint.model_validate(car_with_doors))
     assert "cavity 30 mm inside the skin folds" in str(made.record()["left_out"]["body"])
@@ -606,10 +609,10 @@ def test_hood_and_trunk_sections_leave_the_roof_alone():
     assert shape.width(1900, 600) < shape.width(-300, 600) - 40
 
 
-def test_wide_gap_with_a_sagging_line_is_named():
+def test_underside_between_points_far_apart_is_straight_and_named():
     def names(made):
         found = made.record()["parts"]["body"]["assumptions"]
-        return [a for a in found if a["name"].startswith("side_line_near")]
+        return [a for a in found if a["name"] == "underside_straight"]
 
     def change(lines):
         # A person traced nothing of the underside and marked only two corners.
@@ -618,8 +621,10 @@ def test_wide_gap_with_a_sagging_line_is_named():
         lines["side"] |= {"points": points, "corners": sorted(map(points.index, marks))}
 
     assert names(traced()) == []
-    (found,) = names(traced(change))
-    assert found["value"] > outlines.SAG_MM and "add points there" in found["reason"]
+    made = traced(change)
+    (found,) = names(made)
+    assert found["value"] > outlines.SAG_MM and "straight there" in found["reason"]
+    assert made.body.traced.low == pytest.approx(145, abs=0.1)
 
 
 def test_doors_down_to_the_sill_are_not_measured_as_skin(car_with_doors):
