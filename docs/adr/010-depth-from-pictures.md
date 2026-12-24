@@ -312,6 +312,19 @@ on both sides, and the average distance to the mark decides between the two. The
 is rough, but errs to both sides. The outline is named in any case. Of 144 invented cases none is wrong without
 a word; with the mark on the edge none is wrong, with a mark 3 pixels too far out about half still are.
 
+### Seams
+
+The owner wants one line for a seam, in the middle of what is drawn, and the drawn width apart from it. The edge search
+finds the two sides of a line, or its middle if it is thin, so it does not fit. A seam is therefore searched as a
+strip that is darker than both its sides, measured against the side more like it. A plain edge then gives
+nothing. The clearest path that runs on smoothly is taken, with a cost for the distance from the mark, and its middle is
+measured between the two places where half of the depth is gone.
+
+On invented seams 2 to 8 pixels wide the middle is right within 0.2 pixels nearly everywhere. Of 600 random cases with crossing
+lines, neighbours, paint texture and rough marks, 471 were right, 57 wrong but named, 4 wrong without a word, and 68
+were left open. Tried and dropped: the check for dents of the closed outlines, which moved round corners by up to
+1.4 pixels and let shallow dents of 2 pixels pass.
+
 ### Surfaces that curve both ways
 
 An outer edge shows the outermost place along the direction of view. On a flat side that is nearly the

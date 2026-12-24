@@ -12,7 +12,7 @@ STRETCHED = 10.0  # Millimetres that a place may be off without a word.
 LITTLE = 0.05  # Share of an outline that a better view may leave out without a word.
 
 
-def find_concerns(points: DepthPoints, marks, steps, ridges, fitted) -> list[Concern]:
+def find_concerns(points: DepthPoints, marks, steps, ridges, fitted, seams=()) -> list[Concern]:
     """Boxes are counted in the pixels of each view."""
     found = []
 
@@ -131,6 +131,17 @@ def find_concerns(points: DepthPoints, marks, steps, ridges, fitted) -> list[Con
             axis = FRAMES[mark.view][2][0]
             if mark.depth_mm is None and axis != 2:  # In the top picture that is its height.
                 add(mark.name, "ridge", mark.view, mark.points, "unknown_distance", along=axis)
+    for mark, result in zip(seams, points.seams, strict=True):
+        if result.status != "snapped":
+            add(mark.name, "seam", mark.view, mark.points, result.status)
+            continue
+        if result.hidden:
+            add(mark.name, "seam", mark.view, mark.points, "hidden")
+        axis = FRAMES[mark.view][2][0]
+        if mark.depth_mm is None and axis != 2:
+            add(mark.name, "seam", mark.view, mark.points, "unknown_distance", along=axis)
+    single = [("ridge", *pair) for pair in zip(ridges, points.ridges, strict=True)]
+    single += [("seam", *pair) for pair in zip(seams, points.seams, strict=True)]
     rough_lines = {(m.name, line.view): line.points for m in marks for line in m.lines}
     for tilt in points.tilts:
         for name in tilt.left_out:
@@ -146,9 +157,9 @@ def find_concerns(points: DepthPoints, marks, steps, ridges, fitted) -> list[Con
     for step, result in zip(steps, points.steps, strict=True):
         if result.outline and (reason := suspected(step.view)):
             add(step.name, "step", step.view, step.outline, reason)
-    for mark, result in zip(ridges, points.ridges, strict=True):
+    for kind, mark, result in single:
         if result.line and (reason := suspected(mark.view)):
-            add(mark.name, "ridge", mark.view, mark.points, reason)
+            add(mark.name, kind, mark.view, mark.points, reason)
     for mark, result in zip(marks, points.marks, strict=True):
         spots = {line.view: line.points for line in mark.lines} | {"top": mark.outline}
         for axis, way in enumerate("xy"):
@@ -187,17 +198,16 @@ def find_concerns(points: DepthPoints, marks, steps, ridges, fitted) -> list[Con
             ):
                 if step.view in ("front", "rear"):  # The sides of a vehicle are far flatter.
                     add(step.name, "step", step.view, step.outline, "outermost", side)
-    for mark, result in zip(ridges, points.ridges, strict=True):
+    for kind, mark, result in single:
         for i, way in enumerate(result.plane):
             places = [p[i] for p in result.line]
             off = fitted[mark.view].stretch("xyz".index(way), places) if places else 0
             if off > STRETCHED:
-                add(mark.name, "ridge", mark.view, mark.points, "stretched", off=off, way=way)
-    for kind, results in (("step", points.steps), ("ridge", points.ridges)):
-        rough = {s.name: (s.view, s.outline) for s in steps}
-        rough |= {r.name: (r.view, r.points) for r in ridges} if kind == "ridge" else {}
-        for result in results:
-            if result.swerves:
-                view, spots = rough[result.name]
-                add(result.name, kind, view, spots, "swerve")
+                add(mark.name, kind, mark.view, mark.points, "stretched", off=off, way=way)
+    for step, result in zip(steps, points.steps, strict=True):
+        if result.swerves:
+            add(step.name, "step", step.view, step.outline, "swerve")
+    for kind, mark, result in single:
+        if result.swerves:
+            add(mark.name, kind, mark.view, mark.points, "swerve")
     return found

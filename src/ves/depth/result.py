@@ -333,11 +333,40 @@ class Ridge(Contract):
     open: Literal["unmeasured", "ambiguous"] | None
 
 
+class Seam(Contract):
+    """The middle of a drawn seam between two panels, as one picture shows it."""
+
+    name: Slug
+    means: Text
+    source: Text
+    view: Name
+    plane: Literal["xy", "xz", "yz"]
+    closed: bool
+    status: Status
+    # Its middle, in that plane. Closed: counter-clockwise, without repeating the first point.
+    # Open: only as far as it is seen. Empty unless snapped.
+    line: list[tuple[Coordinate, Coordinate]]
+    depth_mm: Range | None = None  # Along the direction of view, as the mark says. As for a ridge.
+    # As drawn, the middle value along the line. The gap of the real part is another value.
+    width_mm: Size | None
+    width_range_mm: Range | None  # All but the narrowest and widest twentieth of it.
+    width_at_most: bool  # The line is so thin that the picture cannot tell how thin.
+    edge_error_mm: Size | None  # Of the middle.
+    error_mm: Size | None  # The same with the stated disagreement of the pictures.
+    tilt_error_mm: Size | None = None  # As for a ridge.
+    stretch_mm: Amount | None = None
+    support: Unit  # Share of the line where the seam is seen.
+    # Both ends of each stretch where it is not, as behind a handle. The line runs on smoothly.
+    hidden: list[Annotated[list[tuple[Coordinate, Coordinate]], Field(min_length=2, max_length=2)]]
+    others_mm: list[Size]  # How far away other lines within reach lie.
+    swerves: list[Swerve]
+
+
 class Concern(Contract):
     """One thing that the pictures leave unclear, and where to look at it."""
 
     name: Slug
-    kind: Literal["mark", "step", "ridge"]
+    kind: Literal["mark", "step", "ridge", "seam"]
     view: Name
     box: tuple[int, int, int, int]  # Left, top, right and bottom pixel in the picture file.
     # Middle of the marks: X, Y and Z. Null for the axis that this picture does not show.
@@ -365,6 +394,8 @@ class Concern(Contract):
         "inner",
         # The surface falls back both ways there, so the depth may be more than 10 mm off.
         "corner",
+        # A stretch of a seam is not seen, as behind a handle. The line was drawn on smoothly.
+        "hidden",
     ]  # fmt: skip
     # For an unknown depth or distance: between which project coordinates it can lie at all.
     possible_mm: Range | None = None
@@ -483,5 +514,6 @@ class DepthPoints(Contract):
     tilts: list[Tilt] = []
     shifts: list[Shift] = []
     ridges: list[Ridge] = []
+    seams: list[Seam] = []
     suggestions: list[Suggestion] = []
-    concerns: list[Concern] = []  # Everything about marks, steps and ridges that is not settled.
+    concerns: list[Concern] = []  # Everything about the marked lines that is not settled.

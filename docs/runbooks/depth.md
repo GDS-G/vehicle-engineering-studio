@@ -343,9 +343,37 @@ nothing in the picture shows it, and the error can even be 0 there.
 - One picture does not show how far away a ridge lies. Give `depth_mm`, two project coordinates along the
   direction of view, if it is known. Otherwise its distance is unknown.
 
+### Seams
+
+```json
+"seams": [
+  {"name": "door-front-seam", "view": "left", "means": "front seam of the front door",
+   "source": "Marked by an AI", "points": [[402, 300], [398, 380], [405, 460]]}
+]
+```
+
+A seam is a drawn line that is darker than both its sides, or brighter with `"shade": "bright"`. A plain edge
+between two colours is no seam (`faint`); mark it as a step.
+
+- `line` is the middle of the drawn seam. Take it for both panels, so that they share one line.
+- `width_mm` is the drawn width, apart from the line. **It is not the gap of the real part**: art often draws seams
+  far wider. The gap comes from a written value. `width_at_most` true: the line is so thin that it may
+  be thinner than that.
+- `"closed": true` for a seam that runs all around, such as a fuel flap.
+- Put a point of the mark at every bend. A mark that cuts a corner can lead the line onto a neighbour there.
+- `hidden` lists stretches where the seam is not seen, as behind a handle. The line runs on smoothly there.
+  An open line ends where the seam is last seen.
+- Wobble up to 1.5 pixels goes back to the smooth course. Larger dents stay and are in `swerves`, as are places
+  where the line meets another one beside it.
+- Two lines within reach, about equally near to the mark, are `ambiguous`: move the mark onto the right one, or give a smaller
+  `reach_px`. If one is clearly nearer it counts, and `others_mm` lists the other.
+- One picture does not show how far away a seam lies. Give `depth_mm` if it is known.
+- A very faint seam beside or under a far stronger line can be taken for that line without a word. So compare
+  the green line with the check picture.
+
 ### Places to look at
 
-`concerns` lists everything about marks, steps and ridges that is open: `box` is the part of the picture
+`concerns` lists everything about marks, steps, ridges and seams that is open: `box` is the part of the picture
 file to show, `place_mm` its middle with null for the axis that the picture does not show, `reason` what
 is wrong. `preferred_view` is `front` where pictures disagree and the front view is one of them.
 
@@ -364,6 +392,7 @@ which it can lie at all. Do not put it on the nearest surface.
 | `stretched` | The place may be off by `stretch_mm`: mark the edge in the front view, or give a station |
 | `outermost` | Give the depth from the second view too, see nose and tail |
 | `inner` | The line lies within the vehicle in this view: mark the outer edge beside the paper |
+| `hidden` | A stretch of a seam is covered: look whether the smooth line is right there |
 | `corner` | Look at how round the corner is, or take the depth from a cut or a written value |
 | `conflict` | `shown_mm` is what this view gives, `preferred_mm` what the front view gives |
 | `unknown_direction`, `unknown_height` | A person decides whether a ridge is raised, and how high |
