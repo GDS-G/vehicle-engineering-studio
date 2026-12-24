@@ -1,0 +1,55 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "K127-6: the check of cuts and unions refused correct bodies, because beside an edge of large curved faces the kernel reports hits past the end of a face. If the 15 rays of a vote disagree, 15 rays without such a hit decide. Also K134-1 to K134-3: the gap of a door is measured every 2 mm, flushness is right between walls that lean by 60 degrees, and the guide names the effect of a bend at the gap.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests (Linux, whole suite)",
+      "evidence": "980 passed, 52 skipped, 3 warnings in 1381.97s (0:23:01)"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local: bodies from three invented outlines, generator commit e4309d2",
+      "evidence": "dp_15_n_3 and dp_30_n_3 were refused and now get a body; hand15 still gets one."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local: 14 planted errors in the results of two of these steps",
+      "evidence": "All refused, with nearly the same number of points as before."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "The check of a large curved body takes up to 1.6 times as long.",
+    "A gap check along 3 m of outline takes about 50 s at the default step.",
+    "K127-5: a lost piece of a face below 1% of the area is not noticed.",
+    "A newer refusal of dp_15_n_3 with unpublished generator code is not tried yet."
+  ],
+  "next_action": "CI, independent review and merge; then rounds across the line between two lofts, body creases, the sheet step and a body and door recipe pair as a test.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a03e8a6e-23ff-4f49-bbe3-ff1c22956c4e",
+  "timestamp_utc": "2026-12-24T00:25:26.264570+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "c841b68f0afe20c545ab6670e19d390e2b94ca19",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

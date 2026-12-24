@@ -1,6 +1,6 @@
 """Gap and overlap between two finished CAD parts. measure_fit is the only supported entry point.
 
-It measures and never judges: no fit tolerance is approved, so the report has no pass or fail.
+It measures; limits come from the caller. Only the smoothness of an outline has limits of its own.
 Importing this module never loads the kernel.
 """
 
@@ -31,6 +31,10 @@ from ves.cad.worker import check_timeout as _check_timeout
 FIT_VERSION = "ves.cad.fit.v2"
 # Skins closer than this count as touching. It equals the read-back limit of a stored part.
 TOUCH_MM = 1e-4
+# An outline is smooth when it has no dent deeper than this over less than this length ...
+DENT_MM, DENT_LENGTH_MM = 0.05, 300.0
+KINK_DEGREES = 0.5  # ... and no kink sharper than this,
+CORNER_DEGREES = 10.0  # but from here on a kink is a corner, and a dent that turns more a bend.
 
 Length = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 
@@ -72,12 +76,40 @@ class Seam(Contract):
     limit_mm: Length | None = None
 
 
+class SeamLine(Contract):
+    """The gap along the outline of part B: its width, how flush the skins are, and how smooth.
+
+    faces_b are the faces of B's visible skin; the outline is the longest closed line around them.
+    depth_mm is how far below the skin the gap is measured. It must be more than the radius of the
+    rounds on both sides, and less than the depth of both walls.
+
+    corners is the number of sharp corners in the design, inward_bends that of rounded bends to the
+    inside, such as the one of a door that ends at a wheel opening. Any other one is a fault.
+    """
+
+    faces_b: FaceSelector
+    depth_mm: Annotated[float, Field(ge=0.1, le=20, allow_inf_nan=False)]
+    gap_mm: Annotated[float, Field(gt=0, le=100, allow_inf_nan=False)] | None = None
+    gap_tolerance_mm: Annotated[float, Field(gt=0, le=100, allow_inf_nan=False)] | None = None
+    flush_tolerance_mm: Annotated[float, Field(gt=0, le=100, allow_inf_nan=False)] | None = None
+    step_mm: Annotated[float, Field(ge=1, le=100, allow_inf_nan=False)] = 2.0
+    corners: Annotated[int, Field(ge=0, le=64, strict=True)] = 0
+    inward_bends: Annotated[int, Field(ge=0, le=64, strict=True)] = 0
+
+    @model_validator(mode="after")
+    def check_gap(self):
+        if (self.gap_mm is None) != (self.gap_tolerance_mm is None):
+            raise ValueError("gap_mm and gap_tolerance_mm belong together")
+        return self
+
+
 class FitRequest(Contract):
     schema_version: Literal["ves.cad.fit.v2"] = FIT_VERSION
     purpose: Purpose
     a: FitPart
     b: FitPart
     seam: Seam | None = None
+    line: SeamLine | None = None
 
 
 class SeamMeasurement(Contract):
@@ -111,6 +143,63 @@ class SeamMeasurement(Contract):
         return self
 
 
+class Place(Contract):
+    value: Annotated[float, Field(allow_inf_nan=False)]
+    at_mm: Vec3
+
+
+class LineFault(Contract):
+    """One kind of fault with its worst value, its place and how many there are.
+
+    no_wall, no_neighbour and no_skin mean that nothing could be measured at a place, and in_round
+    that depth_mm is too small there: a wall is still round. value is then the number of places.
+    overlap is in mm3, kink in degrees, corners and inward_bends are the numbers found, and the
+    other values are in mm.
+    """
+
+    kind: Literal[
+        "overlap",
+        "no_wall",
+        "no_neighbour",
+        "in_round",
+        "no_skin",
+        "gap_too_small",
+        "gap_too_large",
+        "not_flush",
+        "dent",
+        "kink",
+        "corners",
+        "inward_bends",
+    ]
+    count: Annotated[int, Field(ge=1)]
+    value: Annotated[float, Field(allow_inf_nan=False)]
+    limit: Annotated[float, Field(allow_inf_nan=False)]
+    at_mm: Vec3
+
+
+class LineMeasurement(Contract):
+    """Measured at places along the outline of B, at most spacing_mm apart, and around the worst.
+
+    gap is square to the wall of A. flush is how far the skin of A stands out over the skin of B,
+    carried on across the gap; it is negative where A lies lower. dent is the deepest stretch where
+    the outline bends the wrong way over less than 300 mm.
+    """
+
+    length_mm: Length
+    points: Annotated[int, Field(ge=1)]
+    spacing_mm: Length
+    gap_smallest: Place | None
+    gap_largest: Place | None
+    gap_mean_mm: Length | None
+    flush_lowest: Place | None
+    flush_highest: Place | None
+    deepest_dent: Place | None
+    sharpest_kink: Place | None
+    corners: Annotated[int, Field(ge=0)]
+    inward_bends: Annotated[int, Field(ge=0)]
+    faults: list[LineFault]
+
+
 class FitMeasurement(Contract):
     """state: a_inside_b and b_inside_a mean that every solid of one part is inside the other.
 
@@ -125,6 +214,7 @@ class FitMeasurement(Contract):
     overlap_mm3: Length
     overlap_bounds: Bounds | None
     seam: SeamMeasurement | None = None
+    line: LineMeasurement | None = None
 
     @model_validator(mode="after")
     def check_state(self):
@@ -151,6 +241,8 @@ class FitReport(FitRequest):
         seam = self.result.seam
         if (self.seam is None) != (seam is None):
             raise ValueError("A seam is measured when it was asked for, and only then")
+        if (self.line is None) != (self.result.line is None):
+            raise ValueError("A line is measured when it was asked for, and only then")
         if seam and seam.largest_mm is not None:
             limit, expected = self.seam.limit_mm, None
             if limit is not None:
@@ -188,6 +280,7 @@ def measure_fit(
     placement_a: Transform | None = None,
     placement_b: Transform | None = None,
     seam: Seam | None = None,
+    line: SeamLine | None = None,
     timeout_s: float = DEFAULT_TIMEOUT_S,
     cancelled: Callable[[], bool] | None = None,
 ) -> FitReport:
@@ -197,7 +290,7 @@ def measure_fit(
     second, purpose_b, brep_b = _load_part(b, placement_b or Transform())
     preliminary = "preliminary_test" in (purpose_a, purpose_b)
     purpose = "preliminary_test" if preliminary else "synthetic_test"
-    request = FitRequest(purpose=purpose, a=first, b=second, seam=seam)
+    request = FitRequest(purpose=purpose, a=first, b=second, seam=seam, line=line)
     try:
         # Windows can hold files for a moment after the worker ends; that must not hide a result.
         with tempfile.TemporaryDirectory(prefix="ves-fit-", ignore_cleanup_errors=True) as name:

@@ -1,0 +1,57 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Answers the review of PR 123. Outlines clicked by hand with few points can be planned and built. A side outline at a wrong scale or place, and an opening beside the body, are named in readable sentences; the quick check always plans. One written overhang gives the other, and an outline more than 10 mm off a written overhang is a conflict. Before planning, outlines are moved to the written sizes; side and plan view share one nose and tail; every movement is reported and the body is checked against written sizes within 1 mm. Sizes are predicted with the same curve that the kernel makes. The summary is measured as the job writes it.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/generators tests/test_outline.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "246 tests on Linux with all CAD builds: 245 passed; the other failed on a wrong expectation in the new test, was corrected and passed in the next run"
+    },
+    {
+      "command": "pytest tests/generators/test_vehicle.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "39 passed on Linux, three complete builds included, one from 15 clicked points; the wording code was tidied afterwards"
+    },
+    {
+      "command": "parent merged: pytest tests -m \"not cad\" --ignore=tests/generators/test_build.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "806 passed, 6 skipped on Linux"
+    },
+    {
+      "command": "parent merged: one vehicle-build job for an invented project",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "succeeded in 186 s"
+    }
+  ],
+  "risks": [
+    "A studio project has no field for the floor tunnel and the ladder rail; assumed values are ready locally for the next pull request",
+    "Doors, hood and other panels are not separate parts yet",
+    "Not run on Windows before CI"
+  ],
+  "next_action": "CI, second review by VES_Foundation_Review, merge by the lead. Then the front view as a rule, concerns, assumed tunnel, trunk opening, and the B-pillar.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "fb1b5392-e099-4a1d-b34b-3461fd5c3fb4",
+  "timestamp_utc": "2026-12-23T22:23:02.297421+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "f739722b0b018298f8de7babdcf1c22409578e80",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

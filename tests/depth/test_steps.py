@@ -14,11 +14,12 @@ from PIL import Image  # noqa: E402
 from scipy import ndimage  # noqa: E402
 
 from ves.depth.guided import Station  # noqa: E402
+from ves.depth.marked import find_all  # noqa: E402
 from ves.depth.match import DepthError, find_faces  # noqa: E402
 from ves.depth.request import run  # noqa: E402
 from ves.depth.result import DepthPoints, Sizes  # noqa: E402
 from ves.depth.snap import Edges, snap_level, soft_extent  # noqa: E402
-from ves.depth.steps import DepthLine, StepMark, find_all, snap_open  # noqa: E402
+from ves.depth.steps import DepthLine, StepMark, snap_open  # noqa: E402
 from ves.depth.views import FRAMES, View  # noqa: E402
 
 # Middle and size in the plane of the side, step out of the skin, flank width, round.

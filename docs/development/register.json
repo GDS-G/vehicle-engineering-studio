@@ -1705,6 +1705,7 @@
       "permitted_paths": [
         "src/ves/contracts.py",
         "src/ves/jobs.py",
+        "src/ves/process.py",
         "src/ves/service.py",
         "src/ves/api.py",
         "src/ves/mcp.py",
@@ -1716,6 +1717,7 @@
         "apps/desktop/scripts/studio.mjs",
         "tests/test_core.py",
         "tests/test_jobs.py",
+        "tests/test_process.py",
         "tests/test_adapters.py",
         "tests/test_backup.py",
         "tests/test_vehicle_job.py",
@@ -1736,7 +1738,7 @@
         "src/ves/generators/",
         "fixtures/kaito-lumi-planning.json"
       ],
-      "next_action": "Schema 1.5 with tyre sizes, on top of the CAD contract from PR 130."
+      "next_action": "Wait for every process of a cancelled job on Windows before its folder is removed. Then schema 1.6 with panel lines, after PR 144."
     },
     {
       "id": "VES-0037",
