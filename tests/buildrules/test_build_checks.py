@@ -1,0 +1,251 @@
+"""Checks on invented parts: one that keeps the rule and one that breaks it by a known amount."""
+
+import hashlib
+import importlib.util
+
+import pytest
+
+from ves.buildrules import book as books
+from ves.buildrules.book import Book
+from ves.buildrules.check import MOST, check_build, shortened
+from ves.buildrules.kernel import biggest, edge_distance, grid, inside
+from ves.buildrules.report import CheckedPart, Finding, make_report
+from ves.buildrules.subject import Opening, Pillar, Subject, SubjectPart
+
+SQUARE = [(0, 0), (100, 0), (100, 100), (0, 100)]
+kernel = [
+    pytest.mark.cad,
+    pytest.mark.skipif(
+        importlib.util.find_spec("build123d") is None, reason="Optional CAD extra absent"
+    ),
+]
+
+
+def cad(test):
+    for mark in kernel:
+        test = mark(test)
+    return test
+
+
+def box(x, y, z):
+    """From ranges along X, Y and Z."""
+    from build123d import Box, Pos
+
+    middle = [(a + b) / 2 for a, b in (x, y, z)]
+    return Pos(*middle) * Box(*(b - a for a, b in (x, y, z)))
+
+
+def subject(folder, shapes, places=(), kind="brep"):
+    """`shapes` holds for each name the role and the shape."""
+    from build123d import export_brep, export_step
+
+    parts = []
+    for name, (role, shape) in shapes.items():
+        file = f"{name}.{kind}"
+        (export_brep if kind == "brep" else export_step)(shape, folder / file)
+        digest = "sha256:" + hashlib.sha256((folder / file).read_bytes()).hexdigest()
+        parts.append(SubjectPart(name=name, role=role, file=file, sha256=digest))
+    return Subject(vehicle="test-car", parts=parts, places=list(places))
+
+
+def results(folder, shapes, places=(), book=None):
+    report = check_build(subject(folder, shapes, places), folder, book)
+    return {r.rule_id: r for r in report.results}
+
+
+@cad
+def test_overlaps_are_found_and_touching_is_none(tmp_path):
+    shapes = {
+        "a": ("body", box((0, 100), (0, 100), (0, 100))),
+        "touching": ("frame", box((100, 200), (0, 100), (0, 100))),
+        "apart": ("frame", box((203, 300), (0, 100), (0, 100))),
+    }
+    result = results(tmp_path, shapes)["S5"]
+    assert result.status == "met"
+    shapes["inside"] = ("floor", box((40, 50), (40, 50), (40, 50)))
+    shapes["across"] = ("floor", box((190, 210), (0, 10), (0, 10)))
+    result = results(tmp_path, shapes)["S5"]
+    wrong = {tuple(sorted(f.parts)): f for f in result.findings if f.status == "not_met"}
+    volumes = {pair: f.value for pair, f in wrong.items()}
+    assert volumes == {
+        ("a", "inside"): pytest.approx(1000),
+        ("across", "touching"): pytest.approx(1000),
+        ("across", "apart"): pytest.approx(700),
+    }
+    assert wrong["a", "inside"].at_mm == pytest.approx((45, 45, 45), abs=0.01)
+    assert result.status == "not_met"
+
+
+@cad
+def test_every_part_is_one_closed_solid(tmp_path):
+    from build123d import Compound, Shell
+
+    whole = box((0, 100), (0, 100), (0, 100))
+    small = box((200, 210), (0, 10), (0, 10))
+    shapes = {
+        "good": ("body", whole),
+        "open": ("frame", Shell(whole.faces()[:5])),
+        "two": ("frame", Compound([small, box((220, 230), (0, 9), (0, 9))])),
+    }  # fmt: skip
+    result = results(tmp_path, shapes)["S6"]
+    found = {f.parts[0]: f for f in result.findings}
+    assert {n: f.status for n, f in found.items()} == {
+        "good": "met", "open": "not_met", "two": "not_met",
+    }  # fmt: skip
+    assert "0 solids" in found["open"].reason
+    assert "2 solids" in found["two"].reason
+
+
+@cad
+def test_nothing_stands_in_the_trunk_opening(tmp_path):
+    tub = box((-500, 0), (-400, 400), (0, 500)) - box((-490, -10), (-390, 390), (10, 501))
+    lid = box((-490, -10), (-390, 390), (495, 500))
+    edge = [(-490, -390), (-10, -390), (-10, 390), (-490, 390)]
+    opening = Opening(name="trunk", source="test", outline=edge, free_down_to_mm=100)
+    shapes = {"tub": ("body", tub), "lid": ("trunk-lid", lid)}
+    result = results(tmp_path, shapes, [opening])["B6"]
+    assert (result.status, result.findings[0].value) == ("met", 0)
+    shapes["bar"] = ("body", box((-490, -10), (-30, 30), (300, 340)))
+    found = results(tmp_path, shapes, [opening])["B6"].findings[0]
+    assert (found.status, found.parts) == ("not_met", ["bar"])
+    assert found.value == pytest.approx(100 * 60 / 780, abs=3)
+    assert found.at_mm[2] == pytest.approx(340, abs=0.01)
+    assert abs(found.at_mm[1]) < 30
+    low = opening.model_copy(update={"free_down_to_mm": 345})
+    assert results(tmp_path, shapes, [low])["B6"].status == "met"
+
+
+@cad
+def test_a_pillar_has_no_hole_that_goes_through(tmp_path):
+    def pillar(hole, both=True):
+        inner = box((0, 120), (600, 602), (300, 1200))
+        outer = box((0, 120), (640, 642), (300, 1200))
+        joined = inner + outer + box((0, 5), (600, 642), (300, 1200))
+        cut = box((60, 60 + hole), (590 if both else 630, 650), (700, 700 + hole))
+        door = box((0, 200), (660, 700), (300, 1200))
+        return {"pillar": ("body", joined - cut), "door": ("front-door", door)}
+
+    edge = [(2, 302), (118, 302), (118, 1198), (2, 1198)]
+    place = Pillar(name="left", source="test", outline=edge, across_mm=(590, 650), parts=["pillar"])
+    found = results(tmp_path, pillar(12, both=False), [place])["B7"].findings[0]
+    assert (found.status, found.value) == ("met", 0)  # A slot in the outer sheet only.
+    found = results(tmp_path, pillar(12), [place])["B7"].findings[0]
+    assert found.status == "not_met"
+    # Lines 4 mm apart: two or three of them in each direction fit through 12 mm.
+    lines = 29 * 224
+    assert 100 * 4 / lines <= found.value * 1.001 and found.value <= 100 * 9 / lines * 1.001
+    assert (found.at_mm[0], found.at_mm[2]) == (pytest.approx(66, abs=5), pytest.approx(706, abs=5))
+    assert found.spacing_mm <= 4
+
+
+@cad
+def test_what_cannot_be_measured_is_named_and_the_rest_goes_on(tmp_path):
+    whole = box((0, 100), (0, 100), (0, 100))
+    made = subject(
+        tmp_path, {"good": ("body", whole), "gone": ("frame", whole), "other": ("frame", whole)}
+    )
+    (tmp_path / "gone.brep").unlink()
+    (tmp_path / "other.brep").write_text("changed", "utf-8")
+    found = {r.rule_id: r for r in check_build(made, tmp_path).results}
+    assert found["S6"].status == found["S5"].status == "not_checked"
+    reasons = {f.parts[0]: f.reason for f in found["S6"].findings if f.status == "not_checked"}
+    assert "cannot be read" in reasons["gone"]
+    assert "not the one" in reasons["other"]
+    assert found["B6"].findings[0].reason == "The build states no opening"
+    assert found["B7"].findings[0].reason == "The build states no pillar"
+    assert found["S1"].findings[0].reason == "The studio cannot check this yet"
+
+
+@cad
+def test_a_rule_of_the_data_folder_is_checked_like_a_public_one(tmp_path):
+    book, rule = books.add_rule(
+        Book(), "ai", decided_by="owner", text="Doors are one solid.", parts=["front-door"],
+        check={"kind": "valid_solid"}, limits_basis="decided",
+    )  # fmt: skip
+    whole = box((0, 100), (0, 100), (0, 100))
+    result = results(tmp_path, {"a": ("body", whole)}, book=book)[rule.rule_id]
+    assert (result.status, result.proposed) == ("not_checked", True)
+    assert "no part of this kind" in result.findings[0].reason
+    result = results(tmp_path, {"a": ("front-door", whole)}, book=book)[rule.rule_id]
+    assert result.status == "met"
+
+
+def test_places_inside_a_line():
+    places, spacing = grid(SQUARE, 20, 5)
+    assert (len(places), spacing) == (25, 20)
+    assert len(grid(SQUARE, 20, 15)[0]) == 9
+    assert grid(SQUARE, 0.1, 0)[1] == pytest.approx(100 / 142, rel=0.01)  # Too many lines.
+    corner = [(0, 0), (100, 0), (100, 50), (50, 50), (50, 100), (0, 100)]
+    assert inside((25, 75), corner) and not inside((75, 75), corner)
+    assert edge_distance((75, 75), corner) == pytest.approx(25)
+
+
+def test_the_largest_hole_is_shown():
+    small, large = [(0, 0)], [(50 + 4 * i, 50 + 4 * j) for i in range(3) for j in range(3)]
+    assert biggest(small + large, 4) == (54, 54)
+    assert biggest([], 4) is None
+
+
+@pytest.mark.parametrize("file", ("/etc/passwd", "../part.brep", "C:\\part.brep", "a\\..\\b"))
+def test_a_part_lies_below_the_folder_of_the_build(file):
+    with pytest.raises(ValueError, match="below the folder"):
+        SubjectPart(name="a", role="body", file=file, sha256="sha256:" + "0" * 64)
+
+
+def test_names_are_clear():
+    part = SubjectPart(name="a", role="body", file="a.brep", sha256="sha256:" + "0" * 64)
+    place = Pillar(name="p", source="t", outline=SQUARE, across_mm=(0, 1), parts=["b"])
+    with pytest.raises(ValueError, match="own name"):
+        Subject(vehicle="v", parts=[part, part])
+    with pytest.raises(ValueError, match="unknown part"):
+        Subject(vehicle="v", parts=[part], places=[place])
+    with pytest.raises(ValueError, match="lower to the higher"):
+        Pillar(name="p", source="t", outline=SQUARE, across_mm=(1, 0), parts=["a"])
+
+
+@cad
+def test_parts_can_be_step_files(tmp_path):
+    shapes = {
+        "a": ("body", box((0, 100), (0, 100), (0, 100))),
+        "b": ("frame", box((98, 200), (0, 100), (0, 100))),
+    }
+    made = subject(tmp_path, shapes, kind="step")
+    found = {r.rule_id: r for r in check_build(made, tmp_path).results}
+    assert found["S6"].status == "met"
+    assert found["S5"].findings[0].value == pytest.approx(2 * 100 * 100)
+
+
+def test_only_known_kinds_of_files_are_parts():
+    with pytest.raises(ValueError, match="STEP"):
+        SubjectPart(name="a", role="body", file="a.stl", sha256="sha256:" + "0" * 64)
+
+
+def test_a_very_long_result_keeps_the_worst_and_counts_the_rest():
+    def shared(value):
+        status = "not_met" if value > 10 else "met"
+        return Finding(status=status, parts=["a", "b"], value=value, unit="mm3", limit=10)
+
+    unread = Finding(status="not_checked", reason="Its file cannot be read")
+    many = [shared(1), unread, *(shared(11 + n) for n in range(MOST + 40))]
+    found = shortened(many)
+    assert [f.value for f in found[:2]] == [11 + MOST + 39, 11 + MOST + 38]
+    assert [(f.status, f.reason.split()[0]) for f in found[MOST:]] == [
+        ("not_met", "40"),
+        ("not_checked", "1"),
+        ("met", "1"),
+    ]
+    assert shortened(many[:MOST]) == many[:MOST]
+
+
+def test_a_full_report_stays_small_enough_for_the_store():
+    """500 parts, every public rule with as many findings as a rule can have."""
+    names = [f"part-{n:03}-with-a-long-name-on-the-left" for n in range(500)]
+    one = Finding(
+        status="not_met", place=names[0], parts=names[:4], reason="x" * 200, value=1e6 / 3,
+        unit="mm3", limit=10, at_mm=(1e4 / 3, 1e4 / 7, 1e4 / 9), spacing_mm=10 / 3,
+    )  # fmt: skip
+    parts = [CheckedPart(name=n, role="body", sha256="sha256:" + "0" * 64) for n in names]
+    rules = books.present(Book())
+    filled = {r.rule_id: shortened([one] * 5000) for r in rules}
+    size = len(make_report("test-car", parts, rules, filled).model_dump_json().encode())
+    assert size < 16 * 2**20
