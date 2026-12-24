@@ -222,6 +222,10 @@ class StepSurface(Contract):
     # itself. A level line has one place. In between the depth runs straight; beyond the first and
     # last place it is not known.
     profile: list[tuple[Coordinate, Coordinate]]
+    # Of a line of an end view across an outline of the top view: along which edge of it, and where
+    # that is, as X.
+    at: Literal["ahead", "behind"] | None = None
+    at_mm: Range | None = None
     # The depth holds only for outline points in this range of the first axis of the plane. Null:
     # for all outline points between the ends of the profile.
     between: Range | None
@@ -249,11 +253,30 @@ class StepSurface(Contract):
     open: Literal["unmeasured", "misplaced", "tangent"] | None
 
 
+class StepEnd(Contract):
+    """How far an outline of the top view reaches, as another picture shows it. That one counts."""
+
+    side: Literal["ahead", "behind", "left", "right"]
+    view: Name
+    status: Status
+    chosen_by: Literal["edge", "pick"] | None
+    place_mm: Coordinate | None  # Along X for ahead and behind, along Y for left and right.
+    error_mm: Size | None
+    shown_mm: Coordinate | None  # Where the top picture has it.
+    support: Unit
+    others_mm: list[Coordinate]  # Places of the other edges within reach.
+    # conflict: the two pictures differ by more than their errors; `place_mm` was used all the same.
+    # misplaced: the ends do not lie in this order, so none of them was used.
+    open: Literal["unmeasured", "conflict", "misplaced"] | None
+
+
 class StepLine(Contract):
     """One side of a step in three directions, on a surface that curves both ways.
 
     From two outer edges: how far the surface reaches at each height, and how far at each place
-    along or across the vehicle. Each alone shows only the outermost place.
+    along or across the vehicle. Each alone shows only the outermost place. Of an outline in the top
+    view: from the upper edge in a side view and one or more lines across the panel in an end view.
+    Where such a line lies its height counts, and the side view says how it changes from there.
     """
 
     side: StepSide
@@ -261,21 +284,25 @@ class StepLine(Contract):
     # X, Y and Z along the outline, in its order. Points that one of the views does not show are
     # left out.
     points: Annotated[list[tuple[Coordinate, Coordinate, Coordinate]], Field(min_length=1)]
-    # Of the depth at each point. It grows where the surface falls back both ways, as at a corner.
+    # Of the depth at each point. It grows where the surface falls back both ways, as at a corner,
+    # and on a panel in the top view with the distance from the lines across it.
     errors_mm: list[Size]
     corner_mm: Amount  # The largest part of it that comes from that.
     covers: Unit  # Share of the points that both views show.
+    # Of an outline in the top view: the longest stretch along X without a line across the panel,
+    # as a share of its length. There the heights rest on the side view alone.
+    unchecked: Unit = 0
 
 
 class Step(Contract):
-    """A line where the surface steps in or out, as a side or end picture shows it."""
+    """A line where the surface steps in or out, as a side, end or top picture shows it."""
 
     name: Slug
     means: Text
     source: Text
-    view: Literal["left", "right", "front", "rear"]
-    plane: Literal["xz", "yz"]  # The two axes of the outline.
-    depth_axis: Literal["x", "y"]
+    view: Name
+    plane: Literal["xz", "yz", "xy"]  # The two axes of the outline.
+    depth_axis: Literal["x", "y", "z"]
     toward: Literal[-1, 1]  # Direction along that axis toward the viewer, out of the vehicle.
     closed: bool
     status: Status
@@ -293,6 +320,7 @@ class Step(Contract):
     tilt_error_mm: Size | None = None
     # How far places along the vehicle, or across it in an end view, may be off because the picture
     # was stretched to the written size. Not part of `error_mm`, because it is no error of heights.
+    # In the top view the larger of both, without an axis whose two places `ends` give.
     stretch_mm: Amount | None = None
     swerves: list[Swerve]
     # Both ends of each stretch of a closed outline where the picture shows no edge under it.
@@ -302,6 +330,7 @@ class Step(Contract):
     within: Slug | None
     # Least distance to the outline around it.
     within_gap_mm: Amount | None
+    ends: list[StepEnd] = []  # Of an outline in the top view, which is stretched to them.
     surfaces: list[StepSurface]
     lines: list[StepLine] = []  # Use these before the profiles of the same side.
     unknown: list[StepSide]  # Sides whose depth no picture gave. Do not fill them in silently.
@@ -396,6 +425,9 @@ class Concern(Contract):
         # A height that rests on a side view whose tilt nothing checks, or on a rear view that fewer
         # than three agreeing details check. Or a mark that does not fit the others there.
         "unchecked",
+        # Heights of a panel in the top view far from any line across it. The side view may show
+        # something higher there instead, such as a fender.
+        "side_view_only",
         # A place along or across the vehicle that rests on a picture whose drawn size differs from
         # the written one, so that it may be more than 10 mm off.
         "stretched",
@@ -405,7 +437,8 @@ class Concern(Contract):
         # One view shows the outer edge of the vehicle, but the line in this one lies within it, as
         # the back edge of a white lamp does. So the two do not give the place together.
         "inner",
-        # The surface falls back both ways there, so the depth may be more than 10 mm off.
+        # The surface falls back both ways there, so the depth may be more than 10 mm off. Of an
+        # outline in the top view: so far from the line across the panel the crown may differ.
         "corner",
         # A stretch of a seam or an outline is not seen, as behind a handle. The line was drawn
         # on smoothly, or near the mark.
@@ -416,12 +449,13 @@ class Concern(Contract):
     # For an unknown depth or distance: between which project coordinates it can lie at all.
     possible_mm: Range | None = None
     side: StepSide | None
-    shown_mm: Coordinate | None = None  # For a conflict: the height that this view gives.
+    shown_mm: Coordinate | None = None  # For a conflict: the height that this view gives,
+    # or, for the end of a top outline, the place where the top picture has it.
     stretch_mm: Amount | None = None  # For `stretched` and `corner`: how far the place may be off,
     stretch_along: Literal["x", "y"] | None = None  # and in which direction.
     # Where pictures disagree, the front view counts, if it is one of them.
     preferred_view: Name | None
-    preferred_mm: Coordinate | None  # The height of a mark there.
+    preferred_mm: Coordinate | None  # The height of a mark there, or the place of an end.
 
 
 class Fit(Contract):

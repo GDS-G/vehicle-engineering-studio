@@ -1,4 +1,4 @@
-"""Steps in side and end views, such as door frames, sills and rockers.
+"""Steps in side, end and top views, such as door frames, sills, rockers and hoods.
 
 The side picture shows the outline of a step, but not how deep it is. The depth comes from a picture
 that shows the surface beside the step as an edge, such as the front view for a sill. Where none
@@ -19,7 +19,7 @@ from ves.assembly import Contract, Slug, Text
 
 from . import result
 from .contours import tidy
-from .curved import join
+from .curved import across_panel, edge_places, join
 from .guided import (
     OUTLINE,
     SHORTEST,
@@ -30,6 +30,7 @@ from .guided import (
     inside_picture,
 )
 from .match import SAME, DepthError
+from .plan import EndLine, ends_of
 from .regions import outermost
 from .result import Name, Range, StepSide
 from .smooth import steady_ring
@@ -63,9 +64,17 @@ class DepthLine(Contract):
     # First and last column of the step's own view for which this depth holds. Without it the depth
     # holds for every point of the outline at the same height (or place along the vehicle).
     only: tuple[Pixels, Pixels] | None = None
+    # Between which project coordinates this edge lies along the direction of view, if it is known.
+    # Only needed in a side or rear view that looks slightly down or up.
+    depth_mm: Range | None = None
+    # A line of an end view across an outline of the top view: along its front or its rear edge.
+    # Elsewhere on the panel `depth_mm` says where, as X. One of the two is needed there.
+    at: Literal["ahead", "behind"] | None = None
 
     @model_validator(mode="after")
     def check(self):
+        if self.depth_mm and self.depth_mm[0] > self.depth_mm[1]:
+            raise ValueError("A range runs from the lower to the higher value")
         if self.only and self.only[0] >= self.only[1]:
             raise ValueError("The columns run from the lower to the higher one")
         if max(np.ptp(self.points, axis=0)) < SHORTEST:
@@ -74,11 +83,11 @@ class DepthLine(Contract):
 
 
 class StepMark(Contract):
-    """One line of a step, marked roughly in a side or end picture."""
+    """One line of a step, marked roughly in a side or end picture, or an outline in the top one."""
 
     name: Slug
     means: Text  # Such as "outer edge of the frame around the front door".
-    view: Literal["left", "right", "front", "rear"]
+    view: Name
     outline: Annotated[list[Spot], Field(min_length=2, max_length=200)]
     closed: bool = True  # False for a line that does not return, such as the top of a rocker.
     # at_mark: a closed outline keeps to the edge that runs nearest to the mark, however faint it
@@ -87,6 +96,8 @@ class StepMark(Contract):
     # Which of the edges that the result lists an open line means.
     pick: Literal["upper", "lower", "left", "right", "paper"] | None = None
     depths: Annotated[list[DepthLine], Field(max_length=8)] = []
+    # Only in the top view, which is a guide: where other pictures show how far the outline reaches.
+    ends: Annotated[list[EndLine], Field(max_length=4)] = []
     within: Slug | None = None  # The step whose outline lies around this one.
     # Between which project coordinates the line lies along the direction of view, if it is known
     # and `depths` do not say it. Only needed in a side view that looks slightly down or up.
@@ -101,6 +112,22 @@ class StepMark(Contract):
             raise ValueError(f"The marks of {self.name} are too small")
         if self.closed and len(self.outline) < 3:
             raise ValueError("A closed outline has at least three points")
+        if self.view == "top" and not self.closed:
+            raise ValueError("An open line in the top view is a seam or a ridge, not a step")
+        if self.ends and self.view != "top":
+            raise ValueError("Ends are for outlines in the top view")
+        if len({end.side for end in self.ends}) != len(self.ends):
+            raise ValueError("Each end of an outline is marked once")
+        if fault := next((f for end in self.ends if (f := end.fault())), None):
+            raise ValueError(fault)
+        for line in self.depths:
+            across = self.view == "top" and line.view in ("front", "rear")
+            if across and (line.at is None) == (line.depth_mm is None):
+                raise ValueError(
+                    "Say where a line across the outline lies: `at` ahead or behind, or `depth_mm`"
+                )
+            if line.at and not across:
+                raise ValueError("`at` is for lines of an end view across a top outline")
         if self.pick and self.closed:
             raise ValueError("Only an open line can pick between edges")
         if self.edge == "at_mark" and not self.closed:
@@ -196,7 +223,7 @@ def find_steps(
             or not (step.closed and named[step.within].closed)
         ):
             raise DepthError(f"{step.name} lies within {step.within}, which is no such outline")
-        for view in (step.view, *(line.view for line in step.depths)):
+        for view in (step.view, *(line.view for line in (*step.depths, *step.ends))):
             if view not in fitted:
                 raise DepthError(f"{step.name} has a line in the {view} view, which is missing")
 
@@ -226,24 +253,33 @@ def find_steps(
 
         line = snapped(step.view, step.outline, step.closed, step.upright(), step.pick)
         shown.append((step.view, step.outline, step.closed, line, f"{step.name}: {step.means}"))
-        lines = []
+        lines, placed, ends = [], fitted, []
+        for end in step.ends:
+            ends.append((end, snapped(end.view, end.points, False, True, end.pick)))
+            text = f"{step.name}, {end.side} end: {step.means}"
+            shown.append((end.view, end.points, False, ends[-1][1], text))
+        if ends:
+            ends, top = ends_of(ends, line, fitted, agreement_mm)
+            placed = fitted | {"top": top}
         for depth in step.depths:
             upright = FRAMES[depth.view][0][0] == FRAMES[step.view][2][0]
             snap = snapped(depth.view, depth.points, False, upright, depth.pick)
             text = f"{step.name}, {depth.side}: {step.means}"
             shown.append((depth.view, depth.points, False, snap, text))
             lines.append((depth, snap))
-        picture, surfaces = fitted[step.view], []
+        picture, surfaces = placed[step.view], []
         ring = picture.to_mm(line.best.points) if line and line.best else None
         for _ in range(3 if picture.tilt and picture.tilt.corrected else 1):
             # The depth depends on the height of the outline, and in a tilted view also the reverse.
-            both = [surface(step, *pair, fitted, ring, agreement_mm) for pair in lines]
+            both = [surface(step, *pair, placed, ring, agreement_mm) for pair in lines]
             surfaces, clear = [s for s, _ in both], [c for _, c in both]
             if ring is not None:
                 ring = lifted(step, picture, surfaces, line.best.points)[0]
         rings[step.name] = ring
         surfaces = ranked(surfaces, clear) if lines else []
-        found[step.name] = measured(step, line, fitted, surfaces, agreement_mm)
+        found[step.name] = measured(step, line, placed, surfaces, agreement_mm).model_copy(
+            update={"ends": ends}
+        )
     for step in steps:
         inner, outer = rings[step.name], rings.get(step.within)
         if inner is None or outer is None:
@@ -329,16 +365,29 @@ def surface(step, line, snap, fitted, ring, agreement_mm) -> tuple:
     scale = picture.view.mm_per_pixel * picture.fitted.axes[across].scale
     exact = float(np.hypot(snap.best.error, SOFT) * scale)
     placed = picture.to_mm(snap.best.points)
-    if picture.tilt and picture.tilt.corrected and across == 0 and ring is not None:
-        place = toward(line.view, float(ring[:, 0].min()), float(ring[:, 0].max()))
-        placed[:, 1] = picture.tilt.height(placed[:, 1], *place)[0]
+    lean = 0.0
+    if ring is not None and step.view == "top" and along == 1:
+        data["at"], where = line.at, line.depth_mm
+        if line.at:
+            where = edge_places(ring, placed[:, 0], line.at, placed[:, 0])
+        data["at_mm"] = (float(min(where)), float(max(where)))
+    if picture.tilt and ring is not None:
+        deep = [axis for axis, _ in FRAMES[step.view][:2]].index(FRAMES[line.view][2][0])
+        ends = line.depth_mm or (float(ring[:, deep].min()), float(ring[:, deep].max()))
+        ends = data.get("at_mm") or ends
+        place = toward(line.view, *ends)
+        if across == 1:  # The depth is a height, so the tilt is an error of it.
+            placed[:, 1], errors = picture.tilt.settle(placed[:, 1], *place)
+            lean = float(np.sqrt(np.mean(np.square(errors))))
+        elif picture.tilt.corrected:
+            placed[:, 1] = picture.tilt.height(placed[:, 1], *place)[0]
     places, depths = placed[:, 1 - across], placed[:, across]
     stretched = picture.stretch(depth, [depths.min(), depths.max()])
     data |= dict(
         chosen_by="pick" if line.pick else "edge",
         profile=profile(places, depths, scale),
         edge_error_mm=exact,
-        error_mm=float(np.linalg.norm([exact, agreement_mm, stretched])),
+        error_mm=float(np.linalg.norm([exact, agreement_mm, stretched, lean])),
         stretch_mm=stretched,
         beside_paper=snap.best.beside_paper,
         outermost=outermost(
@@ -454,6 +503,10 @@ def measured(step, snap, fitted: dict[str, Placed], surfaces, agreement_mm: floa
         slack[line.view] = step.reach_px * shown.view.mm_per_pixel
     known = {side: [s for s in surfaces if s.side == side and s.open is None] for side in sides}
     toward = FRAMES[step.view][2][1]
+    if step.view == "top":
+        lines, clash = across_panel(outline, surfaces, slack)
+    else:
+        lines, clash = join(step.view, step.closed, outline, surfaces, fitted, slack), False
     return result.Step(
         name=step.name,
         means=step.means,
@@ -473,8 +526,12 @@ def measured(step, snap, fitted: dict[str, Placed], surfaces, agreement_mm: floa
             float(np.linalg.norm([OUTLINE * scale, agreement_mm, lean or 0])) if outline else None
         ),
         tilt_error_mm=lean if outline else None,
-        stretch_mm=(
-            picture.stretch("xyz".index(axes[0]), [p[0] for p in outline]) if outline else None
+        stretch_mm=(  # Of heights it is 0.
+            max(
+                picture.stretch("xyz".index(a), [p[i] for p in outline]) for i, a in enumerate(axes)
+            )
+            if outline
+            else None
         ),
         swerves=swerves(snap.best if snap else None, place, scale),
         hidden=[
@@ -484,7 +541,7 @@ def measured(step, snap, fitted: dict[str, Placed], surfaces, agreement_mm: floa
         within=step.within,
         within_gap_mm=None,
         surfaces=surfaces,
-        lines=join(step.view, step.closed, outline, surfaces, fitted, slack),
+        lines=lines,
         unknown=[side for side in sides if not known[side]],
         open=(
             "far_side"
@@ -492,7 +549,7 @@ def measured(step, snap, fitted: dict[str, Placed], surfaces, agreement_mm: floa
             else "unmeasured"
             if not outline
             else "conflict"
-            if disagree(known)
+            if clash or disagree(known)
             else None
         ),
     )
@@ -526,6 +583,21 @@ def complete(one: result.StepSurface, two: result.StepSurface) -> bool:
     return one.along != two.along and one.outermost and two.outermost
 
 
+def crossing(one: result.StepSurface, two: result.StepSurface) -> bool:
+    """Whether one shows the heights along the vehicle and the other those across it."""
+    return {one.along, two.along} == {"x", "y"}
+
+
+ANOTHER = 20  # Millimetres between two lines across a panel that are not the same one.
+
+
+def apart(one: result.StepSurface, two: result.StepSurface) -> bool:
+    """Whether they are lines across a panel at different places along the vehicle."""
+    if one.at_mm is None or two.at_mm is None:
+        return False
+    return abs(sum(one.at_mm) - sum(two.at_mm)) / 2 > ANOTHER
+
+
 def ranked(surfaces: list[result.StepSurface], clear: list) -> list[result.StepSurface]:
     """The same, and for each one that a better view shows too, which view counts there.
 
@@ -546,6 +618,7 @@ def ranked(surfaces: list[result.StepSurface], clear: list) -> list[result.StepS
             and order(j) < order(i)
             and both_hold(one, two)
             and (two.view == "front" or not complete(one, two))
+            and not (crossing(one, two) or apart(one, two))
         ]
         change = {}
         if better:
@@ -562,7 +635,8 @@ def disagree(known: dict) -> bool:
     for surfaces in known.values():
         for i, one in enumerate(surfaces):
             for two in surfaces[:i]:
-                if not both_hold(one, two):
+                # Heights along a panel and across it are compared where their lines meet.
+                if not both_hold(one, two) or crossing(one, two) or apart(one, two):
                     continue
                 first, second = (np.array(s.profile).T for s in (one, two))
                 if one.along == two.along:

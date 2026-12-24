@@ -1,0 +1,37 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Steps take closed outlines in the top view, such as a hood, a trunk lid or a roof opening. The front view decides how far they reach to the sides, a side view how far forward and back; differences are named. The height comes from the side view and the crown from an end view. PR 179 was merged as d66b5faf7b9eb9545bf0e2d42735300946e23780.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "322 on Linux in four parts, 11 of them new"
+    }
+  ],
+  "risks": [
+    "The crown of a panel is taken to be the same along its whole length; the stated errors allow for some difference.",
+    "The outline is stretched evenly between its ends, so a wrong shape in the top view stays.",
+    "Not tried on real art."
+  ],
+  "next_action": "Independent review; the lead tries hood and trunk lid on the real art.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "6602c4a7-bf84-403d-8559-9d9e8d4f2df2",
+  "timestamp_utc": "2026-12-24T14:09:32.696378+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "df9b0ef503f08f4cbabf60d049b12c786c7f4134",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

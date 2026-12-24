@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "PR 188: the new test file had the same name as one of the generators, so CI could not collect the tests. It is now tests/depth/test_top_outlines.py. No source changed.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest --collect-only",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Failed before the new name on Linux, as in CI; passes after it"
+    },
+    {
+      "command": "uv run pytest tests/depth/test_top_outlines.py tests/generators/test_plan.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Run together on Linux"
+    }
+  ],
+  "risks": [
+    "The crown of a panel is taken to be the same along its whole length; the stated errors allow for some difference.",
+    "The outline is stretched evenly between its ends, so a wrong shape in the top view stays.",
+    "Not tried on real art."
+  ],
+  "next_action": "Independent review; the lead tries hood and trunk lid on the real art.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "6f52873f-3072-471d-981c-07d8e93adaac",
+  "timestamp_utc": "2026-12-24T14:14:01.202670+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "f277d76c87440eed0b34d9efce9c504bb19d234d",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
