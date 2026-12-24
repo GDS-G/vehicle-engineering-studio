@@ -160,6 +160,13 @@ BEAD_LARGEST_DEVIATION_MM = 0.001  # still accepted, on a skin that bends sharpl
 BEAD_REACH_MM = 1.0  # how far the tool passes through the skin at most
 BEAD_VOLUME_RELATIVE = 2e-3
 BEAD_MIN_TOP_MM = 0.1
+# Sections along the line, and what is left of the depth and widths at the very ends. The first try
+# that passes all checks counts. On 60 random lines 65 sections made wavy walls and failed often.
+CREASE_TRIES = ((17, 0.01), (33, 0.01), (17, 0.03), (33, 0.03), (25, 0.02))
+CREASE_ERROR_MM = 0.2  # between the tool and the stated section
+CREASE_PAST = 0.15  # how far the walls run on past the skin, as a share of their width
+CREASE_CLEAR = 1.25  # the hollow at most, as a share of the stated depth
+CREASE_ACROSS = 24
 CREASE_BAND = 1.6  # half width of the dense strip of points, in tangent lengths of the round
 CREASE_POINTS = 41  # across that strip
 CREASE_BASE_POINTS = (25, 49, 97)  # over the whole run; the first that is close enough
@@ -1674,13 +1681,13 @@ def _recess(step, solids: list[Solid], notes: dict) -> list[Solid]:
 class _Centre:
     """The middle line of a bead, with points beside it."""
 
-    def __init__(self, line):
+    def __init__(self, line, code: str = "invalid_bead"):
         self.edges = _segment_edges(line)
         self.length = sum(edge.length for edge in self.edges)
         for index, (one, other) in enumerate(zip(self.edges, self.edges[1:], strict=False)):
             if one.tangent_at(1).dot(other.tangent_at(0)) < math.cos(1e-4):
                 raise CadError(
-                    "invalid_bead",
+                    code,
                     f"The line has a corner after segment {index}. Put an arc there that leaves "
                     "both segments without a corner",
                 )
@@ -1961,6 +1968,218 @@ def _treat_edges(step, bodies, notes: dict) -> list[Solid]:
     return list(body.chamfer(step.size, None, chosen).solids())
 
 
+class _Crease:
+    """The section of a crease line at any share of its length.
+
+    Heights are measured along the placement's +Z, so a larger one lies deeper in the part.
+    """
+
+    def __init__(self, step, body: Solid):
+        self.step, self.plane = step, Plane(location(step.placement))
+        centre = _Centre(step.line, "invalid_crease")
+        self.edges, self.length = centre.edges, centre.length
+        self.ends = np.cumsum([edge.length for edge in self.edges]) / self.length
+        self.way = 1 if step.side == "right" else -1
+        self.width = step.steep_width + step.run_out_width
+        self.tip = CREASE_TRIES[0][1]
+        self.rays = IntCurvesFace_ShapeIntersector()
+        self.rays.Load(body.wrapped, 1e-7)
+
+    def size(self, share: float) -> float:
+        """What is left of the depth and widths there, from almost 0 at an end to 1."""
+        near = min(share, 1 - share) * self.length / self.step.fade_length
+        return self.tip + (1 - self.tip) * math.sin(math.pi / 2 * min(1.0, near))
+
+    def spot(self, share: float, across: float) -> Vector:
+        index = min(int(np.searchsorted(self.ends, share)), len(self.edges) - 1)
+        first = self.ends[index - 1] if index else 0.0
+        at = min(1.0, max(0.0, (share - first) / (self.ends[index] - first)))
+        edge = self.edges[index]
+        forward = edge.tangent_at(at)
+        # Seen along +Z, the right of a way along +X is +Y.
+        return edge.position_at(at) + Vector(-forward.Y, forward.X) * self.way * across
+
+    def wall(self, share: float, across: float) -> tuple[float, float]:
+        spot = self.spot(share, across)
+        wall = _first_wall(self.rays, self.plane.from_local_coords(spot), self.plane.z_dir)
+        if wall is None:
+            raise CadError(
+                "invalid_crease",
+                f"At ({spot.X:.2f}, {spot.Y:.2f}) of the line's plane the hollow reaches past the "
+                "edge of the part. Make the line shorter or the widths smaller",
+            )
+        return wall
+
+    def floor(self, share: float) -> list[tuple[float, float]]:
+        """Across and height of the walls' corners: start, both ends of the round, end."""
+        step, size = self.step, self.size(share)
+        steep, wide = step.steep_width * size, self.width * size
+        line, end = self.wall(share, 0)[0], self.wall(share, wide)[0]
+        skin = self.wall(share, steep)[0]
+        radius, extra = (step.bottom_radius or 0.0) * size, 0.0
+        for _ in range(4):
+            bottom = np.array([steep, skin + step.depth * size + extra])
+            to_line = np.array([0, line]) - bottom
+            to_end = np.array([wide, end]) - bottom
+            one, other = np.linalg.norm(to_line), np.linalg.norm(to_end)
+            half = math.acos(np.clip(to_line @ to_end / one / other, -1, 1)) / 2
+            extra = radius * (1 / math.sin(half) - 1)
+        taken = radius / math.tan(half)
+        below = bottom[1] - np.interp(steep, [0, wide], [line, end])
+        if below <= 0 or half > math.pi / 2 - 0.02:
+            raise CadError(
+                "invalid_crease",
+                "The skin falls away beside the line faster than the hollow gets deeper. Make the "
+                "depth larger or the widths smaller",
+            )
+        if taken > 0.8 * min(one, other):
+            fits = 0.8 * min(one, other) * math.tan(half) / size
+            raise CadError("invalid_crease", f"The bottom radius must be below {fits:.1f} mm")
+        corners = [bottom + to_line * (1 + CREASE_PAST)]
+        if radius:
+            corners += [bottom + to_line / one * taken, bottom + to_end / other * taken]
+        else:
+            corners += [bottom]
+        corners += [bottom + to_end * (1 + CREASE_PAST)]
+        return [(float(a), float(h)) for a, h in corners]
+
+    def section(self, share: float) -> Wire:
+        corners = self.floor(share)
+        first, last = corners[0][0], corners[-1][0]
+        # The walls may run back into the skin beside a line where it bends, so go straight out.
+        shares = np.linspace(first, last, CREASE_ACROSS // 2)
+        high = min([self.wall(share, float(a))[0] for a in shares] + [h for _, h in corners])
+        high -= 10 * self.size(share)
+
+        def at(across, height):
+            spot = self.spot(share, across)
+            return self.plane.from_local_coords(Vector(spot.X, spot.Y, height))
+
+        points = [at(*corner) for corner in corners]
+        edges = [Edge.make_line(points[0], points[1])]
+        if len(points) == 4:
+            edges.append(Edge.make_tangent_arc(points[1], points[1] - points[0], points[2]))
+        edges.append(Edge.make_line(points[-2], points[-1]))
+        outer = [points[-1], at(last, high), at(first, high), points[0]]
+        edges += [Edge.make_line(a, b) for a, b in zip(outer, outer[1:], strict=False)]
+        return Wire(edges)
+
+    def height(self, share: float, across: float) -> float:
+        """The floor of the hollow as stated, from its corners."""
+        corners = self.floor(share)
+        if len(corners) == 4 and corners[1][0] < across < corners[2][0]:
+            (ax, ah), (bx, bh) = corners[:2]
+            # The centre lies square to the first wall, one radius away from its end.
+            along = np.array([bx - ax, bh - ah]) / math.hypot(bx - ax, bh - ah)
+            radius = self.step.bottom_radius * self.size(share)
+            middle = np.array([bx, bh]) + np.array([along[1], -along[0]]) * radius
+            return float(middle[1] + math.sqrt(radius**2 - (across - middle[0]) ** 2))
+        across_all, heights = zip(*corners, strict=True)
+        return float(np.interp(across, across_all, heights))
+
+
+def _crease_tool(crease: _Crease, count: int) -> tuple[Solid, float]:
+    """The hollow as a solid that ends outside the skin, and the most that it takes away."""
+    # Closer together at the ends, where the sizes change fastest.
+    shares = [(1 - math.cos(math.pi * i / (count - 1))) / 2 for i in range(count)]
+    tool = Solid.loft([crease.section(share) for share in shares])
+    if not tool.is_valid:
+        raise CadError("invalid_crease", "The hollow's own shape is not valid. Make the bend wider")
+    rays, worst, deepest = IntCurvesFace_ShapeIntersector(), 0.0, 0.0
+    rays.Load(tool.wrapped, 1e-7)
+    for one, other in zip(shares, shares[1:], strict=False):
+        share = (one + other) / 2
+        wide = crease.width * crease.size(share)
+        for index in range(CREASE_ACROSS):
+            across = (index + 0.5) / CREASE_ACROSS * wide
+            spot = crease.spot(share, across)
+            found = _first_wall(rays, crease.plane.from_local_coords(spot), crease.plane.z_dir)
+            stated, (near, far) = crease.height(share, across), crease.wall(share, across)
+            worst = max(worst, abs(found[1] - stated) if found else math.inf)
+            deep = stated - near
+            deepest = max(deepest, deep)
+            at = f"({spot.X:.2f}, {spot.Y:.2f}) of the line's plane"
+            if deep >= far - near:
+                raise CadError(
+                    "invalid_crease",
+                    f"The hollow goes through the part at {at}, where it is only "
+                    f"{far - near:.2f} mm thick",
+                )
+            if deep <= 0:
+                raise CadError(
+                    "invalid_crease",
+                    f"The skin is hollow itself at {at}, so the crease would end there and start "
+                    "again. Make the depth larger or the widths smaller",
+                )
+    if deepest > CREASE_CLEAR * crease.step.depth:
+        raise CadError(
+            "invalid_crease",
+            f"The hollow would be {deepest:.2f} mm deep instead of {crease.step.depth:g}, because "
+            "the skin bends across it. Move the line away from the bend, make the widths smaller "
+            "or the depth larger",
+        )
+    if worst > CREASE_ERROR_MM:
+        raise CadError(
+            "invalid_crease",
+            f"The hollow does not follow the skin: it is off by {worst:.2f} mm. The skin or the "
+            "line bends too sharply along the crease; make it shorter or the bend wider",
+        )
+    return tool, deepest
+
+
+def _crease_line(step, solids: list[Solid], notes: dict) -> list[Solid]:
+    """Cut a hollow whose depth and widths shrink together, so its walls meet the skin clearly.
+
+    Walls that only get shallower towards the ends meet the skin at almost no angle there. The
+    kernel then gave invalid solids, or took away the wrong amount without an error.
+
+    The first refusal is the one that is told: later tries differ only in how the tool is built.
+    """
+    if len(solids) != 1:
+        raise CadError("invalid_target", "A crease line needs a target with exactly one solid")
+    crease = _Crease(step, solids[0])
+    if 2 * step.fade_length > crease.length:
+        raise CadError(
+            "invalid_crease",
+            f"The line is {crease.length:.1f} mm long, so fade_length must be at most "
+            f"{crease.length / 2:.1f} mm",
+        )
+    for share in np.linspace(0, 1, 400):
+        beside = crease.width * (1 + CREASE_PAST) * crease.size(float(share))
+        ahead = min(1.0, float(share) + 1e-4)
+        step_on = crease.spot(ahead, 0) - crease.spot(ahead - 1e-4, 0)
+        if (crease.spot(ahead, beside) - crease.spot(ahead - 1e-4, beside)).dot(step_on) <= 0:
+            raise CadError(
+                "invalid_crease",
+                f"The line bends towards the hollow with a radius below {beside:.0f} mm, the width "
+                "of the hollow. Make the bend wider or the widths smaller",
+            )
+    first = None
+    for count, crease.tip in CREASE_TRIES:
+        tried = {}
+        try:
+            tool, deepest = _crease_tool(crease, count)
+            result, _ = _checked("cut", solids, [tool], step, tried)
+            if len(result) != 1:
+                raise CadError("invalid_crease", "The crease would cut the part into pieces")
+            check_solids(result, solids)
+            break
+        except CadError as error:
+            first = first or error
+    else:
+        raise first
+    notes["retries"] += tried.get("retries", [])
+    notes["crease_lines"].append(
+        {
+            "step": step.id,
+            "depth_mm": step.depth,
+            "deepest_mm": deepest,
+            "length_mm": crease.length,
+        }
+    )
+    return result
+
+
 def _evaluate(step, bodies, notes: dict) -> list[Solid]:
     if step.op == "extrude":
         placed = location(step.placement)
@@ -1983,6 +2202,8 @@ def _evaluate(step, bodies, notes: dict) -> list[Solid]:
         return _treat_edges(step, bodies, notes)
     if step.op == "recess":
         return _recess(step, bodies[step.target], notes)
+    if step.op == "crease_line":
+        return _crease_line(step, bodies[step.target], notes)
     if step.op == "bead":
         return _bead(step, bodies[step.target], notes)
     if step.op == "place":
@@ -2020,7 +2241,7 @@ def check_solids(solids: list[Solid], checked: list[Solid] = ()):
 def evaluate(recipe: Recipe, notes: dict | None = None) -> list[Solid]:
     """The solids of the last step. notes collects what the report lists for single steps."""
     notes = {} if notes is None else notes
-    notes.update(rounds=[], recesses=[], creases=[], beads=[], retries=[])
+    notes.update(rounds=[], recesses=[], creases=[], beads=[], crease_lines=[], retries=[])
     bodies: dict[str, list[Solid]] = {}
     for step in recipe.steps:
         try:

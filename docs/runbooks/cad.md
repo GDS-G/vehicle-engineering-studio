@@ -48,7 +48,7 @@ Every failure raises `CadError` with `code`, `message`, `step_id` and `evidence`
 | Codes | Meaning |
 | --- | --- |
 | `invalid_recipe`, `invalid_request`, `output_exists` | Rejected before the worker started |
-| `invalid_profile`, `invalid_axis`, `edge_selection`, `face_selection`, `invalid_target`, `invalid_recess`, `invalid_bead` | A step's input does not fit its geometry |
+| `invalid_profile`, `invalid_axis`, `edge_selection`, `face_selection`, `invalid_target`, `invalid_recess`, `invalid_bead`, `invalid_crease` | A step's input does not fit its geometry |
 | `no_effect`, `empty_result`, `solid_count` | A step ran but gave the wrong kind of result |
 | `boolean_mismatch` | A Boolean or a recess gave a valid solid of the wrong shape, so the step was refused |
 | `wrong_round` | A fillet or a recess gave a valid solid, but a round does not have the stated radius |
@@ -126,6 +126,7 @@ geometry. Placements use the assembly `Transform`, and profiles lie in its local
 | `fillet`, `chamfer` | Edges chosen by a box region, curve type and the steps they lie on, with a required exact count |
 | `recess` | Presses an outline into a curved skin; see below |
 | `bead` | Raises or presses in a ridge along a line on a curved skin; see below |
+| `crease_line` | Presses in a body crease that fades at both ends; see below |
 | `place`, `polar_array` | Rigid move; 2 to 64 even copies over a full turn |
 
 Profiles: rectangle, circle, ellipse, polygon, a closed smooth curve through points, or a closed chain of lines, arcs and splines. In
@@ -237,6 +238,30 @@ stiffening ridges of pillars, firewalls, frames and floors.
 - **`invalid_bead` names the value to change and what fits,** for example "needs a width of more than 5.87 mm".
 - **Limits:** the whole bead must lie on **one** smooth face, so it cannot cross a sharp crease (give that a `corner`) or another bead.
 - **Time:** 10 to 20 s for each bead with rounds on that skin; 12 to 17 s for one of 1.8 m on an invented body of 4.6 m.
+
+### Body creases
+
+`crease_line` presses in a hollow along a line on the skin: steep beside the line, flat beyond, and fading at both ends. The line itself stays a crisp edge.
+
+```json
+{"op": "crease_line", "id": "crease", "target": "skin", "side": "right", "depth": 8, "steep_width": 25, "run_out_width": 110,
+ "fade_length": 250, "bottom_radius": 10,
+ "line": {"start": [-700, 0], "segments": [{"kind": "spline", "through": [[0, 30]], "to": [700, 20]}]},
+ "placement": {"translation_mm": [0, 1500, 450], "rotation_xyzw": [0.7071067811865476, 0, 0, 0.7071067811865476]}}
+```
+
+- **Side:** `left` or `right` of the line on the way from its start to its end, seen from outside along the placement's +Z.
+- **Shape:** from the line the wall goes down to `depth` at `steep_width`, and back to the skin at `run_out_width` beyond. Both walls are straight across the line; `bottom_radius`
+  rounds where they meet, and the depth counts at the bottom of that round. Over `fade_length` at each end depth and both widths shrink **together**, to 1 to 3% at the tip. A hollow that only
+  gets shallower would meet the skin at almost no angle, and the kernel then made invalid solids.
+- **Checks:** the tool must follow the stated section within 0.2 mm, measured at 24 places across each of 16 or more sections. The cut is then checked like every other. If a check fails, the step
+  builds the tool up to five slightly different ways. `report.json` gives `deepest_mm`, which is more than `depth` where the skin is round across the line.
+- **`invalid_crease` names the cause:** the part ends or is too thin there, the line bends too tightly towards the hollow, the skin is hollow itself, or it bends across the crease.
+- **Bends in the skin:** the crease may cross seams between faces, also at 0 to 10 degrees to the seam (63 of 63 tries where the skin bends by at most 1 degree). Lines where it bends by 6 and 11 degrees worked
+  too, up to 1.8 mm too deep. At 23 degrees and more it was refused, because the straight wall would cut that line away. More than 1.25 times `depth` is always refused.
+- **Tried on invented skins:** 239 of 240 random creases, 5 to 12 mm deep, passed all checks. One was refused as 0.2 mm or more off.
+- **Limits:** only hollows, not raised lines. The edge at the line stays sharp; rounding it afterwards has not been tried.
+- **Time:** 5 to 16 s for one crease of 1 to 1.4 m on a skin of 2 m.
 
 ## Limits
 

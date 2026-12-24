@@ -395,6 +395,28 @@ class Bead(Contract):
     skin_radius: Length | None = None
 
 
+class CreaseLine(Contract):
+    """A hollow along a smooth line on the skin, steep beside the line and flat beyond.
+
+    The placement's local +Z points into the part, and the line is seen along it; side is the side
+    of the line, on the way from its start to its end, where the hollow lies. The hollow is deepest
+    at steep_width from the line and ends run_out_width further on. Over fade_length at each end
+    the depth and both widths shrink together to almost nothing.
+    """
+
+    op: Literal["crease_line"]
+    id: StepId
+    target: StepId
+    line: OpenLine
+    placement: Transform = Transform()
+    side: Literal["left", "right"]
+    depth: Length
+    steep_width: Length
+    run_out_width: Length
+    fade_length: Length
+    bottom_radius: Length | None = None
+
+
 class Place(Contract):
     op: Literal["place"]
     id: StepId
@@ -413,7 +435,17 @@ class PolarArray(Contract):
 
 
 Step = Annotated[
-    Extrude | Revolve | Loft | Sweep | Boolean | EdgeTreatment | Recess | Bead | Place | PolarArray,
+    Extrude
+    | Revolve
+    | Loft
+    | Sweep
+    | Boolean
+    | EdgeTreatment
+    | Recess
+    | Bead
+    | CreaseLine
+    | Place
+    | PolarArray,
     Field(discriminator="op"),
 ]
 

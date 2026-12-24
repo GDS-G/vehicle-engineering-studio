@@ -97,6 +97,17 @@ class BeadShape(Contract):
     steepest_slant_rad: Annotated[float, Field(ge=0, le=math.pi / 2)]
 
 
+class CreaseLineShape(Contract):
+    """deepest_mm is the most that the hollow takes away, measured straight in. Where the skin is
+    round across the line it is more than depth_mm, because the walls are straight.
+    """
+
+    step: str
+    depth_mm: Positive
+    deepest_mm: Positive
+    length_mm: Positive
+
+
 class CreaseRadius(Contract):
     """The sharpest radius found along a crease that a loft builds from `corner` segments.
 
@@ -134,6 +145,7 @@ class CadReport(Contract):
     recesses: list[RecessDepth] = Field(default_factory=list)
     creases: list[CreaseRadius] = Field(default_factory=list)
     beads: list[BeadShape] = Field(default_factory=list)
+    crease_lines: list[CreaseLineShape] = Field(default_factory=list)
     # Steps that needed a second try.
     retries: list[BooleanRetry] = Field(default_factory=list)
     artifacts: Annotated[list[Artifact], Field(min_length=2, max_length=2)]
