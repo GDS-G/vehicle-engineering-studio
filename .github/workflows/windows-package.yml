@@ -8,8 +8,6 @@ on:
       - apps/desktop/scripts/**
       - tools/package/**
       - uv.lock
-  push:
-    branches: [claude/desktop/ves-0039-windows-package]
   workflow_dispatch:
 permissions:
   contents: read
