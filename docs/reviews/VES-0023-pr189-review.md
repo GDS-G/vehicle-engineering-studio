@@ -3,7 +3,7 @@
 Task VES-0023, independent Claude review. PR 189, head `9a311133ae3f173770b1011a6375aab9e9ac50e0`, base `claude/generators/parent`.
 The reviewer shares a model with the author. Owner acceptance is open. All shapes are invented.
 
-**Verdict: not passed yet** because of G189-2. The first head, `067115f`, also had pressed slots in the pillar; they were taken out before this verdict.
+**Verdict: not passed at `9a31113`** because of G189-2. **At `5363f1f`: PASS** once CI is green. The first head, `067115f`, also had pressed slots in the pillar; they were taken out before this verdict.
 
 **Findings**
 
@@ -25,3 +25,12 @@ The reviewer shares a model with the author. Owner acceptance is open. All shape
 **Not covered**
 
 - The right side was not measured by rays. The full generator tests were still running at this verdict.
+
+## Retest at `5363f1f3544a91643b160c3744b455e25850d110`
+
+- G189-2 is closed. The depth of the flange behind the skin now says whether the step was cut. The rough doors are built and pass: 7.9 and 8.8 mm thick, 16.9 and
+  20.5 mm deep. The rear door over the arch passes too. On separate test blocks an uncut wall reads 0 mm deep and a missing flange reads nothing.
+- G189-1 is closed: each of 14 half windows with ends 6 to 100 mm past the middle, on both sides of the car, has its concern. The shape is not changed.
+- G175-7 and G175-8 are closed with this PR.
+- **G189-3, low, new:** for a right half that ends 12 mm past the middle only 24 mm are cut, but the concern says that the mean of both sides is cut.
+- The reviewer's full generator tests were not finished at this verdict and had no failure so far. The Foundation jobs of CI run them as well.
