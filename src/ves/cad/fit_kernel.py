@@ -530,8 +530,8 @@ class _Line:
         ):
             return {**found, "fault": "in_round"}
         found["gap"] = apart * -out.dot(other)
-        # Past the edge of A by more than its round, as deep as the gap is measured.
-        far = reach + apart + 1.2 * self.depth
+        # Past the edge of A, which a leaning wall moves on, by more than its round.
+        far = reach + apart + (1.2 + abs(other.dot(up) / other.dot(out))) * self.depth
         near = [self.height(self.skin, at, up, out * -part) for part in (far / 2, far)]
         there = self.height(self.a, at, up, out * far)
         if None in near or there is None:
@@ -547,16 +547,17 @@ class _Line:
 
         The line runs along the skin, so it also meets the edge of a thin sheet on a leaning skin.
         """
-        hits = self.b.hits(at - out * LINE_BACK_MM, out, LINE_REACH_MM)
-        walls = [hit for hit in hits if hit[1].dot(out) > LINE_FACING]
+        back = LINE_BACK_MM + 2 * self.depth  # a wall can lean far under the skin
+        hits = self.b.hits(at - out * back, out, back + LINE_REACH_MM)
+        walls = [(way - back, normal) for way, normal in hits if normal.dot(out) > LINE_FACING]
         if not walls:
             return "no_wall"
-        reach = walls[0][0] - LINE_BACK_MM
+        reach, wall = min(walls, key=lambda hit: abs(hit[0]))  # not a rib further inside
         hits = self.a.hits(at + out * reach, out, LINE_REACH_MM)
         others = [hit for hit in hits if hit[1].dot(out) < -LINE_FACING]
         if not others:
             return "no_neighbour"
-        return reach, walls[0][1], *others[0]
+        return reach, wall, *others[0]
 
     def height(self, rays: _Rays, at: Vector, up: Vector, aside: Vector) -> float | None:
         """How far the skin lies above the plane that touches B at this place."""

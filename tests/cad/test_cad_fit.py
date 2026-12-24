@@ -220,6 +220,24 @@ def test_gap_that_the_kernel_misses():
         assert part.distance_to(point) < 1e-6
 
 
+def test_point_beside_an_edge_of_a_large_curved_part():
+    """For about half of the rays from here one face reaches past the edge, so they count wrong."""
+    import random
+
+    from build123d import Pos, Rot, scale
+
+    from ves.cad.kernel import CHECK_CONFIRM_RAYS, _Probe
+
+    whole = scale(loft_pair()[0], 25)
+    turned = Pos(177.984, -405.56, -171.78) * Rot(107.062, 155.111, 153.983) * whole
+    part = (whole & turned).solids()[0]
+    outside = (-322.8616377150445, 1558.781845742539, 1471.3234444761183)
+    probe, rng = _Probe([part]), random.Random(3)
+    wrong = sum(probe._odd(probe.parts[0], outside, rng) for _ in range(200))
+    assert 40 < wrong < 160
+    assert not any(probe.holders(outside, rng, CHECK_CONFIRM_RAYS) for _ in range(20))
+
+
 def test_uncertain_gap_is_refused(monkeypatch):
     """Without the refining step the meshes still show that the kernel's gap is too large."""
     from ves.cad import fit_kernel
@@ -530,7 +548,7 @@ def test_line_of_a_good_door_has_no_faults(pair, rule):
     assert line.gap_largest.value == pytest.approx(3, abs=0.1 if pair.get("corner") == 1 else 0.01)
     assert line.flush_lowest.value == pytest.approx(0, abs=0.02)
     assert line.flush_highest.value == pytest.approx(0, abs=0.02)
-    assert line.spacing_mm <= 10
+    assert line.spacing_mm <= 2
 
 
 def test_line_of_parts_that_touch_or_cross():
@@ -563,11 +581,41 @@ def test_line_names_what_is_wrong_and_where():
 
 
 def test_line_with_waves_is_not_smooth():
-    even = line_of(*door_pair(wave=1e-6))
+    even = line_of(*door_pair(wave=1e-6), step_mm=20)
     assert even.faults == []
-    wavy = line_of(*door_pair(wave=0.2))
+    wavy = line_of(*door_pair(wave=0.2), step_mm=20)
     assert "dent" in kinds(wavy)
     assert 0.1 < wavy.deepest_dent.value < 0.4
+
+
+def test_line_finds_a_narrow_burr():
+    from build123d import Box, Pos
+
+    opening, door = door_pair()
+    burr = Pos(37, 103, -20) * Box(4, 5, 60) & Pos(0, 0, -30) * Box(400, 400, 50)
+    line = line_of((opening + burr).solids()[0], door)
+    assert kinds(line) == {"gap_too_small"}
+    assert line.gap_smallest.value == pytest.approx(0.5, abs=0.01)
+    assert line.gap_smallest.at_mm[0] == pytest.approx(37, abs=2.1)
+
+
+@pytest.mark.parametrize("depth", [2, 5])
+def test_line_between_walls_that_lean(depth):
+    from build123d import Box, Cone, Pos
+
+    lean = math.radians(60)
+    plate = Pos(0, 0, -10) * Box(500, 500, 20)
+
+    def cone(radius):  # its size at the skin, 5 mm below the top
+        return Pos(0, 0, -10) * Cone(radius - 25 * math.tan(lean), radius + 5 * math.tan(lean), 30)
+
+    opening = (plate - cone(150 + 3 / math.cos(lean))).solids()[0]
+    door = (plate & cone(150)).solids()[0]
+    line = line_of(opening, door, depth_mm=depth)
+    assert line.faults == []
+    assert line.gap_smallest.value == pytest.approx(3, abs=1e-6)
+    assert line.gap_largest.value == pytest.approx(3, abs=1e-6)
+    assert line.flush_lowest.value == pytest.approx(0, abs=1e-6)
 
 
 def test_line_says_where_it_could_not_measure():

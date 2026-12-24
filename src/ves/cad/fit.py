@@ -92,7 +92,7 @@ class SeamLine(Contract):
     gap_mm: Annotated[float, Field(gt=0, le=100, allow_inf_nan=False)] | None = None
     gap_tolerance_mm: Annotated[float, Field(gt=0, le=100, allow_inf_nan=False)] | None = None
     flush_tolerance_mm: Annotated[float, Field(gt=0, le=100, allow_inf_nan=False)] | None = None
-    step_mm: Annotated[float, Field(ge=1, le=100, allow_inf_nan=False)] = 10.0
+    step_mm: Annotated[float, Field(ge=1, le=100, allow_inf_nan=False)] = 2.0
     corners: Annotated[int, Field(ge=0, le=64, strict=True)] = 0
     inward_bends: Annotated[int, Field(ge=0, le=64, strict=True)] = 0
 

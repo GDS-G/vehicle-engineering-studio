@@ -47,10 +47,12 @@ from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_Copy,
     BRepBuilderAPI_MakeFace,
     BRepBuilderAPI_MakeSolid,
+    BRepBuilderAPI_MakeVertex,
     BRepBuilderAPI_MakeWire,
     BRepBuilderAPI_Sewing,
 )
 from OCP.BRepClass import BRepClass_FaceClassifier
+from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepFill import BRepFill
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
 from OCP.BRepGProp import BRepGProp
@@ -128,6 +130,8 @@ CHECK_EDGE_POINTS = 2
 CHECK_OFFSET_MM = 0.0137
 CHECK_RAY_START_MM = 1.0
 CHECK_CONFIRM_RAYS = 15
+CHECK_CLEAR_TRIES = 20
+CHECK_PAST_FACE_MM = 1e-4
 BEAD_POINTS = (33, 65, 129, 257)  # along each side; the first that is close enough
 BEAD_DEVIATION_MM = 0.0002  # between the skin and the edge of a bead, tried first
 BEAD_LARGEST_DEVIATION_MM = 0.001  # still accepted, on a skin that bends sharply
@@ -741,13 +745,17 @@ class _Probe:
 
     def holders(self, point, rng: random.Random, count: int) -> int:
         """How many of the solids contain the point."""
-        return sum(
-            2 * sum(self._odd(rays, point, rng) for _ in range(count)) > count
-            for rays in self.parts
-        )
+        return sum(self._holds(rays, point, rng, count) for rays in self.parts)
+
+    def _holds(self, rays, point, rng: random.Random, count: int) -> bool:
+        votes = sum(self._odd(rays, point, rng) for _ in range(count))
+        if 0 < votes < count:  # beside an edge most rays can be wrong
+            votes = sum(self._surely_odd(rays, point, rng) for _ in range(count))
+        return 2 * votes > count
 
     @staticmethod
-    def _odd(rays, point, rng: random.Random) -> bool:
+    def _shoot(rays, point, rng: random.Random) -> list[int]:
+        """Send a ray in a random direction and return the numbers of the hits on its way."""
         for left in reversed(range(CHECK_RAY_TRIES)):
             direction = gp_Dir(*(rng.gauss(0, 1) for _ in range(3)))
             try:
@@ -757,8 +765,34 @@ class _Probe:
             except Standard_NullObject:  # rare, and tied to this direction
                 if not left:
                     raise
-        hits = sorted(w for i in range(rays.NbPnt()) if (w := rays.WParameter(i + 1)) > 0)
+        return [i for i in range(1, rays.NbPnt() + 1) if rays.WParameter(i) > 0]
+
+    @classmethod
+    def _odd(cls, rays, point, rng: random.Random, clear: bool = False) -> bool | None:
+        """Whether a ray crosses the skin an odd number of times; None if it had to be clear."""
+        numbers = cls._shoot(rays, point, rng)
+        if clear and any(_is_past_face(rays, i) for i in numbers):
+            return None
+        hits = sorted(rays.WParameter(i) for i in numbers)
         return sum(b - a > 1e-7 for a, b in zip([-1.0, *hits], hits, strict=False)) % 2 == 1
+
+    @classmethod
+    def _surely_odd(cls, rays, point, rng: random.Random) -> bool:
+        """The same for a ray without a false hit.
+
+        Beside an edge of curved faces the kernel lets one face reach up to 0.02 mm too far, and can
+        miss the other one there. Most rays from a point close to such an edge then count wrong.
+        """
+        for _ in range(CHECK_CLEAR_TRIES):
+            odd = cls._odd(rays, point, rng, clear=True)
+            if odd is not None:
+                return odd
+        return cls._odd(rays, point, rng)
+
+
+def _is_past_face(rays, i: int) -> bool:
+    at = BRepBuilderAPI_MakeVertex(rays.Pnt(i)).Vertex()
+    return BRepExtrema_DistShapeShape(at, rays.Face(i)).Value() > CHECK_PAST_FACE_MM
 
 
 def _bounds_points(solids: list[Solid], rng: random.Random):

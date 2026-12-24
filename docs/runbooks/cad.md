@@ -337,6 +337,8 @@ each of these steps VES compares the result with the inputs, without using anoth
   other input can hold are left out.
 - Each point is inside or outside by counting surface crossings along a ray. The ray starts 1 mm behind the
   point, because the kernel can miss a crossing at the very start. A difference counts only if a vote of 15 new rays repeats it.
+  Beside an edge of large curved faces the kernel lets one face reach up to 0.02 mm too far, and most rays can count wrong. So if the
+  15 rays disagree, 15 others decide, none of which has a hit outside its face.
   The kernel's own solid classifier is no substitute: it cleared 318 of 319 wrong points on a known wrong ring cut. Points inside two result solids at once also count.
 - Any difference refuses the step with `boolean_mismatch`. Change the shapes slightly or build the
   part another way; the check makes a hard case safe, it does not solve it.
@@ -455,7 +457,7 @@ within 45 degrees of it; use it for thin sheets. Another number of faces than `e
 
 ### Is the gap of a door even and smooth all along?
 
-`line` follows the outline of part B, such as a door, and measures the gap to part A at places at most `step_mm` apart:
+`line` follows the outline of part B, such as a door, and measures the gap to part A every 2 mm (`step_mm`):
 
 ```python
 from ves.cad.fit import SeamLine
@@ -490,11 +492,15 @@ counts the sharp corners of the design, and `inward_bends` its rounded bends to 
 - `in_round` means that a wall is still curved at `depth_mm`: make it larger. `no_wall` means that B has no wall there: make it
   smaller. `no_neighbour` means that A has no wall within 60 mm, as at the open side of a door over a sill.
 - **Limits:** a wave on a tight curve that only weakens the bend, and never turns it round, is not a dent; if the other side has
-  no such wave, the gap shows it. Only B's outline is checked for smoothness: swap the parts for the other side. A dent between
-  two places can be missed by the gap, not by the smoothness, which is measured every 2 mm.
+  no such wave, the gap shows it. Only B's outline is checked for smoothness: swap the parts for the other side. A burr
+  narrower than `step_mm` can be missed.
 - At a rounded corner of 1 mm radius the gap reads up to 0.06 mm too large; from 5 mm on, less than 0.004 mm.
+- Under a sharp corner a wall that leans inward by 60 degrees is missing for some mm, which gives `no_wall` there.
+- **Bent skins:** `flush` carries on the curve of the door's skin. If the design bends the skin right at the gap, as on a shoulder
+  line, parts that are flush give `not_flush`: -0.13 mm for a bend of 30 degrees with a radius of 300 mm, -0.40 at 100, -1.02 at 40.
 - Tried on an invented door of 1,000 by 750 mm: a gap of 3 mm was found within 0.001 mm, a wave of 0.2 mm within 0.002 mm,
-  and a door 0.3 mm too far out within 0.01 mm. It took 8 to 28 s.
+  and a door 0.3 mm too far out within 0.03 mm. It took about 50 s. With `step_mm=10` it takes 13 s, but then a burr up to 9 mm wide
+  can be missed.
 
 ### Parts that are welded in reality
 
