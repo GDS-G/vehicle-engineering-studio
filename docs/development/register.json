@@ -1091,7 +1091,8 @@
         "src/ves/cad/worker.py",
         "tests/cad/test_cad_recipes.py",
         "tests/cad/test_cad_jobs.py",
-        "src/ves/cad/fit_kernel.py"
+        "src/ves/cad/fit_kernel.py",
+        "contracts/foundation-v1.json"
       ],
       "protected_paths": [
         "uv.lock",
@@ -1731,7 +1732,6 @@
         "src/ves/graph.py",
         "tests/test_graph.py",
         ".env.example",
-        "contracts/foundation-v1.json",
         "docs/runbooks/operators.md"
       ],
       "protected_paths": [
