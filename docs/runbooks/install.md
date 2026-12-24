@@ -42,10 +42,10 @@ spaces, create a project, build a CAD part, close, open again, uninstall. The st
 Studio's C++ build tools, from the repository root:
 
 ```
+npm ci --prefix apps/desktop
 python tools/package/assemble.py --output Build/package
 uv run --no-project --with pefile==2024.8.26 python tools/package/check_libraries.py Build/package
 cd apps/desktop
-npm ci
 npm run tauri -- build --config src-tauri/tauri.package.conf.json -- --locked
 ```
 
@@ -56,4 +56,4 @@ The installer is then in `src-tauri/target/release/bundle/nsis`.
 - `check_libraries.py` fails if a program file needs a library that neither the package nor Windows has. A build
   machine has far more installed than most computers, so no other test would show that. `msvcp140.dll` is such a
   library: the CAD library needs it, and the package takes it from Microsoft's build tools.
-- `licences` in the program folder lists the Python packages with their licences and texts.
+- `licences` in the program folder lists the Python packages and the parts of the window, with their licences and texts.

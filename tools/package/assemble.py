@@ -104,12 +104,7 @@ def write_licences(python: Path, folder: Path) -> list[str]:
         if name == "vehicle-engineering-studio":
             continue
         lines.append(f"{name} {version}: {licence_name(package.metadata)}")
-        texts = [
-            f
-            for f in package.files or []
-            if f.name.lower().startswith(("licen", "copying", "notice", "copyright"))
-            and f.suffix.lower() not in (".py", ".pyc")
-        ]
+        texts = [f for f in package.files or [] if is_licence(Path(package.locate_file(f)))]
         for text in texts:
             target = folder / f"{name}-{version}" / "-".join(text.parts[-2:])
             target.parent.mkdir(exist_ok=True)
@@ -118,9 +113,48 @@ def write_licences(python: Path, folder: Path) -> list[str]:
             without.append(name)
     own = next((p for p in (python / "LICENSE.txt", python / "LICENSE") if p.is_file()), None)
     if own:
-        shutil.copyfile(own, folder / "Python.txt")
+        shutil.copyfile(own, folder / f"Python-{PYTHON}.txt")
     head = f"Python {PYTHON}: PSF-2.0\n{OPEN_CASCADE}\n"
-    (folder / "PYTHON PACKAGES.txt").write_text(head + "\n".join(lines) + "\n", encoding="utf-8")
+    (folder / "PYTHON.txt").write_text(head + "\n".join(lines) + "\n", encoding="utf-8")
+    return without
+
+
+def is_licence(file: Path) -> bool:
+    named = file.name.lower().startswith(("licen", "copying", "notice", "copyright", "unlicense"))
+    return named and file.is_file() and file.suffix.lower() not in (".py", ".pyc", ".rs", ".js")
+
+
+def write_window_licences(folder: Path) -> list[str]:
+    """The same for the window: what its program and its page are made of. Needs `npm ci` first."""
+    app = ROOT / "apps/desktop"
+    target = ("--filter-platform", "x86_64-pc-windows-msvc") if WINDOWS else ()
+    # Fetches the packages as well, so that their licence texts are there to copy.
+    crates = json.loads(
+        run(
+            "cargo", "metadata", "--format-version", "1", "--locked", *target, cwd=app / "src-tauri"
+        )
+    )["packages"]
+    parts = [
+        (c["name"], c["version"], c["license"], Path(c["manifest_path"]).parent)
+        for c in crates
+        if c["source"]
+    ]
+    lock = json.loads((app / "package-lock.json").read_text(encoding="utf-8"))["packages"]
+    for place, about in lock.items():
+        if place and not about.get("dev") and (app / place).is_dir():
+            name = place.split("node_modules/")[-1]
+            parts.append((name, about["version"], about.get("license"), app / place))
+    lines, without = [], []
+    for name, version, licence, home in sorted(parts):
+        lines.append(f"{name} {version}: {licence or 'See its licence text'}")
+        texts = [f for f in home.iterdir() if is_licence(f)]
+        for text in texts:
+            target = folder / f"{name.replace('/', '-')}-{version}" / text.name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(text, target)
+        if not texts:
+            without.append(name)
+    (folder / "WINDOW.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return without
 
 
@@ -137,6 +171,7 @@ def assemble(output: Path) -> None:
     (output / "service").mkdir()
     shutil.copy2(ROOT / "apps/desktop/sidecar/serve.py", output / "service")
     without = write_licences(python, output / "licences")
+    without += write_window_licences(output / "licences")
     # Compiled here once, so the first start is not slower than the later ones.
     checked = ("--invalidation-mode", "unchecked-hash")
     # Python's own files hold a few that are broken on purpose, so its exit code says nothing here.

@@ -32,6 +32,8 @@ jobs:
         with:
           node-version: '22'
       - run: python -m pip install uv==${{ env.UV_VERSION }}
+      - run: npm ci
+        working-directory: apps/desktop
       - name: Collect Python, the packages and the service
         run: python tools/package/assemble.py --output Build/package
       - name: Check that no library is missing
@@ -41,8 +43,6 @@ jobs:
           $env:PYTHONHOME = 'C:\nowhere'
           & Build\package\python\python.exe tools\package\check_loaded.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - run: npm ci
-        working-directory: apps/desktop
       - name: Build the installer
         working-directory: apps/desktop
         run: npm run tauri -- build --config src-tauri/tauri.package.conf.json -- --locked
