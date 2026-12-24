@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api, type ApiError } from './api';
 import type { ProjectSummary } from './contracts.gen';
+import { FirstSteps } from './FirstSteps';
 import { KeptFiles } from './KeptFiles';
 import { recentIds, remember } from './recent';
 
@@ -100,6 +101,7 @@ export function ProjectBrowser({ onOpen }: { onOpen: (id: string) => void }) {
       <p className="form-error" role="alert">
         {error}
       </p>
+      {projects !== null && <FirstSteps open={projects.length === 0} onOpen={onOpen} />}
 
       <div className="list-head">
         <h2>Projects</h2>

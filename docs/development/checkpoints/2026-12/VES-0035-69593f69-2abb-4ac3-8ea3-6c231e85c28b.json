@@ -1,0 +1,46 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "The start page explains the way to a first body in three steps and offers an invented sample car with sizes and seven outlines. A project with sizes or outlines but without parts points to the Build tab.",
+  "design_refs": [
+    "Order of the lead for VES-0039, part 2"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "68 unit tests."
+    },
+    {
+      "command": "npx playwright test --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "79 browser tests with the real service and Blender, on Linux. Two are new: a new user opens the sample car, and lost answers make no second project or outline."
+    },
+    {
+      "command": "Vehicle build of the sample car by hand",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Built completely in 237 s: frame 27, body 27 and whole vehicle 12 checks passed, one quality concern about the width of the floor tunnel. Also built by the packaged program on Linux in 243 s."
+    }
+  ],
+  "risks": [
+    "The sample car was not built on Windows yet. That comes with the package test of VES-0039."
+  ],
+  "next_action": "Independent review and CI. G191-1 after PR 189 is merged. Then kept drawings.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "69593f69-2abb-4ac3-8ea3-6c231e85c28b",
+  "timestamp_utc": "2026-12-24T17:34:53.515434+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "a0f268d1e57f15ac3f3f7656a131da74c9236908",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -1,0 +1,32 @@
+VEHICLE ENGINEERING STUDIO for Windows 10 and 11, 64 bit
+
+A test version for preliminary vehicle design. Nothing it makes is ready for production.
+
+START
+1. Unpack this ZIP file: right-click it, then "Extract All".
+2. Double-click the file that ends in "setup.exe" and follow it. It installs for you alone and
+   needs no administrator.
+3. Open "Vehicle Engineering Studio" from the Start menu.
+
+You need nothing else: no Python, no Git, no command line. If Windows has no WebView2, which most
+computers have, the installer downloads it from Microsoft.
+
+"WINDOWS PROTECTED YOUR PC"
+Windows shows this because the program has no paid signature that names its publisher. It does not
+mean that something was found. "More info" and then "Run anyway" starts it. Do that only if the file
+comes from the project's own page on GitHub. To be sure, compare it with SHA256.txt: open PowerShell
+in this folder and enter
+
+    Get-FileHash *setup.exe
+
+Both long numbers must be the same. Capital and small letters do not matter.
+
+YOUR PROJECTS
+They are in %APPDATA%\studio.ves.desktop\projects, apart from the program. A new version and
+"Uninstall" leave them alone.
+
+WITHOUT BLENDER
+Blender is not included. Everything works without it except the export of a project to a GLB file.
+
+LICENCES
+The folder "licences" beside the installed program lists the software inside and its licences.

@@ -43,8 +43,11 @@ const TABS = [
   ['build', 'Build'],
   ['jobs', 'Jobs'],
 ] as const;
+export type Tab = (typeof TABS)[number][0];
 
-export function Dock({ state, selectedId, onSelect, onPlaced, exports, build, unsaved, onField, compare }: {
+export function Dock({ tab, setTab, state, selectedId, onSelect, onPlaced, exports, build, unsaved, onField, compare }: {
+  tab: Tab;
+  setTab: (tab: Tab) => void;
   state: ProjectState;
   selectedId: string | null;
   onSelect: (id: string) => void;
@@ -55,7 +58,6 @@ export function Dock({ state, selectedId, onSelect, onPlaced, exports, build, un
   onField: (field: string) => void;
   compare: Compare;
 }) {
-  const [tab, setTab] = useState<(typeof TABS)[number][0]>('findings');
   const form = useJobs(state);
   const { findings } = state.shown!;
   const errors = findings.filter((f) => f.severity === 'error').length;
