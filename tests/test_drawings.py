@@ -1,6 +1,7 @@
 """Kept drawings, settings and storage. The pictures are invented bytes with a real signature."""
 
 import asyncio
+import contextlib
 import hashlib
 import json
 import os
@@ -580,6 +581,8 @@ def test_an_ai_client_sees_a_picture_only_when_it_is_shared(service, folder):
             assert settings.structuredContent["version"] == 1
             storage = await call("get_storage")
             assert storage.structuredContent["drawings_unused"]["count"] == 1
+            wrong = await call("delete_unused_drawings", project_id="")
+            assert wrong.isError and len(files(service)) == 2
             gone = await call("delete_unused_drawings")
             assert [d["sha256"] for d in gone.structuredContent["drawings"]] == [digest(JPEG)]
             assert (await call("delete_old_kept_files")).structuredContent["jobs"] == []
@@ -643,6 +646,22 @@ def test_the_record_is_short_and_survives_damage(service, monkeypatch):
         db.execute("UPDATE activity SET project_id='broken' WHERE id=5")
     found = service.projects.activity()
     assert (len(found.entries), found.unreadable) == (1, 2)
+
+
+def test_a_busy_store_does_not_stop_the_start(service, folder, monkeypatch, capsys):
+    pid = project(service)
+    keep(service, pid)
+    with service.projects._connect() as db:
+        db.execute("UPDATE drawings SET state='deleting'")
+    monkeypatch.setattr(ves.service, "LOCK_TIMEOUT_S", 0.05)
+    with contextlib.closing(sqlite3.connect(service.projects.db_path)) as other:
+        other.execute("BEGIN IMMEDIATE")
+        with TestClient(create_app(folder, TOKEN)) as web:
+            assert web.get("/v1/projects").status_code == 403  # It answers.
+        other.rollback()
+    assert "waits for the next start" in capsys.readouterr().err and len(files(service)) == 1
+    service.clear_left()
+    assert files(service) == []
 
 
 def test_a_picture_too_large_for_an_ai_client_is_refused(service, monkeypatch):

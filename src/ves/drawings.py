@@ -608,8 +608,14 @@ class DrawingService:
     def clear_left(self):
         """At a start: finish deletions, and drop uploads that stopped more than a day ago.
 
-        Only files of drawings in the store are touched.
+        Only files of drawings in the store are touched. Trouble must not stop the start.
         """
+        try:
+            self._clear_left()
+        except DomainError as error:
+            print(f"ves drawings: the clean-up waits for the next start: {error}", file=sys.stderr)
+
+    def _clear_left(self):
         with self.projects._connect() as db:
             projects = self._projects(db)
         for project in projects:

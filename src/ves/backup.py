@@ -20,7 +20,7 @@ import struct
 import tempfile
 import zipfile
 import zlib
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Literal
@@ -226,6 +226,12 @@ def has_table(db, name: str) -> bool:
     """False for a store that no newer build has opened yet."""
     query = "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?"
     return db.execute(query, (name,)).fetchone() is not None
+
+
+def holds_rules(path: Path) -> bool:
+    with closing(sqlite3.connect(path)) as db:
+        query = "SELECT 1 FROM build_rules LIMIT 1"
+        return has_table(db, "build_rules") and db.execute(query).fetchone() is not None
 
 
 def examine_drawings(db, found: Contents):
@@ -646,6 +652,9 @@ def restore_backup(source: Path, target: Path, allow_damaged: bool = False) -> d
             read_files(archive, manifest, folder)
             manifest = check_contents(folder, manifest)
             refuse_damage(manifest.damage, allow_damaged, "This backup")
+            if in_checkout(target) and holds_rules(folder / DATABASE):
+                message = "This backup holds build rules. Restore it outside any Git checkout"
+                raise DomainError("unsuitable_folder", message, 409)
             clean_restored(folder / DATABASE)
             for place in (folder / DATABASE, *(p for p in folder.rglob("*") if p.is_dir()), folder):
                 flush(place)

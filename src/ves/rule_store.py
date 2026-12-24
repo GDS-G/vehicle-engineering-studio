@@ -6,9 +6,11 @@ changed afterwards. They apply to all projects, so they lie in the store and in 
 
 from __future__ import annotations
 
+import json
 import re
 from collections import defaultdict
 from collections.abc import Callable
+from contextlib import suppress
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -40,6 +42,8 @@ from ves.service import (
 
 RULE, DEVIATION = "rule", "deviation"
 MODELS = {RULE: Rule, DEVIATION: Deviation}
+MOST_PROPOSED = 100  # That wait for a person, before an AI client can add another one.
+MOST_BEFORE_NEW = 4000  # Versions. A book holds 5000.
 
 
 def entry_of(kind: str, name: str, version: int, data: bytes) -> Rule | Deviation:
@@ -48,6 +52,21 @@ def entry_of(kind: str, name: str, version: int, data: bytes) -> Rule | Deviatio
     if (found, entry.version) != (name, version):
         raise ValueError("The entry belongs to another row")
     return entry
+
+
+def named_in(data: bytes, request: bytes) -> set[tuple[str, str]]:
+    """The entries that a damaged row names in what it holds."""
+    found = set()
+    with suppress(ValueError):
+        found.add((RULE, Rule.model_validate_json(data).rule_id))
+    with suppress(ValueError):
+        found.add((DEVIATION, str(Deviation.model_validate_json(data).deviation_id)))
+    with suppress(ValueError, TypeError, AttributeError):
+        asked = json.loads(request)
+        found.add((RULE, asked.get("rule_id")))
+        found.add((DEVIATION, asked.get("deviation_id")))
+        found.add((DEVIATION, asked.get("accept", {}).get("deviation_id")))
+    return {(kind, name) for kind, name in found if isinstance(name, str)}
 
 
 class RuleStore:
@@ -60,28 +79,37 @@ class RuleStore:
     def _read(db) -> tuple[dict[str, list], dict[str, str], list[str]]:
         """The readable entries by kind, the time of each rule, and what cannot be read.
 
-        If the newest version of an entry cannot be read, the whole entry is left out. An older
-        version could be a rule that was replaced or a deviation that was withdrawn.
+        If the newest version of an entry may be damaged, the whole entry is left out. An older
+        version could be a rule that was replaced or a deviation that was withdrawn. The damage
+        can be in the key of a row too, so every entry that such a row names is left out.
         """
-        entries, times, lost = defaultdict(list), {}, {}
-        for kind, name, version, data, time in db.execute(
+        good, times, damaged, lost = defaultdict(dict), {}, [], set()
+        for kind, name, version, data, request, time in db.execute(
             """SELECT CAST(kind AS BLOB),CAST(id AS BLOB),version,CAST(data AS BLOB),
-               CAST(created_at AS BLOB) FROM build_rules ORDER BY kind,id,version"""
+               CAST(request AS BLOB),CAST(created_at AS BLOB)
+               FROM build_rules ORDER BY kind,id,version"""
         ):
             kind, name, time = (v.decode("utf-8", "replace") for v in (kind, name, time))
             try:
-                entries[kind].append(entry_of(kind, name, version, data))
-                lost.pop((kind, name), None)
+                good[kind, name][version] = entry_of(kind, name, version, data)
                 times[name] = time
             except (ValueError, KeyError, TypeError):
-                lost[kind, name] = f"{kind} {name}"
+                damaged.append(((kind, name), version, named_in(data, request)))
+        for key, version, named in damaged:
+            # Versions have no gaps, so a free number below a good one is where the row belongs.
+            older = isinstance(version, int) and 1 <= version < max(good.get(key, [0]))
+            if not older or named - {key}:
+                lost |= {key} | named
         kept = {
-            RULE: [r for r in entries[RULE] if (RULE, r.rule_id) not in lost],
-            DEVIATION: [
-                d for d in entries[DEVIATION] if (DEVIATION, str(d.deviation_id)) not in lost
-            ],
+            wanted: [
+                entry
+                for key, versions in good.items()
+                if key[0] == wanted and key not in lost
+                for entry in versions.values()
+            ]
+            for wanted in MODELS
         }
-        return kept, times, sorted(lost.values())
+        return kept, times, sorted(f"{kind} {name}" for kind, name in lost)
 
     def _book(self, db) -> Book:
         kept, _, _ = self._read(db)
@@ -101,7 +129,7 @@ class RuleStore:
                 RuleEntry(rule=rule, local=rule.local, recorded_at=times.get(rule.rule_id))
                 for rule in found
             ],
-            unreadable=[name for name in lost if name.startswith(RULE)],
+            unreadable=[name for name in lost if not name.startswith(f"{DEVIATION} ")],
         )
 
     def _vehicle(self, project_id: UUID) -> str:
@@ -119,7 +147,7 @@ class RuleStore:
         last = {d.deviation_id: d for d in kept[DEVIATION] if d.vehicle == vehicle}
         return Deviations(
             deviations=list(last.values()),
-            unreadable=[name for name in lost if name.startswith(DEVIATION)],
+            unreadable=[name for name in lost if not name.startswith(f"{RULE} ")],
         )
 
     # --- Changes ---------------------------------------------------------------------------------
@@ -163,18 +191,29 @@ class RuleStore:
             raise DomainError("stale_version", "This entry has changed. Read it again", 409)
         return entries[-1]
 
-    @staticmethod
-    def _first_free(db) -> int:
+    def _first_free(self, db) -> int:
         """Above every number that was ever used, also in an entry that cannot be read."""
-        names = db.execute("SELECT DISTINCT CAST(id AS TEXT) FROM build_rules WHERE kind='rule'")
-        used = [int(m[1]) for (name,) in names if (m := re.fullmatch(r"L(\d{1,4})", name))]
+        names = [name for (name,) in db.execute("SELECT CAST(id AS BLOB) FROM build_rules")]
+        names = [name.decode("utf-8", "replace") for name in names] + self._read(db)[2]
+        used = [int(m[1]) for name in names if (m := re.search(r"\bL(\d{1,4})$", name))]
         return max(used, default=0) + 1
+
+    @staticmethod
+    def _room(entries: list):
+        """New entries stop early, so that a person can always confirm or withdraw one."""
+        if len(entries) >= MOST_BEFORE_NEW:
+            raise DomainError("rules_full", "This data folder holds too many rules", 409)
 
     def propose(self, by: str, request: ProposeRule) -> Rule:
         """A new rule. One from an AI stays proposed until a person confirms it."""
         fields = request.model_dump(exclude={"idempotency_key"})
 
         def change(db, book):
+            self._room(book.rules)
+            waiting = sum(r.local and r.state == "proposed" for r in books.present(book))
+            if by == "ai" and waiting >= MOST_PROPOSED:
+                message = f"{waiting} proposed rules wait for the person. They decide first"
+                raise DomainError("rules_full", message, 409)
             return books.add_rule(book, by, first_free=self._first_free(db), **fields)
 
         content = {"add_rule": request.model_dump(mode="json"), "by": by}
@@ -236,6 +275,9 @@ class RuleStore:
                 (str(request.deviation_id),),
             ).fetchone():
                 raise RuleError("This deviation is there already")
+            if f"{DEVIATION} {request.deviation_id}" in self._read(db)[2]:
+                raise RuleError("This deviation is there already, and damaged")
+            self._room(book.deviations)
             return books.accept(book, "person", **fields, vehicle=vehicle, on=today)
 
         content = {"accept": request.model_dump(mode="json"), "vehicle": vehicle}
