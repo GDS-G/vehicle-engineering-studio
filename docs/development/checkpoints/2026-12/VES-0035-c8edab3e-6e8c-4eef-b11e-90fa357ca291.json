@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "The first steps stay open while the sample car is not complete. The sizes of the sample are sent last, so an unfinished sample cannot be built. A project without a side outline points to the side view (D200-1 to D200-3).",
+  "design_refs": [
+    "Review findings D200-1 to D200-3 of PR 200"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "68 unit tests."
+    },
+    {
+      "command": "npx playwright test --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "81 browser tests with the real service and Blender, on Linux. Two are new. The same source, before the merge of PR 197 and PR 200 into the base."
+    }
+  ],
+  "risks": [
+    "After leaving the page, the button makes a new sample car beside the unfinished one."
+  ],
+  "next_action": "Independent review and CI. G191-1 when PR 189 is in the desktop parent. Then kept drawings.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "c8edab3e-6e8c-4eef-b11e-90fa357ca291",
+  "timestamp_utc": "2026-12-24T18:35:16.152401+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "c1af6debfb0ce5e882f6789e35e6c48d1e28b75f",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

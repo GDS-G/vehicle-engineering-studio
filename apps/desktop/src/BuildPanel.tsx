@@ -71,6 +71,63 @@ export function BuildPanel({ compare, state, build, selectedId, onSelect, unsave
     reload();
   }
 
+  const before = type?.available && (
+    <section key="before" aria-label="Before a build">
+      <p className="hint" role="status">
+        {build.checking
+          ? `Checking revision ${project.revision}`
+          : build.quickError
+            ? `The quick check did not work. ${build.quickError}`
+            : quick &&
+              (quick.lists.missing.length || quick.folder
+                ? `Revision ${project.revision} ${quick.buildable === false ? 'cannot be built yet' : 'can be built, but not completely'}.`
+                : 'Nothing missing was found. Some problems show only in a build.')}
+      </p>
+      {quick?.folder && <p className="warn">{quick.folder}</p>}
+      {quick && <Items lists={quick.lists} onField={onField} />}
+    </section>
+  );
+  /** Comes first when it is about the revision that the window shows. */
+  const result = job && (
+    <section key="result" aria-label="Build result">
+      <div className="build-head">
+        {builds.length > 1 ? (
+          <label>
+            <span className="sr">Build</span>
+            <select value={job.job_id} onChange={(e) => setChosen(e.target.value)}>
+              {builds.map((each) => (
+                <option key={each.job_id} value={each.job_id}>
+                  Revision {each.base_revision}, {when(each.created_at)}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <h3>
+            Revision {job.base_revision}, {when(job.created_at)}
+          </h3>
+        )}
+        {active(job) && (
+          <>
+            <span>{job.cancel_requested ? 'Cancelling' : job.status === 'queued' ? 'Waiting to start' : progressOf(job)}</span>
+            {!job.cancel_requested && <button onClick={() => void cancel(job.job_id)}>Cancel build</button>}
+          </>
+        )}
+        {job.status === 'cancelled' && <span>Cancelled. There is no result.</span>}
+        {job.status === 'failed' && (
+          <span>
+            <Mark kind="error">Failed.</Mark> {(job.error?.message ?? 'The service gives no reason').replace(/\.$/, '')}. There is no result.
+          </span>
+        )}
+      </div>
+      {job.base_revision !== project.revision && (
+        <p className="warn">The project is at revision {project.revision}, so this build does not show its latest state.</p>
+      )}
+      {job.status === 'succeeded' && (
+        <BuildResult outlines={project.outlines ?? []} compare={compare} job={job} build={build} selectedId={selectedId} onSelect={onSelect} onField={onField} />
+      )}
+    </section>
+  );
   return (
     <div className="build">
       <div className="build-start">
@@ -106,70 +163,61 @@ export function BuildPanel({ compare, state, build, selectedId, onSelect, unsave
         )}
         {unsaved > 0 && <p className="warn">Outlines or sizes are not saved. A build uses only what is saved.</p>}
       </div>
-      {type?.available && (
-        <section aria-label="Before a build">
-          <p className="hint" role="status">
-            {build.checking
-              ? `Checking revision ${project.revision}`
-              : build.quickError
-                ? `The quick check did not work. ${build.quickError}`
-                : quick &&
-                  (quick.lists.missing.length || quick.folder
-                    ? `Revision ${project.revision} ${quick.buildable === false ? 'cannot be built yet' : 'can be built, but not completely'}.`
-                    : 'Nothing missing was found. Some problems show only in a build.')}
-          </p>
-          {quick?.folder && <p className="warn">{quick.folder}</p>}
-          {quick && <Items lists={quick.lists} onField={onField} />}
-        </section>
-      )}
       {error && <p className="form-error">Builds could not be loaded. {error}</p>}
       {cancelError && (
         <p className="form-error" role="alert">
           {cancelError}
         </p>
       )}
-      {job && (
-        <section aria-label="Build result">
-          <div className="build-head">
-            {builds.length > 1 ? (
-              <label>
-                <span className="sr">Build</span>
-                <select value={job.job_id} onChange={(e) => setChosen(e.target.value)}>
-                  {builds.map((each) => (
-                    <option key={each.job_id} value={each.job_id}>
-                      Revision {each.base_revision}, {when(each.created_at)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : (
-              <h3>
-                Revision {job.base_revision}, {when(job.created_at)}
-              </h3>
-            )}
-            {active(job) && (
-              <>
-                <span>{job.cancel_requested ? 'Cancelling' : job.status === 'queued' ? 'Waiting to start' : progressOf(job)}</span>
-                {!job.cancel_requested && <button onClick={() => void cancel(job.job_id)}>Cancel build</button>}
-              </>
-            )}
-            {job.status === 'cancelled' && <span>Cancelled. There is no result.</span>}
-            {job.status === 'failed' && (
-              <span>
-                <Mark kind="error">Failed.</Mark> {(job.error?.message ?? 'The service gives no reason').replace(/\.$/, '')}. There is no result.
-              </span>
-            )}
-          </div>
-          {job.base_revision !== project.revision && (
-            <p className="warn">The project is at revision {project.revision}, so this build does not show its latest state.</p>
-          )}
-          {job.status === 'succeeded' && (
-            <BuildResult outlines={project.outlines ?? []} compare={compare} job={job} build={build} selectedId={selectedId} onSelect={onSelect} onField={onField} />
-          )}
-        </section>
-      )}
+      {job?.base_revision === project.revision ? [result, before] : [before, result]}
       {data && !job && <p className="empty">No builds yet.</p>}
     </div>
+  );
+}
+
+/** In the empty view: how the build of this revision goes. The finished vehicle then takes its place. */
+export function NextBuild({ state, build, onBuild }: { state: ProjectState; build: BuildState; onBuild: () => void }) {
+  const { project_id, revision } = state.latest!.project;
+  const { data } = usePolled(() => api.jobs(project_id), `${project_id}/${BUILD}`);
+  const job = data?.find((j) => j.job_type === BUILD && j.base_revision === revision);
+  const watched = useRef<string | null>(null);
+  useEffect(() => {
+    if (job && active(job)) watched.current = job.job_id;
+    else if (job?.status === 'succeeded' && watched.current === job.job_id) {
+      // Once, and only while this view is empty. After "Show project" it takes a press.
+      watched.current = null;
+      void build.show(job);
+    }
+  }, [job, build]);
+  if (job?.status === 'succeeded') {
+    return (
+      <>
+        <h2>The vehicle is built</h2>
+        <p>
+          Revision {revision}, PRELIMINARY TEST. {verdict(job, readReport(job.report)).words}
+        </p>
+        <div className="actions">
+          <button className="primary" disabled={build.loading === job.job_id} onClick={() => void build.show(job)}>
+            Show the vehicle
+          </button>
+          <button onClick={onBuild}>Go to Build</button>
+        </div>
+      </>
+    );
+  }
+  const running = job && active(job);
+  return (
+    <>
+      <h2>{running ? 'The vehicle is being built' : 'Next: build the vehicle'}</h2>
+      <p>
+        {running
+          ? `${progressOf(job)}. This takes several minutes. The finished vehicle appears here.`
+          : 'The Build tab says what is still missing, and builds the vehicle body.'}
+      </p>
+      <button className={running ? undefined : 'primary'} onClick={onBuild}>
+        Go to Build
+      </button>
+    </>
   );
 }
 
