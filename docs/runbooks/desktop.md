@@ -138,6 +138,33 @@ with these differences:
   100 mm past two points, or more than 10 mm across the centre plane.
 - The panel compares length and width with the vehicle specification.
 
+### Openings
+
+An opening is a hole in the body: a window, a door opening, a grille, a lamp, the engine bay or the trunk. Trace it in
+the view that shows it best, in any of the six.
+
+1. Set the scale and the position of the drawing as above, and press **Add opening** under **Lines in this view**.
+2. Give it a name in small letters and numbers. The name is only a label. A build decides by view and place what the
+   opening is.
+3. Press **Trace opening**, click along its edge and close the line. Points and corners work as in the side outline.
+4. Press **Save opening**. Each save is one revision, as for the outlines.
+
+Press a line in the list to edit it. The others stay in the view as thin lines. A view can have any number of
+openings, and you can start the next one before the last is saved.
+
+| View | What a build does with it |
+| --- | --- |
+| Left, Right | Cuts through both sides, so draw it once |
+| Front, Rear | Cuts the glass above hood or trunk, and the nose or tail below it |
+| Top, Under | Cuts only the skin, to show the engine bay or the trunk |
+
+An opening in the front, the rear or the plan may lie across the middle. If it lies on one side only, a build cuts the
+same one on the other side, and the view shows it thin. A half that ends in the middle works in the plan only. In the
+front and the rear the panel asks for the whole opening.
+
+**Delete opening** clears it in the window, and **Remove from project** then removes it there. Until you choose another
+line, **Undo** brings it back.
+
 ### Save an outline
 
 Press **Save outline** once the line is finished and nothing is wrong with it. Each save is one new revision, and
@@ -179,8 +206,11 @@ Select no part, then press **Set sizes** or **Edit sizes** under **Vehicle speci
   change either.
 - **Where the sizes come from** is one text for all sizes. A size taken with **Use** adds a sentence there, and
   typing another size removes that sentence again.
-- A contradiction stands at its field, and nothing can be saved until it is solved. The length may differ from
-  wheelbase plus overhangs by up to 1 mm, because published sizes are rounded.
+- **Tyre diameter** and **Tyre width** may stay empty without a reason. The form says what a build then leaves out.
+- A length that differs from wheelbase plus overhangs by more than 1 mm, or a track wider than the vehicle, gets a
+  warning with both numbers. You can save it like this. A smaller difference is only rounding.
+- Two contradictions must be solved before you can save: a wheelbase that is not shorter than the length, and a tyre
+  that is not larger than its rim.
 - **Save sizes** or Enter saves everything as one revision. Typed sizes stay while you select parts. Leaving the
   project asks first, except when you close the desktop app's own window.
 - If somebody else changed the sizes in the meantime, **Put my changes on them** keeps their other changes
@@ -198,9 +228,11 @@ Without it, the tab says so.
 4. The result lists each part with its checks, then the difference from the drawings in each view. A build with a failed
    check still has its files, and is marked. Every build is a PRELIMINARY TEST.
    **Unclear in the drawing** lists what was built with an assumption, and **Design notes** lists flaws in the design,
-   such as a tyre that touches the arch. Neither stops a build or changes whether it passed. Each entry shows the same
-   place in your drawing and in the model. For that, show the build in the view and load the drawing with its scale and
-   position. The drawing stays in this window, so load it again after a restart.
+   such as a tyre that touches the arch. Neither stops a build or changes whether it passed. Each entry says how large it
+   is and where, as far as the build knows, and shows the place in your drawing and in the model. For that, show the
+   build in the view and load the drawing with its scale and position. When the build names the part of the drawing
+   itself, loading it is enough. The drawing stays in this window, so load it again after a restart.
+   **Show the place** turns the view there and marks it with a box. **Remove the mark** takes the box away.
 5. **Show in view** puts the built parts in the tree and the view in place of the project's. Nothing in the project
    changes. **Show project** goes back.
 6. **Save** writes a file. The desktop app uses your Downloads folder and shows the full path. It never overwrites a
@@ -290,8 +322,8 @@ It is in `src-tauri/target/window-test`, apart from the normal build.
 - Of a part, only the position can be edited. Rotation, parameters, sockets and joints are read-only.
 - Drawings must be loaded again each time a project is opened. PDF files, mirroring and an automatic match
   score are not supported. Placeholder solids show only the bounds of a part. Show an export to compare its shape.
-- Only the side outline and the plan outline can be traced, one of each, with at most 500 points. Front sections,
-  openings and panel lines cannot be traced yet.
+- The side outline, the plan outline and openings can be traced, each with at most 500 points. Front sections and
+  panel lines cannot be traced yet.
 - Findings cover socket fit at rest, not clearance, collision or motion.
 - Joint axes and limits are shown, but joints do not move.
 - The Generation tab is read-only. Steps, and jobs that build a step, are added through the command line or

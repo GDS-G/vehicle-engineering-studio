@@ -23,9 +23,13 @@ export type BuiltPart = {
   step: string | null;
   depth: string | null;
   checks: Check[];
+  /** How many of its checks a shortened report leaves out. */
+  more: number;
 };
 export type ViewMatch = {
   view: string;
+  /** The ID of the outline that was compared. */
+  outline: string | null;
   average: number | null;
   largest: number | null;
   overlap: number | null;
@@ -34,6 +38,8 @@ export type ViewMatch = {
 };
 /** Something for the person to look at. It never changes whether a build passed. */
 export type Concern = {
+  /** Its place in the report. The report does not promise that its own IDs differ. */
+  id: number;
   /** unclear: built with an assumption. design: a flaw found in the design itself. */
   kind: 'unclear' | 'design';
   title: string;
@@ -42,17 +48,20 @@ export type Concern = {
   unclear: string | null;
   assumed: string | null;
   settle: string | null;
+  /** How large it is, with its unit. */
   value: string | null;
   view: (typeof SIDES)[number] | null;
   /** Two corners of the place, in millimetres in the project. */
   box: number[] | null;
   /** The picture it is about, when the report names one. */
   sha256: string | null;
+  /** Left, top, right and bottom in that picture. */
+  pixels: number[] | null;
 };
 export const SIDES = ['side', 'plan', 'front', 'rear'] as const;
 const LISTS = ['missing', 'conflicts', 'left_out', 'assumptions', 'changed'] as const;
 export type Lists = Record<(typeof LISTS)[number], Item[]>;
-export type Report = { result: Result | null; parts: BuiltPart[]; checks: Check[]; lists: Lists; concerns: Concern[]; views: ViewMatch[]; files: Record<string, string> };
+export type Report = { result: Result | null; parts: BuiltPart[]; checks: Check[]; lists: Lists; shortened: Record<string, number>; concerns: Concern[]; views: ViewMatch[]; files: Record<string, string> };
 
 // The report comes from a generator with its own version, so nothing in it is taken for granted.
 type Loose = Record<string, unknown>;
@@ -70,8 +79,23 @@ function readItem(value: unknown): Item {
   const words = text(value) ?? text(sentence) ?? text(check) ?? text(code) ?? 'An entry without a description';
   return { sentence: words, part: text(part), field: text(field) ?? (code === 'no_specification' ? 'length_mm' : null) };
 }
-const items = (value: unknown) => rows(value).map(readItem);
-const readLists = (from: Loose) => Object.fromEntries(LISTS.map((name) => [name, items(from[name])])) as Lists;
+/** The generator says what counts for several parts once for each of them. Once is enough. */
+function items(value: unknown): Item[] {
+  const found = new Map<string, Item>();
+  for (const item of rows(value).map(readItem)) {
+    const key = JSON.stringify([item.sentence, item.field]);
+    const same = found.get(key);
+    if (!same) found.set(key, item);
+    else if (item.part && !same.part?.split(', ').includes(item.part)) same.part = [same.part, item.part].filter(Boolean).join(', ');
+  }
+  return [...found.values()];
+}
+function readLists(from: Loose): Lists {
+  const lists = Object.fromEntries(LISTS.map((name) => [name, items(from[name])])) as Lists;
+  // The generator names most of what it leaves out as missing as well. Once is enough.
+  const said = new Set(lists.missing.map((i) => `${i.part}: ${i.sentence}`));
+  return { ...lists, left_out: lists.left_out.filter((i) => !said.has(`${i.part}: ${i.sentence}`)) };
+}
 
 function readCheck(value: unknown): Check {
   const { result, measured, expected, tolerance, at_least, unit } = record(value);
@@ -88,20 +112,25 @@ function readCheck(value: unknown): Check {
     numbers: words.length ? `${words.join(', ')}${text(unit) ? ` ${unit}` : ''}` : '',
   };
 }
-function readConcern(value: unknown): Concern {
+function readConcern(value: unknown, index: number): Concern {
   const { sentence, part, field } = readItem(value);
   const { kind, title, unclear, assumed, settle, value: size, view, box_mm, picture } = record(value);
   const { amount, unit } = record(size);
   const box = list(box_mm).map(count);
   const placed = box.length === 6 && box.every((v, i) => v !== null && (i < 3 || v >= box[i - 3]!));
+  const { sha256, box_px } = record(picture);
+  const pixels = list(box_px).map(count);
+  const cut = pixels.length === 4 && pixels.every((v, i) => v !== null && (i < 2 || v >= pixels[i - 2]!));
   return {
+    id: index,
     kind: kind === 'design' ? kind : 'unclear',
     ...{ title: text(title) ?? sentence, part, field },
     ...{ unclear: text(unclear), assumed: text(assumed), settle: text(settle) },
     value: count(amount) === null ? null : `${short(amount as number)}${text(unit) ? ` ${unit}` : ''}`,
     view: SIDES.find((side) => side === view) ?? null,
     box: placed ? (box as number[]) : null,
-    sha256: text(record(picture).sha256),
+    sha256: text(sha256),
+    pixels: cut ? (pixels as number[]) : null,
   };
 }
 const known = (value: unknown): Result | null =>
@@ -110,27 +139,36 @@ const known = (value: unknown): Result | null =>
 export function readReport(value: unknown): Report {
   const report = record(value);
   const checksOf = (of: unknown) => rows(of).map(readCheck);
+  const all = checksOf(report.checks);
+  // A part gives its checks, or only how many there are. Then they stand in the list of the whole report.
+  const counted = new Set(rows(report.parts).map(record).flatMap((p) => (count(p.checks) !== null && text(p.name) ? [text(p.name)] : [])));
+  const shortened: Record<string, number> = Object.fromEntries(
+    Object.entries(record(report.shortened)).flatMap(([name, n]) => ((count(n) ?? 0) > 0 ? [[name, n as number]] : [])),
+  );
   return {
     result: known(report.result),
     parts: rows(report.parts).map((each, i) => {
       const part = record(each);
       const name = text(part.name) ?? `Part ${i + 1}, without a name`;
       const step = text(record(part.files).step);
+      const own = count(part.checks) === null ? checksOf(part.checks) : all.filter((c) => c.part !== null && c.part === part.name);
       return {
         // A report that does not say it still shows it by the part's file.
         ...{ name, title: text(part.title) ?? name, built: typeof part.built === 'boolean' ? part.built : step ? true : null },
         ...{ result: known(part.result), message: text(part.message), step, depth: text(part.depth_source) },
-        checks: checksOf(part.checks),
+        checks: own,
+        more: shortened.checks ? Math.max((count(part.checks) ?? 0) - own.length, 0) : 0,
       };
     }),
-    checks: checksOf(report.checks),
+    checks: all.filter((c) => !counted.has(c.part)),
     lists: readLists(report),
+    shortened,
     concerns: rows(report.concerns).map(readConcern),
     views: list(report.views).flatMap((each) => {
-      const { view, average_mm, largest_mm, overlap, places, not_measured } = record(each);
+      const { view, outline, average_mm, largest_mm, overlap, places, not_measured } = record(each);
       const name = text(view);
       const [average, largest, share, all, not] = [average_mm, largest_mm, overlap, places, not_measured].map(count);
-      return name === null ? [] : { view: name, average, largest, overlap: share, places: all, notMeasured: not };
+      return name === null ? [] : { view: name, outline: text(outline), average, largest, overlap: share, places: all, notMeasured: not };
     }),
     files: Object.fromEntries(Object.entries(record(report.files)).filter(([, name]) => text(name))) as Record<string, string>,
   };
@@ -153,7 +191,7 @@ export function resultOf({ built, result, checks }: BuiltPart): Result | null {
 /** One sentence on a finished build. It says passed only when the job and everything in its report do. */
 export function verdict(job: JobData, report: Report): { result: Result | null; words: string } {
   const { result, words } = outcome(job, report);
-  const { length } = report.concerns;
+  const length = report.concerns.length + (report.shortened.concerns ?? 0);
   return { result, words: length ? `${words} ${length} quality ${length === 1 ? 'concern' : 'concerns'}.` : words };
 }
 function outcome(job: JobData, report: Report): { result: Result | null; words: string } {

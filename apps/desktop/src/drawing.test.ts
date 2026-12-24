@@ -3,6 +3,7 @@ import {
   axisOf,
   flatten,
   frameOf,
+  framePixels,
   placeA,
   PLANES,
   raise,
@@ -82,4 +83,14 @@ it('a picture of a place keeps its shape, and has room around the place', () => 
   expect([(frame.low[0] + frame.high[0]) / 2, (frame.low[1] + frame.high[1]) / 2]).toEqual([-350, 1200]);
   // A place without a size still shows something.
   expect(frameOf('left', [0, 0, 0, 0, 0, 0], 1.5).frame.high[1]).toBe(50);
+});
+
+it('frames a part of a picture by its pixels, turned as it is loaded', () => {
+  for (const turns of [0, 1]) {
+    const { sheet, box, frame } = framePixels({ ...blank, turns }, [100, 40, 200, 60], 1.5);
+    const size = [box.high[0] - box.low[0], box.high[1] - box.low[1]];
+    expect(size.map(Math.round)).toEqual(turns ? [20, 100] : [100, 20]);
+    close(toPixel(sheet, [(frame.low[0] + frame.high[0]) / 2, (frame.low[1] + frame.high[1]) / 2]), [150, 50]);
+    expect((frame.high[0] - frame.low[0]) / (frame.high[1] - frame.low[1])).toBeCloseTo(1.5);
+  }
 });

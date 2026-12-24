@@ -27,6 +27,8 @@ export type SceneState = {
   /** A picture for the current fixed view. While it is shown, the view cannot rotate. */
   drawing?: { view: FixedView; sheet: Drawing; marking: boolean };
   outline?: TracedLine;
+  /** A place to look at, by its lowest and its highest corner. */
+  spot?: number[];
 };
 /** An outline in a fixed view. All points are millimetres right and up in that view. */
 export type TracedLine = {
@@ -36,8 +38,10 @@ export type TracedLine = {
   /** The line is finished, so a press beside it adds nothing. */
   done: boolean;
   line: Point[];
-  /** The other half of a plan outline. It is only shown. */
+  /** The other half of the line. It is only shown. */
   mirror: Point[];
+  /** Other lines in the same plane. They are only shown. */
+  others: Point[][];
   /** Where the line crosses itself, or two points coincide. */
   wrong?: Point;
   /** Places where a point is missing. */
@@ -58,6 +62,8 @@ const EDGE = 0x3b4246;
 const MARK = 0xa3123f;
 const TRACE = 0x6b2fb3;
 const DOUBT = 0xd99000;
+/** As in the pictures beside a concern. */
+const SPOT = 0xb36b00;
 const WRONG = 0xb3261e;
 /** How near a press must be to a point or line of the outline, in screen pixels. */
 const REACH = 9;
@@ -608,7 +614,7 @@ export class StudioScene {
     this.free(this.overlay);
     this.overlay.clear();
     this.letters = [];
-    const { assembly, selectedId, moved, points, drawing } = this.state!;
+    const { assembly, selectedId, moved, points, drawing, spot, explode } = this.state!;
     const outline = (solid: Solid, matrix: THREE.Matrix4, color: number, dashed: boolean) => {
       const line = this.fat(
         Array.from(solid.edges.geometry.getAttribute('position').array),
@@ -630,6 +636,15 @@ export class StudioScene {
       this.overlay.add(mark);
     };
 
+    if (spot && !explode) {
+      const box = new THREE.Box3().setFromArray(spot);
+      const size = box.getSize(new THREE.Vector3());
+      const edges = new THREE.EdgesGeometry(new THREE.BoxGeometry(...size.toArray()));
+      const { x, y, z } = box.getCenter(new THREE.Vector3());
+      edges.translate(x, y, z);
+      this.overlay.add(this.fat(Array.from(edges.getAttribute('position').array), SPOT, 2));
+      edges.dispose();
+    }
     const ghost = moved && this.solids.get(moved.id);
     if (moved && ghost) {
       const saved = worldMatrices(assembly.instances).get(moved.id)!;
@@ -681,9 +696,9 @@ export class StudioScene {
   }
 
   /** The traced outline. Corners are square, smooth points are round. */
-  private trace({ view, points, corners, line, mirror, wrong, doubts, selected }: TracedLine) {
+  private trace({ view, points, corners, line, mirror, others, wrong, doubts, selected }: TracedLine) {
     const place = (p: Point) => new THREE.Vector3(...raise(view, p));
-    for (const [flat, width] of [[mirror, 1], [line, 2]] as const) {
+    for (const [flat, width] of [...[...others, mirror].map((each) => [each, 1] as const), [line, 2] as const]) {
       const path = flat.map((p) => raise(view, p));
       if (path.length > 1) this.overlay.add(this.fat(path.slice(1).flatMap((p, i) => [...path[i], ...p]), TRACE, width));
     }

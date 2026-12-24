@@ -1,7 +1,7 @@
 import type { FormEvent, KeyboardEvent, ReactNode } from 'react';
 import type { AssemblyData, Instance, Project } from './api';
 import { SpecForm, type SpecEditor, type TracedSizes } from './SpecForm';
-import { choiceName, CHOICES, choices, degrees, localMatrix, number, parseMm, partOf, reasonIn, sizeIn, SIZES, sizes, vector, worldMatrices, yawPitchRoll, type Vec3 } from './model';
+import { choiceName, CHOICES, choices, degrees, localMatrix, number, isOptional, parseMm, partOf, reasonIn, sizeIn, SIZES, sizes, specForm, specWarnings, vector, worldMatrices, yawPitchRoll, type Vec3 } from './model';
 import { draftValue, type ProjectState } from './useProject';
 
 const Row = ({ name, children }: { name: string; children: ReactNode }) => (
@@ -228,7 +228,9 @@ function ProjectDetails({ project, assembly, past, spec: editor, traced }: SpecP
                 ))}
                 {sizes.map((size) => (
                   <Row key={size} name={SIZES[size]}>
-                    {sizeIn(spec, size) === null ? (
+                    {sizeIn(spec, size) === null && isOptional(size) ? (
+                      <span className="unknown">Not given</span>
+                    ) : sizeIn(spec, size) === null ? (
                       <Unknown reason={reasonIn(spec, size)} />
                     ) : (
                       `${number(sizeIn(spec, size)!)} ${size === 'rim_diameter_in' ? 'in' : 'mm'}`
@@ -240,6 +242,12 @@ function ProjectDetails({ project, assembly, past, spec: editor, traced }: SpecP
             ) : (
               <p className="hint">No vehicle specification has been set.</p>
             )}
+            {spec &&
+              Object.entries(specWarnings(specForm(spec))).map(([size, words]) => (
+                <p key={size} className="warn">
+                  {words}
+                </p>
+              ))}
             {!past && <button onClick={editor.start}>{spec ? 'Edit sizes' : 'Set sizes'}</button>}
           </>
         )}

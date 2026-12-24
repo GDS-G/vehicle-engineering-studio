@@ -1,0 +1,55 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "The size form has tyre diameter and tyre width of schema 1.5. Both may stay empty, and the form says what a build then leaves out. A length more than 1 mm off wheelbase plus overhangs and a track wider than the vehicle are now warnings with both numbers and can be saved. Still refused: a wheelbase not shorter than the length, and a tyre not larger than its rim. Commands use 1.5 only where it is needed. Each part of a build also says how many of its checks a shortened report leaves out.",
+  "design_refs": [
+    "Lead, 2026-12-23: optional tyre fields; the app points out flaws and does not refuse a design",
+    "VES_Foundation_Review: C136-2 and W137-1",
+    "Schema 1.5, PR 136"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "62 unit tests."
+    },
+    {
+      "command": "npm run build && npx playwright test --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "64 browser tests on Linux, one with a real Blender export."
+    },
+    {
+      "command": "npm run native:smoke",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "The real window on Linux."
+    },
+    {
+      "command": "Real build with tyre sizes typed in the form, PR 123 at e4309d2",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "By hand, earlier and before the last small change: frame, body and wheel openings were built."
+    }
+  ],
+  "risks": [
+    "No real shortened report was tried.",
+    "The sentence on what a build leaves out follows the generator of PR 123 and must change with it."
+  ],
+  "next_action": "Independent review and CI. Then openings and panel lines.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "5e288227-d7fa-46ba-9591-59198827509d",
+  "timestamp_utc": "2026-12-24T01:17:23.868039+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "266e13a678cd918e39043f98f2bdb4d572040d0f",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
