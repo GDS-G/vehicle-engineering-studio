@@ -1,0 +1,38 @@
+{
+  "task_id": "VES-0017",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "Brings main (kept-files commands of PR 177) into the desktop parent, so that the window part for the kept files can follow. Panel lines (PR 181) are already here."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 1cd3c27faccaf491086a8f4410b4a617221136cb",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "CI has not run on this merge; it runs on the pull request into main."
+  ],
+  "next_action": "Merge the window part for the kept files, then the parent into main.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "d8cae87b-b5e4-4936-9850-7d95e2d5337f",
+  "timestamp_utc": "2026-12-24T14:00:28.378269+00:00",
+  "branch": "claude/desktop/parent",
+  "source_sha": "015a8c748c86a3f1a871d415d0b74acecf0e1f9e",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

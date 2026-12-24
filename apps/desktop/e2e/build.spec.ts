@@ -327,6 +327,7 @@ test('a concern shows the part of a drawing that the report gives, without a sca
   const none = { part: null, unclear: null, assumed: null, settle: null, value: null, field: null, view: null, box_mm: null };
   const concerns = [
     { ...none, id: '1', kind: 'unclear', title: 'Two lines meet', picture: { sha256, box_px: [900, 100, 960, 140] } },
+    { ...none, id: '2', kind: 'unclear', title: 'Past the edge', picture: { sha256, box_px: [1300, 100, 1360, 140] } },
     { ...none, id: '1', kind: 'design', title: 'Only a sentence', picture: null },
   ];
   const service = await fake(page);
@@ -336,7 +337,7 @@ test('a concern shows the part of a drawing that the report gives, without a sca
   service.finish({ report: { ...REPORT, concerns } });
   const unclear = panel.getByRole('region', { name: 'Unclear in the drawing' });
   await expect(unclear).toContainText('The drawing that was used is not in this project. Load it to compare.');
-  await expect(unclear.getByRole('figure')).toHaveCount(1);
+  await expect(unclear.getByRole('figure')).toHaveCount(2);
   const notes = panel.getByRole('region', { name: 'Design notes' });
   await expect(notes).toContainText('Only a sentence');
   await expect(notes.getByRole('figure')).toHaveCount(0);
@@ -345,7 +346,8 @@ test('a concern shows the part of a drawing that the report gives, without a sca
   await page.getByRole('button', { name: 'Drawing', exact: true }).click();
   await page.locator('input[type=file]').setInputFiles({ name: 'invented.png', mimeType: 'image/png', buffer: file });
   const drawing = unclear.getByRole('img', { name: 'The place in the drawing' });
-  await expect(drawing).toBeVisible();
+  await expect(drawing).toBeVisible(); // Only one of the two places is in this picture.
+  await expect(unclear.getByRole('listitem').filter({ hasText: 'Past the edge' })).toContainText('The place lies outside this drawing.');
   // The frame is 90 x 60 or a little more of the picture, with the green field in its middle.
   const green = ([r, g, b]: number[]) => g > 100 && r < 60 && b < 60;
   await expect.poll(async () => green(await near(drawing, 0.5, 0.5))).toBe(true);
