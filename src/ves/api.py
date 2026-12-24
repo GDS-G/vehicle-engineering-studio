@@ -24,6 +24,8 @@ from ves.contracts import (
     GraphStatus,
     Job,
     JobRequest,
+    KeptFilesDeleted,
+    KeptFilesList,
     ProjectSummary,
     RevisionSummary,
     Snapshot,
@@ -203,5 +205,15 @@ def create_app(
     @app.post("/v1/jobs/{job_id}/cancel", response_model=Job)
     def cancel_job(job_id: UUID):
         return jobs.cancel(job_id)
+
+    @app.get("/v1/kept-files", response_model=KeptFilesList)
+    def list_kept_files(limit: PageSize = 500):
+        """Files that ended jobs of all projects left on the disk."""
+        return jobs.kept_files(limit)
+
+    @app.delete("/v1/jobs/{job_id}/kept-files", response_model=KeptFilesDeleted)
+    def delete_kept_files(job_id: UUID):
+        """Delete what the attempts of one ended job left. Repeating it does no harm."""
+        return jobs.delete_kept_files(job_id)
 
     return app

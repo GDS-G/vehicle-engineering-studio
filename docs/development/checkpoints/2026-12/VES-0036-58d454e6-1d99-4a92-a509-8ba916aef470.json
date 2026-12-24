@@ -1,0 +1,56 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "A person can list the files that failed attempts of ended jobs left on the disk, for all projects, and delete them for one job or all. MCP can only list. Deleting takes only folders of jobs in the store, never an active job, and never follows a link. PR #166 (schema 1.6) is merged into claude/core/parent as b93b831, all checks green.",
+  "design_refs": [
+    "docs/adr/007-durable-jobs.md"
+  ],
+  "changed_interfaces": [
+    "GET /v1/kept-files",
+    "DELETE /v1/jobs/{job_id}/kept-files",
+    "ves kept-files and ves delete-kept-files",
+    "MCP tool list_kept_files",
+    "contracts/foundation-v1.json: KeptFilesList and KeptFilesDeleted",
+    "apps/desktop/src/contracts.gen.ts"
+  ],
+  "tests": [
+    {
+      "command": "pytest without tests/cad, with Blender 4.5.9",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "1021 passed, 1 skipped (a Windows test) on Linux, before the merge of core 804427d"
+    },
+    {
+      "command": "pytest of jobs, adapters, core, backup and vehicle job; contract snapshot and types; desktop build and unit tests",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "266 Python and 65 unit tests on Linux, after the merge of core 804427d"
+    },
+    {
+      "command": "The new tests with one protection removed at a time: link at jobs, job and attempt folder, damaged job ID, active job",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "At least one test failed for each removed protection"
+    }
+  ],
+  "risks": [
+    "Windows and the CAD tests run only in CI for this change",
+    "If a person replaces the jobs folder in the store with a link, VES no longer deletes files of cancelled jobs there",
+    "docs/runbooks/operators.md does not name the two new commands until the register permits the path"
+  ],
+  "next_action": "CI and independent review. Then VES-0035 adds the list to the window.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "58d454e6-1d99-4a92-a509-8ba916aef470",
+  "timestamp_utc": "2026-12-24T09:41:43.364217+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "331fc231f7080872a6c1c264b8887eba0fc25788",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

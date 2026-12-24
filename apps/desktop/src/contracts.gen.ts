@@ -24,6 +24,9 @@ export interface Contracts {
   JobRequest: JobRequest;
   Joint: Joint;
   JointRef: JointRef;
+  KeptFiles: KeptFiles;
+  KeptFilesDeleted: KeptFilesDeleted;
+  KeptFilesList: KeptFilesList;
   Mate: Mate;
   MateRef: MateRef;
   Material: Material;
@@ -543,6 +546,41 @@ export interface JobRequest {
   project_id: string;
   schema_version?: "1.2";
   timeout_s?: number;
+}
+/**
+ * What the attempts of one ended job left on the disk: request, log and partial output.
+ *
+ * The request can hold a copy of the project. What cannot be read in a damaged record is null.
+ * With delete_pending the files could not be deleted yet and go when the service starts again.
+ */
+export interface KeptFiles {
+  attempts: number;
+  base_revision: number | null;
+  delete_pending: boolean;
+  error: JobError | null;
+  finished_at: string | null;
+  job_id: string;
+  job_type: string | null;
+  project_id: string | null;
+  project_name: string | null;
+  size_bytes: number;
+  status: ("succeeded" | "failed" | "cancelled") | null;
+}
+/**
+ * Nothing is left if delete_pending is false. Otherwise the rest goes at the next start.
+ */
+export interface KeptFilesDeleted {
+  delete_pending: boolean;
+  job_id: string;
+  left_bytes: number;
+}
+/**
+ * Newest first. The totals also count jobs beyond the limit of the list.
+ */
+export interface KeptFilesList {
+  jobs: KeptFiles[];
+  total_bytes: number;
+  total_jobs: number;
 }
 /**
  * revision is the current one. Read the snapshot for the design.
