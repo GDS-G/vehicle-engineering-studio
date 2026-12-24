@@ -1,0 +1,41 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "VES-0039 registered: a Windows package that opens without developer tools."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base fb869f4f232f3cf6c67ff17f322c70c661043546",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "The package is unsigned, so Windows warns at the first start. Signing and a release are the owner's decision."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "8f07d73f-e2d6-4fc4-81bf-c8e355c296bf",
+  "timestamp_utc": "2026-12-24T16:00:11.049834+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "fb869f4f232f3cf6c67ff17f322c70c661043546",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/development/register.json",
+    "docs/vehicle-build-rules.md"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

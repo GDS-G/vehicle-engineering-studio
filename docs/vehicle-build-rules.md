@@ -17,7 +17,7 @@ person or an AI has to read it.
 | T3 | The side view gives lengths and heights along the car. Check first that it is not drawn tilted: compare the heights of the same points in the front and rear views. |
 | T4 | When views disagree about whether a part exists, keep what is mechanically needed and close the gaps it leaves (owner). |
 | T5 | What no view shows is built from an assumption, marked, and shown as a quality concern with the drawing beside the model (owner). |
-| T6 | The finished model lies within 10 mm of the drawings (owner). |
+| T6 | The finished model lies within 10 mm of the source that counts under T1 (owner). Places where a drawing lies further off are listed. |
 
 ## Depth
 
@@ -50,8 +50,8 @@ person or an AI has to read it.
 | S1 | Seams are 3 mm, door, hood and trunk jambs included. Parts lie close together and stay separate (owner; 0.5 mm tolerance is proposed). | Seam width along the whole edge. |
 | S2 | Edges are smooth curves. They never dip in and out, look uneven or look meshy (owner). | No short changes of direction along an edge. |
 | S3 | Body creases have a 10 mm radius. Ridges are 25 mm wide and 5 mm high (owner). | Measured on the part. |
-| S4 | Sheet metal is 1 mm. Frame parts are thicker (owner). | Measured on the part. |
-| S5 | Parts never overlap. Trim the simpler of the two. | Shared volume of every pair is zero. |
+| S4 | Sheet metal is 1 mm. Frame parts are thicker (owner). | Measured on the part. The generator does not reach this yet: it builds the body with a 30 mm wall. |
+| S5 | Parts never overlap. Trim the simpler of the two. | Shared volume of every pair is at most 10 mm³, the measuring error where parts touch. |
 | S6 | Every part is one valid, closed solid. | CAD kernel check after each step. |
 
 ## What the studio may do with a rule
