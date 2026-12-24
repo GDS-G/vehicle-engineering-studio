@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import itertools
 import math
 from pathlib import Path
@@ -25,6 +26,7 @@ class Parts:
         self.shapes, self.wrong, self.roles, self.boxes = {}, {}, {}, {}
         self.finders: dict = {}
         self.insides: dict = {}
+        self.seams: dict = {}
         for entry in entries:
             name = entry["name"]
             self.roles[name] = entry["role"]
@@ -67,6 +69,10 @@ class Parts:
             if one.State() == TopAbs_IN:
                 return True
         return False
+
+
+def first(items):
+    return items[0]
 
 
 def unread(parts: Parts, names) -> list[dict]:
@@ -331,7 +337,388 @@ def biggest(places: list, spacing: float):
     return min(best, key=lambda p: math.dist(p, middle))
 
 
+@functools.cache
+def _seam_kernel():
+    from ves.cad.worker import load_kernel
+
+    load_kernel()
+    from ves.cad import fit_kernel
+
+    return fit_kernel
+
+
+def seam_line(parts: Parts, place: dict) -> dict:
+    """The whole edge of a part, measured once for all rules, or the reason why not."""
+    if place["name"] not in parts.seams:
+        from ves.cad.fit import SeamLine
+        from ves.cad.report import CadError
+
+        own, *others = place["parts"]
+        rule = SeamLine(
+            faces_b=place["skin"],
+            depth_mm=place["depth_mm"],
+            corners=place["corners"],
+            inward_bends=place["inward_bends"],
+        )
+        apart = {"overlap_mm3": 0.0, "overlap_bounds": None}  # Another rule looks for overlaps.
+        try:
+            fit = _seam_kernel()
+            mine = list(parts.shapes[own].solids())
+            around = [s for n in others for s in parts.shapes[n].solids()]
+            faces = fit._chosen_faces(mine, rule.faces_b)
+            found = fit.measure_line(faces, around, mine, rule, apart)
+            found["line"] = fit._Line(faces, around, mine, rule.depth_mm)
+        except CadError as error:
+            found = {"reason": f"The edge could not be measured: {error}"}
+        parts.seams[place["name"]] = found
+    return parts.seams[place["name"]]
+
+
+def _of_places(measured):
+    """A check that looks at each stated place whose parts could all be read."""
+
+    def check_places(parts: Parts, names: list[str], check: dict, places: list[dict]) -> list[dict]:
+        found = []
+        for place in places:
+            made = unread(parts, place["parts"]) or measured(parts, check, place)
+            found += [{"parts": place["parts"], "place": place["name"]} | f for f in made]
+        return found
+
+    return check_places
+
+
+@_of_places
+def seam_width(parts: Parts, check: dict, place: dict) -> list[dict]:
+    line = seam_line(parts, place)
+    if "reason" in line:
+        return [{"status": "not_checked", "reason": line["reason"]}]
+    found, gaps = [], None
+    for name, way in (("gap_smallest", -1), ("gap_largest", 1)):
+        if line[name] is None:
+            continue
+        worst, limit = line[name], check["gap_mm"] + way * check["tolerance_mm"]
+        common = {"unit": "mm", "limit": limit, "worse": "higher" if way > 0 else "lower"}
+        common["spacing_mm"] = line["spacing_mm"]
+        if way * (worst["value"] - limit) <= 0:
+            found.append(common | worst | {"status": "met"})
+            continue
+        gaps = gaps or gaps_along(line["line"], line["spacing_mm"])
+        wrong = stretches([g[0] is not None and way * (g[0] - limit) > 0 for g in gaps])
+        faults = []
+        for run in wrong:
+            value, at, _ = max((gaps[i] for i in run), key=lambda g: way * g[0])
+            length = sum(gaps[i][2] for i in run)
+            faults.append({"value": value, "at_mm": at, "length_mm": length})
+        # The worst place was also searched between the measured ones.
+        faults.sort(key=lambda f: -way * f["value"])
+        faults[:1] = [(faults[0] if faults else {"length_mm": line["spacing_mm"]}) | worst]
+        found += [common | f | {"status": "not_met"} for f in faults]
+    why = {
+        "no_wall": "the edge has no wall at this depth",
+        "no_neighbour": "no other part lies beside the edge",
+        "in_round": "the edge is still round at this depth",
+        "no_skin": "there is no skin beside the edge",
+    }
+    for fault in line["faults"]:
+        if fault["kind"] in why:
+            reason = f"At {fault['count']} of {line['points']} places {why[fault['kind']]}"
+            found.append({"status": "not_checked", "reason": reason, "at_mm": fault["at_mm"]})
+    return found
+
+
+def gaps_along(line, spacing: float) -> list[tuple]:
+    """Gap or None, place and length of each piece of a whole edge, in order."""
+    gaps = []
+    for index, length in enumerate(line.lengths):
+        count = max(1, math.ceil(length / spacing - 1e-9))
+        for i in range(count):
+            one = line.measure(index, (i + 0.5) / count)
+            gaps.append((one.get("gap"), tuple(one["at"]), length / count))
+    return gaps
+
+
+def stretches(wrong: list[bool]) -> list[list[int]]:
+    """Runs of neighbours on a closed line, so the last place lies beside the first."""
+    if all(wrong):
+        return [list(range(len(wrong)))] if wrong else []
+    first = wrong.index(False)
+    order = [(first + i) % len(wrong) for i in range(len(wrong))]
+    return [list(g) for bad, g in itertools.groupby(order, key=lambda i: wrong[i]) if bad]
+
+
+def worst_by_place(faults: list) -> list:
+    """The worst of each place. Those within 50 mm of a worse one belong to it."""
+    left, worst = sorted(faults, key=first, reverse=True), []
+    while left:
+        worst.append(left[0])
+        left = [f for f in left if math.dist(f[1], left[0][1]) > NEAR_MM]
+    return worst
+
+
+def _smooth(dents: list, kinks: list, check: dict, spacing: float) -> list[dict]:
+    """Of each kind every place over the limit, or the largest value if there is none."""
+    found = []
+    for faults, limit, unit in (
+        (dents, check["dent_mm"], "mm"),
+        (kinks, check["kink_degrees"], "degrees"),
+    ):
+        wrong = worst_by_place([f for f in faults if f[0] > limit])
+        for value, at in wrong or [max(faults, key=first, default=(0.0, None))]:
+            found.append(
+                {
+                    "status": "not_met" if value > limit else "met",
+                    "value": value,
+                    "unit": unit,
+                    "limit": limit,
+                    "at_mm": at,
+                    "spacing_mm": spacing,
+                }  # fmt: skip
+            )
+    return found
+
+
+@_of_places
+def smooth_edge(parts: Parts, check: dict, place: dict) -> list[dict]:
+    line = seam_line(parts, place)
+    if "reason" in line:
+        return [{"status": "not_checked", "reason": line["reason"]}]
+    fit = _seam_kernel()
+    edge = fit._smoothness(line["line"])  # Sorted as `measure_line` does.
+    kinks = [(k[0], tuple(k[1])) for k in edge["kinks"] if k[0] < fit.CORNER_DEGREES]
+    dents = [
+        (depth, tuple(at))
+        for depth, length, turn, at in edge["dents"]
+        if turn < fit.CORNER_DEGREES and length < fit.DENT_LENGTH_MM
+    ]
+    found = _smooth(dents, kinks, check, fit.SMOOTH_STEP_MM)
+    for fault in line["faults"]:
+        if fault["kind"] in ("corners", "inward_bends"):
+            what = "sharp corners" if fault["kind"] == "corners" else "bends to the inside"
+            reason = f"The edge has {fault['value']:g} {what}; the design has {fault['limit']:g}"
+            found.append({"status": "not_met", "reason": reason, "at_mm": fault["at_mm"]})
+    return found
+
+
+STEP = 2.0  # Between two places along an edge.
+
+
+def along(points: list, step: float) -> list[tuple[float, float]]:
+    """Places at equal distances on a line of points, both ends included."""
+    lengths = [math.dist(a, b) for a, b in itertools.pairwise(points)]
+    count = max(1, math.ceil(sum(lengths) / step))
+    places, piece, before = [], 0, 0.0
+    for i in range(count + 1):
+        at = sum(lengths) * i / count
+        while piece < len(lengths) - 1 and at > before + lengths[piece]:
+            before += lengths[piece]
+            piece += 1
+        share = min(1.0, (at - before) / lengths[piece]) if lengths[piece] else 0.0
+        a, b = points[piece], points[piece + 1]
+        places.append((a[0] + share * (b[0] - a[0]), a[1] + share * (b[1] - a[1])))
+    return places
+
+
+def bends(points: list) -> tuple[list, list]:
+    """Stretches that bend against the rest, and kinks: how much, and where."""
+    import numpy
+
+    p = numpy.array(points)
+
+    def turns(span: int):
+        """How far the line turns at each place, in radians, over chords of this many steps."""
+        before, after = p[span:-span] - p[: -2 * span], p[2 * span :] - p[span:-span]
+        cross = before[:, 0] * after[:, 1] - before[:, 1] * after[:, 0]
+        return numpy.arctan2(cross, (before * after).sum(1))
+
+    slow, dents = turns(2), []
+    main = 1 if slow.sum() >= 0 else -1
+    for wrong, group in itertools.groupby(range(len(slow)), key=lambda i: slow[i] * main < 0):
+        group = list(group)
+        if not wrong:
+            continue
+        run = p[group[0] : group[-1] + 5]  # From chord to chord.
+        chord = run[-1] - run[0]
+        length = math.hypot(*chord)
+        if length < 1e-9:
+            continue
+        off = numpy.abs((run - run[0]) @ numpy.array([-chord[1], chord[0]]) / length)
+        dents.append((float(off.max()), tuple(run[int(off.argmax())].tolist())))
+    quick, kinks = turns(1), []
+    for i in range(2, len(quick) - 3):
+        # A kink between two places is shared by both. What the line turns beside it is taken off.
+        own = quick[i] + quick[i + 1] - quick[i - 2] - quick[i + 3]
+        kinks.append((abs(math.degrees(own)), tuple(p[i + 1].tolist())))
+    return dents, kinks
+
+
+@_of_places
+def bends_one_way(parts: Parts, check: dict, place: dict) -> list[dict]:
+    size = math.hypot(*place["toward"])
+    way, reach = [v / size for v in place["toward"]], place["reach_mm"]
+    top = max(parts.boxes[n][2][1] for n in place["parts"]) + 1
+
+    def height(at, far: float) -> float | None:
+        start = at[0] + far * way[0], at[1] + far * way[1], top
+        hits = [h for n in place["parts"] for h in parts.hits(n, start, (0, 0, -1))[:1]]
+        return top - min(hits) if hits else None
+
+    points, heights, wrong = [], [], []
+    for at in along(place["guide"], STEP):
+        steps = [-reach + i * reach / math.ceil(reach) for i in range(2 * math.ceil(reach) + 1)]
+        start = next((i for i, far in enumerate(steps) if height(at, far) is not None), None)
+        if not start:  # Nothing there, or no free side.
+            wrong.append(at)
+            continue
+        low, high = steps[start - 1], steps[start]
+        while high - low > 1e-5:
+            middle = (low + high) / 2
+            low, high = (low, middle) if height(at, middle) is not None else (middle, high)
+        points.append((at[0] + high * way[0], at[1] + high * way[1]))
+        heights.append(height(at, high))
+    if wrong:
+        reason = f"No edge within {reach:g} mm of the line at {len(wrong)} places"
+        at = (*wrong[0], top - 1)
+        return [{"status": "not_checked", "reason": reason, "at_mm": at}]
+    if len(points) < 12:
+        return [{"status": "not_checked", "reason": "The line is too short"}]
+    level = dict(zip(points, heights, strict=True))
+    dents, kinks = ([(v, (*at, level[at])) for v, at in found] for found in bends(points))
+    return _smooth(dents, kinks, check, STEP)
+
+
+def _no_limit(value: float, unit: str, what: str, **more) -> dict:
+    reason = f"{what}. No limit is decided"
+    return {"status": "not_checked", "value": value, "unit": unit, "reason": reason, **more}
+
+
+RISE = 0.05  # Less than this is not a rise.
+ANGLE_OVER = 10  # Steps of STEP over which the flattest stretch is measured.
+
+
+@_of_places
+def falls_between(parts: Parts, check: dict, place: dict) -> list[dict]:
+    top = max(parts.boxes[n][2][1] for n in place["parts"]) + 1
+    rises, longest, flattest = [], (0.0, None), (math.inf, None)
+    for line in place["lines"]:
+        profile = []
+        for x, y in along(line, STEP):
+            hits = [h for n in place["parts"] for h in parts.hits(n, (x, y, top), (0, 0, -1))[:1]]
+            if not hits:
+                reason = "The panel does not reach all the way below a line"
+                return [{"status": "not_checked", "reason": reason, "at_mm": (x, y, top - 1)}]
+            profile.append((x, y, top - min(hits)))
+        lowest, rise = profile[0][2], (0.0, profile[0])
+        for p in profile:
+            lowest = min(lowest, p[2])
+            if p[2] - lowest > rise[0]:
+                rise = p[2] - lowest, p
+        rises.append(rise)
+        middle = profile[len(profile) // 2]
+        length = sum(math.dist(a, b) for a, b in itertools.pairwise(profile))
+        if length > longest[0]:
+            longest = length, middle
+        over = min(ANGLE_OVER, len(profile) - 1)
+        for a, b in zip(profile, profile[over:], strict=False):
+            angle = math.degrees(math.atan2(a[2] - b[2], math.dist(a[:2], b[:2])))
+            if angle < flattest[0]:
+                flattest = angle, a
+    common = {"spacing_mm": STEP}
+    found = [
+        {
+            "status": "not_met" if value > RISE else "met",
+            "value": value,
+            "unit": "mm",
+            "limit": RISE,
+            "at_mm": at,
+            "reason": "The panel rises toward the firewall" if value > RISE else None,
+        }  # fmt: skip
+        for value, at in worst_by_place([r for r in rises if r[0] > RISE])
+        or [max(rises, key=first)]
+    ]
+    for (value, at), limit, unit, worse, what in (
+        (longest, check["longest_mm"], "mm", "higher", "Length from the glass to the firewall"),
+        (flattest, check["flattest_degrees"], "degrees", "lower", "Slope where it is flattest"),
+    ):
+        if limit is None:
+            found.append(_no_limit(value, unit, what, at_mm=at, worse=worse))
+            continue
+        bad = value > limit if worse == "higher" else value < limit
+        found.append(
+            {
+                "status": "not_met" if bad else "met",
+                "value": value,
+                "unit": unit,
+                "limit": limit,
+                "worse": worse,
+                "at_mm": at,
+                "reason": what,
+            }  # fmt: skip
+        )
+    return [common | f for f in found]
+
+
+LEDGE_STEP, LEDGE_REACH = 0.5, 200.0  # Along a cut; the edge has to come before the reach.
+LEDGE_TURN = 1.0  # The ledge ends where the metal lies this far off its line.
+
+
+@_of_places
+def ledge_width(parts: Parts, check: dict, place: dict) -> list[dict]:
+    size = math.hypot(*place["down"])
+    down = [v / size for v in place["down"]]
+    widest, missing = (0.0, None), 0
+    for start, way in place["cuts"]:
+        size = math.hypot(*way)
+        way = [v / size for v in way]
+        profile = []  # How far out, and how deep below the cut.
+        for i in range(int(LEDGE_REACH / LEDGE_STEP)):
+            far = i * LEDGE_STEP
+            # From above the cut, so that skin that stands higher is met too.
+            at = [s + far * w - LEDGE_REACH * d for s, w, d in zip(start, way, down, strict=True)]
+            hits = [h for n in place["parts"] for h in parts.hits(n, at, down)[:1]]
+            if not hits or min(hits) > 2 * LEDGE_REACH:
+                if profile:
+                    break
+                continue
+            depth = min(hits)
+            if len(profile) >= 4:
+                # The line of the ledge, from its own first places.
+                (a, da), (b, db) = profile[0], profile[min(len(profile) - 1, 8)]
+                if abs(da + (db - da) * (far - a) / (b - a) - depth) > LEDGE_TURN:
+                    break
+            profile.append((far, depth))
+        if len(profile) < 2 or profile[0][0] == 0:
+            missing += 1
+            continue
+        width = profile[-1][0] - profile[0][0]
+        if width > widest[0]:
+            far, depth = profile[0]
+            widest = (
+                width,
+                tuple(
+                    s + far * w + (depth - LEDGE_REACH) * d
+                    for s, w, d in zip(start, way, down, strict=True)
+                ),
+            )
+    found = []
+    if missing:
+        reason = f"{missing} of {len(place['cuts'])} cuts do not run from free space onto a ledge"
+        found.append({"status": "not_checked", "reason": reason})
+    if widest[1] is None:
+        return found
+    more = {"at_mm": widest[1], "spacing_mm": LEDGE_STEP}
+    limit = check["widest_mm"]
+    if limit is None:
+        return [*found, _no_limit(widest[0], "mm", "Widest place of the ledge", **more)]
+    status = "not_met" if widest[0] > limit else "met"
+    return [*found, {"status": status, "value": widest[0], "unit": "mm", "limit": limit} | more]
+
+
 CHECKS = {
+    "seam_width": seam_width,
+    "smooth_edge": smooth_edge,
+    "bends_one_way": bends_one_way,
+    "falls_between": falls_between,
+    "ledge_width": ledge_width,
     "valid_solid": valid_solid,
     "no_shared_volume": no_shared_volume,
     "free_opening": free_opening,

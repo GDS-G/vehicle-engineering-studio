@@ -48,6 +48,8 @@ Without its place a rule is `not_checked`. Places are never guessed.
 | S6 | `valid_solid` | One closed, valid solid for each part | Nothing more |
 
 Parts that overlap in several places have a finding for each place, so that an accepted overlap cannot hide a new one.
+The same goes for each stretch of a seam that is too narrow or too wide, with its length, and for each dent or kink of an
+edge. A stretch that has grown by more than 50 mm is reported again.
 Pieces within 50 mm of a larger one count as one place with it, and one accepted deviation covers one finding. The doors
 cannot be named as parts of a pillar.
 

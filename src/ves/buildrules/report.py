@@ -46,6 +46,7 @@ class Finding(Contract):
     limit: Finite | None = None
     worse: Literal["higher", "lower"] = "higher"
     at_mm: Vec3 | None = None
+    length_mm: Finite | None = None  # Of the stretch along an edge that breaks the rule.
     spacing_mm: Finite | None = None  # Between measured places. Smaller things can be missed.
     accepted: Accepted | None = None
 
@@ -110,7 +111,7 @@ def overall(findings: Sequence[Finding]) -> Status:
 def said(finding: Finding, parts: Sequence[CheckedPart]) -> dict:
     """What a deviation keeps of a finding, so that it covers this one and nothing else."""
     kept = {"place": finding.place, "parts": finding.parts, "value": finding.value}
-    kept |= {"at_mm": finding.at_mm, "words": None, "sha256": []}
+    kept |= {"at_mm": finding.at_mm, "length_mm": finding.length_mm, "words": None, "sha256": []}
     if finding.value is None:
         kept["words"] = finding.reason
     if finding.at_mm is None and None in (finding.value, finding.place):
@@ -130,10 +131,13 @@ def covers(
         getattr(deviation, name) != now[name] for name in ("place", "words", "sha256")
     ):
         return False
-    for before, after in ((deviation.value, finding.value), (deviation.at_mm, finding.at_mm)):
+    for name in ("value", "at_mm", "length_mm"):
+        before, after = getattr(deviation, name), getattr(finding, name)
         if (before is None) != (after is None):
             return False
     if finding.at_mm and math.dist(deviation.at_mm, finding.at_mm) > NEAR_MM:
+        return False
+    if finding.length_mm and finding.length_mm > deviation.length_mm + NEAR_MM:
         return False
     if finding.value is None:
         return True
