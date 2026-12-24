@@ -3,7 +3,7 @@
 Task VES-0023, independent Claude review. PR 166, head `73fa0d357d558abfe3cd1117543e2b556fa6667c`, base `claude/core/parent`.
 The reviewer shares a model with the author. Owner acceptance is open. All shapes are invented.
 
-**Verdict: PASS for the code** once CI is green. The head has no checkpoint yet; the head that gets merged is confirmed separately.
+**Verdict: PASS** once CI is green, also for the final head `0341b80`.
 
 **Findings**
 
@@ -19,3 +19,7 @@ The reviewer shares a model with the author. Owner acceptance is open. All shape
 - 212 tests of outlines, backup and the vehicle build pass here.
 
 **Not covered:** the desktop window, which drops picture size and tilt when it saves an outline. The author names that gap.
+
+## Final head `0341b80be84063d2f90d9193865c90642fa7b769`
+
+Only the merge of the parent without hand edits, two lines in `docs/adr/008-outlines.md` and the checkpoint are new. The lines close S166-1.
