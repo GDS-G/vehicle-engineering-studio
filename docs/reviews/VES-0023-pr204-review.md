@@ -20,3 +20,7 @@ The reviewer shares a model with the author. Owner acceptance is open. The car i
 **Not covered**
 
 - Windows was left to CI.
+## Second head `04861544c25e0e29fce0d7938aca0b1dc451928c`
+
+**PASS** once CI is green. G191-1 is closed: the window and the generator use the same limits for a half opening. 31 browser tests and 68 unit tests pass.
+It has to reach main together with PR 189. D204-1 is still open.
