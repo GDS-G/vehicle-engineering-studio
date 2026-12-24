@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -10,35 +11,63 @@ from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from ves.assembly import Finding
+from ves.assembly import Digest, Finding
+from ves.buildrules.book import Deviation
+from ves.buildrules.rules import Rule, RuleId
 from ves.capabilities import capabilities
 from ves.contracts import (
     MAX_REQUEST_BYTES,
+    BuildRules,
+    ChangeRule,
     Command,
     CommandResult,
+    ConfirmRule,
     CreateProject,
+    Deviations,
+    Drawing,
+    DrawingDeleted,
+    DrawingList,
+    DrawingsDeleted,
+    DrawnView,
+    FileName,
     GraphStatus,
     Job,
     JobRequest,
     KeptFilesDeleted,
     KeptFilesList,
+    PlacedDrawing,
+    PlaceDrawing,
     ProjectSummary,
+    ProposeRule,
+    ReplaceRule,
     RevisionSummary,
+    SetDrawingAccess,
+    SetSettings,
+    Settings,
+    SettleDeviation,
     Snapshot,
+    Storage,
     VehicleCheck,
     VehicleConcerns,
 )
+from ves.drawings import DrawingService
 from ves.jobs import JobRunner, JobService
+from ves.rule_store import RuleStore
 from ves.service import CheckedFile, DomainError, ProjectService, default_folder
 from ves.vehicle_job import concerns, vehicle_check
 
 # SQLite integers are signed 64-bit.
 StoredInt = Annotated[int, Query(ge=0, le=2**63 - 1)]
 PageSize = Annotated[int, Query(ge=1, le=500)]
+
+
+# The bytes of a drawing. This route checks the token first and then writes them straight to a file.
+DRAWING_BYTES = re.compile(r"/v1/projects/[^/]+/drawings/[^/]+")
 
 
 class BodyLimit:
@@ -48,7 +77,8 @@ class BodyLimit:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http":
+        drawing = scope.get("method") == "PUT" and DRAWING_BYTES.fullmatch(scope["path"])
+        if scope["type"] != "http" or drawing:
             return await self.app(scope, receive, send)
         messages = []
         size = 0
@@ -73,10 +103,12 @@ class BodyLimit:
 class FileReply(StreamingResponse):
     """Send a checked file block by block, and close it however the reply ends."""
 
-    def __init__(self, file: CheckedFile, headers: dict[str, str]):
+    def __init__(
+        self, file: CheckedFile, headers: dict[str, str], media_type="application/octet-stream"
+    ):
         self.file = file
         headers = {**headers, "Content-Length": str(file.size_bytes)}
-        super().__init__(file, headers=headers, media_type="application/octet-stream")
+        super().__init__(file, headers=headers, media_type=media_type)
 
     async def __call__(self, scope, receive, send):
         try:
@@ -92,10 +124,12 @@ def create_app(
     if not token or len(token) < 32:
         raise ValueError("VES_API_TOKEN must contain at least 32 characters")
     store = ProjectService(root or default_folder())
-    jobs, runner = JobService(store), JobRunner(store)
+    jobs, runner, drawings = JobService(store), JobRunner(store), DrawingService(store)
+    rules = RuleStore(store)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        drawings.clear_left()
         if run_jobs:
             runner.start()
         yield
@@ -221,5 +255,110 @@ def create_app(
     def delete_kept_files(job_id: UUID):
         """Delete what the attempts of one ended job left. Repeating it does no harm."""
         return jobs.delete_kept_files(job_id)
+
+    @app.get("/v1/settings", response_model=Settings)
+    def get_settings():
+        return drawings.settings()
+
+    @app.put("/v1/settings", response_model=Settings)
+    def change_settings(change: SetSettings):
+        return drawings.change_settings(change)
+
+    @app.get("/v1/storage", response_model=Storage)
+    def get_storage():
+        """Disk space by use, for all projects."""
+        return drawings.storage(jobs)
+
+    @app.get("/v1/projects/{project_id}/drawings", response_model=DrawingList)
+    def list_drawings(project_id: UUID):
+        return drawings.list(project_id)
+
+    @app.put("/v1/projects/{project_id}/drawings/{sha256}", response_model=Drawing)
+    async def keep_drawing(project_id: UUID, sha256: Digest, name: FileName, request: Request):
+        """Keep one PNG, JPEG or WebP picture. The body is its bytes, at most 64 MiB."""
+        incoming = await run_in_threadpool(drawings.receive, project_id, sha256, name)
+        try:
+            block = bytearray()
+            async for data in request.stream():
+                block += data
+                if len(block) >= 1024 * 1024:
+                    await run_in_threadpool(incoming.write, bytes(block))
+                    block.clear()
+            await run_in_threadpool(incoming.write, bytes(block))
+            return await run_in_threadpool(incoming.finish)
+        finally:
+            incoming.close()
+
+    @app.get(
+        "/v1/projects/{project_id}/drawings/{sha256}",
+        response_class=Response,
+        responses={200: {"content": {"image/png": {}, "image/jpeg": {}, "image/webp": {}}}},
+    )
+    def get_drawing(project_id: UUID, sha256: Digest):
+        drawing, file = drawings.open(project_id, sha256)
+        headers = {"X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"}
+        return FileReply(file, headers, drawing.media_type)
+
+    @app.delete("/v1/projects/{project_id}/drawings/{sha256}", response_model=DrawingDeleted)
+    def delete_drawing(project_id: UUID, sha256: Digest, in_use: bool = False):
+        """Delete one drawing. in_use=true also deletes one that a view or outline names."""
+        return drawings.delete(project_id, sha256, in_use)
+
+    @app.delete("/v1/projects/{project_id}/unused-drawings", response_model=DrawingsDeleted)
+    def delete_unused_drawings(project_id: UUID):
+        return drawings.delete_unused(project_id)
+
+    @app.put("/v1/projects/{project_id}/drawing-views/{view}", response_model=PlacedDrawing)
+    def place_drawing(project_id: UUID, view: DrawnView, change: PlaceDrawing):
+        """Lay a kept drawing into a view, or move it there."""
+        return drawings.place(project_id, view, change)
+
+    @app.delete("/v1/projects/{project_id}/drawing-views/{view}", response_model=DrawingList)
+    def clear_view(project_id: UUID, view: DrawnView, expected_version: StoredInt):
+        """Take the drawing out of a view. The project still keeps it."""
+        return drawings.clear_view(project_id, view, expected_version)
+
+    @app.put("/v1/projects/{project_id}/drawing-access", response_model=DrawingList)
+    def share_drawings(project_id: UUID, access: SetDrawingAccess):
+        """Whether AI clients may see the drawings of this project. For a person only."""
+        return drawings.share(project_id, access.ai_may_see)
+
+    @app.get("/v1/build-rules", response_model=BuildRules)
+    def list_build_rules():
+        """How vehicles are built: the public rules and those of this data folder."""
+        return rules.rules()
+
+    # Whoever holds the token of this service counts as a person.
+    @app.post("/v1/build-rules", response_model=Rule)
+    def add_build_rule(request: ProposeRule):
+        return rules.propose("person", request)
+
+    @app.put("/v1/build-rules/{rule_id}", response_model=Rule)
+    def change_build_rule(rule_id: RuleId, request: ChangeRule):
+        return rules.change("person", rule_id, request)
+
+    @app.post("/v1/build-rules/{rule_id}/confirm", response_model=Rule)
+    def confirm_build_rule(rule_id: RuleId, request: ConfirmRule):
+        return rules.confirm(rule_id, request)
+
+    @app.post("/v1/build-rules/{rule_id}/withdraw", response_model=Rule)
+    def withdraw_build_rule(rule_id: RuleId, request: ConfirmRule):
+        """Refuse a proposed rule, or end one of this data folder. Its versions are kept."""
+        return rules.withdraw(rule_id, request)
+
+    @app.post("/v1/build-rules/{rule_id}/replace", response_model=Rule)
+    def replace_build_rule(rule_id: RuleId, request: ReplaceRule):
+        return rules.replace(rule_id, request)
+
+    @app.get("/v1/projects/{project_id}/deviations", response_model=Deviations)
+    def list_deviations(project_id: UUID):
+        """What was accepted for the vehicle of this project, although it breaks a build rule."""
+        return rules.deviations(project_id)
+
+    @app.post(
+        "/v1/projects/{project_id}/deviations/{deviation_id}/settle", response_model=Deviation
+    )
+    def settle_deviation(project_id: UUID, deviation_id: UUID, request: SettleDeviation):
+        return rules.settle(project_id, deviation_id, request)
 
     return app

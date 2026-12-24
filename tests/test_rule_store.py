@@ -1,12 +1,20 @@
 """Build rules and accepted deviations in the store. All rules and vehicles here are invented."""
 
+import asyncio
+import json
+import subprocess
+import sys
 import tempfile
 import threading
 from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
 
+from ves.api import create_app
 from ves.backup import create_backup, restore_backup
 from ves.buildrules.book import accepted
 from ves.buildrules.report import CheckedPart, Finding, make_report
@@ -24,6 +32,7 @@ from ves.contracts import (
 from ves.rule_store import RuleStore
 from ves.service import DomainError, ProjectService
 
+TOKEN = "local-test-token-0123456789abcdef0123456789"
 FIELDS = {"text": "A test bracket has four holes.", "unchecked": "A person looks"}
 FIELDS["decided_by"] = "team"
 
@@ -269,3 +278,78 @@ def test_a_backup_takes_the_rules_along(store, folder):
     run_sql(store, "UPDATE build_rules SET data='{' WHERE kind='rule'")
     with pytest.raises(DomainError, match="rule L1 cannot be read"):
         create_backup(folder, folder.parent / "b.zip")
+
+
+def test_rest(folder):
+    with TestClient(create_app(folder, TOKEN)) as client:
+        assert client.get("/v1/build-rules").status_code == 403
+        client.headers["Authorization"] = f"Bearer {TOKEN}"
+        rules = "/v1/build-rules"
+        body = {**FIELDS, "idempotency_key": "a"}
+        assert client.post(rules, json=body).json()["state"] == "active"
+        assert client.post(rules, json={**body, "state": "active"}).status_code == 422
+        assert client.post(rules, json={**body, "check": {"kind": "shell"}}).status_code == 422
+        change = {**FIELDS, "text": "Six.", "idempotency_key": "b", "expected_version": 1}
+        assert client.put(f"{rules}/L1", json=change).json()["version"] == 2
+        client.post(rules, json={**body, "idempotency_key": "c"})
+        client.post(rules, json={**body, "idempotency_key": "h"})
+        off = {"expected_version": 1, "idempotency_key": "i"}
+        assert client.post(f"{rules}/L3/withdraw", json=off).json()["state"] == "withdrawn"
+        swap = {"expected_version": 1, "idempotency_key": "d", "replaced_by": "L1"}
+        assert client.post(f"{rules}/L2/replace", json=swap).json()["replaced_by"] == "L1"
+        confirm = {"expected_version": 2, "idempotency_key": "e"}
+        refusal = client.post(f"{rules}/L1/confirm", json=confirm)
+        assert (refusal.status_code, refusal.json()["error"]["code"]) == (409, "rule_refused")
+        assert client.get(rules).json()["rules"][-1]["rule"]["rule_id"] == "L1"
+
+        store = RuleStore(ProjectService(folder))
+        pid = vehicle(store)
+        done = accept(store, pid)
+        place = f"/v1/projects/{pid}/deviations"
+        assert client.get(place).json()["deviations"] == [done.model_dump(mode="json")]
+        settle = {"expected_version": 1, "idempotency_key": "g", "state": "withdrawn"}
+        answer = client.post(f"{place}/{done.deviation_id}/settle", json=settle)
+        assert answer.json()["state"] == "withdrawn"
+        assert client.get(place).json()["deviations"] == [answer.json()]
+
+
+def test_an_ai_client_can_only_propose(store, folder):
+    pid = vehicle(store)
+    accept(store, pid)
+
+    async def run():
+        command = ["-m", "ves.cli", "--data-dir", str(folder), "mcp"]
+        parameters = StdioServerParameters(command=sys.executable, args=command)
+        async with stdio_client(parameters) as streams, ClientSession(*streams) as session:
+            await session.initialize()
+            tools = {tool.name: tool for tool in (await session.list_tools()).tools}
+            assert {t for t in tools if "rule" in t or "deviation" in t} == {
+                "list_build_rules",
+                "propose_build_rule",
+                "list_deviations",
+            }
+            assert "before you build" in tools["list_build_rules"].description
+            request = {**FIELDS, "idempotency_key": "ai"}
+            done = await session.call_tool("propose_build_rule", {"request": request})
+            assert done.structuredContent["state"] == "proposed"
+            listed = await session.call_tool("list_build_rules", {})
+            assert listed.structuredContent["rules"][-1]["rule"]["state"] == "proposed"
+            found = await session.call_tool("list_deviations", {"project_id": str(pid)})
+            assert len(found.structuredContent["deviations"]) == 1
+
+    asyncio.run(run())
+
+
+def test_command_line(store, folder):
+    pid = vehicle(store)
+    request = folder.parent / "rule.json"
+    request.write_text(json.dumps({**FIELDS, "idempotency_key": "cli"}), "utf-8")
+
+    def run(*args):
+        command = [sys.executable, "-m", "ves.cli", "--data-dir", str(folder), *args]
+        done = subprocess.run(command, capture_output=True, text=True, timeout=60, check=True)
+        return json.loads(done.stdout)
+
+    assert run("propose-build-rule", str(request))["state"] == "proposed"
+    assert run("build-rules")["rules"][-1]["rule"]["rule_id"] == "L1"
+    assert run("deviations", str(pid)) == {"deviations": [], "unreadable": []}

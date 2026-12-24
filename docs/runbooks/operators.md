@@ -64,6 +64,32 @@ same job. `ves capabilities` lists the job types and their parameters.
 Failed attempts keep their files, which can hold a copy of the model. `ves kept-files` lists them.
 `ves delete-kept-files --job-id <id>` deletes those of one job, `--all --yes` those of all ended jobs.
 
+## Build rules
+
+`ves build-rules` lists how vehicles are built: the public rules and those of this data folder.
+`ves propose-build-rule <file>` proposes one; a person confirms or withdraws it in the studio window.
+`ves deviations <project id>` lists what a person accepted for one vehicle although it breaks a rule. Send
+the same `idempotency_key` again only for the same request. See ADR 012. Example file:
+
+```json
+{
+  "text": "The test bracket has four holes.",
+  "unchecked": "A person looks",
+  "decided_by": "team",
+  "idempotency_key": "rule-four-holes"
+}
+```
+
+## Drawings and disk space
+
+`ves storage` shows the disk space by use for all projects. `ves drawings <project id>` lists the kept
+drawings of one project. `ves delete-unused-drawings` deletes those that no view and no saved outline
+uses and that were not used in the last 24 hours. `ves delete-drawing <project id> <digest>` deletes one;
+add `--in-use` if a view or outline still names it. Deleting is final.
+
+`ves settings --keep-drawings on_request` keeps a drawing only when a person asks for it. The default,
+`on_load`, keeps it as soon as it is loaded. See ADR-011.
+
 Example job file:
 
 ```json
