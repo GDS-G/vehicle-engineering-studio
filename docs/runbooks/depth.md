@@ -174,6 +174,8 @@ may do to them, and those that no other view confirms are in `concerns` with the
 
 **No warning does not mean that the view is straight.** In a calculation at 3.5 degrees with one of five marks
 wrong by 60 mm there was neither a correction nor a warning in 57 of 100 cases; with eight marks in 10.
+If too few marks tell the tilt within 15 mm at the side of the vehicle, every mark, step and ridge that
+rests on this view alone is in `concerns` with the reason `unchecked`. Its `error_mm` does not know of a tilt.
 
 - The correction needs to know where the edge lies across the vehicle. It takes that from the front, rear
   or top line of the same mark, or from the `depths` of a step. Otherwise give `depth_mm`, two project
@@ -188,6 +190,20 @@ wrong by 60 mm there was neither a correction nor a warning in 57 of 100 cases; 
   "error_degrees": 0.3, "source": "Measured by a person"}]`. It counts beside the marks.
 - The front view is taken as true. `end_view_degrees` estimates its own tilt from the same marks. It is
   only a hint, never corrected, and one wrong mark can make it up.
+
+##### Suggestions
+
+Art often shows few edges that one can name with certainty in both the side and the front view. If the tilt
+is stated or was found, the tool lists edges that would fit. `suggestions` holds, for a mark that is settled
+in only one of the two views, up to five level edges in the other view that lie where the mark must show,
+the best one first; `more` counts the rest. The check pictures show them in violet as `name 1?`.
+
+- Look at each edge in the picture. If it is the same edge, give the mark a line there:
+  `{"view": <view>, "points": <points>}`, copied from the suggestion.
+- **That it fits confirms nothing**: it was chosen because it fits. In a row of parts of one height all of
+  them fit. If you do not recognise the edge, leave the mark as it is.
+- Do not use suggestions to check the tilt itself. They would agree with any tilt that was stated.
+- Give `depth_mm` with the line if the place is known. Then fewer wrong edges fit.
 
 #### Rear views
 
@@ -264,7 +280,7 @@ which it can lie at all. Do not put it on the nearest surface.
 | `tangent` | The surface runs nearly along the direction of view there; take its depth from another view |
 | `far_side` | The mark lies on the outline of the far side; mark the edge of the near side |
 | `tilt` | The mark is in `left_out`: check whether both lines mean one edge. Otherwise the view is probably tilted: add marks, or a line in the front view |
-| `unchecked` | The height rests on the rear view alone, or the mark does not fit the other details there |
+| `unchecked` | The height rests on a rear view, or on a side view whose tilt nothing checks: add marks that another view shows too. Or the mark does not fit the other details in the rear view |
 | `conflict` | `shown_mm` is what this view gives, `preferred_mm` what the front view gives |
 | `unknown_direction`, `unknown_height` | A person decides whether a ridge is raised, and how high |
 | the others | As for `status` and `open` above |

@@ -16,7 +16,7 @@ from .check import draw_checks, draw_grids
 from .guided import Mark, Station
 from .marked import find_all
 from .match import DepthError, find_points
-from .result import Concern, Decision, DepthPoints, Name, Size, Sizes
+from .result import Concern, Decision, DepthPoints, Name, Size, Sizes, Suggestion
 from .ridges import Light, RidgeMark
 from .steps import StepMark
 from .tilt import StatedTilt
@@ -147,6 +147,16 @@ def in_file(concerns: list[Concern], pictures: list[PictureFile]) -> list[Concer
     ]
 
 
+def suggested_in_file(suggestions: list[Suggestion], pictures: list[PictureFile]):
+    corner = {p.view: p.box[:2] if p.box else (0, 0) for p in pictures}
+    return [
+        s.model_copy(
+            update={"points": [(c + corner[s.view][0], r + corner[s.view][1]) for c, r in s.points]}
+        )
+        for s in suggestions
+    ]
+
+
 def in_view(mark: Mark, pictures: list[PictureFile]) -> Mark:
     """The same mark, counted from the corner of each view's box instead of the file's."""
     corner, shift = moved(mark.name, pictures)
@@ -213,8 +223,13 @@ def run(path: Path, output: Path) -> DepthPoints:
             ridges,
             request.lights,
         )
-        found = found.model_copy(update={"concerns": in_file(found.concerns, request.pictures)})
-        checks = {view.name: draw_checks(view, marks, snaps, shown) for view in views}
+        proposed = found.suggestions
+        checks = {view.name: draw_checks(view, marks, snaps, shown, proposed) for view in views}
+        change = {
+            "concerns": in_file(found.concerns, request.pictures),
+            "suggestions": suggested_in_file(proposed, request.pictures),
+        }
+        found = found.model_copy(update=change)
     else:
         found = find_points(views, request.sizes, request.decisions, request.agreement_mm)
     source = {
