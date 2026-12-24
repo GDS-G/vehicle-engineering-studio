@@ -336,9 +336,10 @@ each of these steps VES compares the result with the inputs, without using anoth
   sideways because a face of another input often runs through an edge. Points that no
   other input can hold are left out.
 - Each point is inside or outside by counting surface crossings along a ray. The ray starts 1 mm behind the
-  point, because the kernel can miss a crossing at the very start. A difference counts only if a vote of 15 new rays repeats it.
-  Beside an edge of large curved faces the kernel lets one face reach up to 0.02 mm too far, and most rays can count wrong. So if the
-  15 rays disagree, 15 others decide, none of which has a hit outside its face.
+  point, because the kernel can miss a crossing at the very start. A difference counts only if a vote of 5 new rays repeats it.
+  Beside an edge of large curved faces the kernel lets a face reach up to 0.02 mm too far, or misses one or both faces, and most rays
+  can count wrong. So only rays without such an error vote: a whole line must cross the skin an even number of times, and no hit may
+  lie outside its face.
   The kernel's own solid classifier is no substitute: it cleared 318 of 319 wrong points on a known wrong ring cut. Points inside two result solids at once also count.
 - Any difference refuses the step with `boolean_mismatch`. Change the shapes slightly or build the
   part another way; the check makes a hard case safe, it does not solve it.

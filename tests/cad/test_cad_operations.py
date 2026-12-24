@@ -2435,3 +2435,55 @@ def test_slim_parts_can_be_measured(name):
     if name == "round rod":
         assert found["volume_mm3"] == pytest.approx(4000 * area_inside(oval(2, 2, 12)), rel=1e-6)
     assert found["valid"]
+
+
+def test_recess_across_the_sharp_line_between_two_lofts():
+    """The kernel misses both faces beside that line for four of ten rays from one sample point."""
+
+    def skin(name, lean):
+        sections = []
+        for x, width in zip((-1500, -750, 0, 750, 1500), (850, 890, 905, 895, 860), strict=True):
+            side = [
+                (width + lean * (z - 750) - ((z - 750) / 900) ** 2 * 40, z)
+                for z in (100, 400, 700, 1000, 1300)
+            ]
+            other = [(-y, z) for y, z in reversed(side)]
+            segments = [
+                {"kind": "spline", "through": side[1:-1], "to": side[-1]},
+                {"kind": "line", "to": other[0]},
+                {"kind": "spline", "through": other[1:-1], "to": other[-1]},
+                {"kind": "line", "to": side[0]},
+            ]
+            profile = {"kind": "curve", "start": side[0], "segments": segments}
+            place = {"translation_mm": (x, 0, 0), "rotation_xyzw": (0.5, 0.5, 0.5, 0.5)}
+            sections.append({"profile": profile, "placement": place})
+        return {"op": "loft", "id": name, "sections": sections}
+
+    points = []
+    for index in range(48):
+        turn = 2 * math.pi * index / 48 + math.pi / 4
+        points.append(
+            tuple(
+                round(size * math.copysign(abs(share) ** 0.5, share), 6)
+                for size, share in ((450, math.cos(turn)), (300, math.sin(turn)))
+            )
+        )
+    segments = []
+    for first in (0, 12, 24, 36):
+        part = [points[i % 48] for i in range(first + 1, first + 13)]
+        segments.append({"kind": "spline", "through": part[:-1], "to": part[-1]})
+    field = {
+        "op": "recess",
+        "id": "field",
+        "target": "body",
+        "depth": 12,
+        "rim_radius": 5,
+        "profile": {"kind": "curve", "start": points[0], "segments": segments},
+        "placement": {
+            "translation_mm": (0, 905, 850),
+            "rotation_xyzw": (math.sqrt(0.5), 0, 0, math.sqrt(0.5)),
+        },
+    }
+    cross = {"op": "intersect", "id": "body", "target": "low", "tools": ["up"]}
+    steps = [skin("low", 0.175), skin("up", -0.175), cross, field]
+    assert len(solids(*steps)) == 1

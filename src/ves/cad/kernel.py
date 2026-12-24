@@ -129,8 +129,9 @@ CHECK_MIN_FACE_POINTS = 4
 CHECK_EDGE_POINTS = 2
 CHECK_OFFSET_MM = 0.0137
 CHECK_RAY_START_MM = 1.0
-CHECK_CONFIRM_RAYS = 15
-CHECK_CLEAR_TRIES = 20
+CHECK_CONFIRM_RAYS = 5  # that show no error of the kernel
+CHECK_CLEAR_TRIES = 300
+CHECK_PLAIN_RAYS = 15
 CHECK_PAST_FACE_MM = 1e-4
 BEAD_POINTS = (33, 65, 129, 257)  # along each side; the first that is close enough
 BEAD_DEVIATION_MM = 0.0002  # between the skin and the edge of a bead, tried first
@@ -748,46 +749,59 @@ class _Probe:
         return sum(self._holds(rays, point, rng, count) for rays in self.parts)
 
     def _holds(self, rays, point, rng: random.Random, count: int) -> bool:
-        votes = sum(self._odd(rays, point, rng) for _ in range(count))
-        if 0 < votes < count:  # beside an edge most rays can be wrong
-            votes = sum(self._surely_odd(rays, point, rng) for _ in range(count))
-        return 2 * votes > count
+        if count == 1:
+            return self._odd(rays, point, rng)
+        votes = []
+        for _ in range(CHECK_CLEAR_TRIES):
+            odd = self._clearly_odd(rays, point, rng)
+            if odd is not None:
+                votes.append(odd)
+                if len(votes) == count:
+                    break
+        else:
+            if not votes:  # no better answer than that of most rays
+                votes = [self._odd(rays, point, rng) for _ in range(CHECK_PLAIN_RAYS)]
+        return 2 * sum(votes) > len(votes)
 
     @staticmethod
-    def _shoot(rays, point, rng: random.Random) -> list[int]:
-        """Send a ray in a random direction and return the numbers of the hits on its way."""
+    def _shoot(rays, point, rng: random.Random, start: float):
+        """Send a ray in a random direction."""
         for left in reversed(range(CHECK_RAY_TRIES)):
             direction = gp_Dir(*(rng.gauss(0, 1) for _ in range(3)))
             try:
-                # The kernel can miss a crossing at the very start of a ray, so start behind it.
-                rays.Perform(gp_Lin(gp_Pnt(*point), direction), -CHECK_RAY_START_MM, 1e7)
+                rays.Perform(gp_Lin(gp_Pnt(*point), direction), start, 1e7)
                 break
             except Standard_NullObject:  # rare, and tied to this direction
                 if not left:
                     raise
-        return [i for i in range(1, rays.NbPnt() + 1) if rays.WParameter(i) > 0]
+
+    @staticmethod
+    def _crossings(rays, start: float) -> int:
+        """How often the ray crosses the skin after the start. Two faces can share a crossing."""
+        hits = sorted(w for i in range(rays.NbPnt()) if (w := rays.WParameter(i + 1)) > start)
+        return sum(b - a > 1e-7 for a, b in zip([start - 1.0, *hits], hits, strict=False))
 
     @classmethod
-    def _odd(cls, rays, point, rng: random.Random, clear: bool = False) -> bool | None:
-        """Whether a ray crosses the skin an odd number of times; None if it had to be clear."""
-        numbers = cls._shoot(rays, point, rng)
-        if clear and any(_is_past_face(rays, i) for i in numbers):
-            return None
-        hits = sorted(rays.WParameter(i) for i in numbers)
-        return sum(b - a > 1e-7 for a, b in zip([-1.0, *hits], hits, strict=False)) % 2 == 1
+    def _odd(cls, rays, point, rng: random.Random) -> bool:
+        # The kernel can miss a crossing at the very start of a ray, so start behind it.
+        cls._shoot(rays, point, rng, -CHECK_RAY_START_MM)
+        return cls._crossings(rays, 0.0) % 2 == 1
 
     @classmethod
-    def _surely_odd(cls, rays, point, rng: random.Random) -> bool:
-        """The same for a ray without a false hit.
+    def _clearly_odd(cls, rays, point, rng: random.Random) -> bool | None:
+        """The same, but None for a ray that shows an error of the kernel.
 
-        Beside an edge of curved faces the kernel lets one face reach up to 0.02 mm too far, and can
-        miss the other one there. Most rays from a point close to such an edge then count wrong.
+        Beside an edge of curved faces the kernel lets a face reach up to 0.02 mm too far, or misses
+        one or both faces there. Most rays from a point close to such an edge can then count wrong.
+        A whole line crosses a closed skin an even number of times, so an odd count shows a miss.
         """
-        for _ in range(CHECK_CLEAR_TRIES):
-            odd = cls._odd(rays, point, rng, clear=True)
-            if odd is not None:
-                return odd
-        return cls._odd(rays, point, rng)
+        cls._shoot(rays, point, rng, -1e7)
+        if cls._crossings(rays, -math.inf) % 2 == 1:
+            return None
+        near = [i for i in range(1, rays.NbPnt() + 1) if rays.WParameter(i) > -CHECK_RAY_START_MM]
+        if any(_is_past_face(rays, i) for i in near):
+            return None
+        return cls._crossings(rays, 0.0) % 2 == 1
 
 
 def _is_past_face(rays, i: int) -> bool:
