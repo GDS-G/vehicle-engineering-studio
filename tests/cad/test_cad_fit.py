@@ -607,6 +607,95 @@ def test_line_with_waves_is_not_smooth():
     assert 0.1 < wavy.deepest_dent.value < 0.4
 
 
+def leaning_door(lean, bow=0.0, dent=0.0, rounds=0.0):
+    """A door cut along one direction out of a crowned skin that leans away from it.
+
+    Its long upper edge is straight, bulges by `bow`, or has a dent of 60 mm in the middle.
+    """
+    from build123d import Axis, Cylinder, Face, Line, Plane, Pos, Rot, Spline, Wire, extrude
+    from build123d import ThreePointArc as Arc
+
+    cut = Plane.XY.rotated((lean, 0, 0))
+
+    def outline(off):
+        def high(x):
+            inward = dent * math.cos(math.pi * x / 60) ** 2 if abs(x) < 30 else 0
+            return 100 + off + bow * (1 - (x / 110) ** 2) - inward
+
+        w, r = 150 + off, 40 + off
+        upper = [(x, high(x)) for x in range(110, -111, -2)]
+        upper = Spline(*upper) if bow or dent else Line(upper[0], upper[-1])
+
+        def corner(x, y, one, other):
+            middle = (x * (110 + r * math.sqrt(0.5)), y * (60 + r * math.sqrt(0.5)))
+            return Arc(one, middle, other)
+
+        h = 100 + off
+        edges = [
+            Line((-110, -h), (110, -h)),
+            corner(1, -1, (110, -h), (w, -60)),
+            Line((w, -60), (w, 60)),
+            corner(1, 1, (w, 60), (110, h)),
+            upper,
+            corner(-1, 1, (-110, h), (-w, 60)),
+            Line((-w, 60), (-w, -60)),
+            corner(-1, -1, (-w, -60), (-110, -h)),
+        ]
+        return extrude(cut.offset(-200) * Face(Wire(edges)), 400)
+
+    skin = Pos(0, 0, -1500) * Rot(90, 0, 0) * (Cylinder(1500, 900) - Cylinder(1460, 900))
+    parts = [part.solids().sort_by(Axis.Z)[-1] for part in (skin - outline(3), skin & outline(0))]
+    if rounds:
+        top = max(parts[1].faces(), key=lambda f: (f.normal_at().Z > 0.8, f.center().Z))
+        parts[1] = parts[1].fillet(rounds, top.outer_wire().edges()).solid()
+    return parts
+
+
+@pytest.mark.parametrize("lean", [0, 20, -35])
+def test_line_cut_straight_through_a_leaning_skin_has_no_dent(lean):
+    """In the skin itself such an edge is bent by up to 2.7 mm, which used to count as a dent."""
+    for shape in ({}, {"bow": 1.5}, {"rounds": 2}):
+        line = line_of(*leaning_door(lean, **shape), step_mm=20)
+        assert "dent" not in kinds(line)
+        assert line.deepest_dent is None or line.deepest_dent.value < 0.01
+
+
+@pytest.mark.parametrize("lean", [0, 20, -35])
+def test_dent_in_a_line_is_found_however_the_skin_leans(lean):
+    line = line_of(*leaning_door(lean, dent=0.2), step_mm=20)
+    assert "dent" in kinds(line)
+    # Seen from the skin. The hollow part of the dent is about half as deep as the whole.
+    assert 0.1 < line.deepest_dent.value < 0.15
+    assert abs(line.deepest_dent.at_mm[0]) < 5
+    small = line_of(*leaning_door(lean, dent=0.04), step_mm=20)
+    assert "dent" not in kinds(small) and small.deepest_dent.value > 0.015
+
+
+def test_a_kink_between_straight_pieces_is_not_a_dent_too():
+    """A bend to the inside in straight pieces of 25 mm, 3 degrees each, as traced lines have."""
+    from build123d import Plane, Polygon, extrude
+
+    points, way = [(-100.0, 0.0)], -9.0
+    for _ in range(7):
+        x, y = points[-1]
+        points.append((x + 25 * math.cos(math.radians(way)), y + 25 * math.sin(math.radians(way))))
+        way += 3
+
+    def block(*corners):
+        flat = Polygon(*corners, align=None)
+        return extrude(Plane.XY.offset(-20) * flat, 20, dir=(0, 0, 1))
+
+    x = points[-1][0]
+    door = block(*points, (x, -200), (-100, -200)).solid()
+    raised = [(a, b + 3) for a, b in points]
+    hole = [(-103, raised[0][1]), *raised, (x + 3, raised[-1][1]), (x + 3, -203), (-103, -203)]
+    plate = (block((-300, -300), (300, -300), (300, 300), (-300, 300)) - block(*hole)).solid()
+    line = line_of(plate, door, corners=4, step_mm=20)
+    assert kinds(line) == {"kink"}
+    assert line.sharpest_kink.value == pytest.approx(3, abs=0.01)
+    assert line.deepest_dent is None or line.deepest_dent.value < 1e-6
+
+
 def test_line_finds_a_narrow_burr():
     from build123d import Box, Pos
 
