@@ -1,6 +1,7 @@
 """Side pictures that look slightly down: how far, and what that does to the heights."""
 
 import json
+import tracemalloc
 from functools import cache
 
 import pytest
@@ -11,13 +12,16 @@ pytest.importorskip("PIL", reason="Depth needs the cad extra")
 
 from parts import scene  # noqa: E402
 from PIL import Image  # noqa: E402
+from scipy import ndimage  # noqa: E402
 
 from ves.depth.guided import Mark, MarkLine  # noqa: E402
 from ves.depth.marked import find_all  # noqa: E402
 from ves.depth.match import DepthError, fit  # noqa: E402
 from ves.depth.request import run  # noqa: E402
 from ves.depth.result import DepthPoints, Sizes  # noqa: E402
+from ves.depth.snap import Edges  # noqa: E402
 from ves.depth.steps import DepthLine, StepMark  # noqa: E402
+from ves.depth.suggest import level_pieces  # noqa: E402
 from ves.depth.tilt import Seen, StatedTilt, find_tilt  # noqa: E402
 from ves.depth.views import FRAMES  # noqa: E402
 
@@ -230,3 +234,120 @@ def test_where_the_zero_of_a_picture_lies_is_no_size_difference():
     axis = fit(2, (-650.0, 650.0), (150.0, 1450.0), "written")
     assert (axis.longer, axis.difference) == (0.0, 800.0)
     assert fit(2, (-690.0, 688.0), (150.0, 1450.0), "written").longer == pytest.approx(78)
+
+
+def alone(tilt, view):
+    """Each mark with its line in this view only."""
+    found = []
+    for one in marks(tilt):
+        lines = [line for line in one.lines if line.view == view]
+        found += [one.model_copy(update={"lines": lines, "mirror": None})] if lines else []
+    return found
+
+
+def lies_on(suggestion, line):
+    """Whether a mark is on the suggested edge: it is drawn a few pixels beside the true one."""
+    (left, row), (right, other) = suggestion.points
+    column, rough = np.mean(line.points, axis=0)
+    return left - 5 <= column <= right + 5 and abs((row + other) / 2 - rough) <= 6
+
+
+@pytest.mark.parametrize(("view", "other", "least"), [("left", "front", 5), ("front", "left", 6)])
+def test_a_stated_tilt_suggests_where_another_view_shows_a_mark(view, other, least):
+    given, truth = alone(3.5, view), {m.name: m for m in marks(3.5)}
+    stated = [StatedTilt(view="left", degrees=3.5, error_degrees=0.3, source="test")]
+    points, _, _ = find_all(pictures(3.5), given, [], SIZES, 3.0, stated=stated)
+    right = 0
+    for one in given:
+        listed = [s for s in points.suggestions if s.name == one.name]
+        assert len(listed) <= 5 and {s.view for s in listed} <= {other}
+        assert all(abs(s.difference_mm) <= 2 * s.error_mm for s in listed)
+        line = next((v for v in truth[one.name].lines if v.view == other), None)
+        right += bool(line and any(lies_on(s, line) for s in listed[:2]))
+    assert right >= least
+    # Nothing was used: without a line the mark shows in one view as before.
+    assert all([line.view for line in m.lines] == [view] for m in points.marks)
+    assert points.tilts[0].compared == []
+
+
+def test_without_a_known_tilt_nothing_is_suggested_and_heights_are_unchecked():
+    points, _, _ = find_all(pictures(0.0), alone(0.0, "left"), [], SIZES, 3.0)
+    assert (points.tilts, points.suggestions) == ([], [])
+    unchecked = {c.name for c in points.concerns if c.reason == "unchecked"}
+    assert unchecked == {m.name for m in points.marks if m.z_mm is not None} != set()
+    both_views, _, _ = find_all(pictures(0.0), marks(0.0), [], SIZES, 3.0)
+    assert not [c for c in both_views.concerns if c.reason == "unchecked"]
+
+
+def test_a_suggestion_can_be_given_back_as_a_line(tmp_path):
+    """Its points count in the pixels of the file, also with a box."""
+    entries = []
+    for view in pictures(3.5):
+        grey = (np.pad(view.picture, ((7, 0), (11, 0)), mode="edge") * 255).round()
+        Image.fromarray(grey.astype(np.uint8)).save(tmp_path / f"{view.name}.png")
+        rows, columns = grey.shape
+        entries.append(
+            dict(view=view.name, file=f"{view.name}.png", mm_per_pixel=view.mm_per_pixel,
+                 box=(11, 7, columns, rows), centre_mm=view.centre_mm)
+        )  # fmt: skip
+    mark_ = next(m for m in alone(3.5, "left") if m.name == "fender-near").model_dump(mode="json")
+    mark_["lines"][0]["points"] = [(c + 11, r + 7) for c, r in mark_["lines"][0]["points"]]
+    request = {
+        "purpose": "synthetic_test", "pictures": entries, "sizes": SIZES.model_dump(),
+        "agreement_mm": 3.0, "marks": [mark_],
+        "tilts": [{"view": "left", "degrees": 3.5, "error_degrees": 0.3, "source": "test"}],
+    }  # fmt: skip
+    path = tmp_path / "request.json"
+    path.write_text(json.dumps(request), "utf-8")
+    first = run(path, tmp_path / "first").suggestions[0]
+    mark_["lines"].append({"view": first.view, "points": first.points})
+    path.write_text(json.dumps(request), "utf-8")
+    found = run(path, tmp_path / "second")
+    assert {v.view: v.status for v in found.marks[0].lines} == {
+        "left": "snapped",
+        "front": "snapped",
+    }
+    assert found.marks[0].z_mm == pytest.approx(640, abs=8)
+    assert found.suggestions == []
+
+
+def test_a_rough_painting_does_not_take_all_the_memory():
+    """Its texture has far more edges than any drawing, and all of them are compared."""
+    random = np.random.default_rng(0)
+    rough = ndimage.gaussian_filter(random.normal(0, 1, (1200, 2400)), 1.2)
+    edges = Edges(np.clip(0.5 + 0.12 * rough / rough.std(), 0, 1))
+    tracemalloc.start()
+    pieces = level_pieces(edges)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert 5000 < len(pieces) <= 20_000
+    assert peak < 0.5e9  # Comparing each piece with every other one takes several times that.
+
+
+def test_a_stated_tilt_with_a_large_error_checks_nothing():
+    """The view looks 3.5 degrees down, so heights are up to 66 mm off."""
+    given = alone(3.5, "left")
+    for error, checked in ((0.3, True), (2.0, False), (15.0, False)):
+        stated = StatedTilt(view="left", degrees=0.0, error_degrees=error, source="test")
+        points, _, _ = find_all(pictures(3.5), given, [], SIZES, 3.0, stated=[stated])
+        unsafe = {c.name for c in points.concerns if c.reason in ("unchecked", "tilt")}
+        known = {m.name for m in points.marks if m.z_mm is not None}
+        assert known and unsafe == (set() if checked else known)
+        assert checked or points.suggestions == []
+
+
+def test_a_mark_in_both_side_views_gets_each_suggestion_once():
+    views = scene(BOXES, {}, names=("top", "left", "front", "right"))
+    given = next(m for m in alone(0.0, "left") if m.name == "cabin")
+    columns = views[3].picture.shape[1]
+    across = [(columns - 1 - c, r) for c, r in given.lines[0].points]
+    given = given.model_copy(
+        update={"lines": [*given.lines, MarkLine(view="right", points=across)]}
+    )
+    stated = [
+        StatedTilt(view=v, degrees=0.0, error_degrees=0.3, source="test") for v in ("left", "right")
+    ]
+    points, _, _ = find_all(views, [given], [], SIZES, 3.0, stated=stated)
+    assert [v.z_mm is not None for v in points.marks[0].lines] == [True, True]
+    listed = [tuple(s.points) for s in points.suggestions]
+    assert 1 <= len(listed) == len(set(listed)) <= 5

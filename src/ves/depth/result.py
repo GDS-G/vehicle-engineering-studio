@@ -310,8 +310,8 @@ class Concern(Contract):
         # Seen nearly edge-on; on the outline that belongs to the far side; a mark that does not fit
         # the tilt of the others, or a height from a view whose tilt is likely but not corrected.
         "tangent", "far_side", "tilt",
-        # A height that only a rear view shows, which fewer than three agreeing details check, or a
-        # mark that does not fit the others there.
+        # A height that rests on a side view whose tilt nothing checks, or on a rear view that fewer
+        # than three agreeing details check. Or a mark that does not fit the others there.
         "unchecked",
     ]  # fmt: skip
     # For an unknown depth or distance: between which project coordinates it can lie at all.
@@ -399,6 +399,23 @@ class Shift(Contract):
     corrected: bool  # Whether the heights in this result are corrected for it.
 
 
+class Suggestion(Contract):
+    """An edge in another picture that may show the same thing as a mark. It was not used.
+
+    It was chosen because its height fits the tilt, so the fit alone confirms nothing. Whoever
+    recognises the edge in the picture gives the mark a line with these points.
+    """
+
+    name: Slug  # The mark.
+    view: Name  # Where the edge is, not where the mark is.
+    points: list[tuple[float, float]]  # Both ends in the pixels of the file.
+    axis: Literal["x", "y"]
+    range_mm: Range  # Where it lies along that axis.
+    difference_mm: Coordinate  # Its height without the one that the mark demands there.
+    error_mm: Size
+    more: Annotated[int, Field(ge=0)]  # Edges that fit too, but are not listed.
+
+
 class DepthPoints(Contract):
     """Project frame of ADR-002, millimetres. Everything not listed as a level is unknown."""
 
@@ -412,4 +429,5 @@ class DepthPoints(Contract):
     tilts: list[Tilt] = []
     shifts: list[Shift] = []
     ridges: list[Ridge] = []
+    suggestions: list[Suggestion] = []
     concerns: list[Concern] = []  # Everything about marks, steps and ridges that is not settled.

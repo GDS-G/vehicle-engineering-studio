@@ -253,6 +253,13 @@ to take the background disagree, the direction stays open.
 A tilt that is likely but rests on too few marks corrects nothing. What it may do to a height is part of
 the stated error, and a height that no other view confirms is listed.
 
+### Suggested edges
+
+The lead found only two edges on real art that both the side and the front view show for certain. So the
+tool searches the other view for level edges at the height that a mark demands there under the known tilt.
+These are only listed and drawn, never used: every one of them fits by selection, so using them would
+confirm whatever tilt was stated. Without a known tilt nothing is suggested.
+
 ### Rear views
 
 On real art the rear view read the tail far too low. Its lowest line belonged to a part farther ahead, so

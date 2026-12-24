@@ -55,9 +55,11 @@ def find_concerns(points: DepthPoints, marks, steps, ridges, fitted) -> list[Con
     def suspected(view):
         """Why a height that rests on this view alone is not safe."""
         tilt = fitted[view].tilt
-        if view == "rear":
+        if view in ("left", "right") and tilt and tilt.suspected:
+            return "tilt"
+        if view in ("left", "right", "rear"):
             return None if tilt and tilt.checked else "unchecked"
-        return "tilt" if tilt and tilt.suspected else None
+        return None
 
     def front(pairs):
         """The front view counts where pictures disagree."""
@@ -122,8 +124,9 @@ def find_concerns(points: DepthPoints, marks, steps, ridges, fitted) -> list[Con
             add(name, "mark", shift.view, rough_lines[name, shift.view], "unchecked")
     for mark, result in zip(marks, points.marks, strict=True):
         known = [line.view for line in result.lines if line.z_mm is not None]
-        if len(known) == 1 and (reason := suspected(known[0])):  # No other view shows it.
-            add(mark.name, "mark", known[0], rough_lines[mark.name, known[0]], reason)
+        reasons = [suspected(view) for view in known]
+        if reasons and all(reasons):  # No safe view shows it.
+            add(mark.name, "mark", known[0], rough_lines[mark.name, known[0]], reasons[0])
     for step, result in zip(steps, points.steps, strict=True):
         if result.outline and (reason := suspected(step.view)):
             add(step.name, "step", step.view, step.outline, reason)

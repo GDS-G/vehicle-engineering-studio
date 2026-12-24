@@ -7,6 +7,7 @@ from .guided import fit_marked, measure_marks, snap_marks, straighten
 from .match import DepthError
 from .ridges import find_ridges
 from .steps import find_steps
+from .suggest import find_suggestions
 
 
 def find_all(
@@ -32,4 +33,5 @@ def find_all(
     pressed, more = find_ridges(ridges, lights, fitted, edges, agreement_mm)
     points = points.model_copy(update={"steps": found, "ridges": pressed})
     concerns = find_concerns(points, marks, steps, ridges, fitted)
-    return points.model_copy(update={"concerns": concerns}), snaps, shown + more
+    change = {"concerns": concerns, "suggestions": find_suggestions(marks, snaps, fitted, edges)}
+    return points.model_copy(update=change), snaps, shown + more

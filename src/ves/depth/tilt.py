@@ -30,6 +30,7 @@ ART = 5.0  # Millimetres, one standard deviation: ends of the part are never exa
 # Where the ends of the outline lie, as a share of half the width: usual place and one standard
 # deviation. Tyres and sills reach nearly the full width, but not every part has some.
 LOWER, UPPER = (0.7, 0.3), (0.5, 0.3)
+UNSURE = 15.0  # Millimetres; a height less certain than this does not check another view.
 CENTRAL = 0.1  # Share of the width; what lies nearer to the middle plane is on neither side.
 
 
@@ -124,6 +125,15 @@ class Tilt:
         change = [(true(self.values + d) - value) / d.sum() for d in np.diag(steps)]
         square = sum(change[i] * change[j] * self.spread[i, j] for i in range(3) for j in range(3))
         return value, np.sqrt(np.maximum(square, 0) + (self.values[2] * spread) ** 2)
+
+    @property
+    def checked(self) -> bool:
+        """Whether it is known well enough how far the view is tilted, straight ones included.
+
+        A stated tilt counts by its error too: "straight, give or take 5 degrees" tells nothing.
+        """
+        reach = np.sqrt(self.spread[2, 2]) * (self.y[1] - self.y[0]) / 2
+        return self.corrected or bool(reach <= UNSURE)
 
     @property
     def suspected(self) -> bool:
@@ -237,7 +247,6 @@ def paper_beyond(picture: np.ndarray, points: np.ndarray, slope: float) -> bool:
     return bool(above > below if slope > 0 else below > above)
 
 
-def toward(view: str, low: float, high: float) -> tuple[float, float]:
-    """A range of project coordinates, counted toward the viewer of a view."""
-    sign = FRAMES[view][2][1]
-    return tuple(sorted((sign * low, sign * high)))
+def toward(view: str, low, high) -> tuple:
+    """A range of project coordinates, or many, counted toward the viewer of a view."""
+    return (low, high) if FRAMES[view][2][1] > 0 else (-high, -low)
