@@ -1966,9 +1966,7 @@
       ],
       "active_claim": true,
       "claim_id": "CLAIM-VES-0041-CLAUDE-2026-12-24",
-      "permitted_paths": [
-        "docs/development/integration-notes.md"
-      ],
+      "permitted_paths": [],
       "protected_paths": [],
       "next_action": "Merge the current parents, run CI once, merge into main, then update all parents. No edits of its own."
     }
