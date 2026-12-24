@@ -1094,7 +1094,9 @@
         "src/ves/cad/worker.py",
         "tests/cad/test_cad_recipes.py",
         "tests/cad/test_cad_jobs.py",
-        "src/ves/cad/fit_kernel.py"
+        "src/ves/cad/fit_kernel.py",
+        "contracts/foundation-v1.json",
+        "apps/desktop/src/contracts.gen.ts"
       ],
       "protected_paths": [
         "uv.lock",
@@ -1675,7 +1677,11 @@
         "apps/desktop/src/ProjectBrowser.tsx",
         "apps/desktop/src/kept.ts",
         "apps/desktop/src/kept.test.ts",
-        "apps/desktop/src/Settings.tsx"
+        "apps/desktop/src/Settings.tsx",
+        "apps/desktop/src/BuildRules.tsx",
+        "apps/desktop/src/RulesReport.tsx",
+        "apps/desktop/scripts/native-smoke.mjs",
+        "apps/desktop/src-tauri/"
       ],
       "protected_paths": [
         "uv.lock",
@@ -1713,7 +1719,6 @@
       "permitted_paths": [
         "src/ves/rule_job.py",
         "tests/test_rule_job.py",
-        "contracts/foundation-v1.json",
         "src/ves/contracts.py",
         "src/ves/jobs.py",
         "src/ves/process.py",
@@ -1724,7 +1729,6 @@
         "src/ves/capabilities.py",
         "src/ves/backup.py",
         "src/ves/vehicle_job.py",
-        "apps/desktop/src/contracts.gen.ts",
         "apps/desktop/scripts/studio.mjs",
         "tests/test_core.py",
         "tests/test_jobs.py",
@@ -1863,10 +1867,8 @@
         ".github/workflows/windows-package.yml",
         "tools/package/",
         "docs/runbooks/install.md",
-        "apps/desktop/src-tauri/",
         "apps/desktop/sidecar/",
         "apps/desktop/scripts/native-build.mjs",
-        "apps/desktop/scripts/native-smoke.mjs",
         "apps/desktop/scripts/window.mjs",
         "apps/desktop/scripts/package-smoke.mjs"
       ],

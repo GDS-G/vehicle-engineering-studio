@@ -1,0 +1,169 @@
+"""The job that checks the parts of a finished vehicle build against the build rules. See ADR 012.
+
+ves.buildrules measures and judges. This hands it the files of the build, with the rules as they
+were at submission, and reads the report back. A rule that is not met never fails the job.
+"""
+
+from __future__ import annotations
+
+import json
+import tempfile
+from pathlib import Path
+from uuid import UUID
+
+from pydantic import ValidationError
+
+from ves.assembly import Contract
+from ves.buildrules.book import Book, Deviation
+from ves.buildrules.report import RuleReport, RuleResult
+from ves.buildrules.subject import Subject
+from ves.contracts import (
+    AcceptDeviation,
+    BuildRulesReport,
+    Job,
+    NumberedFinding,
+    RuleFindings,
+    RuleSummary,
+)
+from ves.rule_store import DEVIATION, RULE, RuleStore
+from ves.service import DomainError, validation_reasons
+
+JOB_TYPE = "build-rules-check"
+SUBJECT, REPORT = "subject.json", "rule-report.json"
+
+
+class BuildRulesParams(Contract):
+    """A vehicle-build job of the same project that succeeded."""
+
+    build_job_id: UUID
+
+
+def freeze(params: BuildRulesParams, db, project_id: str) -> dict:
+    """What the worker gets: the files of the build and the rules as they are now."""
+    row = db.execute(
+        "SELECT job_type,status,artifacts,base_revision FROM jobs WHERE id=? AND project_id=?",
+        (str(params.build_job_id), project_id),
+    ).fetchone()
+    if row is None:
+        raise DomainError("not_found", "The project has no such vehicle build", 404)
+    if row[:2] != ("vehicle-build", "succeeded"):
+        raise DomainError("no_finished_build", "This job is not a finished vehicle build", 409)
+    files = {a["name"]: a["artifact_id"] for a in json.loads(row[2] or "[]")}
+    if SUBJECT not in files:
+        message = "This build does not say what its parts are. Build the vehicle again"
+        raise DomainError("no_part_list", message, 409)
+    kept, _, unreadable = RuleStore._read(db)
+    book = Book(rules=kept[RULE], deviations=kept[DEVIATION])
+    return {
+        "files": files,
+        "revision": row[3],
+        "book": book.model_dump(mode="json"),
+        "unreadable": unreadable,
+    }
+
+
+def check(context) -> dict:
+    """Worker."""
+    from ves.buildrules.check import check_build
+    from ves.cad.report import CadError
+    from ves.jobs import JobFailure
+
+    given = context.frozen
+    try:
+        subject = Subject.model_validate_json(context.artifact(given["files"][SUBJECT]))
+        book = Book.model_validate(given["book"])
+    except ValidationError as error:
+        raise JobFailure("invalid_input", validation_reasons(error)) from error
+    except DomainError as error:
+        raise JobFailure(error.code, error.message) from error
+    context.progress("Checking the parts against the build rules", 0, 1)
+    with tempfile.TemporaryDirectory(dir=context.output.parent, ignore_cleanup_errors=True) as name:
+        for part in subject.parts:
+            # A name that the build does not have stays away, and the report says so.
+            if found := given["files"].get(part.file):
+                try:
+                    (Path(name) / part.file).write_bytes(context.artifact(found))
+                except DomainError as error:
+                    raise JobFailure(error.code, f"{part.file}: {error.message}") from error
+        try:
+            report = check_build(subject, Path(name), book, timeout_s=context.timeout_s)
+        except CadError as error:
+            raise JobFailure(error.code, error.message) from error
+    context.output.mkdir()
+    (context.output / REPORT).write_text(report.model_dump_json(), encoding="utf-8")
+    return {
+        "build_job_id": str(context.params.build_job_id),
+        "build_revision": given["revision"],
+        "vehicle": report.vehicle,
+        "counts": report.counts(),
+        "unreadable": given["unreadable"][:100],
+    }
+
+
+# --- Reading the report --------------------------------------------------------------------------
+
+
+def load(jobs, job_id: UUID) -> tuple[Job, RuleReport]:
+    job = jobs.get(job_id)
+    if job.job_type != JOB_TYPE:
+        raise DomainError("not_a_rule_check", f"A job of type {job.job_type} checks no rules")
+    if job.status != "succeeded":
+        raise DomainError("no_report", f"This check has no report. It is {job.status}", 409)
+    file = jobs.artifact(job_id, REPORT)
+    try:
+        return job, RuleReport.model_validate_json(b"".join(file))
+    except ValidationError as error:
+        raise DomainError(
+            "report_unreadable", "The report comes from another build of VES"
+        ) from error
+    finally:
+        file.close()
+
+
+def summary(result: RuleResult) -> RuleSummary:
+    def count(status):
+        return sum(f.status == status for f in result.findings)
+
+    return RuleSummary(
+        rule_id=result.rule_id,
+        version=result.version,
+        text=result.text,
+        proposed=result.proposed,
+        limits_basis=result.limits_basis,
+        status=result.status,
+        met=count("met"),
+        not_met=count("not_met"),
+        accepted=sum(f.accepted is not None for f in result.findings),
+        not_checked=count("not_checked"),
+    )
+
+
+def overview(jobs, job_id: UUID) -> BuildRulesReport:
+    job, report = load(jobs, job_id)
+    return BuildRulesReport(
+        job_id=job_id, rules=[summary(result) for result in report.results], **job.report
+    )
+
+
+def findings(jobs, job_id: UUID, rule_id: str, limit: int) -> RuleFindings:
+    """What is open comes first. The number of a finding is its place in the report."""
+    _, report = load(jobs, job_id)
+    result = next((r for r in report.results if r.rule_id == rule_id), None)
+    if result is None:
+        raise DomainError("not_found", "The report has no such rule", 404)
+    order = ("not_met", "not_checked", "met")
+    numbered = sorted(
+        enumerate(result.findings),
+        key=lambda n: (n[1].accepted is not None, order.index(n[1].status)),
+    )
+    return RuleFindings(
+        rule=summary(result),
+        findings=[NumberedFinding(number=n, finding=f.model_dump()) for n, f in numbered[:limit]],
+        not_listed=max(0, len(numbered) - limit),
+    )
+
+
+def accept(jobs, rules: RuleStore, project_id: UUID, request: AcceptDeviation) -> Deviation:
+    """The finding comes from the stored report and never from the client."""
+    _, report = load(jobs, request.job_id)
+    return rules.accept(project_id, report, request)

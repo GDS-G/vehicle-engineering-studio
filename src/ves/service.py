@@ -22,7 +22,10 @@ from pydantic import ValidationError
 
 from ves.assembly import Assembly, Finding, inspect_assembly
 from ves.contracts import (
+    Activity,
+    ActivityList,
     Artifact,
+    Asker,
     Checkpoint,
     Command,
     CommandResult,
@@ -93,13 +96,24 @@ TABLES = """
     CREATE TABLE IF NOT EXISTS drawing_views (
         project_id TEXT NOT NULL REFERENCES projects(id), view TEXT NOT NULL,
         sha256 TEXT, place TEXT, version INTEGER NOT NULL, PRIMARY KEY(project_id, view));
+    CREATE TABLE IF NOT EXISTS activity (
+        id INTEGER PRIMARY KEY, at TEXT NOT NULL, action TEXT NOT NULL, by TEXT NOT NULL,
+        project_id TEXT, subject TEXT NOT NULL, size_bytes INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS build_rules (
         kind TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL, data TEXT NOT NULL,
         key TEXT UNIQUE NOT NULL, request TEXT NOT NULL, created_at TEXT NOT NULL,
         PRIMARY KEY(kind, id, version))
 """
 # Added within version 3. Older builds ignore them, and opening a store adds them.
-ADDED_TABLES = {"revision_log", "settings", "drawings", "drawing_views", "build_rules"}
+ADDED_TABLES = {
+    "revision_log",
+    "settings",
+    "drawings",
+    "drawing_views",
+    "activity",
+    "build_rules",
+}
+ACTIVITIES = 10_000
 
 
 # Receipts name the command behind each older revision. Nothing recorded its time. Every lookup uses
@@ -126,6 +140,18 @@ def stored_name(create_request: bytes) -> str | None:
         return CreateProject.model_validate_json(create_request).name
     except ValidationError:
         return None
+
+
+def record_activity(
+    db, action: str, by: Asker, project_id: str | None, subject: str, size_bytes: int
+):
+    """Part of the caller's transaction. It names no file: names of deleted drawings must go."""
+    fields = (now(), action, by, project_id, subject, size_bytes)
+    last = db.execute(
+        "INSERT INTO activity (at,action,by,project_id,subject,size_bytes) VALUES (?,?,?,?,?,?)",
+        fields,
+    ).lastrowid
+    db.execute("DELETE FROM activity WHERE id<=?", (last - ACTIVITIES,))
 
 
 def page_size(limit: int) -> int:
@@ -538,6 +564,28 @@ class ProjectService:
                 (str(project_id), head[0] + 1 if before is None else before, page_size(limit)),
             ).fetchall()
         return [RevisionSummary(revision=r, operation=o, created_at=t) for r, o, t in rows]
+
+    def activity(self, project_id: UUID | None = None, limit: int = 100) -> ActivityList:
+        """What AI clients read and what was deleted, newest first."""
+        texts = ("a.at", "a.action", "a.by", "a.project_id", "a.subject", "d.name")
+        with self._connect() as db:
+            rows = db.execute(
+                f"""SELECT {",".join(f"CAST({t} AS BLOB)" for t in texts)},a.size_bytes
+                    FROM activity a LEFT JOIN drawings d ON d.project_id=a.project_id
+                    AND d.sha256=a.subject AND d.state='kept'
+                    WHERE ? IS NULL OR a.project_id=? ORDER BY a.id DESC LIMIT ?""",
+                (*[project_id and str(project_id)] * 2, page_size(limit)),
+            ).fetchall()
+        entries, unreadable = [], 0
+        for *row, size in rows:
+            try:
+                at, action, by, project, subject, name = (t and t.decode() for t in row)
+                entry = {"at": at, "action": action, "by": by, "project_id": project}
+                entry |= {"subject": subject, "name": name, "size_bytes": size}
+                entries.append(Activity.model_validate(entry))
+            except ValueError:
+                unreadable += 1
+        return ActivityList(entries=entries, unreadable=unreadable)
 
     def inspect(self, project_id: UUID, revision: int | None = None) -> list[Finding]:
         snapshot = self.get_project(project_id, revision)

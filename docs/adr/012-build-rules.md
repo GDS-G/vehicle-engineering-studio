@@ -48,6 +48,13 @@ Without its place a rule is `not_checked`. Places are never guessed.
 | S6 | `valid_solid` | One closed, valid solid for each part | Nothing more |
 
 Parts that overlap in several places have a finding for each place, so that an accepted overlap cannot hide a new one.
+The same goes for each stretch of a seam that is too narrow or too wide, with its length, and for each dent or kink of an
+edge. A stretch that has grown by more than 50 mm is reported again. A stretch is known by its middle and
+its length, because its worst place can jump to the other end after a tiny change.
+
+An edge on a skin that curves bends in space even if it was cut straight. S2 therefore looks at each dent from up to 45
+degrees to both sides. If the edge is straight within the limit from one of them, the dent is `not_checked` with its value
+and its place. A dent that shows from every side is `not_met`. The limit stays as it is.
 Pieces within 50 mm of a larger one count as one place with it, and one accepted deviation covers one finding. The doors
 cannot be named as parts of a pillar.
 

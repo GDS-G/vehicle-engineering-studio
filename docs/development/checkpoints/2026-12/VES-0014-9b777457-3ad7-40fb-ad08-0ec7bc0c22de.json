@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": [
+    "W215-1: the Foundation job is no longer skipped for closed pull requests, because GitHub counts a skipped job as passed; a text edit after a merge no longer cancels a run."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 4d8ffa1d74473144185771b7171552da883e8134",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "Text edits of closed pull requests start a run again; avoid them while tests are waiting."
+  ],
+  "next_action": "Take it into main with the next combined run.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "9b777457-3ad7-40fb-ad08-0ec7bc0c22de",
+  "timestamp_utc": "2026-12-24T20:29:00.249837+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "e661d711f9ece9f1729ab569233fc8aff7b37a09",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    ".github/workflows/foundation.yml"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

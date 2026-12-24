@@ -1,0 +1,35 @@
+{
+  "task_id": "VES-0039",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "The test of the Windows package now requires that the finished sample car appears in the view by itself, and takes its picture then.",
+  "design_refs": [
+    "Order of the lead for VES-0039",
+    "Finding D203-1, fixed in PR 204"
+  ],
+  "tests": [
+    {
+      "command": "node scripts/package-smoke.mjs on Linux, with a copy of the packaged program outside the repository",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "With the window at 5e34622: sample car built in 284 s, appeared without a press, picture checked by eye. Not repeated with the later commits of PR 204."
+    }
+  ],
+  "risks": [
+    "Not run on Windows yet. The CI run of this change is the first try."
+  ],
+  "next_action": "Windows run, look at its picture, independent review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "dd071824-39eb-41b1-96d4-5f72e7e5e255",
+  "timestamp_utc": "2026-12-24T20:10:16.981534+00:00",
+  "branch": "claude/desktop/ves-0039-windows-package",
+  "source_sha": "b0898c97b993b761e03ea55f6e8e08dc29cfd06d",
+  "base_sha": "2559c2d39832684c9f6997ae6c98327c0d886226",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
