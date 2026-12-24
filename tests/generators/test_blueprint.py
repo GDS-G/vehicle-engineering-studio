@@ -217,7 +217,8 @@ def test_traced_outlines_are_accepted(sedan):
     ("line", "text"),
     [
         (outline("silhouette", "side", SIDE), "are closed"),
-        (outline("silhouette", "front", [[0, 0], [1, 1]]), "cannot come from"),
+        (outline("section", "plan", [[0, 0], [1, 1]], x=0), "cannot come from"),
+        (outline("silhouette", "front", [[800, 900], [0, 300]]), "bottom to top"),
         (outline("silhouette", "plan", [[0, 700], [0, 800]]), "one half width"),
         (outline("silhouette", "plan", [[0, -700], [-10, 800]]), "left half"),
         (outline("section", "front", [[800, 300], [0, 900]]), "station"),
