@@ -132,10 +132,14 @@ def bad_faces(solid) -> list[tuple[float, float, float]]:
     """A place on each face that the kernel calls wrong. None if only the whole is wrong."""
     from OCP.BRepCheck import BRepCheck_Analyzer
 
+    def on(face):
+        try:
+            return tuple(face.edges()[0].position_at(0.5))
+        except Exception:  # So broken that not even its edge can be read.
+            return tuple(face.bounding_box().center())
+
     looked = BRepCheck_Analyzer(solid.wrapped)
-    return [
-        tuple(f.bounding_box().center()) for f in solid.faces() if not looked.IsValid(f.wrapped)
-    ]
+    return [on(f) for f in solid.faces() if not looked.IsValid(f.wrapped)]
 
 
 def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> list[dict]:

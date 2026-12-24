@@ -6,6 +6,7 @@ import random
 import pytest
 
 from ves.buildrules.kernel import Parts, _box, bad_faces, no_shared_volume, valid_solid
+from ves.buildrules.near import triangles
 
 pytestmark = [
     pytest.mark.cad,
@@ -95,6 +96,91 @@ def test_the_bad_faces_of_a_solid_are_counted_and_shown():
     bad, good = valid_solid(parts(a=crossed, b=Box(9, 9, 9).solid()), ["a", "b"], {}, [])
     assert bad["status"] == "not_met"
     assert "2 of its 6 faces are wrong; the first is shown" in bad["reason"]
-    assert bad["at_mm"] == pytest.approx((50, 30, 0))
+    x, y, z = bad["at_mm"]  # On the crossed face itself, on its edge.
+    assert z == pytest.approx(0) and y == pytest.approx(0.6 * x)
     assert good == {"status": "met", "parts": ["b"], "reason": None, "at_mm": None}
     assert bad_faces(Box(9, 9, 9).solid()) == []
+
+
+def distance(point, tris):
+    """From a point to the nearest triangle. Not the way in which `near.py` measures."""
+    import numpy
+
+    best = numpy.inf
+    for a, b, c in tris:
+        # The nearest place in the plane, or on one of the sides.
+        shares = numpy.linalg.lstsq(numpy.stack([b - a, c - a], 1), point - a, rcond=None)[0]
+        if min(shares) >= 0 and sum(shares) <= 1:
+            best = min(best, numpy.linalg.norm(a + shares @ numpy.stack([b - a, c - a]) - point))
+        for p, q in ((a, b), (b, c), (c, a)):
+            share = numpy.clip((point - p) @ (q - p) / ((q - p) @ (q - p)), 0, 1)
+            best = min(best, numpy.linalg.norm(p + share * (q - p) - point))
+    return best
+
+
+def mesher_keeps(monkeypatch, real_mm):
+    """The kernel's mesher keeps only `real_mm`, while 0.001 is what it was asked for."""
+    from OCP import BRepMesh
+
+    real = BRepMesh.BRepMesh_IncrementalMesh
+    monkeypatch.setattr("ves.buildrules.near.DEFLECTION", 0.001)
+    monkeypatch.setattr(
+        BRepMesh, "BRepMesh_IncrementalMesh", lambda shape, _, *more: real(shape, real_mm, *more)
+    )
+
+
+@pytest.mark.parametrize("asked", [0.1, 1.5])
+def test_the_triangles_say_how_far_they_lie_off_a_free_surface(monkeypatch, asked):
+    import math
+
+    import numpy
+    from build123d import Face, Solid, Vector
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from scipy.spatial import cKDTree
+
+    mesher_keeps(monkeypatch, asked)
+    points = [
+        [
+            # The border is flat and straight, so only the face itself can show the distance.
+            Vector(90 * i, 60 * j, 50 * math.sin(math.pi * i / 4) * math.sin(math.pi * j / 4))
+            for j in range(9)
+        ]
+        for i in range(9)
+    ]
+    skin = Face.make_surface_from_array_of_points(points)
+    tris, off = triangles(Solid.thicken(skin, 5))
+    surface, pick = BRepAdaptor_Surface(skin.wrapped), random.Random(4)
+    tree = cKDTree(tris.mean(1))
+    worst = 0.0
+    for _ in range(100):
+        u = surface.FirstUParameter() + pick.random() * (
+            surface.LastUParameter() - surface.FirstUParameter()
+        )
+        v = surface.FirstVParameter() + pick.random() * (
+            surface.LastVParameter() - surface.FirstVParameter()
+        )
+        true = surface.Value(u, v)
+        true = numpy.array([true.X(), true.Y(), true.Z()])
+        # Many, because the nearest middle can belong to the other side of the thin sheet.
+        worst = max(worst, distance(true, tris[tree.query(true, 300)[1]]))
+    assert 0 < worst <= off
+
+
+def test_the_measured_distance_counts_and_not_the_one_asked_for(monkeypatch):
+    from build123d import Pos, Sphere
+
+    mesher_keeps(monkeypatch, 3.0)
+    ball = Sphere(300).solid()
+    _, off = triangles(ball)
+    assert 1.5 < off < 9
+    hollow = (Sphere(400) - Sphere(302)).solid()  # 2 mm apart, less than the triangles can tell.
+    assert not parts(a=ball, b=hollow).apart("a", "b")
+    assert parts(a=ball, b=Pos(0, 0, 630) * ball).apart("a", "b")
+
+
+def test_the_round_border_of_a_flat_face_counts_too(monkeypatch):
+    from build123d import Circle
+
+    mesher_keeps(monkeypatch, 1.0)
+    _, off = triangles(Circle(100).face())
+    assert 0.5 < off < 3
