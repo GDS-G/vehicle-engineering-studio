@@ -22,7 +22,17 @@ def find_concerns(points: DepthPoints, marks, steps, ridges, fitted) -> list[Con
         return written or tuple(sorted(float(v) for v in top.axes[axis].move(top.size[axis])))
 
     def add(
-        name, kind, view, spots, reason, side=None, preferred=None, along=None, shown=None, off=None
+        name,
+        kind,
+        view,
+        spots,
+        reason,
+        side=None,
+        preferred=None,
+        along=None,
+        shown=None,
+        off=None,
+        way=None,
     ):
         if not spots:
             return
@@ -51,6 +61,7 @@ def find_concerns(points: DepthPoints, marks, steps, ridges, fitted) -> list[Con
                 possible_mm=None if along is None else possible(along),
                 shown_mm=shown,
                 stretch_mm=off,
+                stretch_along=way,
                 preferred_view=preferred[0] if preferred else None,
                 preferred_mm=preferred[1] if preferred else None,
             )
@@ -139,21 +150,28 @@ def find_concerns(points: DepthPoints, marks, steps, ridges, fitted) -> list[Con
             add(mark.name, "ridge", mark.view, mark.points, reason)
     for mark, result in zip(marks, points.marks, strict=True):
         spots = {line.view: line.points for line in mark.lines} | {"top": mark.outline}
-        for view in dict.fromkeys((result.x_view, result.y_view)):
-            places = [(0, result.x, result.x_view), (1, result.y, result.y_view)]
-            off = max((fitted[v].stretch(a, r) for a, r, v in places if v and v == view), default=0)
+        for axis, way in enumerate("xy"):
+            place, view = getattr(result, way), getattr(result, f"{way}_view")
+            off = fitted[view].stretch(axis, place) if view else 0
             if off > STRETCHED:
-                add(mark.name, "mark", view, spots[view], "stretched", off=off)
+                add(mark.name, "mark", view, spots[view], "stretched", off=off, way=way)
     for step, result in zip(steps, points.steps, strict=True):
-        if (result.stretch_mm or 0) > STRETCHED:
-            add(step.name, "step", step.view, step.outline, "stretched", off=result.stretch_mm)
+        if (off := result.stretch_mm or 0) > STRETCHED:
+            way = result.plane[0]
+            add(step.name, "step", step.view, step.outline, "stretched", off=off, way=way)
         for line, surface in zip(step.depths, result.surfaces, strict=True):
-            off = surface.stretch_mm or 0
+            off, way = surface.stretch_mm or 0, result.depth_axis
             if off > STRETCHED and surface.open is None and surface.second_to is None:
-                add(step.name, "step", line.view, line.points, "stretched", line.side, off=off)
+                add(
+                    step.name, "step", line.view, line.points, "stretched", line.side,
+                    off=off, way=way,
+                )  # fmt: skip
     for mark, result in zip(ridges, points.ridges, strict=True):
-        if (result.stretch_mm or 0) > STRETCHED:
-            add(mark.name, "ridge", mark.view, mark.points, "stretched", off=result.stretch_mm)
+        for i, way in enumerate(result.plane):
+            places = [p[i] for p in result.line]
+            off = fitted[mark.view].stretch("xyz".index(way), places) if places else 0
+            if off > STRETCHED:
+                add(mark.name, "ridge", mark.view, mark.points, "stretched", off=off, way=way)
     for kind, results in (("step", points.steps), ("ridge", points.ridges)):
         rough = {s.name: (s.view, s.outline) for s in steps}
         rough |= {r.name: (r.view, r.points) for r in ridges} if kind == "ridge" else {}

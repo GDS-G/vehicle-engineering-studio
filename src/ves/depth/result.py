@@ -339,7 +339,8 @@ class Concern(Contract):
     possible_mm: Range | None = None
     side: StepSide | None
     shown_mm: Coordinate | None = None  # For a conflict: the height that this view gives.
-    stretch_mm: Amount | None = None  # For `stretched`: how far the place may be off.
+    stretch_mm: Amount | None = None  # For `stretched`: how far the place may be off,
+    stretch_along: Literal["x", "y"] | None = None  # and in which direction.
     # Where pictures disagree, the front view counts, if it is one of them.
     preferred_view: Name | None
     preferred_mm: Coordinate | None  # The height of a mark there.

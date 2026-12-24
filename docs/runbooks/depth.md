@@ -254,7 +254,7 @@ drawn 4 % too narrow by 28 mm at 0.7 m. The tool cannot tell which of the two it
 - `stretch_mm` of a surface of a step is part of its `error_mm`. For the outline of a step and for a ridge
   it stands apart, because it is no error of heights. A mark has `x_error_mm` and `y_error_mm`, and `x_view`
   and `y_view` name the view that shows the place.
-- More than 10 mm is in `concerns` with the reason `stretched`.
+- More than 10 mm is in `concerns` with the reason `stretched`, once for each direction (`stretch_along`).
 - **Take widths from the front view wherever it shows the detail.** Give a step a line there in `depths`, also
   if the top view has one. If both are clear, `second_to` of the other surface names the view that counts:
   `front`, or else the one with the smallest error. If they differ by more than their errors, the step
@@ -262,6 +262,8 @@ drawn 4 % too narrow by 28 mm at 0.7 m. The tool cannot tell which of the two it
 - The line of a mark in `front` does not measure a width: its ends are those of the rough mark. So the place
   of a mark comes from its outline in the top view, if there is one.
 - `stations` keep the places near them safe. Without any, the middle of the vehicle counts as safe.
+- Stations also show that a drawing is uneven, such as a nose drawn longer than the space between the axles.
+  Then places halfway between an axle and the end are the least certain. The ends are safe if the whole length fits.
 - A wrong `mm_per_pixel` changes both axes alike and is no stretch. Heights are not covered here, see tilt.
 
 ### Ridges and pressed beads

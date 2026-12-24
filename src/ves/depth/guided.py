@@ -17,7 +17,7 @@ from ves.assembly import Contract, Coordinate, Slug, Text
 
 from . import result
 from .contours import tidy
-from .match import SAME, DepthError, Fitted, fit_views, stretch
+from .match import SAME, DepthError, Fitted, fit_views
 from .rear import Shift, find_shift
 from .result import DepthPoints, Name, Range, Side, Sizes
 from .snap import (
@@ -446,13 +446,16 @@ class Placed:
         knots, places = self.knots[which], np.atleast_1d(np.asarray(places, float))
         if knots is None:
             return max(self.fitted.stretch(which, p) for p in places)
+        # Stations are safe. The ends are as safe as the whole length fits the written one.
         shown, written = knots
-        safe, slopes = written[1:-1], np.diff(written) / np.diff(shown)  # The stations are safe.
+        slopes = np.diff(written) / np.diff(shown)
+        doubt = np.zeros(len(written))
+        doubt[[0, -1]] = self.fitted.share(which) * np.ptp(written)
         found = []
         for place in places:
-            piece = int(np.clip(np.searchsorted(written, place) - 1, 0, len(slopes) - 1))
-            away = float(abs(safe - place).min())
-            found.append(stretch(self.fitted.axes, which, away, float(slopes[piece])))
+            i = int(np.clip(np.searchsorted(written, place) - 1, 0, len(slopes) - 1))
+            away = abs(written[i : i + 2] - place) * self.fitted.share(which, float(slopes[i]))
+            found.append(float(min(away + doubt[i : i + 2])))
         return max(found)
 
     def data(self) -> result.Picture:

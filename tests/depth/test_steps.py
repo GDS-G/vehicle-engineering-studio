@@ -364,6 +364,7 @@ def test_a_depth_that_only_a_stretched_view_shows_is_reported():
     points, _, _ = find_all(narrow(), [], [rocker(from_above())], sizes())
     (found,) = [c for c in points.concerns if c.reason == "stretched"]
     assert (found.name, found.view, found.side) == ("rocker", "top", "above")
+    assert found.stretch_along == "y"
     assert found.stretch_mm == points.steps[0].surfaces[0].stretch_mm
     assert DepthPoints.model_validate_json(points.model_dump_json()) == points
 
@@ -392,3 +393,27 @@ def test_stations_keep_the_places_beside_them_safe():
     fitted = fit_marked(views, sizes(), 0.0, [station])[1]["left"]
     assert fitted.stretch(0, 400) < 1
     assert fitted.stretch(0, 300) == pytest.approx(11, abs=2)
+
+
+def test_a_picture_that_is_too_narrow_is_safe_along_the_vehicle():
+    known = [Station(axis="x", written_mm=x, pixels={"top": 0.0}) for x in (-400, 400)]
+    for stations in ([], known):
+        views = narrow(0.9)
+        middle = (views[0].picture.shape[1] - 1) / 2
+        placed = [
+            s.model_copy(update={"pixels": {"top": middle + s.written_mm / views[0].mm_per_pixel}})
+            for s in stations
+        ]
+        fitted = fit_marked(views, sizes(), 0.0, placed)[1]["top"]
+        assert fitted.stretch(0, [-590, -500, 0, 300, 590]) < 3
+        assert fitted.stretch(1, 90) == pytest.approx(10, abs=1)
+
+
+def test_a_nose_drawn_too_long_is_safe_at_its_tip():
+    """The length is right, but the axle is drawn 30 mm too far back."""
+    top = pictures()[0]
+    column = (top.picture.shape[1] - 1) / 2 + 370 / top.mm_per_pixel
+    station = Station(axis="x", written_mm=400, pixels={"top": column})
+    fitted = fit_marked(pictures(), sizes(), 0.0, [station])[1]["top"]
+    assert fitted.stretch(0, [400, 598]) < 3
+    assert fitted.stretch(0, 500) == pytest.approx(13, abs=3)  # In the middle, 100 of 230 mm.

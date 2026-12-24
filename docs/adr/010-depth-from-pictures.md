@@ -286,7 +286,8 @@ On real art the top view was about 4 % narrower than the written width, while th
 1 %. The written width stays. But either the drawing is too narrow everywhere, and stretching it is right, or
 only its ends were read wrongly, and then stretching moves everything between. So the difference of the
 two, which grows with the distance from the middle, counts as an error of places along and across the
-vehicle. Only what differs between the two axes of a picture counts, since a wrong scale harms nothing.
+vehicle. Between a station and an end the nearer of the two counts; the end itself is as safe as the whole
+length fits the written one. Only what differs between the two axes of a picture counts, since a wrong scale harms nothing.
 Where the front view shows the same depth of a step, it counts; the other is kept and marked.
 
 ## Limits

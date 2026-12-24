@@ -115,6 +115,7 @@ def test_a_place_from_a_stretched_top_view_has_a_larger_error():
     (found,) = [c for c in points.concerns if c.reason == "stretched"]
     assert (found.name, found.view) == ("tower", "top")
     assert found.stretch_mm == pytest.approx(280 / 9, abs=4)
+    assert found.stretch_along == "y"
     assert (lines.x_view, lines.y_view) == ("left", "front")  # Their ends are only marked.
     assert lines.y_error_mm >= lines.edge_error_mm
 

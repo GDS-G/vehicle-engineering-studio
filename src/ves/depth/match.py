@@ -81,17 +81,6 @@ def fit(number: int, ours, reference, against: str) -> Axis:
     return Axis(number, against, scale, reference[0] - scale * ours[0], worst, longer)
 
 
-def stretch(axes: Sequence[Axis], which: int, away: float, slope: float = 1.0) -> float:
-    """How far a place may be off because its picture was stretched to the written size.
-
-    The size may be drawn wrong, or its ends may be read at the wrong edges; then the stretch moves
-    every other place. `away` is the distance to the nearest place that is safe either way. A
-    wrong `mm_per_pixel` changes both axes alike and does no harm. `slope` is a further stretch.
-    """
-    own, other = axes[which].scale * slope, axes[1 - which].scale
-    return min(abs(own - 1), abs(own / other - 1)) * away
-
-
 def usable(axes: Sequence[Axis]) -> bool:
     return all(abs(axis.scale - 1) <= LARGEST_CORRECTION for axis in axes)
 
@@ -163,10 +152,24 @@ class Fitted:
     used: bool
     reason: str
 
+    def share(self, which: int, slope: float = 1.0) -> float:
+        """By which share one axis was stretched to the written size, with a further local stretch.
+
+        A wrong `mm_per_pixel` changes both axes alike and does no harm, so the true scale is the
+        stated one or that of the other axis, whichever is closer.
+        """
+        own = self.axes[which].scale
+        true = min((1.0, self.axes[1 - which].scale), key=lambda scale: abs(own / scale - 1))
+        return abs(own * slope / true - 1)
+
     def stretch(self, which: int, place: float) -> float:
-        """The same for a place along one axis of the picture. Safe is the middle of the part."""
+        """How far a place may be off because its picture was stretched to the written size.
+
+        The size may be drawn wrong, or its ends may be read at the wrong edges; then the stretch
+        moves every other place. Safe either way is only the middle of the part.
+        """
         low, high = self.axes[which].move(self.size[which])
-        return stretch(self.axes, which, abs(place - (low + high) / 2))
+        return self.share(which) * abs(place - (low + high) / 2)
 
     def data(self) -> result.Picture:
         return picture(self.view, self.axes, self.used, self.reason)
