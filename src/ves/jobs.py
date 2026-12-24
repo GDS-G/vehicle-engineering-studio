@@ -10,6 +10,7 @@ Add a job type with one register() call at the end of the job type section below
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib
 import json
 import os
@@ -18,7 +19,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -57,6 +58,7 @@ from ves.service import (
 MAX_OUTPUT_FILES = 64
 MAX_REPORT_BYTES = 256 * 1024
 GIB = 1024**3
+REMOVE = ".remove"  # Added to the name of a work folder for a note that it must go.
 PROGRESS = "progress.json"  # In the work folder of the attempt, so it goes with the attempt.
 
 
@@ -572,6 +574,7 @@ class JobRunner:
 
     def start(self):
         self._stop.clear()
+        self._remove_noted()
         self._threads = [
             threading.Thread(target=self._loop, name=f"ves-job-{i}", daemon=True)
             for i in range(self.workers)
@@ -597,6 +600,7 @@ class JobRunner:
 
     def run_until_idle(self):
         """Finish all queued work, including retries and jobs whose runner died."""
+        self._remove_noted()
         while not self._stop.is_set():
             if self.step():
                 continue
@@ -608,13 +612,46 @@ class JobRunner:
 
     def step(self) -> bool:
         """Run at most one job to the end of one attempt."""
-        job = self._claim_next()
+        cancelled: list[Path] = []
+        job = self._claim_next(cancelled)
+        for directory in cancelled:
+            self._remove(directory)
         if job is None:
             return False
         self._run(job)
         return True
 
-    def _claim_next(self) -> Claimed | None:
+    def _remove(self, directory: Path, pauses: Sequence[float] = (0.1, 0.5, 2)):
+        """Delete the folder of an attempt, which can hold a copy of a person's model.
+
+        The note beside it stays until the folder is gone, so the next start tries again.
+        """
+        if not directory.exists():
+            return
+        note = directory.with_name(directory.name + REMOVE)
+        with contextlib.suppress(OSError):  # A full disk must not keep the folder.
+            note.touch()
+        errors: list[BaseException] = []
+        for pause in (*pauses, None):
+            errors.clear()
+            shutil.rmtree(directory, onexc=lambda _call, _path, error: errors.append(error))
+            if not directory.exists():
+                with contextlib.suppress(OSError):
+                    note.unlink(missing_ok=True)
+                return
+            if pause is not None:
+                self._stop.wait(pause)
+        print(f"ves job runner: {directory} is not deleted yet: {errors[:1]}", file=sys.stderr)
+
+    def _remove_noted(self):
+        for note in self.work.glob(f"*/*{REMOVE}"):
+            directory = note.with_name(note.name.removesuffix(REMOVE))
+            self._remove(directory, pauses=())
+            if not directory.exists():
+                with contextlib.suppress(OSError):
+                    note.unlink(missing_ok=True)
+
+    def _claim_next(self, cancelled: list[Path] | None = None) -> Claimed | None:
         with self.projects._connect() as db:
             due = "(status='queued' AND next_run<=:t) OR (status='running' AND lease_expires<:t)"
             # Checked without the write lock first, so idle polling never blocks an editor.
@@ -624,7 +661,9 @@ class JobRunner:
                 return None
             db.commit()
             db.execute("BEGIN IMMEDIATE")
-            self._recover(db)
+            found = self._recover(db)
+            if cancelled is not None:
+                cancelled += found
             row = db.execute(
                 """SELECT id,project_id,key,job_type,params,inputs,fingerprint,base_revision,
                    attempts+1,max_attempts,timeout_s FROM jobs
@@ -641,16 +680,22 @@ class JobRunner:
             )
             return job
 
-    def _recover(self, db):
-        """Requeue, fail or cancel jobs whose runner stopped renewing its lease."""
+    def _recover(self, db) -> list[Path]:
+        """Requeue, fail or cancel jobs whose runner stopped renewing its lease.
+
+        Returns the folders of the cancelled ones.
+        """
         rows = db.execute(
             """SELECT id,lease,attempts,max_attempts FROM jobs
                WHERE status='running' AND lease_expires<?""",
             (time.time(),),
         ).fetchall()
         error = ("worker_lost", "The service stopped while this job was running")
-        for job_id, lease, attempts, limit in rows:
-            self._retry_or_fail(db, job_id, lease, attempts, limit, error)
+        return [
+            self.work / job_id / lease
+            for job_id, lease, attempts, limit in rows
+            if self._retry_or_fail(db, job_id, lease, attempts, limit, error)
+        ]
 
     @staticmethod
     def _finish(db, job_id: str, lease: str, status: str, error: tuple | None = None):
@@ -661,12 +706,15 @@ class JobRunner:
             (status, encoded, now(), job_id, lease),
         )
 
-    def _retry_or_fail(self, db, job_id, lease, attempts, limit, error):
+    def _retry_or_fail(self, db, job_id, lease, attempts, limit, error) -> bool:
+        """True when the job was cancelled, so that nothing of this attempt is kept."""
         query = "SELECT 1 FROM jobs WHERE id=? AND lease=? AND cancel_requested=1"
         if db.execute(query, (job_id, lease)).fetchone():
-            return self._finish(db, job_id, lease, "cancelled")
+            self._finish(db, job_id, lease, "cancelled")
+            return True
         if attempts >= limit:
-            return self._finish(db, job_id, lease, "failed", error)
+            self._finish(db, job_id, lease, "failed", error)
+            return False
         db.execute(
             """UPDATE jobs SET status='queued',error=?,next_run=?,lease=NULL,lease_expires=NULL
                WHERE id=? AND lease=? AND status='running'""",
@@ -677,6 +725,7 @@ class JobRunner:
                 lease,
             ),
         )
+        return False
 
     def _run(self, job: Claimed):
         inputs = json.loads(job.inputs)
@@ -738,7 +787,7 @@ class JobRunner:
                     (time.time(), job.job_id, job.lease),
                 )
         if outcome in ("cancelled", "stopping"):
-            shutil.rmtree(directory, ignore_errors=True)
+            self._remove(directory)
 
     def _watch(self, job: Claimed, worker: Worker) -> str:
         deadline = time.monotonic() + job.timeout_s
@@ -778,14 +827,16 @@ class JobRunner:
         except JobFailure as error:
             self._fail(job, error)
         else:
-            shutil.rmtree(directory, ignore_errors=True)
+            self._remove(directory)
 
     def _fail(self, job: Claimed, error: JobFailure):
         detail = (error.code, error.message)
         with self.projects._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             limit = job.max_attempts if error.retryable else 0
-            self._retry_or_fail(db, job.job_id, job.lease, job.attempts, limit, detail)
+            cancelled = self._retry_or_fail(db, job.job_id, job.lease, job.attempts, limit, detail)
+        if cancelled:
+            self._remove(self.work / job.job_id / job.lease)
 
     @staticmethod
     def _read_result(directory: Path, returncode: int) -> dict:

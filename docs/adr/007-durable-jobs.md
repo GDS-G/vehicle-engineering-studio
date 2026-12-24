@@ -29,6 +29,9 @@ ADR-006 under "Compatibility". Its schema 1.0 and 1.1 rules still hold.
 - Cancel wins until the success transaction commits.
 - Output files become digest-addressed artifacts. Failed attempts keep their request, log and
   partial output under `jobs/<job>/<attempt>/`. Successful and cancelled attempts are removed.
+  If a folder cannot be deleted, for example because another program holds a file open on Windows, the
+  runner tries again for a few seconds, says so in its output and leaves the note
+  `jobs/<job>/<attempt>.remove`. Each start of a runner deletes the noted folders.
 
 ### Adding a job type
 
