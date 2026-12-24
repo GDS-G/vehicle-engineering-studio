@@ -1086,9 +1086,16 @@ def symmetric(ring: list[Flat]) -> list[Flat]:
     return left + [(-y, z) for y, z in reversed(left[1:-1])]
 
 
+def _is_left_half(across: list[float]) -> bool:
+    """Whether an outline ends on the centre plane; drawn ends may lie a little beyond it."""
+    low = min(across)
+    # A small opening in the middle also reaches only a little to the other side.
+    return 0 <= low <= ACROSS_MM or (-ACROSS_MM <= low < 0 and max(across) > 3 * ACROSS_MM)
+
+
 def _both_halves(ring: list[Flat]) -> list[Flat] | None:
     """One outline from a left half (y, x) that ends on the centre plane; None if it does not."""
-    if min(p[0] for p in ring) < 0 or min(p[0] for p in ring) > ACROSS_MM:
+    if not _is_left_half([p[0] for p in ring]):
         return None
     ring = [(0.0 if y <= ACROSS_MM else y, x) for y, x in ring]
     starts = [i for i in range(len(ring)) if ring[i - 1][0] > 0 and ring[i][0] == 0]
@@ -1555,7 +1562,9 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
         points = opening_line(line)
         step = f"opening-{name}"
         side = {"plan": 1, "front": 0, "rear": 0}.get(line.view)
-        if side is not None and max(p[side] for p in points) <= 0:
+        if side is not None and (
+            max(p[side] for p in points) <= 0 or _is_left_half([-p[side] for p in points])
+        ):
             # Drawn on the right side alone. It is the same opening as its mirror image.
             points = [(p[0], -p[1]) if side else (-p[0], p[1]) for p in reversed(points)]
         a = sum(p[0] for p in points) / len(points)

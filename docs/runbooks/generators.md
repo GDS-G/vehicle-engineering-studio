@@ -234,10 +234,7 @@ or the hood. `panel` names it: `hood`, `trunk`, `front_door`, `rear_door`, `fron
   there, and `panel_unusable` names it. Edges under 5 mm are left out of a line beforehand.
 - **Half a hood or lid seen from above:** an inner edge drawn up to 12 mm from the centre plane is
   moved onto it.
-- **Slots in the pillar between two doors:** up to four on each side, 30 x 110 mm and 15 mm deep in
-  the 30 mm wall, with a 10 mm round edge and sloped walls. They lean with the pillar and end where it
-  turns into the roof. No drawing shows them, so they are listed as assumed. Doors that share one line
-  leave a pillar too narrow for them.
+- **Skin between two doors that lie apart** stays smooth as drawn, because closed doors do not cover it.
 - **Panels that still overlap** after their lines were joined are listed as `panel_overlap`.
 - **Names:** the part is called like its outline. If another part has that name, for example a hood
   outline called `body`, the part gets `panel-` in front and the report says so.
@@ -394,7 +391,6 @@ beside each size.
 | The same gap 5 mm from each corner of a panel | 3 mm, 1 mm more or less |
 | Step between a panel and its neighbours, along the lines | 0.5 mm |
 | Length, width and height | of the body together with its panels |
-| Wall behind each slot of the pillar | 5 to 22.5 mm |
 | Parts that belong together touch: the bar below the rear window and the body | gap up to 0.05 mm, shared volume up to 10 mm³ |
 | Control: a tyre moved into the frame, and one moved into the body, is reported | 1000 mm³ |
 

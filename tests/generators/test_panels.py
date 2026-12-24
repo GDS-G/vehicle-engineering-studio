@@ -9,7 +9,7 @@ import pytest
 
 from ves.cad.recipe import Recipe
 from ves.contracts import VehicleConcern
-from ves.generators import build, outlines, panels, pillar, vehicle
+from ves.generators import build, outlines, panels, vehicle
 from ves.generators.blueprint import Blueprint
 from ves.generators.body_shape import PANEL_GAP_MM
 from ves.generators.concerns import concerns
@@ -553,40 +553,3 @@ def test_dense_round_corner_keeps_its_shape(radius):
     thin = panels.thinned(ring)
     assert all(math.dist(p, q) >= 5 for p, q in panels._pairs(thin))
     assert max(abs(outlines.clearance(p, thin)) for p in ring) < 0.8
-
-
-def test_slots_lean_with_the_pillar_and_stay_on_it(car_with_doors):
-    made = planned(with_panels(car_with_doors, "front-door", "rear-door"))
-    front, rear = (s.ring for s in made.body.seams)
-    found = pillar.slots(made.body)
-    assert len(found) == 4
-    for _, (x, z), lean in found:
-        for high in (-55, 0, 55):
-            ahead, behind = min(crossings(front, z + high)), max(crossings(rear, z + high))
-            at = x + lean * high
-            assert behind + 25 < at < ahead - 25
-    steps = {s["id"]: s for s in made.recipes["body"]["steps"]}
-    cut = {t for s in steps.values() if s["op"] == "cut" for t in s["tools"]}
-    united = {t for s in steps.values() if s["op"] == "union" for t in (s["target"], *s["tools"])}
-    for i in range(1, 5):
-        left, right = (steps[f"pillar-slot-{i}-{side}"]["sections"] for side in ("left", "right"))
-        assert f"pillar-slot-{i}-left" in cut | united
-        for a, b in zip(left, right, strict=True):
-            here, there = (s["placement"]["translation_mm"] for s in (a, b))
-            assert there == pytest.approx([here[0], -here[1], here[2]], abs=0.001)
-    assert any(c["id"] == "assumed-pillar_slots" for c in concerns(made))
-
-
-def test_narrow_pillar_gets_no_slots(car_with_doors):
-    made = planned(shared_line(car_with_doors))
-    assert not pillar.slots(made.body)
-    assert any(s.step == "pillar-slots" for s in made.inputs["body"].skipped)
-
-
-def test_slot_that_is_missing_or_goes_through_is_found(car_with_doors):
-    made = planned(with_panels(car_with_doors, "front-door", "rear-door"))
-    walls = dict.fromkeys(pillar.rays(made.body), 15.0)
-    assert [c["result"] for c in build._slot_checks(made, walls)] == ["pass"]
-    for wrong in (None, 0.0, 30.0):
-        [check] = build._slot_checks(made, walls | {"slot 2": wrong})
-        assert check["result"] == "fail"

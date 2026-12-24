@@ -17,12 +17,6 @@ THIN_SHARE = 0.6  # Of the sheet. Less than that at a panel edge is listed.
 AROUND_MM = 150.0  # Shown to each side of a single place.
 # Assumptions that shape something a person sees: what is unclear, and what settles it.
 ASSUMED = {
-    "pillar_slots": (
-        "body",
-        "Slots in the pillar between the doors",
-        "No drawing shows the pillar behind the closed doors",
-        "A picture or drawing of the car with its doors open",
-    ),
     "tunnel_half_width": (
         "frame",
         "Width of the floor tunnel",

@@ -744,13 +744,36 @@ def test_width_between_the_sections_is_measured_on_the_finished_body():
         assert math.hypot(*spot.out) == pytest.approx(1)
 
 
-def test_left_half_of_a_window_is_one_opening(car_with_doors):
+@pytest.mark.parametrize("side", [1, -1])
+@pytest.mark.parametrize("inner", [(0, 0), (6, 6), (-6, -6), (-9, 4)])
+def test_left_half_of_a_window_is_one_opening(inner, side, car_with_doors):
     line = car_with_doors["outlines"]["windshield"]
-    line["points"] = [[0, 960], [560, 960], [500, 1330], [0, 1330]]
+    points = [[inner[0], 960], [560, 960], [500, 1330], [inner[1], 1330]]
+    line["points"] = [[side * y, z] for y, z in points]
     made = build.plan(Blueprint.model_validate(car_with_doors))
     (ring,) = (c.ring for c in made.body.cuts if c.name == "opening-windshield")
     assert min(y for y, _ in ring) == -max(y for y, _ in ring) == pytest.approx(-560, abs=5)
     assert "opening-windshield-right" not in {s["id"] for s in made.recipes["body"]["steps"]}
+
+
+@pytest.mark.parametrize("side", [1, -1])
+@pytest.mark.parametrize("inner", [0, 6, -6])
+def test_left_half_seen_from_above_is_one_opening(inner, side, car_with_doors):
+    lines = car_with_doors["outlines"]
+    points = [[700, inner], [700, 300], [400, 300], [400, inner]]
+    lines["hatch"] = lines["windshield"] | {
+        "view": "plan",
+        "drawing": lines["plan"]["drawing"],
+        "points": [[x, side * y] for x, y in points],
+    }
+    made = build.plan(Blueprint.model_validate(car_with_doors))
+    (ring,) = (c.ring for c in made.body.cuts if c.name == "opening-hatch")
+    assert min(y for _, y in ring) == -max(y for _, y in ring) == pytest.approx(-300, abs=5)
+
+
+@pytest.mark.parametrize("low, high", [(-6, 6), (-8, 20)])
+def test_small_opening_in_the_middle_is_not_a_half(low, high):
+    assert outlines._both_halves([(low, 0), (high, 0), (high, 30), (low, 30)]) is None
 
 
 def with_window_from_above(data, wider=0.0, longer=(0.0, 0.0)):

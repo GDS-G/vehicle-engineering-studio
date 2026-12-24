@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from ves.generators import accents, outlines, panels, pillar, steps
+from ves.generators import accents, outlines, panels, steps
 from ves.generators.blueprint import FEATURE_LINES
 from ves.generators.body_shape import (
     DESIGN,
@@ -432,9 +432,8 @@ def recipe_steps(inputs: Inputs) -> tuple[BodyShape, list[dict]]:
     ids = [c["id"] for c in cutters]
     if body.traced is not None:
         jambs, more = panels.jamb_steps(inputs, body, whole_skin)
-        slots, pressed = pillar.recipe_steps(inputs, body)
-        made += [*jambs, *slots]
-        ids += [*more, *pressed]
+        made += jambs
+        ids += more
     made += cutters
     last = "body" if body.traced is not None else "opened"
     if ids:
