@@ -2,15 +2,19 @@
 
 import copy
 import importlib.util
+import json
 import math
+from pathlib import Path
 
 import pytest
 
 from ves.contracts import VehicleConcern
-from ves.generators import build, outlines, vehicle
+from ves.generators import build, outlines, tilt, vehicle
 from ves.generators.blueprint import Blueprint
 from ves.generators.concerns import concerns
 from ves.generators.curves import built_line, spline
+
+FIXTURE = Path(__file__).parents[2] / "fixtures/generators/invented-traced-sedan.json"
 
 STEP = 90
 
@@ -106,6 +110,67 @@ def test_depth_is_taken_out_of_the_heights(degrees, car_with_doors):
         assert away < 10 or away < max((c["value"]["amount"] for c in covers), default=0), x
     for c in listed:
         VehicleConcern.model_validate(c)
+
+
+def rising(data, slope, length):
+    """The same car with an underside that rises by another slope towards the tail."""
+    raw = json.loads(FIXTURE.read_text("utf-8"))["outlines"]["side"]["points"]
+    side, height = data["outlines"]["side"]["points"], slope * length
+    for i in range(80, 116):
+        x, z = raw[i]
+        rise = min(max(slope * (length - 3560 - x), 0.0), height)
+        side[i] = [x, z + (rise if z < 217 else height * max(0.0, (600 - z) / 383))]
+    return data
+
+
+@pytest.mark.parametrize(
+    ("rise", "degrees"), [((0.12, 700), 5.0), ((0.3, 450), 5.0), (None, 9.0), (None, 12.0)]
+)
+def test_steep_view_keeps_the_body_and_lists_what_is_off(rise, degrees, car_with_doors):
+    data = rising(car_with_doors, *rise) if rise else car_with_doors
+    straight = build.plan(Blueprint.model_validate(data))
+    after = tilted(drawn(data, straight, degrees), degrees, 0.3)
+    assert {"frame", "body"} <= after.recipes.keys() and after.tilt.corrected
+    true, found = straight.body.traced, after.body.traced
+    listed = [c for c in concerns(after) if c["code"] == "height_uncertain"]
+    for x in range(int(true.tail) + 50, int(true.nose) - 50, 15):
+        away = abs(found.bottom(x) - true.bottom(x))
+        covers = [c for c in listed if c["box_mm"][0] <= x <= c["box_mm"][3]]
+        assert away < 10 or away < max((c["value"]["amount"] for c in covers), default=0), x
+
+
+def test_correction_that_gives_no_body_goes_back_to_the_last_that_does(car_with_doors):
+    straight = build.plan(Blueprint.model_validate(car_with_doors))
+    data = drawn(car_with_doors, straight, 5.0)
+    for line in data["outlines"].values():
+        if line["view"] == "side":
+            line["tilt"] = {"degrees": 5.0, "error_degrees": 0.3}
+    blueprint, first = Blueprint.model_validate(data), []
+
+    def trace(fit):
+        first.append(fit)
+        return build._traced(fit) if len(first) == 1 else None
+
+    kept, seen = tilt.straightened(blueprint, trace)
+    assert kept.outlines == blueprint.outlines
+    assert seen.stopped and seen.unsettled_mm > 40 and seen.top_mm == seen.bottom_mm == 0
+    made = build.plan(Blueprint.model_validate(data))
+    made.tilt = seen
+    [found] = [c for c in concerns(made) if c["id"] == "tilt-unfinished"]
+    VehicleConcern.model_validate(found)
+    assert found["value"]["amount"] == pytest.approx(seen.unsettled_mm, abs=1)
+
+
+@pytest.mark.parametrize("without", ["side", "front-door"])
+def test_side_line_without_a_tilt_beside_others_is_named(without, car_with_doors):
+    data = copy.deepcopy(car_with_doors)
+    for name, line in data["outlines"].items():
+        if line["view"] == "side" and name != without:
+            line["tilt"] = {"degrees": 3.5, "error_degrees": 0.3}
+    made = build.plan(Blueprint.model_validate(data))
+    [found] = [c for c in concerns(made) if c["id"] == "tilt-alone"]
+    VehicleConcern.model_validate(found)
+    assert without in found["unclear"] and found["value"]["amount"] > 40
 
 
 def test_uncertain_tilt_is_left_alone_and_named(car_with_doors):

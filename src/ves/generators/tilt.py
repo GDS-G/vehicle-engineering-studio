@@ -22,12 +22,16 @@ from .outlines import FLAT, Traced
 CERTAIN = 3.0  # Standard deviations from zero before heights are corrected, as in ves.depth.
 LEAST_MM = 5.0  # Over the whole width. Below it a tilt is left alone.
 UNSURE_MM = 10.0  # A height that can be further off is worth a look.
-PASSES = 6
+PASSES = 8
+HALVINGS = 3  # Ways back to the last lines that gave a body.
 SMOOTH_MM = 3.0  # The corrected line may move this far to lose small waves.
 SETTLED_MM = 1.0  # Each pass leaves about a tenth of what the one before moved.
 # The tilt makes the rising underside look steeper. While the drawing is corrected, the underside
 # may rise by this much more. With as much less it ends elsewhere, and what that changes is unsure.
 STEEPER = 0.15
+# Slope and height up to which the lower edge counts as underside, from the least to the most.
+READINGS = ((0.05, 1.0), (FLAT - STEEPER, 1.0), (FLAT + STEEPER, 1.0), (1.2, 2.0))
+BESIDE_MM = 100.0  # The bend that a wrong end gives the smooth line reaches this much further.
 ACROSS = 16  # Places across half the body that are looked at.
 DOWN = (0.0, 0.01, 0.03, 0.07, 0.15, 0.3)  # Shares of the height, from its ends inward.
 END_MM = 400.0  # Of nose and tail, where stations lie closer together.
@@ -46,6 +50,10 @@ class Straightened:
     bottom_mm: float = 0.0
     moved: dict[str, float] = field(default_factory=dict)  # Other lines of the side view.
     smoothed_mm: float = 0.0  # How far the corrected silhouette moved to lose its small waves.
+    unsettled_mm: float = 0.0  # What the last pass still moved, or could not move any more.
+    stopped: bool = False  # The full correction gives no body, so an earlier pass is used.
+    alone: list[str] = field(default_factory=list)  # Side lines without a tilt of their own.
+    alone_mm: float = 0.0  # How far those can be off.
     # Along the bottom line, in the project frame: rear end, front end, largest error left.
     stretches: list[tuple[float, float, float]] = field(default_factory=list)
 
@@ -93,10 +101,14 @@ class _Beyond:
                 x = self.xs[k]
                 for share in DOWN:
                     d = share * (high - low)
-                    up = high - d + slope * min(y, traced.width(x, high - d)) - traced.top(x)
-                    down = traced.bottom(x) - low - d + slope * min(y, traced.width(x, low + d))
+                    up = high - d + slope * min(y, self._width(x, high - d)) - traced.top(x)
+                    down = traced.bottom(x) - low - d + slope * min(y, self._width(x, low + d))
                     self.above[k] = max(self.above[k], up)
                     self.below[k] = max(self.below[k], down)
+
+    def _width(self, x: float, z: float) -> float:
+        # Every new height costs a spline along the car, and the width hardly changes in 5 mm.
+        return self.traced.width(x, 5 * round(z / 5))
 
     def _cut(self, line: list) -> list[tuple[int, float, float]]:
         """Lowest and highest place of a closed line at each station that it reaches."""
@@ -118,22 +130,88 @@ class _Beyond:
         return below * (1 - share) - above * share
 
 
-def _stretches(one: _Beyond, two: _Beyond) -> list[tuple[float, float, float]]:
-    """Where two readings of the underside differ, from rear to front, and by how much.
+def _stretches(traced: Traced, slope: float) -> list[tuple[float, float, float]]:
+    """Where the underside can be read in several ways, from rear to front, and by how much.
 
-    Between the two places where it may end nobody knows it, also where both readings cross.
+    A tilted view does not show where the flat underside ends: where the lower edge first rises, or
+    only where it is steep. Between those two places nobody knows it, also where readings cross.
     """
-    ends = [[end[0] for end, _ in b.traced._underside] for b in (one, two)]
-    between = [sorted(pair) for pair in zip(*ends, strict=True)]
+    reads = [
+        _Beyond(replace(traced, flat=flat, rises=rises, _levels={}), slope)
+        for flat, rises in READINGS
+    ]
+    ends = [[end[0] for end, _ in b.traced._underside] for b in reads]
+    between = [(min(place), max(place)) for place in zip(*ends, strict=True)]
     found, run = [], []
-    for x, a, b in zip(one.xs, one.below, two.below, strict=True):
-        if abs(a - b) > UNSURE_MM or any(rear <= x <= front for rear, front in between):
-            run.append((x, abs(a - b)))
+    for x, *all_below in zip(reads[0].xs, *(b.below for b in reads), strict=True):
+        off = max(all_below) - min(all_below)
+        if off > UNSURE_MM / 2 or any(rear <= x <= front for rear, front in between):
+            run.append((x, off))
         elif run:
             found.append(run)
             run = []
-    found = [(r[0][0], r[-1][0], max(off for _, off in r)) for r in [*found, run] if r]
+    found = [
+        (r[0][0] - BESIDE_MM, r[-1][0] + BESIDE_MM, max(off for _, off in r))
+        for r in [*found, run]
+        if r
+    ]
     return [r for r in found if r[2] > UNSURE_MM]
+
+
+def _seen(bp: Blueprint, trace):
+    """The body from these lines, or None where they give none."""
+    try:
+        return trace(fitted(bp)[0])
+    except (ValueError, ArithmeticError):
+        return None
+
+
+def _apart(new: list, old: list) -> float:
+    """How far a line moved square to itself; along a steep end a height may move freely."""
+    most = 0.0
+    for i, (a, b) in enumerate(zip(new, old, strict=True)):
+        before, after = new[max(i - 1, 0)], new[min(i + 1, len(new) - 1)]
+        size = math.dist(before, after)
+        share = abs(after[0] - before[0]) / size if size else 1.0
+        most = max(most, abs(a[1] - b[1]) * share)
+    return most
+
+
+def _between(one: Blueprint, two: Blueprint) -> Blueprint:
+    """Lines halfway between two corrections of the same drawing."""
+    lines = {}
+    for name, a in one.outlines.items():
+        pairs = zip(a.points, two.outlines[name].points, strict=True)
+        points = [(p[0], (p[1] + q[1]) / 2) for p, q in pairs]
+        lines[name] = a.model_copy(update={"points": points}) if a != two.outlines[name] else a
+    points = {
+        n: p if p.z == two.points[n].z else p.model_copy(update={"z": (p.z + two.points[n].z) / 2})
+        for n, p in one.points.items()
+    }
+    return one.model_copy(update={"outlines": lines, "points": points})
+
+
+def _calm(moves: list[float], before: dict) -> list[float]:
+    """The next correction; where the last one is about to be taken back, half of it."""
+    last, change = before.get("moves"), before.get("change")
+    if last is not None:
+        steps = [m - v for m, v in zip(moves, last, strict=True)]
+        if change is not None:
+            steps = [s / 2 if s * c < 0 else s for s, c in zip(steps, change, strict=True)]
+        moves = [v + s for v, s in zip(last, steps, strict=True)]
+        before["change"] = steps
+    before["moves"] = moves
+    return moves
+
+
+def _alone(bp: Blueprint, corrected: set[str]) -> list[str]:
+    """Side lines of unknown tilt that stay as drawn beside others that are corrected."""
+    used = [
+        n
+        for n, o in bp.outlines.items()
+        if o.view == "side" and o.use in ("silhouette", "opening") and o.tilt is None
+    ]
+    return sorted(used) if corrected else []
 
 
 def _skin_shift(traced: Traced, slope: float, x: float, z: float) -> float:
@@ -171,13 +249,20 @@ def straightened(bp: Blueprint, trace) -> tuple[Blueprint, Straightened | None]:
     tilts = {n: o.tilt for n, o in bp.outlines.items() if o.view == "side" and o.tilt is not None}
     if line is None or not tilts:
         return bp, None
-    found, result = bp, None
+    found, result, beyond, before = bp, None, None, {}
+    good = None  # The last lines that give a body, with that body.
     for _ in range(PASSES):
-        fit, _ = fitted(found)
-        if (seen := trace(fit)) is None:
-            return bp, None
+        wanted, seen = found, _seen(found, trace)
+        for _ in range(HALVINGS if good else 0):
+            if seen is not None:
+                break
+            found = _between(good[0], found)
+            seen = _seen(found, trace)
+        if seen is None:
+            found = wanted
+            break
         traced, placed = seen
-        traced = replace(traced, flat=FLAT + STEEPER, _levels={})
+        good = found, traced
         if result is None:
             own = tilts.get(name)
             corrected = {n for n, t in tilts.items() if _certain(t, traced.half)}
@@ -190,26 +275,29 @@ def straightened(bp: Blueprint, trace) -> tuple[Blueprint, Straightened | None]:
                 own.error_degrees if own else 0.0,
                 name in corrected,
                 math.tan(math.radians(max(errors))) * traced.half,
+                alone=_alone(bp, corrected),
+                alone_mm=traced.half * max((abs(_slope(tilts[n])) for n in corrected), default=0),
             )
             if not corrected:
                 return bp, result
         low, high = _heights(placed.outlines[name])
         drawn_low, drawn_high = _heights(found.outlines[name])
         scale = (high - low) / (drawn_high - drawn_low)
-        beyond = _Beyond(traced, _slope(tilts[name])) if name in corrected else None
+        reading = replace(traced, flat=FLAT + STEEPER, _levels={})
+        beyond = _Beyond(reading, _slope(tilts[name])) if name in corrected else None
         lines, points, most = dict(bp.outlines), dict(bp.points), 0.0
         for n in corrected:
             slope, first = _slope(tilts[n]), bp.outlines[n]
-            if n == name:
-                shift = beyond.shift
-            else:
-                shift = partial(_skin_shift, traced, slope)
+            shift = beyond.shift if n == name else partial(_skin_shift, traced, slope)
             moves = [shift(x, z) / scale for x, z in placed.outlines[n].points]
+            if n == name:
+                moves = _calm(moves, before)
             new = [(x, z + d) for (x, z), d in zip(first.points, moves, strict=True)]
-            most = max(
-                most,
-                *(abs(a[1] - b[1]) for a, b in zip(new, found.outlines[n].points, strict=True)),
-            )
+            if n == name:
+                faired = _faired(first, new)
+                result.smoothed_mm = max(map(math.dist, new, faired))
+                new = faired
+            most = max(most, _apart(new, found.outlines[n].points))
             lines[n] = first.model_copy(update={"points": new})
             if n == name:
                 result.top_mm, result.bottom_mm = -min(0.0, *moves), max(0.0, *moves)
@@ -222,14 +310,27 @@ def straightened(bp: Blueprint, trace) -> tuple[Blueprint, Straightened | None]:
                     d = beyond.shift(at.x, at.z) / scale
                     points[n] = p.model_copy(update={"z": p.z + d})
         found = bp.model_copy(update={"outlines": lines, "points": points})
+        result.unsettled_mm = most
         if most < SETTLED_MM:
             break
-    if beyond is not None:
-        drawn = found.outlines[name]
-        smooth = _faired(line, drawn.points)
-        result.smoothed_mm = max(map(math.dist, drawn.points, smooth))
-        lines = found.outlines | {name: drawn.model_copy(update={"points": smooth})}
-        found = found.model_copy(update={"outlines": lines})
-        less = replace(traced, flat=FLAT - STEEPER, _levels={})
-        result.stretches = _stretches(beyond, _Beyond(less, _slope(tilts[name])))
+    if good is None:
+        return bp, None
+    if (last := _seen(found, trace)) is not None:
+        good = found, last[0]
+    else:
+        # The last correction gives no body, so the one before it stays, and what is missing of
+        # it stays in the heights.
+        result.stopped = True
+        lines = found.outlines[name].points, good[0].outlines[name].points
+        result.unsettled_mm = _apart(*lines)
+        for n in corrected:
+            pairs = zip(good[0].outlines[n].points, bp.outlines[n].points, strict=True)
+            moves = [a[1] - b[1] for a, b in pairs]
+            if n == name:
+                result.top_mm, result.bottom_mm = -min(0.0, *moves), max(0.0, *moves)
+            else:
+                result.moved[n] = max(moves, key=abs)
+    found, traced = good
+    if name in corrected:
+        result.stretches = _stretches(traced, _slope(tilts[name]))
     return found, result

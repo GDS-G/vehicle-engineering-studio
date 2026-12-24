@@ -193,6 +193,9 @@ that the view is straight. A project has no field for it yet, so only a blueprin
   turns up into a bumper, because a tilted drawing does not show where the flat part ends.
 - Written heights count, then those of a front silhouette. `concerns` names a side silhouette that is
   more than 10 mm higher or lower than the front one. If its tilt is unknown, part of that may be depth.
+- If the full correction gives no body, or its steps do not come to rest, the last lines that give a
+  body are used, and `concerns` says how far heights can still be off. It also names side lines without
+  a tilt beside others that are corrected.
 - Only side drawings are corrected so far. A tilt of another silhouette is named in `concerns`.
 
 A window drawn both from above and from the front or rear is cut once, as seen from the front or rear.

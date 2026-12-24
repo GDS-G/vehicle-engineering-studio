@@ -279,6 +279,48 @@ def _tilted(made, whole: Box | None) -> list[dict]:
                 picture=_picture(made, seen.outline),
             )
         )
+    if seen.alone and seen.alone_mm > UNSURE_MM:
+        names = ", ".join(seen.alone)
+        found.append(
+            _concern(
+                "tilt-alone",
+                "unclear",
+                "view_tilted",
+                "Only some lines of the side drawing have a tilt",
+                part="body",
+                unclear=f"No tilt is given for {names}, while other side lines are corrected by "
+                f"theirs. The two can be up to {seen.alone_mm:.0f} mm apart in height",
+                assumed="Lines without a tilt are used as drawn",
+                settle="The tilt of the drawing for each of its lines",
+                value=_mm(seen.alone_mm),
+                field="outline:side",
+                view="side",
+                box_mm=whole,
+            )
+        )
+    if seen.stopped or seen.unsettled_mm > UNSURE_MM / 2:
+        reason = (
+            "With all of it the outline gives no body"
+            if seen.stopped
+            else "Its steps do not come to rest"
+        )
+        found.append(
+            _concern(
+                "tilt-unfinished",
+                "unclear",
+                "side_view_tilted",
+                "The tilt of the side drawing is not fully corrected",
+                part="body",
+                unclear=f"{reason}, so heights can be another {seen.unsettled_mm:.0f} mm off",
+                assumed="The last correction that gives a body is used",
+                settle="A side drawing without tilt",
+                value=_mm(seen.unsettled_mm),
+                field="outline:side",
+                view="side",
+                box_mm=whole,
+                picture=_picture(made, seen.outline),
+            )
+        )
     if seen.unsure_mm <= UNSURE_MM:
         return found
     known = "Heights were corrected by it" if seen.corrected else "Heights are used as drawn"

@@ -250,6 +250,7 @@ class Traced:
     face: Wall | None = None  # Half width of the whole body, as seen from the front.
     scale: float = 1.0  # Of all widths, because a curve through a few heights misses the widest.
     flat: float = FLAT  # The open underside runs flatter than this slope.
+    rises: float = 1.0  # How far up the underside may reach, as a share of the usual limits.
     _levels: dict[float, Curve] = field(default_factory=dict)
 
     @property
@@ -267,13 +268,13 @@ class Traced:
         """
         line = [p for run in self.fine for p in run[:-1]]
         lowest = min(range(len(line)), key=lambda i: line[i][1])
-        limit, ends = self.low + UNDERSIDE * (self.high - self.low), []
+        limit, ends = self.low + self.rises * UNDERSIDE * (self.high - self.low), []
         for step in (1, -1):
             way = [line[(lowest + step * i) % len(line)] for i in range(len(line))]
             end = 0
             for i in range(1, len(way)):
                 (x0, z0), (x, z) = way[i - 1], way[i]
-                if z > limit or z - way[end][1] > UNDERSIDE_STEP:
+                if z > limit or z - way[end][1] > self.rises * UNDERSIDE_STEP:
                     break
                 if abs(z - z0) < self.flat * abs(x - x0):
                     end = i
