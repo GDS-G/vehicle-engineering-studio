@@ -228,9 +228,11 @@ Without it, the tab says so.
 4. The result lists each part with its checks, then the difference from the drawings in each view. A build with a failed
    check still has its files, and is marked. Every build is a PRELIMINARY TEST.
    **Unclear in the drawing** lists what was built with an assumption, and **Design notes** lists flaws in the design,
-   such as a tyre that touches the arch. Neither stops a build or changes whether it passed. Each entry shows the same
-   place in your drawing and in the model. For that, show the build in the view and load the drawing with its scale and
-   position. The drawing stays in this window, so load it again after a restart.
+   such as a tyre that touches the arch. Neither stops a build or changes whether it passed. Each entry says how large it
+   is and where, as far as the build knows, and shows the place in your drawing and in the model. For that, show the
+   build in the view and load the drawing with its scale and position. When the build names the part of the drawing
+   itself, loading it is enough. The drawing stays in this window, so load it again after a restart.
+   **Show the place** turns the view there and marks it with a box. **Remove the mark** takes the box away.
 5. **Show in view** puts the built parts in the tree and the view in place of the project's. Nothing in the project
    changes. **Show project** goes back.
 6. **Save** writes a file. The desktop app uses your Downloads folder and shows the full path. It never overwrites a
