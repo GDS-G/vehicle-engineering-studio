@@ -1,0 +1,68 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "The pillar between two doors is a shaped part of the body: a step and a flange round each door opening, and up to four pressed slots per side that never go through. Panels that still overlap are listed from the plan.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "ruff check, ruff format --check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "no findings"
+    },
+    {
+      "command": "pytest -m 'not cad' tests/generators",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "339 passed"
+    },
+    {
+      "command": "pytest -m cad tests/generators",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "17 passed, among them the car with doors, hood and lid and the car whose doors share one line"
+    },
+    {
+      "command": "plans of 80 random door pairs through the flange step",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "None crosses itself. Before the fix 3 holes of 24 cars were wrong"
+    }
+  ],
+  "risks": [
+    "The slots are assumed: no drawing shows the pillar behind closed doors",
+    "A pillar behind doors on one line is about 57 mm wide and gets no slots",
+    "The raised centre panel and the ribs of the pillar are missing",
+    "A car with all panels takes longer to build, because of the steps"
+  ],
+  "next_action": "Review by VES_Foundation_Review, then the raised centre panel and the ribs of the pillar.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "2debba2f-8860-4587-86df-6736ac46d417",
+  "timestamp_utc": "2026-12-24T15:03:08.652259+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "3ec32da1f28f7e9d31354f52f3c62c2ea855b527",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/generators.md",
+    "src/ves/generators/body.py",
+    "src/ves/generators/body_shape.py",
+    "src/ves/generators/build.py",
+    "src/ves/generators/concerns.py",
+    "src/ves/generators/outlines.py",
+    "src/ves/generators/panels.py",
+    "src/ves/generators/pillar.py",
+    "tests/generators/test_panels.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

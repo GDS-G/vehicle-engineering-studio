@@ -70,6 +70,85 @@ def test_body_and_panel_end_half_a_gap_beside_the_line(car_with_doors):
         assert max(-outlines.clearance(p, seam.ring) for p in low) == pytest.approx(1.5, abs=0.05)
 
 
+def shared_line(data):
+    """Two doors that end at the same upright line, so that no skin is left between them."""
+    data = copy.deepcopy(with_panels(data, "front-door", "rear-door"))
+    front, rear = (data["outlines"][n] for n in ("front-door", "rear-door"))
+    front["points"] = [p for p in front["points"] if p[0] > -1300] + [[-1430, 1310], [-1430, 230]]
+    rear["points"] = [[-1430, 230], [-1430, 1290]] + [p for p in rear["points"] if p[0] < -1500]
+    return data
+
+
+def test_step_and_flange_round_a_door(car_with_doors):
+    made = planned(with_panels(car_with_doors, "front-door", "rear-door"))
+    steps = {s["id"]: s for s in made.recipes["body"]["steps"]}
+    ways = {}
+    for seam in made.body.seams:
+        hole = panels.through(made.body, seam)
+        assert all(-outlines.clearance(p, seam.ring) > 10 for p in hole)
+        # Seen from the side, a flange on a leaning skin looks narrower than it is.
+        low = [-outlines.clearance(p, seam.ring) for p in outlines._dense(hole) if 300 < p[1] < 600]
+        assert sorted(low)[len(low) // 2] == pytest.approx(panels.FLANGE_MM, abs=3)
+        for side, sign in (("left", 1), ("right", -1)):
+            way = steps[f"step-{seam.name}-{side}-floor"]["transform"]["translation_mm"]
+            assert math.hypot(*way) == pytest.approx(panels.STEP_MM)
+            assert way[1] * sign < 0  # Into the vehicle.
+            ways.setdefault(side, []).append(way)
+    assert all(a == b for a, b in ways.values())  # Both steps of a pillar are level.
+
+
+def test_hole_ends_lower_where_the_door_reaches_into_the_roof(car_with_doors):
+    made = planned(with_panels(car_with_doors, "front-door"))
+    [seam] = made.body.seams
+    hole = panels.through(made.body, seam)
+    top = max(z for _, z in seam.ring)
+    x = next(p[0] for p in seam.ring if p[1] > top - 1)
+    lean = panels.normal(made.body, seam, (x, top - 5), 1)[2]
+    assert lean > 0.4
+    # The wall is 30 mm thick and leans, so its inner side lies lower than its outer side.
+    assert top - max(z for _, z in hole) > 0.9 * panels.WALL * lean
+
+
+def test_doors_on_one_line_keep_a_pillar(car_with_doors):
+    made = planned(shared_line(car_with_doors))
+    front, rear = (panels.through(made.body, s) for s in made.body.seams)
+    left = min(x for x, _ in front) - max(x for x, _ in rear)
+    assert 1.8 * panels.FLANGE_MM < left <= 2 * panels.FLANGE_MM + 0.1
+    for seam in made.body.seams:
+        # The flange is looked at on the shared line too, where the other door has no hole.
+        middle = [at for at, _ in panels.flange_places(made.body, seam).values()]
+        assert sum(abs(x + 35) < 20 for x, _, _ in middle) > 10
+
+
+def test_flange_that_is_missing_or_was_not_cut_free_is_found(car_with_doors):
+    made = planned(with_panels(car_with_doors, "front-door"))
+    places = panels.flange_places(made.body, made.body.seams[0])
+    walls, depths = dict.fromkeys(places, 10.0), dict.fromkeys(places, panels.STEP_MM)
+
+    def results(name, wall, depth):
+        checks = build._flange_checks(made, walls | {name: wall}, depths | {name: depth})
+        return [c["result"] for c in checks]
+
+    for name in list(places)[::12]:
+        # The wall below a windshield is thicker, and the step in front of it is still cut.
+        assert results(name, 47.0, 20.0) == ["pass", "pass"]
+        assert results(name, 8.0, 16.9) == ["pass", "pass"]  # A roughly drawn door.
+        assert results(name, 30.0, 0.0) == ["pass", "fail"]  # Not cut.
+        assert results(name, 2.0, 20.0) == ["fail", "pass"]
+        assert results(name, 30.0, 400.0) == ["pass", "fail"]  # It met something behind a hole.
+        assert results(name, None, None) == ["fail", "fail"]
+
+
+@pytest.mark.parametrize("closed", [False, True])
+def test_loops_of_a_tight_corner_are_cut_off(closed):
+    square = [(0, 0), (100, 0), (100, 100), (0, 100)]
+    loop = [(0, 0), (100, 0), (100, 60), (110, 50), (95, 50), (100, 100), (0, 100)]
+    assert panels.unfolded(square) == square
+    ring = panels.unfolded(loop[::-1] if closed else loop)
+    assert outlines.crossing([*ring, ring[0]], True) is None
+    assert abs(panels.area(ring)) == pytest.approx(abs(panels.area(square)), rel=0.03)
+
+
 @pytest.mark.parametrize(
     "name", ["body", "frame", "front-door-left", "tyre-front-left", "assembly"]
 )
@@ -433,6 +512,26 @@ def test_car_with_doors_hood_and_trunk_lid_is_built(car_with_trunk_open, tmp_pat
 @pytest.mark.skipif(
     importlib.util.find_spec("build123d") is None, reason="Optional CAD extra absent"
 )
+def test_doors_on_one_line_are_built_with_a_pillar(car_with_doors, tmp_path):
+    made = build.build(
+        Blueprint.model_validate(shared_line(car_with_doors)), tmp_path / "out", 1700
+    )
+    assert {k: v["result"] for k, v in made["build"].items() if v["result"] != "pass"} == {}
+    flanges = {c["check"]: c for c in made["checks"] if "flange" in c["check"]}
+    assert len(flanges) == 4
+    for name, check in flanges.items():
+        assert check["result"] == "pass" and check["places"] > 40
+        if "depth" in name:
+            assert check["measured"] == pytest.approx(20, abs=4)
+        else:
+            assert check["measured"] > 7
+    assert [c for c in made["checks"] if c["result"] != "pass"] == []
+
+
+@pytest.mark.cad
+@pytest.mark.skipif(
+    importlib.util.find_spec("build123d") is None, reason="Optional CAD extra absent"
+)
 def test_bar_and_lid_are_built_between_window_and_trunk(open_car, tmp_path):
     report = vehicle.build_vehicle(
         Blueprint.model_validate(with_lid(open_car)), tmp_path / "out", 1700, lambda *_: None
@@ -440,3 +539,26 @@ def test_bar_and_lid_are_built_between_window_and_trunk(open_car, tmp_path):
     assert [c["sentence"] for c in report["checks"] if c["result"] != "pass"] == []
     assert {p["name"] for p in report["parts"]} == {"frame", "body", "lid", "rear-window-bar"}
     assert any("touch: body/rear-window-bar" in c["sentence"] for c in report["checks"])
+
+
+@pytest.mark.parametrize("room, listed", [(-8, 0), (-14, 1), (-25, 1)])
+def test_doors_that_still_overlap_are_listed(room, listed, car_with_doors):
+    found = [
+        c for c in concerns(planned(leaning_doors(car_with_doors, room))) if "overlap" in c["code"]
+    ]
+    assert len(found) == listed
+    for c in found:
+        VehicleConcern.model_validate(c)
+        assert c["value"]["amount"] == pytest.approx(-room, abs=1)
+
+
+@pytest.mark.parametrize("radius", [10, 19, 60])
+def test_dense_round_corner_keeps_its_shape(radius):
+    arc = [
+        (200 + radius * math.cos(k * math.pi / 120), 200 + radius * math.sin(k * math.pi / 120))
+        for k in range(61)
+    ]
+    ring = [(0.0, 0.0), (200.0 + radius, 0.0), *arc, (0.0, 200.0 + radius)]
+    thin = panels.thinned(ring)
+    assert all(math.dist(p, q) >= 5 for p, q in panels._pairs(thin))
+    assert max(abs(outlines.clearance(p, thin)) for p in ring) < 0.8
