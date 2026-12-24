@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0038",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Part 3 of the build rules: checks for S1 (seam width), S2 (smooth edges), B3 (panel below the windshield), B4 (ledge of the glass) and B5 (front edge of the roof). Each faulty stretch or place is a finding of its own. Finding and Deviation have a new optional field length_mm; check_build can report its progress.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md",
+    "docs/vehicle-build-rules.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/buildrules",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "74 on Linux; with a check or fix switched off, tests fail in all six trials"
+    }
+  ],
+  "risks": [
+    "Tried on invented parts only, not on a real vehicle.",
+    "Not run on Windows yet; CI does.",
+    "B3 and B4 stay not checked where no limit is decided; the measured value is reported.",
+    "A real assembly of 47 parts took about 33 minutes for S5, S6 and B6; shortening this is the next work.",
+    "The contract file has to be regenerated once Finding and Deviation are in it."
+  ],
+  "next_action": "Independent review, CI, merge by the lead. Then the run time of S5 and S6.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "fde22d48-bc9d-4785-8cce-3e0d6c591713",
+  "timestamp_utc": "2026-12-24T19:06:56.811450+00:00",
+  "branch": "claude/generators/ves-0038-build-rules",
+  "source_sha": "03a2866e8d01d4d3b0bbcbc3063f8e03c1a934a5",
+  "base_sha": "6b97aa2d597e87db132da9e4eed1c5c92e2ca82e",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
