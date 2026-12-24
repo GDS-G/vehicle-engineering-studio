@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 
 import numpy as np
 from pydantic import Field, model_validator
-from scipy import ndimage
+from scipy import ndimage, spatial
 
 from ves.assembly import Contract, Slug, Text
 
@@ -33,7 +33,18 @@ from .match import SAME, DepthError
 from .regions import outermost
 from .result import Name, Range, StepSide
 from .smooth import steady_ring
-from .snap import APART, Edges, Place, Snap, pick, snap_curve, snap_level, snap_outline, steady
+from .snap import (
+    APART,
+    Edges,
+    Place,
+    Snap,
+    pick,
+    resample,
+    snap_curve,
+    snap_level,
+    snap_outline,
+    steady,
+)
 from .tilt import paper_beyond, toward
 from .views import FRAMES
 
@@ -70,6 +81,9 @@ class StepMark(Contract):
     view: Literal["left", "right", "front", "rear"]
     outline: Annotated[list[Spot], Field(min_length=2, max_length=200)]
     closed: bool = True  # False for a line that does not return, such as the top of a rocker.
+    # at_mark: a closed outline keeps to the edge that runs nearest to the mark, however faint it
+    # is and however strong another one beside it. Then the mark has to lie well on it.
+    edge: Literal["strongest", "at_mark"] = "strongest"
     # Which of the edges that the result lists an open line means.
     pick: Literal["upper", "lower", "left", "right", "paper"] | None = None
     depths: Annotated[list[DepthLine], Field(max_length=8)] = []
@@ -89,6 +103,8 @@ class StepMark(Contract):
             raise ValueError("A closed outline has at least three points")
         if self.pick and self.closed:
             raise ValueError("Only an open line can pick between edges")
+        if self.edge == "at_mark" and not self.closed:
+            raise ValueError("An open line says with `pick` which edge it means")
         if self.pick not in (None, "paper", *(("left", "right") if self.upright() else UP)):
             raise ValueError("Pick left or right for an upright line, upper or lower otherwise")
         if any(line.side not in self.sides() for line in self.depths):
@@ -191,8 +207,16 @@ def find_steps(
             points = np.array(points, float)
             if snap_closed:
                 snap = snap_outline(edges[view], points, step.reach_px)
+                at_mark = step.edge == "at_mark"
+                if at_mark and snap.status == "ambiguous":
+                    near = min(snap.others, key=lambda p: usual_gap(p.points, points))
+                    rest = [p for p in snap.others if p is not near]
+                    snap = Snap(
+                        "snapped", near, rest, [usual_gap(p.points, near.points) for p in rest]
+                    )
                 if snap.best:
-                    snap = replace(snap, best=steady_ring(edges[view], snap.best, points))
+                    best = steady_ring(edges[view], snap.best, points, at_mark)
+                    snap = replace(snap, best=best)
                 return snap
             if upright and view not in lying:
                 seen = fitted[view].view
@@ -453,6 +477,10 @@ def measured(step, snap, fitted: dict[str, Placed], surfaces, agreement_mm: floa
             picture.stretch("xyz".index(axes[0]), [p[0] for p in outline]) if outline else None
         ),
         swerves=swerves(snap.best if snap else None, place, scale),
+        hidden=[
+            [tuple(p) for p in place(ends).tolist()]
+            for ends in (snap.best.hidden if snap and snap.best else ())
+        ],
         within=step.within,
         within_gap_mm=None,
         surfaces=surfaces,
@@ -565,3 +593,8 @@ def straightened(points: np.ndarray, tolerance: float) -> list[tuple[float, floa
             keep.add(k)
             parts += [(a, k), (k, b)]
     return [(float(x), float(y)) for x, y in points[sorted(keep)]]
+
+
+def usual_gap(line: np.ndarray, marked: np.ndarray) -> float:
+    """The usual distance of a closed line from another one."""
+    return float(np.median(spatial.cKDTree(resample(marked, True, 0.5)).query(line)[0]))

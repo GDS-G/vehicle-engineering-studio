@@ -295,6 +295,10 @@ class Step(Contract):
     # was stretched to the written size. Not part of `error_mm`, because it is no error of heights.
     stretch_mm: Amount | None = None
     swerves: list[Swerve]
+    # Both ends of each stretch of a closed outline where the picture shows no edge under it.
+    hidden: list[
+        Annotated[list[tuple[Coordinate, Coordinate]], Field(min_length=2, max_length=2)]
+    ] = []
     within: Slug | None
     # Least distance to the outline around it.
     within_gap_mm: Amount | None
@@ -403,7 +407,8 @@ class Concern(Contract):
         "inner",
         # The surface falls back both ways there, so the depth may be more than 10 mm off.
         "corner",
-        # A stretch of a seam is not seen, as behind a handle. The line was drawn on smoothly.
+        # A stretch of a seam or an outline is not seen, as behind a handle. The line was drawn
+        # on smoothly, or near the mark.
         "hidden",
         # A seam is not seen up to its marked end.
         "short_end",

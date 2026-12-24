@@ -209,6 +209,8 @@ def find_concerns(points: DepthPoints, marks, steps, ridges, fitted, seams=()) -
     for step, result in zip(steps, points.steps, strict=True):
         if result.swerves:
             add(step.name, "step", step.view, step.outline, "swerve")
+        if result.hidden:
+            add(step.name, "step", step.view, step.outline, "hidden")
     for kind, mark, result in single:
         if result.swerves:
             add(mark.name, kind, mark.view, mark.points, "swerve")
