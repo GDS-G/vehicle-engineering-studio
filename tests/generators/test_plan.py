@@ -668,7 +668,7 @@ def test_outline_without_places_does_not_read_as_passed(monkeypatch, car_with_do
     assert {c["result"] for c in checks.values()} == {"pass", "not_measured"}
 
 
-def test_view_with_another_height_is_a_conflict_and_not_a_fault_of_the_body(car_with_doors):
+def test_view_with_another_height_is_a_conflict_and_the_written_one_is_built(car_with_doors):
     lines = car_with_doors["outlines"]
     lines["side"]["points"] = [
         [x, z if z < 1000 else z - 15 * (z - 1000) / 440] for x, z in lines["side"]["points"]
@@ -678,13 +678,16 @@ def test_view_with_another_height_is_a_conflict_and_not_a_fault_of_the_body(car_
     assert "1425.0 mm in the side outline" in found["drawing-height"]
     assert "1440.0 mm in side-view" in found["drawing-height"]
     assert "the side outline is used" in found["section-cabin-side"]
-    body = {"minimum_mm": [-2455, -905, 145], "maximum_mm": [2325, 905, 1425], "mirror_mm": 0}
-    checks = build._size_checks(made.blueprint, {"body": body})
+    body = {"minimum_mm": [-2455, -905, 145], "maximum_mm": [2325, 905, 1440], "mirror_mm": 0}
+    checks = build._size_checks(made.placed, {"body": body})
     assert {"body: height", "body: length", "body: body_width"} <= {c["check"] for c in checks}
     assert [c for c in checks if c["result"] != "pass"] == []
-    # The roof is compared where the side outline puts it.
+    low = {"body": body | {"maximum_mm": [2325, 905, 1425]}}
+    failed = [c["check"] for c in build._size_checks(made.placed, low) if c["result"] == "fail"]
+    assert failed == ["body: height"]
+    # The roof is compared where the moved side outline puts it.
     top = max(s.at[2] for n, s in build._outline_spots(made).items() if "cabin" in n and not s.why)
-    assert top == pytest.approx(1425, abs=1)
+    assert top == pytest.approx(1440, abs=1)
 
 
 def test_roof_follows_the_section_and_not_a_plain_curve(car_with_doors):
