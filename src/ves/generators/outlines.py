@@ -1204,6 +1204,9 @@ def _evened(inputs: Inputs, body: BodyShape, step: str, points: list[Flat]) -> l
             round(body.uneven[step], 1),
             "Largest difference between the left and right half; their mean is used",
         )
+    # A line that lies almost only on the right is treated like the same line on the left.
+    if -min(y for y, _ in points) > 2 * max(y for y, _ in points):
+        points = mirrored[::-1]
     return symmetric(points)
 
 

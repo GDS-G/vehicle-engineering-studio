@@ -92,10 +92,14 @@ TABLES = """
         added_at TEXT NOT NULL, last_used_at TEXT NOT NULL, PRIMARY KEY(project_id, sha256));
     CREATE TABLE IF NOT EXISTS drawing_views (
         project_id TEXT NOT NULL REFERENCES projects(id), view TEXT NOT NULL,
-        sha256 TEXT, place TEXT, version INTEGER NOT NULL, PRIMARY KEY(project_id, view))
+        sha256 TEXT, place TEXT, version INTEGER NOT NULL, PRIMARY KEY(project_id, view));
+    CREATE TABLE IF NOT EXISTS build_rules (
+        kind TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL, data TEXT NOT NULL,
+        key TEXT UNIQUE NOT NULL, request TEXT NOT NULL, created_at TEXT NOT NULL,
+        PRIMARY KEY(kind, id, version))
 """
 # Added within version 3. Older builds ignore them, and opening a store adds them.
-ADDED_TABLES = {"revision_log", "settings", "drawings", "drawing_views"}
+ADDED_TABLES = {"revision_log", "settings", "drawings", "drawing_views", "build_rules"}
 
 
 # Receipts name the command behind each older revision. Nothing recorded its time. Every lookup uses
@@ -268,6 +272,11 @@ def user_folder() -> Path:
         if not base.is_absolute():
             base = Path.home() / ".local/share"
     return base / "studio.ves.desktop" / "projects"
+
+
+def in_checkout(folder: Path) -> bool:
+    """Whether what is written there could be published by mistake."""
+    return any((place / ".git").exists() for place in (folder, *folder.parents))
 
 
 def has_projects(folder: Path) -> bool:

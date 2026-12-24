@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "The empty view also says when a build failed, with the reason, when it was cancelled, and when it has no 3D model to show (D204-2, D204-3).",
+  "design_refs": [
+    "Review findings D204-2 and D204-3 of PR 204"
+  ],
+  "tests": [
+    {
+      "command": "npx playwright test --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "83 browser tests with the real service and Blender, on Linux. The new one fails without the change."
+    },
+    {
+      "command": "node scripts/package-smoke.mjs on Linux, packaged program at 5e34622 with the changed package test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "The sample car was built in 284 s and appeared in the view by itself. The picture was looked at. This change came after it."
+    }
+  ],
+  "risks": [
+    "If the view shows a drawing or parts while a build runs, only the Build tab tells its end."
+  ],
+  "next_action": "Independent review and CI, then the package test that pictures the built sample car.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "226cd5e4-52ad-4486-b080-1ef2e3dc4aac",
+  "timestamp_utc": "2026-12-24T19:20:25.695815+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "c48c3bb848491fd5143444acb055fee7599da209",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

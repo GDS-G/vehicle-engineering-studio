@@ -1,0 +1,36 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": [
+    "Three new files for kept drawings in the window are registered with VES-0035."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 9b9bae04a3cd5fd33d450a5ccf40bfd6629da497",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "None known."
+  ],
+  "next_action": "Take it into main with the next combined run.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "0dcda19d-48a9-4382-b848-f7bdf70efefe",
+  "timestamp_utc": "2026-12-24T19:23:04.697931+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "b9f4bf17424020a5d165f597c443da6a0868deb3",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/development/register.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

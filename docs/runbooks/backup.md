@@ -80,7 +80,7 @@ A zip file with exactly these entries:
 
 | Entry | Content |
 | --- | --- |
-| `projects.sqlite` | All projects, revisions, receipts and jobs |
+| `projects.sqlite` | All projects, revisions, receipts and jobs, the build rules and accepted deviations of this folder, and the settings |
 | `artifacts/<SHA-256>` | Each file that a part revision or a job refers to |
 | `drawings/<project ID>/<SHA-256>` | Each drawing that a project keeps, if there are any |
 | `manifest.json` | Versions, counts, known damage, and the size and SHA-256 of every file |
