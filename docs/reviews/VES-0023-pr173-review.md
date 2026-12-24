@@ -3,7 +3,7 @@
 Task VES-0023, independent Claude review. PR 173, head `c83575b6eb1b539740372c1b1056f70e9c330551`, base `claude/generators/parent`.
 The reviewer shares a model with the author. Owner acceptance is open. All shapes are invented.
 
-**Verdict: not passed** because of G173-1.
+**Verdict at the first head: not passed** because of G173-1. **At `bd7f116`: PASS** once CI is green.
 
 The reviewer drew its own seams (panel 0.6, seam 0.2, blur 0.7 pixels, noise 0.01) and marked them roughly, with `reach_px` 6.
 
@@ -35,3 +35,21 @@ The reviewer drew its own seams (panel 0.6, seam 0.2, blur 0.7 pixels, noise 0.0
 - 253 depth tests pass here.
 
 **Not covered:** real art, and how often a note is needless.
+
+## Retest at `bd7f1166df5815be89352f8695f2875dd86f93d2`
+
+G173-1 to G173-3 are closed.
+
+- **G173-1:** 400 seams that end on another one, straight or strongly curved, at 25 to 120 degrees, with the mark 3 pixels too short to 8 too long. One is
+  wrong without a word, by 2.0 pixels sideways. X crossings: 6 of 180, worst 3.2. Where the other seam only begins there: 4 of 160, worst 2.6.
+- **G173-2:** at 6 pixels from paper the line is 0.2 pixels off. With 4 pixels clear it is still 1.7 off; the runbook names that zone.
+- **G173-3:** the runbook states a limit of about 12 pixels.
+- **New in this head:** closed outlines go to a faint edge at the mark. 900 older cases with seals only improve, but for one that is now named instead of
+  right. In 360 rough outlines with a faint edge or line beside them no right one became wrong without a word.
+- 288 depth tests pass here.
+
+**New findings, not blocking**
+
+- **G173-4, medium, there before this pull request:** if the mark of a closed outline cuts a round corner far beyond `reach_px`, the outline follows the
+  mark without a word. With two points for each corner of radius 53 to 106 it is up to 34 pixels off. The runbook asks for a point at every bend.
+- **G173-5, low:** at an X crossing a seam may end up to 10 pixels early without `short_ends`.
