@@ -39,6 +39,7 @@ SWELL = {
     "shoulder_band": 0.07,
     "side_glass_band": 0.03,
 }
+PANEL_GAP_MM = 3.0  # Between two parts, measured along the skin.
 WALL = 30.0  # The floor structure must fit inside it, so both generators use this value.
 # A loft through few, evenly spaced sections stays closest to the lines; many make it wobble.
 SPACING = 300.0
@@ -84,6 +85,13 @@ class BodyShape:
     bars: dict[str, tuple[str, float, float, tuple[float, float, float]]] = field(
         default_factory=dict
     )
+    # Height and slopes of the built skin at places of the panel lines, once somebody looked.
+    relief: dict[str, tuple[float, float, float]] = field(default_factory=dict)
+    seams: list = field(default_factory=list)  # Panels that are parts of their own.
+    closed_by: dict[str, str] = field(default_factory=dict)  # Opening to the panel that counts.
+    twice: dict[str, tuple] = field(default_factory=dict)  # Unused line to the one used, itself.
+    added: list = field(default_factory=list)  # Pieces of skin that are welded to the body.
+    arches: dict[str, tuple[float, float, float]] = field(default_factory=dict)  # x, z, radius.
     inside: dict[str, tuple[float, float, float]] = field(
         default_factory=dict
     )  # Places on floor and wheel housings that an opening from above must leave alone.

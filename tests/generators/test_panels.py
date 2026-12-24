@@ -1,0 +1,245 @@
+"""Doors, hood and trunk lid as parts of their own, from one line shared with the body."""
+
+import copy
+import importlib.util
+import math
+
+import pytest
+
+from ves.cad.recipe import Recipe
+from ves.contracts import VehicleConcern
+from ves.generators import build, outlines, panels, vehicle
+from ves.generators.blueprint import Blueprint
+from ves.generators.body_shape import PANEL_GAP_MM
+from ves.generators.concerns import concerns
+
+KINDS = {
+    "front-door": "front_door",
+    "rear-door": "rear_door",
+    "engine-bay": "hood",
+    "trunk-bay": "trunk",
+}
+
+
+def with_panels(data, *names):
+    data = copy.deepcopy(data)
+    for name in names or KINDS:
+        data["outlines"][name] |= {"use": "panel", "panel": KINDS[name]}
+    return data
+
+
+def planned(data):
+    return build.plan(Blueprint.model_validate(data))
+
+
+def test_closed_panel_lines_become_parts(car_with_trunk_open):
+    made = planned(with_panels(car_with_trunk_open))
+    assert list(made.recipes) == [
+        "frame",
+        "body",
+        "engine-bay",
+        "front-door-left",
+        "front-door-right",
+        "rear-door-left",
+        "rear-door-right",
+        "trunk-bay",
+    ]
+    for recipe in made.recipes.values():
+        Recipe.model_validate(recipe)
+    record = made.record()
+    assert record["panels"]["front-door-right"]["title"] == "Front door, right"
+    assert record["panels"]["engine-bay"]["title"] == "Hood"
+    sheets = [a for a in record["parts"]["engine-bay"]["assumptions"]]
+    assert {"panel_gap", "sheet_thickness"} <= {a["name"] for a in sheets}
+
+
+def test_body_and_panel_end_half_a_gap_beside_the_line(car_with_doors):
+    made = planned(with_panels(car_with_doors, "front-door", "rear-door"))
+    shape = made.body
+    for seam in shape.seams:
+        opening = next(c for c in shape.cuts if c.name == f"opening-{seam.name}")
+        panel = panels.set_back(shape, seam.view, seam.ring, PANEL_GAP_MM / 2)
+        for ring, side in ((opening.ring, 1), (panel, -1)):
+            for p in ring:
+                away = outlines.clearance(p, seam.ring)
+                # Seen from the side, a gap in a leaning roof looks narrower than it is.
+                assert 0.2 < side * away < PANEL_GAP_MM
+        # Where the skin stands upright nothing looks narrower.
+        low = [p for p in panel if p[1] < 700]
+        assert max(-outlines.clearance(p, seam.ring) for p in low) == pytest.approx(1.5, abs=0.05)
+
+
+def test_open_panel_line_stays_a_line(car_with_doors):
+    line = car_with_doors["outlines"]["front-door"]
+    open_line = line | {"use": "panel", "closed": False, "points": line["points"][:3]}
+    before = planned(car_with_doors)
+    car_with_doors["outlines"]["edge"] = open_line
+    made = planned(car_with_doors)
+    assert made.recipes["body"]["steps"] == before.recipes["body"]["steps"]
+    assert not made.panels
+
+
+def test_door_drawn_as_panel_and_as_opening_is_cut_once(car_with_doors):
+    data = with_panels(car_with_doors, "front-door")
+    line = data["outlines"]["front-door"]
+    points = [[x + 4, z] for x, z in line["points"]]
+    twin = {k: v for k, v in line.items() if k != "panel"} | {"use": "opening", "points": points}
+    data["outlines"]["front-hole"] = twin
+    made = planned(data)
+    cuts = [c.name for c in made.body.cuts]
+    assert "opening-front-door" in cuts and "opening-front-hole" not in cuts
+    [same] = [a for a in made.inputs["body"].assumptions if a.name == "opening-front-hole_same_as"]
+    assert same.value == pytest.approx(4, abs=0.5)
+
+
+def test_window_inside_a_door_opens_the_door_and_not_the_body(car_with_doors):
+    data = with_panels(car_with_doors, "front-door")
+    line = data["outlines"]["front-door"]
+    glass = [[-850, 960], [-1040, 1200], [-1330, 1200], [-1330, 960]]
+    window = {k: v for k, v in line.items() if k != "panel"} | {"use": "opening", "points": glass}
+    data["outlines"]["front-glass"] = window
+    made = planned(data)
+    assert "opening-front-glass" not in [c.name for c in made.body.cuts]
+    steps = {s["id"]: s for s in made.recipes["front-door-left"]["steps"]}
+    assert steps["panel"]["tools"] == ["window-front-glass"]
+
+
+def test_panel_kind_belongs_to_panel_lines_only(car_with_doors):
+    car_with_doors["outlines"]["front-door"]["panel"] = "front_door"
+    with pytest.raises(ValueError, match="Only a panel line names a panel"):
+        Blueprint.model_validate(car_with_doors)
+
+
+def test_uneven_gap_is_a_concern(car_with_doors):
+    made = planned(with_panels(car_with_doors, "front-door"))
+    places = build._seam_places(made, {"body": "", "front-door-left": ""})
+    found = {n: {"to": "body", "gap_mm": 3.0, "step_mm": 0.1} for n in places}
+    checks = build._seam_checks(made, found)
+    assert {c["result"] for c in checks if c["check"].startswith("front-door-left")} == {"pass"}
+    wide = next(iter(found))
+    found[wide] = {"to": "body", "gap_mm": 4.2, "step_mm": -1.4}
+    checks = build._seam_checks(made, found)
+    listed = [c for c in concerns(made, checks) if c["code"].startswith("panel_")]
+    assert {c["code"] for c in listed} == {"panel_gap", "panel_step"}
+    for c in listed:
+        VehicleConcern.model_validate(c)
+        assert c["part"] == "front-door-left"
+        assert all(
+            a <= v <= b
+            for a, v, b in zip(c["box_mm"], places[wide]["at"], c["box_mm"][3:], strict=False)
+        )
+
+
+@pytest.mark.parametrize("named", [True, False])
+def test_two_lines_for_one_panel_build_one_and_say_so(named, car_with_doors):
+    data = with_panels(car_with_doors, "front-door")
+    first = data["outlines"]["front-door"]
+    middle = [sum(p[i] for p in first["points"]) / len(first["points"]) for i in (0, 1)]
+    small = [[m + (v - m) * 0.8 for v, m in zip(p, middle, strict=True)] for p in first["points"]]
+    second = first | {"points": small}
+    if not named:
+        second["panel"] = "other"
+    data["outlines"]["a-second"] = second
+    made = planned(data)
+    assert set(made.panels) == {"front-door-left", "front-door-right"}
+    assert "opening-a-second" not in [c.name for c in made.body.cuts]
+    [found] = [c for c in concerns(made) if c["code"] == "panel_twice"]
+    VehicleConcern.model_validate(found)
+    assert "front-door" in found["title"] and "a-second" in found["title"]
+    assert not any("a-second" in k for k in made.left_out())
+
+
+def test_sheet_that_gets_thin_is_listed(car_with_doors, monkeypatch):
+    made = planned(with_panels(car_with_doors, "front-door"))
+    listed = {c["part"] for c in concerns(made) if c["code"] == "panel_thin"}
+    share = panels.thinnest(made.body, *made.panels["front-door-left"])
+    assert ("front-door-left" in listed) == (share < 0.6)
+    monkeypatch.setattr("ves.generators.concerns.thinnest", lambda *_: 0.3)
+    found = [c for c in concerns(made) if c["code"] == "panel_thin"]
+    assert {c["part"] for c in found} == {"front-door-left", "front-door-right"}
+    for c in found:
+        VehicleConcern.model_validate(c)
+
+
+def with_lid(data):
+    """A trunk lid that closes the rear part of the one opening for window and trunk."""
+    bay = data["outlines"]["rear-bay"]
+    points = [[-3290, 0], [-3295, 300], [-3310, 478], [-3400, 480], [-3560, 440], [-3630, 280]]
+    line = {k: v for k, v in bay.items() if k != "depth"}
+    data = copy.deepcopy(data)
+    data["outlines"]["lid"] = line | {
+        "use": "panel",
+        "panel": "trunk",
+        "points": [*points, [-3650, 0]],
+    }
+    return data
+
+
+@pytest.mark.parametrize("lid", [False, True])
+def test_bar_below_the_rear_window_is_a_part_that_touches_the_body(lid, open_car):
+    made = planned(with_lid(open_car) if lid else open_car)
+    Recipe.model_validate(made.recipes["rear-window-bar"])
+    [bar] = made.body.added
+    foot = made.body.backlight[0][0]
+    assert max(x for x, _ in bar.ring) == pytest.approx(foot)
+    bay = next(c for c in made.body.cuts if c.name == "opening-rear-bay")
+    assert len(bar.touching) >= 6
+    for p in bar.touching:
+        assert abs(outlines.clearance(p, bay.ring)) < 0.01  # On the edge of the body,
+        assert abs(outlines.clearance(p, bar.ring)) < 0.01  # and on its own.
+    assumed = {a.name for a in made.inputs["body"].assumptions}
+    assert ("rear-window-bar_width" in assumed) == (not lid)
+    if lid:
+        [seam] = made.body.seams
+        # Beside and behind the bar the body ends at the line of the lid, not of the wider opening.
+        assert bay.rear == pytest.approx(min(x for x, _ in bar.ring))
+        [differ] = [c for c in concerns(made) if c["code"] == "panel_and_opening"]
+        VehicleConcern.model_validate(differ)
+        assert "lid" in differ["title"] and differ["value"]["amount"] > 100
+        behind = [p for p in bar.ring if p[0] < foot - 100 and abs(p[1]) < 400]
+        for p in behind:  # The lid ends 3 mm behind the bar.
+            assert outlines.clearance(p, seam.ring) == pytest.approx(1.5, abs=0.2)
+
+
+def test_no_bar_where_the_body_keeps_its_own(car_with_trunk_open):
+    assert not planned(car_with_trunk_open).body.added
+
+
+@pytest.mark.parametrize("pair", [(2.0, 0.0), (0.0, 5000.0)])
+def test_parts_that_should_touch_are_a_concern_when_they_do_not(pair, open_car):
+    made = planned(open_car)
+    gap, overlap = pair
+    check = {"check": "touch: body/rear-window-bar", "result": "fail"}
+    check |= {"gap_mm": gap, "overlap_mm3": overlap}
+    [found] = [c for c in concerns(made, [check]) if c["id"] == "touch-rear-window-bar"]
+    VehicleConcern.model_validate(found)
+    assert found["code"] == ("parts_apart" if gap else "parts_overlap")
+    assert not [c for c in concerns(made, [check | {"result": "pass"}]) if "touch" in c["id"]]
+
+
+@pytest.mark.cad
+@pytest.mark.skipif(
+    importlib.util.find_spec("build123d") is None, reason="Optional CAD extra absent"
+)
+def test_car_with_doors_hood_and_trunk_lid_is_built(car_with_trunk_open, tmp_path):
+    blueprint = Blueprint.model_validate(with_panels(car_with_trunk_open))
+    report = vehicle.build_vehicle(blueprint, tmp_path / "out", 1700, lambda *_: None)
+    assert [c["sentence"] for c in report["checks"] if c["result"] != "pass"] == []
+    assert report["result"] == "pass" and len(report["parts"]) == 8
+    names = {p["name"] for p in report["parts"]}
+    assert {f"{n}.step" for n in names} <= {p.name for p in (tmp_path / "out").iterdir()}
+    gaps = [c for c in report["checks"] if "gap to its neighbours" in c["sentence"]]
+    assert len(gaps) == 12 and math.isfinite(len(gaps))
+
+
+@pytest.mark.cad
+@pytest.mark.skipif(
+    importlib.util.find_spec("build123d") is None, reason="Optional CAD extra absent"
+)
+def test_bar_and_lid_are_built_between_window_and_trunk(open_car, tmp_path):
+    report = vehicle.build_vehicle(
+        Blueprint.model_validate(with_lid(open_car)), tmp_path / "out", 1700, lambda *_: None
+    )
+    assert [c["sentence"] for c in report["checks"] if c["result"] != "pass"] == []
+    assert {p["name"] for p in report["parts"]} == {"frame", "body", "lid", "rear-window-bar"}
+    assert any("touch: body/rear-window-bar" in c["sentence"] for c in report["checks"])
