@@ -15,15 +15,15 @@ import { DrawingPanel, type DrawingTask } from './DrawingPanel';
 import { shapeOf } from './exported';
 import { Inspector } from './Inspector';
 import { EMPTY, number, subtree, vector, worldMatrices, type Vec3 } from './model';
-import { OutlinePanel, outlineKey } from './OutlinePanel';
-import { basisOf, fromFlat, kindOf, lineSize, outlineView, sameShape, storedOutlines, toFlat, toStored, type Outline } from './outline';
+import { OutlineList, OutlinePanel, outlineKey } from './OutlinePanel';
+import { basisOf, fromFlat, lineSize, mirror, mirrored, nameProblem, planeOf, storedOutlines, toFlat, toStored, type Kind, type Outline, type Plane } from './outline';
 import { remember } from './recent';
 import type { OutlineEvent, Pick, SceneState, StudioScene, View } from './scene';
 import { useSpec, type TracedSizes } from './SpecForm';
 import { Tree } from './Tree';
 import { useBuild } from './useBuild';
 import { useExport } from './useExport';
-import { drawn as drawnLine, undoKey, useOutline, useSave, type OutlineEditor } from './useOutlines';
+import { drawn as drawnLine, sameStored, undoKey, useOpenings, useOutline, useSave, type OutlineEditor } from './useOutlines';
 import { draftValue, useProject } from './useProject';
 import { Viewport } from './Viewport';
 
@@ -39,6 +39,13 @@ const VIEWS: [View, string, string][] = [
 
 /** A press this near the centre plane means the centre plane, in millimetres. */
 const CENTRE = 20;
+
+const PLANE_NAMES: Record<Plane, string> = {
+  side: 'Side outline',
+  plan: 'Plan outline',
+  front: 'Openings from the front',
+  rear: 'Openings from the rear',
+};
 
 type Props = { projectId: string; hold: RefObject<Hold>; onClose: () => void };
 
@@ -72,16 +79,19 @@ export function Studio({ projectId, hold, onClose }: Props) {
   ];
   const saver = useSave(projectId, state);
   const spec = useSpec(latest?.project, saver);
-  /** Why the last try to save an outline failed. It counts only for the line that was sent. */
-  const [refused, setRefused] = useState<{ line: Outline; why: string } | null>(null);
-  const flatView = outlineView(view);
-  const editor = flatView && kindOf(flatView) === 'plan' ? planOutline : sideOutline;
-  const { outline, done, act } = editor;
+  /** Why the last try to save an outline failed. It counts only for the line that was sent, over the same saved one. */
+  const [refused, setRefused] = useState<{ line: Outline; over: OutlineEditor['saved']; why: string } | null>(null);
+  const openings = useOpenings(latest?.project);
+  const plane = view && planeOf(view);
+  const body = plane === 'side' ? sideOutline : plane === 'plan' ? planOutline : null;
+  const inPlane = openings.editors.filter((e) => e.plane === plane);
+  /** The line that is edited in this view. Front and rear have none until somebody chooses or adds an opening. */
+  const editor = (plane && openings.chosen(plane)) ?? body;
+  const outline = editor?.outline;
   const editing = drawingTask === 'outline';
   /** What to do if the person leaves without saving. */
   const [leaving, setLeaving] = useState<{ leave: () => void } | null>(null);
-  const traced = outline.points.length > 0;
-  const lines = [sideOutline, planOutline].filter((e) => e.changed).length;
+  const lines = [sideOutline, planOutline, ...openings.editors].filter((e) => e.changed).length;
   const unsaved = lines + Number(spec.changed);
   const scene = useRef<StudioScene | null>(null);
   const asked = useRef<Partial<Record<FixedView, number>>>({});
@@ -139,7 +149,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
     };
   }, [unsaved > 0, hold]);
 
-  useEffect(() => setDrawingTask(null), [view, drawn?.visible, drawn?.image, past]);
+  useEffect(() => setDrawingTask(null), [view, drawn?.visible, drawn?.image, past, editor?.id]);
 
   // Hiding and isolating are view choices for this window. They are never written to the project.
   const shown = useMemo(() => {
@@ -155,33 +165,44 @@ export function Studio({ projectId, hold, onClose }: Props) {
   const preview = !past && !built && draft ? draftValue(draft) : null;
   const previewKey = preview?.join();
   const tracedLine = useMemo<SceneState['outline']>(() => {
-    if (!flatView || !drawingOpen) return undefined;
-    const flat = (p: Point) => fromFlat(flatView, p);
-    const both = (line: Point[]) => ({
-      line: line.map(flat),
-      mirror: editor.kind === 'plan' ? line.map(([x, y]) => flat([x, -y])) : [],
-    });
+    if (!view || !plane || !drawingOpen) return undefined;
+    const flat = (p: Point) => fromFlat(view, p);
+    /** A line as it is drawn, and its other half if it has one. */
+    const both = (kind: Kind, line: Point[]) => {
+      const half = kind === 'plan' || (kind === 'opening' && mirrored(plane, line));
+      return { line: line.map(flat), mirror: half ? mirror(plane, line).map(flat) : [] };
+    };
+    const around = (lines: Point[][]) => lines.flatMap((each) => Object.values(both('opening', each)));
+    const nothing = { view, points: [], corners: [], done: true, line: [], mirror: [], doubts: [], selected: null, editing: false };
     if (past) {
-      const all = storedOutlines(past.project.outlines, editor.kind);
-      const old = all.find((o) => o.outline_id === editor.saved?.outline_id) ?? all[0];
-      if (!old) return undefined;
-      const shape = { points: old.points.map(flat), corners: old.corners, done: true };
-      return { view: flatView, ...shape, ...both(drawnLine(editor.kind, old)), doubts: [], selected: null, editing: false };
+      const { outlines } = past.project;
+      const all = body ? storedOutlines(outlines, body.kind) : [];
+      const old = all.find((o) => o.outline_id === body?.saved?.outline_id) ?? all[0];
+      const rest = storedOutlines(outlines, 'opening').filter((o) => o.view === plane);
+      if (!old && !rest.length) return undefined;
+      const others = around(rest.map((o) => drawnLine('opening', o)));
+      if (!old || !body) return { ...nothing, others };
+      return { ...nothing, points: old.points.map(flat), corners: old.corners, ...both(body.kind, drawnLine(body.kind, old)), others };
     }
-    if (!traced && !editing) return undefined;
+    const others = around(inPlane.filter((e) => e !== editor).map((e) => e.line));
+    if (body && body !== editor) others.push(...Object.values(both(body.kind, body.line)));
+    if (!editor || (!editor.outline.points.length && !editing)) {
+      return others.some((each) => each.length) ? { ...nothing, others } : undefined;
+    }
     const at = editor.wrong?.at;
     return {
-      view: flatView,
-      points: outline.points.map(flat),
-      corners: outline.corners,
-      done,
-      ...both(editor.line),
+      view,
+      points: editor.outline.points.map(flat),
+      corners: editor.outline.corners,
+      done: editor.done,
+      ...both(editor.kind, editor.line),
+      others,
       wrong: at && flat(at),
       doubts: editing ? editor.bulges.map((b) => flat(b.at)) : [],
       selected: editing ? editor.selected : null,
       editing,
     };
-  }, [flatView, drawingOpen, past, traced, editing, outline, done, editor.kind, editor.line, editor.wrong, editor.bulges, editor.selected]);
+  }, [view, plane, drawingOpen, past, editing, body, editor, openings.editors]);
   const sceneState = useMemo<SceneState>(
     () => ({
       assembly,
@@ -222,15 +243,15 @@ export function Studio({ projectId, hold, onClose }: Props) {
   );
   const onOutline = useCallback(
     (event: OutlineEvent) => {
-      if (!flatView) return;
-      const plan = kindOf(flatView) === 'plan';
+      if (!view || !editor) return;
+      const { kind, outline, done, act } = editor;
       const spotOf = (at: Point): Point => {
-        const [x, v] = toFlat(flatView, at);
-        return [x, plan && Math.abs(v) <= CENTRE ? 0 : v];
+        const [a, b] = toFlat(view, at);
+        return planeOf(view) === 'plan' && Math.abs(b) <= CENTRE ? [a, 0] : [a, b];
       };
       if (event.type === 'point') {
         const last = outline.points.length - 1;
-        if (!done && (plan ? last >= 1 && event.index === last : last >= 2 && event.index === 0)) act({ type: 'close' });
+        if (!done && (kind === 'plan' ? last >= 1 && event.index === last : last >= 2 && event.index === 0)) act({ type: 'close' });
         else act({ type: 'select', index: event.index });
       } else if (event.type === 'drag') {
         act({
@@ -238,16 +259,16 @@ export function Studio({ projectId, hold, onClose }: Props) {
           index: event.index,
           at: spotOf(event.at),
           tag: `drag ${event.index}`,
-          on: drawn ? basisOf(flatView, drawn) : null,
+          on: drawn ? basisOf(view, drawn) : null,
         });
         if (event.done) act({ type: 'settle' });
       } else if (event.type === 'double') {
-        const spot = done ? editor.nearest(toFlat(flatView, event.at)) : null;
+        const spot = done ? editor.nearest(toFlat(view, event.at)) : null;
         if (spot && spot.gap <= event.reach) act({ type: 'insert', index: spot.after + 1, at: spot.at });
       } else if (done) act({ type: 'select', index: null });
-      else if (drawn) act({ type: 'add', at: spotOf(event.at), on: basisOf(flatView, drawn) });
+      else if (drawn) act({ type: 'add', at: spotOf(event.at), on: basisOf(view, drawn) });
     },
-    [flatView, drawn, outline, done, act, editor.nearest],
+    [view, drawn, editor],
   );
   function changeDrawing(of: FixedView, next: Drawing | null) {
     setDrawings((old) => ({ ...old, [of]: next ?? undefined }));
@@ -279,22 +300,28 @@ export function Studio({ projectId, hold, onClose }: Props) {
     setReading((old) => ({ ...old, [of]: false }));
     changeDrawing(of, null);
   }
-  async function saveOutline({ kind, id, outline: line, on, saved, act: tell }: OutlineEditor) {
-    const next = line.points.length ? toStored(kind, { ...line, on }, saved, latest?.project.outlines, id) : null;
+  async function saveOutline({ kind, plane, name, id, outline: line, on, saved, act: tell }: OutlineEditor) {
+    const own = kind === 'opening' ? { plane, name } : undefined;
+    const next = line.points.length ? toStored(kind, { ...line, on }, saved, latest?.project.outlines, id, own) : null;
     const key = next?.outline_id ?? saved!.outline_id;
     tell({ type: 'sent', saved: next });
     const result = await saver.save(
       next ? { operation: 'define_outline', args: next } : { operation: 'remove_outline', args: { outline_id: key } },
-      `${next ? 'Saved' : 'Removed'} the ${kind} outline`,
+      `${next ? 'Saved' : 'Removed'} the ${own ? `opening ${next?.slug ?? saved!.slug}` : `${kind} outline`}`,
       ({ outlines }) => {
         const there = outlines?.find((o) => o.outline_id === key);
-        return next ? there !== undefined && sameShape(there, next) : !there;
+        return next ? there !== undefined && sameStored(there, next) : !there;
       },
     );
     // The line may have changed again while it was sent. The version in the project is still this window's own.
     if (typeof result === 'number') tell({ type: 'saved', id: key, saved: next, revision: result });
-    setRefused(typeof result === 'string' ? { line, why: result } : null);
+    setRefused(typeof result === 'string' ? { line, over: saved, why: result } : null);
   }
+  /** Names that an opening cannot take: those of the other lines, here and in the project. */
+  const namesBeside = (own: OutlineEditor) => [
+    ...openings.editors.filter((e) => e !== own).map((e) => e.name),
+    ...(latest?.project.outlines ?? []).filter((o) => o.outline_id !== (own.saved?.outline_id ?? own.id)).map((o) => o.slug),
+  ];
   function startDrawingTask(task: DrawingTask) {
     setMeasuring(false);
     setPoints([]);
@@ -370,9 +397,9 @@ export function Studio({ projectId, hold, onClose }: Props) {
   keys.current = (event) => {
     const target = event.target as HTMLElement;
     if (event.defaultPrevented || target.closest('input:not([type=checkbox]), textarea, select, dialog')) return;
-    const step = editing && undoKey(event);
+    const step = editing && editor && undoKey(event);
     if (step) {
-      act({ type: step });
+      editor.act({ type: step });
       return event.preventDefault();
     }
     if (event.ctrlKey || event.metaKey || event.altKey || target.closest('input')) return;
@@ -513,7 +540,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
               onPick={onPick}
               onMark={onMark}
               onOutline={onOutline}
-              onKey={(event) => Boolean(flatView && editing && outlineKey(event, flatView, editor))}
+              onKey={(event) => Boolean(view && editor && editing && outlineKey(event, view, editor))}
               onView={setView}
               onBroken={built ? build.fail : exports.fail}
               nameOf={nameOf}
@@ -600,26 +627,36 @@ export function Studio({ projectId, hold, onClose }: Props) {
               onChange={changeDrawing}
               onRemove={removeDrawing}
             >
-              {flatView && past && (
+              {plane && past && (
                 <section className="group">
-                  <h3>{editor.kind === 'plan' ? 'Plan outline' : 'Side outline'}</h3>
+                  <h3>{PLANE_NAMES[plane]}</h3>
                   <p className="hint">
                     {tracedLine ? 'As it was saved in this revision.' : 'This revision has no such outline.'} Outlines are
                     edited in the latest revision.
                   </p>
                 </section>
               )}
-              {flatView && !past && (sheet || traced || editor.saved) && (
+              {plane && !past && (sheet || inPlane.length > 0 || body?.saved || (body && body.outline.points.length > 0)) && (
+                <OutlineList
+                  body={body}
+                  openings={inPlane}
+                  chosen={editor}
+                  onChoose={(id) => openings.choose(plane, id)}
+                  onAdd={() => openings.add(plane)}
+                />
+              )}
+              {view && editor && !past && (sheet || editor.kind === 'opening' || editor.outline.points.length > 0 || editor.saved) && (
                 <OutlinePanel
-                  key={editor.kind}
-                  view={flatView}
+                  key={editor.id}
+                  view={view}
                   drawing={sheet}
                   spec={project.vehicle_spec}
                   editor={editor}
                   editing={editing}
-                  total={storedOutlines(latest?.project.outlines, editor.kind).length}
+                  total={editor.kind === 'opening' ? 1 : storedOutlines(latest?.project.outlines, editor.kind).length}
+                  badName={editor.kind === 'opening' ? nameProblem(editor.name, namesBeside(editor)) : null}
                   busy={saver.busy}
-                  refused={refused?.line === outline ? refused.why : undefined}
+                  refused={refused && refused.line === outline && sameStored(refused.over, editor.saved) ? refused.why : undefined}
                   onSave={() => void saveOutline(editor)}
                   onEdit={(on) => startDrawingTask(on ? 'outline' : null)}
                 />
@@ -627,7 +664,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
             </DrawingPanel>
           )}
         </div>
-        {instances.length === 0 && !past && !drawn && !built && (
+        {instances.length === 0 && !past && !drawn && !tracedLine && !built && (
           <div className="start">
             <h2>{state.loading ? 'Loading the synthetic sample' : 'This project has no parts yet'}</h2>
             {state.loading && state.busy ? (
