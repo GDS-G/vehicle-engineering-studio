@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0018",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "PR 140 is merged into claude/cad/parent as fb8fb043304537ee98af3d9e6c48155ab1ab6b82.",
+    "PR 134 and PR 140: correct bodies are no longer refused for a point beside an edge (K127-6); all planted wrong results are still refused."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base e064fb3086b6a83d15db28d4d6d8fab9b91d2fc3",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "A fillet of an edge that bends by less than about 6 degrees can be skipped without a message; it is next for VES_CAD_Kernel."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a0445d78-6ce5-46b1-986f-764ef618c3ac",
+  "timestamp_utc": "2026-12-24T01:51:57.273631+00:00",
+  "branch": "claude/cad/parent",
+  "source_sha": "75f360b3041f84bca1507721cb6aaf0ccafe19c4",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
