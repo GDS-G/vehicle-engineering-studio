@@ -1,0 +1,54 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 217 merged. PR 218 at 8013084 and PR 220 at 9f38e47 pass once CI is green. PR 219 at 4c78112 is not passed yet (G219-1, medium). The kept drawings pass at f5e5486, before their pull request."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr218-review.md",
+    "docs/reviews/VES-0023-pr219-review.md",
+    "docs/reviews/VES-0023-pr220-review.md",
+    "docs/reviews/VES-0023-kept-drawings-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/cad/test_cad_fit.py tests/cad/test_cad_jobs.py at 8013084: 97 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/buildrules at 037319b: 87 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest without generators, cad and depth at 9f38e47: 788 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "playwright at f5e5486: 93 passed, 1 skipped",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Retest PR 219 when G219-1 is fixed, and look at the pull request of the kept drawings",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "94aac0ad-2a86-4d31-917c-c14d59f60e64",
+  "timestamp_utc": "2026-12-24T22:18:09.877963+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "25260ec137f84f967b2a1a2350e5cbbd833fe385",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
