@@ -204,10 +204,12 @@ def find_steps(
         ring = picture.to_mm(line.best.points) if line and line.best else None
         for _ in range(3 if picture.tilt and picture.tilt.corrected else 1):
             # The depth depends on the height of the outline, and in a tilted view also the reverse.
-            surfaces = [surface(step, *pair, fitted, ring, agreement_mm) for pair in lines]
+            both = [surface(step, *pair, fitted, ring, agreement_mm) for pair in lines]
+            surfaces, clear = [s for s, _ in both], [c for _, c in both]
             if ring is not None:
                 ring = lifted(step, picture, surfaces, line.best.points)[0]
         rings[step.name] = ring
+        surfaces = ranked(surfaces, clear) if lines else []
         found[step.name] = measured(step, line, picture, surfaces, agreement_mm)
     for step in steps:
         inner, outer = rings[step.name], rings.get(step.within)
@@ -263,8 +265,12 @@ def contains(ring: np.ndarray, points: np.ndarray) -> bool:
     return bool(((spans & (cut > x)).sum(axis=1) % 2 == 1).all())
 
 
-def surface(step, line, snap, fitted, ring, agreement_mm) -> result.StepSurface:
-    """Where the surface on one side of the step lies, along the edge that shows it."""
+def surface(step, line, snap, fitted, ring, agreement_mm) -> tuple:
+    """Where the surface on one side of the step lies, along the edge that shows it.
+
+    And for which points of the outline that is known.
+    """
+    clear = None
     picture, own = fitted[line.view], fitted[step.view]
     depth = FRAMES[step.view][2][0]
     across = int(FRAMES[line.view][1][0] == depth)  # Which picture axis shows the depth.
@@ -275,7 +281,7 @@ def surface(step, line, snap, fitted, ring, agreement_mm) -> result.StepSurface:
         swerves=[], between=None, covers=0, steep=[], open="unmeasured",
     )  # fmt: skip
     if snap is None:
-        return result.StepSurface(**data)
+        return result.StepSurface(**data), clear
     places = [snap.best, *snap.others] if snap.best else snap.others
     data |= dict(
         status=snap.status,
@@ -286,7 +292,7 @@ def surface(step, line, snap, fitted, ring, agreement_mm) -> result.StepSurface:
         ends = own.to_mm(np.array([[c, step.outline[0][1]] for c in line.only], float))[:, 0]
         data["between"] = (float(ends.min()), float(ends.max()))
     if snap.best is None:
-        return result.StepSurface(**data)
+        return result.StepSurface(**data), clear
     scale = picture.view.mm_per_pixel * picture.fitted.axes[across].scale
     exact = float(np.hypot(snap.best.error, SOFT) * scale)
     placed = picture.to_mm(snap.best.points)
@@ -294,17 +300,19 @@ def surface(step, line, snap, fitted, ring, agreement_mm) -> result.StepSurface:
         place = toward(line.view, float(ring[:, 0].min()), float(ring[:, 0].max()))
         placed[:, 1] = picture.tilt.height(placed[:, 1], *place)[0]
     places, depths = placed[:, 1 - across], placed[:, across]
+    stretched = picture.stretch(depth, [depths.min(), depths.max()])
     data |= dict(
         chosen_by="pick" if line.pick else "edge",
         profile=profile(places, depths, scale),
         edge_error_mm=exact,
-        error_mm=float(np.hypot(exact, agreement_mm)),
+        error_mm=float(np.linalg.norm([exact, agreement_mm, stretched])),
+        stretch_mm=stretched,
         beside_paper=snap.best.beside_paper,
         swerves=swerves(snap.best, picture.to_mm, scale),
         open=None,
     )
     if ring is None:
-        return result.StepSurface(**data)
+        return result.StepSurface(**data), clear
     shared = ring[:, [axis for axis, _ in FRAMES[step.view][:2]].index(along)]
     # A surface that ends at the line shows its depth only up to there, give or take the marks.
     slack = step.reach_px * scale
@@ -325,7 +333,7 @@ def surface(step, line, snap, fitted, ring, agreement_mm) -> result.StepSurface:
         ranges = joined(places, slopes > STEEP)
         data["steep"] = [r for r in ranges if r[0] <= ends[1] and r[1] >= ends[0]]
         data["profile"] = clipped(data["profile"], shared[holds].min(), shared[holds].max(), scale)
-    return result.StepSurface(**data)
+    return result.StepSurface(**data), clear
 
 
 def joined(places: np.ndarray, chosen: np.ndarray) -> list[tuple[float, float]]:
@@ -419,6 +427,9 @@ def measured(step, snap, picture: Placed, surfaces, agreement_mm: float) -> resu
             float(np.linalg.norm([OUTLINE * scale, agreement_mm, lean or 0])) if outline else None
         ),
         tilt_error_mm=lean if outline else None,
+        stretch_mm=(
+            picture.stretch("xyz".index(axes[0]), [p[0] for p in outline]) if outline else None
+        ),
         swerves=swerves(snap.best if snap else None, place, scale),
         within=step.within,
         within_gap_mm=None,
@@ -447,19 +458,57 @@ def swerves(found: Place | None, place, scale: float) -> list[result.Swerve]:
     ]
 
 
+def both_hold(one: result.StepSurface, two: result.StepSurface) -> bool:
+    """Whether two surfaces tell the depth at the same places of the outline."""
+    ranges = [[s.between or (-np.inf, np.inf) for s in (one, two)]]
+    if one.along == two.along:
+        ranges.append([(s.profile[0][0], s.profile[-1][0]) for s in (one, two)])
+        low, high = max(r[0] for r in ranges[1]), min(r[1] for r in ranges[1])
+        if low > high:
+            return False
+    return max(r[0] for r in ranges[0]) < min(r[1] for r in ranges[0])
+
+
+def ranked(surfaces: list[result.StepSurface], clear: list) -> list[result.StepSurface]:
+    """The same, and for each one that a better view shows too, which view counts there.
+
+    `clear` tells for each one the points of the outline where it gives the depth.
+    """
+
+    def order(i):
+        return surfaces[i].view != "front", surfaces[i].error_mm
+
+    found = []
+    for i, one in enumerate(surfaces):
+        better = [
+            j
+            for j, two in enumerate(surfaces)
+            if one.open is None
+            and two.open is None
+            and two.side == one.side
+            and order(j) < order(i)
+            and both_hold(one, two)
+        ]
+        change = {}
+        if better:
+            change["second_to"] = surfaces[min(better, key=order)].view
+            if clear[i] is not None:
+                alone = clear[i] & ~np.any([clear[j] for j in better], axis=0)
+                change["alone"] = float(alone.mean())
+        found.append(one.model_copy(update=change))
+    return found
+
+
 def disagree(known: dict) -> bool:
     """Whether two pictures give different depths for the same side at the same places."""
     for surfaces in known.values():
         for i, one in enumerate(surfaces):
             for two in surfaces[:i]:
-                ranges = [s.between or (-np.inf, np.inf) for s in (one, two)]
-                if max(r[0] for r in ranges) >= min(r[1] for r in ranges):
-                    continue  # They hold for different parts of the outline.
+                if not both_hold(one, two):
+                    continue
                 first, second = (np.array(s.profile).T for s in (one, two))
                 if one.along == two.along:
                     ends = max(first[0][0], second[0][0]), min(first[0][-1], second[0][-1])
-                    if ends[0] > ends[1]:
-                        continue
                     places = np.linspace(*ends, SAMPLES)
                     away = abs(np.interp(places, *first) - np.interp(places, *second)).max()
                 else:  # Seen along different axes, only their ranges can be compared.

@@ -22,6 +22,9 @@ def rising(range_: Range | None):
         raise ValueError("A range runs from the lower to the higher value")
 
 
+Amount = Annotated[float, Field(ge=0, allow_inf_nan=False)]
+
+
 class Sizes(Contract):
     """Where the outline of the part ends along each axis, by its written sizes.
 
@@ -70,7 +73,7 @@ class Candidate(Contract):
     error_mm: Size
     # Largest difference between the ends of the line in this view and in the top view. Null for a
     # marked line, whose ends are not measured.
-    shared_axis_difference_mm: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None
+    shared_axis_difference_mm: Amount | None
 
 
 class Level(Contract):
@@ -171,6 +174,11 @@ class Marked(Contract):
     # is unknown. Never put the feature on the nearest surface then.
     x: Range | None = None
     y: Range | None = None
+    # The view that shows it, and the error of its ends. Null: the mark states the place.
+    x_view: Name | None = None
+    y_view: Name | None = None
+    x_error_mm: Size | None = None
+    y_error_mm: Size | None = None
     z_mm: Coordinate | None
     edge_error_mm: Size | None
     error_mm: Size | None
@@ -211,7 +219,15 @@ class StepSurface(Contract):
     between: Range | None
     covers: Unit  # Share of the outline for which the depth is known.
     edge_error_mm: Size | None
-    error_mm: Size | None  # The same with the stated disagreement of the pictures.
+    # The same with the stated disagreement of the pictures and `stretch_mm`.
+    error_mm: Size | None
+    # How far the depth may be off because the picture was stretched to the written size.
+    stretch_mm: Amount | None = None
+    # Another view shows the depth of this side too, and that one counts: the front view, or else
+    # the one with the smallest error.
+    second_to: Name | None = None
+    # Share of the outline for which this view gives the depth and no better one does.
+    alone: Unit | None = None
     support: Unit
     beside_paper: bool
     others_mm: list[Coordinate]  # Mean depth of the other edges within reach.
@@ -247,10 +263,13 @@ class Step(Contract):
     # In a side view that looks down or up, the outline is corrected with the depths of `surfaces`;
     # this error of its heights remains, and is part of `error_mm`. Null: nothing was corrected.
     tilt_error_mm: Size | None = None
+    # How far places along the vehicle, or across it in an end view, may be off because the picture
+    # was stretched to the written size. Not part of `error_mm`, because it is no error of heights.
+    stretch_mm: Amount | None = None
     swerves: list[Swerve]
     within: Slug | None
     # Least distance to the outline around it.
-    within_gap_mm: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None
+    within_gap_mm: Amount | None
     surfaces: list[StepSurface]
     unknown: list[StepSide]  # Sides whose depth no picture gave. Do not fill them in silently.
     # crosses: the line does not lie clear inside the one around it, so one of the two is wrong.
@@ -274,6 +293,7 @@ class Ridge(Contract):
     depth_mm: Range | None = None
     # In a side view that looks down or up: the error of the corrected heights, part of `error_mm`.
     tilt_error_mm: Size | None = None
+    stretch_mm: Amount | None = None  # As for a step.
     width_mm: Size | None  # From one side to the other, the middle value along the line.
     width_range_mm: Range | None  # All but the narrowest and widest twentieth of it.
     edge_error_mm: Size | None  # Of each side.
@@ -313,11 +333,16 @@ class Concern(Contract):
         # A height that rests on a side view whose tilt nothing checks, or on a rear view that fewer
         # than three agreeing details check. Or a mark that does not fit the others there.
         "unchecked",
+        # A place along or across the vehicle that rests on a picture whose drawn size differs from
+        # the written one, so that it may be more than 10 mm off.
+        "stretched",
     ]  # fmt: skip
     # For an unknown depth or distance: between which project coordinates it can lie at all.
     possible_mm: Range | None = None
     side: StepSide | None
     shown_mm: Coordinate | None = None  # For a conflict: the height that this view gives.
+    stretch_mm: Amount | None = None  # For `stretched`: how far the place may be off,
+    stretch_along: Literal["x", "y"] | None = None  # and in which direction.
     # Where pictures disagree, the front view counts, if it is one of them.
     preferred_view: Name | None
     preferred_mm: Coordinate | None  # The height of a mark there.
@@ -332,7 +357,7 @@ class Fit(Contract):
     offset_mm: Coordinate
     # Largest difference at the two ends of the part before the correction. It also holds how far
     # the zero of the picture lies from that of the project, which is no fault.
-    difference_mm: Annotated[float, Field(ge=0, allow_inf_nan=False)] | None
+    difference_mm: Amount | None
     size_difference_mm: Coordinate | None = None  # How much longer the part is drawn than written.
 
 
