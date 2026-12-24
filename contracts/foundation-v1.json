@@ -5307,6 +5307,258 @@
       "title": "VehicleCheck",
       "type": "object"
     },
+    "VehicleConcern": {
+      "$defs": {
+        "ConcernPicture": {
+          "additionalProperties": false,
+          "description": "The drawing that a concern is about. box_px is left, top, right and bottom in it.",
+          "properties": {
+            "box_px": {
+              "anyOf": [
+                {
+                  "maxItems": 4,
+                  "minItems": 4,
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Box Px"
+            },
+            "sha256": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "title": "Sha256",
+              "type": "string"
+            }
+          },
+          "required": [
+            "sha256"
+          ],
+          "title": "ConcernPicture",
+          "type": "object"
+        },
+        "ConcernValue": {
+          "additionalProperties": false,
+          "properties": {
+            "amount": {
+              "title": "Amount",
+              "type": "number"
+            },
+            "unit": {
+              "maxLength": 16,
+              "minLength": 1,
+              "title": "Unit",
+              "type": "string"
+            }
+          },
+          "required": [
+            "amount",
+            "unit"
+          ],
+          "title": "ConcernValue",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "An entry of \"concerns\" in the report of a vehicle build, for a person to look at.\n\nunclear is a place that was built with an assumption, design a flaw of the design itself.\nA concern never changes checks. box_mm has the lowest and then the highest x, y and z in the\nproject frame of ADR-002.",
+      "properties": {
+        "assumed": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Assumed"
+        },
+        "box_mm": {
+          "anyOf": [
+            {
+              "maxItems": 6,
+              "minItems": 6,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Box Mm"
+        },
+        "camera": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Camera"
+        },
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "field": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Field"
+        },
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "unclear",
+            "design"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "part": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Part"
+        },
+        "picture": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConcernPicture"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "settle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Settle"
+        },
+        "title": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "unclear": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unclear"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConcernValue"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "view": {
+          "anyOf": [
+            {
+              "enum": [
+                "side",
+                "plan",
+                "front",
+                "rear"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "View"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "code",
+        "title"
+      ],
+      "title": "VehicleConcern",
+      "type": "object"
+    },
     "VehicleSpec": {
       "additionalProperties": false,
       "properties": {

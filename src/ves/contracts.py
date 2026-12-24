@@ -13,6 +13,7 @@ from ves.assembly import (
     Contract,
     Digest,
     Finding,
+    Finite,
     InstanceRef,
     Joint,
     JointRef,
@@ -25,7 +26,7 @@ from ves.assembly import (
     _unique,
 )
 from ves.graph import GenerationGraph, GraphNode, GraphStatus, NodeRef
-from ves.outline import Outline
+from ves.outline import Outline, View
 
 # Newest supported version. Requests that omit a version still mean 1.0, so old retries replay.
 SCHEMA_VERSION = "1.5"
@@ -384,6 +385,48 @@ class VehicleCheck(Contract):
     left_out: list[VehicleItem] = Field(default_factory=list)
 
 
+class ConcernValue(Contract):
+    amount: Finite
+    unit: Annotated[str, Field(min_length=1, max_length=16)]
+
+
+class ConcernPicture(Contract):
+    """The drawing that a concern is about. box_px is left, top, right and bottom in it."""
+
+    sha256: Digest
+    box_px: tuple[Finite, Finite, Finite, Finite] | None = None
+
+
+class VehicleConcern(Contract):
+    """An entry of "concerns" in the report of a vehicle build, for a person to look at.
+
+    unclear is a place that was built with an assumption, design a flaw of the design itself.
+    A concern never changes checks. box_mm has the lowest and then the highest x, y and z in the
+    project frame of ADR-002.
+    """
+
+    id: Annotated[str, Field(min_length=1, max_length=128)]
+    kind: Literal["unclear", "design"]
+    code: str
+    title: Annotated[str, Field(min_length=1, max_length=500)]
+    part: str | None = None
+    unclear: str | None = None  # What was unclear, or what was found in the design.
+    assumed: str | None = None
+    settle: str | None = None  # What could settle it.
+    value: ConcernValue | None = None
+    field: str | None = None  # As in VehicleItem.
+    view: View | None = None
+    box_mm: tuple[Finite, Finite, Finite, Finite, Finite, Finite] | None = None
+    picture: ConcernPicture | None = None
+    camera: dict[str, Any] | None = None  # Not used yet.
+
+    @model_validator(mode="after")
+    def check(self):
+        if self.box_mm and any(a > b for a, b in zip(self.box_mm, self.box_mm[3:], strict=False)):
+            raise ValueError("box_mm needs the lowest corner first")
+        return self
+
+
 class JobError(Contract):
     code: str
     message: str
@@ -467,6 +510,7 @@ def contract_schema() -> dict:
                 JobRequest,
                 Job,
                 VehicleCheck,
+                VehicleConcern,
             )
         },
     }
