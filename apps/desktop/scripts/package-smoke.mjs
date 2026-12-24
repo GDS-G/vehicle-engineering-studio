@@ -82,9 +82,14 @@ try {
   const building = Date.now();
   await until('the start of the build', () => window.script(`return document.body.innerText.includes('Cancel build');`));
   await until('the vehicle', async () => !(await window.script(`return document.body.innerText.includes('Cancel build');`)), 1500);
-  await shot('vehicle');
   const result = await window.text('//section[@aria-label="Build result"]');
   assert.match(result, /Built, and its checks passed/);
+  // It appears without a press.
+  await until('the vehicle in the view', () =>
+    window.script(`return document.querySelector('[aria-label="Build in the view"]')?.innerText.includes('Build of revision');`),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 3000)); // The camera moves to the vehicle first.
+  await shot('vehicle');
   console.log(`Built the sample car in ${Math.round((Date.now() - building) / 1000)} s.`);
   await window.close();
   await until('the app and its service to stop', () => !processes(application).length && !processes(data).length);
