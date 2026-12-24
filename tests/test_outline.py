@@ -141,6 +141,76 @@ def test_wrong_outline_is_refused(change, message):
         Outline.model_validate(outline(**change))
 
 
+PICTURE = {
+    "sha256": "sha256:" + "0" * 64,
+    "view": "left",
+    "mm_per_pixel": 2.5,
+    "position_mm": [0, 800],
+}
+DOOR = [[900, 400], [900, 1000], [-100, 1000], [-100, 400]]
+HOOD = [[2100, 0], [2050, 600], [900, 700], [850, 0]]
+NOSE = [[850, 200], [900, 700], [600, 1300], [0, 1400]]
+PANEL = {"use": "panel", "corners": []}
+
+
+@pytest.mark.parametrize(
+    "change, version",
+    [
+        ({}, "1.3"),
+        ({"drawing": PICTURE}, "1.3"),
+        ({**PANEL, "points": DOOR, "closed": False}, "1.3"),
+        ({**PANEL, "points": DOOR}, "1.6"),
+        ({**PANEL, "points": DOOR, "closed": False, "panel": "front_door"}, "1.6"),
+        ({**PANEL, "points": DOOR, "closed": False, "panel": "other"}, "1.6"),
+        ({**PANEL, "view": "plan", "points": HOOD, "panel": "hood", "corners": [0, 3]}, "1.6"),
+        ({**PANEL, "view": "plan", "points": HOOD, "panel": "hood", "closed": False}, "1.6"),
+        ({"view": "front", "points": NOSE, "closed": False, "corners": []}, "1.6"),
+        ({"view": "rear", "points": NOSE, "closed": False, "corners": []}, "1.6"),
+        ({**SECTION, "points": NOSE}, "1.3"),
+        ({"drawing": {**PICTURE, "size_px": [1, 1_000_000]}}, "1.6"),
+        ({"drawing": {**PICTURE, "tilt_degrees": 0}}, "1.6"),
+        ({"drawing": {**PICTURE, "tilt_degrees": -15, "tilt_error_degrees": 0}}, "1.6"),
+    ],
+)
+def test_what_an_outline_needs_and_that_unused_fields_are_left_out(change, version):
+    made = Outline.model_validate(outline(**change))
+    assert made.version() == version
+    saved = made.model_dump(mode="json")
+    assert Outline.model_validate(saved) == made
+    assert ("panel" in saved) == ("panel" in change)
+    given = {"size_px", "tilt_degrees", "tilt_error_degrees"} & set(change.get("drawing", {}))
+    assert {k for k in saved["drawing"] or {} if k.startswith(("size", "tilt"))} == given
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        ({"panel": "hood"}, "Only an outline used as panel"),
+        ({**PANEL, "points": DOOR, "panel": "roof"}, "'other'"),
+        ({**PANEL, "points": DOOR[:2]}, "three points"),
+        (
+            {**PANEL, "points": [DOOR[0], DOOR[2], DOOR[1], DOOR[3]], "corners": [0, 1, 2, 3]},
+            "cross",
+        ),
+        ({**PANEL, "view": "plan", "points": [*HOOD[:-1], [850, -5]]}, "left half"),
+        ({**PANEL, "view": "front", "points": [[-5, 300], [700, 300], [700, 600]]}, "left half"),
+        ({"view": "front", "points": NOSE, "corners": []}, "other lines in use are open"),
+        ({"view": "rear", "points": NOSE[::-1], "closed": False, "corners": []}, "bottom to top"),
+        ({"drawing": {**PICTURE, "size_px": [0, 10]}}, "greater than or equal to 1"),
+        ({"drawing": {**PICTURE, "size_px": [10, 1_000_001]}}, "less than or equal"),
+        ({"drawing": {**PICTURE, "size_px": [10.5, 10]}}, "valid integer"),
+        ({"drawing": {**PICTURE, "size_px": [10]}}, "Field required"),
+        ({"drawing": {**PICTURE, "tilt_degrees": 15.1}}, "less than or equal to 15"),
+        ({"drawing": {**PICTURE, "tilt_degrees": -15.1}}, "greater than or equal to -15"),
+        ({"drawing": {**PICTURE, "tilt_degrees": 1, "tilt_error_degrees": -1}}, "greater than"),
+        ({"drawing": {**PICTURE, "tilt_error_degrees": 1}}, "needs tilt_degrees"),
+    ],
+)
+def test_wrong_panel_size_or_tilt_is_refused(change, message):
+    with pytest.raises(ValidationError, match=message):
+        Outline.model_validate(outline(**change))
+
+
 def rounded(power, count):
     """Evenly spread points on half of a rounded box, seen from above."""
     fine = []
