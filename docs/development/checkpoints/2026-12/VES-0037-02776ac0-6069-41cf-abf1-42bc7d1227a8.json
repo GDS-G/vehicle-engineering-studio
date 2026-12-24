@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "A frame beside a white opening no longer gives a note, and places beside a seal that stay give one note at most, after the first trial on real art found all notes needless.",
+  "design_refs": [
+    "docs/runbooks/depth.md",
+    "Trial of PR 159 by the lead, 2026-12-24 05:12 UTC"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "215 on Linux in four parts"
+    },
+    {
+      "command": "The two new tests for a frame beside a white opening, on the code of d0dce5c",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Both fail there on the needless note"
+    }
+  ],
+  "risks": [
+    "Beside a seal the outline may be off by up to 3 pixels without a word.",
+    "A seal all around is named, not corrected.",
+    "A seal beside a white opening is not named."
+  ],
+  "next_action": "Second look by the reviewer; trial of nose and tail by the lead; then seams as one middle line with their drawn width.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "02776ac0-6069-41cf-abf1-42bc7d1227a8",
+  "timestamp_utc": "2026-12-24T05:20:09.509962+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "fb52f29ff86aacd84774450219bf0216e3a7cbd0",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

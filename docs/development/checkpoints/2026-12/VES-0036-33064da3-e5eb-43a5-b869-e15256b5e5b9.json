@@ -1,0 +1,42 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Final head of PR #177: the operators' runbook names ves kept-files and ves delete-kept-files, after the register change of PR #178. No source changed since c7deebd, which passed review and all checks.",
+  "design_refs": [
+    "docs/adr/007-durable-jobs.md",
+    "docs/runbooks/operators.md"
+  ],
+  "changed_interfaces": [],
+  "tests": [
+    {
+      "command": "All checks of PR #177 at c7deebd in CI, with Windows and CAD",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Foundation, Blender bridge, Studio in Chromium and Tauri shell are green on both systems"
+    },
+    {
+      "command": "pytest tests/test_jobs.py tests/test_adapters.py tests/test_coordination.py; contract snapshot regenerated without a change",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux, with core 67e145a merged"
+    }
+  ],
+  "risks": [
+    "If a person replaces the jobs folder in the store with a link, VES no longer deletes files of cancelled jobs there"
+  ],
+  "next_action": "CI of this head and the reviewer's confirmation, then the merge. After it VES_CAD_Kernel takes contracts/foundation-v1.json and VES-0035 adds the list to the window.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "33064da3-e5eb-43a5-b869-e15256b5e5b9",
+  "timestamp_utc": "2026-12-24T11:39:33.441911+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "6bdd6905b02656dce3af80428a9db0bdf89185dc",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

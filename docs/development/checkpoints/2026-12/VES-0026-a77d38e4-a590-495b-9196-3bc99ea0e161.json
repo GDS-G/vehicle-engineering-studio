@@ -1,0 +1,50 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Tests of the change with half windows, windows in two views, trunk open to the sill, exact places and impossible tyres finished: all passed. Code as in b72339c.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests -m 'not cad'",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "941 passed, 6 skipped"
+    },
+    {
+      "command": "pytest tests/generators -m cad",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "13 passed, without the kernel fix K127-6"
+    },
+    {
+      "command": "build_vehicle on two more invented cars",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "open trunk, and front silhouette: every check passed"
+    }
+  ],
+  "risks": [
+    "Not run on Windows before CI",
+    "Some outlines clicked by hand meet the kernel fault K127-6 until its fix is in the parent"
+  ],
+  "next_action": "Review of the pull request by VES_Foundation_Review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a77d38e4-a590-495b-9196-3bc99ea0e161",
+  "timestamp_utc": "2026-12-24T03:41:45.469779+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "c47fdd868653c50916ed04149dccca75e1479f4d",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

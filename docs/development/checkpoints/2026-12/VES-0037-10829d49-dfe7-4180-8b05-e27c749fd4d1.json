@@ -1,0 +1,37 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "A white opening keeps its edge when a fainter flange line runs beside it near a rough mark: regression found in the trial on real art.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "292 on Linux in four parts, 4 of them new"
+    }
+  ],
+  "risks": [
+    "Without white paper, 4 of 762 random outlines still get worse by more than 1 pixel through a faint edge at a rough mark.",
+    "A closed outline whose mark cuts a round corner by more than the reach follows the mark there without a word (G173-4, older).",
+    "The fix was not tried on real art yet."
+  ],
+  "next_action": "The lead repeats the front door and the tail lamp; short second look by the reviewer; then G173-4 in its own pull request.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "10829d49-dfe7-4180-8b05-e27c749fd4d1",
+  "timestamp_utc": "2026-12-24T10:11:09.173661+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "d382f2c50448f6d8e57eaa5330ca6ade74392146",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

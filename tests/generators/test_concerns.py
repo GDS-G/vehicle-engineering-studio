@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from ves.contracts import VehicleConcern
 from ves.generators import build
 from ves.generators.blueprint import Blueprint
 from ves.generators.concerns import _concern, concerns
@@ -28,6 +29,7 @@ def found(car, **more):
         assert set(c) == KEYS and c["kind"] in ("unclear", "design")
         low, high = c["box_mm"][:3], c["box_mm"][3:]
         assert all(a < b for a, b in zip(low, high, strict=True)), c
+        VehicleConcern.model_validate(c)
     assert len({c["id"] for c in listed}) == len(listed)
     return {c["id"]: c for c in listed}
 
@@ -44,6 +46,21 @@ def test_unknown_tunnel_is_built_with_an_assumption_and_shown(car):
     tunnel = found(car)["assumed-tunnel_half_width"]
     assert tunnel["part"] == "frame" and 100 < tunnel["value"]["amount"] < 200
     assert tunnel["settle"]
+    # The box is the tunnel, not the whole car.
+    x0, y0, z0, x1, y1, z1 = tunnel["box_mm"]
+    assert y1 == -y0 == pytest.approx(tunnel["value"]["amount"], abs=10)
+    assert 800 < x1 - x0 < 2500 and 100 < z1 - z0 < 200
+
+
+def test_boxes_of_assumptions_show_the_place(car):
+    del car["outlines"]["cabin"], car["outlines"]["plan"]
+    made = build.plan(Blueprint.model_validate(car))
+    whole = made.body.traced
+    boxes = {k: c["box_mm"] for k, c in found(car).items() if c["code"] == "assumed"}
+    cabin = boxes["assumed-roof_section"]
+    assert cabin[2] > 700 and cabin[3] < whole.nose - 800
+    nose = boxes["assumed-end_bow"]
+    assert nose[0] > whole.nose - 400 and nose[3] == pytest.approx(whole.nose, abs=0.1)
 
 
 def test_drawing_against_a_written_size(car):
@@ -52,6 +69,10 @@ def test_drawing_against_a_written_size(car):
     assert roof["value"]["amount"] == pytest.approx(40, abs=1)
     assert (roof["view"], roof["field"]) == ("side", "outline:side")
     assert roof["box_mm"][2] > 700  # The upper half of the vehicle.
+    assert roof["picture"] is None
+    car["outlines"]["side"]["picture_sha256"] = "sha256:" + "5" * 64
+    roof = found(car)["moved-side-roof"]
+    assert roof["picture"] == {"sha256": "sha256:" + "5" * 64, "box_px": None}
 
 
 def test_track_wider_than_the_body_is_a_flaw_of_the_design(car):
@@ -60,6 +81,14 @@ def test_track_wider_than_the_body_is_a_flaw_of_the_design(car):
     [track] = [c for c in listed if c["kind"] == "design"]
     assert track["code"] == "track_wider_than_body" and track["field"] == "front_track_mm"
     assert track["box_mm"][0] > 0
+
+
+def test_tyres_that_stand_out_are_a_flaw_of_the_design(car):
+    car["dimensions"]["tyre_width"]["value"] = 325.0
+    out = found(car)["tyres-front"]
+    track, wide = (car["dimensions"][n]["value"] for n in ("front_track", "body_width"))
+    assert out["kind"] == "design"
+    assert out["value"]["amount"] == pytest.approx((track + 325 - wide) / 2, abs=0.1)
 
 
 @pytest.mark.parametrize("view", ["front", "rear"])
