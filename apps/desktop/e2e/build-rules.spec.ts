@@ -152,7 +152,8 @@ test('a report puts what is not met first, shows its place, and a person accepts
   const broken = report.getByRole('region', { name: 'Not met', exact: true });
   await expect(broken.getByRole('heading')).toHaveText('Not met (1)');
   await expect(broken).toContainText('Door front edge, body. 1.75 mm too much. Measured: 5.25 mm, limit: 3.5 mm. At 500, 800, 700 mm.');
-  await expect(report.getByRole('region', { name: 'Not checked' })).toBeVisible();
+  // The reason is there without opening the rule.
+  await expect(report.getByRole('region', { name: 'Not checked' }).getByRole('listitem').first().locator('.why')).toBeVisible();
   await expect(report.getByRole('region', { name: 'Met', exact: true }).getByRole('heading')).toHaveText('Met (1)');
   await expect(report.getByRole('button', { name: 'Check again' })).toBeEnabled();
 

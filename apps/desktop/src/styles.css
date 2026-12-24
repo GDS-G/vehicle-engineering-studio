@@ -305,6 +305,7 @@ dt, dd { overflow-wrap: anywhere; }
 .build h5 { margin: 6px 0 2px; font-size: 13px; }
 .rule-report .build-more { gap: 4px; }
 .rule-report details { padding: 4px 0; border-top: 1px solid var(--line); }
+.rule-report .why { display: block; padding-left: 16px; color: var(--muted); }
 .findings li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 4px 0 4px 16px; }
 .findings form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; width: 100%; }
 .findings form label:first-child { flex: 1; min-width: 220px; }

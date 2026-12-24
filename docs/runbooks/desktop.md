@@ -309,7 +309,7 @@ Without it, the tab says so.
 
 **Check the build rules** below a finished build compares its parts with the rules of how vehicles are built. The report
 lists what is **Not met** first, with the size of each deviation and its place. **Show the place** marks it on the model while
-the view shows that build. Then follow the rules that were not checked, with the reason when you open them, and those that
+the view shows that build. Then follow the rules that were not checked, each with its reason, and those that
 are met. A rule that is not met stops nothing.
 
 **Accept for this vehicle** needs a reason. It holds for that place and that size: if a later build is worse, or the rule

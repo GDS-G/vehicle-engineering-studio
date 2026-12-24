@@ -195,8 +195,9 @@ function RuleLine({ job, rule, projectId, shapes, compare, deviations, first, ma
   const [found, setFound] = useState<{ findings: NumberedFinding[]; more: number } | null>(null);
   const [error, setError] = useState('');
   const [asked, setAsked] = useState<number | null>(null);
+  const why = rule.status === 'not_checked'; // The reason stands below the rule without opening it.
   useEffect(() => {
-    if (!open || found) return;
+    if ((!open && !why) || found || error) return;
     let live = true;
     api.ruleFindings(job.job_id, rule.rule_id, LISTED).then(
       ({ findings, not_listed }) => live && setFound({ findings, more: not_listed }),
@@ -205,7 +206,8 @@ function RuleLine({ job, rule, projectId, shapes, compare, deviations, first, ma
     return () => {
       live = false;
     };
-  }, [open, found, job.job_id, rule.rule_id]);
+  }, [open, why, found, error, job.job_id, rule.rule_id]);
+  const reasons = why ? [...new Set(found?.findings.flatMap(({ finding }) => (finding.status === 'not_checked' && finding.reason) || []))] : [];
   return (
     <li>
       <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
@@ -216,6 +218,7 @@ function RuleLine({ job, rule, projectId, shapes, compare, deviations, first, ma
             {rule.proposed && ', only proposed by an AI'}
             {rule.limits_basis === 'proposed' && ', limits only proposed'}
           </span>
+          {!open && reasons.length > 0 && <span className="why">{reasons.map((words) => words.replace(/\.?$/, '.')).join(' ')}</span>}
         </summary>
         {error && <p className="form-error">The places could not be read. {error}</p>}
         <ul className="findings">
