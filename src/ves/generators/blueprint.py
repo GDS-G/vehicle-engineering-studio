@@ -188,6 +188,8 @@ class Outline(Sourced, Tracing):
     A reference is only kept. The others shape the body:
     - silhouette in the side view: closed, on the centre plane;
     - silhouette in the plan view: half width along the vehicle, front to rear, from y = 0 up;
+    - silhouette in the front or rear view: half width of the whole body from bottom to top, the
+      largest over its length at each height. The front one stands above the plan view;
     - section in the front or rear view: half width from bottom to top at station x;
     - opening: closed, cuts through the body; in the plan view it opens the engine bay or trunk
       from above. It may cross the centre plane, or end on it and stand for both halves;

@@ -170,7 +170,7 @@ def check_line(
         return
     if closed != (use == "opening" or (use, view) == ("silhouette", "side")):
         raise ValueError("An opening and a side silhouette are closed; other lines in use are open")
-    views = {"silhouette": ("side", "plan"), "section": ("front", "rear")}
+    views = {"silhouette": ("side", "plan", "front", "rear"), "section": ("front", "rear")}
     if view not in views.get(use, (view,)):
         raise ValueError(f"A {use} cannot come from the {view} view")
     across = {"side": None, "plan": 1}.get(view, 0)  # Which coordinate is the half width.
@@ -188,8 +188,9 @@ def check_line(
                     "A plan silhouette runs rearward with one half width at each x; "
                     f"it turns back near ({a[0]:.0f}, {a[1]:.0f})"
                 )
-    if use == "section" and points[0][1] >= points[-1][1]:
-        raise ValueError("A section runs from bottom to top")
+    upward = use == "section" or use == "silhouette" and view in ("front", "rear")
+    if upward and points[0][1] >= points[-1][1]:
+        raise ValueError(f"A {use} from the {view} view runs from bottom to top")
     line = points
     if corners is not None:
         line = curve(points, closed, corners)

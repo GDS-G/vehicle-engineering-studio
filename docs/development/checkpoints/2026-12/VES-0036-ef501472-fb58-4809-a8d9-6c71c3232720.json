@@ -1,0 +1,38 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "Job runner: the folder of a cancelled or finished attempt is never left without a word. A failed delete is tried again, named in the output and noted for the next start. Two more cases of a cancelled job now delete the folder. First of two steps: the wait for all Windows processes is still missing, so that CI can show whether the new process test finds the fault.",
+  "design_refs": [
+    "docs/adr/007-durable-jobs.md",
+    "docs/adr/009-vehicle-build.md"
+  ],
+  "changed_interfaces": [
+    "Data folder: note jobs/<job>/<attempt>.remove beside a folder that could not be deleted"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/test_jobs.py tests/test_process.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux; four of the new tests fail with the old src/ves/jobs.py"
+    }
+  ],
+  "risks": [
+    "test_files_of_every_child_can_be_deleted_after_the_stop is expected to fail on Windows at this head"
+  ],
+  "next_action": "Read the Windows result, then push the wait for all processes. Do not merge this head.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "ef501472-fb58-4809-a8d9-6c71c3232720",
+  "timestamp_utc": "2026-12-24T02:47:06.212058+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "a93623e02125d58ebf4e7f7dc80c46dc785bd0f6",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

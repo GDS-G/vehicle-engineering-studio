@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0025",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "PR 152 is merged into claude/generators/parent as 4af81c1c64983b3c6628de5294ffb307d52ff308.",
+    "Also contains PR 144 (front and rear outlines, windows, underside), PR 146 (glass and tilt as concerns) and PR 154 (tracing tool), each merged after CI and an independent review."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base eccf3c43d1a74575f975cb6d49e4d26346139940",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "Outlines from a tilted side view are not corrected yet; that follows with schema 1.6."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "dae462b0-e6ab-4917-8d1a-930f5aa639af",
+  "timestamp_utc": "2026-12-24T04:25:40.785271+00:00",
+  "branch": "claude/generators/parent",
+  "source_sha": "95b0741daee5fc8a4ea44db8b0e99a9b6675221c",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -1,0 +1,45 @@
+{
+  "task_id": "VES-0027",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Prototype for tracing reference drawings and comparing a rendered body with them. A private sheet names scale, origin and marks per view; the program follows the strokes, combines the views and measures how far the edges of a rendered body lie from each line. Publishing approved by the owner in this chat on 2026-12-24.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/references.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/references",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "13 passed, invented drawings only"
+    },
+    {
+      "command": "ruff check and format",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "no findings"
+    }
+  ],
+  "risks": [
+    "The nearest edge of the same kind can belong to another line close by.",
+    "Closed outlines have no control yet.",
+    "Traced lines are not written into a blueprint yet.",
+    "Drawings, sheets and results are private; the command refuses folders inside a Git checkout."
+  ],
+  "next_action": "Independent review of the pull request into claude/generators/parent by VES_Foundation_Review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "2e6978ce-b822-41ff-b5da-74d5fca80f2d",
+  "timestamp_utc": "2026-12-24T02:58:16.237059+00:00",
+  "branch": "claude/generators/ves-0027-reference-tracing",
+  "source_sha": "0ea7921ae43e5ed7f5c6b17dd0a419ac6123788b",
+  "base_sha": "4e33858360cc3fcbd542e3453b01f67b609cc3d9",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

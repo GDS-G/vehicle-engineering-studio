@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "A stretched view stays a concern where a better view covers only a part of the outline. A taller side, front or rear view no longer excuses that it is too long or too wide.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md",
+    "Review of PR 146, findings D146-1 and D146-2, 2026-12-24 01:46 UTC"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "151 passed on Linux, run in parts"
+    },
+    {
+      "command": "The two new tests on the code of 63dec1a",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Both fail there"
+    }
+  ],
+  "risks": [
+    "A wrong mm_per_pixel of a side, front or rear view now counts as a stretch.",
+    "Without a station the middle of the vehicle counts as safe, which is only certain across it."
+  ],
+  "next_action": "Second look by the reviewer; merge by the lead after PR 145; then nose and tail.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a7a6bdc0-c498-4476-b9ad-90eaa4812bab",
+  "timestamp_utc": "2026-12-24T01:51:11.826059+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "c623b05f65505922a310e1623da6c3e149a3cc50",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
