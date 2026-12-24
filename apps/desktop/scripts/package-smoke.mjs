@@ -1,9 +1,11 @@
-// Opens the installed app as a new user would: create a project, build one CAD part, close, open again.
+// Opens the installed app as a new user would: create a project, build one CAD part, close, open again,
+// and build the sample car.
 //   node scripts/package-smoke.mjs "<folder of the installed app>" <file name of the program>
 // The app must do this alone. The test hides what a developer has: the repository's own Python, the
 // settings that point to it, and every other Python on the path.
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { processes, until, windowOf } from './window.mjs';
 
@@ -11,7 +13,8 @@ const [folder, program] = process.argv.slice(2);
 const repo = path.resolve(import.meta.dirname, '../../..');
 const out = path.join(repo, 'Build/desktop-package');
 mkdirSync(out, { recursive: true });
-const data = mkdtempSync(path.join(out, 'data with spaces '));
+// Not in the repository: a vehicle build refuses to write into a Git checkout.
+const data = mkdtempSync(path.join(tmpdir(), 'ves data with spaces '));
 const application = path.join(path.resolve(folder), program);
 assert.ok(existsSync(application), `${application} exists`);
 
@@ -68,6 +71,21 @@ try {
   await window.click('//button[.="First project"]');
   await until('the saved project', async () => (await window.text('//*[@data-testid="revision"]')) === 'Revision 1');
   console.log('Opened the saved project again.');
+
+  // A complete vehicle, as a new user gets it from the start page.
+  await window.click('//button[.="All projects"]');
+  // Closed, because there is a project.
+  await window.click('//summary[.="First steps"]');
+  await window.click('//button[.="Open a sample car"]');
+  await window.click('//button[.="Go to Build"]');
+  await window.click('//button[starts-with(.,"Build revision")][not(@disabled)]');
+  const building = Date.now();
+  await until('the start of the build', () => window.script(`return document.body.innerText.includes('Cancel build');`));
+  await until('the vehicle', async () => !(await window.script(`return document.body.innerText.includes('Cancel build');`)), 1500);
+  await shot('vehicle');
+  const result = await window.text('//section[@aria-label="Build result"]');
+  assert.match(result, /Built, and its checks passed/);
+  console.log(`Built the sample car in ${Math.round((Date.now() - building) / 1000)} s.`);
   await window.close();
   await until('the app and its service to stop', () => !processes(application).length && !processes(data).length);
 

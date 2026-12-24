@@ -217,7 +217,8 @@ def assemble(output: Path) -> None:
     library = site_packages(python).parent
     command = [str(interpreter(python)), "-m", "compileall", "-q", "-j", "0", *checked, library]
     subprocess.run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    commit = run("git", "rev-parse", "HEAD", cwd=ROOT).strip()
+    # A pull request is built from a merge that nobody finds later, so CI names the commit itself.
+    commit = os.environ.get("VES_COMMIT") or run("git", "rev-parse", "HEAD", cwd=ROOT).strip()
     (output / "package.json").write_text(json.dumps({"commit": commit, "python": PYTHON}) + "\n")
     shutil.rmtree(work)
     files = [f for f in output.rglob("*") if f.is_file()]

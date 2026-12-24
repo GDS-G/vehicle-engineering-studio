@@ -242,19 +242,25 @@ it('knows which openings stand for their mirror image', () => {
   expect(mirrored('front', box(500, 700))).toBe('apart');
   expect(mirrored('rear', box(-700, -500))).toBe('apart');
   expect(mirrored('front', box(0, 600))).toBe('half');
+  expect(mirrored('front', box(-10, 600))).toBe('half');
+  expect(mirrored('front', box(-600, 10))).toBe('half');
+  expect(mirrored('front', box(-12, 600))).toBeNull();
+  expect(mirrored('front', box(-9, 9))).toBeNull(); // A small opening in the middle.
+  expect(mirrored('front', box(-9, 30))).toBeNull();
+  expect(mirrored('front', box(0, 9))).toBe('half');
   expect(mirrored('side', box(500, 700))).toBeNull();
   expect(mirrored('plan', [[1500, 4], [1500, 600], [700, 600], [700, 0]])).toBe('half');
 });
 
-it('finds the point of a half opening that lies past the middle', () => {
+it('finds the point of a half opening that lies too far past the middle', () => {
   const half = (y: number): Point[] => [[0, 960], [560, 960], [500, 1330], [y, 1330]];
-  expect(pastMiddle('front', half(0))).toBeNull();
-  expect(pastMiddle('front', half(6))).toBeNull(); // It ends before the middle, and a build closes the gap.
-  expect(pastMiddle('front', half(-6))).toEqual({ index: 3, by: 6 });
-  expect(pastMiddle('rear', half(-6).map(([y, z]) => [-y, z]))).toEqual({ index: 3, by: 6 });
-  expect(pastMiddle('plan', half(-6).map(([y, x]) => [x, y]))).toEqual({ index: 3, by: 6 });
+  for (const y of [0, 6, -6, -10]) expect(pastMiddle('front', half(y))).toBeNull(); // A build moves these ends.
+  expect(pastMiddle('front', half(-12))).toEqual({ index: 3, by: 12 });
+  expect(pastMiddle('rear', half(-12).map(([y, z]) => [-y, z]))).toEqual({ index: 3, by: 12 });
+  expect(pastMiddle('plan', half(-12).map(([y, x]) => [x, y]))).toEqual({ index: 3, by: 12 });
   expect(pastMiddle('front', half(-600))).toBeNull(); // The whole opening.
-  expect(pastMiddle('side', half(-6))).toBeNull();
+  expect(pastMiddle('front', half(-400))).toBeNull(); // Drawn whole, with two different sides.
+  expect(pastMiddle('side', half(-12))).toBeNull();
 });
 
 it('stores an opening in its own plane, with the name it was given', () => {
