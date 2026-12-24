@@ -920,7 +920,8 @@
         "VES-0021",
         "VES-0029",
         "VES-0032",
-        "VES-0035"
+        "VES-0035",
+        "VES-0039"
       ],
       "active_claim": true,
       "claim_id": "CLAIM-VES-0017-CLAUDE-2026-12-23",
@@ -1668,9 +1669,7 @@
         "apps/desktop/src/exported.ts",
         "apps/desktop/src/exported.test.ts",
         "apps/desktop/src/useExport.ts",
-        "apps/desktop/src-tauri/",
         "apps/desktop/src/Jobs.tsx",
-        "apps/desktop/scripts/native-smoke.mjs",
         "apps/desktop/src/api.ts",
         "apps/desktop/src/KeptFiles.tsx",
         "apps/desktop/src/ProjectBrowser.tsx"
@@ -1828,6 +1827,47 @@
         "fixtures/kaito-lumi-planning.json"
       ],
       "next_action": "Rules as data with IDs, source, check and accepted deviations per vehicle; checks on finished parts; then a report in the vehicle build and access for the window and a connected AI through the core task."
+    },
+    {
+      "id": "VES-0039",
+      "title": "Windows package that opens without developer tools",
+      "system": "desktop",
+      "milestones": [
+        "M07",
+        "M12"
+      ],
+      "status": "claimed",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/desktop/ves-0039-windows-package",
+      "base_branch": "claude/desktop/parent",
+      "base_sha": "2559c2d39832684c9f6997ae6c98327c0d886226",
+      "source_sha": "2559c2d39832684c9f6997ae6c98327c0d886226",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0017"
+      ],
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0039-CLAUDE-2026-12-24",
+      "permitted_paths": [
+        ".github/workflows/windows-package.yml",
+        "tools/package/",
+        "docs/runbooks/install.md",
+        "apps/desktop/src-tauri/",
+        "apps/desktop/sidecar/",
+        "apps/desktop/scripts/native-build.mjs",
+        "apps/desktop/scripts/native-smoke.mjs",
+        "apps/desktop/scripts/window.mjs",
+        "apps/desktop/scripts/package-smoke.mjs"
+      ],
+      "protected_paths": [
+        "uv.lock",
+        "pyproject.toml",
+        "contracts/",
+        "src/ves/"
+      ],
+      "next_action": "Installer for one Windows user with its own Python and the CAD kernel, tested in CI on a clean path; unsigned, no release."
     }
   ]
 }
