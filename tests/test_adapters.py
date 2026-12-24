@@ -435,6 +435,7 @@ def test_real_local_mcp_stdio_uses_same_store(tmp_path):
                     "get_job",
                     "list_jobs",
                     "cancel_job",
+                    "list_concerns",
                     "list_kept_files",
                 }
                 created = await session.call_tool(

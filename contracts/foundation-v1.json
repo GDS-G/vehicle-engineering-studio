@@ -5645,6 +5645,18 @@
               "default": null,
               "title": "Field"
             },
+            "id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Id"
+            },
             "part": {
               "anyOf": [
                 {
@@ -5803,7 +5815,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "An entry of \"concerns\" in the report of a vehicle build, for a person to look at.\n\nunclear is a place that was built with an assumption, design a flaw of the design itself.\nA concern never changes checks. box_mm has the lowest and then the highest x, y and z in the\nproject frame of ADR-002.",
+      "description": "An entry of \"concerns\" in the report of a vehicle build, for a person to look at.\n\nunclear is a place that was built with an assumption, design a flaw of the design itself.\nA concern never changes checks, whatever its severity: high is for a person to look at first,\nand null means not judged. conflict is the id of the entry of \"conflicts\" that says the same, so\nthat it is shown once. box_mm has the lowest and then the highest x, y and z in the\nproject frame of ADR-002.",
       "properties": {
         "assumed": {
           "anyOf": [
@@ -5868,6 +5880,18 @@
           "title": "Code",
           "type": "string"
         },
+        "conflict": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Conflict"
+        },
         "field": {
           "anyOf": [
             {
@@ -5893,6 +5917,18 @@
           ],
           "title": "Kind",
           "type": "string"
+        },
+        "outline": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Outline"
         },
         "part": {
           "anyOf": [
@@ -5928,6 +5964,22 @@
           ],
           "default": null,
           "title": "Settle"
+        },
+        "severity": {
+          "anyOf": [
+            {
+              "enum": [
+                "high",
+                "low"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Severity"
         },
         "title": {
           "maxLength": 500,
@@ -5984,6 +6036,344 @@
         "title"
       ],
       "title": "VehicleConcern",
+      "type": "object"
+    },
+    "VehicleConcerns": {
+      "$defs": {
+        "ConcernPicture": {
+          "additionalProperties": false,
+          "description": "The drawing that a concern is about. box_px is left, top, right and bottom in it.",
+          "properties": {
+            "box_px": {
+              "anyOf": [
+                {
+                  "maxItems": 4,
+                  "minItems": 4,
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Box Px"
+            },
+            "sha256": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "title": "Sha256",
+              "type": "string"
+            }
+          },
+          "required": [
+            "sha256"
+          ],
+          "title": "ConcernPicture",
+          "type": "object"
+        },
+        "ConcernValue": {
+          "additionalProperties": false,
+          "properties": {
+            "amount": {
+              "title": "Amount",
+              "type": "number"
+            },
+            "unit": {
+              "maxLength": 16,
+              "minLength": 1,
+              "title": "Unit",
+              "type": "string"
+            }
+          },
+          "required": [
+            "amount",
+            "unit"
+          ],
+          "title": "ConcernValue",
+          "type": "object"
+        },
+        "VehicleConcern": {
+          "additionalProperties": false,
+          "description": "An entry of \"concerns\" in the report of a vehicle build, for a person to look at.\n\nunclear is a place that was built with an assumption, design a flaw of the design itself.\nA concern never changes checks, whatever its severity: high is for a person to look at first,\nand null means not judged. conflict is the id of the entry of \"conflicts\" that says the same, so\nthat it is shown once. box_mm has the lowest and then the highest x, y and z in the\nproject frame of ADR-002.",
+          "properties": {
+            "assumed": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Assumed"
+            },
+            "box_mm": {
+              "anyOf": [
+                {
+                  "maxItems": 6,
+                  "minItems": 6,
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Box Mm"
+            },
+            "camera": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Camera"
+            },
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "conflict": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Conflict"
+            },
+            "field": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Field"
+            },
+            "id": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "unclear",
+                "design"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "outline": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Outline"
+            },
+            "part": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Part"
+            },
+            "picture": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ConcernPicture"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "settle": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Settle"
+            },
+            "severity": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "high",
+                    "low"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Severity"
+            },
+            "title": {
+              "maxLength": 500,
+              "minLength": 1,
+              "title": "Title",
+              "type": "string"
+            },
+            "unclear": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Unclear"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ConcernValue"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "view": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "side",
+                    "plan",
+                    "front",
+                    "rear"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "View"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "code",
+            "title"
+          ],
+          "title": "VehicleConcern",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "The concerns of one vehicle build, high ones first. Empty until the build has succeeded.\n\nnot_listed counts the entries that are missing here: the report was shortened, or an entry\ncannot be read. The file report.json of the build has all of them.",
+      "properties": {
+        "concerns": {
+          "items": {
+            "$ref": "#/$defs/VehicleConcern"
+          },
+          "title": "Concerns",
+          "type": "array"
+        },
+        "job_id": {
+          "format": "uuid",
+          "title": "Job Id",
+          "type": "string"
+        },
+        "not_listed": {
+          "title": "Not Listed",
+          "type": "integer"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "status": {
+          "enum": [
+            "queued",
+            "running",
+            "succeeded",
+            "failed",
+            "cancelled"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "job_id",
+        "revision",
+        "status",
+        "concerns",
+        "not_listed"
+      ],
+      "title": "VehicleConcerns",
       "type": "object"
     },
     "VehicleSpec": {

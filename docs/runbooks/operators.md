@@ -59,6 +59,8 @@ or MCP server is open, or with `ves run-jobs`. `ves list-jobs`, `ves cancel-job`
 `ves graph-status` cover the rest. Use a new key for each new job; the same key and input returns the
 same job. `ves capabilities` lists the job types and their parameters.
 
+`ves concerns <id>` lists what to look at in a finished vehicle build, without the rest of its report.
+
 Failed attempts keep their files, which can hold a copy of the model. `ves kept-files` lists them.
 `ves delete-kept-files --job-id <id>` deletes those of one job, `--all --yes` those of all ended jobs.
 

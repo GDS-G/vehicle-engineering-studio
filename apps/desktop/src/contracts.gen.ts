@@ -47,6 +47,7 @@ export interface Contracts {
   Transform: Transform;
   VehicleCheck: VehicleCheck;
   VehicleConcern: VehicleConcern;
+  VehicleConcerns: VehicleConcerns;
   VehicleItem: VehicleItem;
   VehicleSpec: VehicleSpec;
 }
@@ -624,6 +625,7 @@ export interface VehicleCheck {
 export interface VehicleItem {
   code: string;
   field?: string | null;
+  id?: string | null;
   part?: string | null;
   sentence: string;
 }
@@ -631,7 +633,9 @@ export interface VehicleItem {
  * An entry of "concerns" in the report of a vehicle build, for a person to look at.
  *
  * unclear is a place that was built with an assumption, design a flaw of the design itself.
- * A concern never changes checks. box_mm has the lowest and then the highest x, y and z in the
+ * A concern never changes checks, whatever its severity: high is for a person to look at first,
+ * and null means not judged. conflict is the id of the entry of "conflicts" that says the same, so
+ * that it is shown once. box_mm has the lowest and then the highest x, y and z in the
  * project frame of ADR-002.
  */
 export interface VehicleConcern {
@@ -641,14 +645,30 @@ export interface VehicleConcern {
     [k: string]: unknown;
   } | null;
   code: string;
+  conflict?: string | null;
   field?: string | null;
   id: string;
   kind: "unclear" | "design";
+  outline?: string | null;
   part?: string | null;
   picture?: ConcernPicture | null;
   settle?: string | null;
+  severity?: ("high" | "low") | null;
   title: string;
   unclear?: string | null;
   value?: ConcernValue | null;
   view?: ("side" | "plan" | "front" | "rear") | null;
+}
+/**
+ * The concerns of one vehicle build, high ones first. Empty until the build has succeeded.
+ *
+ * not_listed counts the entries that are missing here: the report was shortened, or an entry
+ * cannot be read. The file report.json of the build has all of them.
+ */
+export interface VehicleConcerns {
+  concerns: VehicleConcern[];
+  job_id: string;
+  not_listed: number;
+  revision: number;
+  status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
 }

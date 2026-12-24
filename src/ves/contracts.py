@@ -627,6 +627,7 @@ class VehicleItem(Contract):
     sentence: str
     field: str | None = None  # A key of the vehicle specification, or for example outline:side.
     part: str | None = None
+    id: str | None = None  # Only for a conflict, if a concern names it.
 
 
 class VehicleCheck(Contract):
@@ -662,7 +663,9 @@ class VehicleConcern(Contract):
     """An entry of "concerns" in the report of a vehicle build, for a person to look at.
 
     unclear is a place that was built with an assumption, design a flaw of the design itself.
-    A concern never changes checks. box_mm has the lowest and then the highest x, y and z in the
+    A concern never changes checks, whatever its severity: high is for a person to look at first,
+    and null means not judged. conflict is the id of the entry of "conflicts" that says the same, so
+    that it is shown once. box_mm has the lowest and then the highest x, y and z in the
     project frame of ADR-002.
     """
 
@@ -679,6 +682,9 @@ class VehicleConcern(Contract):
     view: View | None = None
     box_mm: tuple[Finite, Finite, Finite, Finite, Finite, Finite] | None = None
     picture: ConcernPicture | None = None
+    severity: Literal["high", "low"] | None = None
+    outline: str | None = None  # The name of the outline that it comes from.
+    conflict: str | None = None
     camera: dict[str, Any] | None = None  # Not used yet.
 
     @model_validator(mode="after")
@@ -686,6 +692,20 @@ class VehicleConcern(Contract):
         if self.box_mm and any(a > b for a, b in zip(self.box_mm, self.box_mm[3:], strict=False)):
             raise ValueError("box_mm needs the lowest corner first")
         return self
+
+
+class VehicleConcerns(Contract):
+    """The concerns of one vehicle build, high ones first. Empty until the build has succeeded.
+
+    not_listed counts the entries that are missing here: the report was shortened, or an entry
+    cannot be read. The file report.json of the build has all of them.
+    """
+
+    job_id: UUID
+    revision: int
+    status: Literal["queued", "running", "succeeded", "failed", "cancelled"]
+    concerns: list[VehicleConcern]
+    not_listed: int
 
 
 class JobError(Contract):
@@ -774,6 +794,7 @@ def contract_schema() -> dict:
                 KeptFilesDeleted,
                 VehicleCheck,
                 VehicleConcern,
+                VehicleConcerns,
             )
         },
     }

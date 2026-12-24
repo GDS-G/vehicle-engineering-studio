@@ -30,10 +30,11 @@ from ves.contracts import (
     RevisionSummary,
     Snapshot,
     VehicleCheck,
+    VehicleConcerns,
 )
 from ves.jobs import JobRunner, JobService
 from ves.service import CheckedFile, DomainError, ProjectService, default_folder
-from ves.vehicle_job import vehicle_check
+from ves.vehicle_job import concerns, vehicle_check
 
 # SQLite integers are signed 64-bit.
 StoredInt = Annotated[int, Query(ge=0, le=2**63 - 1)]
@@ -205,6 +206,11 @@ def create_app(
     @app.post("/v1/jobs/{job_id}/cancel", response_model=Job)
     def cancel_job(job_id: UUID):
         return jobs.cancel(job_id)
+
+    @app.get("/v1/jobs/{job_id}/concerns", response_model=VehicleConcerns)
+    def list_concerns(job_id: UUID):
+        """What a person should look at in a finished vehicle build, high ones first."""
+        return concerns(jobs.get(job_id))
 
     @app.get("/v1/kept-files", response_model=KeptFilesList)
     def list_kept_files(limit: PageSize = 500):

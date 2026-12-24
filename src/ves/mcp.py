@@ -21,10 +21,11 @@ from ves.contracts import (
     RevisionSummary,
     Snapshot,
     VehicleCheck,
+    VehicleConcerns,
 )
 from ves.jobs import JobRunner, JobService
 from ves.service import ProjectService, default_folder
-from ves.vehicle_job import vehicle_check
+from ves.vehicle_job import concerns, vehicle_check
 
 
 def create_server(root: Path | None = None) -> FastMCP:
@@ -135,6 +136,15 @@ def create_server(root: Path | None = None) -> FastMCP:
     def cancel_job(job_id: str) -> Job:
         """Cancel a queued or running job. A finished job is returned unchanged."""
         return jobs.cancel(UUID(job_id))
+
+    @server.tool()
+    def list_concerns(job_id: str) -> VehicleConcerns:
+        """List what a person should look at in a finished vehicle build, without the whole report.
+
+        Each entry is a place that was built with an assumption (unclear) or a flaw of the design.
+        High ones come first. They never change the result of the checks.
+        """
+        return concerns(jobs.get(UUID(job_id)))
 
     @server.tool()
     def list_kept_files(limit: int = 100) -> KeptFilesList:
