@@ -271,6 +271,9 @@ Panels, door steps and openings are cut along one curve from each corner to the 
 straight pieces, so their edges have no kinks. Where the skin itself has a crease, an edge that runs
 across it still bends there.
 
+A curve ends wherever it would stand out of its points by more than 0.5 mm. So a short straight piece
+between two corners stays straight also where the corners are flat ones.
+
 ### Bar below the rear window
 
 Where one opening from above takes the rear window and the trunk together, no skin is left between

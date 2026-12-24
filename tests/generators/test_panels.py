@@ -10,7 +10,7 @@ import pytest
 
 from ves.cad.recipe import Recipe
 from ves.contracts import VehicleConcern
-from ves.generators import build, outlines, panels, vehicle
+from ves.generators import build, fair, outlines, panels, vehicle
 from ves.generators.blueprint import Blueprint
 from ves.generators.body_shape import PANEL_GAP_MM
 from ves.generators.concerns import concerns
@@ -531,7 +531,7 @@ def test_doors_on_one_line_are_built_with_a_pillar(car_with_doors, tmp_path):
 
 
 def test_tools_from_above_end_at_different_heights(car_with_trunk_open):
-    """Two tops in one plane become one face, and with curves the kernel hangs on that face."""
+    """Tops that differ by a rounding error leave a wall that the kernel hangs on."""
     made = planned(with_panels(car_with_trunk_open, "engine-bay", "trunk-bay"))
     tops = [
         s["placement"]["translation_mm"][2] + s["distance"]
@@ -540,6 +540,42 @@ def test_tools_from_above_end_at_different_heights(car_with_trunk_open):
     ]
     assert len(tops) > 1
     assert min(b - a for a, b in itertools.pairwise(sorted(tops))) > 5
+
+
+def edge(profile):
+    """The edge that the kernel cuts along a profile, as points close together."""
+    if profile["kind"] == "polygon":
+        return outlines._dense([tuple(p) for p in profile["points"]])
+    at, found = profile["start"], []
+    for piece in profile["segments"]:
+        points = [at, *piece.get("through", []), piece["to"]]
+        found += [p for part in fair.curve(points) for p in part]
+        at = piece["to"]
+    return found
+
+
+def test_cut_edge_stays_beside_the_drawn_line_on_every_panel(car_with_trunk_open):
+    made = planned(with_panels(car_with_trunk_open))
+    moved = {a.name: a.value for a in made.inputs["body"].assumptions}
+    assert len(made.panels) == 6
+    for part, (seam, _) in made.panels.items():
+        line = made.placed.outlines[seam.name]
+        points = [tuple(p) for p in line.points]
+        marks = outlines.corners(points, closed=True) if line.corners is None else line.corners
+        drawn = [outlines.curve(points, True, list(marks))]
+        if seam.view == "plan":  # Only one half may be drawn, or both a little different.
+            drawn.append([(x, -y) for x, y in drawn[0]])
+        profile = next(s for s in made.recipes[part]["steps"] if s["id"] == "seam")["profile"]
+        turned = -1 if seam.view == "side" else 1  # Seen from the side, the sketch looks down.
+        off = [
+            min(fair.nearest((x, turned * y), line)[0] for line in drawn) for x, y in edge(profile)
+        ]
+        told = [
+            moved.get(f"opening-{seam.name}_evened", 0),
+            moved.get(f"{seam.name}_smoothed", 0.5),
+        ]
+        # Half the gap, the ways that the report states, and what a curve stands out by.
+        assert max(off) < PANEL_GAP_MM / 2 + sum(told) + 0.6, part
 
 
 def test_bar_and_opening_end_in_the_same_curve(open_car):

@@ -75,7 +75,59 @@ def test_smooth_line_is_one_curve_from_corner_to_corner():
 
 
 def test_a_long_straight_piece_beside_a_curve_does_not_make_it_swing():
-    ring = [(0.0, 0.0), (900.0, 0.0), *arc(300, -90, 90, 20, 900, 300)[1:], (0.0, 600.0)]
+    ring = [(0.0, 0.0), (900.0, 0.0), *arc(300, -90, 90, 45, 900, 300)[1:], (0.0, 600.0)]
     profile = steps.smooth(ring)
     kinds = [s["kind"] for s in profile["segments"]]
     assert kinds.count("spline") == 1 and kinds.count("line") == 3
+
+
+def cut_corners(short):
+    """A rounded box whose corners are two straight pieces each, turning by 22.5, 45 and 22.5."""
+    at, course, points, marks = (0.0, 0.0), 0.0, [], []
+
+    def go(size, bow):
+        nonlocal at
+        way = math.cos(math.radians(course)), math.sin(math.radians(course))
+        marks.append(len(points))
+        count = max(1, round(size / 12)) if bow else 1
+        for k in range(count):
+            t = k / count
+            out = 4 * bow * t * (1 - t)
+            x, y = at[0] + size * t * way[0], at[1] + size * t * way[1]
+            points.append((x + out * way[1], y - out * way[0]))
+        at = at[0] + size * way[0], at[1] + size * way[1]
+
+    for size in (419, 452, 419, 452):
+        go(size - 2 * short, 3.0)
+        course += 22.5
+        go(60, 0)
+        course += 45
+        go(60, 0)
+        course += 22.5
+    return points, marks
+
+
+@pytest.mark.parametrize("short", [20, 50, 80, 110])
+def test_straight_pieces_between_marked_corners_stay_straight(short):
+    """A curve over such a piece swung up to 5 mm out of the line."""
+    points, marks = cut_corners(short)
+    [(ring, off, _)] = fair.together([(points, marks)])
+    profile = steps.smooth(ring)
+    at, worst = profile["start"], 0.0
+    for piece in profile["segments"]:
+        line = [at, *piece.get("through", []), piece["to"]]
+        for part in fair.curve(line):
+            worst = max(worst, *(fair.nearest(p, [*points, points[0]])[0] for p in part))
+        at = piece["to"]
+    assert worst < off + 0.5
+
+
+@pytest.mark.cad
+def test_curve_is_the_one_of_the_kernel():
+    from build123d import Edge, Vector
+
+    points = [(0.0, 0.0), (30.0, 8.0), (42.0, 9.0), (90.0, -4.0), (120.0, 2.0), (150.0, 30.0)]
+    for count in (3, 4, 6):
+        edge = Edge.make_spline([Vector(*p, 0) for p in points[:count]])
+        for piece in fair.curve(points[:count]):
+            assert max(edge.distance_to(Vector(*p, 0)) for p in piece) < 1e-6

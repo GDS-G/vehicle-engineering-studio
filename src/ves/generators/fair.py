@@ -5,6 +5,7 @@ them dips in and out. Here a line between two corners is made as smooth as it ne
 the small dips, and no smoother, so a bend that was meant stays.
 """
 
+import itertools
 import math
 from bisect import bisect_right
 from dataclasses import dataclass, field
@@ -24,6 +25,8 @@ BESIDE_MM = 100.0  # Two lines closer together over less than this only meet.
 APART_MM = 40.0  # Between two points of the finished line on a curve,
 TURN_DEGREES = 8.0  # which turns no more than this at one point
 BULGE_MM = 0.2  # and stands out no more than this between two.
+SWING_MM = 0.5  # A curve that stands out more would leave the line.
+CURVE_PLACES = 8  # Looked at between two points of a curve.
 CORNER_DEGREES = 25.0  # A turn at one point from which it is a corner in any case,
 DRAWN_DEGREES = 10.0  # and one from which it is where the drawing marks a corner.
 
@@ -201,6 +204,81 @@ def open_line(points: Line, marks: list[int]) -> Line:
         _faired(run, False)
         found += run.faired[:-1]
     return [*found, points[-1]]
+
+
+def curve(points: Line) -> list[Line]:
+    """The curve that the kernel lays through these points: a few places on each piece.
+
+    It is a cubic spline over the lengths of the pieces. Its direction at both ends is that of the
+    cubic through the four points there.
+    """
+    along = _lengths(points)
+    if len(points) < 3 or min(b - a for a, b in itertools.pairwise(along)) <= 0:
+        return [[a, b] for a, b in itertools.pairwise(points)]
+    sizes = [b - a for a, b in itertools.pairwise(along)]
+    slopes = []
+    for axis in (0, 1):
+        values = [p[axis] for p in points]
+        rises = [(b - a) / h for a, b, h in zip(values, values[1:], sizes, strict=False)]
+        first = _slope(along[:4], values[:4])
+        last = -_slope([-s for s in along[:-5:-1]], values[:-5:-1])
+        # Each inner point: the bend is the same on both sides of it.
+        found, factors = [first], [0.0]
+        for i in range(1, len(points) - 1):
+            before, after = sizes[i - 1], sizes[i]
+            right = 3 * (after * rises[i - 1] + before * rises[i])
+            size = 2 * (before + after) - after * factors[-1]
+            factors.append(before / size)
+            found.append((right - after * found[-1]) / size)
+        found.append(last)
+        for i in range(len(points) - 2, 0, -1):
+            found[i] -= factors[i] * found[i + 1]
+        slopes.append(found)
+    pieces = []
+    for i, h in enumerate(sizes):
+        piece = []
+        for k in range(CURVE_PLACES + 1):
+            t = k / CURVE_PLACES
+            shares = (
+                (2 * t**3 - 3 * t**2 + 1, points[i]),
+                ((t**3 - 2 * t**2 + t) * h, [s[i] for s in slopes]),
+                (3 * t**2 - 2 * t**3, points[i + 1]),
+                ((t**3 - t**2) * h, [s[i + 1] for s in slopes]),
+            )
+            piece.append(tuple(sum(share * v[axis] for share, v in shares) for axis in (0, 1)))
+        pieces.append(piece)
+    return pieces
+
+
+def _slope(along: list[float], values: list[float]) -> float:
+    """Slope at the first of a few places, of the polynomial through all of them."""
+    total = 0.0
+    for i, (s, v) in enumerate(zip(along, values, strict=True)):
+        others = [o for k, o in enumerate(along) if k != i]
+        below = math.prod(s - o for o in others)
+        above = sum(
+            math.prod(along[0] - o for m, o in enumerate(others) if m != skip)
+            for skip in range(len(others))
+        )
+        total += v * above / below
+    return total
+
+
+def swung(points: Line) -> int | None:
+    """An inner point at which the curve through these points has to end, if it leaves them.
+
+    Between the points of a finished curve it stands out by `BULGE_MM`. Where it does so by more, it
+    was bent out of a straight piece beside a corner.
+    """
+    if len(points) < 3:
+        return None
+    pieces = zip(curve(points), itertools.pairwise(points), strict=True)
+    off = [max(nearest(p, list(ends))[0] for p in piece) for piece, ends in pieces]
+    worst = max(range(len(off)), key=lambda i: off[i])
+    if off[worst] <= SWING_MM:
+        return None
+    inner = [i for i in (worst, worst + 1) if 0 < i < len(points) - 1]
+    return max(inner, key=lambda i: abs(turn(*points[i - 1 : i + 2])))
 
 
 def corners(ring: Line, drawn: Line, near: float) -> list[int]:
