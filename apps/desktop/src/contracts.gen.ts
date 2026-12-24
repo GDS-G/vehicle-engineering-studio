@@ -1,4 +1,4 @@
-// Generated from contracts/foundation-v1.json, schema 1.5. Do not edit.
+// Generated from contracts/foundation-v1.json, schema 1.6. Do not edit.
 // Run `npm run types` after a contract change.
 
 export interface Contracts {
@@ -263,7 +263,7 @@ export interface Command {
     | "define_outline"
     | "remove_outline";
   project_id: string;
-  schema_version?: "1.0" | "1.1" | "1.2" | "1.3" | "1.4" | "1.5";
+  schema_version?: "1.0" | "1.1" | "1.2" | "1.3" | "1.4" | "1.5" | "1.6";
 }
 export interface VehicleSpec {
   body_type?: ("three_box" | "two_box" | "van" | "pickup") | null;
@@ -355,9 +355,12 @@ export interface RollbackArgs {
  * - reference: only kept;
  * - silhouette in the side view: closed, on the centre plane;
  * - silhouette in the plan view: half width along the vehicle, front to rear, y from 0 up;
+ * - silhouette in the front or rear view: half width from bottom to top, y from 0 up;
  * - section in the front or rear view: half width from bottom to top at station x;
  * - opening: closed, cuts through the body;
- * - panel: an edge between panels, lies on the body and does not cut it.
+ * - panel: an edge between panels, lies on the body and does not cut it. `panel` names the part
+ *   it belongs to; without a name it counts as other. It is open or closed. In the plan, front
+ *   and rear view it is the left half, and what ends on the centre plane goes on mirrored.
  *
  * `curve` gives the line between the points, and `half_widths` the one of a plan silhouette. A
  * closed line does not repeat its first point. A smooth line may reach a few millimetres across
@@ -372,6 +375,7 @@ export interface Outline {
   corners: number[];
   drawing?: OutlineDrawing | null;
   outline_id: string;
+  panel?: ("hood" | "trunk" | "front_door" | "rear_door" | "front_bumper" | "rear_bumper" | "other") | null;
   /**
    * @minItems 2
    * @maxItems 500
@@ -395,6 +399,9 @@ export interface OutlineDrawing {
   position_mm: [number, number];
   quarter_turns?: number;
   sha256: string;
+  size_px?: [number, number] | null;
+  tilt_degrees?: number | null;
+  tilt_error_degrees?: number | null;
   view: "front" | "rear" | "left" | "right" | "top" | "under";
 }
 export interface OutlineRef {
@@ -418,7 +425,7 @@ export interface Snapshot {
   outlines?: Outline[] | null;
   project_id: string;
   revision: number;
-  schema_version?: "1.0" | "1.1" | "1.2" | "1.3" | "1.4" | "1.5";
+  schema_version?: "1.0" | "1.1" | "1.2" | "1.3" | "1.4" | "1.5" | "1.6";
   status?: "draft";
   vehicle_spec?: VehicleSpec | null;
 }

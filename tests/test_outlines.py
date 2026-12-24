@@ -15,7 +15,8 @@ from pydantic import ValidationError
 from ves.api import create_app
 from ves.backup import create_backup, restore_backup
 from ves.contracts import MAX_OUTLINE_POINTS, MAX_OUTLINES, Command, CreateProject, Snapshot
-from ves.service import DomainError, ProjectService
+from ves.outline import Outline
+from ves.service import DomainError, ProjectService, read_revision
 
 DRAWING = {
     "sha256": "sha256:" + "a" * 64,
@@ -172,6 +173,88 @@ def test_the_number_of_outlines_and_points_is_limited(studio):
     Snapshot.model_validate(project(*full))
     with pytest.raises(ValidationError, match=f"over {MAX_OUTLINE_POINTS}"):
         Snapshot.model_validate(project(*full, line("one-more", 2)))
+
+
+END = {
+    "view": "front",
+    "closed": False,
+    "points": [[850.0, 200.0], [900.0, 700.0], [0.0, 1400.0]],
+    "corners": [],
+    "drawing": None,
+}
+DOOR = {
+    "use": "panel",
+    "points": [[900.0, 400.0], [900.0, 1000.0], [-100.0, 1000.0], [-100.0, 400.0]],
+}
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        END,
+        {**END, "view": "rear"},
+        DOOR,
+        {**DOOR, "closed": False, "panel": "front_door"},
+        {"drawing": {**DRAWING, "size_px": [1200, 800]}},
+        {"drawing": {**DRAWING, "tilt_degrees": 2.5, "tilt_error_degrees": 0.5}},
+    ],
+    ids=["front silhouette", "rear silhouette", "closed panel", "named panel", "size", "tilt"],
+)
+def test_new_parts_of_an_outline_need_schema_1_6(studio, change):
+    item = outline(**change)
+    with pytest.raises(ValidationError, match="need schema_version 1.6"):
+        studio.do("define_outline", item, "1.5")
+    assert studio.do("define_outline", item, "1.6").schema_version == "1.6"
+    assert studio.saved()["outlines"] == [item]
+    # Without it, older builds can read the project again.
+    studio.do("define_outline", outline(outline_id=item["outline_id"]), "1.6")
+    assert studio.saved()["schema_version"] == "1.3"
+    studio.do("rollback", {"revision": 1}, "1.2")
+    assert studio.saved()["schema_version"] == "1.6"
+
+
+def test_a_project_with_an_older_front_silhouette_opens_unchanged(studio, tmp_path, monkeypatch):
+    """Builds before schema 1.6 saved front and rear silhouettes as 1.3."""
+    item = outline(**END)
+    with monkeypatch.context() as older:
+        older.setattr(Outline, "version", lambda *_: "1.3")
+        studio.do("define_outline", item)
+
+    def stored(service, revision):
+        with service._connect() as db:
+            return read_revision(db, str(studio.id), revision)
+
+    before = stored(studio.service, 1)
+    assert json.loads(before)["schema_version"] == "1.3"
+    assert studio.saved()["schema_version"] == "1.3" and studio.saved()["outlines"] == [item]
+    create_backup(studio.service.root, tmp_path / "store.vesbackup")
+    restore_backup(tmp_path / "store.vesbackup", tmp_path / "restored")
+    assert stored(ProjectService(tmp_path / "restored"), 1) == before
+
+    saved = studio.do("create_checkpoint", {"label": "Next"}, "1.0")
+    assert saved.schema_version == "1.6" and stored(studio.service, 1) == before
+    studio.do("remove_outline", {"outline_id": item["outline_id"]})
+    assert studio.saved()["schema_version"] == "1.3"
+    studio.do("rollback", {"revision": 1}, "1.2")
+    assert studio.saved()["schema_version"] == "1.6" and studio.saved()["outlines"] == [item]
+
+
+@pytest.mark.parametrize(
+    "version, outlines",
+    [
+        ("1.2", [END]),
+        ("1.4", [END]),
+        ("1.3", [DOOR]),
+        ("1.3", [END, DOOR]),
+        ("1.3", [{**END, "drawing": {**DRAWING, "view": "front", "size_px": [10, 10]}}]),
+        ("1.6", [{}]),
+    ],
+    ids=["too old", "too new", "closed panel", "both", "size", "nothing new"],
+)
+def test_no_other_project_opens_with_a_wrong_version(studio, version, outlines):
+    items = [outline(f"line-{i}", **change) for i, change in enumerate(outlines)]
+    with pytest.raises(ValidationError, match="needs schema_version"):
+        Snapshot.model_validate({**studio.saved(), "schema_version": version, "outlines": items})
 
 
 @pytest.mark.parametrize(

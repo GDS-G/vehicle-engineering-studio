@@ -29,8 +29,17 @@ from ves.graph import GenerationGraph, GraphNode, GraphStatus, NodeRef
 from ves.outline import Outline, View
 
 # Newest supported version. Requests that omit a version still mean 1.0, so old retries replay.
-SCHEMA_VERSION = "1.5"
-SchemaVersion = Literal["1.0", "1.1", "1.2", "1.3", "1.4", "1.5"]
+SCHEMA_VERSION = "1.6"
+SchemaVersion = Literal["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6"]
+# What needs each version within an operation that older versions have too.
+NEW_IN = {
+    "1.4": "construction, body_type, separate tracks and a length that differs by more than "
+    "0.01 mm from wheelbase plus overhangs",
+    "1.5": "tyre sizes, a length more than 1 mm off wheelbase plus overhangs, and a track wider "
+    "than the vehicle",
+    "1.6": "a front or rear silhouette, a closed or named panel line, and the size or tilt of a "
+    "drawing",
+}
 # Fits the largest valid part, even indented and ASCII-escaped. REST and the CLI share it.
 MAX_REQUEST_BYTES = 4 * 1024 * 1024
 # Each revision stores every outline.
@@ -216,18 +225,10 @@ class Command(Contract):
             raise ValueError(f"{self.operation} has the wrong argument contract")
         if self.schema_version < since:
             raise ValueError(f"{self.operation} needs schema_version {since}")
-        if isinstance(self.args, VehicleSpec | GraphNode):
+        if isinstance(self.args, VehicleSpec | GraphNode | Outline):
             needed = self.args.version()
-            if self.schema_version < needed == "1.5":
-                raise ValueError(
-                    "tyre sizes, a length more than 1 mm off wheelbase plus overhangs, and a track "
-                    "wider than the vehicle need schema_version 1.5"
-                )
             if self.schema_version < needed:
-                raise ValueError(
-                    "construction, body_type, separate tracks and a length that differs by more "
-                    "than 0.01 mm from wheelbase plus overhangs need schema_version 1.4"
-                )
+                raise ValueError(f"{NEW_IN[needed]} need schema_version {needed}")
         return self
 
 
@@ -237,8 +238,8 @@ class Checkpoint(Contract):
     source_revision: int
 
 
-def content_version(spec, assembly, graph, outlines) -> SchemaVersion:
-    """The first schema version that can hold this project content."""
+def content_version(spec, assembly, graph, outlines, ends: bool = True) -> SchemaVersion:
+    """The first schema version that can hold this project content. `ends` as in the outline."""
     needed = ["1.0"]
     if spec is not None:
         needed.append(spec.version())
@@ -247,7 +248,7 @@ def content_version(spec, assembly, graph, outlines) -> SchemaVersion:
     if graph is not None:
         needed += ["1.2", *(node.version() for node in graph.nodes)]
     if outlines is not None:
-        needed.append("1.3")
+        needed += ["1.3", *(outline.version(ends) for outline in outlines)]
     return max(needed)
 
 
@@ -270,8 +271,11 @@ class Snapshot(Contract):
 
     @model_validator(mode="after")
     def check_version(self):
-        needed = content_version(self.vehicle_spec, self.assembly, self.graph, self.outlines)
-        if self.schema_version != needed:
+        content = (self.vehicle_spec, self.assembly, self.graph, self.outlines)
+        needed = content_version(*content)
+        # Builds before schema 1.6 saved front and rear silhouettes under an older version. Such a
+        # project opens unchanged if nothing else in it is newer. The next save gives it 1.6.
+        if self.schema_version not in (needed, content_version(*content, ends=False)):
             raise ValueError(f"This snapshot content needs schema_version {needed}")
         if self.graph is not None:
             known = {m.material_id for m in self.assembly.materials} if self.assembly else set()
