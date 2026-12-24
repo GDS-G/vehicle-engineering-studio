@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0015",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "PR 166 is merged into claude/core/parent as b93b831a604f4657d2113c49bd9fb4e798ddeb21.",
+    "Holds PR 166: optional panel names on outlines, silhouettes for the front and rear views, picture sizes, and the tilt of a side drawing with its error. Older projects open unchanged."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 32e0d7a4f02c5735367c86ad72e78faa9b7381b8",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "The new fields are optional; a missing tilt means unknown, not zero."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a890874b-5bfe-4980-a070-97272ff0bddd",
+  "timestamp_utc": "2026-12-24T09:38:57.696908+00:00",
+  "branch": "claude/core/parent",
+  "source_sha": "b93b831a604f4657d2113c49bd9fb4e798ddeb21",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -1,0 +1,41 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "Schema 1.6 is in main, so the outline files go back to the generator task and the desktop interface file to the desktop task.",
+    "The operators' runbook moves from the lead task to the schema task for the kept-files commands; the desktop task gets the start page and one new file for them."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 48d2efc951bcb012ae77928cc6a618ebaa55c6d2",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "The contract file stays with the schema task until its open pull request is merged; the CAD task needs it next."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "026ceaf6-0e2f-4778-b365-266940405927",
+  "timestamp_utc": "2026-12-24T10:37:46.324922+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "48d2efc951bcb012ae77928cc6a618ebaa55c6d2",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/development/register.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

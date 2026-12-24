@@ -1,0 +1,47 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Job runner, second step: on Windows, stop waits up to 10 s through their handles for every process of the worker, so that its folder can be deleted. The backup test waits for a new save before each backup, and a new test shows that a save passes during the long read of a backup.",
+  "design_refs": [
+    "docs/adr/007-durable-jobs.md"
+  ],
+  "changed_interfaces": [],
+  "tests": [
+    {
+      "command": "pytest tests/test_process.py on Windows without the fix, CI job 159138251337",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "As intended: only test_files_of_every_child_can_be_deleted_after_the_stop failed, with WinError 32; 1079 passed"
+    },
+    {
+      "command": "pytest tests without tests/cad and tests/generators, with Blender 4.5.9",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "698 passed, 1 skipped on Linux at 8df7b03, before the backup test and the last merge of main"
+    },
+    {
+      "command": "pytest test_jobs, test_process, test_backup, test_vehicle_job and test_core",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux, final source"
+    }
+  ],
+  "risks": [
+    "The Windows fix has run nowhere yet; CI on this head is its first run"
+  ],
+  "next_action": "Read the Windows result and the review of this head. Then schema 1.6 after PR 144.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "5058d88e-7f71-48c8-80d7-95648f1b703a",
+  "timestamp_utc": "2026-12-24T03:35:54.374636+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "c473186cc69f8120aaedaf57b5a6b41fb8404bec",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

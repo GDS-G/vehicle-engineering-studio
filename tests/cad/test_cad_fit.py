@@ -238,6 +238,25 @@ def test_point_beside_an_edge_of_a_large_curved_part():
     assert not any(probe.holders(outside, rng, CHECK_CONFIRM_RAYS) for _ in range(20))
 
 
+def test_point_in_line_with_a_face_that_ends_beside_it():
+    """Nearly every ray from here hits the extension of a face; only one in a thousand is clear."""
+    import random
+
+    from build123d import Pos, Rot, scale
+
+    from ves.cad.kernel import CHECK_CONFIRM_RAYS, _Probe
+
+    whole = scale(loft_pair()[0], 25)
+    turned = Pos(472.609, 79.036, 199.212) * Rot(66.926, 357.316, 309.581) * whole
+    part = (whole & turned).solids()[0]
+    outside = (-1281.6505893576173, -1287.6045552921958, 465.5112175842862)
+    probe, rng = _Probe([part]), random.Random(3)
+    checked = [probe._checked_odd(probe.parts[0], outside, rng) for _ in range(300)]
+    assert sum(clear for _, clear in checked) < 5
+    assert sum(odd is not None for odd, _ in checked) > 30
+    assert not any(probe.holders(outside, rng, CHECK_CONFIRM_RAYS) for _ in range(20))
+
+
 def test_uncertain_gap_is_refused(monkeypatch):
     """Without the refining step the meshes still show that the kernel's gap is too large."""
     from ves.cad import fit_kernel
