@@ -22,9 +22,13 @@ from ves.assembly import (
     Material,
     PartDefinition,
     PartInstance,
+    Reason,
     Slug,
+    Text,
     _unique,
 )
+from ves.buildrules.book import Deviation
+from ves.buildrules.rules import Check, Decider, Rule, RuleId
 from ves.graph import GenerationGraph, GraphNode, GraphStatus, NodeRef
 from ves.outline import Coordinate, Outline, Pixels, View
 
@@ -542,6 +546,78 @@ class Storage(Contract):
     database_bytes: int
     free_bytes: int
     projects: list[ProjectStorage]
+
+
+RequestKey = Annotated[str, Field(min_length=1, max_length=128)]
+SeenVersion = Annotated[int, Field(ge=1, strict=True)]
+
+
+class RuleFields(Contract):
+    """What a build rule says. It has a check and its limits_basis, or says in unchecked why the
+    studio cannot check it. decided_by is kept as stated and not proven."""
+
+    text: Text
+    check_text: Text | None = None  # How a person checks it.
+    parts: Annotated[list[Slug], Field(max_length=32)] = Field(default_factory=list)
+    check: Check | None = None
+    unchecked: Text | None = None
+    limits_basis: Literal["decided", "proposed"] | None = None
+    decided_by: Decider
+
+
+class ProposeRule(RuleFields):
+    idempotency_key: RequestKey
+
+
+class ChangeRule(RuleFields):
+    """All fields, as they should be afterwards."""
+
+    expected_version: SeenVersion
+    idempotency_key: RequestKey
+
+
+class ConfirmRule(Contract):
+    expected_version: SeenVersion
+    idempotency_key: RequestKey
+
+
+class ReplaceRule(ConfirmRule):
+    replaced_by: RuleId
+
+
+class RuleEntry(Contract):
+    rule: Rule
+    local: bool  # A rule of this data folder. The others come with VES and never change here.
+    recorded_at: str | None
+
+
+class BuildRules(Contract):
+    """unreadable names entries that are damaged or come from a newer build."""
+
+    rules: list[RuleEntry]
+    unreadable: list[str]
+
+
+class AcceptDeviation(Contract):
+    """One finding of a report. What it says is taken from the report and never from the client."""
+
+    deviation_id: UUID
+    rule_id: RuleId
+    rule_version: SeenVersion
+    finding: Annotated[int, Field(ge=0, strict=True)]  # Its place in the list of that rule.
+    reason: Reason
+    decided_by: Decider
+    idempotency_key: RequestKey
+
+
+class SettleDeviation(ConfirmRule):
+    state: Literal["active", "withdrawn"]
+    reason: Reason | None = None
+
+
+class Deviations(Contract):
+    deviations: list[Deviation]
+    unreadable: list[str]
 
 
 class VehicleItem(Contract):

@@ -49,6 +49,7 @@ from ves.service import (
     CheckedFile,
     DomainError,
     ProjectService,
+    in_checkout,
     now,
     older_than_a_day,
     read_revision,
@@ -445,7 +446,7 @@ class DrawingService:
         if not DIGEST.fullmatch(digest):
             raise DomainError("invalid_drawing", "A digest is sha256: and 64 hexadecimal digits")
         check(NAME, name, "The file name needs 1 to 255 characters")
-        if any((folder / ".git").exists() for folder in (self.root / project).parents):
+        if in_checkout(self.root):
             message = "Drawings are not kept in a project folder inside a Git checkout"
             raise DomainError("unsuitable_folder", message, 409)
         folder = self._folder(project)

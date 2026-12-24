@@ -32,6 +32,7 @@ from ves.assembly import Contract
 from ves.capabilities import installed_version
 from ves.contracts import JobArtifact, Snapshot
 from ves.jobs import JobService
+from ves.rule_store import RuleStore
 from ves.service import (
     ADDED_TABLES,
     LOCK_TIMEOUT_S,
@@ -40,6 +41,7 @@ from ves.service import (
     ArtifactStore,
     CheckedFile,
     DomainError,
+    in_checkout,
     now,
     read_revision,
 )
@@ -211,17 +213,19 @@ def examine(path: Path) -> Contents:
                 continue
             if not readable_job(db, row):
                 found.damage.append(f"job {job_id} cannot be read")
-        if has_drawings(db):
+        if has_table(db, "drawings"):
             examine_drawings(db, found)
+        if has_table(db, "build_rules"):
+            found.damage += [f"build {name} cannot be read" for name in RuleStore._read(db)[2]]
         return found
     finally:
         db.close()
 
 
-def has_drawings(db) -> bool:
+def has_table(db, name: str) -> bool:
     """False for a store that no newer build has opened yet."""
-    query = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='drawings'"
-    return db.execute(query).fetchone() is not None
+    query = "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?"
+    return db.execute(query, (name,)).fetchone() is not None
 
 
 def examine_drawings(db, found: Contents):
@@ -251,7 +255,7 @@ def prepare_drawings(path: Path, leave_out: bool) -> int:
     """
     db = change_copy(path)
     try:
-        if not has_drawings(db):
+        if not has_table(db, "drawings"):
             return 0
         count = db.execute("SELECT count(*) FROM drawings WHERE state='kept'").fetchone()[0]
         with db:
@@ -309,7 +313,7 @@ def clean_restored(path: Path):
     a start acts on those with the state "deleting"."""
     db = change_copy(path)
     try:
-        if has_drawings(db):
+        if has_table(db, "drawings"):
             with db:
                 db.execute("DELETE FROM settings WHERE name='ai_may_see_drawings'")
                 known = "project_id IN (SELECT id FROM projects)"
@@ -631,7 +635,7 @@ def restore_backup(source: Path, target: Path, allow_damaged: bool = False) -> d
         raise DomainError("output_path", f"Restore outside the existing store in {store}")
     with clear_errors(), open_backup(source) as (archive, manifest):
         refuse_damage(manifest.damage, allow_damaged, "This backup")
-        if manifest.drawings and any((p / ".git").exists() for p in target.parents):
+        if manifest.drawings and in_checkout(target):
             message = "This backup holds drawings. Restore it to a folder outside any Git checkout"
             raise DomainError("unsuitable_folder", message, 409)
         files = [manifest.database, *manifest.artifacts, *manifest.drawings]
