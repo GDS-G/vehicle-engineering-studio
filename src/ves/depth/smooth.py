@@ -30,6 +30,8 @@ SURE = 1.0  # Pixels that a second edge lies nearer to the mark on average, to c
 WHOLE = 0.8  # Share of the course that must lie on an edge to lay a swerve back.
 SHARE = 0.25  # Of the whole change of brightness, that lies at the smooth course itself.
 REACH = 10.0  # Pixels from the line within which an edge at the mark is looked for.
+BESIDE_MARK = 3.5  # Pixels from the mark at least, on average, for a line to give way to an edge
+AT_MARK = 1.5  # that lies no farther from the mark than this, on average.
 CLOSE = 0.25  # What each pixel from the mark costs, against an edge of 1.
 STEADY = 0.6  # What a move of one pixel from one point to the next costs there.
 LEAST = 24  # Points; a shorter piece cannot tell a swerve from its shape.
@@ -86,6 +88,9 @@ def to_mark(edges: Edges, place: Place, marked: np.ndarray, least: float) -> Pla
     chosen = cheapest(cost, STEADY * (offsets[:, None] - offsets) ** 2)
     off, edge = offsets[chosen], top[chosen, np.arange(size)]
     soft = ndimage.gaussian_filter1d(off, 1.5, mode="wrap")[:, None] * out
+    # The border of white paper is the edge itself, whatever runs beside it.
+    sides = (seen[abs(offsets - 5 * way).argmin()] for way in (1, -1))
+    paper = np.maximum(*sides) > edges.paper - edges.unlike
     runs, count = ndimage.label(np.tile(abs(off) >= 0.5, 3))
     points, found, gone = ring.copy(), [], np.zeros(size, bool)
     for (run,) in ndimage.find_objects(runs, count):
@@ -95,7 +100,11 @@ def to_mark(edges: Edges, place: Place, marked: np.ndarray, least: float) -> Pla
         far = at[abs(off[at]) >= 0.75 * least]
         if abs(off[at]).max() < least or edge[at].mean() < WHOLE:
             continue
-        if abs(off[far] - mark[far]).mean() + SURE > abs(mark[far]).mean():
+        if paper[at].mean() > 0.5:
+            continue
+        # A rough mark between two edges chooses neither, so the line stays on the stronger one.
+        share, left = least / THICK, abs(off[far] - mark[far]).mean()
+        if abs(mark[far]).mean() < max(BESIDE_MARK * share, left + SURE) or left > AT_MARK:
             continue
         wide = np.arange(run.start - 4, run.stop + 4) % size
         around = np.arange(run.start - 12, run.start - 12 + min(len(at) + 24, size)) % size

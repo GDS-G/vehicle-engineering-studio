@@ -193,6 +193,7 @@ def lamp(faint, rim, gap=6, seed=0):
     shade = ndimage.gaussian_filter(shade, 1.1)
     shade += np.random.default_rng(seed).normal(0, 0.008, shade.shape)
     points = [(81, 71), (230, 70), (379, 71), (381, 128), (340, 170), (300, 211), (251, 259)]
+    shade[:8] = shade[-8:] = 1  # Paper.
     return Edges(shade), np.array([*points, (160, 261), (81, 259), (79, 160)], float), slope
 
 
@@ -221,3 +222,21 @@ def test_a_rough_mark_does_not_move_a_line_to_another_edge():
     shade[abs(away - 6) < 1.5] = 0
     found = fitted(shade, marked(60))
     assert off(found, away).max() < 2.5
+
+
+@pytest.mark.parametrize("gap", [3.5, 4.5])
+@pytest.mark.parametrize("flange", [0.35, 0.8])
+def test_a_flange_at_a_rough_mark_does_not_win_over_a_white_opening(gap, flange):
+    # The painted edge wobbles, the flange beside it does not.
+    away = window(100)
+    wobble = 1.5 * np.sin(ROWS / 9) * (abs(ROWS - 250) < 60) * (COLUMNS > 400)
+    shade = np.where(away + wobble > 0, 1.0, 0.6)
+    shade[(abs(away + gap) < 1) & (COLUMNS > 400)] = flange
+    points = marked(100)
+    middle = np.array((350, 250))
+    right = points[:, 0] > 400
+    out = (points - middle) / np.hypot(*(points - middle).T)[:, None]
+    points[right] += (gap - 2) * out[right]
+    found = fitted(shade, points)
+    there = (abs(found.points[:, 1] - 250) < 100) & (found.points[:, 0] > 400)
+    assert off(found, away)[there].max() < 2.6

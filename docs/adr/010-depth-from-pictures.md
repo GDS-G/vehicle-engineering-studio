@@ -308,9 +308,10 @@ largest error went from 7.2 to 4.3 pixels. A seal all around cannot be told from
 
 A faint edge beside a far stronger one was still lost where a slot runs along the edge of a lamp. So the finished outline is
 compared with the mark once more, and every change of brightness counts the same there, whatever its size. Of 192
-invented lamps 158 are right instead of 90, and 34 are wrong but named; before, 7 were wrong without a word.
+invented lamps 151 are right instead of 31, and 41 are wrong but named.
 Without the condition that the outline turns to and fro less, rough marks that cut a curve drew good outlines
-onto seals.
+onto seals. A first version also took a door opening off its white border, to the line of a flange beside it, because
+the mark was rough there. So the border of white paper stays, and a mark that lies between two edges chooses neither.
 
 A dark line all around outside a fainter edge drew the whole outline 6 to 8 pixels out, mostly without a word
 (finding D159-3). The search takes the stronger edge within reach, wherever the mark lies. Now a second edge is looked for

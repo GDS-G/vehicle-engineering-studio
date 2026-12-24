@@ -264,7 +264,8 @@ on the edge that you mean: a mark 3 pixels too far out may pick the seal, which 
 `straightened` says that the outline went over to the other edge. Always compare such an outline with the picture.
 
 **A faint edge at the mark wins over a strong one beside it**, such as the rim of a slot within a lamp. The stretch goes
-to the edge at the mark if the outline then turns to and fro less, and is in `swerves`. An edge that differs by less
+to the edge at the mark if the outline then turns to and fro less, and is in `swerves`. The strong edge must be about
+3.5 pixels or more from the mark, and the faint one within 1.5 pixels. An edge against white paper never gives way. An edge that differs by less
 than about 5 % of the full brightness, or lies within 4 pixels of a strong one, may still lose. So keep the mark within
 2 pixels of such an edge, with a point at every bend.
 
