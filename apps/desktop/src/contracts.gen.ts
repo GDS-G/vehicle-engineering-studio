@@ -728,6 +728,8 @@ export interface Deviation {
   at_mm?: [number, number, number] | null;
   decided_by: "owner" | "team";
   deviation_id: string;
+  length_mm?: number | null;
+  middle_mm?: [number, number, number] | null;
   on: string;
   /**
    * @maxItems 32
@@ -963,7 +965,9 @@ export interface NumberedFinding {
 export interface RuleFinding {
   accepted?: Accepted | null;
   at_mm?: [number, number, number] | null;
+  length_mm?: number | null;
   limit?: number | null;
+  middle_mm?: [number, number, number] | null;
   /**
    * @maxItems 32
    */
