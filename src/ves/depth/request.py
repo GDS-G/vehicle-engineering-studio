@@ -14,9 +14,12 @@ from ves.assembly import Contract, Coordinate, Text
 
 from .check import draw_checks, draw_grids
 from .guided import Mark, Station
+from .marked import find_all
 from .match import DepthError, find_points
-from .result import Decision, DepthPoints, Name, Size, Sizes
-from .steps import StepMark, find_all
+from .result import Concern, Decision, DepthPoints, Name, Size, Sizes
+from .ridges import Light, RidgeMark
+from .steps import StepMark
+from .tilt import StatedTilt
 from .views import FRAMES, View, grey
 
 Pixel = Annotated[int, Field(ge=0, le=100_000)]
@@ -45,13 +48,21 @@ class Request(Contract):
     marks: Annotated[list[Mark], Field(max_length=500)] = []
     # Steps in side and end pictures, such as door frames and sills.
     steps: Annotated[list[StepMark], Field(max_length=200)] = []
-    stations: Annotated[list[Station], Field(max_length=50)] = []  # For marks and steps.
+    # Ridges and pressed beads, and where the light comes from in the pictures that show them.
+    ridges: Annotated[list[RidgeMark], Field(max_length=300)] = []
+    lights: Annotated[list[Light], Field(max_length=5)] = []
+    stations: Annotated[list[Station], Field(max_length=50)] = []  # For all of these.
+    # Side views that look slightly down or up. Marks that the front or rear view shows too give the
+    # tilt without this; a stated one counts beside them.
+    tilts: Annotated[list[StatedTilt], Field(max_length=2)] = []
 
     @model_validator(mode="after")
     def check(self):
-        marked = self.marks or self.steps
+        marked = self.marks or self.steps or self.ridges
         if self.stations and not marked:
             raise ValueError("Stations are used with marks only")
+        if self.tilts and not marked:
+            raise ValueError("Tilts are used with marks only")
         if marked and self.decisions:
             raise ValueError("Decisions belong to the search for lines, not to marks")
         return self
@@ -121,6 +132,21 @@ def step_in_view(step: StepMark, pictures: list[PictureFile]) -> StepMark:
     return step.model_copy(update={"outline": shift(step.outline, step.view), "depths": depths})
 
 
+def ridge_in_view(ridge: RidgeMark, pictures: list[PictureFile]) -> RidgeMark:
+    """The same ridge, counted from the corner of its view's box."""
+    _, shift = moved(ridge.name, pictures)
+    return ridge.model_copy(update={"points": shift(ridge.points, ridge.view)})
+
+
+def in_file(concerns: list[Concern], pictures: list[PictureFile]) -> list[Concern]:
+    """The same places, counted in the pixels of the files."""
+    corner = {p.view: p.box[:2] if p.box else (0, 0) for p in pictures}
+    return [
+        c.model_copy(update={"box": tuple(v + corner[c.view][i % 2] for i, v in enumerate(c.box))})
+        for c in concerns
+    ]
+
+
 def in_view(mark: Mark, pictures: list[PictureFile]) -> Mark:
     """The same mark, counted from the corner of each view's box instead of the file's."""
     corner, shift = moved(mark.name, pictures)
@@ -171,13 +197,23 @@ def run(path: Path, output: Path) -> DepthPoints:
     read = [read_picture(entry, path.parent) for entry in request.pictures]
     views = [view for view, _ in read]
     checks = {}
-    if request.marks or request.steps:
+    if request.marks or request.steps or request.ridges:
         marks = [in_view(mark, request.pictures) for mark in request.marks]
         stations = [station_in_view(s, request.pictures) for s in request.stations]
         steps = [step_in_view(step, request.pictures) for step in request.steps]
+        ridges = [ridge_in_view(ridge, request.pictures) for ridge in request.ridges]
         found, snaps, shown = find_all(
-            views, marks, steps, request.sizes, request.agreement_mm, stations
+            views,
+            marks,
+            steps,
+            request.sizes,
+            request.agreement_mm,
+            stations,
+            request.tilts,
+            ridges,
+            request.lights,
         )
+        found = found.model_copy(update={"concerns": in_file(found.concerns, request.pictures)})
         checks = {view.name: draw_checks(view, marks, snaps, shown) for view in views}
     else:
         found = find_points(views, request.sizes, request.decisions, request.agreement_mm)

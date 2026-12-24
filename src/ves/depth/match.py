@@ -38,6 +38,7 @@ class Axis:
     scale: float = 1.0
     offset: float = 0.0
     difference: float | None = None
+    longer: float | None = None  # The measured length without the reference length.
 
     def move(self, range_):
         low, high = sorted(self.scale * v + self.offset for v in range_)
@@ -76,7 +77,8 @@ def fit(number: int, ours, reference, against: str) -> Axis:
         return Axis(number, "nothing")
     scale = (reference[1] - reference[0]) / (ours[1] - ours[0])
     worst = max(abs(a - b) for a, b in zip(ours, reference, strict=True))
-    return Axis(number, against, scale, reference[0] - scale * ours[0], worst)
+    longer = (ours[1] - ours[0]) - (reference[1] - reference[0])
+    return Axis(number, against, scale, reference[0] - scale * ours[0], worst, longer)
 
 
 def usable(axes: Sequence[Axis]) -> bool:
@@ -444,6 +446,7 @@ def picture(view: View, axes: Sequence[Axis], used: bool, reason: str) -> result
                 scale=a.scale,
                 offset_mm=a.offset,
                 difference_mm=a.difference,
+                size_difference_mm=a.longer,
             )
             for a in axes
         ],
