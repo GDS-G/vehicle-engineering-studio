@@ -10,18 +10,28 @@
   Quit
 !macroend
 
-; The service and a running job end shortly after the window. Until then Windows does not let the folder
-; with their files be renamed, so this either waits for them or changes nothing at all.
+; The service and a running job end shortly after the window. All of them run python.exe, and Windows lets
+; nobody open a running program for writing. So this either waits for them or changes nothing at all.
 !macro VES_REMOVE_FILES
   RMDir /r "${VES_OLD}"
   ${If} ${FileExists} "$INSTDIR\python\*.*"
     Push $0
+    Push $1
     StrCpy $0 0
     ${Do}
       ClearErrors
-      Rename "$INSTDIR\python" "${VES_OLD}"
+      ${If} ${FileExists} "$INSTDIR\python\python.exe"
+        FileOpen $1 "$INSTDIR\python\python.exe" a
+        ${IfNot} ${Errors}
+          FileClose $1
+        ${EndIf}
+      ${EndIf}
       ${IfNot} ${Errors}
-        ${ExitDo}
+        ; Renamed first, so that files which cannot be deleted never mix with the new ones.
+        Rename "$INSTDIR\python" "${VES_OLD}"
+        ${IfNot} ${Errors}
+          ${ExitDo}
+        ${EndIf}
       ${EndIf}
       IntOp $0 $0 + 1
       ${If} $0 > 60
@@ -29,6 +39,7 @@
       ${EndIf}
       Sleep 500
     ${Loop}
+    Pop $1
     Pop $0
     RMDir /r "${VES_OLD}"
   ${EndIf}
