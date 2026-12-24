@@ -979,7 +979,13 @@ test('front and rear hold openings only, in Y and Z', async ({ page }) => {
   await list.getByRole('button', { name: 'lamp' }).click();
   await expect(panel).toContainText('The same opening is cut on the other side.');
   await list.getByRole('button', { name: 'half' }).click();
-  await expect(panel).toContainText('a build cannot join two halves yet');
+  await expect(panel).toContainText('so it stands for both halves.');
+  await expect(panel).not.toContainText('past the middle');
+  await panel.getByRole('button', { name: 'Edit opening' }).click();
+  await panel.getByRole('button', { name: 'Next point' }).click();
+  await panel.getByLabel('Outline point Y in millimetres').fill('-6');
+  await panel.getByLabel('Outline point Y in millimetres').press('Enter');
+  await expect(panel).toContainText('Point 1 lies 6 mm past the middle. A build would make the opening too narrow.');
 });
 
 test('an opening that somebody else removes or changes is not brought back', async ({ page }) => {

@@ -93,6 +93,23 @@ test('delete all asks once, and takes only what was shown', async ({ page }) => 
   await expect(rows.nth(0)).toContainText('Project 4');
 });
 
+test('an entry that another window deleted takes its question with it', async ({ page }) => {
+  const service = await fake(page, [entry(1), entry(2), entry(3)]);
+  await page.goto('/');
+  await kept(page).locator('summary').click();
+  const rows = kept(page).getByRole('listitem');
+  await rows.nth(1).getByRole('button', { name: /^Delete/ }).click();
+  await expect(kept(page).getByRole('button', { name: 'Keep' })).toBeFocused();
+  service.jobs = [entry(1), entry(3)];
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(rows).toHaveCount(2);
+  await expect(kept(page).getByRole('button', { name: 'Delete all 2 shown' })).toBeVisible();
+  await rows.nth(1).getByRole('button', { name: /^Delete/ }).click();
+  await kept(page).getByRole('button', { name: 'Delete 6 MB' }).click();
+  await expect(rows).toHaveCount(1);
+  expect(service.deleted).toEqual([entry(3).job_id]);
+});
+
 test('a delete that fails says why, and nothing left shows nothing', async ({ page }) => {
   const service = await fake(page, [entry(1), entry(2)]);
   await page.goto('/');
