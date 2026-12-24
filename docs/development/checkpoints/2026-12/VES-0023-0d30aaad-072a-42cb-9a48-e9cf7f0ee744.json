@@ -1,0 +1,51 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 139 at 7188474: pass once CI is green, D139-1 to D139-3 closed.",
+    "PR 137 at 459cb0e and PR 141 at c94f2a0: pass, CI is green. W137-1 and C141-1 (low) are open.",
+    "PR 123 at 6883fa5: the pass at e4309d2 holds, the merge of the parent is automatic.",
+    "PR 140 at a81eb6e: on hold, the author announced a new head."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr137-review.md",
+    "docs/reviews/VES-0023-pr139-review.md",
+    "docs/reviews/VES-0023-pr141-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/depth at 7188474",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/test_vehicle_job.py at c94f2a0",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "vitest run at 459cb0e",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "K127-6 stays open until the new head of PR 140 is reviewed.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the new head of PR 140",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "0d30aaad-072a-42cb-9a48-e9cf7f0ee744",
+  "timestamp_utc": "2026-12-24T01:12:34.423907+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "677426566385a53bd50b278265d3a6beccc48151",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

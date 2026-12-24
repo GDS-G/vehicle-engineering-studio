@@ -1,0 +1,37 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 167 at 839eb9a passes after a retest. PR 169 at d616b28 passes."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr167-review.md",
+    "docs/reviews/VES-0023-pr169-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/depth at 839eb9a",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Retest PR 164, confirm the final head of PR 166",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "7a88c33a-a62a-4743-9b0c-4aa634072d3b",
+  "timestamp_utc": "2026-12-24T07:33:14.337778+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "e6b8d111debd7c0896bf5e703f442abccac2e7e3",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

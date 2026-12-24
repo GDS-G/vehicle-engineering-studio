@@ -1,15 +1,18 @@
 """Backup and restore of real stores, including interrupted runs and hostile files."""
 
 import errno
+import hashlib
 import json
 import os
 import shutil
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
 import zipfile
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,7 +20,8 @@ from fastapi.testclient import TestClient
 from ves import backup as module
 from ves.api import create_app
 from ves.backup import create_backup, restore_backup, verify_backup
-from ves.contracts import Command, CreateProject, JobRequest
+from ves.contracts import Command, CreateProject, JobRequest, PlaceDrawing
+from ves.drawings import DrawingService
 from ves.jobs import JOB_TYPES, JobRunner, JobService
 from ves.service import ArtifactStore, DomainError, ProjectService
 
@@ -617,3 +621,289 @@ def test_commands(store, tmp_path):
     assert check.returncode == 1 and json.loads(check.stdout)["status"] == "damaged"
     assert ves("restore", damaged, folder / "other").returncode == 1
     assert ves("restore", damaged, folder / "other", "--allow-damaged").returncode == 0
+
+
+# --- Drawings ------------------------------------------------------------------------------------
+
+PICTURES = [b"\x89PNG\r\n\x1a\n" + name * 200 for name in (b"front", b"side", b"spare")]
+
+
+@pytest.fixture
+def drawn():
+    """A store with kept drawings, outside the checkout. Yields the store and an empty folder."""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as path:
+        store = Store(Path(path).resolve() / "projects")
+        store.drawings = DrawingService(store.service)
+        for data in PICTURES:
+            keep_drawing(store, store.id, data)
+        keep_drawing(store, store.other, PICTURES[0])
+        change = PlaceDrawing(sha256=picture_id(PICTURES[0]), expected_version=None)
+        store.drawings.place(store.id, "front", change)
+        store.drawings.share(store.id, True)
+        yield store, store.root.parent
+
+
+def picture_id(data):
+    return f"sha256:{hashlib.sha256(data).hexdigest()}"
+
+
+def keep_drawing(store, project_id, data):
+    incoming = store.drawings.receive(project_id, picture_id(data), "secret name.png")
+    incoming.write(data)
+    incoming.finish()
+    incoming.close()
+
+
+def picture_path(store, data, project_id=None):
+    return store.root / "drawings" / str(project_id or store.id) / picture_id(data)[7:]
+
+
+def test_drawings_come_back_with_their_places_but_not_shared(drawn):
+    store, folder = drawn
+    before = store.files()
+    result = create_backup(store.root, folder / "a.zip")
+    assert (result["drawings"], result["drawing_bytes"]) == (
+        4,
+        sum(map(len, [*PICTURES, PICTURES[0]])),
+    )
+    assert "drawings_left_out" not in result and verify_backup(folder / "a.zip")["drawings"] == 4
+    restore_backup(folder / "a.zip", folder / "restored")
+    assert store.files() == before
+    restored = DrawingService(ProjectService(folder / "restored"))
+    old, new = store.drawings.list(store.id), restored.list(store.id)
+    assert old.ai_may_see and not new.ai_may_see
+    assert new.drawings == old.drawings and new.views == old.views
+    for data in PICTURES:
+        _, file = restored.open(store.id, picture_id(data))
+        assert b"".join(file) == data
+        file.close()
+
+
+def test_only_a_backup_with_drawings_needs_a_newer_build(drawn, saved):
+    store, folder = drawn
+    create_backup(store.root, folder / "a.zip")
+    for path, version in ((folder / "a.zip", 2), (saved, 1)):
+        with zipfile.ZipFile(path) as archive:
+            manifest = json.loads(archive.read("manifest.json"))
+        assert manifest["format_version"] == version and ("drawings" in manifest) == (version == 2)
+    old = folder / "old.zip"
+    rewrite(folder / "a.zip", old, lambda e: edit_manifest(e, format_version=1))
+    fails("backup_invalid", verify_backup, old)
+
+
+def test_a_backup_can_leave_the_drawings_out(drawn):
+    store, folder = drawn
+    result = create_backup(store.root, folder / "a.zip", leave_out_drawings=True)
+    assert (result["drawings"], result["drawings_left_out"], result["status"]) == (0, 4, "ok")
+    with zipfile.ZipFile(folder / "a.zip") as archive:
+        assert b"secret name" not in archive.read("projects.sqlite")
+        assert json.loads(archive.read("manifest.json"))["format_version"] == 1
+    restore_backup(folder / "a.zip", folder / "restored")
+    found = DrawingService(ProjectService(folder / "restored")).list(store.id)
+    assert found.drawings == [] == found.views
+    assert len(store.drawings.list(store.id).drawings) == 3
+
+
+@pytest.mark.parametrize("damage", ["missing", "changed"])
+def test_a_lost_drawing_is_named(drawn, damage):
+    store, folder = drawn
+    path = picture_path(store, PICTURES[1])
+    path.unlink() if damage == "missing" else path.write_bytes(PICTURES[2])
+    message = fails("store_damaged", create_backup, store.root, folder / "a.zip")
+    assert picture_id(PICTURES[1]) in message and str(store.id) in message
+    result = create_backup(store.root, folder / "a.zip", allow_damaged=True)
+    assert result["drawings"] == 3 and len(result["damage"]) == 1
+    assert verify_backup(folder / "a.zip")["status"] == "damaged"
+    restore_backup(folder / "a.zip", folder / "restored", allow_damaged=True)
+    found = DrawingService(ProjectService(folder / "restored")).list(store.id)
+    assert [d.file for d in found.drawings] == ["ok", "missing", "ok"]
+
+
+def test_a_drawing_deleted_during_a_backup_is_no_damage(drawn, monkeypatch):
+    store, folder = drawn
+    real = module.examine
+
+    def delete_after(path):
+        found = real(path)
+        monkeypatch.setattr(module, "examine", real)
+        store.drawings.delete(store.id, picture_id(PICTURES[0]), in_use=True)
+        return found
+
+    monkeypatch.setattr(module, "examine", delete_after)
+    result = create_backup(store.root, folder / "a.zip")
+    assert (result["status"], result["drawings"]) == ("ok", 3)
+    restore_backup(folder / "a.zip", folder / "restored")
+    found = DrawingService(ProjectService(folder / "restored")).list(store.id)
+    assert [d.file for d in found.drawings] == ["ok", "ok"] and found.views == []
+
+
+def test_unfinished_uploads_and_deletions_stay_out_of_a_backup(drawn):
+    store, folder = drawn
+    store.drawings.receive(store.id, picture_id(b"new"), "new.png")._stream.close()
+    store.run_sql(
+        "UPDATE drawings SET state='deleting' WHERE sha256=? AND project_id=?",
+        picture_id(PICTURES[2]),
+        store.id,
+    )
+    assert create_backup(store.root, folder / "a.zip")["drawings"] == 3
+    restore_backup(folder / "a.zip", folder / "restored")
+    db = sqlite3.connect(folder / "restored" / "projects.sqlite")
+    assert db.execute("SELECT DISTINCT state FROM drawings").fetchall() == [("kept",)]
+    db.close()
+
+
+@pytest.mark.parametrize("leave_out", [False, True])
+def test_names_of_deleted_drawings_are_in_no_backup(monkeypatch, leave_out):
+    """Some SQLite builds leave deleted text in the file unless they are told not to."""
+    connect = sqlite3.connect
+
+    def careless(*args, **kwargs):
+        db = connect(*args, **kwargs)
+        db.execute("PRAGMA secure_delete=OFF")
+        return db
+
+    monkeypatch.setattr(sqlite3, "connect", careless)
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as path:
+        store = Store(Path(path).resolve() / "projects")
+        store.drawings = DrawingService(store.service)
+        pictures = [PICTURES[0] + str(n).encode() for n in range(30)]
+        for data in pictures:
+            keep_drawing(store, store.id, data)
+        kept = pictures if leave_out else []
+        for data in pictures[len(kept) // 2 :]:
+            store.drawings.delete(store.id, picture_id(data))
+        create_backup(store.root, store.root.parent / "a.zip", leave_out_drawings=leave_out)
+        with zipfile.ZipFile(store.root.parent / "a.zip") as archive:
+            assert b"secret name" not in archive.read("projects.sqlite")
+
+
+def test_a_drawing_that_changes_while_it_is_copied_is_only_missing(drawn, monkeypatch):
+    store, folder = drawn
+    path = picture_path(store, PICTURES[1])
+
+    class Changing(module.CheckedFile):
+        def __iter__(self):
+            if self.stream.name == str(path):
+                path.write_bytes(b"x" * path.stat().st_size)
+            return super().__iter__()
+
+    monkeypatch.setattr(module, "CheckedFile", Changing)
+    result = create_backup(store.root, folder / "a.zip", allow_damaged=True)
+    assert result["drawings"] == 3 and picture_id(PICTURES[1]) in result["damage"][0]
+    assert verify_backup(folder / "a.zip")["drawings"] == 3
+    assert [p.name for p in folder.iterdir() if p.name.startswith(".")] == []
+
+
+def test_a_restore_drops_records_that_a_start_would_act_on(drawn):
+    store, folder = drawn
+    create_backup(store.root, folder / "a.zip")
+    (folder / "victim").mkdir()
+    (folder / "victim" / picture_id(PICTURES[2])[7:]).write_bytes(b"not ours")
+
+    def plant(entries):
+        path = folder / "planted.sqlite"
+        path.write_bytes(entries["projects.sqlite"])
+        db = sqlite3.connect(path)
+        for name, state in (
+            ("../../victim", "deleting"),
+            (str(store.other), "deleting"),
+            ("../../kept", "kept"),
+        ):
+            db.execute(
+                "INSERT INTO drawings SELECT ?,sha256,?,name,media_type,size_bytes,added_at,"
+                "last_used_at FROM drawings WHERE project_id=? AND sha256=?",
+                (name, state, str(store.id), picture_id(PICTURES[2])),
+            )
+        db.execute("INSERT INTO drawing_views VALUES ('../../victim','front',NULL,NULL,1)")
+        db.commit()
+        db.close()
+        data = path.read_bytes()
+        entries["projects.sqlite"] = data
+        stored = {"sha256": hashlib.sha256(data).hexdigest(), "size_bytes": len(data)}
+        edit_manifest(entries, database=stored)
+
+    rewrite(folder / "a.zip", folder / "bad.zip", plant)
+    assert verify_backup(folder / "bad.zip")["status"] == "damaged"
+    restore_backup(folder / "bad.zip", folder / "restored", allow_damaged=True)
+    db = sqlite3.connect(folder / "restored" / "projects.sqlite")
+    assert db.execute("SELECT DISTINCT state FROM drawings").fetchall() == [("kept",)]
+    assert db.execute("SELECT count(*) FROM drawings").fetchone() == (4,)
+    assert db.execute("SELECT project_id FROM drawing_views").fetchall() == [(str(store.id),)]
+    db.close()
+    DrawingService(ProjectService(folder / "restored")).clear_left()
+    assert [p.read_bytes() for p in (folder / "victim").iterdir()] == [b"not ours"]
+
+
+def test_a_damaged_drawing_record_is_named_and_never_a_path(drawn):
+    store, folder = drawn
+    store.run_sql(
+        "UPDATE drawings SET sha256='../../projects.sqlite' WHERE sha256=?", picture_id(PICTURES[1])
+    )
+    assert "drawing record" in fails("store_damaged", create_backup, store.root, folder / "a.zip")
+
+
+def test_drawings_are_not_restored_into_a_git_checkout(drawn):
+    store, folder = drawn
+    create_backup(store.root, folder / "a.zip")
+    create_backup(store.root, folder / "none.zip", leave_out_drawings=True)
+    (folder / "checkout" / ".git").mkdir(parents=True)
+    target = folder / "checkout" / "projects"
+    fails("unsuitable_folder", restore_backup, folder / "a.zip", target)
+    assert not target.exists() and leftovers(folder / "checkout") == []
+    assert restore_backup(folder / "none.zip", target)["status"] == "ok"
+
+
+def test_a_changed_drawing_in_a_backup_is_found(drawn):
+    store, folder = drawn
+    create_backup(store.root, folder / "a.zip")
+    name = f"drawings/{store.id}/{picture_id(PICTURES[1])[7:]}"
+
+    def change(entries):
+        entries[name] = entries[name][:-1] + b"X"
+
+    rewrite(folder / "a.zip", folder / "b.zip", change)
+    assert "digest" in fails("backup_invalid", verify_backup, folder / "b.zip")
+    rewrite(folder / "a.zip", folder / "c.zip", lambda e: e.pop(name))
+    fails("backup_invalid", restore_backup, folder / "c.zip", folder / "restored")
+
+
+def test_a_picture_that_no_project_keeps_is_refused(drawn):
+    store, folder = drawn
+    create_backup(store.root, folder / "a.zip")
+    foreign = b"\x89PNG\r\n\x1a\nforeign"
+
+    def add(entries):
+        manifest = json.loads(entries["manifest.json"])
+        stored = {"sha256": picture_id(foreign)[7:], "size_bytes": len(foreign)}
+        manifest["drawings"].append({**stored, "project_id": str(store.id)})
+        entries["manifest.json"] = json.dumps(manifest)
+        entries[f"drawings/{store.id}/{stored['sha256']}"] = foreign
+
+    rewrite(folder / "a.zip", folder / "b.zip", add)
+    fails("backup_invalid", verify_backup, folder / "b.zip")
+
+
+def test_a_backup_by_an_older_build_names_the_drawings_it_left_out(drawn):
+    store, folder = drawn
+    create_backup(store.root, folder / "a.zip")
+
+    def as_older(entries):
+        for name in [n for n in entries if n.startswith("drawings/")]:
+            del entries[name]
+        manifest = json.loads(entries["manifest.json"])
+        del manifest["drawings"]
+        entries["manifest.json"] = json.dumps({**manifest, "format_version": 1})
+
+    rewrite(folder / "a.zip", folder / "old.zip", as_older)
+    result = verify_backup(folder / "old.zip")
+    assert result["status"] == "damaged" and len(result["damage"]) == 4
+    fails("store_damaged", restore_backup, folder / "old.zip", folder / "restored")
+    restore_backup(folder / "old.zip", folder / "restored", allow_damaged=True)
+
+
+def test_the_command_can_leave_drawings_out(drawn):
+    store, folder = drawn
+    command = [sys.executable, "-m", "ves.cli", "--data-dir", store.root, "backup"]
+    command += [folder / "a.zip", "--without-drawings"]
+    done = subprocess.run(command, capture_output=True, text=True, check=True)
+    assert json.loads(done.stdout)["drawings_left_out"] == 4

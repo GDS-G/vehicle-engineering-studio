@@ -2,20 +2,36 @@
 // Run `npm run types` after a contract change.
 
 export interface Contracts {
+  Amount: Amount;
   Artifact: Artifact;
   Assembly: Assembly;
+  BendsOneWay: BendsOneWay;
   Bounds: Bounds;
+  BuildRules: BuildRules;
+  ChangeRule: ChangeRule;
   Checkpoint: Checkpoint;
   CheckpointArgs: CheckpointArgs;
   Command: Command;
   CommandResult: CommandResult;
   ConcernPicture: ConcernPicture;
   ConcernValue: ConcernValue;
+  ConfirmRule: ConfirmRule;
   CreateProject: CreateProject;
+  Deviation: Deviation;
+  Deviations: Deviations;
+  Drawing: Drawing;
+  DrawingDeleted: DrawingDeleted;
+  DrawingList: DrawingList;
+  DrawingOutline: DrawingOutline;
+  DrawingSummary: DrawingSummary;
+  DrawingsDeleted: DrawingsDeleted;
+  FallsBetween: FallsBetween;
   Finding: Finding;
+  FreeOpening: FreeOpening;
   GenerationGraph: GenerationGraph;
   GraphNode: GraphNode;
   GraphStatus: GraphStatus;
+  HiddenBy: HiddenBy;
   InstanceRef: InstanceRef;
   Job: Job;
   JobArtifact: JobArtifact;
@@ -25,30 +41,55 @@ export interface Contracts {
   Joint: Joint;
   JointRef: JointRef;
   KeptFiles: KeptFiles;
+  KeptFilesCleared: KeptFilesCleared;
   KeptFilesDeleted: KeptFilesDeleted;
   KeptFilesList: KeptFilesList;
+  LedgeWidth: LedgeWidth;
   Mate: Mate;
   MateRef: MateRef;
   Material: Material;
   MaterialSlot: MaterialSlot;
+  NoSharedVolume: NoSharedVolume;
+  NoWayThrough: NoWayThrough;
   NodeRef: NodeRef;
   Outline: Outline;
   OutlineDrawing: OutlineDrawing;
   OutlineRef: OutlineRef;
   PartDefinition: PartDefinition;
   PartInstance: PartInstance;
+  PlaceDrawing: PlaceDrawing;
+  PlacedDrawing: PlacedDrawing;
+  ProjectStorage: ProjectStorage;
   ProjectSummary: ProjectSummary;
+  ProposeRule: ProposeRule;
+  ReplaceRule: ReplaceRule;
   RevisionSummary: RevisionSummary;
   RollbackArgs: RollbackArgs;
+  Rule: Rule;
+  RuleEntry: RuleEntry;
+  SeamWidth: SeamWidth;
+  SetDrawingAccess: SetDrawingAccess;
+  SetSettings: SetSettings;
+  Settings: Settings;
+  SettleDeviation: SettleDeviation;
+  SharedDrawings: SharedDrawings;
+  SmoothEdge: SmoothEdge;
   Snapshot: Snapshot;
   Socket: Socket;
   SocketRef: SocketRef;
   SourceArtifact: SourceArtifact;
+  Storage: Storage;
   Transform: Transform;
+  ValidSolid: ValidSolid;
   VehicleCheck: VehicleCheck;
   VehicleConcern: VehicleConcern;
+  VehicleConcerns: VehicleConcerns;
   VehicleItem: VehicleItem;
   VehicleSpec: VehicleSpec;
+}
+export interface Amount {
+  count: number;
+  size_bytes: number;
 }
 export interface Artifact {
   artifact_id: string;
@@ -220,6 +261,150 @@ export interface Socket {
   role: string;
   socket_id: string;
   transform: Transform;
+}
+/**
+ * Here a stretch of any length counts. For `smooth_edge` it is one shorter than 300 mm.
+ */
+export interface BendsOneWay {
+  dent_mm?: number;
+  kind?: "bends_one_way";
+  kink_degrees?: number;
+}
+/**
+ * unreadable names entries that are damaged or come from a newer build.
+ */
+export interface BuildRules {
+  rules: RuleEntry[];
+  unreadable: string[];
+}
+export interface RuleEntry {
+  local: boolean;
+  recorded_at: string | null;
+  rule: Rule;
+}
+/**
+ * One version of a rule. A change makes a new version; the old ones are kept.
+ */
+export interface Rule {
+  check?:
+    | (
+        | FallsBetween
+        | LedgeWidth
+        | BendsOneWay
+        | SmoothEdge
+        | FreeOpening
+        | NoWayThrough
+        | HiddenBy
+        | SeamWidth
+        | NoSharedVolume
+        | ValidSolid
+      )
+    | null;
+  check_text?: string | null;
+  decided_by: "owner" | "team";
+  limits_basis?: ("decided" | "proposed") | null;
+  /**
+   * @maxItems 32
+   */
+  parts?: string[];
+  replaced_by?: string | null;
+  rule_id: string;
+  state?: "proposed" | "active" | "replaced" | "withdrawn";
+  text: string;
+  unchecked?: string | null;
+  version?: number;
+}
+/**
+ * The panel falls all the way from one place to another. Without limits only that counts.
+ */
+export interface FallsBetween {
+  flattest_degrees?: number | null;
+  kind?: "falls_between";
+  longest_mm?: number | null;
+}
+export interface LedgeWidth {
+  kind?: "ledge_width";
+  widest_mm?: number | null;
+}
+export interface SmoothEdge {
+  dent_mm?: number;
+  kind?: "smooth_edge";
+  kink_degrees?: number;
+}
+/**
+ * Lines straight down through an opening meet no part above a height that the place states.
+ *
+ * Parts with these roles close the opening and do not count.
+ */
+export interface FreeOpening {
+  /**
+   * @maxItems 32
+   */
+  closed_by?: string[];
+  kind?: "free_opening";
+  margin_mm?: number;
+  spacing_mm?: number;
+}
+/**
+ * Lines from the side always meet metal. A hole smaller than the spacing can be missed.
+ */
+export interface NoWayThrough {
+  kind?: "no_way_through";
+  spacing_mm?: number;
+}
+/**
+ * What is pressed in or out by more than this lies where these parts cover it.
+ */
+export interface HiddenBy {
+  /**
+   * @minItems 1
+   * @maxItems 32
+   */
+  covers: string[];
+  kind?: "hidden_by";
+  pressed_mm?: number;
+}
+export interface SeamWidth {
+  gap_mm: number;
+  kind?: "seam_width";
+  tolerance_mm: number;
+}
+export interface NoSharedVolume {
+  kind?: "no_shared_volume";
+  noise_mm3?: number;
+}
+export interface ValidSolid {
+  kind?: "valid_solid";
+}
+/**
+ * All fields, as they should be afterwards.
+ */
+export interface ChangeRule {
+  check?:
+    | (
+        | FallsBetween
+        | LedgeWidth
+        | BendsOneWay
+        | SmoothEdge
+        | FreeOpening
+        | NoWayThrough
+        | HiddenBy
+        | SeamWidth
+        | NoSharedVolume
+        | ValidSolid
+      )
+    | null;
+  check_text?: string | null;
+  decided_by: "owner" | "team";
+  expected_version: number;
+  idempotency_key: string;
+  limits_basis?: ("decided" | "proposed") | null;
+  /**
+   * @maxItems 32
+   */
+  parts?: string[];
+  text: string;
+  unchecked?: string | null;
 }
 export interface Checkpoint {
   checkpoint_id: string;
@@ -449,9 +634,110 @@ export interface ConcernValue {
   amount: number;
   unit: string;
 }
+export interface ConfirmRule {
+  expected_version: number;
+  idempotency_key: string;
+}
 export interface CreateProject {
   creation_key: string;
   name: string;
+}
+/**
+ * What was accepted for one vehicle, although it does not meet a rule.
+ *
+ * From `place` to `sha256` it holds what the finding said; `report.said` gives these fields.
+ */
+export interface Deviation {
+  at_mm?: [number, number, number] | null;
+  decided_by: "owner" | "team";
+  deviation_id: string;
+  on: string;
+  /**
+   * @maxItems 32
+   */
+  parts?: string[];
+  place?: string | null;
+  reason: string;
+  rule_id: string;
+  rule_version: number;
+  /**
+   * @maxItems 500
+   */
+  sha256?: string[];
+  state?: "proposed" | "active" | "withdrawn";
+  value?: number | null;
+  vehicle: string;
+  version?: number;
+  words?: string | null;
+}
+export interface Deviations {
+  deviations: Deviation[];
+  unreadable: string[];
+}
+export interface Drawing {
+  added_at: string;
+  file: "ok" | "missing" | "damaged";
+  last_used_at: string;
+  media_type: "image/png" | "image/jpeg" | "image/webp";
+  name: string;
+  outlines: DrawingOutline[];
+  sha256: string;
+  size_bytes: number;
+  state: "in_use" | "placed" | "recent" | "unused";
+  views: ("front" | "rear" | "left" | "right" | "top" | "under")[];
+}
+export interface DrawingOutline {
+  current: boolean;
+  latest_revision: number;
+  slug: string;
+}
+export interface DrawingDeleted {
+  delete_pending: boolean;
+  project_id: string;
+  sha256: string;
+  size_bytes: number;
+}
+/**
+ * While a revision cannot be read, no drawing of the project counts as unused.
+ */
+export interface DrawingList {
+  ai_may_see: boolean;
+  drawings: Drawing[];
+  project_id: string;
+  unreadable_drawings: number;
+  unreadable_revisions: number[];
+  views: PlacedDrawing[];
+}
+export interface PlacedDrawing {
+  mm_per_pixel?: number | null;
+  position_mm?: [number, number] | null;
+  quarter_turns?: number;
+  sha256: string;
+  size_px?: [number, number] | null;
+  tilt_degrees?: number | null;
+  tilt_error_degrees?: number | null;
+  version: number;
+  view: "front" | "rear" | "left" | "right" | "top" | "under";
+}
+/**
+ * What a clean-up needs to know.
+ *
+ * in_use: an outline of any saved revision names it.
+ * placed: it lies in a view, but nothing is traced from it yet.
+ * recent: neither, but added, or taken out of a view, in the last 24 hours.
+ * unused: none of these. Only these can be deleted by an AI client.
+ */
+export interface DrawingSummary {
+  added_at: string;
+  file: "ok" | "missing" | "damaged";
+  last_used_at: string;
+  sha256: string;
+  size_bytes: number;
+  state: "in_use" | "placed" | "recent" | "unused";
+}
+export interface DrawingsDeleted {
+  drawings: DrawingDeleted[];
+  freed_bytes: number;
 }
 /**
  * part_revision is set when subject_ids names a part and only that revision is concerned.
@@ -567,6 +853,14 @@ export interface KeptFiles {
   status: ("succeeded" | "failed" | "cancelled") | null;
 }
 /**
+ * What a clean-up took. A job in failed_jobs still has its files; try again later.
+ */
+export interface KeptFilesCleared {
+  failed_jobs: string[];
+  freed_bytes: number;
+  jobs: KeptFilesDeleted[];
+}
+/**
  * Nothing is left if delete_pending is false. Otherwise the rest goes at the next start.
  */
 export interface KeptFilesDeleted {
@@ -582,6 +876,25 @@ export interface KeptFilesList {
   total_bytes: number;
   total_jobs: number;
 }
+export interface PlaceDrawing {
+  expected_version: number | null;
+  mm_per_pixel?: number | null;
+  position_mm?: [number, number] | null;
+  quarter_turns?: number;
+  sha256: string;
+  size_px?: [number, number] | null;
+  tilt_degrees?: number | null;
+  tilt_error_degrees?: number | null;
+}
+export interface ProjectStorage {
+  drawings_in_use: Amount;
+  drawings_placed: Amount;
+  drawings_recent: Amount;
+  drawings_unused: Amount;
+  kept_files: Amount;
+  name: string | null;
+  project_id: string;
+}
 /**
  * revision is the current one. Read the snapshot for the design.
  *
@@ -592,6 +905,37 @@ export interface ProjectSummary {
   project_id: string;
   revision: number;
 }
+export interface ProposeRule {
+  check?:
+    | (
+        | FallsBetween
+        | LedgeWidth
+        | BendsOneWay
+        | SmoothEdge
+        | FreeOpening
+        | NoWayThrough
+        | HiddenBy
+        | SeamWidth
+        | NoSharedVolume
+        | ValidSolid
+      )
+    | null;
+  check_text?: string | null;
+  decided_by: "owner" | "team";
+  idempotency_key: string;
+  limits_basis?: ("decided" | "proposed") | null;
+  /**
+   * @maxItems 32
+   */
+  parts?: string[];
+  text: string;
+  unchecked?: string | null;
+}
+export interface ReplaceRule {
+  expected_version: number;
+  idempotency_key: string;
+  replaced_by: string;
+}
 /**
  * operation is the command that made this revision, or create_project for revision 0.
  *
@@ -601,6 +945,51 @@ export interface RevisionSummary {
   created_at: string | null;
   operation: string | null;
   revision: number;
+}
+export interface SetDrawingAccess {
+  ai_may_see: boolean;
+}
+/**
+ * on_load keeps a drawing with the project as soon as a person loads it, on_request only
+ * when they ask for it. A change deletes nothing.
+ */
+export interface SetSettings {
+  expected_version: number;
+  keep_drawings: "on_load" | "on_request";
+}
+export interface Settings {
+  keep_drawings: "on_load" | "on_request";
+  version: number;
+}
+export interface SettleDeviation {
+  expected_version: number;
+  idempotency_key: string;
+  reason?: string | null;
+  state: "active" | "withdrawn";
+}
+/**
+ * For an AI client. details stays null until the person shares the drawings.
+ */
+export interface SharedDrawings {
+  ai_may_see: boolean;
+  details: DrawingList | null;
+  drawings: DrawingSummary[];
+  project_id: string;
+}
+/**
+ * Disk space by use. kept_files counts jobs, the others count files.
+ */
+export interface Storage {
+  artifacts: Amount;
+  database_bytes: number;
+  drawings_in_use: Amount;
+  drawings_placed: Amount;
+  drawings_recent: Amount;
+  drawings_unused: Amount;
+  free_bytes: number;
+  keep_drawings: "on_load" | "on_request";
+  kept_files: Amount;
+  projects: ProjectStorage[];
 }
 /**
  * What a vehicle build of one revision would lack or assume, without building anything.
@@ -624,6 +1013,7 @@ export interface VehicleCheck {
 export interface VehicleItem {
   code: string;
   field?: string | null;
+  id?: string | null;
   part?: string | null;
   sentence: string;
 }
@@ -631,7 +1021,9 @@ export interface VehicleItem {
  * An entry of "concerns" in the report of a vehicle build, for a person to look at.
  *
  * unclear is a place that was built with an assumption, design a flaw of the design itself.
- * A concern never changes checks. box_mm has the lowest and then the highest x, y and z in the
+ * A concern never changes checks, whatever its severity: high is for a person to look at first,
+ * and null means not judged. conflict is the id of the entry of "conflicts" that says the same, so
+ * that it is shown once. box_mm has the lowest and then the highest x, y and z in the
  * project frame of ADR-002.
  */
 export interface VehicleConcern {
@@ -641,14 +1033,30 @@ export interface VehicleConcern {
     [k: string]: unknown;
   } | null;
   code: string;
+  conflict?: string | null;
   field?: string | null;
   id: string;
   kind: "unclear" | "design";
+  outline?: string | null;
   part?: string | null;
   picture?: ConcernPicture | null;
   settle?: string | null;
+  severity?: ("high" | "low") | null;
   title: string;
   unclear?: string | null;
   value?: ConcernValue | null;
   view?: ("side" | "plan" | "front" | "rear") | null;
+}
+/**
+ * The concerns of one vehicle build, high ones first. Empty until the build has succeeded.
+ *
+ * not_listed counts the entries that are missing here: the report was shortened, or an entry
+ * cannot be read. The file report.json of the build has all of them.
+ */
+export interface VehicleConcerns {
+  concerns: VehicleConcern[];
+  job_id: string;
+  not_listed: number;
+  revision: number;
+  status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
 }

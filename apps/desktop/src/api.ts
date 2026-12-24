@@ -12,6 +12,8 @@ import type {
   InstanceRef,
   Job,
   JobRequest,
+  KeptFilesDeleted,
+  KeptFilesList,
   Joint,
   JointRef,
   Mate,
@@ -73,7 +75,9 @@ export class ApiError extends Error {
   }
 }
 
-async function send(method: 'GET' | 'POST', path: string, body?: unknown) {
+type Method = 'GET' | 'POST' | 'DELETE';
+
+async function send(method: Method, path: string, body?: unknown) {
   // A string is JSON text already.
   const payload = body === undefined || typeof body === 'string' ? body : JSON.stringify(body);
   if (isTauri()) {
@@ -101,7 +105,7 @@ function readable(body: string) {
   }
 }
 
-async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+async function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
   let answer;
   try {
     answer = await send(method, path, body);
@@ -204,15 +208,24 @@ export const api = {
   capabilities: () => request<{ job_types: JobType[] }>('GET', '/v1/capabilities'),
   /** body comes from jobBody. Resend it unchanged if the outcome is unknown. */
   startJob: (id: string, body: string) => request<JobData>('POST', `/v1/projects/${id}/jobs`, body),
+  /** What ended jobs of all projects left on the disk, newest first. */
+  keptFiles: () => request<KeptFilesList>('GET', '/v1/kept-files'),
+  deleteKeptFiles: (jobId: string) => request<KeptFilesDeleted>('DELETE', `/v1/jobs/${jobId}/kept-files`),
   cancelJob: (jobId: string) => request<JobData>('POST', `/v1/jobs/${jobId}/cancel`),
   submit: (command: Command) =>
     request<{ new_revision: CommandResult['new_revision'] }>('POST', `/v1/projects/${command.project_id}/commands`, command),
 };
 
+/** An outline that uses something new needs schema 1.6. Older versions of the program cannot open the project then. */
+const outlineVersion = ({ use, view, closed, panel, drawing: d }: Outline) =>
+  panel || (use === 'panel' && closed) || (use === 'silhouette' && (view === 'front' || view === 'rear')) || d?.size_px || d?.tilt_degrees != null
+    ? '1.6'
+    : '1.3';
+
 /** Build one command. Keep the object and resend it unchanged if the outcome is unknown. */
 export function toCommand(projectId: string, baseRevision: number, edit: Edit): Command {
   return {
-    schema_version: edit.operation === 'set_vehicle_spec' ? specVersion(edit.args) : edit.operation.endsWith('_outline') ? '1.3' : '1.1',
+    schema_version: edit.operation === 'set_vehicle_spec' ? specVersion(edit.args) : edit.operation === 'define_outline' ? outlineVersion(edit.args) : edit.operation === 'remove_outline' ? '1.3' : '1.1',
     project_id: projectId,
     base_revision: baseRevision,
     idempotency_key: crypto.randomUUID(),
