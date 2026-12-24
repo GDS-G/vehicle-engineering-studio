@@ -6,7 +6,7 @@ import { cutOut, frameOf, framePixels, type Drawing, type FixedView, type Frame 
 import { Mark } from './Jobs';
 import { number, when } from './model';
 import type { Shapes } from './exported';
-import { filesOf, progressOf, readReport, resultOf, useQuickCheck, verdict, BUILD, type BuildState, type Check, type Concern, type Item, type Lists, type Result } from './useBuild';
+import { filesOf, progressOf, readReport, resultOf, useQuickCheck, verdict, BUILD, type BuildState, type Check, type Concern, type Item, type Lists, type Report, type Result } from './useBuild';
 import type { StudioScene } from './scene';
 import { usePolled } from './usePolled';
 import type { ProjectState } from './useProject';
@@ -20,6 +20,11 @@ const TITLES: Record<keyof Lists, string> = {
 };
 const VIEW: Record<string, string> = { side: 'Side', plan: 'Plan', front: 'Front', rear: 'Rear', top: 'Top' };
 const active = (job: JobData) => job.status === 'queued' || job.status === 'running';
+
+const reason = (job: JobData) => (job.error?.message ?? 'The service gives no reason').replace(/\.$/, '');
+const ENDED: Partial<Record<JobData['status'], string>> = { succeeded: 'is finished', failed: 'failed', cancelled: 'was cancelled' };
+/** Whether the view can show a build. */
+const hasModel = (job: JobData, report: Report) => job.artifacts.some((a) => a.name === (report.files.glb ?? 'vehicle.glb'));
 
 /** What the window can show beside a concern. */
 export type Compare = {
@@ -116,7 +121,7 @@ export function BuildPanel({ compare, state, build, selectedId, onSelect, unsave
         {job.status === 'cancelled' && <span>Cancelled. There is no result.</span>}
         {job.status === 'failed' && (
           <span>
-            <Mark kind="error">Failed.</Mark> {(job.error?.message ?? 'The service gives no reason').replace(/\.$/, '')}. There is no result.
+            <Mark kind="error">Failed.</Mark> {reason(job)}. There is no result.
           </span>
         )}
       </div>
@@ -180,28 +185,50 @@ export function NextBuild({ state, build, onBuild }: { state: ProjectState; buil
   const { project_id, revision } = state.latest!.project;
   const { data } = usePolled(() => api.jobs(project_id), `${project_id}/${BUILD}`);
   const job = data?.find((j) => j.job_type === BUILD && j.base_revision === revision);
+  const report = job?.status === 'succeeded' ? readReport(job.report) : null;
+  const drawable = Boolean(job && report && hasModel(job, report));
   const watched = useRef<string | null>(null);
   useEffect(() => {
-    if (job && active(job)) watched.current = job.job_id;
-    else if (job?.status === 'succeeded' && watched.current === job.job_id) {
+    if (!job) return;
+    if (active(job)) watched.current = job.job_id;
+    else if (watched.current === job.job_id) {
       // Once, and only while this view is empty. After "Show project" it takes a press.
       watched.current = null;
-      void build.show(job);
+      if (drawable) void build.show(job);
+      else state.setNotice({ text: `The build of revision ${revision} ${ENDED[job.status] ?? 'has ended'}.`, bad: job.status === 'failed' });
     }
-  }, [job, build]);
-  if (job?.status === 'succeeded') {
+  }, [job, build, drawable, revision, state]);
+  if (job && report) {
     return (
       <>
         <h2>The vehicle is built</h2>
         <p>
-          Revision {revision}, PRELIMINARY TEST. {verdict(job, readReport(job.report)).words}
+          Revision {revision}, PRELIMINARY TEST. {verdict(job, report).words}
+          {!drawable && ' This build has no 3D model to show. The Build tab says what came out of it.'}
         </p>
         <div className="actions">
-          <button className="primary" disabled={build.loading === job.job_id} onClick={() => void build.show(job)}>
-            Show the vehicle
+          {drawable && (
+            <button className="primary" disabled={build.loading === job.job_id} onClick={() => void build.show(job)}>
+              Show the vehicle
+            </button>
+          )}
+          <button className={drawable ? undefined : 'primary'} onClick={onBuild}>
+            Go to Build
           </button>
-          <button onClick={onBuild}>Go to Build</button>
         </div>
+      </>
+    );
+  }
+  if (job?.status === 'failed') {
+    return (
+      <>
+        <h2>The build failed</h2>
+        <p>
+          <Mark kind="error">{`Revision ${revision}.`}</Mark> {reason(job)}. There is no result.
+        </p>
+        <button className="primary" onClick={onBuild}>
+          Go to Build
+        </button>
       </>
     );
   }
@@ -228,7 +255,7 @@ function BuildResult({ outlines, compare, job, build, selectedId, onSelect, onFi
   const others = (report.shortened.checks ?? 0) - report.parts.reduce((sum, p) => sum + p.more, 0);
   const files = filesOf(job, report);
   const shown = build.opened?.jobId === job.job_id;
-  const hasShapes = files.some((f) => f.name === (report.files.glb ?? 'vehicle.glb'));
+  const hasShapes = hasModel(job, report);
   return (
     <>
       <div className="build-head">
