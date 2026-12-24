@@ -112,7 +112,7 @@ the pictures may disagree.
 
 The grids and check pictures contain the art, so they are as private as the art.
 
-### Steps in side and end views
+### Steps in side, end and top views
 
 `steps` measure lines where the surface steps in or out, such as door frames, sills and rockers. They
 may stand beside `marks` or alone. The rules for marks above hold here too.
@@ -152,6 +152,47 @@ may stand beside `marks` or alone. The rules for marks above hold here too.
 unevenly lit, as in a scan or a strongly compressed file. `border` means that the vehicle reaches the edge of its picture or
 box. In both cases the size of the vehicle may be wrong in that picture, and with it every distance: do
 not use the numbers before the picture is cleaned or the box is made larger.
+
+#### Outlines in the top view: hood, trunk lid, roof opening
+
+A step with `"view": "top"` is a closed outline seen from above. The top view is only a guide. Where the
+front view shows how far the outline reaches to the sides, or a side view how far forward and back, those places count.
+
+```json
+{"name": "hood", "view": "top", "means": "gap around the hood", "source": "Marked by an AI",
+ "outline": [[437, 112], [612, 112], [612, 408], [437, 408]],
+ "ends": [{"side": "left", "view": "front", "points": [[411, 300], [411, 345]]},
+          {"side": "right", "view": "front", "points": [[111, 300], [111, 345]]},
+          {"side": "ahead", "view": "left", "points": [[112, 310], [112, 355]]},
+          {"side": "behind", "view": "left", "points": [[287, 270], [287, 315]]}],
+ "depths": [{"side": "inside", "view": "left", "points": [[108, 316], [170, 300], [292, 285]]},
+            {"side": "inside", "view": "front", "at": "behind", "points": [[113, 300], [260, 286], [409, 300]]},
+            {"side": "inside", "view": "front", "at": "ahead", "points": [[113, 345], [260, 331], [409, 345]]}]}
+```
+
+- `ends` are lines that run up: `left` and `right` of the vehicle in `front` or `rear`, `ahead` and `behind` in `left` or
+  `right`. Mark the piece where the outline reaches farthest, because the outermost point of the line counts.
+  Where a flank runs into a corner, mark **a few pixels past the corner**. A mark that stops short of it can give an end
+  that is more than 10 mm short, and not every such end is named.
+- The outline is stretched evenly between its two ends. An end without a line stays where the top view has it, and is
+  in `concerns` as `unchecked`.
+- In the result `place_mm` is what counts and `shown_mm` what the top view says. `conflict` says that they differ by more
+  than their errors. The place of the other view was used all the same.
+- `depths` are heights here. Give the upper edge of the panel in a side view, and in the front or rear view lines on the
+  panel from side to side. `lines` then holds the outline in three directions.
+- Each line across needs its place: `"at": "behind"` for the rear edge of the outline, `"at": "ahead"` for its front edge,
+  or `depth_mm` with the X between which it lies.
+- **Mark both edges, and a line between them if one is visible.** Between the lines the crown changes evenly. Far from any
+  line the height rests on the side view alone. A fender that rises only there, as over a wheel, makes the panel too high
+  and no picture tells it, so `side_view_only` is in `concerns` if more than 60 % of the length has no line. With only one, the crown is taken to
+  be the same everywhere; the error grows with the distance from the line, and above 10 mm `corner` is in `concerns`.
+- Where a line across lies, its height counts. The side view only says how the height changes from there, because it shows
+  the highest place across, which may be a fender. If the two differ there by more than their errors, that is a `conflict`.
+- With one of the two alone the height is that of one place only: `outermost`.
+- In a side view that looks down, give `depth_mm` with a depth line only if you are sure where that edge lies across the
+  vehicle. A nearly flat panel shows its far side there, not its middle.
+- `outside` stays in `concerns` as `unknown_depth` until something shows the height around the panel.
+- An open line in the top view is a seam or a ridge.
 
 #### Side views that look slightly down
 
@@ -259,7 +300,7 @@ itself, so a frame beside it is not listed.
 up to 3 pixels without a word there.
 
 **A second edge all around, such as a dark seal outside a window, is decided by the mark.** The outline takes the
-edge that lies nearer to the mark on average, and one entry in `swerves` covers the whole outline. So draw the mark
+edge that lies nearer to the mark on average, and `swerves` has an entry for each stretch where the second one is seen. So draw the mark
 on the edge that you mean: a mark 3 pixels too far out may pick the seal, which was up to 8 pixels off in the tests.
 `straightened` says that the outline went over to the other edge. Always compare such an outline with the picture.
 
@@ -268,6 +309,14 @@ to the edge at the mark if the outline then turns to and fro less, and is in `sw
 3.5 pixels or more from the mark, and the faint one within 1.5 pixels. An edge against white paper never gives way. An edge that differs by less
 than about 5 % of the full brightness, or lies within 4 pixels of a strong one, may still lose. So keep the mark within
 2 pixels of such an edge, with a point at every bend.
+
+If the tool still takes the wrong one, say it yourself: `"edge": "at_mark"` on a closed step keeps the outline on the edge
+nearest to the mark, however faint it is and also against white paper. The mark must then lie within about 2 pixels
+of that edge. If the outline still ends more than 3 pixels from a marked point, `swerves` says so. Without the field, `"strongest"`, the strong edge wins when a rough mark lies between two.
+
+**Round corners.** If a mark cuts one, the outline follows the edge round it, from where the line still lies on the edge. One point
+in the middle of each corner is still safer. `hidden` lists stretches where the picture shows no edge
+under the outline. There it only follows the mark.
 
 A thick line 3 to 4 pixels outside a very faint edge may still pull a small opening out without a word.
 
@@ -378,6 +427,7 @@ between two colours is no seam (`faint`); mark it as a step.
   `reach_px`. If one is clearly nearer it counts, and `others_mm` lists the other.
 - One picture does not show how far away a seam lies. Give `depth_mm` if it is known.
 - Where the seam runs into another seam, the line ends on the middle of that one, also if the mark goes on a little.
+  If the mark goes on by more than 6 pixels, `short_ends` says so.
   Where the other seam only begins there, it could be a bend, so a line that turns away from the mark is in `swerves`.
 - Seams up to about 12 pixels wide can be measured. Mark a wider one as two edges with steps. At 16 pixels the width
   came out too small, and a still wider one may be missed or measured wrongly.
@@ -407,7 +457,7 @@ which it can lie at all. Do not put it on the nearest surface.
 | `outermost` | Give the depth from the second view too, see nose and tail |
 | `inner` | The line lies within the vehicle in this view: mark the outer edge beside the paper |
 | `short_end` | A seam is not seen up to its marked end: move the mark, or say how it ends |
-| `hidden` | A stretch of a seam is covered: look whether the smooth line is right there |
+| `hidden` | A stretch of a seam or outline is not seen: look whether the smooth line is right there |
 | `corner` | Look at how round the corner is, or take the depth from a cut or a written value |
 | `conflict` | `shown_mm` is what this view gives, `preferred_mm` what the front view gives |
 | `unknown_direction`, `unknown_height` | A person decides whether a ridge is raised, and how high |

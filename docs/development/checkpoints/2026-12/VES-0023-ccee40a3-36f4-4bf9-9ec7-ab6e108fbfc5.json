@@ -1,0 +1,41 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 114 (b8fbef5), stored copy of the CI tools, passes when CI is green. T114-1 is low and optional."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr114-review.md"
+  ],
+  "tests": [
+    {
+      "command": "ves.mesh install with downloads blocked and an unpacked copy (PR 114)",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "git ls-remote actions/cache v5.0.5 (PR 114)",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "That a pull request job finds the copy is proven only after the merge.",
+    "The reviewer shares a model with the author. Owner acceptance is open."
+  ],
+  "next_action": "Retest PR 110 and check the next head of PR 109",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "ccee40a3-36f4-4bf9-9ec7-ab6e108fbfc5",
+  "timestamp_utc": "2026-12-23T18:08:51.410994+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "d21ad0f886fa8202fd823183135403e07026da4f",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

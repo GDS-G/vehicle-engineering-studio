@@ -1,0 +1,36 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 127 at 23edea5: pass once CI is green. K127-1 to K127-4 are closed. K127-5 (low) is open."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr127-review.md"
+  ],
+  "tests": [
+    {
+      "command": "74 slim parts, eight volumes and 22 lost faces or pieces above 1% (PR 127 at 23edea5)",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "K127-5: a lost piece below 1% of the area is not noticed and can shift a volume by about 12%. Not seen by itself.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Retest the next head of PR 123",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "8cd8e1b7-ce81-42b5-9469-005e0ded2d20",
+  "timestamp_utc": "2026-12-23T22:15:32.490915+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "f50c7759b0f58fa937961a15c3a14c6d60145c92",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

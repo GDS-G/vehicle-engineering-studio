@@ -1,0 +1,49 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 115 (ebd1a24), the fixes after PR 111, passes when CI is green: C111-1, C111-2 and C111-3 are closed.",
+    "PR 114 at ef00bb0 is confirmed: only the automatic merge of main was added."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr115-review.md",
+    "docs/reviews/VES-0023-pr111-review.md",
+    "docs/reviews/VES-0023-pr114-review.md"
+  ],
+  "tests": [
+    {
+      "command": "equal, conflicting and stale submissions at the same time, 75 rounds (PR 115)",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest vehicle job, jobs, adapters, core, backup (PR 115): 227 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "git merge-tree 0162e6c f7a7bee (PR 114)",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Tested with a stand-in, because no generator is connected.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Check the next head of PR 109",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "214222c4-be76-45a0-92ec-b01d13985945",
+  "timestamp_utc": "2026-12-23T18:24:49.615502+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "a9a937bf2ac3918c3f492bc6c325753a80562ca4",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -1,0 +1,54 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "The rear edge of the bar below the rear window follows the trunk lid within 0.05 mm instead of 0.5 mm, so the gap between them is 3 mm all along (2.5 mm at the narrowest before).",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "ruff check, ruff format --check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "no findings"
+    },
+    {
+      "command": "pytest tests/generators/test_panels.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "15 without CAD; the CAD test with bar and lid. The tightened test fails on the code before (1.30 instead of 1.5 mm) and passes now"
+    },
+    {
+      "command": "pytest tests/generators, the other tests",
+      "result": "not_run",
+      "exit_code": null,
+      "evidence": "passed on cf8fb72; CI runs them again"
+    }
+  ],
+  "risks": [
+    "Panels are plain outer sheets without folded edges, inner parts, hinges or seals",
+    "A project can name panels only when schema 1.6 is connected",
+    "Building the skin beforehand costs up to about 20 s"
+  ],
+  "next_action": "Review by VES_Foundation_Review, then the pillar between the doors.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "2857f18a-bcac-4d80-be0d-464a70ff06d3",
+  "timestamp_utc": "2026-12-24T09:33:25.340363+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "cf8fb720313099621ec24201dffec003c1b5555f",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "src/ves/generators/outlines.py",
+    "tests/generators/test_panels.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
