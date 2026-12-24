@@ -363,6 +363,42 @@ class JobRequest(Contract):
         return self
 
 
+class KeptFiles(Contract):
+    """What the attempts of one ended job left on the disk: request, log and partial output.
+
+    The request can hold a copy of the project. project_name is null if the project is damaged.
+    With delete_pending the files could not be deleted yet and go when the service starts again.
+    """
+
+    job_id: UUID
+    project_id: UUID
+    project_name: Label | None
+    job_type: Slug
+    status: Literal["succeeded", "failed", "cancelled"]
+    base_revision: int
+    finished_at: str | None
+    error: JobError | None
+    attempts: int  # How many of them left files.
+    size_bytes: int
+    delete_pending: bool
+
+
+class KeptFilesList(Contract):
+    """Newest first. The totals also count jobs beyond the limit of the list."""
+
+    jobs: list[KeptFiles]
+    total_jobs: int
+    total_bytes: int
+
+
+class KeptFilesDeleted(Contract):
+    """Nothing is left if delete_pending is false. Otherwise the rest goes at the next start."""
+
+    job_id: UUID
+    left_bytes: int
+    delete_pending: bool
+
+
 class VehicleItem(Contract):
     """One thing a vehicle build lacks, assumes or finds. The sentence is ready to show."""
 
@@ -513,6 +549,8 @@ def contract_schema() -> dict:
                 GraphStatus,
                 JobRequest,
                 Job,
+                KeptFilesList,
+                KeptFilesDeleted,
                 VehicleCheck,
                 VehicleConcern,
             )

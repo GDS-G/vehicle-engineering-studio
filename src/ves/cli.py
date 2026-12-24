@@ -39,6 +39,18 @@ def choose_folder(args):
         print(f"VES projects: {args.data_dir.resolve()}", file=sys.stderr, flush=True)
 
 
+def delete_all_kept_files(jobs: JobService, confirmed: bool) -> dict:
+    kept = jobs.all_kept_files()
+    if kept and not confirmed:
+        found = f"{len(kept)} jobs keep {sum(job.size_bytes for job in kept)} bytes"
+        raise DomainError("not_confirmed", f"{found}. Repeat with --yes to delete all of them")
+    done = [jobs.delete_kept_files(job.job_id) for job in kept]
+    return {
+        "deleted_jobs": sum(not d.delete_pending for d in done),
+        "delete_pending": [str(d.job_id) for d in done if d.delete_pending],
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="ves")
     parser.add_argument(
@@ -82,6 +94,12 @@ def main() -> int:
     listing = sub.add_parser("list-jobs")
     listing.add_argument("project_id", type=UUID)
     listing.add_argument("--limit", type=int, default=100)
+    sub.add_parser("kept-files", help="files that failed attempts of ended jobs left")
+    unkeep = sub.add_parser("delete-kept-files", help="delete them; the jobs stay in the history")
+    which = unkeep.add_mutually_exclusive_group(required=True)
+    which.add_argument("--job-id", type=UUID)
+    which.add_argument("--all", action="store_true", help="of all jobs; needs --yes")
+    unkeep.add_argument("--yes", action="store_true", help="confirm --all")
     sub.add_parser("run-jobs", help="run queued jobs in this process until none are left")
     backup = sub.add_parser("backup", help="save the whole store to one new file while VES runs")
     backup.add_argument("backup", type=Path)
@@ -194,6 +212,12 @@ def main() -> int:
                 model = None
                 found = jobs.list(args.project_id, args.limit)
                 result = {"jobs": [j.model_dump(mode="json") for j in found]}
+            elif args.verb == "kept-files":
+                model = jobs.kept_files()
+            elif args.verb == "delete-kept-files" and args.job_id:
+                model = jobs.delete_kept_files(args.job_id)
+            elif args.verb == "delete-kept-files":
+                model, result = None, delete_all_kept_files(jobs, args.yes)
             elif args.verb == "run-jobs":
                 JobRunner(service).run_until_idle()
                 model, result = None, {"status": "idle"}

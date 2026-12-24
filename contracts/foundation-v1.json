@@ -3769,6 +3769,177 @@
       "title": "JobRequest",
       "type": "object"
     },
+    "KeptFilesDeleted": {
+      "additionalProperties": false,
+      "description": "Nothing is left if delete_pending is false. Otherwise the rest goes at the next start.",
+      "properties": {
+        "delete_pending": {
+          "title": "Delete Pending",
+          "type": "boolean"
+        },
+        "job_id": {
+          "format": "uuid",
+          "title": "Job Id",
+          "type": "string"
+        },
+        "left_bytes": {
+          "title": "Left Bytes",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "job_id",
+        "left_bytes",
+        "delete_pending"
+      ],
+      "title": "KeptFilesDeleted",
+      "type": "object"
+    },
+    "KeptFilesList": {
+      "$defs": {
+        "JobError": {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "message": {
+              "title": "Message",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "message"
+          ],
+          "title": "JobError",
+          "type": "object"
+        },
+        "KeptFiles": {
+          "additionalProperties": false,
+          "description": "What the attempts of one ended job left on the disk: request, log and partial output.\n\nThe request can hold a copy of the project. project_name is null if the project is damaged.\nWith delete_pending the files could not be deleted yet and go when the service starts again.",
+          "properties": {
+            "attempts": {
+              "title": "Attempts",
+              "type": "integer"
+            },
+            "base_revision": {
+              "title": "Base Revision",
+              "type": "integer"
+            },
+            "delete_pending": {
+              "title": "Delete Pending",
+              "type": "boolean"
+            },
+            "error": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/JobError"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "finished_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Finished At"
+            },
+            "job_id": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            },
+            "job_type": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Job Type",
+              "type": "string"
+            },
+            "project_id": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            },
+            "project_name": {
+              "anyOf": [
+                {
+                  "maxLength": 160,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Name"
+            },
+            "size_bytes": {
+              "title": "Size Bytes",
+              "type": "integer"
+            },
+            "status": {
+              "enum": [
+                "succeeded",
+                "failed",
+                "cancelled"
+              ],
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          "required": [
+            "job_id",
+            "project_id",
+            "project_name",
+            "job_type",
+            "status",
+            "base_revision",
+            "finished_at",
+            "error",
+            "attempts",
+            "size_bytes",
+            "delete_pending"
+          ],
+          "title": "KeptFiles",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Newest first. The totals also count jobs beyond the limit of the list.",
+      "properties": {
+        "jobs": {
+          "items": {
+            "$ref": "#/$defs/KeptFiles"
+          },
+          "title": "Jobs",
+          "type": "array"
+        },
+        "total_bytes": {
+          "title": "Total Bytes",
+          "type": "integer"
+        },
+        "total_jobs": {
+          "title": "Total Jobs",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "jobs",
+        "total_jobs",
+        "total_bytes"
+      ],
+      "title": "KeptFilesList",
+      "type": "object"
+    },
     "ProjectSummary": {
       "additionalProperties": false,
       "description": "revision is the current one. Read the snapshot for the design.\n\nA null name means that the stored creation request is damaged. The project may still open.",

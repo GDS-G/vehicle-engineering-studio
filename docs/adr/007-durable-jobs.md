@@ -35,9 +35,15 @@ ADR-006 under "Compatibility". Its schema 1.0 and 1.1 rules still hold.
   `jobs/<job>/<attempt>.remove`. Each start of a runner deletes the noted folders,
   everything of cancelled jobs, and finished attempts of jobs that succeeded. It only looks into the
   folders of jobs that are in the store.
-- Open: nothing deletes the folders of failed attempts of other jobs, and they can hold a copy of a
-  person's model. They will not go by themselves after some time. A later step lists them with date and
-  size and lets the person delete one or all.
+- The folders of failed attempts can hold a copy of a person's model, and they never go by themselves.
+  `GET /v1/kept-files` lists them for all projects, one entry per ended job, and
+  `DELETE /v1/jobs/{job_id}/kept-files` deletes those of one job. The job stays in the history. A job that
+  is queued or running is neither listed nor deleted. "All" is one delete for each listed job, so nothing
+  goes that the person has not seen. What another program holds open stays listed as `delete_pending`
+  until the next start. MCP can list but not delete: that is for a person.
+- Deleting only takes folders at `jobs/<job>/<attempt>/` of a job in the store and never follows a link.
+  If someone replaces `jobs` or a folder in it with a link, VES neither lists nor deletes what is there,
+  not even for a cancelled job.
 
 ### Adding a job type
 
@@ -204,4 +210,5 @@ no time limit. On Windows an open file cannot be deleted.
   which are safe to delete.
 - Leases use the wall clock. A large clock change can cause an extra attempt, but not a second
   result.
-- Failed attempt directories, old jobs and unreferenced artifacts are not cleaned up.
+- Old jobs and unreferenced artifacts are not cleaned up. Files of failed attempts go only when a
+  person deletes them.

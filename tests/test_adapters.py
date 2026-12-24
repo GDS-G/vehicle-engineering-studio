@@ -126,6 +126,37 @@ def test_rest_jobs_graph_and_rollback(client):
     assert client.get(f"/v1/jobs/{pid}").status_code == 404
 
 
+def test_rest_lists_and_deletes_kept_files(client):
+    pid = client.post("/v1/projects", json={"name": "Kept", "creation_key": "k"}).json()[
+        "project_id"
+    ]
+    url = f"/v1/projects/{pid}/jobs"
+    job = client.post(url, json=job_request(pid, 0, fail=True)).json()["job_id"]
+    deadline = time.monotonic() + 60
+    while not (listed := client.get("/v1/kept-files").json())["jobs"]:
+        assert time.monotonic() < deadline
+        time.sleep(0.1)
+    (entry,) = listed["jobs"]
+    assert (entry["job_id"], entry["project_name"], entry["status"]) == (job, "Kept", "failed")
+    assert listed["total_jobs"] == 1 and listed["total_bytes"] == entry["size_bytes"] > 0
+    assert client.get("/v1/kept-files?limit=0").status_code == 422
+
+    kept = f"/v1/jobs/{job}/kept-files"
+    refused = client.delete(kept, headers={"Authorization": "Bearer wrong"})
+    assert refused.status_code == 403 and client.get("/v1/kept-files").json() == listed
+    for _ in range(2):
+        gone = client.delete(kept)
+        assert gone.status_code == 200
+        assert gone.json() == {"job_id": job, "left_bytes": 0, "delete_pending": False}
+    assert client.get("/v1/kept-files").json() == {"jobs": [], "total_jobs": 0, "total_bytes": 0}
+    assert client.get(f"/v1/jobs/{job}").json()["status"] == "failed"
+
+    slow = client.post(url, json=job_request(pid, 0, "slow", seconds=60)).json()["job_id"]
+    active = client.delete(f"/v1/jobs/{slow}/kept-files")
+    assert active.status_code == 409 and active.json()["error"]["code"] == "job_active"
+    client.post(f"/v1/jobs/{slow}/cancel")
+
+
 @pytest.fixture
 def job_files(client):
     """Two finished jobs with different text in a file of the same name."""
@@ -345,6 +376,39 @@ def test_cli_create_read_and_json_errors(tmp_path):
     assert failure.returncode == 1 and json.loads(failure.stderr)["error"]["code"] == "not_found"
 
 
+def test_cli_deletes_all_kept_files_only_when_confirmed(tmp_path):
+    env = {**os.environ, "VES_DATA_DIR": str(tmp_path / "projects")}
+
+    def run(*args):
+        command = [sys.executable, "-m", "ves.cli", *args]
+        return subprocess.run(command, env=env, capture_output=True, text=True, check=False)
+
+    pid = json.loads(run("create-project", "--name", "Kept", "--key", "kept").stdout)["project_id"]
+    ids = []
+    for key in ("one", "two", "three"):
+        path = tmp_path / f"{key}.json"
+        path.write_text(json.dumps(job_request(pid, 0, key, fail=True)), "utf-8")
+        ids.append(json.loads(run("submit-job", str(path)).stdout)["job_id"])
+    run("run-jobs")
+    listed = json.loads(run("kept-files").stdout)
+    assert {job["job_id"] for job in listed["jobs"]} == set(ids)
+
+    asked = run("delete-kept-files", "--all")
+    assert asked.returncode == 1
+    error = json.loads(asked.stderr.splitlines()[-1])["error"]
+    assert error["code"] == "not_confirmed"
+    assert f"3 jobs keep {listed['total_bytes']} bytes" in error["message"]
+    assert json.loads(run("kept-files").stdout) == listed
+    assert run("delete-kept-files").returncode == 2
+
+    one = json.loads(run("delete-kept-files", "--job-id", ids[0]).stdout)
+    assert one["left_bytes"] == 0
+    assert json.loads(run("kept-files").stdout)["total_jobs"] == 2
+    done = json.loads(run("delete-kept-files", "--all", "--yes").stdout)
+    assert done == {"deleted_jobs": 2, "delete_pending": []}
+    assert json.loads(run("kept-files").stdout)["jobs"] == []
+
+
 def test_real_local_mcp_stdio_uses_same_store(tmp_path):
     async def check():
         params = StdioServerParameters(
@@ -371,6 +435,7 @@ def test_real_local_mcp_stdio_uses_same_store(tmp_path):
                     "get_job",
                     "list_jobs",
                     "cancel_job",
+                    "list_kept_files",
                 }
                 created = await session.call_tool(
                     "create_project", {"name": "MCP fixture", "creation_key": "mcp-fixture"}

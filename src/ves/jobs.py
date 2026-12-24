@@ -38,6 +38,9 @@ from ves.contracts import (
     JobArtifact,
     JobProgress,
     JobRequest,
+    KeptFiles,
+    KeptFilesDeleted,
+    KeptFilesList,
     Label,
     Snapshot,
 )
@@ -52,6 +55,7 @@ from ves.service import (
     dirty_nodes,
     now,
     page_size,
+    stored_name,
     validation_reasons,
 )
 
@@ -523,16 +527,100 @@ class JobService:
             )
             job = self._get(db, job_id)
         if job.status == "cancelled":  # Earlier attempts may have left files. No runner comes by.
-            for directory in attempt_folders(self.projects.root / "jobs" / str(job_id)):
+            for directory in attempt_folders(self.projects.root / "jobs", str(job_id)):
                 remove_folder(directory)
         return job
+
+    def all_kept_files(self) -> list[KeptFiles]:
+        """What ended jobs of all projects left on the disk, newest first. Never an active job."""
+        with self.projects._connect() as db:
+            rows = db.execute(
+                """SELECT jobs.id,project_id,CAST(create_request AS BLOB),job_type,status,
+                   base_revision,finished_at,error FROM jobs
+                   LEFT JOIN projects ON projects.id=project_id
+                   WHERE status NOT IN ('queued','running') ORDER BY finished_at DESC,jobs.id"""
+            ).fetchall()
+        found = []
+        for job_id, project_id, request, job_type, status, revision, finished, error in rows:
+            # A job that has just succeeded is still deleting the folder with its report.
+            folders = [
+                f
+                for f in attempt_folders(self.projects.root / "jobs", job_id)
+                if status != "succeeded" or removal_note(f).exists() or not has_report(f)
+            ]
+            if folders:
+                found.append(
+                    KeptFiles(
+                        job_id=job_id,
+                        project_id=project_id,
+                        project_name=stored_name(request),
+                        job_type=job_type,
+                        status=status,
+                        base_revision=revision,
+                        finished_at=finished,
+                        error=error and json.loads(error),
+                        attempts=len(folders),
+                        size_bytes=sum(map(folder_size, folders)),
+                        delete_pending=any(removal_note(f).exists() for f in folders),
+                    )
+                )
+        return found
+
+    def kept_files(self, limit: int = 500) -> KeptFilesList:
+        found, limit = self.all_kept_files(), page_size(limit)
+        return KeptFilesList(
+            jobs=found[:limit],
+            total_jobs=len(found),
+            total_bytes=sum(job.size_bytes for job in found),
+        )
+
+    def delete_kept_files(self, job_id: UUID) -> KeptFilesDeleted:
+        """Delete what the attempts of one ended job left. The job itself stays in the history."""
+        if self.get(job_id).status in ("queued", "running"):
+            message = "The job has not ended. Cancel it first, or wait"
+            raise DomainError("job_active", message, 409)
+        work = self.projects.root / "jobs"
+        for directory in attempt_folders(work, str(job_id)):
+            remove_folder(directory, pauses=(0.1, 0.5))
+        left = attempt_folders(work, str(job_id))
+        return KeptFilesDeleted(
+            job_id=job_id, left_bytes=sum(map(folder_size, left)), delete_pending=bool(left)
+        )
 
 
 # --- Work folders --------------------------------------------------------------------------------
 
 
-def attempt_folders(job: Path) -> list[Path]:
-    return [path for path in job.glob("*") if path.is_dir()]
+def is_link(path: Path) -> bool:
+    return path.is_symlink() or path.is_junction()
+
+
+def job_folder(work: Path, job_id: str) -> Path | None:
+    """The folder of a job in the store. A link is never followed: it may lead anywhere."""
+    try:
+        job = work / str(UUID(job_id))  # A damaged ID must not name another place.
+    except ValueError:
+        return None
+    return job if job.is_dir() and not is_link(work) and not is_link(job) else None
+
+
+def attempt_folders(work: Path, job_id: str) -> list[Path]:
+    if (job := job_folder(work, job_id)) is None:
+        return []
+    return [path for path in job.glob("*") if path.is_dir() and not is_link(path)]
+
+
+def folder_size(directory: Path) -> int:
+    size = 0
+    for folder, _, names in os.walk(directory):
+        for name in names:
+            with contextlib.suppress(OSError):  # Deleted a moment ago.
+                size += os.lstat(os.path.join(folder, name)).st_size
+    return size
+
+
+def removal_note(directory: Path) -> Path:
+    return directory.with_name(directory.name + REMOVE)
 
 
 def has_report(directory: Path) -> bool:
@@ -549,7 +637,7 @@ def remove_folder(directory: Path, pauses: Sequence[float] = (), wait: Callable 
     """
     if not directory.exists():
         return
-    note = directory.with_name(directory.name + REMOVE)
+    note = removal_note(directory)
     with contextlib.suppress(OSError):  # A full disk must not keep the folder.
         note.touch()
     errors: list[BaseException] = []
@@ -672,7 +760,7 @@ class JobRunner:
             query = "SELECT 1 FROM jobs WHERE id=? AND status='cancelled'"
             if not db.execute(query, (job_id,)).fetchone():
                 return
-        for directory in attempt_folders(self.work / job_id):
+        for directory in attempt_folders(self.work, job_id):
             self._remove(directory)
 
     def _remove_left(self):
@@ -683,17 +771,16 @@ class JobRunner:
         with self.projects._connect() as db:
             jobs = db.execute("SELECT id,status FROM jobs").fetchall()
         for job_id, status in jobs:
-            folder = self.work / job_id
-            for note in folder.glob(f"?*{REMOVE}"):
-                directory = note.with_name(note.name.removesuffix(REMOVE))
-                self._remove(directory, pauses=())
-                if not directory.exists():
-                    with contextlib.suppress(OSError):
-                        note.unlink(missing_ok=True)
-            for directory in attempt_folders(folder):
+            for directory in attempt_folders(self.work, job_id):
                 # The other attempts of a job that succeeded have failed, and those are kept.
-                if status == "cancelled" or status == "succeeded" and has_report(directory):
+                done = status == "succeeded" and has_report(directory)
+                if status == "cancelled" or done or removal_note(directory).exists():
                     self._remove(directory, pauses=())
+            if folder := job_folder(self.work, job_id):
+                for note in folder.glob(f"?*{REMOVE}"):
+                    if note.is_file() and not (folder / note.stem).exists():
+                        with contextlib.suppress(OSError):
+                            note.unlink(missing_ok=True)
 
     def _claim_next(self, lost: list[str] | None = None) -> Claimed | None:
         with self.projects._connect() as db:
