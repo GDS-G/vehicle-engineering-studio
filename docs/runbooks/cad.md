@@ -529,8 +529,8 @@ counts the sharp corners of the design, and `inward_bends` its rounded bends to 
 | --- | --- |
 | `gap_smallest`, `gap_largest`, `gap_mean_mm` | Gap square to the wall of A, with the place of the worst |
 | `flush_lowest`, `flush_highest` | How far A's skin stands out over B's, whose curve is carried on across the gap; negative if A is lower |
-| `deepest_dent` | Deepest stretch shorter than 300 mm where the outline bends the wrong way |
-| `sharpest_kink` | Largest change of direction below 10 degrees; from there on it counts as a corner |
+| `deepest_dent` | Deepest stretch shorter than 300 mm where the outline bends the wrong way, seen along B's wall: an edge on a flat wall is straight, however the skin leans |
+| `sharpest_kink` | Largest change of direction below 10 degrees; from there on it counts as a corner. A kink is not counted as a dent as well |
 | `corners`, `inward_bends` | Numbers found |
 | `faults` | Everything outside the limits, with count, worst value, limit and place. Empty means nothing was found |
 

@@ -547,17 +547,27 @@ class _Line:
 
         The line runs along the skin, so it also meets the edge of a thin sheet on a leaning skin.
         """
-        back = LINE_BACK_MM + 2 * self.depth  # a wall can lean far under the skin
-        hits = self.b.hits(at - out * back, out, back + LINE_REACH_MM)
-        walls = [(way - back, normal) for way, normal in hits if normal.dot(out) > LINE_FACING]
-        if not walls:
+        own = self.own_wall(at, out)
+        if own is None:
             return "no_wall"
-        reach, wall = min(walls, key=lambda hit: abs(hit[0]))  # not a rib further inside
+        reach, wall = own
         hits = self.a.hits(at + out * reach, out, LINE_REACH_MM)
         others = [hit for hit in hits if hit[1].dot(out) < -LINE_FACING]
         if not others:
             return "no_neighbour"
         return reach, wall, *others[0]
+
+    def own_wall(self, at: Vector, out: Vector) -> tuple[float, Vector] | None:
+        back = LINE_BACK_MM + 2 * self.depth  # a wall can lean far under the skin
+        hits = self.b.hits(at - out * back, out, back + LINE_REACH_MM)
+        walls = [(way - back, normal) for way, normal in hits if normal.dot(out) > LINE_FACING]
+        return min(walls, key=lambda hit: abs(hit[0]), default=None)  # not a rib further inside
+
+    def down(self, index: int, share: float) -> Vector | None:
+        """The way along B's wall, square to the line."""
+        at, up, out = self.frame(index, share)
+        own = self.own_wall(at - up * self.depth, out)
+        return own and own[1].cross(out.cross(up)).normalized()
 
     def height(self, rays: _Rays, at: Vector, up: Vector, aside: Vector) -> float | None:
         """How far the skin lies above the plane that touches B at this place."""
@@ -567,24 +577,38 @@ class _Line:
 
 
 def _smoothness(line: _Line) -> dict:
-    """Kinks between the edges, and stretches of the outline that bend against its direction."""
-    kinks, points, ups = [], [], []
+    """Kinks between the edges, and stretches of the outline that bend against its direction.
+
+    Bends are seen along B's wall. A straight cut through a crowned skin leaves a flat wall, but in
+    the skin itself its edge is bent wherever the skin leans away from the cut.
+    """
+    kinks, joints, points, ups, downs = [], {}, [], [], []
     for index in range(len(line.edges)):
         ends = [line.edges[i][0] for i in (index - 1, index)]
         ways = [line.edges[i][2] for i in (index - 1, index)]
         before = ends[0].tangent_at(1 if ways[0] else 0) * (1 if ways[0] else -1)
         after = ends[1].tangent_at(0 if ways[1] else 1) * (1 if ways[1] else -1)
         kinks.append((before.get_angle(after), line.frame(index, 0)[0]))
+        joints[len(points)] = kinks[-1][0]
         count = max(2, round(line.lengths[index] / SMOOTH_STEP_MM))
         for i in range(count):
             at, up, _ = line.frame(index, i / count)
             points.append(tuple(at))
             ups.append(tuple(up))
-    points, ups, count = np.array(points), np.array(ups), len(points)
+            # At its very start an edge can lie on the wall of the edge before. Without a wall the
+            # bend is seen from straight above the skin.
+            downs.append(tuple(line.down(index, max(i, 0.5) / count) or up))
+    points, ups, downs, count = np.array(points), np.array(ups), np.array(downs), len(points)
+    downs /= np.einsum("ij,ij->i", downs, ups)[:, None]
     chords = np.roll(points, -SMOOTH_SPAN, 0) - points
-    lengths = np.linalg.norm(chords, axis=1)
-    ways = chords / lengths[:, None]
-    turns = np.einsum("ij,ij->i", np.cross(np.roll(ways, SMOOTH_SPAN, 0), ways), ups)
+
+    def seen(ways):
+        """Ways as they look along the wall, on the plane that touches the skin."""
+        ways = ways - np.einsum("ij,ij->i", ways, ups)[:, None] * downs
+        return ways / np.linalg.norm(ways, axis=1)[:, None]
+
+    turns = np.cross(seen(np.roll(chords, SMOOTH_SPAN, 0)), seen(chords))
+    turns = np.einsum("ij,ij->i", turns, ups)
     turns = np.arcsin(turns.clip(-1, 1)) / SMOOTH_SPAN  # for each step along the line
     main = 1 if turns.sum() > 0 else -1
     against = turns * main < 0
@@ -593,16 +617,22 @@ def _smoothness(line: _Line) -> dict:
     for start in starts:
         size = next(n for n in range(1, count + 1) if not against[(start + n) % count])
         chosen = points[np.arange(start - 1, start + size + 1) % count]
-        chord = chosen[-1] - chosen[0]
+        middle = (start + size // 2) % count
+        up, down = ups[middle], downs[middle]
+        offsets = chosen - chosen[0]
+        offsets -= np.outer(offsets @ up, down)
+        chord = offsets[-1].copy()
         length = float(np.linalg.norm(chord))
         if length < 1e-9:
             continue
-        offsets = chosen - chosen[0]
         offsets -= np.outer(offsets @ chord / length**2, chord)
-        up = ups[(start + size // 2) % count]
         side = np.cross(chord / length, up)
         depth = np.abs(offsets @ side)
         turn = math.degrees(abs(turns[np.arange(start, start + size) % count].sum()))
+        # One kink between straight pieces is no dent: its depth would come from the step size.
+        kink = max(joints.get((start + n) % count, 0) for n in range(size))
+        if turn < CORNER_DEGREES and kink > 0.9 * turn:
+            continue
         dents.append((float(depth.max()), length, turn, Vector(*chosen[int(depth.argmax())])))
     return {"kinks": kinks, "dents": dents}
 
