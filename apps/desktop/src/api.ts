@@ -18,6 +18,7 @@ import type {
   MateRef,
   Material,
   Outline,
+  OutlineDrawing,
   OutlineRef,
   PartDefinition,
   PartInstance,
@@ -30,7 +31,10 @@ import type {
 /** Responses always carry defaulted fields, which the schema marks optional for requests. */
 export type Full<T> = T extends object ? { [K in keyof T]-?: Full<T[K]> } : T;
 export type AssemblyData = Full<Assembly>;
-export type OutlineData = Full<Outline>;
+/** Schema 1.6. The API leaves these out when they are not known. */
+type Unsized = 'size_px' | 'tilt_degrees' | 'tilt_error_degrees';
+type DrawingPlace = Full<Omit<OutlineDrawing, Unsized>> & Pick<OutlineDrawing, Unsized>;
+export type OutlineData = Full<Omit<Outline, 'panel' | 'drawing'>> & Pick<Outline, 'panel'> & { drawing: DrawingPlace | null };
 /** The API leaves assembly, graph and outlines out until the first edit to them. */
 export type Project = Full<Omit<Snapshot, 'assembly' | 'graph' | 'outlines'>> & {
   outlines?: OutlineData[];
