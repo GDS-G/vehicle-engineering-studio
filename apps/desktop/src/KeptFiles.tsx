@@ -2,16 +2,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type ApiError } from './api';
 import type { KeptFiles as Kept, KeptFilesList } from './contracts.gen';
-import { number, when } from './model';
+import { fileSize, when } from './model';
 import { BUILD } from './useBuild';
 import { OFFERED } from './useJobs';
 
 const JOBS: Record<string, string> = { ...OFFERED, [BUILD]: 'Build vehicle' };
 const ENDED: Record<NonNullable<Kept['status']>, string> = { failed: 'Failed', cancelled: 'Cancelled', succeeded: 'Succeeded' };
-const size = (bytes: number) => {
-  const [unit, per] = bytes >= 1e9 ? ['GB', 1e9] : bytes >= 1e6 ? ['MB', 1e6] : ['kB', 1e3];
-  return bytes > 0 && bytes < 100 ? 'less than 1 kB' : `${number(bytes / per, 1)} ${unit}`;
-};
 const jobs = (n: number) => (n === 1 ? '1 job' : `${n} jobs`);
 const sum = (some: Kept[]) => some.reduce((all, each) => all + each.size_bytes, 0);
 
@@ -74,10 +70,10 @@ export function KeptFiles() {
   const question = (some: Kept[], what: string) => (
     <div className="notice" role="group" aria-label="Delete files">
       <p className="warn">
-        Delete {what}, {size(sum(some))}? They cannot be brought back. The jobs stay in the history.
+        Delete {what}, {fileSize(sum(some))}? They cannot be brought back. The jobs stay in the history.
       </p>
       <button disabled={busy} onClick={() => void remove(some)}>
-        {busy ? `Deleting ${done! + 1} of ${some.length}` : `Delete ${size(sum(some))}`}
+        {busy ? `Deleting ${done! + 1} of ${some.length}` : `Delete ${fileSize(sum(some))}`}
       </button>
       <button autoFocus disabled={busy} onClick={() => setAsked(null)}>
         Keep
@@ -87,7 +83,7 @@ export function KeptFiles() {
   return (
     <details className="kept">
       <summary>
-        Files left by failed jobs: {jobs(list.total_jobs)}, {size(list.total_bytes)}
+        Files left by failed jobs: {jobs(list.total_jobs)}, {fileSize(list.total_bytes)}
       </summary>
       <p className="hint">
         They help to find out why a job failed: its request, its log and what it had made so far. The request can hold a
@@ -117,7 +113,7 @@ export function KeptFiles() {
                 </span>
                 {each.error && <span className="muted">{each.error.message}</span>}
               </div>
-              <span className="tab-num">{size(each.size_bytes)}</span>
+              <span className="tab-num">{fileSize(each.size_bytes)}</span>
               {each.delete_pending ? (
                 <span className="warn">In use. Deleted when the studio starts again.</span>
               ) : (

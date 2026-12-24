@@ -180,24 +180,37 @@ export function BuildPanel({ compare, state, build, selectedId, onSelect, unsave
   );
 }
 
+/**
+ * Tells once how a build ended that this window saw running, whatever the view shows. A finished vehicle appears by
+ * itself in the view that waits for it. Returns the jobs of the project.
+ */
+export function useBuildEnd(projectId: string, state: ProjectState, build: BuildState, awaited: boolean): JobData[] | null {
+  const { data } = usePolled(() => api.jobs(projectId), `${projectId}/${BUILD}`);
+  const running = useRef(new Set<string>());
+  const revision = state.latest?.project.revision;
+  useEffect(() => {
+    for (const job of data ?? []) {
+      if (job.job_type !== BUILD) continue;
+      if (active(job)) running.current.add(job.job_id);
+      else if (running.current.delete(job.job_id)) {
+        const drawable = job.status === 'succeeded' && hasModel(job, readReport(job.report));
+        if (awaited && drawable && job.base_revision === revision) void build.show(job);
+        else {
+          const text = `The build of revision ${job.base_revision} ${ENDED[job.status] ?? 'has ended'}.`;
+          state.setNotice({ text: drawable ? `${text} The Build tab shows it.` : text, bad: job.status === 'failed' });
+        }
+      }
+    }
+    // eslint-disable-next-line -- only a new list can end a build
+  }, [data]);
+  return data;
+}
+
 /** In the empty view: how the build of this revision goes. The finished vehicle then takes its place. */
-export function NextBuild({ state, build, onBuild }: { state: ProjectState; build: BuildState; onBuild: () => void }) {
-  const { project_id, revision } = state.latest!.project;
-  const { data } = usePolled(() => api.jobs(project_id), `${project_id}/${BUILD}`);
-  const job = data?.find((j) => j.job_type === BUILD && j.base_revision === revision);
+export function NextBuild({ revision, jobs, build, onBuild }: { revision: number; jobs: JobData[] | null; build: BuildState; onBuild: () => void }) {
+  const job = jobs?.find((j) => j.job_type === BUILD && j.base_revision === revision);
   const report = job?.status === 'succeeded' ? readReport(job.report) : null;
   const drawable = Boolean(job && report && hasModel(job, report));
-  const watched = useRef<string | null>(null);
-  useEffect(() => {
-    if (!job) return;
-    if (active(job)) watched.current = job.job_id;
-    else if (watched.current === job.job_id) {
-      // Once, and only while this view is empty. After "Show project" it takes a press.
-      watched.current = null;
-      if (drawable) void build.show(job);
-      else state.setNotice({ text: `The build of revision ${revision} ${ENDED[job.status] ?? 'has ended'}.`, bad: job.status === 'failed' });
-    }
-  }, [job, build, drawable, revision, state]);
   if (job && report) {
     return (
       <>
@@ -451,7 +464,7 @@ const PICTURE = { width: 480, height: 320 };
 
 /**
  * The place in the drawing and in the model. When the report gives the part of the drawing itself, that part is
- * shown. Otherwise both show the same millimetres at one scale. The drawing never leaves this window.
+ * shown. Otherwise both show the same millimetres at one scale.
  */
 function Pictures({ concern: { view: seen, box, sha256, pixels }, shapes, compare }: {
   concern: Concern;

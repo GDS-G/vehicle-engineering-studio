@@ -6,6 +6,8 @@ import type {
   Assembly,
   Command,
   CommandResult,
+  DrawingDeleted,
+  DrawingList,
   Finding,
   GenerationGraph,
   GraphStatus,
@@ -24,9 +26,14 @@ import type {
   OutlineRef,
   PartDefinition,
   PartInstance,
+  PlaceDrawing,
+  PlacedDrawing,
   ProjectSummary,
   RevisionSummary,
+  SetSettings,
+  Settings,
   Snapshot,
+  Storage,
   VehicleSpec,
 } from './contracts.gen';
 
@@ -75,7 +82,7 @@ export class ApiError extends Error {
   }
 }
 
-type Method = 'GET' | 'POST' | 'DELETE';
+type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
 async function send(method: Method, path: string, body?: unknown) {
   // A string is JSON text already.
@@ -129,14 +136,13 @@ function refusal(status: number, data: any) {
   return new ApiError(status, 'rejected', String(detail));
 }
 
-/** One output file of a job, as bytes. The service checks the file before it sends it. */
-async function download(jobId: string, name: string): Promise<ArrayBuffer> {
+/** A file as bytes. The service checks it before it sends it. command and args name it for the desktop shell. */
+async function bytes(path: string, command: string, args: Record<string, string>, limit = 20_000): Promise<ArrayBuffer> {
   let refused: { status: number; body: string };
   try {
     // The shell rejects with the service's own answer, or with a sentence like api_request.
-    if (isTauri()) return await invoke<ArrayBuffer>('job_file', { jobId, name });
-    const path = `/v1/jobs/${encodeURIComponent(jobId)}/artifacts/${encodeURIComponent(name)}`;
-    const response = await fetch(path, { signal: AbortSignal.timeout(20_000) });
+    if (isTauri()) return await invoke<ArrayBuffer>(command, args);
+    const response = await fetch(path, { signal: AbortSignal.timeout(limit) });
     if (response.ok) return await response.arrayBuffer();
     refused = { status: response.status, body: await response.text() };
   } catch (reason) {
@@ -144,6 +150,32 @@ async function download(jobId: string, name: string): Promise<ArrayBuffer> {
     refused = reason as typeof refused;
   }
   throw refusal(refused.status, readable(refused.body));
+}
+/** One output file of a job. */
+const download = (jobId: string, name: string) =>
+  bytes(`/v1/jobs/${encodeURIComponent(jobId)}/artifacts/${encodeURIComponent(name)}`, 'job_file', { jobId, name });
+
+const DRAWING_MS = 300_000; // A drawing can have 64 MiB, and a disk can be slow.
+
+/** Gives the file of a drawing to the project. The same file twice changes nothing. */
+async function keepDrawing(projectId: string, sha256: string, name: string, file: Blob): Promise<void> {
+  const named = encodeURIComponent(name);
+  let answer: { status: number; body: string };
+  try {
+    if (isTauri()) {
+      const headers = { 'x-project': projectId, 'x-digest': sha256, 'x-name': named };
+      answer = await invoke('keep_drawing', new Uint8Array(await file.arrayBuffer()), { headers });
+    } else {
+      const path = `/v1/projects/${projectId}/drawings/${sha256}?name=${named}`;
+      const headers = { 'content-type': 'application/octet-stream' };
+      const response = await fetch(path, { method: 'PUT', body: file, headers, signal: AbortSignal.timeout(DRAWING_MS) });
+      answer = { status: response.status, body: await response.text() };
+    }
+  } catch (reason) {
+    throw noAnswer(reason);
+  }
+  const data = readable(answer.body);
+  if (answer.status < 200 || answer.status >= 300) throw refusal(answer.status, data);
 }
 
 /** Saves a job's file for the person. Returns its full path in the desktop app, where the shell writes it. */
@@ -211,6 +243,23 @@ export const api = {
   /** What ended jobs of all projects left on the disk, newest first. */
   keptFiles: () => request<KeptFilesList>('GET', '/v1/kept-files'),
   deleteKeptFiles: (jobId: string) => request<KeptFilesDeleted>('DELETE', `/v1/jobs/${jobId}/kept-files`),
+  settings: () => request<Settings>('GET', '/v1/settings'),
+  changeSettings: (change: SetSettings) => request<Settings>('PUT', '/v1/settings', change),
+  storage: () => request<Storage>('GET', '/v1/storage'),
+  /** What the project keeps, and which drawing lies in which view. */
+  drawings: (id: string) => request<DrawingList>('GET', `/v1/projects/${id}/drawings`),
+  keepDrawing,
+  drawingFile: (id: string, sha256: string) =>
+    bytes(`/v1/projects/${id}/drawings/${sha256}`, 'drawing_file', { projectId: id, sha256 }, DRAWING_MS),
+  /** sure also deletes a drawing that a view or an outline names. */
+  deleteDrawing: (id: string, sha256: string, sure = false) =>
+    request<DrawingDeleted>('DELETE', `/v1/projects/${id}/drawings/${sha256}${sure ? '?in_use=true' : ''}`),
+  placeDrawing: (id: string, view: PlacedDrawing['view'], place: PlaceDrawing) =>
+    request<PlacedDrawing>('PUT', `/v1/projects/${id}/drawing-views/${view}`, place),
+  clearDrawingView: (id: string, view: PlacedDrawing['view'], version: number) =>
+    request<DrawingList>('DELETE', `/v1/projects/${id}/drawing-views/${view}?expected_version=${version}`),
+  shareDrawings: (id: string, aiMaySee: boolean) =>
+    request<DrawingList>('PUT', `/v1/projects/${id}/drawing-access`, { ai_may_see: aiMaySee }),
   cancelJob: (jobId: string) => request<JobData>('POST', `/v1/jobs/${jobId}/cancel`),
   submit: (command: Command) =>
     request<{ new_revision: CommandResult['new_revision'] }>('POST', `/v1/projects/${command.project_id}/commands`, command),

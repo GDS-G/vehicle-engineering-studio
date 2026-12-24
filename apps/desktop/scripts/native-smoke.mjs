@@ -3,7 +3,8 @@
 // See docs/runbooks/desktop.md.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { glb } from '../e2e/glb.ts';
 import { processes, until, windowOf } from './window.mjs';
@@ -13,7 +14,8 @@ const app = path.resolve(import.meta.dirname, '..');
 const application = path.join(app, 'src-tauri/target/window-test/debug', `ves-desktop${windows ? '.exe' : ''}`);
 const out = path.resolve(app, '../../Build/desktop-native');
 mkdirSync(out, { recursive: true });
-const data = mkdtempSync(path.join(out, 'data-'));
+// Outside the repository, because the service keeps no drawings below a Git checkout.
+const data = mkdtempSync(path.join(realpathSync.native(tmpdir()), 'ves-native-'));
 // The app saves into the Downloads folder. On Linux this test has its own; on Windows it removes what it saved.
 const config = path.join(data, 'config');
 const downloads = path.join(data, 'Downloads');
@@ -139,15 +141,19 @@ try {
   await window.click('//button[.="Drawing"]');
   await window.click('//button[.="Left"]');
   await until('the drawing panel', () => window.text('//button[.="Load drawing"]'));
-  // An invented picture. The system file dialog itself cannot be driven from here.
+  // An invented picture of random dots, so that its file is as large as a scan. The system file dialog itself cannot be
+  // driven from here.
   await window.script(`
     const canvas = document.createElement('canvas');
-    canvas.width = 400;
-    canvas.height = 200;
-    canvas.getContext('2d').fillRect(50, 50, 300, 100);
+    canvas.width = 3200;
+    canvas.height = 1600;
+    const dots = new ImageData(3200, 1600);
+    const pixels = new Uint32Array(dots.data.buffer);
+    for (let i = 0; i < pixels.length; i++) pixels[i] = 0xff000000 | (Math.random() * 0x1000000);
+    canvas.getContext('2d').putImageData(dots, 0, 0);
     const bytes = Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), (c) => c.charCodeAt(0));
     const list = new DataTransfer();
-    list.items.add(new File([bytes], 'invented.png', { type: 'image/png' }));
+    list.items.add(new File([bytes], 'invented & größer.png', { type: 'image/png' }));
     const input = document.querySelector('input[type=file]');
     input.files = list.files;
     input.dispatchEvent(new Event('change', { bubbles: true }));
@@ -156,9 +162,29 @@ try {
     (await window.text('//*[@aria-label="Drawing accuracy"]')).includes('Not to scale yet'),
   );
   writeFileSync(path.join(out, 'drawing.png'), await window.screenshot());
-  console.log('Showed a local drawing.');
+  const kept = async () => (await window.text('//*[@aria-label="Drawing"]')).includes('Kept with the project');
+  await until('the project to keep the drawing', kept);
+  const [picture] = readdirSync(path.join(data, 'drawings', project_id));
+  const size = statSync(path.join(data, 'drawings', project_id, picture)).size;
+  assert.ok(size > 10e6, `the file is large, not ${size} bytes`);
+  console.log(`Kept a drawing of ${Math.round(size / 1e6)} MB with the project.`);
+  await stops('closed', window.close);
+
+  window = await start();
+  await window.click('//button[.="Native window"]');
+  await window.click('//button[.="Left"]');
+  await window.click('//button[.="Drawing"]');
+  await until('the kept drawing', kept);
+  assert.match(await window.text('//*[@aria-label="Drawing"]'), /invented & größer\.png/);
+  writeFileSync(path.join(out, 'kept.png'), await window.screenshot());
+  await window.click('//button[.="Remove"]');
+  await window.click('//button[normalize-space(.)="Delete invented & größer.png"]');
+  await window.click('//button[.="Delete it"]');
+  await until('the file to go', () => !existsSync(path.join(data, 'drawings', project_id, picture)));
+  console.log('Showed the kept drawing after a restart, and deleted it.');
   await stops('killed', () => processes(application).forEach((pid) => process.kill(pid, 'SIGKILL')));
 } finally {
   stop();
+  rmSync(data, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 }
 process.exit(); // Playwright may still hold its connection to the closed window.
