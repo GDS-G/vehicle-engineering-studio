@@ -49,6 +49,7 @@ from ves.service import (
     CheckedFile,
     DomainError,
     ProjectService,
+    in_checkout,
     now,
     older_than_a_day,
     read_revision,
@@ -445,7 +446,7 @@ class DrawingService:
         if not DIGEST.fullmatch(digest):
             raise DomainError("invalid_drawing", "A digest is sha256: and 64 hexadecimal digits")
         check(NAME, name, "The file name needs 1 to 255 characters")
-        if any((folder / ".git").exists() for folder in (self.root / project).parents):
+        if in_checkout(self.root):
             message = "Drawings are not kept in a project folder inside a Git checkout"
             raise DomainError("unsuitable_folder", message, 409)
         folder = self._folder(project)
@@ -597,8 +598,14 @@ class DrawingService:
     def clear_left(self):
         """At a start: finish deletions, and drop uploads that stopped more than a day ago.
 
-        Only files of drawings in the store are touched.
+        Only files of drawings in the store are touched. Trouble must not stop the start.
         """
+        try:
+            self._clear_left()
+        except DomainError as error:
+            print(f"ves drawings: the clean-up waits for the next start: {error}", file=sys.stderr)
+
+    def _clear_left(self):
         with self.projects._connect() as db:
             projects = self._projects(db)
         for project in projects:

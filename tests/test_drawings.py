@@ -1,8 +1,12 @@
 """Kept drawings, settings and storage. The pictures are invented bytes with a real signature."""
 
+import asyncio
+import contextlib
 import hashlib
+import json
 import os
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import time
@@ -11,13 +15,19 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
 
 import ves.drawings
+import ves.service
+from ves.api import create_app
 from ves.contracts import Command, CreateProject, PlaceDrawing, SetSettings
 from ves.drawings import DrawingService
 from ves.jobs import JobService
 from ves.service import DomainError, ProjectService
 
+TOKEN = "local-test-token-0123456789abcdef0123456789"
 PNG = b"\x89PNG\r\n\x1a\n" + b"front" * 100
 JPEG = b"\xff\xd8\xff\xe0" + b"side" * 100
 WEBP = b"RIFF\x00\x00\x00\x00WEBP" + b"top" * 100
@@ -462,3 +472,167 @@ def test_an_older_store_gets_the_tables_and_keeps_its_contents(service, folder):
     opened = DrawingService(ProjectService(folder))
     assert opened.projects.get_project(pid) == before
     assert opened.list(pid).drawings == [] and keep(opened, pid).state == "in_use"
+
+
+@pytest.fixture
+def client(folder):
+    with TestClient(create_app(folder, TOKEN)) as client:
+        client.headers["Authorization"] = f"Bearer {TOKEN}"
+        yield client
+
+
+def new_project(client):
+    body = {"name": "API", "creation_key": "api"}
+    return client.post("/v1/projects", json=body).json()["project_id"]
+
+
+def test_rest_keeps_shows_and_deletes_a_drawing(client, folder):
+    base = f"/v1/projects/{new_project(client)}"
+    large = PNG + b"\0" * (5 * 1024 * 1024)  # More than any other request may have.
+    url = f"{base}/drawings/{digest(large)}"
+    wrong = {"Authorization": "Bearer wrong"}
+    assert client.put(f"{url}?name=a", content=large, headers=wrong).status_code == 403
+    assert not (folder / "drawings").exists()
+    assert client.put(url, content=large).status_code == 422
+    assert client.put(f"{base}/drawings/abc?name=a", content=large).status_code == 422
+    kept = client.put(url, params={"name": "Seite & Front.png"}, content=large)
+    assert kept.status_code == 200 and kept.json()["name"] == "Seite & Front.png"
+    shown = client.get(url)
+    assert shown.content == large and shown.headers["content-type"] == "image/png"
+    assert shown.headers["x-content-type-options"] == "nosniff"
+    view = f"{base}/drawing-views/front"
+    body = {"sha256": digest(large), "expected_version": None, "mm_per_pixel": 2}
+    assert client.put(view, json=body).json()["version"] == 1
+    assert client.put(view, json=body).status_code == 409
+    assert client.put(f"{base}/drawing-views/inside", json=body).status_code == 422
+    assert client.delete(url).json()["error"]["code"] == "drawing_in_use"
+    assert client.get(f"{base}/drawings").json()["drawings"][0]["views"] == ["front"]
+    assert client.delete(view, params={"expected_version": 1}).json()["views"] == []
+    assert client.delete(f"{base}/unused-drawings").json()["drawings"] == []
+    assert client.delete(url).json()["delete_pending"] is False
+    assert client.get(url).status_code == 404
+    # All other routes keep their limit.
+    assert client.put("/v1/settings", content=b" " * (4 * 1024 * 1024 + 1)).status_code == 413
+
+
+def test_rest_stops_an_upload_at_the_limit(client, folder, monkeypatch):
+    monkeypatch.setattr(ves.drawings, "MAX_BYTES", 2 * 1024 * 1024)
+    base = f"/v1/projects/{new_project(client)}"
+    sent = 0
+
+    def endless():
+        nonlocal sent
+        yield PNG
+        for _ in range(16):
+            sent += 1
+            yield b"\0" * 1024 * 1024
+
+    refused = client.put(f"{base}/drawings/{digest(PNG)}?name=a", content=endless())
+    assert refused.status_code == 413 and refused.json()["error"]["code"] == "drawing_limit"
+    assert not [p for p in (folder / "drawings").rglob("*") if p.is_file()]
+
+
+def test_rest_settings_access_and_storage(client):
+    pid = new_project(client)
+    change = {"keep_drawings": "on_request", "expected_version": 0}
+    assert client.put("/v1/settings", json=change).json()["version"] == 1
+    assert client.get("/v1/settings").json()["keep_drawings"] == "on_request"
+    assert client.get("/v1/storage").json()["keep_drawings"] == "on_request"
+    access = f"/v1/projects/{pid}/drawing-access"
+    assert client.get(f"/v1/projects/{pid}/drawings").json()["ai_may_see"] is False
+    assert client.put(access, json={"ai_may_see": True}).json()["ai_may_see"] is True
+    assert client.put(access, json={"ai_may_see": "yes"}).status_code == 422
+    assert client.put(access, json={"ai_may_see": False}).json()["ai_may_see"] is False
+
+
+def test_an_ai_client_sees_a_picture_only_when_it_is_shared(service, folder):
+    pid = project(service)
+    keep(service, pid, name="secret car.png")
+    place(service, pid)
+    keep(service, pid, JPEG)
+    age(service)
+
+    async def run():
+        parameters = StdioServerParameters(
+            command=sys.executable, args=["-m", "ves.cli", "--data-dir", str(folder), "mcp"]
+        )
+        async with stdio_client(parameters) as streams, ClientSession(*streams) as session:
+            await session.initialize()
+
+            async def call(name, **args):
+                return await session.call_tool(name, args)
+
+            tools = {tool.name for tool in (await session.list_tools()).tools}
+            assert not {t for t in tools if "access" in t or "share" in t}
+            picture = {"project_id": str(pid), "sha256": digest(PNG)}
+            listed = await call("list_drawings", project_id=str(pid))
+            assert listed.structuredContent["details"] is None
+            assert "secret" not in listed.model_dump_json()
+            refused = await call("get_drawing", **picture)
+            assert refused.isError and "not shared" in refused.content[0].text
+            service.share(pid, True)
+            shown = await call("get_drawing", **picture)
+            assert not shown.isError and shown.content[0].mimeType == "image/png"
+            listed = await call("list_drawings", project_id=str(pid))
+            assert listed.structuredContent["details"]["drawings"][0]["name"] == "secret car.png"
+            settings = await call(
+                "set_keep_drawings", keep_drawings="on_request", expected_version=0
+            )
+            assert settings.structuredContent["version"] == 1
+            storage = await call("get_storage")
+            assert storage.structuredContent["drawings_unused"]["count"] == 1
+            wrong = await call("delete_unused_drawings", project_id="")
+            assert wrong.isError and len(files(service)) == 2
+            gone = await call("delete_unused_drawings")
+            assert [d["sha256"] for d in gone.structuredContent["drawings"]] == [digest(JPEG)]
+            assert (await call("delete_old_kept_files")).structuredContent["jobs"] == []
+
+    asyncio.run(run())
+    assert files(service) == [digest(PNG)[7:]]
+
+
+def test_a_busy_store_does_not_stop_the_start(service, folder, monkeypatch, capsys):
+    pid = project(service)
+    keep(service, pid)
+    with service.projects._connect() as db:
+        db.execute("UPDATE drawings SET state='deleting'")
+    monkeypatch.setattr(ves.service, "LOCK_TIMEOUT_S", 0.05)
+    with contextlib.closing(sqlite3.connect(service.projects.db_path)) as other:
+        other.execute("BEGIN IMMEDIATE")
+        with TestClient(create_app(folder, TOKEN)) as web:
+            assert web.get("/v1/projects").status_code == 403  # It answers.
+        other.rollback()
+    assert "waits for the next start" in capsys.readouterr().err and len(files(service)) == 1
+    service.clear_left()
+    assert files(service) == []
+
+
+def test_a_picture_too_large_for_an_ai_client_is_refused(service, monkeypatch):
+    pid = project(service)
+    keep(service, pid)
+    service.share(pid, True)
+    assert service.show(pid, digest(PNG)) == (PNG, "image/png")
+    monkeypatch.setattr(ves.drawings, "MAX_SHOWN_BYTES", 10)
+    assert code(service.show, pid, digest(PNG)) == "drawing_limit"
+
+
+def test_cli_settings_storage_and_clean_up(service, folder):
+    pid = str(project(service))
+    keep(service, pid, name="secret car.png")
+
+    def run(*args):
+        command = [sys.executable, "-m", "ves.cli", "--data-dir", str(folder), *args]
+        done = subprocess.run(command, capture_output=True, text=True, timeout=60)
+        return done.returncode, json.loads(done.stdout or done.stderr)
+
+    assert run("settings") == (0, {"keep_drawings": "on_load", "version": 0})
+    assert run("settings", "--keep-drawings", "on_request")[1]["version"] == 1
+    assert run("storage")[1]["drawings_recent"]["count"] == 1
+    found = run("drawings", pid)[1]
+    assert found["details"] is None and "secret" not in json.dumps(found)
+    assert run("delete-unused-drawings")[1]["drawings"] == []
+    place(service, pid)
+    refused, answer = run("delete-drawing", pid, digest(PNG))
+    assert refused == 1 and answer["error"]["code"] == "drawing_in_use"
+    assert run("delete-drawing", pid, digest(PNG), "--in-use")[0] == 0
+    assert files(service) == []

@@ -22,9 +22,13 @@ from ves.assembly import (
     Material,
     PartDefinition,
     PartInstance,
+    Reason,
     Slug,
+    Text,
     _unique,
 )
+from ves.buildrules.book import Deviation
+from ves.buildrules.rules import Check, Decider, Rule, RuleId
 from ves.graph import GenerationGraph, GraphNode, GraphStatus, NodeRef
 from ves.outline import Coordinate, Outline, Pixels, View
 
@@ -544,6 +548,78 @@ class Storage(Contract):
     projects: list[ProjectStorage]
 
 
+RequestKey = Annotated[str, Field(min_length=1, max_length=128)]
+SeenVersion = Annotated[int, Field(ge=1, strict=True)]
+
+
+class RuleFields(Contract):
+    """What a build rule says. It has a check and its limits_basis, or says in unchecked why the
+    studio cannot check it. decided_by is kept as stated and not proven."""
+
+    text: Text
+    check_text: Text | None = None  # How a person checks it.
+    parts: Annotated[list[Slug], Field(max_length=32)] = Field(default_factory=list)
+    check: Check | None = None
+    unchecked: Text | None = None
+    limits_basis: Literal["decided", "proposed"] | None = None
+    decided_by: Decider
+
+
+class ProposeRule(RuleFields):
+    idempotency_key: RequestKey
+
+
+class ChangeRule(RuleFields):
+    """All fields, as they should be afterwards."""
+
+    expected_version: SeenVersion
+    idempotency_key: RequestKey
+
+
+class ConfirmRule(Contract):
+    expected_version: SeenVersion
+    idempotency_key: RequestKey
+
+
+class ReplaceRule(ConfirmRule):
+    replaced_by: RuleId
+
+
+class RuleEntry(Contract):
+    rule: Rule
+    local: bool  # A rule of this data folder. The others come with VES and never change here.
+    recorded_at: str | None
+
+
+class BuildRules(Contract):
+    """unreadable names entries that are damaged or come from a newer build."""
+
+    rules: list[RuleEntry]
+    unreadable: list[str]
+
+
+class AcceptDeviation(Contract):
+    """One finding of a report. What it says is taken from the report and never from the client."""
+
+    deviation_id: UUID
+    rule_id: RuleId
+    rule_version: SeenVersion
+    finding: Annotated[int, Field(ge=0, strict=True)]  # Its place in the list of that rule.
+    reason: Reason
+    decided_by: Decider
+    idempotency_key: RequestKey
+
+
+class SettleDeviation(ConfirmRule):
+    state: Literal["active", "withdrawn"]
+    reason: Reason | None = None
+
+
+class Deviations(Contract):
+    deviations: list[Deviation]
+    unreadable: list[str]
+
+
 class VehicleItem(Contract):
     """One thing a vehicle build lacks, assumes or finds. The sentence is ready to show."""
 
@@ -551,6 +627,7 @@ class VehicleItem(Contract):
     sentence: str
     field: str | None = None  # A key of the vehicle specification, or for example outline:side.
     part: str | None = None
+    id: str | None = None  # Only for a conflict, if a concern names it.
 
 
 class VehicleCheck(Contract):
@@ -586,7 +663,9 @@ class VehicleConcern(Contract):
     """An entry of "concerns" in the report of a vehicle build, for a person to look at.
 
     unclear is a place that was built with an assumption, design a flaw of the design itself.
-    A concern never changes checks. box_mm has the lowest and then the highest x, y and z in the
+    A concern never changes checks, whatever its severity: high is for a person to look at first,
+    and null means not judged. conflict is the id of the entry of "conflicts" that says the same, so
+    that it is shown once. box_mm has the lowest and then the highest x, y and z in the
     project frame of ADR-002.
     """
 
@@ -603,6 +682,9 @@ class VehicleConcern(Contract):
     view: View | None = None
     box_mm: tuple[Finite, Finite, Finite, Finite, Finite, Finite] | None = None
     picture: ConcernPicture | None = None
+    severity: Literal["high", "low"] | None = None
+    outline: str | None = None  # The name of the outline that it comes from.
+    conflict: str | None = None
     camera: dict[str, Any] | None = None  # Not used yet.
 
     @model_validator(mode="after")
@@ -610,6 +692,20 @@ class VehicleConcern(Contract):
         if self.box_mm and any(a > b for a, b in zip(self.box_mm, self.box_mm[3:], strict=False)):
             raise ValueError("box_mm needs the lowest corner first")
         return self
+
+
+class VehicleConcerns(Contract):
+    """The concerns of one vehicle build, high ones first. Empty until the build has succeeded.
+
+    not_listed counts the entries that are missing here: the report was shortened, or an entry
+    cannot be read. The file report.json of the build has all of them.
+    """
+
+    job_id: UUID
+    revision: int
+    status: Literal["queued", "running", "succeeded", "failed", "cancelled"]
+    concerns: list[VehicleConcern]
+    not_listed: int
 
 
 class JobError(Contract):
@@ -696,8 +792,30 @@ def contract_schema() -> dict:
                 Job,
                 KeptFilesList,
                 KeptFilesDeleted,
+                KeptFilesCleared,
+                SetSettings,
+                Settings,
+                SetDrawingAccess,
+                PlaceDrawing,
+                PlacedDrawing,
+                Drawing,
+                DrawingList,
+                SharedDrawings,
+                DrawingDeleted,
+                DrawingsDeleted,
+                Storage,
+                Rule,
+                ProposeRule,
+                ChangeRule,
+                ConfirmRule,
+                ReplaceRule,
+                BuildRules,
+                Deviation,
+                SettleDeviation,
+                Deviations,
                 VehicleCheck,
                 VehicleConcern,
+                VehicleConcerns,
             )
         },
     }
