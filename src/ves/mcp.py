@@ -16,6 +16,7 @@ from ves.contracts import (
     GraphStatus,
     Job,
     JobRequest,
+    KeptFilesList,
     ProjectSummary,
     RevisionSummary,
     Snapshot,
@@ -134,6 +135,14 @@ def create_server(root: Path | None = None) -> FastMCP:
     def cancel_job(job_id: str) -> Job:
         """Cancel a queued or running job. A finished job is returned unchanged."""
         return jobs.cancel(UUID(job_id))
+
+    @server.tool()
+    def list_kept_files(limit: int = 100) -> KeptFilesList:
+        """List files that failed attempts of ended jobs left on the disk, for all projects.
+
+        Only a person can delete them, in the studio or on the command line.
+        """
+        return jobs.kept_files(limit)
 
     return server
 

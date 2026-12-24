@@ -89,7 +89,8 @@ def find_ridges(marks, lights, fitted: dict[str, Placed], edges: dict[str, Edges
         upright = bool(height > width)
         picture = edges.get(mark.view)
         if upright and picture and mark.view not in lying:
-            lying[mark.view] = Edges(fitted[mark.view].view.picture.T)
+            seen = fitted[mark.view].view
+            lying[mark.view] = Edges(seen.picture.T, seen.mm_per_pixel)
         snaps, pair, open_ = [], None, "unmeasured"
         if picture:
             snaps = sides(mark, points, lying[mark.view] if upright else picture, upright)

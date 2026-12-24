@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0025",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "PR 173 is merged into claude/generators/parent as 6b97aa2d597e87db132da9e4eed1c5c92e2ca82e.",
+    "Together with pull requests 157, 159, 164 and 167: frame and body follow drawn outlines more closely, and the depth tool reads outlines, seams and round corners from pictures and names places where its line leaves the mark."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 67e145a0cb2b3a2d117e9e4a764837c8e8cbe934",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "On a faint edge beside a strong one the depth tool can still follow the strong one; it names such a place. Pull request 179 adds a setting for it."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "aa32f781-180c-4924-816d-cbebb7e93756",
+  "timestamp_utc": "2026-12-24T11:37:43.507201+00:00",
+  "branch": "claude/generators/parent",
+  "source_sha": "d840ef9a10dee94bd420f6e764197995a73d1422",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
