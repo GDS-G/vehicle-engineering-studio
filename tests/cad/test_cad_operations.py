@@ -3140,3 +3140,31 @@ def test_sums_along_the_border_agree_with_a_face_cut_at_its_knots(monkeypatch):
     (volume, centre, area), (other, middle, size) = found
     assert other == pytest.approx(volume, rel=1e-6) and size == pytest.approx(area, rel=1e-7)
     assert middle == pytest.approx(centre, abs=1e-3)
+
+
+def test_a_wall_too_low_to_see_is_measured():
+    """Two tops 0.0001 mm apart leave such a wall; cutting it into equal parts did not come back."""
+    from ves.cad.kernel import evaluate
+
+    bow = [[x, 40 * (1 - (x / 480) ** 2)] for x in range(-440, 441, 40)]
+    low = {
+        "kind": "curve",
+        "start": [-480, -300],
+        "segments": [
+            {"kind": "line", "to": [480, -300]},
+            {"kind": "line", "to": [480, 0]},
+            {"kind": "spline", "through": bow[::-1], "to": [-480, 0]},
+            {"kind": "line", "to": [-480, -300]},
+        ],
+    }
+    high = {"kind": "rectangle", "width": 1200, "height": 300, "center": [0, 150]}
+    (solid,) = evaluate(
+        load_recipe(
+            recipe(
+                {"op": "extrude", "id": "low", "profile": low, "distance": 700},
+                {"op": "extrude", "id": "high", "profile": high, "distance": 699.9999},
+                {"op": "union", "id": "both", "target": "low", "tools": ["high"]},
+            )
+        )
+    )
+    assert solid.volume == pytest.approx((960 * 300 + 1200 * 300) * 700, rel=1e-6)

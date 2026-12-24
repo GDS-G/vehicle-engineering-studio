@@ -123,6 +123,7 @@ BORDER_SPOTS = 6  # between two knots
 INTEGRATION_PRECISION = 1e-12  # 1e-7 was 2e-5 off for an ellipse
 DIVIDE_MM = 1e-7
 SWEPT_PARTS = 8
+STRIP_MM = 0.01  # a narrower face is not cut into equal parts
 # Cutting at the knots moves the border of a face by rounding: 1.2e-5 mm at most on five invented
 # bodies and on beads. A lost piece that changed the volume of a car by 0.1% was like 0.5 mm.
 CUT_BORDER_MM = 1e-4
@@ -843,9 +844,11 @@ def _cut_at_knots(face: Face):
         GeomAbs_SurfaceOfExtrusion,
         GeomAbs_SurfaceOfRevolution,
     )
-    parts = SWEPT_PARTS if swept else 1
+    # Equal parts of a strip 960 mm long and 0.0001 mm wide would be millions, without an end.
+    strip = 2 * face.area / border < STRIP_MM
+    parts = SWEPT_PARTS if swept and not strip else 1
     ways = [(start, parts) for start in range(CUT_STARTS)]
-    ways += [(0, parts + more) for more in range(1, CUT_MORE_PARTS + 1)]
+    ways += [(0, parts + more) for more in range(1, CUT_MORE_PARTS + 1) if not strip]
     best, nearest = math.inf, None
     for start, count in ways:
         divided = _divide(_started_at(face, start), count)
