@@ -1,0 +1,60 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Schema 1.5: optional tyre_diameter_mm and tyre_width_mm in the vehicle specification and as fields of a graph node. A length off wheelbase plus overhangs and a track wider than the vehicle are saved and left to the vehicle check, because the app reports design flaws and does not reject a design. Older schema versions still refuse both. The vehicle check takes its completeness from the generator.",
+  "design_refs": [
+    "docs/adr/009-vehicle-build.md"
+  ],
+  "changed_interfaces": [
+    "schema_version 1.5",
+    "VehicleSpec: tyre_diameter_mm, tyre_width_mm",
+    "Command set_vehicle_spec: two size refusals only for schema versions before 1.5",
+    "GraphNode.spec_fields: two more names, up to 14"
+  ],
+  "tests": [
+    {
+      "command": "pytest, all test files, with Blender 4.5.9",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "1021 passed, 1 skipped on Linux at 1073dc1; afterwards only main with the register change was merged"
+    },
+    {
+      "command": "desktop types check, build, unit tests and browser tests",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "58 unit tests and 62 browser tests passed on Linux at 1073dc1"
+    },
+    {
+      "command": "pytest test_vehicle_job, test_core and generators/test_vehicle with the generator of PR 123 at 5a7ca24 merged locally",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "174 passed on Linux"
+    },
+    {
+      "command": "ruff, format, contract check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    }
+  ],
+  "risks": [
+    "Not yet verified on Windows; CI runs there",
+    "Until PR 123 is merged nothing reports the two saved size contradictions, because the vehicle check is not available",
+    "Builds of VES before 1.5 cannot read a project that uses the new fields"
+  ],
+  "next_action": "Read CI, then review. Then type the list concerns in the job summary.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "0065d315-6351-4276-a3e8-7a5ac54365e9",
+  "timestamp_utc": "2026-12-23T23:50:49.512069+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "539d1e6c95ce2698428590c3d46947164873f4fe",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

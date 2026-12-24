@@ -15,7 +15,7 @@ the store, and nothing else may repeat its rules. The module `ves.generators.veh
 | Function | Returns |
 | --- | --- |
 | `project_blueprint(spec, outlines, slug)` | The blueprint, with its `purpose` |
-| `quick_check(blueprint, plan)` | `buildable`, `missing`, `assumptions`, `conflicts`, `left_out`. No CAD kernel |
+| `quick_check(blueprint, plan)` | `buildable`, `missing`, `assumptions`, `assumptions_complete`, `conflicts`, `left_out`. No CAD kernel |
 | `unsuitable_folder(purpose, folder)` | A sentence, or None |
 | `build_vehicle(blueprint, output, timeout_s, progress)` | The report, also when a part or a check fails |
 | `summary(report)` | At most 256 KB, with `result`, `parts` and `files` |
@@ -44,13 +44,24 @@ A summary with another result, or one that names a file that is not there, fails
 what a build would lack or assume, without a job. The quick answer has `complete: false`, because planning
 finds more. `plan=true` plans as well and can take several seconds.
 
+Something `missing` does not always stop a build. Without the tyre sizes of schema 1.5 the generator leaves out
+what needs them, such as the wheel openings, and the result is `incomplete`. It never assumes them. Only
+`buildable` says whether a build can start.
+
+The app reports flaws of a design and does not reject it. Only input from which nothing can be built is
+refused. Since schema 1.5 a project can therefore hold a length that is not wheelbase plus overhangs, or a
+track wider than the vehicle. The generator reports each as a conflict that names both numbers. Length and
+wheelbase stay, and the overhangs give way, in the ratio of the side outline if there is one. A wheelbase that
+is not shorter than the length, or a tyre that is not larger than its rim, is still refused.
+
 Submitting asks the same quick question, before it takes the write lock of the store, and refuses a job that can only fail: `nothing_to_build`, or
 `unsuitable_folder` when drawings of a real vehicle would end up inside a Git checkout.
 
 ## Limits
 
 - 1800 s unless the request says otherwise (at most 3600 s), 64 MiB for each file, and 5 GiB of memory (ADR 007). The parts are
-  built one after the other. These are planned values: this job has not yet run with the real generator.
+  built one after the other. One real build of an invented sedan took 258 s, its largest process 565 MiB and
+  its files 18 MB (Linux, 4 cores, 2026-12-23, with the generator of pull request 123).
 - A graph node cannot run this job, because its fingerprint does not cover the outlines.
 
 ## Progress

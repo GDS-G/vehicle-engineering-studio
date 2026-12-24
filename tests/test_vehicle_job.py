@@ -49,7 +49,7 @@ def quick_check(blueprint, plan=True):
         missing = [Item(code="missing", field="wheelbase_mm", sentence="The wheelbase is missing")]
     assumed = [Item(code="assumed", part="body", sentence="The glass angle is assumed")]
     return Record(buildable=not missing, missing=missing, assumptions=assumed if plan else [],
-                  conflicts=[], left_out=[])
+                  assumptions_complete=plan and not missing, conflicts=[], left_out=[])
 
 def unsuitable_folder(purpose, folder):
     if any((f / "git-stand-in").exists() for f in (folder, *folder.parents)):

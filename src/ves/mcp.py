@@ -79,8 +79,9 @@ def create_server(root: Path | None = None) -> FastMCP:
 
         Needs the base revision and a unique replay key. Units are mm, kg and rad. Assembly
         operations need schema_version 1.1; graph and rollback need 1.2; outlines need 1.3;
-        construction, body type, separate tracks and a rounded length need 1.4. Rollback restores
-        an earlier design as a new revision and keeps all history.
+        construction, body type, separate tracks and a rounded length need 1.4; tyre
+        sizes, and sizes that do not fit together, need 1.5. Rollback restores an earlier design
+        as a new revision and keeps all history.
 
         Rejects stale writes. No vehicle generation, source upload, approval or shell access.
         """

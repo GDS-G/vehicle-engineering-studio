@@ -191,11 +191,13 @@
                   "front_track_mm",
                   "rear_track_mm",
                   "construction",
-                  "body_type"
+                  "body_type",
+                  "tyre_diameter_mm",
+                  "tyre_width_mm"
                 ],
                 "type": "string"
               },
-              "maxItems": 12,
+              "maxItems": 14,
               "title": "Spec Fields",
               "type": "array"
             }
@@ -1348,6 +1350,34 @@
               "default": null,
               "title": "Track Mm"
             },
+            "tyre_diameter_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Tyre Diameter Mm"
+            },
+            "tyre_width_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Tyre Width Mm"
+            },
             "unknown_reasons": {
               "additionalProperties": {
                 "maxLength": 500,
@@ -1508,7 +1538,8 @@
             "1.1",
             "1.2",
             "1.3",
-            "1.4"
+            "1.4",
+            "1.5"
           ],
           "title": "Schema Version",
           "type": "string"
@@ -1762,11 +1793,13 @@
                   "front_track_mm",
                   "rear_track_mm",
                   "construction",
-                  "body_type"
+                  "body_type",
+                  "tyre_diameter_mm",
+                  "tyre_width_mm"
                 ],
                 "type": "string"
               },
-              "maxItems": 12,
+              "maxItems": 14,
               "title": "Spec Fields",
               "type": "array"
             }
@@ -2571,7 +2604,8 @@
                 "1.1",
                 "1.2",
                 "1.3",
-                "1.4"
+                "1.4",
+                "1.5"
               ],
               "title": "Schema Version",
               "type": "string"
@@ -2939,6 +2973,34 @@
               ],
               "default": null,
               "title": "Track Mm"
+            },
+            "tyre_diameter_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Tyre Diameter Mm"
+            },
+            "tyre_width_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Tyre Width Mm"
             },
             "unknown_reasons": {
               "additionalProperties": {
@@ -3867,11 +3929,13 @@
                   "front_track_mm",
                   "rear_track_mm",
                   "construction",
-                  "body_type"
+                  "body_type",
+                  "tyre_diameter_mm",
+                  "tyre_width_mm"
                 ],
                 "type": "string"
               },
-              "maxItems": 12,
+              "maxItems": 14,
               "title": "Spec Fields",
               "type": "array"
             }
@@ -4932,6 +4996,34 @@
               "default": null,
               "title": "Track Mm"
             },
+            "tyre_diameter_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Tyre Diameter Mm"
+            },
+            "tyre_width_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Tyre Width Mm"
+            },
             "unknown_reasons": {
               "additionalProperties": {
                 "maxLength": 500,
@@ -5072,7 +5164,8 @@
             "1.1",
             "1.2",
             "1.3",
-            "1.4"
+            "1.4",
+            "1.5"
           ],
           "title": "Schema Version",
           "type": "string"
@@ -5151,7 +5244,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What a vehicle build of one revision would lack or assume, without building anything.\n\ncomplete is false for the quick answer: planning can find more, above all assumptions.",
+      "description": "What a vehicle build of one revision would lack or assume, without building anything.\n\ncomplete is false for the quick answer: planning can find more, above all assumptions.\nmissing means not given. Only buildable says whether a build can start.",
       "properties": {
         "assumptions": {
           "items": {
@@ -5374,6 +5467,34 @@
           ],
           "default": null,
           "title": "Track Mm"
+        },
+        "tyre_diameter_mm": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 100000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tyre Diameter Mm"
+        },
+        "tyre_width_mm": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 100000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tyre Width Mm"
         },
         "unknown_reasons": {
           "additionalProperties": {
@@ -7287,5 +7408,5 @@
       "version": "1"
     }
   },
-  "schema_version": "1.4"
+  "schema_version": "1.5"
 }
