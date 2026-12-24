@@ -78,6 +78,7 @@ class BodyShape:
     joined: dict[tuple[str, str], float] = field(default_factory=dict)
     room: dict[str, float] = field(default_factory=dict)  # From their middle to their edge.
     uneven: dict[str, float] = field(default_factory=dict)  # Openings traced across the centre.
+    halves: dict[str, float] = field(default_factory=dict)  # Where a half ends beside the centre.
     # Openings drawn in two views: the largest distance between both edges, and where that is.
     apart: dict[str, tuple[float, tuple[float, float, float]]] = field(default_factory=dict)
     # Openings in the tail that were joined to one from above: its name, the width of the bar left

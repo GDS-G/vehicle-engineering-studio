@@ -518,8 +518,7 @@ def _needed(ring: Ring) -> Ring:
 def flange_places(body: BodyShape, seam: Seam) -> dict[str, tuple]:
     """Rays from outside through the middle of the flange round a door opening, left side.
 
-    With each ray comes the cosine of its angle to the skin. A ray that meets a wall at an angle
-    runs through it for longer.
+    They run the way that the step is moved in, so that its depth is read off along them.
     """
     doors = {f"opening-{s.name}": s for s in body.seams if s.view == "side"}
     holes = [
@@ -533,8 +532,7 @@ def flange_places(body: BodyShape, seam: Seam) -> dict[str, tuple]:
             continue
         if any(math.dist(p, (x, z)) < r + FLANGE_MM for x, z, r in body.arches.values()):
             continue
-        square = math.fsum(a * b for a, b in zip(out, normal(body, seam, p, 1), strict=True))
-        found[f"flange {seam.name} {i}"] = on_skin(body, seam, p, 1), out, max(square, 0.5)
+        found[f"flange {seam.name} {i}"] = on_skin(body, seam, p, 1), out
     return found
 
 

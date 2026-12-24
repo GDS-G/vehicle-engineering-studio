@@ -44,6 +44,7 @@ OUTSIDE = "an outline that lies on the body"
 # The curve through the chosen points stays this close to the traced ones. An outline that then
 # still needs too many points gets the next tolerance, which changes it only where it is uneven.
 RUN_TOLERANCES = (1.0, 1.5, 2.0, 3.0, 4.0)
+HALF_OFF_MM = 1.0  # A half that ends further from the centre than this is worth a look.
 STATIONS = 32  # As many as a recipe allows; even ones, because uneven ones make a loft bulge.
 SKIN_SLICES = 17  # Of the side volume. The roof's curve needs all of them, so they never change.
 ROOM_SLICES = (17, 13, 9)  # The cavity gets as many as the points allow.
@@ -1086,6 +1087,17 @@ def symmetric(ring: list[Flat]) -> list[Flat]:
     return left + [(-y, z) for y, z in reversed(left[1:-1])]
 
 
+def _half_of(body: BodyShape, step: str, points: list[Flat]) -> list[Flat] | None:
+    """The whole opening if only its left half was drawn; ends beside the centre are noted."""
+    whole = _both_halves(points)
+    if (
+        whole is not None
+        and (off := max(abs(y) for y, _ in points if y <= ACROSS_MM)) > HALF_OFF_MM
+    ):
+        body.halves[step] = off
+    return whole
+
+
 def _is_left_half(across: list[float]) -> bool:
     """Whether an outline ends on the centre plane; drawn ends may lie a little beyond it."""
     low = min(across)
@@ -1137,7 +1149,7 @@ def _from_above(inputs: Inputs, body: BodyShape, step: str, line, points: list[F
     """Cuts the skin inside an outline of the plan view, down to its depth."""
     traced = body.traced
     turned = [(y, x) for x, y in points]
-    whole = _both_halves(turned)
+    whole = _half_of(body, step, turned)
     if whole is None and min(p[0] for p in turned) < 0:
         whole = _evened(inputs, body, step, turned)
     if whole is not None:
@@ -1633,7 +1645,7 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
                             f"The glass is cut only as far as x = {foot:.0f}, where the slope of "
                             "the side outline turns",
                         )
-            if (whole := _both_halves(points)) is not None:
+            if (whole := _half_of(body, step, points)) is not None:
                 points, a = whole, 0.0
             sides = [points]
             if min(p[0] for p in points) >= 0 and a > 60:

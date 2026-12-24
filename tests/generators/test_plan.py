@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from ves.cad.recipe import Recipe
+from ves.contracts import VehicleConcern
 from ves.generators import body_shape, build, frame, outlines, steps
 from ves.generators.__main__ import main
 from ves.generators.blueprint import FEATURE_LINES, Blueprint, _shifted, load_blueprint, placed
@@ -165,6 +166,7 @@ def test_checks_fail_on_wrong_sizes_and_overlaps():
     found = {
         "heights": {"top-3": [0.0, 0.4, 5.0, 0.2, 0.1], "side_panel-3": [0.0, 1.0, 2.0, 3.0, 4.0]},
         "walls": {},
+        "depths": {},
         "points": {"windshield_base": 0.1, "windshield-opening": 2.0},
         "skin": {"roof@-1500": -9.0},
         "pairs": {"frame/body": touching, "body/tyre": deep, "body/ok": clear, "body/moved": clear},
@@ -658,7 +660,7 @@ def test_outline_without_places_does_not_read_as_passed(monkeypatch, car_with_do
     monkeypatch.setattr(build, "_outline_spots", lambda made: spots)
     request, controls = build._request(made, Path("unused"))
     # As if every place were met exactly.
-    found = {"heights": {}, "walls": {"side": 30.0}, "pairs": {}}
+    found = {"heights": {}, "walls": {"side": 30.0}, "depths": {}, "pairs": {}}
     found["points"] = {n: 99.0 if n.startswith("opening") else 0.0 for n in request["points"]}
     found["skin"] = dict.fromkeys(request["skin"], 0.0)
     checks = {c["check"]: c for c in build._fit_checks(made, found, request, controls)}
@@ -769,6 +771,29 @@ def test_left_half_seen_from_above_is_one_opening(inner, side, car_with_doors):
     made = build.plan(Blueprint.model_validate(car_with_doors))
     (ring,) = (c.ring for c in made.body.cuts if c.name == "opening-hatch")
     assert min(y for _, y in ring) == -max(y for _, y in ring) == pytest.approx(-300, abs=5)
+
+
+@pytest.mark.parametrize(
+    "inner, code, amount",
+    [
+        ((0, 0), None, 0),
+        ((-6, -6), "opening_half", 6),
+        ((4, 0), "opening_half", 4),
+        ((-12, -12), "opening_uneven", 548),
+        ((-6, 14), "opening_uneven", 554),
+    ],
+)
+@pytest.mark.parametrize("side", [1, -1])
+def test_opening_taken_as_a_half_or_evened_is_listed(side, inner, code, amount, car_with_doors):
+    line = car_with_doors["outlines"]["windshield"]
+    points = [[inner[0], 960], [560, 960], [500, 1330], [inner[1], 1330]]
+    line["points"] = [[side * y, z] for y, z in points]
+    made = build.plan(Blueprint.model_validate(car_with_doors))
+    found = [c for c in concerns(made) if c["id"] == "sides-opening-windshield"]
+    assert [c["code"] for c in found] == ([code] if code else [])
+    for c in found:
+        VehicleConcern.model_validate(c)
+        assert c["value"]["amount"] == pytest.approx(amount, abs=12)
 
 
 @pytest.mark.parametrize("low, high", [(-6, 6), (-8, 20)])

@@ -116,21 +116,27 @@ def test_doors_on_one_line_keep_a_pillar(car_with_doors):
     assert 1.8 * panels.FLANGE_MM < left <= 2 * panels.FLANGE_MM + 0.1
     for seam in made.body.seams:
         # The flange is looked at on the shared line too, where the other door has no hole.
-        middle = [at for at, *_ in panels.flange_places(made.body, seam).values()]
+        middle = [at for at, _ in panels.flange_places(made.body, seam).values()]
         assert sum(abs(x + 35) < 20 for x, _, _ in middle) > 10
 
 
 def test_flange_that_is_missing_or_was_not_cut_free_is_found(car_with_doors):
     made = planned(with_panels(car_with_doors, "front-door"))
-    walls = dict.fromkeys(panels.flange_places(made.body, made.body.seams[0]), 10.0)
-    [check] = build._flange_checks(made, walls)
-    assert check["result"] == "pass"
     places = panels.flange_places(made.body, made.body.seams[0])
-    for name, (*_, square) in list(places.items())[::12]:
-        # A whole wall fails, also where the ray meets it at an angle.
-        for wrong in (None, 0.0, panels.WALL / square):
-            [check] = build._flange_checks(made, walls | {name: wrong})
-            assert check["result"] == "fail"
+    walls, depths = dict.fromkeys(places, 10.0), dict.fromkeys(places, panels.STEP_MM)
+
+    def results(name, wall, depth):
+        checks = build._flange_checks(made, walls | {name: wall}, depths | {name: depth})
+        return [c["result"] for c in checks]
+
+    for name in list(places)[::12]:
+        # The wall below a windshield is thicker, and the step in front of it is still cut.
+        assert results(name, 47.0, 20.0) == ["pass", "pass"]
+        assert results(name, 8.0, 16.9) == ["pass", "pass"]  # A roughly drawn door.
+        assert results(name, 30.0, 0.0) == ["pass", "fail"]  # Not cut.
+        assert results(name, 2.0, 20.0) == ["fail", "pass"]
+        assert results(name, 30.0, 400.0) == ["pass", "fail"]  # It met something behind a hole.
+        assert results(name, None, None) == ["fail", "fail"]
 
 
 @pytest.mark.parametrize("closed", [False, True])
@@ -512,10 +518,13 @@ def test_doors_on_one_line_are_built_with_a_pillar(car_with_doors, tmp_path):
     )
     assert {k: v["result"] for k, v in made["build"].items() if v["result"] != "pass"} == {}
     flanges = {c["check"]: c for c in made["checks"] if "flange" in c["check"]}
-    assert len(flanges) == 2
-    for check in flanges.values():
+    assert len(flanges) == 4
+    for name, check in flanges.items():
         assert check["result"] == "pass" and check["places"] > 40
-        assert check["measured"] > 7 and check["thickest"] < check["thickest_allowed"]
+        if "depth" in name:
+            assert check["measured"] == pytest.approx(20, abs=4)
+        else:
+            assert check["measured"] > 7
     assert [c for c in made["checks"] if c["result"] != "pass"] == []
 
 

@@ -212,8 +212,8 @@ def _skin(shape, spots: dict) -> dict:
     return result
 
 
-def _walls(shape, rays: dict) -> dict:
-    """Thickness of the first wall that a ray meets when it comes from outside."""
+def _walls(shape, rays: dict) -> tuple[dict, dict]:
+    """Thickness of the first wall that a ray meets from outside, and how far in it begins."""
     from OCP.BRepClass3d import BRepClass3d_SolidClassifier
     from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
     from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
@@ -221,7 +221,7 @@ def _walls(shape, rays: dict) -> dict:
 
     finder = IntCurvesFace_ShapeIntersector()
     finder.Load(shape.wrapped, 1e-6)
-    result = {}
+    result, depths = {}, {}
     for name, (at, outward) in rays.items():
         finder.Perform(gp_Lin(gp_Pnt(*at), gp_Dir(*outward)), -WALL_REACH_MM, WALL_REACH_MM)
         hits = []
@@ -229,6 +229,7 @@ def _walls(shape, rays: dict) -> dict:
             # A ray through an edge meets both faces beside it.
             if not hits or place - hits[-1] > 0.01:
                 hits.append(place)
+        depths[name] = -hits[-1] if hits else None
         if not hits:
             result[name] = None
             continue
@@ -238,7 +239,7 @@ def _walls(shape, rays: dict) -> dict:
         behind = gp_Pnt(*(a + middle * o for a, o in zip(at, outward, strict=True)))
         solid = BRepClass3d_SolidClassifier(shape.wrapped, behind, 1e-6)
         result[name] = hits[-1] - inner if solid.State() == TopAbs_State.TopAbs_IN else 0.0
-    return result
+    return result, depths
 
 
 def _gap(a, b) -> float:
@@ -370,6 +371,7 @@ def run(request: dict) -> dict:
             "parts": {},
             "heights": {},
             "walls": {},
+            "depths": {},
             "skin": {},
             "seen": {},
             "seams": {},
@@ -396,7 +398,7 @@ def run(request: dict) -> dict:
     if request["lines"]:
         result["heights"] = _heights(shapes["body"], request["lines"])
     if request["walls"]:
-        result["walls"] = _walls(shapes["body"], request["walls"])
+        result["walls"], result["depths"] = _walls(shapes["body"], request["walls"])
     if request["skin"]:
         result["skin"] = _skin(shapes["body"], request["skin"])
     seams = request.get("seams", {})

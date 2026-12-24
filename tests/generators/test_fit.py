@@ -255,7 +255,7 @@ def test_uneven_hood_does_not_change_the_roof(car, bumps):
 
 def measured_as_planned(made):
     request, controls = build._request(made, Path("unused"))
-    found = {k: {} for k in ("heights", "walls", "points", "pairs")}
+    found = {k: {} for k in ("heights", "walls", "depths", "points", "pairs")}
     found["skin"] = dict.fromkeys(request["skin"], 0.0)
     return found, request, controls
 

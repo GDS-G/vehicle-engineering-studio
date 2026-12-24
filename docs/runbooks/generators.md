@@ -201,7 +201,9 @@ that the view is straight. A project has no field for it yet, so only a blueprin
 A window drawn both from above and from the front or rear is cut once, as seen from the front or rear.
 Both count as the same window if they cover the same part of the glass and the narrower one has more than 60% of
 the width of the other. `concerns` names edges that differ by more than 10 mm, seen from above. In all
-three views, an outline that ends on the centre plane is a left half.
+three views, an outline that ends on the centre plane is a left half. Its ends may lie
+up to 10 mm beside the plane. Ends beside it, and sides that differ by more than 10 mm, are listed
+under `concerns`.
 
 `closed_over` in the report names hood or trunk when no opening shows at least a
 quarter of it.
@@ -387,7 +389,8 @@ beside each size.
 | Floor and wheel housings below the openings are whole | 3 mm |
 | Frame, body, panels and tyres do not touch or overlap | gap above 0 |
 | Gap between a panel and its neighbours, smallest and largest | 3 mm, 0.5 mm more or less |
-| Flange round a door opening, every 40 mm, except where an arch or a window takes it | at least 5 mm thick, and at least 10 mm thinner than the whole wall |
+| Flange round a door opening, every 40 mm, except where an arch or a window takes it | at least 5 mm thick |
+| The same flange, how deep it lies behind the skin | 20 mm, 10 mm more or less |
 | The same gap 5 mm from each corner of a panel | 3 mm, 1 mm more or less |
 | Step between a panel and its neighbours, along the lines | 0.5 mm |
 | Length, width and height | of the body together with its panels |
