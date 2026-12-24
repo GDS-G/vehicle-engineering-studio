@@ -62,6 +62,15 @@ jobs:
       - name: Use the installed program
         working-directory: apps/desktop
         run: node scripts/package-smoke.mjs $env:INSTALLED ves-desktop.exe
+      - name: Install again over it, as with a new version
+        run: |
+          $old = "$env:INSTALLED\python\of-an-older-version.txt"
+          Set-Content $old 'old'
+          $done = Start-Process $env:SETUP -ArgumentList "/S /D=$env:INSTALLED" -Wait -PassThru
+          if ($done.ExitCode) { throw "The installer ended with $($done.ExitCode)" }
+          if (Test-Path $old) { throw 'Files of the older version are still there' }
+          & "$env:INSTALLED\python\python.exe" -c 'import build123d, ves'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Uninstall, and keep the projects
         run: |
           $projects = "$env:APPDATA\studio.ves.desktop\projects"

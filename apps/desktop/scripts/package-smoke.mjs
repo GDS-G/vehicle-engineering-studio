@@ -39,13 +39,16 @@ try {
   await window.click('//button[@role="tab"][.="Jobs"]');
   await window.click('//button[.="New job"]');
   const recipe = readFileSync(path.join(repo, 'fixtures/cad/box.json'), 'utf8');
-  await window.script(`
+  const chooseRecipe = `
     const input = document.querySelector('form[aria-label="New job"] input[type=file]');
+    if (!input) return false;
     const list = new DataTransfer();
     list.items.add(new File([${JSON.stringify(recipe)}], 'box.json', { type: 'application/json' }));
     input.files = list.files;
     input.dispatchEvent(new Event('change', { bubbles: true }));
-  `);
+    return true;
+  `;
+  await until('the form for a new job', () => window.script(chooseRecipe));
   await window.click('//button[.="Start job"][not(@disabled)]');
   const row = '//table//tr[contains(.,"Build CAD part")]';
   await until('the CAD part', async () => {
