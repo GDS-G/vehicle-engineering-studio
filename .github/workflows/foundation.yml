@@ -27,7 +27,7 @@ jobs:
       - run: uv sync --locked --extra cad
       - run: uv run --locked ruff check .
       - run: uv run --locked ruff format --check .
-      - run: uv run --locked pytest --basetemp=Build/test-tmp
+      - run: uv run --locked pytest -n auto --dist worksteal --basetemp=Build/test-tmp
       - run: uv run --locked ves doctor
       - run: uv run --locked ves cad-smoke --output Build/ci-cad-smoke
       - run: uv run --locked python tools/check_contracts.py

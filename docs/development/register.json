@@ -822,7 +822,9 @@
         ".github/workflows/desktop.yml",
         ".github/workflows/blender.yml",
         "codex.md",
-        "CLAUDE.md"
+        "CLAUDE.md",
+        "pyproject.toml",
+        "uv.lock"
       ],
       "protected_paths": [],
       "next_action": "Keep shared documents and the register current, then merge to main."
@@ -1194,7 +1196,8 @@
       "integrates": [
         "VES-0026",
         "VES-0027",
-        "VES-0037"
+        "VES-0037",
+        "VES-0038"
       ],
       "active_claim": true,
       "claim_id": "CLAIM-VES-0025-CLAUDE-2026-12-23",
@@ -1732,7 +1735,10 @@
         "src/ves/graph.py",
         "tests/test_graph.py",
         ".env.example",
-        "docs/runbooks/operators.md"
+        "docs/runbooks/operators.md",
+        "src/ves/drawings.py",
+        "tests/test_drawings.py",
+        "docs/adr/011-kept-drawings.md"
       ],
       "protected_paths": [
         "uv.lock",
@@ -1783,6 +1789,47 @@
         "fixtures/kaito-lumi-planning.json"
       ],
       "next_action": "Heights from the same feature in two views, local shape from shading between them, then comparison of a shaded render with the picture to refine the CAD. Invented parts with known depth only. Rendering comes from VES-0028, picture reading from VES-0027."
+    },
+    {
+      "id": "VES-0038",
+      "title": "Vehicle build rules that the studio stores and checks",
+      "system": "generators",
+      "milestones": [
+        "M04",
+        "M05"
+      ],
+      "status": "claimed",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/generators/ves-0038-build-rules",
+      "base_branch": "claude/generators/parent",
+      "base_sha": "6b97aa2d597e87db132da9e4eed1c5c92e2ca82e",
+      "source_sha": "6b97aa2d597e87db132da9e4eed1c5c92e2ca82e",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0025",
+        "VES-0037"
+      ],
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0038-CLAUDE-2026-12-24",
+      "permitted_paths": [
+        "src/ves/buildrules/",
+        "tests/buildrules/",
+        "docs/vehicle-build-rules.md",
+        "docs/adr/012-build-rules.md"
+      ],
+      "protected_paths": [
+        "uv.lock",
+        "pyproject.toml",
+        "contracts/",
+        "src/ves/cad/",
+        "src/ves/generators/",
+        "src/ves/references/",
+        "src/ves/depth/",
+        "fixtures/kaito-lumi-planning.json"
+      ],
+      "next_action": "Rules as data with IDs, source, check and accepted deviations per vehicle; checks on finished parts; then a report in the vehicle build and access for the window and a connected AI through the core task."
     }
   ]
 }
