@@ -1,0 +1,50 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Tilted side drawings, code 272c78a, on the parent after PR 157 (371e55e): an outline can state tilt and error, the generator takes the depth out of the heights of the side view, smooths the corrected line by at most 3 mm, and names stretches that stay uncertain; a front silhouette gives the heights that are not written; side lines get more points where their sections beside the centre plane would stray; no overshoot at nose and tail. The test file is now tests/generators/test_side_tilt.py, because tests/depth has a test_tilt.py too and pytest could not collect both.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "ruff check, ruff format --check, tools/check_contracts.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "no findings"
+    },
+    {
+      "command": "pytest tests/generators, with the kernel of PR 151",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "242 passed without CAD; 14 passed with CAD, one of them a complete car from a drawing tilted by 3.5 degrees"
+    },
+    {
+      "command": "pytest --collect-only -m 'not cad' tests",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "failed with an import file mismatch before the rename, collects everything after it"
+    }
+  ],
+  "risks": [
+    "All tests with the older kernel of the generators parent were running when this was written; results go to the task log",
+    "The tilt can be stated only in a blueprint file until schema 1.6 has the fields"
+  ],
+  "next_action": "Review of the tilt pull request by VES_Foundation_Review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "f716dabb-1fb7-44f5-be5e-5f16415d420d",
+  "timestamp_utc": "2026-12-24T06:18:51.867833+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "af64c7a894e54a02763e96ea5a6a466d3cf963db",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

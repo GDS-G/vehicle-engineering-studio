@@ -1,0 +1,57 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Answers to review findings G164-1 to G164-4 on tilted side drawings, code 355dbcf: the corrected line is smoothed after every pass and a step about to be taken back is halved; lines that give no body are halved back towards the last that did, and the concern tilt-unfinished says what is missing; the underside is read in four ways and the whole stretch between them is listed; side lines without a tilt beside corrected ones are named (tilt-alone).",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "ruff check, ruff format --check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "no findings"
+    },
+    {
+      "command": "pytest tests/generators",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "249 passed without CAD, 14 with CAD, with the kernel of the generators parent"
+    },
+    {
+      "command": "complete cars from drawings tilted by 7 and 9 degrees, kernel of PR 170",
+      "result": "fail",
+      "exit_code": 0,
+      "evidence": "both are built; 9 degrees passes every check, at 7 degrees one place of the hood section is 11.3 mm off (limit 10) and is listed"
+    },
+    {
+      "command": "body from drawings tilted by 7 to 10 degrees, kernel of the generators parent",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "boolean_mismatch, the known kernel fault that PR 170 mends; 3.5, 5 and 6 degrees are built"
+    }
+  ],
+  "risks": [
+    "From about 7 degrees a complete body needs the kernel of PR 170",
+    "At 12 degrees three places are 10.8 mm off outside the listed stretches",
+    "The tilt can be stated only in a blueprint file until schema 1.6 has the fields"
+  ],
+  "next_action": "Second look at PR 164 by VES_Foundation_Review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "584f5134-3e35-4033-a64a-a4a53710d106",
+  "timestamp_utc": "2026-12-24T08:03:17.572005+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "355dbcf6dca152e87226f4a5c7561dbd89cf034e",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
