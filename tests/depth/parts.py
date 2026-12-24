@@ -340,3 +340,46 @@ def scene(boxes, tilt=None, size=2.0, seed=0, names=("top", "left", "front")):
         picture = jpeg(np.clip(picture + random.normal(0, 0.01, picture.shape), 0, 1))
         views.append(View(name, picture, size, (0.0, middle)))
     return views
+
+
+def rounded(plan, rise, size=2.0, seed=0, corner=2.0, glass=None):
+    """Top, left and front pictures of a block whose nose curves both ways, with a lamp on it.
+
+    The block is 1200 long, 800 wide and 500 high. The nose falls back by `plan` at the sides and by
+    `rise` at the bottom and the top. `corner` 2 gives a sum of both, a large one that of a box.
+    `glass` draws a lamp in the side view that ends so far behind the nose, and its brightness.
+    Returns also the exact X of the nose at places Y and Z.
+    """
+
+    def nose(y, z):
+        falls = np.abs(plan * (np.asarray(y) / 400) ** 2), np.abs(rise * (z / 250 - 1) ** 2)
+        return 600 - (np.maximum(*falls) if corner > 2 else falls[0] + falls[1])
+
+    def draw_(name, across, up, solid, lines=()):
+        columns, rows = (np.arange(-r, r, size) + size / 2 for r in (across, up))
+        c, r = np.meshgrid(columns, rows[::-1])
+        solid = solid(c, r)
+        shade = np.where(solid, 0.55, 1.0)
+        inside = ndimage.distance_transform_edt(solid) * size
+        shade[solid & (inside < 5)] = 0.2
+        if glass and name == "left":
+            behind = -c > nose(0, r + 250) - glass[0]
+            lamp_ = solid & behind & (abs(r - 90) < 70)
+            shade[lamp_ & (inside >= 5)] = glass[1]
+            shade[lamp_ & (ndimage.distance_transform_edt(lamp_) * size < 5)] = 0.2
+        for low, high in lines:
+            box = (c > low[0]) & (c < high[0]) & (r > low[1]) & (r < high[1])
+            shade[box ^ ndimage.binary_erosion(box, iterations=2)] = 0.2
+        picture = ndimage.gaussian_filter(shade, 0.8)
+        picture += np.random.default_rng(seed).normal(0, 0.01, picture.shape)
+        middle = (0.0, 0.0) if name == "top" else (0.0, 250.0)
+        return View(name, np.clip(picture, 0, 1), size, middle)
+
+    lamp = ((200, 50), (340, 130))  # Y from 200 to 340, Z from 300 to 380.
+    return nose, [
+        draw_("top", 700, 500, lambda x, y: (abs(y) < 400) & (x > -600) & (x < nose(y, 250))),
+        draw_(
+            "left", 700, 350, lambda x, z: (abs(z) < 250) & (-x > -600) & (-x < nose(0, z + 250))
+        ),
+        draw_("front", 500, 350, lambda y, z: (abs(y) < 400) & (abs(z) < 250), [lamp]),
+    ]

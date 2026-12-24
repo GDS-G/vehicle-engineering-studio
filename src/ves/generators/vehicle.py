@@ -29,9 +29,10 @@ from ves.generators.blueprint import (
     find_conflicts,
 )
 from ves.generators.build import GeneratorError
+from ves.generators.curves import built_line
 from ves.generators.export import ASSEMBLY, GLB, export
-from ves.generators.outlines import OUTSIDE
-from ves.outline import Outline, curve, half_widths
+from ves.generators.outlines import OUTSIDE, side_runs
+from ves.outline import Outline, half_widths
 
 REPORT_VERSION = "ves.generators.vehicle-report.v1"
 SUMMARY_BYTES = 200_000  # The job keeps at most 256 KB.
@@ -206,7 +207,7 @@ def project_blueprint(spec: VehicleSpec, outlines: list[Outline], slug: str) -> 
     silhouettes = {o.view: o for _, o in used if o.use == "silhouette"}
     ring = None
     if (side := silhouettes.get("side")) is not None:
-        ring = curve(side.points, True, side.corners)[:-1]
+        ring = [p for run in side_runs(side).runs for p in built_line(run)]
     half = (spec.wheelbase_mm or 0.0) / 2
 
     sizes = {name: getattr(spec, field, None) for name, (field, _) in SIZES.items()}
@@ -465,7 +466,7 @@ def _other_gaps(blueprint: Blueprint) -> list[Item]:
     if blueprint.construction is None:
         return items + _missing("frame", "frame", ["construction"])
     if blueprint.construction == "ladder":
-        return items + _missing("frame", "frame", ["rail_path"] if not blueprint.rail_path else [])
+        return items
     return items + _missing("frame", "frame", wheels)
 
 
@@ -629,7 +630,9 @@ def _views(blueprint: Blueprint, record: dict) -> list[dict]:
     for name, line in blueprint.outlines.items():
         if line.use not in ("silhouette", "section"):
             continue
-        label = f"body: distance to the {name if line.use == 'section' else line.view} outline"
+        label = (
+            f"body: distance to the {name if line.view in ('front', 'rear') else line.view} outline"
+        )
         average, largest = (checks.get(f"{label}, {w}", {}) for w in ("average", "largest"))
         shown = average or checks.get(label, {})
         total, measured = shown.get("places"), shown.get("places_measured", 0)
@@ -704,7 +707,7 @@ def _report(blueprint: Blueprint, record: dict) -> dict:
             f"{_number(m['drawn_mm'] + shift)} mm, moved to {_number(m['used_mm'] + shift)} mm "
             f"to meet the written {size} (scale {m['scale']:.4f})"
         )
-        field = PLAN if m["view"] == "plan" else SIDE
+        field = {"plan": PLAN, "side": SIDE}.get(m["view"])
         changed.append(_item("moved_to_written_size", text, field, "body").model_dump())
     assumed = _measured_items(blueprint) + _assumption_items(record["parts"])
     return {
@@ -718,6 +721,7 @@ def _report(blueprint: Blueprint, record: dict) -> dict:
         "assumptions": [i.model_dump() for i in assumed],
         "changed": changed,
         "conflicts": [_conflict_item(Conflict(**c)).model_dump() for c in record["conflicts"]],
+        "concerns": record["concerns"],
         "views": _views(blueprint, record),
         "files": {
             "assembly": None,
@@ -736,7 +740,7 @@ def summary(report: dict) -> dict:
     rank = {"fail": 0, "not_measured": 1, "pass": 2}
     found["checks"] = sorted(found["checks"], key=lambda c: rank[c["result"]])
     found["shortened"] = {}
-    for key in ("assumptions", "changed", "conflicts", "left_out", "checks"):
+    for key in ("assumptions", "changed", "conflicts", "left_out", "checks", "concerns"):
         size = len(json.dumps(found))  # As the job writes it, with escaped letters.
         if size <= SUMMARY_BYTES:
             break

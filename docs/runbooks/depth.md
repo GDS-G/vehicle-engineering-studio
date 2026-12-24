@@ -245,6 +245,62 @@ each other, such as two parts that meet. `error_mm` also holds the disagreement 
 or a pressed square. `straightened` means that an edge lies on the smooth course too, so the line was
 laid there. Otherwise it was left as found. Compare both kinds with the picture.
 
+#### Nose and tail
+
+A nose curves both across and upward. The side view shows only how far it reaches at each height, the top
+view only how far at each place across. Each alone puts a lamp at the corner too far out. So mark a
+line on the nose or tail in `front` or `rear` and give **both** depths for the same side:
+
+```json
+{"name": "lamp-left", "view": "front", "means": "edge of the lamp", "source": "Marked by an AI",
+ "outline": [[540, 300], [610, 296], [612, 338], [541, 340]],
+ "depths": [{"side": "outside", "view": "left", "points": [[96, 290], [93, 315], [94, 345]]},
+            {"side": "outside", "view": "top", "points": [[1130, 260], [1118, 215], [1096, 180]]}]}
+```
+
+- Both lines follow the outer edge of the vehicle, over the same heights and the same places across as the line
+  itself. Nothing but paper may lie farther out (`outermost`). The back edge of a lamp is not the outer
+  edge, even if its glass is white: then there are no `lines`, and the view is in `concerns` as `inner`.
+- The place is that on the outer skin. A lamp or a grille that lies deeper looks the same in both views, so its
+  depth needs a cut or a written value.
+- A top view of another design cannot be told from a stronger curve. Use pictures of one design only.
+- `lines` of the step then holds its points in three directions, with the error of each depth. Use them before
+  `profile`. What the top view falls back from the tip is taken off what the side view shows.
+- Two views do not show how a surface runs at a corner: like a box, or round. `corner_mm` is the part of the
+  error from that. Above 10 mm the step is in `concerns` as `corner`.
+- With only one of the two the depth is that of the outermost place: `outermost`.
+- It works for a door or fender as well, with `front` and `top`. The tip is then the widest place, without
+  mirrors: they must not be the outer edge in either view.
+- Heights from the rear view need details that check them, see above.
+
+#### Stretched pictures
+
+Each picture is stretched to the written sizes. If it was drawn too narrow, or its ends were read at the
+wrong edges, places along (X) or across (Y) the vehicle may be off, most of all far from the middle: a top view
+drawn 10 % too narrow by 50 mm at 0.5 m. The tool cannot tell which of the two it is, so it states the error.
+**That error is an estimate from the ends and the stations, not a limit.** If a drawing is uneven between them,
+nothing in the picture shows it, and the error can even be 0 there.
+
+- `stretch_mm` of a surface of a step is part of its `error_mm`. For the outline of a step and for a ridge
+  it stands apart, because it is no error of heights. A mark has `x_error_mm` and `y_error_mm`, and `x_view`
+  and `y_view` name the view that shows the place.
+- More than 10 mm is in `concerns` with the reason `stretched`, once for each direction (`stretch_along`).
+- **Take widths from the front view wherever it shows the detail.** Give a step a line there in `depths`, also
+  if the top view has one. If both are clear, `second_to` of the other surface names the view that counts:
+  `front`, or else the one with the smallest error. If that view covers only a part of the outline, the other
+  one still gives the rest: `alone` is that share, and the concern stays. If they differ by more than their errors, the step
+  is a `conflict`.
+- The line of a mark in `front` does not measure a width: its ends are those of the rough mark. So the place
+  of a mark comes from its outline in the top view, if there is one.
+- `stations` keep the places near them safe. Without any, the middle of the vehicle counts as safe.
+- Stations also show that a drawing is uneven, such as a nose drawn longer than the space between the axles.
+  Then places halfway between an axle and the end are the least certain. The ends are safe if the whole length fits.
+- A wrong `mm_per_pixel` of the top view changes both axes alike and is no stretch. In the other views it
+  counts as one, because a tilt changes the height by itself. So give their true scale.
+- If the two axes of the top view do not fit each other, only one of them gets most of the error: the one that is
+  farther from the stated `mm_per_pixel`. If that was taken from the wrong axis, the error is at the wrong one.
+- Heights are not covered here, see tilt.
+
 ### Ridges and pressed beads
 
 ```json
@@ -283,6 +339,10 @@ which it can lie at all. Do not put it on the nearest surface.
 | `far_side` | The mark lies on the outline of the far side; mark the edge of the near side |
 | `tilt` | The mark is in `left_out`: check whether both lines mean one edge. Otherwise the view is probably tilted: add marks, or a line in the front view |
 | `unchecked` | The height rests on a rear view, or on a side view whose tilt nothing checks: add marks that another view shows too. Or the mark does not fit the other details in the rear view |
+| `stretched` | The place may be off by `stretch_mm`: mark the edge in the front view, or give a station |
+| `outermost` | Give the depth from the second view too, see nose and tail |
+| `inner` | The line lies within the vehicle in this view: mark the outer edge beside the paper |
+| `corner` | Look at how round the corner is, or take the depth from a cut or a written value |
 | `conflict` | `shown_mm` is what this view gives, `preferred_mm` what the front view gives |
 | `unknown_direction`, `unknown_height` | A person decides whether a ridge is raised, and how high |
 | the others | As for `status` and `open` above |

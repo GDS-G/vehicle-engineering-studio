@@ -2,14 +2,18 @@
 
 import copy
 import json
+import math
 from pathlib import Path
 
 import pytest
+from project import project_outlines, specification
 
-from ves.generators import build
+from ves.generators import build, outlines
 from ves.generators.blueprint import Blueprint, drawn_sizes
 from ves.generators.curves import built_line
 from ves.generators.fit import fitted
+from ves.generators.vehicle import project_blueprint
+from ves.outline import curve
 
 FIXTURE = Path(__file__).resolve().parents[2] / "fixtures/generators/invented-traced-sedan.json"
 
@@ -142,3 +146,216 @@ def test_solid_from_drawings_of_the_wrong_size_meets_the_written_sizes(car, tmp_
         assert found["expected"] == size and found["tolerance"] == 1.0
         assert found["result"] == "pass", found
     assert [c for c in report["checks"] if c["result"] == "fail"] == []
+
+
+def with_a_waist(car):
+    """The plan outline is 4% narrower beside the cabin. The view from the front shows no such
+    thing, because the cabin keeps its width there."""
+    [plan] = [
+        v for v in car["outlines"].values() if (v["use"], v["view"]) == ("silhouette", "plan")
+    ]
+    plan["points"] = [
+        [x, y * (1 - 0.04 * math.exp(-(((x + 1500) / 500) ** 2)))] for x, y in plan["points"]
+    ]
+    seen = {k: v for k, v in car["outlines"]["cabin"].items() if k != "x"}
+    return seen | {"use": "silhouette", "view": "front"}
+
+
+def half_widths_seen(made):
+    traced = made.body.traced
+    heights = [traced.low + 60 + 50 * i for i in range(24)]
+    return {
+        z: max(traced.wanted(x, z) for x in traced.xs if traced.top(x) > z)
+        for z in heights
+        if z < traced.face.reach
+    }
+
+
+def test_cabin_is_not_narrower_where_the_plan_has_a_waist(car):
+    before = build.plan(Blueprint.model_validate(car)).body.traced
+    with_a_waist(car)
+    after = build.plan(Blueprint.model_validate(car)).body.traced
+    [station] = [w.x for w in before.walls if w.reach > before.belt + 100]
+    high = before.belt + 250
+    assert after.wanted(station, high) == pytest.approx(before.wanted(station, high), abs=2)
+    assert after.wanted(station, 700) < 0.97 * before.wanted(station, 700)
+
+
+@pytest.mark.parametrize("scale", [1.0, 0.9, 1.1])
+def test_body_fills_the_front_view_and_stays_in_it(car, scale):
+    """Whatever the sections say: here they are drawn too narrow or too wide above the belt."""
+    seen = with_a_waist(car)
+    car["outlines"]["from-the-front"] = seen
+    cabin = car["outlines"]["cabin"]
+    cabin["points"] = [[y * scale if z > 1000 else y, z] for y, z in cabin["points"]]
+    made = build.plan(Blueprint.model_validate(car))
+    face = made.body.traced.face
+    for z, half in half_widths_seen(made).items():
+        assert half == pytest.approx(face.half(z), abs=3), z
+    corrected = {a.name for a in made.inputs["body"].assumptions}
+    assert ("width_corrected_to_the_front_view" in corrected) or scale == 1.0
+
+
+def test_front_view_alone_gives_the_shape_of_the_cabin(car):
+    seen = with_a_waist(car)
+    car["outlines"] = {k: v for k, v in car["outlines"].items() if v["use"] != "section"}
+    car["outlines"]["from-the-front"] = seen
+    made = build.plan(Blueprint.model_validate(car))
+    assumed = {a.name: a.value for a in made.inputs["body"].assumptions}
+    assert "from-the-front" in assumed["section"]
+
+
+def test_bulge_anywhere_is_seen_from_the_front(car):
+    car["outlines"]["from-the-front"] = with_a_waist(car)
+    made = build.plan(Blueprint.model_validate(car))
+    right = {name: p.drawn for name, p in build._seen_places(made).items()}
+    checks = build._seen_checks(made, right)
+    assert [c["result"] for c in checks] == ["pass", "pass"]
+    [name] = [n for n, p in build._seen_places(made).items() if not p.up and 700 < p.at < 730][:1]
+    [worst] = [
+        c
+        for c in build._seen_checks(made, right | {name: right[name] + 40})
+        if "largest" in c["check"]
+    ]
+    assert worst["result"] == "fail" and worst["body_is"] and worst["at"][0] is None
+
+
+@pytest.mark.cad
+def test_built_body_agrees_with_the_view_from_the_front(car, tmp_path):
+    pytest.importorskip("build123d")
+    car["outlines"]["from-the-front"] = with_a_waist(car)
+    report = build.build(Blueprint.model_validate(car), tmp_path / "car", 900)
+    checks = {c["check"]: c for c in report["checks"]}
+    largest = checks["body: distance to the from-the-front outline, largest"]
+    assert largest["result"] == "pass", largest
+    assert largest["places_measured"] > 0.8 * largest["places"]
+    assert [c for c in report["checks"] if c["result"] == "fail"] == []
+
+
+@pytest.mark.parametrize("bumps", [1, 4, 12])
+def test_uneven_hood_does_not_change_the_roof(car, bumps):
+    """Skin and roof are made from the same slices, however many points the hood needs."""
+    smooth = build.plan(Blueprint.model_validate(car))
+    [line] = [
+        v for v in car["outlines"].values() if (v["use"], v["view"]) == ("silhouette", "side")
+    ]
+    hood = [i for i, (x, z) in enumerate(line["points"]) if -200 < x < 850 and z > 600]
+    for i in hood[:: max(1, len(hood) // bumps)][:bumps]:
+        line["points"][i][1] += 3
+    uneven = build.plan(Blueprint.model_validate(car))
+    lofts = [{s["id"]: s for s in m.recipes["body"]["steps"]} for m in (smooth, uneven)]
+    a, b = (len(found["skin-side"]["sections"]) for found in lofts)
+    assert a == b == 17
+    assert lofts[0]["skin-width"] == lofts[1]["skin-width"]
+    before, after = smooth.body.traced, uneven.body.traced
+    for x in (-600, -300, 0, 300):
+        for y in (0, 300, 550):
+            assert after.upper(x, y) == pytest.approx(before.upper(x, y), abs=0.2)
+
+
+def measured_as_planned(made):
+    request, controls = build._request(made, Path("unused"))
+    found = {k: {} for k in ("heights", "walls", "points", "pairs")}
+    found["skin"] = dict.fromkeys(request["skin"], 0.0)
+    return found, request, controls
+
+
+def test_section_that_nobody_traced_is_compared_and_never_fails(car):
+    car["outlines"]["hood"]["basis"] = "proposed"
+    made = build.plan(Blueprint.model_validate(car))
+    found, request, controls = measured_as_planned(made)
+    found["skin"] |= {k: 54.0 for k in found["skin"] if k.startswith("outline hood")}
+    marked = [c for c in build._fit_checks(made, found, request, controls) if "hood" in c["check"]]
+    assert marked and all(c["only_compared"] for c in marked)
+    car["outlines"]["hood"]["basis"] = "traced"
+    made = build.plan(Blueprint.model_validate(car))
+    checks = build._fit_checks(made, found, request, controls)
+    assert any(c["result"] == "fail" and "only_compared" not in c for c in checks)
+
+
+def test_deck_falls_to_its_edge_where_the_body_is_narrower_than_its_section(car):
+    """The body is 6% narrower at the trunk than the section drawn there, and so is its deck."""
+    hood = car["outlines"]["hood"]
+    points = [[y, 1.08 * z] for y, z in hood["points"]]
+    car["outlines"]["trunk"] = hood | {"x": -3400.0, "points": points}
+    traced = build.plan(Blueprint.model_validate(car)).body.traced
+    deck = traced.walls[0]
+    assert deck.share < 0.97
+    edge = deck.edge * deck.share
+    assert traced.fall(deck.x, edge) == pytest.approx(deck.drop, abs=1)
+
+
+def clicked(points, count):
+    """The points a person would click: always the one furthest from the line so far."""
+    points = [tuple(p) for p in points]
+    far = max(range(len(points)), key=lambda i: math.dist(points[i], points[0]))
+    chosen = [0, far]
+    while len(chosen) < count:
+        best = (0.0, 0)
+        for a, b in zip(chosen, [*chosen[1:], len(points)], strict=True):
+            start, end = points[a], points[b % len(points)]
+            size = math.dist(start, end)
+            for i in range(a + 1, b):
+                x, z = points[i][0] - start[0], points[i][1] - start[1]
+                away = abs(x * (end[1] - start[1]) - z * (end[0] - start[0])) / size
+                best = max(best, (away, i))
+        chosen = sorted([*chosen, best[1]])
+    return [points[i] for i in chosen]
+
+
+@pytest.mark.parametrize("count", [12, 15, 20, 30])
+def test_a_few_clicked_points_without_corners_make_a_body_of_the_written_size(count):
+    side = next(o for o in project_outlines() if o.slug == "side")
+    points = clicked(side.points[:-1] if side.points[0] == side.points[-1] else side.points, count)
+    line = side.model_copy(update={"points": points, "corners": []})
+    others = [o for o in project_outlines() if o.slug != "side"]
+    found = project_blueprint(
+        specification(tyre_diameter_mm=670.0, tyre_width_mm=225.0), [line, *others], "clicked"
+    )
+    made = build.plan(found)
+    assert made.failed == {}
+    shape = made.body.traced
+    assert (shape.nose, shape.tail) == pytest.approx((2325, -2455), abs=0.2)
+    assert shape.high == pytest.approx(1440, abs=0.2)
+    assert shape.low >= min(z for _, z in points) - outlines.DIP_MM - 1
+    # Above the underside the body follows the smooth line through the clicked points.
+    seen = curve(shape.ring, True, [])
+    built = [p for run in shape.fine for p in run[:-1]]
+    for x, z in seen:
+        if z > 400 and -2300 < x < 2200:
+            assert outlines.clearance((x, z), built) < 3
+
+
+def test_rails_end_ahead_of_a_bumper_that_slants_in_below(car):
+    """Only the lower corner of the rear is cut away, by up to 200 mm."""
+
+    def stern(data):
+        made = build.plan(Blueprint.model_validate(data))
+        rail = next(s for s in made.recipes["frame"]["steps"] if s["id"] == "rear-rail-left")
+        return made, rail
+
+    _, usual = stern(car)
+    points = car["outlines"]["side"]["points"]
+    tail = min(x for x, _ in points)
+    for p in points:
+        if p[0] < tail + 900 and p[1] < 600:
+            p[0] += 200 * (600 - p[1]) / 450 * (1 - (p[0] - tail) / 900)
+    made, short = stern(car)
+    assert usual != short
+    shape = made.body.traced
+    ends = [
+        a for a in made.record()["parts"]["frame"]["assumptions"] if a["name"] == "structure_ends"
+    ]
+    assert ends and shape.tail + 260 < float(ends[0]["value"].split()[2])
+
+
+def test_roof_hangs_from_the_highest_place_of_a_shaky_section(car):
+    """Drawn 3 mm higher beside the middle, the roof still ends at the written height."""
+    points = car["outlines"]["cabin"]["points"]
+    for p in points:
+        if 60 < p[0] < 250 and p[1] > 1300:
+            p[1] += 3
+    traced = build.plan(Blueprint.model_validate(car)).body.traced
+    x = car["outlines"]["cabin"]["x"] + 2790 / 2
+    heights = [traced.upper(x, 20.0 * i) for i in range(30)]
+    assert max(heights) == pytest.approx(traced.top(x), abs=0.1)

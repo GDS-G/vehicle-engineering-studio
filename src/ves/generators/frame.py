@@ -18,8 +18,10 @@ from ves.generators.body import (
 )
 from ves.generators.curves import interpolate, running_median, spread
 from ves.generators.inputs import Inputs, MissingInput
+from ves.generators.ladder import members, rail_points, rail_size
 
 BITE = 2.5  # Joined parts reach this far into each other, half a tube wall.
+TUNNEL_SHARE = 0.24  # Half the tunnel, of the floor from the centre plane to the wheel housing.
 RAIL_TOLERANCE = 0.5  # Largest distance in y or z between a built rail and its smoothed line.
 
 
@@ -45,12 +47,9 @@ def recipe_steps(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
 
 
 def _ladder(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
-    path = inputs.blueprint.rail_path
-    if path is None:
-        raise MissingInput("ladder-frame", ["rail_path"])
-    width, height = inputs.require("ladder-frame", "rail_width", "rail_height")
+    points = rail_points(inputs)
+    width, height = rail_size(inputs)
     wall = inputs.assume("rail_wall", 5.0, DESIGN)
-    points = path.points[::-1]
     xs = [p[0] for p in points]
     # Brackets hide the rail edge in places and make a traced line jump sideways. Resample evenly,
     # drop the jumps, then keep the ends where they are.
@@ -103,9 +102,7 @@ def _ladder(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
                     sections.append(steps.section(profile, x))
                 made.append({"op": "loft", "id": name, "sections": sections, "ruled": True})
                 (hollows if part == "bore" else joined).append(name)
-    cross = [m for m in inputs.blueprint.members if m.kind == "crossmember"]
-    if not cross:
-        inputs.skip("crossmembers", ["members"])
+    cross = members(inputs, "crossmember", points)
     inputs.assume(
         "crossmember_section", "open channel, 5 mm wall, 60% of rail height", DESIGN, "text"
     )
@@ -138,9 +135,7 @@ def _ladder(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
             half += min(lean, width / 2)
         made.append(steps.along_y(f"cross-{i}", channel, -half, half))
         joined.append(f"cross-{i}")
-    mounts = [m for m in inputs.blueprint.members if m.kind == "body_mount"]
-    if not mounts:
-        inputs.skip("body-mounts", ["members"])
+    mounts = members(inputs, "body_mount", points)
     top = rail_top(inputs)
     inputs.assume("mount_pad", "70 mm pad, 15 mm above the rail", DESIGN, "text")
     for i, member in enumerate(mounts, 1):
@@ -253,7 +248,13 @@ def _unibody(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
         # Where the underside rises towards a bumper, the rails end ahead of its lip.
         rear_lip, _ = body.traced.ends_at(inside, raised + BITE - 100)
         _, front_lip = body.traced.ends_at(inside, front_z - 50)
-        ends = max(stern, rear_lip + gap + 20), min(prow, front_lip - gap - 20)
+        # A bumper that slants in below also leaves less room, most of all at the outer corner.
+        behind = body.traced.rear_room(inside, raised + BITE - 100, raised + BITE)
+        ahead = body.traced.front_room(inside, front_z - 50, front_z + 50)
+        ends = (
+            max(stern, rear_lip + gap + 20, behind + gap),
+            min(prow, front_lip - gap - 20, ahead - gap),
+        )
         if ends != (stern, prow):
             stern, prow = ends
             inputs.assume(
@@ -377,8 +378,10 @@ def _unibody(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
         marks[f"sill-bottom@{x:.0f}"] = (x, wide - sill_width / 2, bottom)
         marks[f"sill-hollow@{x:.0f}"] = (x, wide - sheet, (bottom + crest) / 2)
     # No place on the floor is farther than 150 mm from a mark in x or in y.
-    tunnel = inputs.find("tunnel_half_width")
-    middle = tunnel + sheet + 15 if tunnel is not None and tunnel <= inside - 60 else 0.0
+    tunnel = inputs.get(
+        "tunnel_half_width", round(TUNNEL_SHARE * inside), "A usual share of the floor's width"
+    )
+    middle = tunnel + sheet + 15 if tunnel <= inside - 60 else 0.0
     for x in spread(bulkhead - 40, kick + 40, 300, 3, 20):
         for y in spread(middle, 0.98 * inside, 300, 2, 10):
             marks[f"floor@{x:.0f}, {y:.0f}"] = (x, y, floor)
@@ -404,9 +407,7 @@ def _unibody(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
             marks[f"{name}-outside@{x:.0f}"] = (x, centre + rail_w / 2, z)
             marks[f"{name}-hollow@{x:.0f}"] = (x, centre + rail_w / 2 - sheet, z)
 
-    if tunnel is None:
-        inputs.skip("tunnel", ["tunnel_half_width"])
-    elif tunnel > inside - 60:
+    if tunnel > inside - 60:
         inputs.skip("tunnel", ["a tunnel_half_width that fits between the wheels"])
     else:
         rise = inputs.assume("tunnel_height", 140.0, SHAPE)
