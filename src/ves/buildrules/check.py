@@ -10,6 +10,7 @@ import hashlib
 import math
 import tempfile
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -22,18 +23,34 @@ from .subject import Subject
 
 TIMEOUT_S = 1800.0
 # Which kind of place a check looks at. Those that are not here look at whole parts.
-PLACES = {"free_opening": "opening", "no_way_through": "pillar"}
+PLACES = {
+    "free_opening": "opening",
+    "no_way_through": "pillar",
+    "seam_width": "seam",
+    "smooth_edge": "seam",
+    "bends_one_way": "edge",
+    "falls_between": "slope",
+    "ledge_width": "ledge",
+}
 READY = {*PLACES, "no_shared_volume", "valid_solid"}
 MOST = 500  # Findings of one rule in a report. A build has at most as many parts.
-MISSING = {"opening": "The build states no opening", "pillar": "The build states no pillar"}
+
+
+def _silent(step: str, done: int, total: int) -> None:
+    """Nobody follows the progress."""
 
 
 def check_build(
-    subject: Subject, folder: Path, book: Book | None = None, timeout_s: float = TIMEOUT_S
+    subject: Subject,
+    folder: Path,
+    book: Book | None = None,
+    timeout_s: float = TIMEOUT_S,
+    progress: Callable[[str, int, int], None] = _silent,
 ) -> RuleReport:
     """`folder` holds the files of the parts. Raises CadError if the kernel process fails."""
     book, folder = book or Book(), Path(folder)
     rules = present(book)
+    progress("Reading the parts", 0, 2)
     wrong, files = {}, {}
     for part in subject.parts:
         path = folder / part.file
@@ -55,7 +72,7 @@ def check_build(
         kind = PLACES.get(rule.check.kind)
         places = [p for p in subject.places if p.kind == kind]
         if kind and not places:
-            reason = MISSING[kind]
+            reason = f"The build states no {kind}"
             findings[rule.rule_id] = [Finding(status="not_checked", reason=reason)]
             continue
         asked.append(
@@ -74,10 +91,12 @@ def check_build(
         "asked": asked,
     }
     if asked:
+        progress("Measuring the parts", 1, 2)
         with tempfile.TemporaryDirectory(prefix="ves-rules-", ignore_cleanup_errors=True) as name:
             made = run_worker("ves.buildrules.kernel", "rules", request, Path(name), timeout_s)
         for rule_id, found in made["findings"].items():
             findings[rule_id] = shortened(read(found))
+    progress("Done", 2, 2)
     parts = [CheckedPart(name=p.name, role=p.role, sha256=p.sha256) for p in subject.parts]
     return make_report(subject.vehicle, parts, rules, findings, accepted(book, subject.vehicle))
 

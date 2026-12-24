@@ -177,7 +177,8 @@ def test_what_cannot_be_measured_is_named_and_the_rest_goes_on(tmp_path):
     assert "not the one" in reasons["other"]
     assert found["B6"].findings[0].reason == "The build states no opening"
     assert found["B7"].findings[0].reason == "The build states no pillar"
-    assert found["S1"].findings[0].reason == "The studio cannot check this yet"
+    assert found["S1"].findings[0].reason == "The build states no seam"
+    assert found["B8"].findings[0].reason == "The studio cannot check this yet"
 
 
 @cad

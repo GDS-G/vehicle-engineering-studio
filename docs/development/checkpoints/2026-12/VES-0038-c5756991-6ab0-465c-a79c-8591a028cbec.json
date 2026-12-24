@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0038",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "PR 210: the five findings of the review at 0debf05 are fixed (R210-1 to R210-5). A dent of S2 that disappears from another side is not checked instead of not met; the limit is unchanged. A stretch of a seam is known by its middle and length (new optional field middle_mm). Short facets show as kinks. The ledge has a stated depth below the cut.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md",
+    "docs/vehicle-build-rules.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/buildrules",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "83 on Linux; with each of the five fixes switched off, a test fails"
+    }
+  ],
+  "risks": [
+    "Tried on invented parts only, not on a real vehicle.",
+    "Not run on Windows yet; CI does.",
+    "On a curved skin a true shallow dent can also be not checked, until ves.cad measures bends in the skin itself.",
+    "B3 and B4 stay not checked where no limit is decided.",
+    "A real assembly of 47 parts took about 33 minutes for S5, S6 and B6; shortening this is the next work.",
+    "The contract file has to be regenerated once Finding and Deviation are in it."
+  ],
+  "next_action": "Retest by the reviewer, CI, merge by the lead. Then the run time of S5 and S6.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "c5756991-6ab0-465c-a79c-8591a028cbec",
+  "timestamp_utc": "2026-12-24T19:52:34.259687+00:00",
+  "branch": "claude/generators/ves-0038-build-rules",
+  "source_sha": "9f16ae3866653c7cac59a448cf0b232cee0ad99d",
+  "base_sha": "6b97aa2d597e87db132da9e4eed1c5c92e2ca82e",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
