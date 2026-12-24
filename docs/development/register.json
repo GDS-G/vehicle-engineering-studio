@@ -1229,9 +1229,7 @@
         "src/ves/generators/",
         "tests/generators/",
         "docs/runbooks/generators.md",
-        "fixtures/generators/",
-        "src/ves/outline.py",
-        "tests/test_outline.py"
+        "fixtures/generators/"
       ],
       "protected_paths": [
         "uv.lock",
@@ -1728,7 +1726,9 @@
         "src/ves/graph.py",
         "tests/test_graph.py",
         ".env.example",
-        "contracts/foundation-v1.json"
+        "contracts/foundation-v1.json",
+        "src/ves/outline.py",
+        "tests/test_outline.py"
       ],
       "protected_paths": [
         "uv.lock",
