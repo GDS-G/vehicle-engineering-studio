@@ -79,6 +79,11 @@ class BodyShape:
     uneven: dict[str, float] = field(default_factory=dict)  # Openings traced across the centre.
     # Openings drawn in two views: the largest distance between both edges, and where that is.
     apart: dict[str, tuple[float, tuple[float, float, float]]] = field(default_factory=dict)
+    # Openings in the tail that were joined to one from above: its name, the width of the bar left
+    # out, how much wider the opening in the tail is on each side, and where.
+    bars: dict[str, tuple[str, float, float, tuple[float, float, float]]] = field(
+        default_factory=dict
+    )
     inside: dict[str, tuple[float, float, float]] = field(
         default_factory=dict
     )  # Places on floor and wheel housings that an opening from above must leave alone.

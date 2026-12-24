@@ -171,12 +171,14 @@ report has a line saying that the two are one opening, with the largest sideways
 their edges.
 
 A trunk open from above and an opening in the tail with less than 250 mm of skin between them are one
-opening down to the rear sill: that bar is left out and listed as `..._joined`. It stays when the
-opening in the tail has less than 60% of the width of the trunk.
+opening down to the rear sill: the skin straight above the upper edge of the opening in the tail is left
+out. It is listed as `..._joined` and in `concerns`. It stays when that upper edge has less than
+60% of the width of the trunk, or when the opening is less high than the skin above it, like a strip of lamps.
 
 A window drawn both from above and from the front or rear is cut once, as seen from the front or rear.
-`concerns` names edges that differ by more than 10 mm between the views. In all three views, an outline
-that ends on the centre plane is a left half.
+Both count as the same window if they cover the same part of the glass and the narrower one has more than 60% of
+the width of the other. `concerns` names edges that differ by more than 10 mm, seen from above. In all
+three views, an outline that ends on the centre plane is a left half.
 
 `closed_over` in the report names hood or trunk when no opening shows at least a
 quarter of it.

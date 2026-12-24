@@ -1143,11 +1143,50 @@ def _covers(cut: Cut, glass: Line) -> bool:
     return shared > 0.75 * (front - rear) and cut.rear < foot - 50 < cut.front
 
 
-def _drawn_twice(cut: Cut, glass: Line) -> bool:
+def _span(ring: list[Flat], axis: int) -> float:
+    """How wide an opening is with its mirror image, if it was drawn on one side alone."""
+    low, high = min(p[axis] for p in ring), max(p[axis] for p in ring)
+    return high - low if low < 0 < high else 2 * max(high, -low)
+
+
+def _drawn_twice(cut: Cut, glass: Line, window: list[Flat]) -> bool:
     """Whether an opening from above is the window itself, drawn a second time."""
     rear, front = sorted(p[0] for p in glass)
     shared = min(cut.front, front) - max(cut.rear, rear)
-    return shared > 0.75 * (cut.front - cut.rear) and shared > 0.5 * (front - rear)
+    along = shared > 0.75 * (cut.front - cut.rear) and shared > 0.4 * (front - rear)
+    wide = sorted((_span(cut.ring, 1), _span(window, 0)))
+    return along and wide[0] > 0.6 * wide[1]
+
+
+def _dense(ring: list[Flat], step: float = 20.0) -> list[Flat]:
+    """A closed outline with more points on its straight pieces."""
+    found = []
+    for a, b in zip(ring, ring[1:] + ring[:1], strict=True):
+        count = max(1, math.ceil(math.dist(a, b) / step))
+        found += [
+            (a[0] + (b[0] - a[0]) * i / count, a[1] + (b[1] - a[1]) * i / count)
+            for i in range(count)
+        ]
+    return found
+
+
+def _twins_apart(traced: Traced, glass: Line, points: list[Flat], cut: Cut) -> tuple[float, Place]:
+    """Largest distance, seen from above, between a window (y, z) and the same one from above."""
+    (foot, _), (head, _) = glass
+    end = head + math.copysign(150, head - foot)  # The cut runs on into the roof.
+    places = [foot + (end - foot) * i / 200 for i in range(201)]
+    seen = []
+    for y, z in _dense(points):
+        # Where the glass has this height at this distance from the centre plane.
+        seen.append((min(places, key=lambda x, y=y, z=z: abs(traced.upper(x, abs(y)) - z)), y))
+    found = (0.0, (foot, 0.0, traced.top(foot)))
+    for line, other in ((seen, cut.ring), (_dense(cut.ring), seen)):
+        for p in line:
+            off = _nearest(p, [*other, other[0]])[0]
+            if off > found[0]:
+                x = min(max(p[0], traced.tail + 20), traced.nose - 20)
+                found = off, (p[0], p[1], traced.upper(x, abs(p[1])))
+    return found
 
 
 def _apart(traced: Traced, glass: Line, points: list[Flat], cut: Cut) -> tuple[float, Place]:
@@ -1248,12 +1287,16 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
         glazed["front"] = body.windshield
     if body.backlight:
         glazed["rear"] = body.backlight
-    drawn = {
-        line.view
-        for _, line in openings
-        if line.view in glazed
-        and math.fsum(p[1] for p in line.points) / len(line.points) > glazed[line.view][0][1]
-    }
+    drawn = {}
+    for name, line in openings:
+        ring = [tuple(p) for p in line.points]
+        a, b = (math.fsum(p[i] for p in ring) / len(ring) for i in (0, 1))
+        if (
+            line.view in glazed
+            and b > glazed[line.view][0][1]
+            and _on_body(traced, line.view, a, b)
+        ):
+            drawn[name] = line.view, ring
     # Those from above come first, because one of them can take the place of the rear window.
     for name, line in sorted(openings, key=lambda item: (item[1].view != "plan", item[0])):
         points = opening_line(line)
@@ -1275,7 +1318,9 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
         elif line.view == "plan":
             xs = [p[0] for p in points]
             seen = Cut("plan", points, min(xs), max(xs), step)
-            same = [v for v in sorted(drawn) if _drawn_twice(seen, glazed[v])]
+            same = [
+                n for n, (v, ring) in sorted(drawn.items()) if _drawn_twice(seen, glazed[v], ring)
+            ]
             if same:  # The view from the front or rear gives the edge of the glass.
                 twice.append((same[0], seen))
                 continue
@@ -1296,13 +1341,16 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
             if window and not front and whole_rear:
                 _confirm(inputs, body, step, points, whole_rear)
                 continue
-            for seen in [c for v, c in twice if v == line.view and window]:
-                off = body.apart[seen.name] = _apart(traced, glass, points, seen)
+            for seen in [c for n, c in twice if n == name]:
+                whole = _both_halves(points) or points
+                if min(p[0] for p in whole) >= 0:  # The other half is a window of its own.
+                    whole = [*whole, *((-y, z) for y, z in reversed(whole))]
+                off = body.apart[seen.name] = _twins_apart(traced, glass, whole, seen)
                 inputs.assume(
                     f"{seen.name}_same_as",
                     round(off[0], 1),
                     f"It is the same window as {step}, which counts, so it is not cut again; the "
-                    "value is the largest sideways distance between the two edges",
+                    "value is the largest distance between the two edges, seen from above",
                 )
             stop = glass[1][0] - sign * 150 if window else place - sign * 300
             if window:
@@ -1346,11 +1394,36 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
     return made, views, alone
 
 
+def _upper_edge(ring: list[Flat]) -> list[Flat]:
+    """The right half of the upper edge of an opening (y, z), from the middle until it falls away.
+
+    It ends where the outline turns steeper than 45 degrees, in a rounded corner or at a side.
+    """
+    edges = list(zip(ring, ring[1:] + ring[:1], strict=True))
+
+    def top(y: float) -> float:
+        found = []
+        for (y0, z0), (y1, z1) in edges:
+            if min(y0, y1) <= y <= max(y0, y1):
+                found += [z0, z1] if y0 == y1 else [z0 + (z1 - z0) * (y - y0) / (y1 - y0)]
+        return max(found)
+
+    reach = max(y for y, _ in ring)
+    places = {y for y, _ in ring if y > 0} | {5.0 * i for i in range(int(reach / 5) + 1)}
+    line = [(0.0, top(0.0))]
+    for y in sorted(places - {0.0}):
+        if line[-1][1] - top(y) > y - line[-1][0]:
+            break
+        line.append((y, top(y)))
+    return _thinned(line, 0.5) if len(line) > 1 else line
+
+
 def _trunk_to_the_sill(inputs: Inputs, body: BodyShape) -> list[dict]:
     """Takes away the bar between a trunk open from above and an opening in the tail below it.
 
     A trunk opening runs from the rear window to the rear sill and is open above and behind. Two
-    views draw it as two outlines, and between them only a narrow bar would stay.
+    views draw it as two outlines, and between them only a narrow bar would stay. Only what lies
+    straight above the upper edge of the opening in the tail is taken away.
     """
     traced, made = body.traced, []
     cuts = {(c.name, c.view): c for c in body.cuts if not c.glass}
@@ -1360,19 +1433,20 @@ def _trunk_to_the_sill(inputs: Inputs, body: BodyShape) -> list[dict]:
             continue
         if min(p[0] for p in tail.ring) >= 0:
             continue  # A lamp on each side.
-        wide = max(p[0] for p in tail.ring)
+        edge = _upper_edge(tail.ring)
+        (wide, level), tall = edge[-1], edge[0][1] - min(z for _, z in tail.ring)
         above = max(abs(y) for x, y in bay.ring if x < bay.rear + BAR_MM)
-        if wide < 0.6 * above:
-            continue  # Only a lock or a number plate.
-        level = max(z for y, z in tail.ring if y > wide - 1)
-        low = [p for p in tail.ring if p[1] < level and abs(p[0]) < wide]
-        low = [(-wide, level), *sorted(low), (wide, level)]
+        if wide < 0.6 * above or tall < left:
+            continue  # A lock or a number plate, or a strip of lamps.
+        # A little lower than the edge, so that both cuts are one.
+        low = [(y, z - 5) for y, z in edge]
+        low = [(-y, z) for y, z in reversed(low[1:])] + low
         high = traced.high + 100
         ring = [*low, (wide, high), (-wide, high)]
         step, ends = f"{tail_name}-up", (traced.tail - 100, bay.rear + 60)
         made.append(steps.along_x(step, ring, *ends))
         body.cuts.append(Cut("front", ring, *ends, tail_name))
-        body.apart[tail_name] = (abs(wide - above), (bay.rear, wide, level))
+        body.bars[tail_name] = (bay_name, left, wide - above, (bay.rear, 0.0, level))
         inputs.assume(
             f"{tail_name}_joined",
             round(left, 1),

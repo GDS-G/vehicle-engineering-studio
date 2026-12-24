@@ -280,6 +280,36 @@ def _windows(made, whole: Box | None) -> list[dict]:
     return found
 
 
+def _bars(made, whole: Box | None) -> list[dict]:
+    """Skin between trunk and tail opening that was left out, because it would be a narrow bar."""
+    found = []
+    for name, (above, left, wider, at) in (made.body.bars if made.body else {}).items():
+        if whole is None:
+            continue
+        tail, trunk = (n.removeprefix("opening-") for n in (name, above))
+        word = "wider" if wider > 0 else "narrower"
+        differ = f" It is {abs(wider):.0f} mm {word} on each side" if abs(wider) > 1 else ""
+        found.append(
+            _concern(
+                f"bar-{name}",
+                "unclear",
+                "bar_left_out",
+                f"The skin between {trunk} and {tail} was left out",
+                part="body",
+                unclear=f"The drawings show {left:.0f} mm of skin between the openings {trunk} and "
+                f"{tail}.{differ and differ + ' than the one above.'}",
+                assumed="Both are one trunk opening down to the rear sill, without a bar across",
+                settle=f"One outline for the whole trunk, or {tail} drawn as a panel line if the "
+                "skin above it stays",
+                value=_mm(left),
+                view="rear",
+                box_mm=_near(whole, (at[0], None, at[2])),
+                picture=_picture(made, tail),
+            )
+        )
+    return found
+
+
 def _off(made, whole: Box | None, checks: list[dict]) -> list[dict]:
     """Where the finished body is further from a drawn line than the art allows."""
     found = []
@@ -365,6 +395,7 @@ def concerns(made, checks: list[dict] = (), compared: list[dict] = ()) -> list[d
         *_moved(made, whole),
         *_ends(made, whole),
         *_windows(made, whole),
+        *_bars(made, whole),
         *_guessed(made, whole, compared),
         *_assumed(made, whole),
     ]
