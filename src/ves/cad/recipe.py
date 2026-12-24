@@ -399,7 +399,8 @@ class CreaseLine(Contract):
     """A hollow along a smooth line on the skin, steep beside the line and flat beyond.
 
     The placement's local +Z points into the part, and the line is seen along it; side is the side
-    of the line, on the way from its start to its end, where the hollow lies. The hollow is deepest
+    of the line, on the way from its start to its end, where the hollow lies. The depth counts from
+    the skin at each place, straight in, so the hollow keeps the skin's shape. It is deepest
     at steep_width from the line and ends run_out_width further on. Over fade_length at each end
     the depth and both widths shrink together to almost nothing.
     """

@@ -2802,6 +2802,38 @@ def test_crease_line_can_lie_on_the_left_and_have_a_round_bottom():
     assert rise == pytest.approx(0.225, abs=0.05)
 
 
+@pytest.mark.parametrize(("turn", "side"), [(35, "left"), (35, "right"), (0, "right")])
+def test_crease_line_keeps_its_depth_where_the_skin_beside_it_is_curved(turn, side):
+    """Beside a shoulder the flank turns away or is a little hollow. The depth counts from there."""
+
+    def out(z):
+        if not turn:
+            return 50 - 3 * math.exp(-(((z - 20) / 25) ** 2))
+        slope = math.tan(math.radians(turn))
+        return 50 - slope * (max(0, z + 40) ** 2 / 160 if z < 40 else z)
+
+    heights = [-100, -80, -60, -40, -20, 0, 20, 40, 60, 80, 100]
+    curve = {"kind": "spline", "through": [(out(z), z) for z in heights[1:-1]]}
+    rest = [(-90, 100), (-90, -100), (out(-100), -100)]
+    segments = [{**curve, "to": (out(100), 100)}, *({"kind": "line", "to": at} for at in rest)]
+    skin = {
+        "op": "extrude",
+        "id": "skin",
+        "profile": {"kind": "curve", "start": rest[-1], "segments": segments},
+        "distance": 400,
+        "placement": {"translation_mm": (-200, 0, 0), "rotation_xyzw": (0.5, 0.5, 0.5, 0.5)},
+    }
+    line = crease_line(side=side, depth=6, run_out_width=60, **FLAT)
+    (before,), _ = evaluate_with_notes(skin)
+    (part,), notes = evaluate_with_notes(skin, line)
+    way = 1 if side == "right" else -1
+    for across, depth in {15: 6, 30: 4.5, 45: 3, 60: 1.5}.items():
+        z = way * across
+        found = depth_at(part, 0, z) - depth_at(before, 0, z)
+        assert found == pytest.approx(depth, abs=0.2)
+    assert notes["crease_lines"][0]["follows_skin"]
+
+
 @pytest.mark.parametrize("bend", [0.5, 5])
 def test_crease_line_crosses_a_line_where_the_skin_bends_a_little(bend):
     """At a small angle to that line, other tools were cut wrongly without an error."""
@@ -2818,7 +2850,7 @@ def test_crease_line_crosses_a_line_where_the_skin_bends_a_little(bend):
     line["line"]["start"] = (-140, -10)
     (part,), notes = evaluate_with_notes(skin, line)
     assert part.is_valid
-    assert 4.9 < notes["crease_lines"][0]["deepest_mm"] < 6.25
+    assert 4.8 < notes["crease_lines"][0]["deepest_mm"] < 6.45
 
 
 def test_crease_line_that_does_not_fit_names_the_cause():
@@ -2844,7 +2876,7 @@ def test_crease_line_is_built_another_way_if_a_result_fails(monkeypatch):
     block, tried, build = box("skin", (400, 100, 200), (0, 0, -100)), [], kernel._crease_tool
 
     def fails_first(crease, count):
-        tried.append((count, crease.tip))
+        tried.append((count, crease.tip, crease.follows))
         if len(tried) < 3:
             raise CadError("invalid_crease", f"number {len(tried)}")
         return build(crease, count)

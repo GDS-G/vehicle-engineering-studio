@@ -251,15 +251,17 @@ stiffening ridges of pillars, firewalls, frames and floors.
 ```
 
 - **Side:** `left` or `right` of the line on the way from its start to its end, seen from outside along the placement's +Z.
-- **Shape:** from the line the wall goes down to `depth` at `steep_width`, and back to the skin at `run_out_width` beyond. Both walls are straight across the line; `bottom_radius`
-  rounds where they meet, and the depth counts at the bottom of that round. Over `fade_length` at each end depth and both widths shrink **together**, to 1 to 3% at the tip. A hollow that only
-  gets shallower would meet the skin at almost no angle, and the kernel then made invalid solids.
-- **Checks:** the tool must follow the stated section within 0.2 mm, measured at 24 places across each of 16 or more sections. The cut is then checked like every other. If a check fails, the step
-  builds the tool up to five slightly different ways. `report.json` gives `deepest_mm`, which is more than `depth` where the skin is round across the line.
-- **`invalid_crease` names the cause:** the part ends or is too thin there, the line bends too tightly towards the hollow, the skin is hollow itself, or it bends across the crease.
-- **Bends in the skin:** the crease may cross seams between faces, also at 0 to 10 degrees to the seam (63 of 63 tries where the skin bends by at most 1 degree). Lines where it bends by 6 and 11 degrees worked
-  too, up to 1.8 mm too deep. At 23 degrees and more it was refused, because the straight wall would cut that line away. More than 1.25 times `depth` is always refused.
-- **Tried on invented skins:** 239 of 240 random creases, 5 to 12 mm deep, passed all checks. One was refused as 0.2 mm or more off.
+- **Shape:** from the line the hollow gets deeper up to `depth` at `steep_width`, and shallower again up to `run_out_width` beyond. The depth counts straight in **from the skin at each place**, so the
+  hollow keeps the shape of a skin that turns away or is hollow itself. `bottom_radius` rounds the bottom, and the depth counts at the bottom of that round. Over `fade_length` at each end depth and
+  both widths shrink **together**, to 1 to 3% at the tip. A hollow that only gets shallower would meet the skin at almost no angle, and the kernel then made invalid solids.
+- **Checks:** the tool must follow the stated shape within 0.2 mm, measured at 25 places across, between every two of its 17 or more sections. The cut is then checked like every other. If a check
+  fails, the step builds the tool up to seven slightly different ways.
+- **Across a line where the skin bends:** a smooth hollow cannot follow that. The last tries therefore have straight walls. `report.json` then says `"follows_skin": false`, and `deepest_mm` can be up to a
+  quarter more than `depth`; beyond that the step refuses. Bends of 6 and 11 degrees worked, 23 degrees and more were refused. A crease along such a line, without crossing it, is no problem.
+- **`invalid_crease` names the cause:** the part ends or is too thin there, the line bends too tightly towards the hollow, or the hollow cannot follow the skin.
+- **Tried on invented skins:** 240 of 240 random creases, 5 to 12 mm deep, passed all checks; the skins turn by up to 40 degrees
+  within 150 mm or are 5 mm hollow beside the line. 63 of 63 creases across or along
+  seams at 0 to 10 degrees passed, where the skin bends by at most 1 degree.
 - **Limits:** only hollows, not raised lines. The edge at the line stays sharp; rounding it afterwards has not been tried.
 - **Time:** 5 to 16 s for one crease of 1 to 1.4 m on a skin of 2 m.
 

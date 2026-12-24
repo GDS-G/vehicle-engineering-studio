@@ -98,14 +98,17 @@ class BeadShape(Contract):
 
 
 class CreaseLineShape(Contract):
-    """deepest_mm is the most that the hollow takes away, measured straight in. Where the skin is
-    round across the line it is more than depth_mm, because the walls are straight.
+    """deepest_mm is the most that the hollow takes away, measured straight in.
+
+    follows_skin is false where the hollow crosses a line at which the skin bends. Its walls are
+    straight there, so it can be up to a quarter deeper than depth_mm.
     """
 
     step: str
     depth_mm: Positive
     deepest_mm: Positive
     length_mm: Positive
+    follows_skin: bool
 
 
 class CreaseRadius(Contract):
