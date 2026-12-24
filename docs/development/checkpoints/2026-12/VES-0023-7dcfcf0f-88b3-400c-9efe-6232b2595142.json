@@ -1,0 +1,41 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 140 at 723debc: pass once CI is green, no new finding. K127-6 and K134-1 to K134-3 are closed."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr140-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/cad at 723debc",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "48 right and planted wrong Boolean results on a generated body at 723debc",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "The author reports that a fillet of a slight edge can be skipped without a word; it is not fixed yet.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the next pull request that the lead names",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "7dcfcf0f-88b3-400c-9efe-6232b2595142",
+  "timestamp_utc": "2026-12-24T01:27:30.996204+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "2ff0c47e43a8590354322395191d5c268b28c96a",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -1,0 +1,37 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 117 was merged at e85ab6a. PR 126 (b60b07f), its two later commits, passes once CI is green.",
+    "Corrects the receipt before, which names b60b07f as a head of PR 117."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr117-review.md"
+  ],
+  "tests": [
+    {
+      "command": "63 own drawings with dark corners (PR 126 at b60b07f)",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "G123-5: sizes are compared with the outline, not with the written size. The lead decides.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Retest the next head of PR 123",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "954fdc73-19f8-4359-a1b1-9aaf6cbd3d97",
+  "timestamp_utc": "2026-12-23T20:12:20.441317+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "a8a5f2cc240acdc69d9682e7e7c04ff77323f64e",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

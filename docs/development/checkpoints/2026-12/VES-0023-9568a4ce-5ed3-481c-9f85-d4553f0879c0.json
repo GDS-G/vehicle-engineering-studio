@@ -1,0 +1,42 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 94 at c9fe6d6 and PR 95 at 49b6af3 pass once their CI is green."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr94-review.md",
+    "docs/reviews/VES-0023-pr95-review.md"
+  ],
+  "tests": [
+    {
+      "command": "git diff 8631b530 c9fe6d62 on src/ves/cad, tests/cad and cad.md: empty (PR 94)",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run pytest tests -k 'coordination or register or document' (PR 95): 38 passed, 1 skipped",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "CI of PR 93, 94 and 95 had not finished at the review.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the next head of PR 82",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "9568a4ce-5ed3-481c-9f85-d4553f0879c0",
+  "timestamp_utc": "2026-12-23T15:51:20.546308+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "f699ab3dd87941334ffbc3b8ac9c6e91d96d0253",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

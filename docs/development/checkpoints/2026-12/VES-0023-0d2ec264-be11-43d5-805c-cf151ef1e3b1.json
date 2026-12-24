@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 188 at 853d1b2 passes once CI is green: G188-4 closed.",
+    "PR 182 at 69de2d7 passes once CI is green: K182-1 and K182-2 closed."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr182-review.md",
+    "docs/reviews/VES-0023-pr188-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/depth (331) at 853d1b2",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/cad/test_cad_operations.py -k crease (11) at 69de2d7",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review PR 189",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "0d2ec264-be11-43d5-805c-cf151ef1e3b1",
+  "timestamp_utc": "2026-12-24T15:17:46.797702+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "4cb520692d2aa5984b93d9c09c66d92dc6953128",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

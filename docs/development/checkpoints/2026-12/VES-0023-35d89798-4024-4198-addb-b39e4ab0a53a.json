@@ -1,0 +1,56 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 78 at 6735d4a and PR 80 at 38e6530 pass after a fix each. PR 83 at 8ba067d passes.",
+    "PR 82 at 422efcc needs changes: G82-1 medium, G82-2 and G82-3 low."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr78-review.md",
+    "docs/reviews/VES-0023-pr80-review.md",
+    "docs/reviews/VES-0023-pr82-review.md",
+    "docs/reviews/VES-0023-pr83-review.md"
+  ],
+  "tests": [
+    {
+      "command": "Own probe of 38 hand cases and 1,463 random cuts (PR 78)",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "npm run e2e -- --trace off (PR 80, first head): 38 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run pytest tests (PR 83): 688 passed, 51 skipped",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Complete build of a car without windshield pillars (PR 82) reports pass, expected fail",
+      "result": "fail",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "No real drawing was used in these reviews.",
+    "The author's complete test suite of PR 82 was not run here.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the next head of PR 82, with G82-1 to G82-3",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "35d89798-4024-4198-addb-b39e4ab0a53a",
+  "timestamp_utc": "2026-12-23T14:59:01.618867+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "6e240800af39283a8594c5f24ee55b834a1da0f5",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

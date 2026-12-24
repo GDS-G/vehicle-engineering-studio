@@ -1,0 +1,41 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 163 at 92de8f3: not passed. K163-1 (medium): perfectly smooth edges in a selection are refused, although the same recipe gave the right part before. K163-2 and K163-3 (low): wrong hints in refusals."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr163-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/cad at 92de8f3",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "probe: fillet on all edges of a body with an earlier round",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Retest PR 163 at its next head",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "c2e479f3-e5e6-48fc-98c5-099579993154",
+  "timestamp_utc": "2026-12-24T05:50:05.387831+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "d69b49ac462509cde241e93ccd7598333df18f1b",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

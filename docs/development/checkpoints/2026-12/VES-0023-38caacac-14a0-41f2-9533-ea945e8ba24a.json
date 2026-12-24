@@ -1,0 +1,52 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 177 at f74c652, PR 178 at 1937efc, PR 179 at f229a55 and PR 181 at 37f2d80 pass.",
+    "PR 179 at 2599903 did not pass: following a cut corner could drop most of an outline (G179-1). Closed at f229a55.",
+    "PR 175 at 1e7bbef does not pass: joining two door lines stops the build of the whole car in 38 of 60 random cases (G175-6). The fault was there at 822d946 too and was missed in that retest."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr175-review.md",
+    "docs/reviews/VES-0023-pr177-review.md",
+    "docs/reviews/VES-0023-pr178-review.md",
+    "docs/reviews/VES-0023-pr179-review.md",
+    "docs/reviews/VES-0023-pr181-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/depth at f229a55",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "vitest and playwright in apps/desktop at 37f2d80",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "probe: 60 random door pairs at 1e7bbef",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Retest PR 175 at its next head (G175-6)",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "38caacac-14a0-41f2-9533-ea945e8ba24a",
+  "timestamp_utc": "2026-12-24T12:32:28.694663+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "ce95551f6a004fd17116f030ac02724e3d27ca9a",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
