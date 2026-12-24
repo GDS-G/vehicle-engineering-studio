@@ -1,0 +1,45 @@
+{
+  "task_id": "VES-0038",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "PR 193: R193-10 fixed. An accepted finding with a value but without a place covers only the same part files. The review passed cef1daee on condition of green CI.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md",
+    "docs/vehicle-build-rules.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/buildrules (with the page of PR 192)",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "31 on Linux"
+    },
+    {
+      "command": "uv run pytest tests/buildrules (with the page now in the parent)",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "1 of 31: the test against the page, because T6, S4 and S5 have the texts of PR 192"
+    }
+  ],
+  "risks": [
+    "CI stays red until PR 192 is merged and main is in claude/generators/parent.",
+    "by and decided_by are stated by the caller, not proven.",
+    "Not run on Windows yet.",
+    "Somebody who replaces the digest of a public rule together with its text gets past the test (R193-8); only the review sees it.",
+    "A store has to leave out all versions of an entry whose newest one it cannot read (R193-7)."
+  ],
+  "next_action": "PR 192 into main and the parent, CI, independent review, merge by the lead. Then the checks S5, S6, B6 and B7.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "b648cc18-482d-4530-8db1-04b900d63e95",
+  "timestamp_utc": "2026-12-24T16:09:50.676697+00:00",
+  "branch": "claude/generators/ves-0038-build-rules",
+  "source_sha": "e220c56f4b7a9253b9582575951a11093b3c1611",
+  "base_sha": "6b97aa2d597e87db132da9e4eed1c5c92e2ca82e",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

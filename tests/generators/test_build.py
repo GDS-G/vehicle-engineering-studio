@@ -27,12 +27,16 @@ def test_frame_and_body_match_the_blueprint_and_clear_each_other(name, tmp_path,
     else:
         blueprint = load_blueprint(FIXTURES / f"invented-{name}.json")
     report = build(blueprint, tmp_path / "out")
-    assert {k: v["result"] for k, v in report["build"].items()} == {"frame": "pass", "body": "pass"}
+    # One opening for rear window and trunk leaves no skin between them, so the bar is a part.
+    parts = {"frame", "body"} | ({"rear-window-bar"} if name == "open-bays" else set())
+    assert {k: v["result"] for k, v in report["build"].items()} == dict.fromkeys(parts, "pass")
     left = [c["check"] for c in report["checks"] if c["result"] != "pass"]
     assert left == []
     names = {c["check"] for c in report["checks"]}
     assert {"body: length", "body: height", "no overlap: frame/body"} <= names
-    assert sum(n.startswith("no overlap") for n in names) == 9
+    # The bar belongs to the body and touches it, but neither the frame nor a tyre.
+    assert sum(n.startswith("no overlap") for n in names) == (14 if name == "open-bays" else 9)
+    assert ("touch: body/rear-window-bar" in names) == (name == "open-bays")
     assert sum(n.startswith("control") for n in names) == 3
     assert {"frame: left and right mirror", "body: left and right mirror"} <= names
     assert any(n.startswith("body: wall thickness") for n in names)

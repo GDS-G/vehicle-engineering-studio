@@ -8,10 +8,12 @@ import math
 from collections.abc import Iterable
 
 from .fit import FRONT
-from .outlines import OUTLINE_CLOSE_MM, PLANNED, _nearest, section_line, wall
+from .outlines import NARROW_MM, OUTLINE_CLOSE_MM, PLANNED, _nearest, clearance, section_line, wall
+from .panels import SHEET_MM, on_skin, thinnest
 from .tilt import UNSURE_MM
 
 Box = list[float]
+THIN_SHARE = 0.6  # Of the sheet. Less than that at a panel edge is listed.
 AROUND_MM = 150.0  # Shown to each side of a single place.
 # Assumptions that shape something a person sees: what is unclear, and what settles it.
 ASSUMED = {
@@ -422,6 +424,26 @@ def _windows(made, whole: Box | None) -> list[dict]:
     for name, (off, at) in (made.body.apart if made.body else {}).items():
         if off <= OUTLINE_CLOSE_MM or whole is None:
             continue
+        if panel := made.body.closed_by.get(name):
+            seam = next(s for s in made.body.seams if s.name == panel)
+            opening = name.removeprefix("opening-")
+            found.append(
+                _concern(
+                    f"views-{name}",
+                    "unclear",
+                    "panel_and_opening",
+                    f"The panel {panel} and the opening {opening} differ",
+                    part="body",
+                    unclear=f"Their lines lie up to {off:.0f} mm apart",
+                    assumed="The body ends at the line of the panel",
+                    settle="One line for both, or the opening left out",
+                    value=_mm(off),
+                    view=seam.view,
+                    box_mm=_near(whole, at),
+                    picture=_picture(made, opening),
+                )
+            )
+            continue
         found.append(
             _concern(
                 f"views-{name}",
@@ -545,6 +567,182 @@ def _wheels(made, whole: Box | None) -> list[dict]:
     return found
 
 
+def _gaps(made, checks: list[dict]) -> list[dict]:
+    """Gaps between panels that are too wide or narrow, and neighbours that are not flush."""
+    found = {}
+    for c in checks:
+        if "seam_at" not in c or c["result"] == "pass":
+            continue
+        part, step = c["part"], c["seam"] == "step"
+        off = c["measured"] - c["expected"]
+        key = f"panel-{c['seam']}-{part}"
+        if key in found and abs(found[key]["off"]) >= abs(off):
+            continue
+        title = made.panels[part][0].title(made.panels[part][1])
+        what = (
+            f"Its neighbour lies {abs(off):.1f} mm higher or lower than its own edge"
+            if step
+            else f"The gap is {c['measured']:.1f} mm there instead of {c['expected']:.1f} mm"
+        )
+        at = c["seam_at"]
+        found[key] = {
+            "off": off,
+            "concern": _concern(
+                key,
+                "design",
+                f"panel_{c['seam']}",
+                f"{title}: edges are not flush" if step else f"{title}: uneven gap",
+                part=part,
+                unclear=what,
+                assumed="It is built this way",
+                settle="A line that keeps clear of sharp bends in the skin",
+                value=_mm(off),
+                view=made.panels[part][0].view,
+                box_mm=[v - AROUND_MM for v in at] + [v + AROUND_MM for v in at],
+            ),
+        }
+    return [f["concern"] for f in found.values()]
+
+
+def _twice(made) -> list[dict]:
+    """Panels that were drawn more than once."""
+    found = []
+    for name, (used, seam) in (made.body.twice if made.body else {}).items():
+        at = [on_skin(made.body, seam, p, side) for p in seam.ring for side in (1, -1)]
+        same = used.kind == seam.kind and seam.kind not in (None, "other")
+        found.append(
+            _concern(
+                f"panel-twice-{name}",
+                "unclear",
+                "panel_twice",
+                f"Two lines for one panel: {used.name} and {name}",
+                part="body",
+                unclear="Both lines name the same panel"
+                if same
+                else "The middle of one panel lies inside the other",
+                assumed=f"{used.name} is built and {name} is left out",
+                settle="One closed line for each panel",
+                view=seam.view,
+                box_mm=_around(at),
+                picture=_picture(made, name),
+            )
+        )
+    return found
+
+
+def _unusable(made) -> list[dict]:
+    """Panels that were left out because of their line."""
+    found = []
+    for seam in made.body.unusable if made.body else ():
+        at = [on_skin(made.body, seam, p, side) for p in seam.ring for side in (1, -1)]
+        found.append(
+            _concern(
+                f"panel-unusable-{seam.name}",
+                "unclear",
+                "panel_unusable",
+                f"The panel {seam.name} could not be cut out",
+                part="body",
+                unclear="Moved by half a gap, its line crosses itself or leaves hardly any panel",
+                assumed="The body stays closed there, and the rest of the car is built",
+                settle="A line without loops, and with more room between its edges",
+                view=seam.view,
+                box_mm=_around(at),
+            )
+        )
+    return found
+
+
+def _narrow(made) -> list[dict]:
+    """Skin between two panels that is too narrow to be made."""
+    found = []
+    for (first, second), wide in (made.body.narrow if made.body else {}).items():
+        seams = {s.name: s for s in made.body.seams}
+        near = [
+            on_skin(made.body, seams[first], p, 1)
+            for p in seams[first].ring
+            if clearance(p, seams[second].ring) < 2 * NARROW_MM
+        ]
+        found.append(
+            _concern(
+                f"panel-narrow-{first}-{second}",
+                "design",
+                "panel_narrow",
+                f"Narrow strip between {first} and {second}",
+                part="body",
+                unclear=f"Only up to {wide:.0f} mm of skin stay between the two panels",
+                assumed="The strip is built as drawn",
+                settle="One line for both panels, or more room between them",
+                value=_mm(wide),
+                view=seams[first].view,
+                box_mm=_around(near) if near else None,
+            )
+        )
+    return found
+
+
+def _around(places) -> list[float]:
+    """The box round some places."""
+    return [f(p[i] for p in places) for f in (min, max) for i in range(3)]
+
+
+def _thin(made) -> list[dict]:
+    """Panels that bend so far that their sheet gets much thinner at an edge."""
+    found = []
+    for part, (seam, side) in made.panels.items():
+        if seam.touching or (left := thinnest(made.body, seam, side)) >= THIN_SHARE:
+            continue
+        title, sheet = seam.title(side), SHEET_MM
+        found.append(
+            _concern(
+                f"panel-thin-{part}",
+                "unclear",
+                "panel_thin",
+                f"{title}: sheet gets thin at an edge",
+                part=part,
+                unclear=f"The panel bends so far that {max(left, 0) * sheet:.1f} mm of the "
+                f"{sheet:.1f} mm sheet is left at one place",
+                assumed="The sheet is set back in one direction for the whole panel",
+                settle="Nothing in the drawing. The inner part of the panel is still to come",
+                value=_mm(max(left, 0) * sheet),
+                view=seam.view,
+                box_mm=_around([on_skin(made.body, seam, p, side) for p in seam.ring]),
+            )
+        )
+    return found
+
+
+def _touching(made, checks: list[dict]) -> list[dict]:
+    """Parts that belong together but lie apart, or take the same space."""
+    found = []
+    for c in checks:
+        if not c["check"].startswith("touch: ") or c["result"] == "pass":
+            continue
+        other, part = c["check"].removeprefix("touch: ").split("/")
+        seam, side = made.panels[part]
+        apart = c["gap_mm"] > 0
+        at = [on_skin(made.body, seam, p, side) for p in seam.touching]
+        found.append(
+            _concern(
+                f"touch-{part}",
+                "design",
+                "parts_apart" if apart else "parts_overlap",
+                f"{seam.title(side)} does not touch the {other}"
+                if apart
+                else f"{seam.title(side)} and the {other} take the same space",
+                part=part,
+                unclear=f"They lie {c['gap_mm']:.1f} mm apart"
+                if apart
+                else f"They share {c['overlap_mm3'] / 1000:.1f} cubic centimetres",
+                assumed="Both parts are built as planned",
+                settle="A look at the edge that both parts share",
+                value=_mm(c["gap_mm"]) if apart else None,
+                view=seam.view,
+                box_mm=_around(at),
+            )
+        )
+    return found
+
+
 def concerns(made, checks: list[dict] = (), compared: list[dict] = ()) -> list[dict]:
     """Everything to look at, places with the largest differences first.
 
@@ -555,6 +753,12 @@ def concerns(made, checks: list[dict] = (), compared: list[dict] = ()) -> list[d
         *_wheels(made, whole),
         *_off(made, whole, checks),
         *_moved(made, whole),
+        *_gaps(made, checks),
+        *_touching(made, checks),
+        *_twice(made),
+        *_narrow(made),
+        *_unusable(made),
+        *_thin(made),
         *_tilted(made, whole),
         *_ends(made, whole),
         *_windows(made, whole),
