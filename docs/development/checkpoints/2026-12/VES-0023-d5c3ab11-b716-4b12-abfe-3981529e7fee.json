@@ -1,0 +1,37 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 187 at 008ecde passes once CI is green; one low finding G187-1 (the list can get stuck when the asked entry disappears).",
+    "CI of PR 175 at 267f5e4 is green."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr187-review.md"
+  ],
+  "tests": [
+    {
+      "command": "npx playwright test kept (5) and npx vitest run (67) at 008ecde",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Retest PR 182 at its next head (K182-1)",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "d5c3ab11-b716-4b12-abfe-3981529e7fee",
+  "timestamp_utc": "2026-12-24T14:06:24.361593+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "c25a6f8a9984a616a34027742c42508cf2165e4a",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

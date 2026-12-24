@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api, type ApiError } from './api';
 import type { ProjectSummary } from './contracts.gen';
+import { KeptFiles } from './KeptFiles';
 import { recentIds, remember } from './recent';
 
 const PAGE = 100;
@@ -159,6 +160,7 @@ export function ProjectBrowser({ onOpen }: { onOpen: (id: string) => void }) {
           Show more ({found.length - count} left)
         </button>
       )}
+      <KeptFiles />
     </main>
   );
 }

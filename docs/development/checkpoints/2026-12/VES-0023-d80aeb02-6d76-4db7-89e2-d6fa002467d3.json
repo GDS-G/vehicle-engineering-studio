@@ -1,0 +1,55 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 165 at 89cdc21 passes. PR 166 at 73fa0d3: the code passes.",
+    "PR 164 at 3c5b418 not passed (G164-1, G164-2). PR 167 at b77ef6d not passed (G167-1)."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr164-review.md",
+    "docs/reviews/VES-0023-pr165-review.md",
+    "docs/reviews/VES-0023-pr166-review.md",
+    "docs/reviews/VES-0023-pr167-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/generators at 449a5dc",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/depth at b77ef6d",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests of outlines, backup and vehicle build at 73fa0d3",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests of jobs, process and backup at 89cdc21",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Retest PR 164 and PR 167, confirm the final head of PR 166",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "d80aeb02-6d76-4db7-89e2-d6fa002467d3",
+  "timestamp_utc": "2026-12-24T07:12:45.824241+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "dbc506e05788c8d5e4621d89461c4c1a66c126ad",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

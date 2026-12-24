@@ -1,0 +1,54 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "The start page lists the files that failed jobs left, for all projects, and deletes them after one question that names the size. The desktop shell allows DELETE for this one path only. main is merged into the branch, because the commands of PR 177 came there.",
+  "design_refs": [
+    "REST GET /v1/kept-files and DELETE /v1/jobs/{job_id}/kept-files, PR 177",
+    "Order of the lead, 2026-12-24"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "67 unit tests."
+    },
+    {
+      "command": "npx playwright test --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "76 browser tests with the service of main and Blender, on Linux. One deletes the files of a job that really failed. Damaged records, files held open and refused deletes use invented answers."
+    },
+    {
+      "command": "cargo test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "6 tests of the shell; one checks which paths can be deleted."
+    },
+    {
+      "command": "npm run native:build && npm run native:smoke",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "The desktop window on Linux. It does not delete kept files."
+    }
+  ],
+  "risks": [
+    "Deleted files cannot be brought back. Only entries that the question names are deleted.",
+    "Deleting through the desktop shell itself was not tried by hand, and neither was a file that Windows holds open."
+  ],
+  "next_action": "Independent review and CI. Then the lead takes the desktop parent to main. Kept drawings wait for two answers of the owner.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "2a00a98f-d6e3-4ce4-9237-19612ae297ac",
+  "timestamp_utc": "2026-12-24T13:52:04.765257+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "31838d8aa04ae77a7de202e94bba4e786e81a369",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

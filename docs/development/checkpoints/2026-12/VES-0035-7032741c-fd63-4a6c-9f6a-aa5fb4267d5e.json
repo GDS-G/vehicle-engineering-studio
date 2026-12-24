@@ -1,0 +1,53 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "A half opening in front or rear no longer warns, because a build joins both halves since PR 157. A point of a half that lies past the middle is named, because a build then makes the opening too narrow. The question about the files of one failed job goes away when another window deleted that entry (G187-1).",
+  "design_refs": [
+    "PR 157",
+    "Review remark G187-1 of PR 187"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "68 unit tests."
+    },
+    {
+      "command": "npx playwright test --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "77 browser tests with the real service and Blender, on Linux. The new test for G187-1 fails without the fix."
+    },
+    {
+      "command": "Vehicle build of an invented sedan by hand",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Only the left half of the windshield was entered in the window. The build passes its checks and has one whole windshield."
+    },
+    {
+      "command": "Plan of the generator with ten halves of a windshield",
+      "result": "fail",
+      "exit_code": null,
+      "evidence": "Six are joined, one that only touches the middle becomes two openings, and three with a point past the middle go wrong. With points 6 mm past the middle the windshield is 566 mm wide instead of 1120 (left half) or 12 mm (right half). Reported to VES_Vehicle_Generator."
+    }
+  ],
+  "risks": [
+    "The generator still makes a half with a point past the middle too narrow, without an error. The window only names the point."
+  ],
+  "next_action": "Independent review and CI. The hint goes when the generator is fixed. Kept drawings after the plan of VES_Job_Engine is agreed.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "7032741c-fd63-4a6c-9f6a-aa5fb4267d5e",
+  "timestamp_utc": "2026-12-24T15:27:57.950697+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "2f2841a6b34d445347515ac61a957c3b8770849a",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

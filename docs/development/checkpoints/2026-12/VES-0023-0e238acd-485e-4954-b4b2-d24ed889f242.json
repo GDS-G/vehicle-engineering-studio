@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 143 at e8312e8: pass once CI is green, no new finding. C136-2 and W137-1 are closed. PR 144 is under review, with G144-1 and G144-2 reported."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr143-review.md"
+  ],
+  "tests": [
+    {
+      "command": "vitest run and playwright test at e8312e8",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "8,000 random size forms against the service at e8312e8",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Finish the review of PR 144 at ddde571",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "0e238acd-485e-4954-b4b2-d24ed889f242",
+  "timestamp_utc": "2026-12-24T01:39:03.492329+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "865b3d047d204d91266e5eeac473dfd2954a0ba1",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

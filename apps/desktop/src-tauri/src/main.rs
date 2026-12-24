@@ -110,7 +110,8 @@ fn call(method: &str, path: &str, body: Option<String>) -> Result<(u16, Vec<u8>)
             .header("authorization", &bearer)
             .header("content-type", "application/json")
             .send(body.unwrap_or_default()),
-        _ => return Err("Only GET and POST are allowed.".into()),
+        "DELETE" => api.agent.delete(&url).header("authorization", &bearer).call(),
+        _ => return Err("This method is not allowed.".into()),
     };
     let mut answer = sent.map_err(|_| "The VES API did not answer.".to_string())?;
     let status = answer.status().as_u16();
@@ -132,7 +133,15 @@ fn forward(method: &str, path: &str, body: Option<String>) -> Result<Answer, Str
     if !path.starts_with("/v1/") {
         return Err("Only VES API paths are allowed.".into());
     }
+    if method == "DELETE" && !deletable(path) {
+        return Err("Only files that jobs left can be deleted.".into());
+    }
     call(method, path, body).map(text)
+}
+
+/// The window may delete what one job left on the disk, and nothing else.
+fn deletable(path: &str) -> bool {
+    path.strip_prefix("/v1/jobs/").and_then(|rest| rest.strip_suffix("/kept-files")).is_some_and(is_job_id)
 }
 
 #[tauri::command]
@@ -150,11 +159,14 @@ enum NoFile {
     Failed(String),
 }
 
+fn is_job_id(text: &str) -> bool {
+    text.len() == 36 && text.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+}
+
 /// The path of one job file. The names that jobs write need no escaping, so nothing else is accepted.
 fn job_file_path(job_id: &str, name: &str) -> Option<String> {
-    let id = job_id.len() == 36 && job_id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
     let plain = name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
-    (id && plain && !name.is_empty() && !name.starts_with('.'))
+    (is_job_id(job_id) && plain && !name.is_empty() && !name.starts_with('.'))
         .then(|| format!("/v1/jobs/{job_id}/artifacts/{name}"))
 }
 
@@ -291,7 +303,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{api_url, file_name, job_file_path, recorded_hash, sha256, write_new};
+    use super::{api_url, deletable, file_name, job_file_path, recorded_hash, sha256, write_new};
     use std::fs;
 
     #[test]
@@ -311,6 +323,20 @@ mod tests {
         assert_eq!(job_file_path(id, "assembly.glb"), expected);
         for (job, name) in [(id, ".."), (id, "a/b"), (id, "a?b"), (id, ""), ("../projects", "a"), ("", "a")] {
             assert_eq!(job_file_path(job, name), None, "{job} {name}");
+        }
+    }
+    #[test]
+    fn deletes_only_what_a_job_left() {
+        let id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+        assert!(deletable(&format!("/v1/jobs/{id}/kept-files")));
+        for path in [
+            format!("/v1/jobs/{id}"),
+            format!("/v1/projects/{id}"),
+            format!("/v1/jobs/{id}/kept-files?all=1"),
+            format!("/v1/jobs/../projects/{id}/kept-files"),
+            "/v1/jobs//kept-files".into(),
+        ] {
+            assert!(!deletable(&path), "{path}");
         }
     }
     #[test]

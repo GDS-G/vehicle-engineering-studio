@@ -1,0 +1,48 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 157 at 2edcd76: not passed. G157-1 to G157-4 closed; G157-5 (medium): a tongue of skin stays on each side where the bar over the tail opening is left out; G157-6 (low).",
+    "PR 160 at 8f9fd94: pass once CI is green; reviewed as a composition of PR 144, 146, 152 and 154.",
+    "PR 161 at 4db3f75: pass once CI is green; C136-1 closed."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr157-review.md",
+    "docs/reviews/VES-0023-pr160-161-review.md"
+  ],
+  "tests": [
+    {
+      "command": "git merge-tree of the merges in PR 160 compared with their trees",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "section of the finished body with a joined trunk at 2edcd76",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "pytest tests/generators at 2edcd76",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Retest PR 157 and PR 159 at their next heads",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "1974d244-1236-4b37-ac0b-bf9924f7c736",
+  "timestamp_utc": "2026-12-24T05:00:49.371146+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "240ddad70ffe98de040704f77016d67d8d19f28f",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

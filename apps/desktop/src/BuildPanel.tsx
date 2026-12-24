@@ -400,8 +400,10 @@ function Pictures({ concern: { view: seen, box, sha256, pixels }, shapes, compar
   const from = side ?? sides[0];
   const { width, height } = PICTURE;
   const at = box && frameOf(from, box, width / height);
+  /** Nothing of the place is in the picture, for example because it was cropped since. */
+  const outside = named && pixels !== null && (pixels[2] <= 0 || pixels[3] <= 0 || pixels[0] >= named.width || pixels[1] >= named.height);
   const part = named && framePixels(named, pixels ?? [0, 0, named.width, named.height], width / height);
-  const sheet = part?.sheet ?? (at ? drawing : undefined);
+  const sheet = outside ? undefined : (part?.sheet ?? (at ? drawing : undefined));
   const [left, right] = [useRef<HTMLCanvasElement>(null), useRef<HTMLCanvasElement>(null)];
   const place = `${from} ${box}`; // The report is read again at each poll, so the box is a new array.
   useEffect(() => {
@@ -424,13 +426,15 @@ function Pictures({ concern: { view: seen, box, sha256, pixels }, shapes, compar
           <canvas ref={left} {...PICTURE} role="img" aria-label={seen || !sha256 ? `The place in the ${name} drawing` : 'The place in the drawing'} />
         ) : (
           <p>
-            {loaded
-              ? 'Set the scale and position of the drawing to compare.'
-              : sha256 && !traced.some((t) => t.sha256 === sha256)
-                ? 'The drawing that was used is not in this project. Load it to compare.'
-                : wanted.length
-                  ? 'Load the drawing that was used to compare.'
-                  : `Load a ${name} drawing to compare.`}
+            {outside
+              ? 'The place lies outside this drawing.'
+              : loaded
+                ? 'Set the scale and position of the drawing to compare.'
+                : sha256 && !traced.some((t) => t.sha256 === sha256)
+                  ? 'The drawing that was used is not in this project. Load it to compare.'
+                  : wanted.length
+                    ? 'Load the drawing that was used to compare.'
+                    : `Load a ${name} drawing to compare.`}
           </p>
         )}
         <figcaption>Drawing{seen || !sha256 ? `, ${name}` : ''}</figcaption>

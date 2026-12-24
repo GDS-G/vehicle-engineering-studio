@@ -1,0 +1,67 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 151 at 3ab106a: pass once CI is green; K151-1 and K151-2 closed, K151-3 (low) open.",
+    "PR 153 at 41d06dd: pass once CI is green; J153-1 to J153-3 closed.",
+    "PR 157 at 9350e0c: not passed. G157-1 (medium): skin beside the drawn tail opening is cut away. G157-2 to G157-4 (low).",
+    "PR 159 at f8f8264: not passed. D159-1 (medium): a dark line close inside an edge pulls the outline in."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr151-review.md",
+    "docs/reviews/VES-0023-pr153-review.md",
+    "docs/reviews/VES-0023-pr157-review.md",
+    "docs/reviews/VES-0023-pr159-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/cad at 3ab106a",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/test_jobs.py tests/test_process.py tests/test_backup.py at 41d06dd",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/generators at 9350e0c",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/depth at f8f8264",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "build of a car with a tail opening wider below than above",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "probe: dark line 5 to 7 pixels inside a closed outline",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Retest PR 157 and PR 159 at their next heads",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "b53dd4f1-820e-4d0a-bb20-837a57c738db",
+  "timestamp_utc": "2026-12-24T04:39:26.582468+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "b4c9ffd28c3dce515a642c7f2617ccc2964d24b8",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

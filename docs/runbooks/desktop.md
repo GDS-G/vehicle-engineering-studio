@@ -159,11 +159,40 @@ openings, and you can start the next one before the last is saved.
 | Top, Under | Cuts only the skin, to show the engine bay or the trunk |
 
 An opening in the front, the rear or the plan may lie across the middle. If it lies on one side only, a build cuts the
-same one on the other side, and the view shows it thin. A half that ends in the middle works in the plan only. In the
-front and the rear the panel asks for the whole opening.
+same one on the other side, and the view shows it thin. A half that ends in the middle stands for both halves. If one of
+its points lies past the middle, the panel names it: set its Y to 0, or a build makes the opening too narrow.
 
 **Delete opening** clears it in the window, and **Remove from project** then removes it there. Until you choose another
 line, **Undo** brings it back.
+
+### Panel lines
+
+A panel line is the gap between two parts of the body, such as the edge of a door or the hood. It does not cut the
+body. A build does not use panel lines yet; they are kept with the project.
+
+1. Press **Add panel line**, and choose the **Part** it belongs to. **Trunk or tailgate** counts for both. On a car
+   with two doors, each door is a front door. A name that you did not type follows the part.
+2. Trace the **middle of the gap**. The width of the gap is not part of the line.
+3. Click the last point again, or press **Finish line**, for a line that ends at another edge. Click the first point,
+   or press **Close line**, for one that goes all the way round. **Continue line** goes on after the last point.
+4. Press **Save line**.
+
+Doors are drawn from the side, hood and trunk from the side or above, and bumpers from any side that shows them. From
+above, the front and the rear, trace the **left half** only. The other half is its mirror image and is drawn thin.
+Draw one line for each part in a view. The panel names a second one, and you can still save it.
+
+### Size and tilt of the drawing
+
+With every outline the studio saves the width and height of its picture in pixels. **Tilt** is how many degrees
+the drawing looks down on the vehicle, or up if it is below zero, and **±** how far off that may be. Leave them empty
+if you do not know: empty is never taken as zero. The tilt belongs to the picture, so it is dropped when the outline is
+traced on another one.
+
+What another tool saved with an outline stays when you edit it. Only the accuracy of a line is dropped once the line
+itself changes.
+
+A project with a panel line that names its part or is closed, or with the size or tilt of a drawing, needs this version
+of the program or a later one. Older versions cannot open it.
 
 ### Save an outline
 
@@ -315,6 +344,16 @@ Linux also needs `webkit2gtk-driver`, a display or `xvfb-run`, and
 which lets any program on the computer control its window. Use it only for this test.
 It is in `src-tauri/target/window-test`, apart from the normal build.
 
+## Files left by failed jobs
+
+A job that failed keeps its request, its log and what it had made so far, so that the cause can be found. The request
+can hold a copy of the project. The start page shows below the projects how many jobs left files and how much space
+they take, for all projects together. If there are none, it shows nothing.
+
+Open the line to see each job with its revision, its time and the reason. **Delete** and **Delete all shown** ask once
+and name the size. The files cannot be brought back; the job stays in the history. Only entries that you saw are
+deleted. A file that another program still holds open is marked **In use** and goes when the studio starts again.
+
 ## Current limits
 
 - The start page has no project dates, because the API does not return them. Projects cannot be renamed
@@ -322,8 +361,8 @@ It is in `src-tauri/target/window-test`, apart from the normal build.
 - Of a part, only the position can be edited. Rotation, parameters, sockets and joints are read-only.
 - Drawings must be loaded again each time a project is opened. PDF files, mirroring and an automatic match
   score are not supported. Placeholder solids show only the bounds of a part. Show an export to compare its shape.
-- The side outline, the plan outline and openings can be traced, each with at most 500 points. Front sections and
-  panel lines cannot be traced yet.
+- The side outline, the plan outline, openings and panel lines can be traced, each with at most 500 points. Front
+  sections cannot be traced yet, and a build does not use panel lines yet.
 - Findings cover socket fit at rest, not clearance, collision or motion.
 - Joint axes and limits are shown, but joints do not move.
 - The Generation tab is read-only. Steps, and jobs that build a step, are added through the command line or

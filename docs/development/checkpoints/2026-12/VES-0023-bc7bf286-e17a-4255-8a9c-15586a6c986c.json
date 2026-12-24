@@ -1,0 +1,49 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 144 at ddde571: not passed. G144-3 (medium): the body is up to 17 mm wider per side than planned near the windshield foot, at most 5 mm on the base. G144-1 and G144-2 are low.",
+    "PR 146 at ed41712: pass once CI is green; D146-1 and D146-2 closed. PR 147 at b0b60d7: pass once CI is green, no finding."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr144-review.md",
+    "docs/reviews/VES-0023-pr146-review.md",
+    "docs/reviews/VES-0023-pr147-review.md"
+  ],
+  "tests": [
+    {
+      "command": "loft skin-width against the planned widths at ddde571",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "pytest tests/depth at ed41712",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "vitest run and playwright test at b0b60d7",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "The generator test suite with CAD builds at ddde571 had not finished here.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Retest PR 144 at its next head",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "bc7bf286-e17a-4255-8a9c-15586a6c986c",
+  "timestamp_utc": "2026-12-24T02:02:51.160971+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "93ce88639c0ccb2467ca908f642c6bbea4176dc3",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
