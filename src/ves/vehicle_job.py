@@ -14,10 +14,20 @@ from pathlib import Path
 from types import ModuleType
 from uuid import UUID
 
-from ves.contracts import Snapshot, VehicleCheck, VehicleItem
+from pydantic import ValidationError
+
+from ves.contracts import (
+    Job,
+    Snapshot,
+    VehicleCheck,
+    VehicleConcern,
+    VehicleConcerns,
+    VehicleItem,
+)
 from ves.service import DomainError, ProjectService
 
 GENERATOR = "ves.generators.vehicle"
+JOB_TYPE = "vehicle-build"
 RESULTS = ("pass", "incomplete", "fail")
 NO_SPECIFICATION = VehicleItem(
     code="no_specification", sentence="The project has no vehicle specification yet"
@@ -91,6 +101,31 @@ def vehicle_check(
     projects: ProjectService, project_id: UUID, revision: int | None = None, plan: bool = False
 ) -> VehicleCheck:
     return check(projects.get_project(project_id, revision), projects.root, plan)
+
+
+def concerns(job: Job) -> VehicleConcerns:
+    """The list "concerns" of the report. One unreadable entry must not hide the others."""
+    if job.job_type != JOB_TYPE:
+        raise DomainError("not_a_vehicle_build", f"A job of type {job.job_type} has no concerns")
+    report = job.report or {}
+    entries, shortened = report.get("concerns"), report.get("shortened")
+    left_out = shortened.get("concerns") if isinstance(shortened, dict) else None
+    left_out = left_out if type(left_out) is int and left_out > 0 else 0
+    found = []
+    for entry in entries if isinstance(entries, list) else []:
+        try:
+            found.append(VehicleConcern.model_validate(entry))
+        except ValidationError:
+            left_out += 1
+    # Within one severity the order of the generator stays.
+    found.sort(key=lambda c: ("high", None, "low").index(c.severity))
+    return VehicleConcerns(
+        job_id=job.job_id,
+        revision=job.base_revision,
+        status=job.status,
+        concerns=found,
+        not_listed=left_out,
+    )
 
 
 def build(context) -> dict:

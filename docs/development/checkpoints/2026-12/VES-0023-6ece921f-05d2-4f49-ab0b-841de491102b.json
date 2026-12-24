@@ -1,0 +1,41 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 131 at 17bad5a: not passed. G131-1 (high): a step in the rear view can end the whole request with an error. G131-2 (low): perspective."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr131-review.md"
+  ],
+  "tests": [
+    {
+      "command": "Marks in rear views with a low part far ahead at 0, 3 and -3 degrees; calculated shifts and stated tilts (PR 131 at 17bad5a)",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Steps in a rear view without enough shared details (PR 131 at 17bad5a)",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "G131-1 blocks requests with a step in the rear view.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review PR 134 at d0c5d51",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "6ece921f-05d2-4f49-ab0b-841de491102b",
+  "timestamp_utc": "2026-12-23T23:20:12.369124+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "ceba161f3cdbe18b0f54368dfc5e9d289149a678",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

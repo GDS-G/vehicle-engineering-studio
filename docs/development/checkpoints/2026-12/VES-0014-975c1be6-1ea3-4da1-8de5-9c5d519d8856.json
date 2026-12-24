@@ -1,0 +1,41 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "The runbook says when a parent may join the integration branch and which CI run counts (I201-1 to I201-3)."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 9b9bae04a3cd5fd33d450a5ccf40bfd6629da497",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "None known."
+  ],
+  "next_action": "Goes into main with the next integration run.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "975c1be6-1ea3-4da1-8de5-9c5d519d8856",
+  "timestamp_utc": "2026-12-24T18:56:17.984560+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "9b9bae04a3cd5fd33d450a5ccf40bfd6629da497",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/development/register.json",
+    "docs/runbooks/development-coordination.md"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

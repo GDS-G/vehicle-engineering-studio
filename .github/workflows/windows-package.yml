@@ -1,0 +1,147 @@
+name: Windows package
+on:
+  pull_request:
+    paths:
+      - .github/workflows/windows-package.yml
+      - apps/desktop/src-tauri/**
+      - apps/desktop/sidecar/**
+      - apps/desktop/scripts/**
+      - apps/desktop/src/sampleCar.json
+      - tools/package/**
+      - uv.lock
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  UV_VERSION: 0.13.10
+  VES_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+jobs:
+  package:
+    name: Windows installer
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: python -m pip install uv==${{ env.UV_VERSION }}
+      - run: npm ci
+        working-directory: apps/desktop
+      - name: Collect Python, the packages and the service
+        run: python tools/package/assemble.py --output Build/package
+      - name: Check that no library is missing
+        run: uv run --no-project --with pefile==2024.8.26 python tools/package/check_libraries.py Build/package
+      - name: Check that CAD loads the package's own libraries
+        run: |
+          $env:PYTHONHOME = 'C:\nowhere'
+          & Build\package\python\python.exe tools\package\check_loaded.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Build the installer
+        working-directory: apps/desktop
+        run: npm run tauri -- build --config src-tauri/tauri.package.conf.json -- --locked
+      - name: Install it for this user, into a path with spaces
+        run: |
+          $setup = Get-Item apps\desktop\src-tauri\target\release\bundle\nsis\*-setup.exe
+          "SETUP=$setup" >> $env:GITHUB_ENV
+          $folder = "$env:RUNNER_TEMP\A new folder\Vehicle Engineering Studio"
+          "INSTALLED=$folder" >> $env:GITHUB_ENV
+          $done = Start-Process $setup -ArgumentList "/S /D=$folder" -Wait -PassThru
+          if ($done.ExitCode) { throw "The installer ended with $($done.ExitCode)" }
+          Get-ChildItem $folder
+          # Only this machine lets the test into the window. The program is the one that people get.
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item $policy -Force | Out-Null
+          New-ItemProperty $policy -Name 'ves-desktop.exe' -Value '--remote-debugging-port=9222' | Out-Null
+      - name: Use the installed program
+        working-directory: apps/desktop
+        run: node scripts/package-smoke.mjs $env:INSTALLED ves-desktop.exe
+      - name: Check the libraries of the installed program
+        run: uv run --no-project --with pefile==2024.8.26 python tools/package/check_libraries.py $env:INSTALLED
+      - name: Install again over it, as with a new version
+        run: |
+          function Install($folder) {
+            $began = Get-Date
+            $run = Start-Process $env:SETUP -ArgumentList "/S /D=$folder" -Wait -PassThru
+            Write-Host "Ended with $($run.ExitCode) after $([int]((Get-Date) - $began).TotalSeconds) s"
+            $run.ExitCode
+          }
+          $python = "$env:INSTALLED\python\python.exe"
+          $old = "$env:INSTALLED\python\of-an-older-version.txt"
+          function Work($seconds) {
+            $code = "import build123d, time; time.sleep($seconds)"
+            Start-Process $python -ArgumentList '-c', "`"$code`"" -PassThru -NoNewWindow
+          }
+
+          # A job that does not end: nothing may change.
+          Set-Content $old 'old'
+          $work = Work 600
+          Start-Sleep 10
+          if ($work.HasExited) { throw 'The invented job ended too early' }
+          $files = (Get-ChildItem $env:INSTALLED -Recurse -File).Count
+          $code = Install $env:INSTALLED
+          if (-not $code) { throw 'It installed over files in use' }
+          if ((Get-ChildItem $env:INSTALLED -Recurse -File).Count -ne $files) { throw 'Files changed' }
+          "In use: refused with code $code, all $files files are still there."
+          Stop-Process $work
+          $work.WaitForExit()
+
+          # A job that ends soon, as after closing the window: the installer waits.
+          $work = Work 20
+          Start-Sleep 10
+          if ($work.HasExited) { throw 'The invented job ended too early' }
+          $code = Install $env:INSTALLED
+          if ($code) { throw "The installer ended with $code" }
+          if (Test-Path $old) { throw 'Files of the older version are still there' }
+          if (Test-Path "$env:INSTALLED\ves-old") { throw 'The old folder is still there' }
+          & $python -c 'import build123d, ves'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          'Ended soon: installed, without files of the older version.'
+
+          # A folder of the person with a python folder in it: hands off.
+          $tools = "$env:RUNNER_TEMP\My tools"
+          New-Item "$tools\python" -ItemType Directory -Force | Out-Null
+          Set-Content "$tools\python\mine.txt" 'mine'
+          $code = Install $tools
+          if (-not $code) { throw 'It installed into a folder with a foreign python folder' }
+          $left = @(Get-ChildItem $tools -Recurse -File)
+          if ($left.Count -ne 1 -or $left[0].Name -ne 'mine.txt') { $left; throw 'The folder changed' }
+          "Foreign folder: refused with code $code, nothing changed."
+      - name: Uninstall, and keep the projects
+        run: |
+          $projects = "$env:APPDATA\studio.ves.desktop\projects"
+          New-Item $projects -ItemType Directory -Force | Out-Null
+          Set-Content "$projects\mine.txt" 'mine'
+          Start-Process "$env:INSTALLED\uninstall.exe" -ArgumentList '/S /DELETEAPPDATA' -Wait
+          $end = (Get-Date).AddMinutes(3)
+          while ((Test-Path $env:INSTALLED) -and (Get-Date) -lt $end) { Start-Sleep 2 }
+          if (Test-Path $env:INSTALLED) { Get-ChildItem $env:INSTALLED; throw 'The program folder is still there' }
+          if (-not (Test-Path "$projects\mine.txt")) { throw 'The projects were deleted' }
+      - name: Put the download together
+        run: |
+          New-Item Build\download -ItemType Directory | Out-Null
+          Copy-Item $env:SETUP, 'tools\package\READ ME FIRST.txt' Build\download
+          $hash = Get-FileHash $env:SETUP
+          "$($hash.Hash.ToLower())  $(Split-Path $env:SETUP -Leaf)" | Set-Content Build\download\SHA256.txt
+          Get-Content Build\download\SHA256.txt
+          Get-ChildItem Build\download
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        with:
+          name: Vehicle-Engineering-Studio-Windows
+          path: Build/download
+          if-no-files-found: error
+          compression-level: 0 # The installer is compressed already.
+          retention-days: 30
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        if: always()
+        with:
+          name: windows-package-pictures
+          path: Build/desktop-package/*.png
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,0 +1,49 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 123 at e4309d2: pass, after PR 132 and green CI. G123-1 to G123-6 are closed. G123-7 (medium) and G123-8 (low) are new.",
+    "PR 132 at acd9223: pass once CI is green, no finding.",
+    "K127-6 (medium): the kernel's check of a cut or union refuses some correct bodies."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr123-review.md",
+    "docs/reviews/VES-0023-pr132-review.md"
+  ],
+  "tests": [
+    {
+      "command": "Written sizes on real builds and a real job with a time limit (PR 123 at e4309d2)",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Browser build tests with and without the generator (PR 132 at acd9223)",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Real builds from invented outlines clicked without corners (PR 123 with PR 127)",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "K127-6: 2 of 7 cars from hand-clicked outlines had no body because of the kernel's own check.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review PR 131 at 17bad5a",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "dc5c1ca9-49ab-40ab-83de-56dbd4671f53",
+  "timestamp_utc": "2026-12-23T23:10:52.221673+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "ea0a39c4117bba9034c2f04c2438dee53629919c",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

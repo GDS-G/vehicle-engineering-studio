@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { Hold } from './App';
-import { Dock } from './Dock';
+import { NextBuild } from './BuildPanel';
+import { Dock, type Tab } from './Dock';
 import {
   flatten,
   placeA,
@@ -16,14 +17,14 @@ import { shapeOf } from './exported';
 import { Inspector } from './Inspector';
 import { EMPTY, number, subtree, vector, worldMatrices, type Vec3 } from './model';
 import { OutlineList, OutlinePanel, outlineKey } from './OutlinePanel';
-import { basisOf, fromFlat, lineSize, mirror, mirrored, nameProblem, planeOf, storedOutlines, toFlat, toStored, type Kind, type Outline, type Plane } from './outline';
+import { acrossOf, basisOf, freeName, fromFlat, hasTwin, isExtra, lineSize, mirror, nameProblem, planeOf, storedOutlines, toFlat, toStored, type Part, type Kind, type Outline, type Plane } from './outline';
 import { remember } from './recent';
 import type { OutlineEvent, Pick, SceneState, StudioScene, View } from './scene';
 import { useSpec, type TracedSizes } from './SpecForm';
 import { Tree } from './Tree';
 import { useBuild } from './useBuild';
 import { useExport } from './useExport';
-import { drawn as drawnLine, sameStored, undoKey, useOpenings, useOutline, useSave, type OutlineEditor } from './useOutlines';
+import { drawn as drawnLine, extrasOf, sameStored, undoKey, useExtras, useOutline, useSave, type OutlineEditor } from './useOutlines';
 import { draftValue, useProject } from './useProject';
 import { Viewport } from './Viewport';
 
@@ -43,8 +44,8 @@ const CENTRE = 20;
 const PLANE_NAMES: Record<Plane, string> = {
   side: 'Side outline',
   plan: 'Plan outline',
-  front: 'Openings from the front',
-  rear: 'Openings from the rear',
+  front: 'Lines from the front',
+  rear: 'Lines from the rear',
 };
 
 type Props = { projectId: string; hold: RefObject<Hold>; onClose: () => void };
@@ -57,6 +58,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
   const build = useBuild(state, exports.close);
   const built = build.opened;
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>('findings');
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [isolated, setIsolated] = useState<string | null>(null);
   const [ortho, setOrtho] = useState(false);
@@ -79,19 +81,27 @@ export function Studio({ projectId, hold, onClose }: Props) {
   ];
   const saver = useSave(projectId, state);
   const spec = useSpec(latest?.project, saver);
+  /** Sizes or outlines are saved, so a build is the next step. */
+  const begun = !!latest && (!!latest.project.vehicle_spec || !!latest.project.outlines?.length);
+  /** What a build needs first. */
+  const missing = !latest?.project.vehicle_spec
+    ? 'sizes'
+    : latest.project.outlines?.some((o) => o.view === 'side' && o.use === 'silhouette')
+      ? null
+      : 'side';
   /** Why the last try to save an outline failed. It counts only for the line that was sent, over the same saved one. */
   const [refused, setRefused] = useState<{ line: Outline; over: OutlineEditor['saved']; why: string } | null>(null);
-  const openings = useOpenings(latest?.project);
+  const extras = useExtras(latest?.project);
   const plane = view && planeOf(view);
   const body = plane === 'side' ? sideOutline : plane === 'plan' ? planOutline : null;
-  const inPlane = openings.editors.filter((e) => e.plane === plane);
-  /** The line that is edited in this view. Front and rear have none until somebody chooses or adds an opening. */
-  const editor = (plane && openings.chosen(plane)) ?? body;
+  const inPlane = extras.editors.filter((e) => e.plane === plane);
+  /** The line that is edited in this view. Front and rear have none until somebody chooses or adds one. */
+  const editor = (plane && extras.chosen(plane)) ?? body;
   const outline = editor?.outline;
   const editing = drawingTask === 'outline';
   /** What to do if the person leaves without saving. */
   const [leaving, setLeaving] = useState<{ leave: () => void } | null>(null);
-  const lines = [sideOutline, planOutline, ...openings.editors].filter((e) => e.changed).length;
+  const lines = [sideOutline, planOutline, ...extras.editors].filter((e) => e.changed).length;
   const unsaved = lines + Number(spec.changed);
   const scene = useRef<StudioScene | null>(null);
   const asked = useRef<Partial<Record<FixedView, number>>>({});
@@ -172,22 +182,23 @@ export function Studio({ projectId, hold, onClose }: Props) {
     const flat = (p: Point) => fromFlat(view, p);
     /** A line as it is drawn, and its other half if it has one. */
     const both = (kind: Kind, line: Point[]) => {
-      const half = kind === 'plan' || (kind === 'opening' && mirrored(plane, line));
-      return { line: line.map(flat), mirror: half ? mirror(plane, line).map(flat) : [] };
+      return { line: line.map(flat), mirror: hasTwin(kind, plane, line) ? mirror(plane, line).map(flat) : [] };
     };
-    const around = (lines: Point[][]) => lines.flatMap((each) => Object.values(both('opening', each)));
     const nothing = { view, points: [], corners: [], done: true, line: [], mirror: [], doubts: [], selected: null, editing: false };
     if (past) {
       const { outlines } = past.project;
       const all = body ? storedOutlines(outlines, body.kind) : [];
       const old = all.find((o) => o.outline_id === body?.saved?.outline_id) ?? all[0];
-      const rest = storedOutlines(outlines, 'opening').filter((o) => o.view === plane);
+      const rest = extrasOf(outlines).filter((o) => o.view === plane);
       if (!old && !rest.length) return undefined;
-      const others = around(rest.map((o) => drawnLine('opening', o)));
+      const others = rest.flatMap((o) => {
+        const kind = o.use as Kind;
+        return Object.values(both(kind, drawnLine(kind, o)));
+      });
       if (!old || !body) return { ...nothing, others };
       return { ...nothing, points: old.points.map(flat), corners: old.corners, ...both(body.kind, drawnLine(body.kind, old)), others };
     }
-    const others = around(inPlane.filter((e) => e !== editor).map((e) => e.line));
+    const others = inPlane.filter((e) => e !== editor).flatMap((e) => Object.values(both(e.kind, e.line)));
     if (body && body !== editor) others.push(...Object.values(both(body.kind, body.line)));
     if (!editor || (!editor.outline.points.length && !editing)) {
       return others.some((each) => each.length) ? { ...nothing, others } : undefined;
@@ -205,7 +216,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
       selected: editing ? editor.selected : null,
       editing,
     };
-  }, [view, plane, drawingOpen, past, editing, body, editor, openings.editors]);
+  }, [view, plane, drawingOpen, past, editing, body, editor, extras.editors]);
   const sceneState = useMemo<SceneState>(
     () => ({
       assembly,
@@ -250,12 +261,16 @@ export function Studio({ projectId, hold, onClose }: Props) {
       if (!view || !editor) return;
       const { kind, outline, done, act } = editor;
       const spotOf = (at: Point): Point => {
-        const [a, b] = toFlat(view, at);
-        return planeOf(view) === 'plan' && Math.abs(b) <= CENTRE ? [a, 0] : [a, b];
+        const flat = toFlat(view, at);
+        const axis = acrossOf(planeOf(view));
+        if (axis !== null && Math.abs(flat[axis]) <= CENTRE) flat[axis] = 0;
+        return flat;
       };
       if (event.type === 'point') {
         const last = outline.points.length - 1;
-        if (!done && (kind === 'plan' ? last >= 1 && event.index === last : last >= 2 && event.index === 0)) act({ type: 'close' });
+        const ends = kind === 'plan' || kind === 'panel';
+        if (!done && ends && last >= 1 && event.index === last) act({ type: 'close' });
+        else if (!done && kind !== 'plan' && last >= 2 && event.index === 0) act({ type: 'close', ring: true });
         else act({ type: 'select', index: event.index });
       } else if (event.type === 'drag') {
         act({
@@ -304,14 +319,14 @@ export function Studio({ projectId, hold, onClose }: Props) {
     setReading((old) => ({ ...old, [of]: false }));
     changeDrawing(of, null);
   }
-  async function saveOutline({ kind, plane, name, id, outline: line, on, saved, act: tell }: OutlineEditor) {
-    const own = kind === 'opening' ? { plane, name } : undefined;
-    const next = line.points.length ? toStored(kind, { ...line, on }, saved, latest?.project.outlines, id, own) : null;
+  async function saveOutline({ kind, plane, name, id, outline: line, on, panel, tilt, saved, act: tell }: OutlineEditor) {
+    const own = isExtra(kind) ? { plane, name } : undefined;
+    const next = line.points.length ? toStored(kind, { ...line, on, panel, tilt }, saved, latest?.project.outlines, id, own) : null;
     const key = next?.outline_id ?? saved!.outline_id;
     tell({ type: 'sent', saved: next });
     const result = await saver.save(
       next ? { operation: 'define_outline', args: next } : { operation: 'remove_outline', args: { outline_id: key } },
-      `${next ? 'Saved' : 'Removed'} the ${own ? `opening ${next?.slug ?? saved!.slug}` : `${kind} outline`}`,
+      `${next ? 'Saved' : 'Removed'} the ${own ? `${kind === 'panel' ? 'panel line' : 'opening'} ${next?.slug ?? saved!.slug}` : `${kind} outline`}`,
       ({ outlines }) => {
         const there = outlines?.find((o) => o.outline_id === key);
         return next ? there !== undefined && sameStored(there, next) : !there;
@@ -321,11 +336,17 @@ export function Studio({ projectId, hold, onClose }: Props) {
     if (typeof result === 'number') tell({ type: 'saved', id: key, saved: next, revision: result });
     setRefused(typeof result === 'string' ? { line, over: saved, why: result } : null);
   }
-  /** Names that an opening cannot take: those of the other lines, here and in the project. */
+  /** Names that an added line cannot take: those of the other lines, here and in the project. */
   const namesBeside = (own: OutlineEditor) => [
-    ...openings.editors.filter((e) => e !== own).map((e) => e.name),
+    ...extras.editors.filter((e) => e !== own).map((e) => e.name),
     ...(latest?.project.outlines ?? []).filter((o) => o.outline_id !== (own.saved?.outline_id ?? own.id)).map((o) => o.slug),
   ];
+  /** A name that nobody typed follows the part. */
+  function nameWith(own: OutlineEditor, part: Part | null): string {
+    const start = (of: Part | null) => (of && of !== 'other' ? `${of.replace('_', '-')}-line` : 'panel-line');
+    const given = own.name.replace(/-\d+$/, '') === start(own.panel) || !own.name;
+    return given ? freeName(start(part), namesBeside(own)) : own.name;
+  }
   function startDrawingTask(task: DrawingTask) {
     setMeasuring(false);
     setPoints([]);
@@ -644,13 +665,13 @@ export function Studio({ projectId, hold, onClose }: Props) {
               {plane && !past && (sheet || inPlane.length > 0 || body?.saved || (body && body.outline.points.length > 0)) && (
                 <OutlineList
                   body={body}
-                  openings={inPlane}
+                  extras={inPlane}
                   chosen={editor}
-                  onChoose={(id) => openings.choose(plane, id)}
-                  onAdd={() => openings.add(plane)}
+                  onChoose={(id) => extras.choose(plane, id)}
+                  onAdd={(kind) => extras.add(kind, plane)}
                 />
               )}
-              {view && editor && !past && (sheet || editor.kind === 'opening' || editor.outline.points.length > 0 || editor.saved) && (
+              {view && editor && !past && (sheet || isExtra(editor.kind) || editor.outline.points.length > 0 || editor.saved) && (
                 <OutlinePanel
                   key={editor.id}
                   view={view}
@@ -658,8 +679,12 @@ export function Studio({ projectId, hold, onClose }: Props) {
                   spec={project.vehicle_spec}
                   editor={editor}
                   editing={editing}
-                  total={editor.kind === 'opening' ? 1 : storedOutlines(latest?.project.outlines, editor.kind).length}
-                  badName={editor.kind === 'opening' ? nameProblem(editor.name, namesBeside(editor)) : null}
+                  total={isExtra(editor.kind) ? 1 : storedOutlines(latest?.project.outlines, editor.kind).length}
+                  badName={isExtra(editor.kind) ? nameProblem(editor.name, namesBeside(editor)) : null}
+                  double={
+                    (editor.panel && editor.panel !== 'other' && inPlane.find((e) => e !== editor && e.panel === editor.panel && e.outline.points.length)?.name) || null
+                  }
+                  nameFor={(part) => nameWith(editor, part)}
                   busy={saver.busy}
                   refused={refused && refused.line === outline && sameStored(refused.over, editor.saved) ? refused.why : undefined}
                   onSave={() => void saveOutline(editor)}
@@ -671,23 +696,50 @@ export function Studio({ projectId, hold, onClose }: Props) {
         </div>
         {instances.length === 0 && !past && !drawn && !tracedLine && !built && (
           <div className="start">
-            <h2>{state.loading ? 'Loading the synthetic sample' : 'This project has no parts yet'}</h2>
-            {state.loading && state.busy ? (
-              <>
-                <progress max={state.loading.total} value={state.loading.done} aria-label="Sample commands sent" />
-                <p>
-                  {state.loading.done} of {state.loading.total} commands sent
-                </p>
-              </>
+            {begun && !state.loading ? (
+              missing ? (
+                <>
+                  <h2>{missing === 'sizes' ? 'Next: set the sizes' : 'Next: trace the side view'}</h2>
+                  <p>
+                    {missing === 'sizes'
+                      ? 'A build fits the outlines to the sizes of the vehicle. Type the ones you know.'
+                      : 'A body needs the outline of the side view. Load a drawing of the side, place it, and mark the outline on it.'}
+                  </p>
+                  <button className="primary" onClick={() => goTo(missing === 'sizes' ? 'length_mm' : 'outline:side')}>
+                    {missing === 'sizes' ? 'Set sizes' : 'Open the side view'}
+                  </button>
+                </>
+              ) : (
+                <NextBuild
+                  state={state}
+                  build={build}
+                  onBuild={() => {
+                    setTab('build');
+                    document.getElementById('tab-build')?.focus();
+                  }}
+                />
+              )
             ) : (
               <>
-                <p>
-                  The synthetic sample is a set of made-up boxes for trying the studio. It is not a vehicle
-                  design. Each part, joint and connection is saved as its own revision.
-                </p>
-                <button className="primary" onClick={() => void state.loadSample()} disabled={state.busy}>
-                  Load synthetic sample
-                </button>
+                <h2>{state.loading ? 'Loading the synthetic sample' : 'This project has no parts yet'}</h2>
+                {state.loading && state.busy ? (
+                  <>
+                    <progress max={state.loading.total} value={state.loading.done} aria-label="Sample commands sent" />
+                    <p>
+                      {state.loading.done} of {state.loading.total} commands sent
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      The synthetic sample is a set of made-up boxes for trying the studio. It is not a vehicle
+                      design. Each part, joint and connection is saved as its own revision.
+                    </p>
+                    <button className="primary" onClick={() => void state.loadSample()} disabled={state.busy}>
+                      Load synthetic sample
+                    </button>
+                  </>
+                )}
               </>
             )}
           </div>
@@ -706,6 +758,8 @@ export function Studio({ projectId, hold, onClose }: Props) {
 
       <Inspector state={state} selectedId={selectedId} onSelect={setSelectedId} spec={spec} traced={tracedSizes} />
       <Dock
+        tab={tab}
+        setTab={setTab}
         state={state}
         selectedId={selectedId}
         onSelect={setSelectedId}

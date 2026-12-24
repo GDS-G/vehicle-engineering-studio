@@ -1,0 +1,58 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 102 at 2879a83 needs changes: P102-1 and P102-2 medium, P102-3 low. The edge beside off-white paper is fixed.",
+    "PR 108 (4290ec3) passes when CI is green."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr102-review.md",
+    "docs/reviews/VES-0023-pr108-review.md"
+  ],
+  "tests": [
+    {
+      "command": "own JPEG pictures, dark part beside paper (PR 102): 72 of 72 right",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "own pictures, pick with a missing edge (PR 102): 48 of 48 wrong",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "pytest tests/depth (PR 102): 57 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "6,000 random size forms against the Python contract (PR 108): none refused",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "npm run e2e -- sizes (PR 108): 7 passed",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "CI of PR 102 and 108 had not finished at the review.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review PR 109, then the next head of PR 102",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a464c146-e79f-40b5-b07c-ec332408a5c3",
+  "timestamp_utc": "2026-12-23T17:38:14.939892+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "954bfd4a837c8848969abeb491dc5687bf7e16eb",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

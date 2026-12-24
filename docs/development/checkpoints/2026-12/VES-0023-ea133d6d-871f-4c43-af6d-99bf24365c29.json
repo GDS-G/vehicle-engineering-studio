@@ -1,0 +1,45 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 164 at ac36ff1 passes after the retest.",
+    "The final head 0341b80 of PR 166 is confirmed.",
+    "PR 172 at 15ae13b holds only reviewed CAD changes and a clean merge."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr164-review.md",
+    "docs/reviews/VES-0023-pr166-review.md",
+    "docs/reviews/VES-0023-pr172-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/generators at ac36ff1",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "probe: tilted cars from 2 to 15 degrees and seven undersides at ac36ff1",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review PR 173",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "ea133d6d-871f-4c43-af6d-99bf24365c29",
+  "timestamp_utc": "2026-12-24T08:45:32.436336+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "799ca2875ee5f993823f799972628f7334b26e88",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

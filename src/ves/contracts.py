@@ -6,7 +6,7 @@ import json
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import Field, StrictBool, model_validator
 
 from ves.assembly import (
     Assembly,
@@ -22,11 +22,17 @@ from ves.assembly import (
     Material,
     PartDefinition,
     PartInstance,
+    Reason,
     Slug,
+    Text,
     _unique,
 )
+from ves.buildrules.book import Deviation
+from ves.buildrules.report import Finding as MeasuredFinding
+from ves.buildrules.report import Status
+from ves.buildrules.rules import Check, Decider, Rule, RuleId
 from ves.graph import GenerationGraph, GraphNode, GraphStatus, NodeRef
-from ves.outline import Outline, View
+from ves.outline import Coordinate, Outline, Pixels, View
 
 # Newest supported version. Requests that omit a version still mean 1.0, so old retries replay.
 SCHEMA_VERSION = "1.6"
@@ -399,6 +405,291 @@ class KeptFilesDeleted(Contract):
     delete_pending: bool
 
 
+class KeptFilesCleared(Contract):
+    """What a clean-up took. A job in failed_jobs still has its files; try again later."""
+
+    jobs: list[KeptFilesDeleted]
+    freed_bytes: int
+    failed_jobs: list[UUID]
+
+
+KeepDrawings = Literal["on_load", "on_request"]
+DrawnView = Literal["front", "rear", "left", "right", "top", "under"]
+FileName = Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class SetSettings(Contract):
+    """on_load keeps a drawing with the project as soon as a person loads it, on_request only
+    when they ask for it. A change deletes nothing."""
+
+    keep_drawings: KeepDrawings
+    expected_version: Annotated[int, Field(ge=0, strict=True)]
+
+
+class Settings(Contract):
+    keep_drawings: KeepDrawings
+    version: int  # Rises with every change.
+
+
+class SetDrawingAccess(Contract):
+    ai_may_see: StrictBool
+
+
+class DrawingPlace(Contract):
+    """Where a drawing lies in a view, with the same meaning as in OutlineDrawing. Without a
+    scale or position, the person has not set it yet."""
+
+    sha256: Digest
+    mm_per_pixel: Annotated[float, Field(gt=0, le=1000, allow_inf_nan=False)] | None = None
+    position_mm: tuple[Coordinate, Coordinate] | None = None
+    quarter_turns: Annotated[int, Field(ge=0, le=3, strict=True)] = 0
+    size_px: tuple[Pixels, Pixels] | None = None
+    tilt_degrees: Annotated[float, Field(ge=-15, le=15, allow_inf_nan=False)] | None = None
+    tilt_error_degrees: Annotated[float, Field(ge=0, le=15, allow_inf_nan=False)] | None = None
+
+
+class PlaceDrawing(DrawingPlace):
+    # The version of the view that the client saw, or null if the view was empty.
+    expected_version: Annotated[int, Field(ge=1, strict=True)] | None
+
+
+class PlacedDrawing(DrawingPlace):
+    view: DrawnView
+    version: int
+
+
+class DrawingSummary(Contract):
+    """What a clean-up needs to know.
+
+    in_use: an outline of any saved revision names it.
+    placed: it lies in a view, but nothing is traced from it yet.
+    recent: neither, but added, or taken out of a view, in the last 24 hours.
+    unused: none of these. Only these can be deleted by an AI client.
+    """
+
+    sha256: Digest
+    size_bytes: int
+    added_at: str
+    last_used_at: str
+    state: Literal["in_use", "placed", "recent", "unused"]
+    file: Literal["ok", "missing", "damaged"]  # By its size. Reading it checks the digest.
+
+
+class DrawingOutline(Contract):
+    slug: Slug
+    latest_revision: int
+    current: bool  # Whether the newest revision still has it.
+
+
+class Drawing(DrawingSummary):
+    name: FileName  # For display only.
+    media_type: Literal["image/png", "image/jpeg", "image/webp"]
+    views: list[DrawnView]
+    outlines: list[DrawingOutline]
+
+
+class DrawingList(Contract):
+    """While a revision cannot be read, no drawing of the project counts as unused."""
+
+    project_id: UUID
+    ai_may_see: bool
+    drawings: list[Drawing]
+    views: list[PlacedDrawing]
+    unreadable_revisions: list[int]
+    unreadable_drawings: int
+
+
+class SharedDrawings(Contract):
+    """For an AI client. details stays null until the person shares the drawings."""
+
+    project_id: UUID
+    ai_may_see: bool
+    drawings: list[DrawingSummary]
+    details: DrawingList | None
+
+
+class DrawingDeleted(Contract):
+    project_id: UUID
+    sha256: Digest
+    size_bytes: int
+    delete_pending: bool  # Another program holds the file. It goes when the service starts again.
+
+
+class DrawingsDeleted(Contract):
+    drawings: list[DrawingDeleted]
+    freed_bytes: int
+
+
+Asker = Literal["person", "ai", "command_line"]
+
+
+class Activity(Contract):
+    """One picture that an AI client read, or one deletion. It never holds the picture."""
+
+    at: str
+    action: Literal["drawing_read", "drawing_deleted", "job_files_deleted"]
+    by: Asker  # The way in that was used. Whoever holds the REST token counts as a person.
+    project_id: UUID | None
+    subject: str  # The digest of the drawing, or the job ID.
+    size_bytes: int  # Of the picture, or the space that a deletion frees.
+    name: FileName | None  # Only while the project still keeps the drawing.
+
+
+class ActivityList(Contract):
+    """Newest first. Only the last 10,000 are kept."""
+
+    entries: list[Activity]
+    unreadable: int
+
+
+class Amount(Contract):
+    count: int
+    size_bytes: int
+
+
+class ProjectStorage(Contract):
+    project_id: UUID
+    name: Label | None
+    drawings_in_use: Amount
+    drawings_placed: Amount
+    drawings_recent: Amount
+    drawings_unused: Amount
+    kept_files: Amount
+
+
+class Storage(Contract):
+    """Disk space by use. kept_files counts jobs, the others count files."""
+
+    keep_drawings: KeepDrawings
+    drawings_in_use: Amount
+    drawings_placed: Amount
+    drawings_recent: Amount
+    drawings_unused: Amount
+    kept_files: Amount
+    artifacts: Amount
+    database_bytes: int
+    free_bytes: int
+    projects: list[ProjectStorage]
+
+
+RequestKey = Annotated[str, Field(min_length=1, max_length=128)]
+SeenVersion = Annotated[int, Field(ge=1, strict=True)]
+
+
+class RuleFields(Contract):
+    """What a build rule says. It has a check and its limits_basis, or says in unchecked why the
+    studio cannot check it. decided_by is kept as stated and not proven."""
+
+    text: Text
+    check_text: Text | None = None  # How a person checks it.
+    parts: Annotated[list[Slug], Field(max_length=32)] = Field(default_factory=list)
+    check: Check | None = None
+    unchecked: Text | None = None
+    limits_basis: Literal["decided", "proposed"] | None = None
+    decided_by: Decider
+
+
+class ProposeRule(RuleFields):
+    idempotency_key: RequestKey
+
+
+class ChangeRule(RuleFields):
+    """All fields, as they should be afterwards."""
+
+    expected_version: SeenVersion
+    idempotency_key: RequestKey
+
+
+class ConfirmRule(Contract):
+    expected_version: SeenVersion
+    idempotency_key: RequestKey
+
+
+class ReplaceRule(ConfirmRule):
+    replaced_by: RuleId
+
+
+class RuleEntry(Contract):
+    rule: Rule
+    local: bool  # A rule of this data folder. The others come with VES and never change here.
+    recorded_at: str | None
+
+
+class BuildRules(Contract):
+    """unreadable names entries that are damaged or come from a newer build."""
+
+    rules: list[RuleEntry]
+    unreadable: list[str]
+
+
+class AcceptDeviation(Contract):
+    """One finding of a report. What it says is taken from the report and never from the client."""
+
+    job_id: UUID  # The build-rules-check job.
+    deviation_id: UUID
+    rule_id: RuleId
+    rule_version: SeenVersion
+    finding: Annotated[int, Field(ge=0, strict=True)]  # The number in RuleFindings.
+    reason: Reason
+    decided_by: Decider
+    idempotency_key: RequestKey
+
+
+class SettleDeviation(ConfirmRule):
+    state: Literal["active", "withdrawn"]
+    reason: Reason | None = None
+
+
+class RuleSummary(Contract):
+    """One rule in a report, with the number of findings of each kind."""
+
+    rule_id: RuleId
+    version: int
+    text: str
+    proposed: bool
+    limits_basis: Literal["decided", "proposed"] | None
+    status: Status
+    met: int
+    not_met: int
+    accepted: int  # Of those that are not met.
+    not_checked: int
+
+
+class BuildRulesReport(Contract):
+    """What a build does about each rule. It judges no build: that is Job.checks of the build.
+
+    unreadable names rules and deviations of this data folder that could not be used.
+    """
+
+    job_id: UUID
+    build_job_id: UUID
+    build_revision: int
+    vehicle: str
+    counts: dict[str, int]
+    unreadable: list[str]
+    rules: list[RuleSummary]
+
+
+class RuleFinding(MeasuredFinding):
+    """Its own name, because the check of an assembly has a Finding too."""
+
+
+class NumberedFinding(Contract):
+    number: int
+    finding: RuleFinding
+
+
+class RuleFindings(Contract):
+    rule: RuleSummary
+    findings: list[NumberedFinding]
+    not_listed: int
+
+
+class Deviations(Contract):
+    deviations: list[Deviation]
+    unreadable: list[str]
+
+
 class VehicleItem(Contract):
     """One thing a vehicle build lacks, assumes or finds. The sentence is ready to show."""
 
@@ -406,6 +697,7 @@ class VehicleItem(Contract):
     sentence: str
     field: str | None = None  # A key of the vehicle specification, or for example outline:side.
     part: str | None = None
+    id: str | None = None  # Only for a conflict, if a concern names it.
 
 
 class VehicleCheck(Contract):
@@ -441,7 +733,9 @@ class VehicleConcern(Contract):
     """An entry of "concerns" in the report of a vehicle build, for a person to look at.
 
     unclear is a place that was built with an assumption, design a flaw of the design itself.
-    A concern never changes checks. box_mm has the lowest and then the highest x, y and z in the
+    A concern never changes checks, whatever its severity: high is for a person to look at first,
+    and null means not judged. conflict is the id of the entry of "conflicts" that says the same, so
+    that it is shown once. box_mm has the lowest and then the highest x, y and z in the
     project frame of ADR-002.
     """
 
@@ -458,6 +752,9 @@ class VehicleConcern(Contract):
     view: View | None = None
     box_mm: tuple[Finite, Finite, Finite, Finite, Finite, Finite] | None = None
     picture: ConcernPicture | None = None
+    severity: Literal["high", "low"] | None = None
+    outline: str | None = None  # The name of the outline that it comes from.
+    conflict: str | None = None
     camera: dict[str, Any] | None = None  # Not used yet.
 
     @model_validator(mode="after")
@@ -465,6 +762,20 @@ class VehicleConcern(Contract):
         if self.box_mm and any(a > b for a, b in zip(self.box_mm, self.box_mm[3:], strict=False)):
             raise ValueError("box_mm needs the lowest corner first")
         return self
+
+
+class VehicleConcerns(Contract):
+    """The concerns of one vehicle build, high ones first. Empty until the build has succeeded.
+
+    not_listed counts the entries that are missing here: the report was shortened, or an entry
+    cannot be read. The file report.json of the build has all of them.
+    """
+
+    job_id: UUID
+    revision: int
+    status: Literal["queued", "running", "succeeded", "failed", "cancelled"]
+    concerns: list[VehicleConcern]
+    not_listed: int
 
 
 class JobError(Contract):
@@ -551,8 +862,34 @@ def contract_schema() -> dict:
                 Job,
                 KeptFilesList,
                 KeptFilesDeleted,
+                KeptFilesCleared,
+                SetSettings,
+                Settings,
+                SetDrawingAccess,
+                PlaceDrawing,
+                PlacedDrawing,
+                Drawing,
+                DrawingList,
+                SharedDrawings,
+                DrawingDeleted,
+                DrawingsDeleted,
+                ActivityList,
+                Storage,
+                Rule,
+                ProposeRule,
+                ChangeRule,
+                ConfirmRule,
+                ReplaceRule,
+                BuildRules,
+                Deviation,
+                AcceptDeviation,
+                SettleDeviation,
+                Deviations,
+                BuildRulesReport,
+                RuleFindings,
                 VehicleCheck,
                 VehicleConcern,
+                VehicleConcerns,
             )
         },
     }

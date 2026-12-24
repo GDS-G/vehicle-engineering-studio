@@ -74,6 +74,20 @@ input::placeholder { color: #6a7579; }
 .field-row { display: flex; gap: 8px; }
 .field-row input { flex: 1; }
 .browser .form-error { min-height: 20px; margin-top: 8px; }
+.first { max-width: 640px; margin-top: 12px; }
+.first summary { cursor: pointer; font-weight: 600; }
+.first p, .first ol { margin: 10px 0; }
+.first ol { padding-left: 20px; }
+.first li { margin: 6px 0; }
+.kept { margin-top: 28px; }
+.kept summary { cursor: pointer; font-weight: 600; }
+.kept .notice p { margin-bottom: 8px; }
+.kept > p, .kept > button, .kept > .notice { margin: 10px 0; }
+.kept ul { margin: 0; padding: 0; list-style: none; }
+.kept li { display: grid; grid-template-columns: 1fr auto auto; gap: 6px 14px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.kept li > div:first-child { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.kept li .notice { grid-column: 1 / -1; }
+.kept .notice button + button { margin-left: 8px; }
 .browser td, .browser th { padding: 7px 10px; }
 
 table.grid { width: 100%; border-collapse: collapse; }
@@ -98,7 +112,8 @@ table.grid { width: 100%; border-collapse: collapse; }
 .statusbar { grid-area: status; display: flex; align-items: center; gap: 20px; padding: 0 10px; background: var(--bar); border-top: 1px solid var(--line); }
 .panel { display: flex; flex-direction: column; min-height: 0; background: var(--paper); }
 .panel > header { display: flex; align-items: center; justify-content: space-between; padding: 0 10px; min-height: 34px; }
-.scroll { flex: 1; min-height: 0; overflow: auto; }
+/* Positioned, or the hidden labels in it make the whole page longer. */
+.scroll { position: relative; flex: 1; min-height: 0; overflow: auto; }
 .empty { padding: 12px 10px; color: var(--muted); }
 
 .tree { grid-area: tree; border-right: 1px solid var(--line); }
@@ -172,7 +187,8 @@ input[aria-invalid='true'] { border-color: var(--error); }
 .lines li { display: flex; align-items: center; gap: 8px; }
 .lines button { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
 .named { display: flex; align-items: center; gap: 8px; width: 100%; color: var(--muted); }
-.named input { flex: 1; min-width: 0; color: var(--ink); }
+.named input, .named select { flex: 1; min-width: 0; color: var(--ink); }
+.tilt { display: grid; gap: 6px; }
 .outline h3 .muted { margin-left: 8px; font-weight: 400; }
 .outline .compare { margin: 0; }
 .outline .compare tbody tr:last-child * { font-weight: 400; }

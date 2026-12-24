@@ -1,0 +1,41 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 136 at 81a4d84: pass once CI is green. C136-1 (low), C136-2 (medium, desktop) are open."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr136-review.md"
+  ],
+  "tests": [
+    {
+      "command": "40,000 random requests against base 4ca441e and PR 136 at 81a4d84",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/test_core.py tests/test_graph.py tests/test_vehicle_job.py at 81a4d84",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "C136-2: the desktop form cannot save a project with tyre sizes yet.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the next pull request that the lead names",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a9112ace-bb4f-4cba-8592-ff765dda2351",
+  "timestamp_utc": "2026-12-23T23:57:40.817140+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "ca744549c9d2356f653da171bd766df0447221c0",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

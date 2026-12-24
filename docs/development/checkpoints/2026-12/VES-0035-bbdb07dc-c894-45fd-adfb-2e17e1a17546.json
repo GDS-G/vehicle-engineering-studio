@@ -1,0 +1,41 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "A finished vehicle appears by itself in an empty view, once. The view says how the build goes, and the result of the shown revision comes first in the Build tab (D203-1). A project with outlines but no sizes points to the sizes (D204-1). The long build list no longer makes the page longer than the window.",
+  "design_refs": [
+    "Review findings D203-1 and D204-1",
+    "Order of the lead after Windows run 51644929609"
+  ],
+  "tests": [
+    {
+      "command": "npx playwright test --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "82 browser tests with the real service and Blender, on Linux. The new one uses a made-up answer of the build job. Without the style change the page is 417 px too long."
+    },
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "68 unit tests."
+    }
+  ],
+  "risks": [
+    "The vehicle appearing after a real build was not seen yet. The package test of VES-0039 checks and pictures it next."
+  ],
+  "next_action": "Independent review and CI, then a picture of the built sample car in the package test.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "bbdb07dc-c894-45fd-adfb-2e17e1a17546",
+  "timestamp_utc": "2026-12-24T19:05:01.584721+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "d06581059d2bcaf1318479b28115bb5a3429a03b",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

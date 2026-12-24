@@ -1,0 +1,36 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 96 at 3fbc441 passes once its CI is green. It must reach main together with PR 93 or after it."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr96-review.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests -k 'document or runbook or coordination' (PR 96): 38 passed",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "CI of PR 96 had not finished at the review.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the next head of PR 82",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "189cdfb9-f59a-47b4-af10-2c196854df6e",
+  "timestamp_utc": "2026-12-23T15:55:53.171954+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "6349012f7b6c9ea0b621414f333b5df3ce74ea81",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

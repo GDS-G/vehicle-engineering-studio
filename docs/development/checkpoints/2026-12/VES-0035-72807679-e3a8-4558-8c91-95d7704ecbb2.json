@@ -1,0 +1,41 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "The window decides with the limits of the generator (PR 189) whether an opening is a half: at most 10 mm past the middle and more than 30 mm on its own side. The hint comes only for a line that goes further past it and still looks like a half (G191-1).",
+  "design_refs": [
+    "Review finding G191-1 of PR 191",
+    "src/ves/generators/outlines.py in claude/generators/parent 7c915c7"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "68 unit tests, with both limits and a small opening in the middle."
+    },
+    {
+      "command": "npx playwright test --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "81 browser tests with the real service and Blender, on Linux."
+    }
+  ],
+  "risks": [
+    "The generator of PR 189 is not in this base. Without it, a half that ends 1 to 10 mm past the middle is still built too narrow, now without a hint. Both have to reach main together."
+  ],
+  "next_action": "Independent review and CI. Then kept drawings.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "72807679-e3a8-4558-8c91-95d7704ecbb2",
+  "timestamp_utc": "2026-12-24T18:43:36.811854+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "6009defb4062889ffd27e70a194848268a58fdee",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
