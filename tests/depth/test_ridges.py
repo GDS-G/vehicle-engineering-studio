@@ -71,7 +71,8 @@ def test_ridges_have_a_line_a_width_and_a_direction_but_no_height():
         assert found.direction == ("raised" if name.endswith("out") else "pressed")
         assert found.direction_support >= 0.8
         assert found.height_mm is None
-    assert {c.reason for c in points.concerns} == {"unknown_height"}
+    # Nothing checks how far this side view is tilted.
+    assert {c.reason for c in points.concerns} == {"unknown_height", "unchecked"}
     assert DepthPoints.model_validate_json(points.model_dump_json()) == points
 
 
@@ -81,9 +82,9 @@ def test_a_direction_needs_light_from_the_side():
         points, _, _ = find_all(pictures(), ridges=[ridge("level-out")], lights=lights)
         (found,) = points.ridges
         assert (found.direction, found.direction_unread) == (None, reason)
-        reasons = ["unknown_direction", "unknown_height", "unknown_distance"]
+        reasons = ["unknown_direction", "unknown_height", "unknown_distance", "unchecked"]
         assert [c.reason for c in points.concerns] == reasons
-        assert points.concerns[-1].possible_mm == pytest.approx(
+        assert points.concerns[2].possible_mm == pytest.approx(
             (-108, 108), abs=3
         )  # Out to the beads.
 
@@ -224,7 +225,8 @@ def test_a_request_with_ridges_counts_in_pixels_of_the_file(tmp_path):
     (tmp_path / "request.json").write_text(json.dumps(request), "utf-8")
     found = run(tmp_path / "request.json", tmp_path / "out")
     assert found.ridges[0].direction == "pressed"
-    concern, _ = found.concerns
+    assert [c.reason for c in found.concerns] == ["unknown_height", "unknown_distance", "unchecked"]
+    concern = found.concerns[0]
     columns = [p[0] for p in mark["points"]]
     assert concern.box[0] == int(min(columns)) - corner[0] - 30 + corner[0]
     assert (tmp_path / "out" / "check-left.png").exists()

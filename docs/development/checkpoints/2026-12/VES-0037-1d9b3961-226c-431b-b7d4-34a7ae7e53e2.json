@@ -1,0 +1,49 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Heights that rest on a side view whose tilt nothing checks are listed as unchecked. With a known tilt, the result suggests edges in the other view that may show the same thing as a mark, with their pixels and in the check picture. They are never used by themselves.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md",
+    "Messages from the lead, 2026-12-23 22:42 and 22:44 UTC"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "139 passed on Linux, run in three parts"
+    },
+    {
+      "command": "8 painted sets of invented boxes, side view 3.5 degrees down, tilt stated 0.3 degrees unsure",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "The right edge is suggested for 44 of 44 marks, first in 40"
+    },
+    {
+      "command": "Three older ridge tests with the new concern",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "They listed all concerns exactly; the new entry is right there and was added to them"
+    }
+  ],
+  "risks": [
+    "Real art has far more edges than boxes; more wrong suggestions are likely there.",
+    "A wrong stated tilt gives wrong suggestions that fit it."
+  ],
+  "next_action": "Independent review; the lead tries the suggestions on the real drawings; then nose and tail.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "1d9b3961-226c-431b-b7d4-34a7ae7e53e2",
+  "timestamp_utc": "2026-12-24T00:22:22.045518+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "3eeefe81e6f872e59c571c6c39227d799ea39c42",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

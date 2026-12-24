@@ -31,7 +31,7 @@ from .snap import (
     soft_extent,
     warnings,
 )
-from .tilt import Seen, StatedTilt, Tilt, find_tilt, paper_beyond, toward
+from .tilt import UNSURE, Seen, StatedTilt, Tilt, find_tilt, paper_beyond, toward
 from .views import FRAMES, View
 
 Pixels = Annotated[float, Field(ge=0, le=100_000, allow_inf_nan=False)]
@@ -39,7 +39,6 @@ Spot = tuple[Pixels, Pixels]  # Column and row of the picture file.
 # Pixels, one standard deviation: a painted edge has no exact place, and views differ by this much.
 SOFT = 1.5
 OUTLINE = 2.5  # The same for a single point of an outline, which also follows the painted strip.
-UNSURE = 15.0  # Millimetres; a height less certain than this does not check another view.
 SHORTEST = 8.0  # Pixels; a shorter line or outline cannot be told from its surroundings.
 
 
