@@ -132,6 +132,70 @@ test('a build with a failed check is shown part by part, and never as passed', a
   await expect(banner(page)).toHaveCount(0);
 });
 
+test('a finished vehicle appears by itself in an empty view, once', async ({ page }) => {
+  await page.setViewportSize({ width: 1040, height: 740 });
+  const conflicts = Array.from({ length: 30 }, (_, i) => ({ sentence: `Two inputs differ, number ${i}`, field: 'length_mm' }));
+  const service = await fake(page, { checks: 'pass', check: { conflicts } });
+  await page.route('**/v1/projects?limit=*', (route) => route.fulfill({ json: [] }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open a sample car' }).click();
+  const start = page.locator('.start');
+  await start.getByRole('button', { name: 'Go to Build' }).click();
+  await page.getByRole('button', { name: 'Build revision 8' }).click();
+  await expect(start.getByRole('heading')).toHaveText('The vehicle is being built');
+  // The long list scrolls in its panel, and never makes the page itself longer.
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeLessThanOrEqual(0);
+  const whole = REPORT.parts.slice(0, 2).map((part) => ({ ...part, result: 'pass', checks: [REPORT.checks[0]] }));
+  service.finish({ report: { ...REPORT, result: 'pass', left_out: [], parts: whole } });
+  // It appears without a press, because the view was empty.
+  await expect(banner(page)).toContainText('Build of revision 8.');
+  await expect(banner(page)).toContainText('Built, and its checks passed.');
+  await expect(start).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Build result' }).getByText('Built, and its checks passed.')).toBeInViewport();
+
+  await banner(page).getByRole('button', { name: 'Show project' }).click();
+  await expect(start.getByRole('heading')).toHaveText('The vehicle is built');
+  await expect(start).toContainText('Revision 8, PRELIMINARY TEST. Built, and its checks passed.');
+  await page.waitForTimeout(2500); // The list of jobs is read again. The project stays in the view.
+  await expect(banner(page)).toHaveCount(0);
+  await start.getByRole('button', { name: 'Show the vehicle' }).click();
+  await expect(banner(page)).toBeVisible();
+});
+
+test('an empty view says how a build ended when there is nothing to show', async ({ page }) => {
+  const service = await fake(page);
+  await page.route('**/v1/projects?limit=*', (route) => route.fulfill({ json: [] }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open a sample car' }).click();
+  const start = page.locator('.start');
+  const run = async () => {
+    await page.getByRole('tab', { name: 'Build' }).click();
+    await page.getByRole('button', { name: 'Build revision 8' }).click();
+    await expect(start.getByRole('heading')).toHaveText('The vehicle is being built');
+    await page.getByRole('tab', { name: 'Findings' }).click(); // Another tab must not hide the end.
+  };
+  const notice = page.getByTestId('notice');
+  await run();
+  service.finish({ status: 'failed', checks: undefined, report: null, artifacts: [], error: { code: 'worker', message: 'The worker stopped.' } });
+  await expect(start.getByRole('heading')).toHaveText('The build failed');
+  await expect(start).toContainText('The worker stopped. There is no result.');
+  await expect(notice).toHaveText('The build of revision 8 failed.');
+
+  await run();
+  service.finish({ status: 'cancelled', checks: undefined, report: null, artifacts: [] });
+  await expect(start.getByRole('heading')).toHaveText('Next: build the vehicle');
+  await expect(notice).toHaveText('The build of revision 8 was cancelled.');
+
+  await run();
+  service.finish({ artifacts: [{ name: 'report.json', artifact_id: 'a', size_bytes: 1 }] });
+  await expect(start.getByRole('heading')).toHaveText('The vehicle is built');
+  await expect(start).toContainText('This build has no 3D model to show.');
+  await expect(start.getByRole('button', { name: 'Show the vehicle' })).toHaveCount(0);
+  await expect(notice).toHaveText('The build of revision 8 is finished.');
+  await start.getByRole('button', { name: 'Go to Build' }).click();
+  await expect(page.getByRole('region', { name: 'Build result' })).toContainText('1 check failed');
+});
+
 test('a report in the form of the generator is read part by part', async ({ page }) => {
   const service = await fake(page, { checks: 'incomplete' });
   const panel = await open(page, 'Counted');
@@ -327,6 +391,7 @@ test('a concern shows the part of a drawing that the report gives, without a sca
   const none = { part: null, unclear: null, assumed: null, settle: null, value: null, field: null, view: null, box_mm: null };
   const concerns = [
     { ...none, id: '1', kind: 'unclear', title: 'Two lines meet', picture: { sha256, box_px: [900, 100, 960, 140] } },
+    { ...none, id: '2', kind: 'unclear', title: 'Past the edge', picture: { sha256, box_px: [1300, 100, 1360, 140] } },
     { ...none, id: '1', kind: 'design', title: 'Only a sentence', picture: null },
   ];
   const service = await fake(page);
@@ -336,7 +401,7 @@ test('a concern shows the part of a drawing that the report gives, without a sca
   service.finish({ report: { ...REPORT, concerns } });
   const unclear = panel.getByRole('region', { name: 'Unclear in the drawing' });
   await expect(unclear).toContainText('The drawing that was used is not in this project. Load it to compare.');
-  await expect(unclear.getByRole('figure')).toHaveCount(1);
+  await expect(unclear.getByRole('figure')).toHaveCount(2);
   const notes = panel.getByRole('region', { name: 'Design notes' });
   await expect(notes).toContainText('Only a sentence');
   await expect(notes.getByRole('figure')).toHaveCount(0);
@@ -345,7 +410,8 @@ test('a concern shows the part of a drawing that the report gives, without a sca
   await page.getByRole('button', { name: 'Drawing', exact: true }).click();
   await page.locator('input[type=file]').setInputFiles({ name: 'invented.png', mimeType: 'image/png', buffer: file });
   const drawing = unclear.getByRole('img', { name: 'The place in the drawing' });
-  await expect(drawing).toBeVisible();
+  await expect(drawing).toBeVisible(); // Only one of the two places is in this picture.
+  await expect(unclear.getByRole('listitem').filter({ hasText: 'Past the edge' })).toContainText('The place lies outside this drawing.');
   // The frame is 90 x 60 or a little more of the picture, with the green field in its middle.
   const green = ([r, g, b]: number[]) => g > 100 && r < 60 && b < 60;
   await expect.poll(async () => green(await near(drawing, 0.5, 0.5))).toBe(true);

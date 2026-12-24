@@ -1,5 +1,165 @@
 {
   "contracts": {
+    "AcceptDeviation": {
+      "additionalProperties": false,
+      "description": "One finding of a report. What it says is taken from the report and never from the client.",
+      "properties": {
+        "decided_by": {
+          "enum": [
+            "owner",
+            "team"
+          ],
+          "title": "Decided By",
+          "type": "string"
+        },
+        "deviation_id": {
+          "format": "uuid",
+          "title": "Deviation Id",
+          "type": "string"
+        },
+        "finding": {
+          "minimum": 0,
+          "title": "Finding",
+          "type": "integer"
+        },
+        "idempotency_key": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Idempotency Key",
+          "type": "string"
+        },
+        "job_id": {
+          "format": "uuid",
+          "title": "Job Id",
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        },
+        "rule_id": {
+          "pattern": "^[A-Z][1-9][0-9]{0,3}$",
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "rule_version": {
+          "minimum": 1,
+          "title": "Rule Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "job_id",
+        "deviation_id",
+        "rule_id",
+        "rule_version",
+        "finding",
+        "reason",
+        "decided_by",
+        "idempotency_key"
+      ],
+      "title": "AcceptDeviation",
+      "type": "object"
+    },
+    "ActivityList": {
+      "$defs": {
+        "Activity": {
+          "additionalProperties": false,
+          "description": "One picture that an AI client read, or one deletion. It never holds the picture.",
+          "properties": {
+            "action": {
+              "enum": [
+                "drawing_read",
+                "drawing_deleted",
+                "job_files_deleted"
+              ],
+              "title": "Action",
+              "type": "string"
+            },
+            "at": {
+              "title": "At",
+              "type": "string"
+            },
+            "by": {
+              "enum": [
+                "person",
+                "ai",
+                "command_line"
+              ],
+              "title": "By",
+              "type": "string"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Name"
+            },
+            "project_id": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            },
+            "size_bytes": {
+              "title": "Size Bytes",
+              "type": "integer"
+            },
+            "subject": {
+              "title": "Subject",
+              "type": "string"
+            }
+          },
+          "required": [
+            "at",
+            "action",
+            "by",
+            "project_id",
+            "subject",
+            "size_bytes",
+            "name"
+          ],
+          "title": "Activity",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Newest first. Only the last 10,000 are kept.",
+      "properties": {
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/Activity"
+          },
+          "title": "Entries",
+          "type": "array"
+        },
+        "unreadable": {
+          "title": "Unreadable",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "entries",
+        "unreadable"
+      ],
+      "title": "ActivityList",
+      "type": "object"
+    },
     "Artifact": {
       "additionalProperties": false,
       "properties": {
@@ -24,6 +184,1089 @@
         "size_bytes"
       ],
       "title": "Artifact",
+      "type": "object"
+    },
+    "BuildRules": {
+      "$defs": {
+        "BendsOneWay": {
+          "additionalProperties": false,
+          "description": "Here a stretch of any length counts. For `smooth_edge` it is one shorter than 300 mm.",
+          "properties": {
+            "dent_mm": {
+              "default": 0.05,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Dent Mm",
+              "type": "number"
+            },
+            "kind": {
+              "const": "bends_one_way",
+              "default": "bends_one_way",
+              "title": "Kind",
+              "type": "string"
+            },
+            "kink_degrees": {
+              "default": 0.5,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Kink Degrees",
+              "type": "number"
+            }
+          },
+          "title": "BendsOneWay",
+          "type": "object"
+        },
+        "FallsBetween": {
+          "additionalProperties": false,
+          "description": "The panel falls all the way from one place to another. Without limits only that counts.",
+          "properties": {
+            "flattest_degrees": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 10000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Flattest Degrees"
+            },
+            "kind": {
+              "const": "falls_between",
+              "default": "falls_between",
+              "title": "Kind",
+              "type": "string"
+            },
+            "longest_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 10000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Longest Mm"
+            }
+          },
+          "title": "FallsBetween",
+          "type": "object"
+        },
+        "FreeOpening": {
+          "additionalProperties": false,
+          "description": "Lines straight down through an opening meet no part above a height that the place states.\n\nParts with these roles close the opening and do not count.",
+          "properties": {
+            "closed_by": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "Closed By",
+              "type": "array"
+            },
+            "kind": {
+              "const": "free_opening",
+              "default": "free_opening",
+              "title": "Kind",
+              "type": "string"
+            },
+            "margin_mm": {
+              "default": 5,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Margin Mm",
+              "type": "number"
+            },
+            "spacing_mm": {
+              "default": 20,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Spacing Mm",
+              "type": "number"
+            }
+          },
+          "title": "FreeOpening",
+          "type": "object"
+        },
+        "HiddenBy": {
+          "additionalProperties": false,
+          "description": "What is pressed in or out by more than this lies where these parts cover it.",
+          "properties": {
+            "covers": {
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "title": "Covers",
+              "type": "array"
+            },
+            "kind": {
+              "const": "hidden_by",
+              "default": "hidden_by",
+              "title": "Kind",
+              "type": "string"
+            },
+            "pressed_mm": {
+              "default": 1,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Pressed Mm",
+              "type": "number"
+            }
+          },
+          "required": [
+            "covers"
+          ],
+          "title": "HiddenBy",
+          "type": "object"
+        },
+        "LedgeWidth": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "ledge_width",
+              "default": "ledge_width",
+              "title": "Kind",
+              "type": "string"
+            },
+            "widest_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 10000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Widest Mm"
+            }
+          },
+          "title": "LedgeWidth",
+          "type": "object"
+        },
+        "NoSharedVolume": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "no_shared_volume",
+              "default": "no_shared_volume",
+              "title": "Kind",
+              "type": "string"
+            },
+            "noise_mm3": {
+              "default": 10,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Noise Mm3",
+              "type": "number"
+            }
+          },
+          "title": "NoSharedVolume",
+          "type": "object"
+        },
+        "NoWayThrough": {
+          "additionalProperties": false,
+          "description": "Lines from the side always meet metal. A hole smaller than the spacing can be missed.",
+          "properties": {
+            "kind": {
+              "const": "no_way_through",
+              "default": "no_way_through",
+              "title": "Kind",
+              "type": "string"
+            },
+            "spacing_mm": {
+              "default": 4,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Spacing Mm",
+              "type": "number"
+            }
+          },
+          "title": "NoWayThrough",
+          "type": "object"
+        },
+        "Rule": {
+          "additionalProperties": false,
+          "description": "One version of a rule. A change makes a new version; the old ones are kept.",
+          "properties": {
+            "check": {
+              "anyOf": [
+                {
+                  "discriminator": {
+                    "mapping": {
+                      "bends_one_way": "#/$defs/BendsOneWay",
+                      "falls_between": "#/$defs/FallsBetween",
+                      "free_opening": "#/$defs/FreeOpening",
+                      "hidden_by": "#/$defs/HiddenBy",
+                      "ledge_width": "#/$defs/LedgeWidth",
+                      "no_shared_volume": "#/$defs/NoSharedVolume",
+                      "no_way_through": "#/$defs/NoWayThrough",
+                      "seam_width": "#/$defs/SeamWidth",
+                      "smooth_edge": "#/$defs/SmoothEdge",
+                      "valid_solid": "#/$defs/ValidSolid"
+                    },
+                    "propertyName": "kind"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/FallsBetween"
+                    },
+                    {
+                      "$ref": "#/$defs/LedgeWidth"
+                    },
+                    {
+                      "$ref": "#/$defs/BendsOneWay"
+                    },
+                    {
+                      "$ref": "#/$defs/SmoothEdge"
+                    },
+                    {
+                      "$ref": "#/$defs/FreeOpening"
+                    },
+                    {
+                      "$ref": "#/$defs/NoWayThrough"
+                    },
+                    {
+                      "$ref": "#/$defs/HiddenBy"
+                    },
+                    {
+                      "$ref": "#/$defs/SeamWidth"
+                    },
+                    {
+                      "$ref": "#/$defs/NoSharedVolume"
+                    },
+                    {
+                      "$ref": "#/$defs/ValidSolid"
+                    }
+                  ]
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Check"
+            },
+            "check_text": {
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Check Text"
+            },
+            "decided_by": {
+              "enum": [
+                "owner",
+                "team"
+              ],
+              "title": "Decided By",
+              "type": "string"
+            },
+            "limits_basis": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "decided",
+                    "proposed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Limits Basis"
+            },
+            "parts": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "Parts",
+              "type": "array"
+            },
+            "replaced_by": {
+              "anyOf": [
+                {
+                  "pattern": "^[A-Z][1-9][0-9]{0,3}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Replaced By"
+            },
+            "rule_id": {
+              "pattern": "^[A-Z][1-9][0-9]{0,3}$",
+              "title": "Rule Id",
+              "type": "string"
+            },
+            "state": {
+              "default": "active",
+              "enum": [
+                "proposed",
+                "active",
+                "replaced",
+                "withdrawn"
+              ],
+              "title": "State",
+              "type": "string"
+            },
+            "text": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Text",
+              "type": "string"
+            },
+            "unchecked": {
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Unchecked"
+            },
+            "version": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "rule_id",
+            "decided_by",
+            "text"
+          ],
+          "title": "Rule",
+          "type": "object"
+        },
+        "RuleEntry": {
+          "additionalProperties": false,
+          "properties": {
+            "local": {
+              "title": "Local",
+              "type": "boolean"
+            },
+            "recorded_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Recorded At"
+            },
+            "rule": {
+              "$ref": "#/$defs/Rule"
+            }
+          },
+          "required": [
+            "rule",
+            "local",
+            "recorded_at"
+          ],
+          "title": "RuleEntry",
+          "type": "object"
+        },
+        "SeamWidth": {
+          "additionalProperties": false,
+          "properties": {
+            "gap_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Gap Mm",
+              "type": "number"
+            },
+            "kind": {
+              "const": "seam_width",
+              "default": "seam_width",
+              "title": "Kind",
+              "type": "string"
+            },
+            "tolerance_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Tolerance Mm",
+              "type": "number"
+            }
+          },
+          "required": [
+            "gap_mm",
+            "tolerance_mm"
+          ],
+          "title": "SeamWidth",
+          "type": "object"
+        },
+        "SmoothEdge": {
+          "additionalProperties": false,
+          "properties": {
+            "dent_mm": {
+              "default": 0.05,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Dent Mm",
+              "type": "number"
+            },
+            "kind": {
+              "const": "smooth_edge",
+              "default": "smooth_edge",
+              "title": "Kind",
+              "type": "string"
+            },
+            "kink_degrees": {
+              "default": 0.5,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Kink Degrees",
+              "type": "number"
+            }
+          },
+          "title": "SmoothEdge",
+          "type": "object"
+        },
+        "ValidSolid": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "valid_solid",
+              "default": "valid_solid",
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          "title": "ValidSolid",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "unreadable names entries that are damaged or come from a newer build.",
+      "properties": {
+        "rules": {
+          "items": {
+            "$ref": "#/$defs/RuleEntry"
+          },
+          "title": "Rules",
+          "type": "array"
+        },
+        "unreadable": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Unreadable",
+          "type": "array"
+        }
+      },
+      "required": [
+        "rules",
+        "unreadable"
+      ],
+      "title": "BuildRules",
+      "type": "object"
+    },
+    "BuildRulesReport": {
+      "$defs": {
+        "RuleSummary": {
+          "additionalProperties": false,
+          "description": "One rule in a report, with the number of findings of each kind.",
+          "properties": {
+            "accepted": {
+              "title": "Accepted",
+              "type": "integer"
+            },
+            "limits_basis": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "decided",
+                    "proposed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limits Basis"
+            },
+            "met": {
+              "title": "Met",
+              "type": "integer"
+            },
+            "not_checked": {
+              "title": "Not Checked",
+              "type": "integer"
+            },
+            "not_met": {
+              "title": "Not Met",
+              "type": "integer"
+            },
+            "proposed": {
+              "title": "Proposed",
+              "type": "boolean"
+            },
+            "rule_id": {
+              "pattern": "^[A-Z][1-9][0-9]{0,3}$",
+              "title": "Rule Id",
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "met",
+                "not_met",
+                "not_checked"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "text": {
+              "title": "Text",
+              "type": "string"
+            },
+            "version": {
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "rule_id",
+            "version",
+            "text",
+            "proposed",
+            "limits_basis",
+            "status",
+            "met",
+            "not_met",
+            "accepted",
+            "not_checked"
+          ],
+          "title": "RuleSummary",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "What a build does about each rule. It judges no build: that is Job.checks of the build.\n\nunreadable names rules and deviations of this data folder that could not be used.",
+      "properties": {
+        "build_job_id": {
+          "format": "uuid",
+          "title": "Build Job Id",
+          "type": "string"
+        },
+        "build_revision": {
+          "title": "Build Revision",
+          "type": "integer"
+        },
+        "counts": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Counts",
+          "type": "object"
+        },
+        "job_id": {
+          "format": "uuid",
+          "title": "Job Id",
+          "type": "string"
+        },
+        "rules": {
+          "items": {
+            "$ref": "#/$defs/RuleSummary"
+          },
+          "title": "Rules",
+          "type": "array"
+        },
+        "unreadable": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Unreadable",
+          "type": "array"
+        },
+        "vehicle": {
+          "title": "Vehicle",
+          "type": "string"
+        }
+      },
+      "required": [
+        "job_id",
+        "build_job_id",
+        "build_revision",
+        "vehicle",
+        "counts",
+        "unreadable",
+        "rules"
+      ],
+      "title": "BuildRulesReport",
+      "type": "object"
+    },
+    "ChangeRule": {
+      "$defs": {
+        "BendsOneWay": {
+          "additionalProperties": false,
+          "description": "Here a stretch of any length counts. For `smooth_edge` it is one shorter than 300 mm.",
+          "properties": {
+            "dent_mm": {
+              "default": 0.05,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Dent Mm",
+              "type": "number"
+            },
+            "kind": {
+              "const": "bends_one_way",
+              "default": "bends_one_way",
+              "title": "Kind",
+              "type": "string"
+            },
+            "kink_degrees": {
+              "default": 0.5,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Kink Degrees",
+              "type": "number"
+            }
+          },
+          "title": "BendsOneWay",
+          "type": "object"
+        },
+        "FallsBetween": {
+          "additionalProperties": false,
+          "description": "The panel falls all the way from one place to another. Without limits only that counts.",
+          "properties": {
+            "flattest_degrees": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 10000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Flattest Degrees"
+            },
+            "kind": {
+              "const": "falls_between",
+              "default": "falls_between",
+              "title": "Kind",
+              "type": "string"
+            },
+            "longest_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 10000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Longest Mm"
+            }
+          },
+          "title": "FallsBetween",
+          "type": "object"
+        },
+        "FreeOpening": {
+          "additionalProperties": false,
+          "description": "Lines straight down through an opening meet no part above a height that the place states.\n\nParts with these roles close the opening and do not count.",
+          "properties": {
+            "closed_by": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "Closed By",
+              "type": "array"
+            },
+            "kind": {
+              "const": "free_opening",
+              "default": "free_opening",
+              "title": "Kind",
+              "type": "string"
+            },
+            "margin_mm": {
+              "default": 5,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Margin Mm",
+              "type": "number"
+            },
+            "spacing_mm": {
+              "default": 20,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Spacing Mm",
+              "type": "number"
+            }
+          },
+          "title": "FreeOpening",
+          "type": "object"
+        },
+        "HiddenBy": {
+          "additionalProperties": false,
+          "description": "What is pressed in or out by more than this lies where these parts cover it.",
+          "properties": {
+            "covers": {
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "title": "Covers",
+              "type": "array"
+            },
+            "kind": {
+              "const": "hidden_by",
+              "default": "hidden_by",
+              "title": "Kind",
+              "type": "string"
+            },
+            "pressed_mm": {
+              "default": 1,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Pressed Mm",
+              "type": "number"
+            }
+          },
+          "required": [
+            "covers"
+          ],
+          "title": "HiddenBy",
+          "type": "object"
+        },
+        "LedgeWidth": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "ledge_width",
+              "default": "ledge_width",
+              "title": "Kind",
+              "type": "string"
+            },
+            "widest_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 10000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Widest Mm"
+            }
+          },
+          "title": "LedgeWidth",
+          "type": "object"
+        },
+        "NoSharedVolume": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "no_shared_volume",
+              "default": "no_shared_volume",
+              "title": "Kind",
+              "type": "string"
+            },
+            "noise_mm3": {
+              "default": 10,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Noise Mm3",
+              "type": "number"
+            }
+          },
+          "title": "NoSharedVolume",
+          "type": "object"
+        },
+        "NoWayThrough": {
+          "additionalProperties": false,
+          "description": "Lines from the side always meet metal. A hole smaller than the spacing can be missed.",
+          "properties": {
+            "kind": {
+              "const": "no_way_through",
+              "default": "no_way_through",
+              "title": "Kind",
+              "type": "string"
+            },
+            "spacing_mm": {
+              "default": 4,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Spacing Mm",
+              "type": "number"
+            }
+          },
+          "title": "NoWayThrough",
+          "type": "object"
+        },
+        "SeamWidth": {
+          "additionalProperties": false,
+          "properties": {
+            "gap_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Gap Mm",
+              "type": "number"
+            },
+            "kind": {
+              "const": "seam_width",
+              "default": "seam_width",
+              "title": "Kind",
+              "type": "string"
+            },
+            "tolerance_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Tolerance Mm",
+              "type": "number"
+            }
+          },
+          "required": [
+            "gap_mm",
+            "tolerance_mm"
+          ],
+          "title": "SeamWidth",
+          "type": "object"
+        },
+        "SmoothEdge": {
+          "additionalProperties": false,
+          "properties": {
+            "dent_mm": {
+              "default": 0.05,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Dent Mm",
+              "type": "number"
+            },
+            "kind": {
+              "const": "smooth_edge",
+              "default": "smooth_edge",
+              "title": "Kind",
+              "type": "string"
+            },
+            "kink_degrees": {
+              "default": 0.5,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Kink Degrees",
+              "type": "number"
+            }
+          },
+          "title": "SmoothEdge",
+          "type": "object"
+        },
+        "ValidSolid": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "valid_solid",
+              "default": "valid_solid",
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          "title": "ValidSolid",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "All fields, as they should be afterwards.",
+      "properties": {
+        "check": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "bends_one_way": "#/$defs/BendsOneWay",
+                  "falls_between": "#/$defs/FallsBetween",
+                  "free_opening": "#/$defs/FreeOpening",
+                  "hidden_by": "#/$defs/HiddenBy",
+                  "ledge_width": "#/$defs/LedgeWidth",
+                  "no_shared_volume": "#/$defs/NoSharedVolume",
+                  "no_way_through": "#/$defs/NoWayThrough",
+                  "seam_width": "#/$defs/SeamWidth",
+                  "smooth_edge": "#/$defs/SmoothEdge",
+                  "valid_solid": "#/$defs/ValidSolid"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/FallsBetween"
+                },
+                {
+                  "$ref": "#/$defs/LedgeWidth"
+                },
+                {
+                  "$ref": "#/$defs/BendsOneWay"
+                },
+                {
+                  "$ref": "#/$defs/SmoothEdge"
+                },
+                {
+                  "$ref": "#/$defs/FreeOpening"
+                },
+                {
+                  "$ref": "#/$defs/NoWayThrough"
+                },
+                {
+                  "$ref": "#/$defs/HiddenBy"
+                },
+                {
+                  "$ref": "#/$defs/SeamWidth"
+                },
+                {
+                  "$ref": "#/$defs/NoSharedVolume"
+                },
+                {
+                  "$ref": "#/$defs/ValidSolid"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Check"
+        },
+        "check_text": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Check Text"
+        },
+        "decided_by": {
+          "enum": [
+            "owner",
+            "team"
+          ],
+          "title": "Decided By",
+          "type": "string"
+        },
+        "expected_version": {
+          "minimum": 1,
+          "title": "Expected Version",
+          "type": "integer"
+        },
+        "idempotency_key": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Idempotency Key",
+          "type": "string"
+        },
+        "limits_basis": {
+          "anyOf": [
+            {
+              "enum": [
+                "decided",
+                "proposed"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Limits Basis"
+        },
+        "parts": {
+          "items": {
+            "maxLength": 96,
+            "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+            "type": "string"
+          },
+          "maxItems": 32,
+          "title": "Parts",
+          "type": "array"
+        },
+        "text": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "unchecked": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unchecked"
+        }
+      },
+      "required": [
+        "text",
+        "decided_by",
+        "expected_version",
+        "idempotency_key"
+      ],
+      "title": "ChangeRule",
       "type": "object"
     },
     "Command": {
@@ -3255,6 +4498,28 @@
       "title": "CommandResult",
       "type": "object"
     },
+    "ConfirmRule": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_version": {
+          "minimum": 1,
+          "title": "Expected Version",
+          "type": "integer"
+        },
+        "idempotency_key": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Idempotency Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "expected_version",
+        "idempotency_key"
+      ],
+      "title": "ConfirmRule",
+      "type": "object"
+    },
     "CreateProject": {
       "additionalProperties": false,
       "properties": {
@@ -3276,6 +4541,959 @@
         "creation_key"
       ],
       "title": "CreateProject",
+      "type": "object"
+    },
+    "Deviation": {
+      "additionalProperties": false,
+      "description": "What was accepted for one vehicle, although it does not meet a rule.\n\nFrom `place` to `sha256` it holds what the finding said; `report.said` gives these fields.",
+      "properties": {
+        "at_mm": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "At Mm"
+        },
+        "decided_by": {
+          "enum": [
+            "owner",
+            "team"
+          ],
+          "title": "Decided By",
+          "type": "string"
+        },
+        "deviation_id": {
+          "format": "uuid",
+          "title": "Deviation Id",
+          "type": "string"
+        },
+        "length_mm": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Length Mm"
+        },
+        "middle_mm": {
+          "anyOf": [
+            {
+              "maxItems": 3,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Middle Mm"
+        },
+        "on": {
+          "format": "date",
+          "title": "On",
+          "type": "string"
+        },
+        "parts": {
+          "default": [],
+          "items": {
+            "maxLength": 96,
+            "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+            "type": "string"
+          },
+          "maxItems": 32,
+          "title": "Parts",
+          "type": "array"
+        },
+        "place": {
+          "anyOf": [
+            {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Place"
+        },
+        "reason": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        },
+        "rule_id": {
+          "pattern": "^[A-Z][1-9][0-9]{0,3}$",
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "rule_version": {
+          "minimum": 1,
+          "title": "Rule Version",
+          "type": "integer"
+        },
+        "sha256": {
+          "default": [],
+          "items": {
+            "pattern": "^sha256:[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "maxItems": 500,
+          "title": "Sha256",
+          "type": "array"
+        },
+        "state": {
+          "default": "active",
+          "enum": [
+            "proposed",
+            "active",
+            "withdrawn"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        },
+        "vehicle": {
+          "maxLength": 96,
+          "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+          "title": "Vehicle",
+          "type": "string"
+        },
+        "version": {
+          "default": 1,
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        },
+        "words": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Words"
+        }
+      },
+      "required": [
+        "deviation_id",
+        "vehicle",
+        "rule_id",
+        "rule_version",
+        "reason",
+        "decided_by",
+        "on"
+      ],
+      "title": "Deviation",
+      "type": "object"
+    },
+    "Deviations": {
+      "$defs": {
+        "Deviation": {
+          "additionalProperties": false,
+          "description": "What was accepted for one vehicle, although it does not meet a rule.\n\nFrom `place` to `sha256` it holds what the finding said; `report.said` gives these fields.",
+          "properties": {
+            "at_mm": {
+              "anyOf": [
+                {
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "prefixItems": [
+                    {
+                      "maximum": 1000000,
+                      "minimum": -1000000,
+                      "type": "number"
+                    },
+                    {
+                      "maximum": 1000000,
+                      "minimum": -1000000,
+                      "type": "number"
+                    },
+                    {
+                      "maximum": 1000000,
+                      "minimum": -1000000,
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "At Mm"
+            },
+            "decided_by": {
+              "enum": [
+                "owner",
+                "team"
+              ],
+              "title": "Decided By",
+              "type": "string"
+            },
+            "deviation_id": {
+              "format": "uuid",
+              "title": "Deviation Id",
+              "type": "string"
+            },
+            "length_mm": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Length Mm"
+            },
+            "middle_mm": {
+              "anyOf": [
+                {
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "prefixItems": [
+                    {
+                      "maximum": 1000000,
+                      "minimum": -1000000,
+                      "type": "number"
+                    },
+                    {
+                      "maximum": 1000000,
+                      "minimum": -1000000,
+                      "type": "number"
+                    },
+                    {
+                      "maximum": 1000000,
+                      "minimum": -1000000,
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Middle Mm"
+            },
+            "on": {
+              "format": "date",
+              "title": "On",
+              "type": "string"
+            },
+            "parts": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "Parts",
+              "type": "array"
+            },
+            "place": {
+              "anyOf": [
+                {
+                  "maxLength": 96,
+                  "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Place"
+            },
+            "reason": {
+              "maxLength": 500,
+              "minLength": 1,
+              "title": "Reason",
+              "type": "string"
+            },
+            "rule_id": {
+              "pattern": "^[A-Z][1-9][0-9]{0,3}$",
+              "title": "Rule Id",
+              "type": "string"
+            },
+            "rule_version": {
+              "minimum": 1,
+              "title": "Rule Version",
+              "type": "integer"
+            },
+            "sha256": {
+              "default": [],
+              "items": {
+                "pattern": "^sha256:[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "maxItems": 500,
+              "title": "Sha256",
+              "type": "array"
+            },
+            "state": {
+              "default": "active",
+              "enum": [
+                "proposed",
+                "active",
+                "withdrawn"
+              ],
+              "title": "State",
+              "type": "string"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Value"
+            },
+            "vehicle": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Vehicle",
+              "type": "string"
+            },
+            "version": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            },
+            "words": {
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Words"
+            }
+          },
+          "required": [
+            "deviation_id",
+            "vehicle",
+            "rule_id",
+            "rule_version",
+            "reason",
+            "decided_by",
+            "on"
+          ],
+          "title": "Deviation",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "deviations": {
+          "items": {
+            "$ref": "#/$defs/Deviation"
+          },
+          "title": "Deviations",
+          "type": "array"
+        },
+        "unreadable": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Unreadable",
+          "type": "array"
+        }
+      },
+      "required": [
+        "deviations",
+        "unreadable"
+      ],
+      "title": "Deviations",
+      "type": "object"
+    },
+    "Drawing": {
+      "$defs": {
+        "DrawingOutline": {
+          "additionalProperties": false,
+          "properties": {
+            "current": {
+              "title": "Current",
+              "type": "boolean"
+            },
+            "latest_revision": {
+              "title": "Latest Revision",
+              "type": "integer"
+            },
+            "slug": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          "required": [
+            "slug",
+            "latest_revision",
+            "current"
+          ],
+          "title": "DrawingOutline",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "added_at": {
+          "title": "Added At",
+          "type": "string"
+        },
+        "file": {
+          "enum": [
+            "ok",
+            "missing",
+            "damaged"
+          ],
+          "title": "File",
+          "type": "string"
+        },
+        "last_used_at": {
+          "title": "Last Used At",
+          "type": "string"
+        },
+        "media_type": {
+          "enum": [
+            "image/png",
+            "image/jpeg",
+            "image/webp"
+          ],
+          "title": "Media Type",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 255,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "outlines": {
+          "items": {
+            "$ref": "#/$defs/DrawingOutline"
+          },
+          "title": "Outlines",
+          "type": "array"
+        },
+        "sha256": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "size_bytes": {
+          "title": "Size Bytes",
+          "type": "integer"
+        },
+        "state": {
+          "enum": [
+            "in_use",
+            "placed",
+            "recent",
+            "unused"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "views": {
+          "items": {
+            "enum": [
+              "front",
+              "rear",
+              "left",
+              "right",
+              "top",
+              "under"
+            ],
+            "type": "string"
+          },
+          "title": "Views",
+          "type": "array"
+        }
+      },
+      "required": [
+        "sha256",
+        "size_bytes",
+        "added_at",
+        "last_used_at",
+        "state",
+        "file",
+        "name",
+        "media_type",
+        "views",
+        "outlines"
+      ],
+      "title": "Drawing",
+      "type": "object"
+    },
+    "DrawingDeleted": {
+      "additionalProperties": false,
+      "properties": {
+        "delete_pending": {
+          "title": "Delete Pending",
+          "type": "boolean"
+        },
+        "project_id": {
+          "format": "uuid",
+          "title": "Project Id",
+          "type": "string"
+        },
+        "sha256": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "size_bytes": {
+          "title": "Size Bytes",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project_id",
+        "sha256",
+        "size_bytes",
+        "delete_pending"
+      ],
+      "title": "DrawingDeleted",
+      "type": "object"
+    },
+    "DrawingList": {
+      "$defs": {
+        "Drawing": {
+          "additionalProperties": false,
+          "properties": {
+            "added_at": {
+              "title": "Added At",
+              "type": "string"
+            },
+            "file": {
+              "enum": [
+                "ok",
+                "missing",
+                "damaged"
+              ],
+              "title": "File",
+              "type": "string"
+            },
+            "last_used_at": {
+              "title": "Last Used At",
+              "type": "string"
+            },
+            "media_type": {
+              "enum": [
+                "image/png",
+                "image/jpeg",
+                "image/webp"
+              ],
+              "title": "Media Type",
+              "type": "string"
+            },
+            "name": {
+              "maxLength": 255,
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            },
+            "outlines": {
+              "items": {
+                "$ref": "#/$defs/DrawingOutline"
+              },
+              "title": "Outlines",
+              "type": "array"
+            },
+            "sha256": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "title": "Sha256",
+              "type": "string"
+            },
+            "size_bytes": {
+              "title": "Size Bytes",
+              "type": "integer"
+            },
+            "state": {
+              "enum": [
+                "in_use",
+                "placed",
+                "recent",
+                "unused"
+              ],
+              "title": "State",
+              "type": "string"
+            },
+            "views": {
+              "items": {
+                "enum": [
+                  "front",
+                  "rear",
+                  "left",
+                  "right",
+                  "top",
+                  "under"
+                ],
+                "type": "string"
+              },
+              "title": "Views",
+              "type": "array"
+            }
+          },
+          "required": [
+            "sha256",
+            "size_bytes",
+            "added_at",
+            "last_used_at",
+            "state",
+            "file",
+            "name",
+            "media_type",
+            "views",
+            "outlines"
+          ],
+          "title": "Drawing",
+          "type": "object"
+        },
+        "DrawingOutline": {
+          "additionalProperties": false,
+          "properties": {
+            "current": {
+              "title": "Current",
+              "type": "boolean"
+            },
+            "latest_revision": {
+              "title": "Latest Revision",
+              "type": "integer"
+            },
+            "slug": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          "required": [
+            "slug",
+            "latest_revision",
+            "current"
+          ],
+          "title": "DrawingOutline",
+          "type": "object"
+        },
+        "PlacedDrawing": {
+          "additionalProperties": false,
+          "properties": {
+            "mm_per_pixel": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 1000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Mm Per Pixel"
+            },
+            "position_mm": {
+              "anyOf": [
+                {
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "maximum": 1000000,
+                      "minimum": -1000000,
+                      "type": "number"
+                    },
+                    {
+                      "maximum": 1000000,
+                      "minimum": -1000000,
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Position Mm"
+            },
+            "quarter_turns": {
+              "default": 0,
+              "maximum": 3,
+              "minimum": 0,
+              "title": "Quarter Turns",
+              "type": "integer"
+            },
+            "sha256": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "title": "Sha256",
+              "type": "string"
+            },
+            "size_px": {
+              "anyOf": [
+                {
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "maximum": 1000000,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    {
+                      "maximum": 1000000,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Size Px"
+            },
+            "tilt_degrees": {
+              "anyOf": [
+                {
+                  "maximum": 15,
+                  "minimum": -15,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Tilt Degrees"
+            },
+            "tilt_error_degrees": {
+              "anyOf": [
+                {
+                  "maximum": 15,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Tilt Error Degrees"
+            },
+            "version": {
+              "title": "Version",
+              "type": "integer"
+            },
+            "view": {
+              "enum": [
+                "front",
+                "rear",
+                "left",
+                "right",
+                "top",
+                "under"
+              ],
+              "title": "View",
+              "type": "string"
+            }
+          },
+          "required": [
+            "sha256",
+            "view",
+            "version"
+          ],
+          "title": "PlacedDrawing",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "While a revision cannot be read, no drawing of the project counts as unused.",
+      "properties": {
+        "ai_may_see": {
+          "title": "Ai May See",
+          "type": "boolean"
+        },
+        "drawings": {
+          "items": {
+            "$ref": "#/$defs/Drawing"
+          },
+          "title": "Drawings",
+          "type": "array"
+        },
+        "project_id": {
+          "format": "uuid",
+          "title": "Project Id",
+          "type": "string"
+        },
+        "unreadable_drawings": {
+          "title": "Unreadable Drawings",
+          "type": "integer"
+        },
+        "unreadable_revisions": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Unreadable Revisions",
+          "type": "array"
+        },
+        "views": {
+          "items": {
+            "$ref": "#/$defs/PlacedDrawing"
+          },
+          "title": "Views",
+          "type": "array"
+        }
+      },
+      "required": [
+        "project_id",
+        "ai_may_see",
+        "drawings",
+        "views",
+        "unreadable_revisions",
+        "unreadable_drawings"
+      ],
+      "title": "DrawingList",
+      "type": "object"
+    },
+    "DrawingsDeleted": {
+      "$defs": {
+        "DrawingDeleted": {
+          "additionalProperties": false,
+          "properties": {
+            "delete_pending": {
+              "title": "Delete Pending",
+              "type": "boolean"
+            },
+            "project_id": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            },
+            "sha256": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "title": "Sha256",
+              "type": "string"
+            },
+            "size_bytes": {
+              "title": "Size Bytes",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "project_id",
+            "sha256",
+            "size_bytes",
+            "delete_pending"
+          ],
+          "title": "DrawingDeleted",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "drawings": {
+          "items": {
+            "$ref": "#/$defs/DrawingDeleted"
+          },
+          "title": "Drawings",
+          "type": "array"
+        },
+        "freed_bytes": {
+          "title": "Freed Bytes",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "drawings",
+        "freed_bytes"
+      ],
+      "title": "DrawingsDeleted",
       "type": "object"
     },
     "Finding": {
@@ -3769,6 +5987,66 @@
       "title": "JobRequest",
       "type": "object"
     },
+    "KeptFilesCleared": {
+      "$defs": {
+        "KeptFilesDeleted": {
+          "additionalProperties": false,
+          "description": "Nothing is left if delete_pending is false. Otherwise the rest goes at the next start.",
+          "properties": {
+            "delete_pending": {
+              "title": "Delete Pending",
+              "type": "boolean"
+            },
+            "job_id": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            },
+            "left_bytes": {
+              "title": "Left Bytes",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "job_id",
+            "left_bytes",
+            "delete_pending"
+          ],
+          "title": "KeptFilesDeleted",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "What a clean-up took. A job in failed_jobs still has its files; try again later.",
+      "properties": {
+        "failed_jobs": {
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "title": "Failed Jobs",
+          "type": "array"
+        },
+        "freed_bytes": {
+          "title": "Freed Bytes",
+          "type": "integer"
+        },
+        "jobs": {
+          "items": {
+            "$ref": "#/$defs/KeptFilesDeleted"
+          },
+          "title": "Jobs",
+          "type": "array"
+        }
+      },
+      "required": [
+        "jobs",
+        "freed_bytes",
+        "failed_jobs"
+      ],
+      "title": "KeptFilesCleared",
+      "type": "object"
+    },
     "KeptFilesDeleted": {
       "additionalProperties": false,
       "description": "Nothing is left if delete_pending is false. Otherwise the rest goes at the next start.",
@@ -3968,6 +6246,269 @@
       "title": "KeptFilesList",
       "type": "object"
     },
+    "PlaceDrawing": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_version": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Expected Version"
+        },
+        "mm_per_pixel": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 1000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mm Per Pixel"
+        },
+        "position_mm": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Position Mm"
+        },
+        "quarter_turns": {
+          "default": 0,
+          "maximum": 3,
+          "minimum": 0,
+          "title": "Quarter Turns",
+          "type": "integer"
+        },
+        "sha256": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "size_px": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "maximum": 1000000,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Size Px"
+        },
+        "tilt_degrees": {
+          "anyOf": [
+            {
+              "maximum": 15,
+              "minimum": -15,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tilt Degrees"
+        },
+        "tilt_error_degrees": {
+          "anyOf": [
+            {
+              "maximum": 15,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tilt Error Degrees"
+        }
+      },
+      "required": [
+        "sha256",
+        "expected_version"
+      ],
+      "title": "PlaceDrawing",
+      "type": "object"
+    },
+    "PlacedDrawing": {
+      "additionalProperties": false,
+      "properties": {
+        "mm_per_pixel": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 1000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mm Per Pixel"
+        },
+        "position_mm": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": -1000000,
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Position Mm"
+        },
+        "quarter_turns": {
+          "default": 0,
+          "maximum": 3,
+          "minimum": 0,
+          "title": "Quarter Turns",
+          "type": "integer"
+        },
+        "sha256": {
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Sha256",
+          "type": "string"
+        },
+        "size_px": {
+          "anyOf": [
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "maximum": 1000000,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "maximum": 1000000,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Size Px"
+        },
+        "tilt_degrees": {
+          "anyOf": [
+            {
+              "maximum": 15,
+              "minimum": -15,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tilt Degrees"
+        },
+        "tilt_error_degrees": {
+          "anyOf": [
+            {
+              "maximum": 15,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tilt Error Degrees"
+        },
+        "version": {
+          "title": "Version",
+          "type": "integer"
+        },
+        "view": {
+          "enum": [
+            "front",
+            "rear",
+            "left",
+            "right",
+            "top",
+            "under"
+          ],
+          "title": "View",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sha256",
+        "view",
+        "version"
+      ],
+      "title": "PlacedDrawing",
+      "type": "object"
+    },
     "ProjectSummary": {
       "additionalProperties": false,
       "description": "revision is the current one. Read the snapshot for the design.\n\nA null name means that the stored creation request is damaged. The project may still open.",
@@ -4001,6 +6542,461 @@
         "revision"
       ],
       "title": "ProjectSummary",
+      "type": "object"
+    },
+    "ProposeRule": {
+      "$defs": {
+        "BendsOneWay": {
+          "additionalProperties": false,
+          "description": "Here a stretch of any length counts. For `smooth_edge` it is one shorter than 300 mm.",
+          "properties": {
+            "dent_mm": {
+              "default": 0.05,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Dent Mm",
+              "type": "number"
+            },
+            "kind": {
+              "const": "bends_one_way",
+              "default": "bends_one_way",
+              "title": "Kind",
+              "type": "string"
+            },
+            "kink_degrees": {
+              "default": 0.5,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Kink Degrees",
+              "type": "number"
+            }
+          },
+          "title": "BendsOneWay",
+          "type": "object"
+        },
+        "FallsBetween": {
+          "additionalProperties": false,
+          "description": "The panel falls all the way from one place to another. Without limits only that counts.",
+          "properties": {
+            "flattest_degrees": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 10000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Flattest Degrees"
+            },
+            "kind": {
+              "const": "falls_between",
+              "default": "falls_between",
+              "title": "Kind",
+              "type": "string"
+            },
+            "longest_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 10000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Longest Mm"
+            }
+          },
+          "title": "FallsBetween",
+          "type": "object"
+        },
+        "FreeOpening": {
+          "additionalProperties": false,
+          "description": "Lines straight down through an opening meet no part above a height that the place states.\n\nParts with these roles close the opening and do not count.",
+          "properties": {
+            "closed_by": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "Closed By",
+              "type": "array"
+            },
+            "kind": {
+              "const": "free_opening",
+              "default": "free_opening",
+              "title": "Kind",
+              "type": "string"
+            },
+            "margin_mm": {
+              "default": 5,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Margin Mm",
+              "type": "number"
+            },
+            "spacing_mm": {
+              "default": 20,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Spacing Mm",
+              "type": "number"
+            }
+          },
+          "title": "FreeOpening",
+          "type": "object"
+        },
+        "HiddenBy": {
+          "additionalProperties": false,
+          "description": "What is pressed in or out by more than this lies where these parts cover it.",
+          "properties": {
+            "covers": {
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "title": "Covers",
+              "type": "array"
+            },
+            "kind": {
+              "const": "hidden_by",
+              "default": "hidden_by",
+              "title": "Kind",
+              "type": "string"
+            },
+            "pressed_mm": {
+              "default": 1,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Pressed Mm",
+              "type": "number"
+            }
+          },
+          "required": [
+            "covers"
+          ],
+          "title": "HiddenBy",
+          "type": "object"
+        },
+        "LedgeWidth": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "ledge_width",
+              "default": "ledge_width",
+              "title": "Kind",
+              "type": "string"
+            },
+            "widest_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 10000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Widest Mm"
+            }
+          },
+          "title": "LedgeWidth",
+          "type": "object"
+        },
+        "NoSharedVolume": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "no_shared_volume",
+              "default": "no_shared_volume",
+              "title": "Kind",
+              "type": "string"
+            },
+            "noise_mm3": {
+              "default": 10,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Noise Mm3",
+              "type": "number"
+            }
+          },
+          "title": "NoSharedVolume",
+          "type": "object"
+        },
+        "NoWayThrough": {
+          "additionalProperties": false,
+          "description": "Lines from the side always meet metal. A hole smaller than the spacing can be missed.",
+          "properties": {
+            "kind": {
+              "const": "no_way_through",
+              "default": "no_way_through",
+              "title": "Kind",
+              "type": "string"
+            },
+            "spacing_mm": {
+              "default": 4,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Spacing Mm",
+              "type": "number"
+            }
+          },
+          "title": "NoWayThrough",
+          "type": "object"
+        },
+        "SeamWidth": {
+          "additionalProperties": false,
+          "properties": {
+            "gap_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Gap Mm",
+              "type": "number"
+            },
+            "kind": {
+              "const": "seam_width",
+              "default": "seam_width",
+              "title": "Kind",
+              "type": "string"
+            },
+            "tolerance_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Tolerance Mm",
+              "type": "number"
+            }
+          },
+          "required": [
+            "gap_mm",
+            "tolerance_mm"
+          ],
+          "title": "SeamWidth",
+          "type": "object"
+        },
+        "SmoothEdge": {
+          "additionalProperties": false,
+          "properties": {
+            "dent_mm": {
+              "default": 0.05,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Dent Mm",
+              "type": "number"
+            },
+            "kind": {
+              "const": "smooth_edge",
+              "default": "smooth_edge",
+              "title": "Kind",
+              "type": "string"
+            },
+            "kink_degrees": {
+              "default": 0.5,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Kink Degrees",
+              "type": "number"
+            }
+          },
+          "title": "SmoothEdge",
+          "type": "object"
+        },
+        "ValidSolid": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "valid_solid",
+              "default": "valid_solid",
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          "title": "ValidSolid",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "check": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "bends_one_way": "#/$defs/BendsOneWay",
+                  "falls_between": "#/$defs/FallsBetween",
+                  "free_opening": "#/$defs/FreeOpening",
+                  "hidden_by": "#/$defs/HiddenBy",
+                  "ledge_width": "#/$defs/LedgeWidth",
+                  "no_shared_volume": "#/$defs/NoSharedVolume",
+                  "no_way_through": "#/$defs/NoWayThrough",
+                  "seam_width": "#/$defs/SeamWidth",
+                  "smooth_edge": "#/$defs/SmoothEdge",
+                  "valid_solid": "#/$defs/ValidSolid"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/FallsBetween"
+                },
+                {
+                  "$ref": "#/$defs/LedgeWidth"
+                },
+                {
+                  "$ref": "#/$defs/BendsOneWay"
+                },
+                {
+                  "$ref": "#/$defs/SmoothEdge"
+                },
+                {
+                  "$ref": "#/$defs/FreeOpening"
+                },
+                {
+                  "$ref": "#/$defs/NoWayThrough"
+                },
+                {
+                  "$ref": "#/$defs/HiddenBy"
+                },
+                {
+                  "$ref": "#/$defs/SeamWidth"
+                },
+                {
+                  "$ref": "#/$defs/NoSharedVolume"
+                },
+                {
+                  "$ref": "#/$defs/ValidSolid"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Check"
+        },
+        "check_text": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Check Text"
+        },
+        "decided_by": {
+          "enum": [
+            "owner",
+            "team"
+          ],
+          "title": "Decided By",
+          "type": "string"
+        },
+        "idempotency_key": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Idempotency Key",
+          "type": "string"
+        },
+        "limits_basis": {
+          "anyOf": [
+            {
+              "enum": [
+                "decided",
+                "proposed"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Limits Basis"
+        },
+        "parts": {
+          "items": {
+            "maxLength": 96,
+            "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+            "type": "string"
+          },
+          "maxItems": 32,
+          "title": "Parts",
+          "type": "array"
+        },
+        "text": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "unchecked": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unchecked"
+        }
+      },
+      "required": [
+        "text",
+        "decided_by",
+        "idempotency_key"
+      ],
+      "title": "ProposeRule",
+      "type": "object"
+    },
+    "ReplaceRule": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_version": {
+          "minimum": 1,
+          "title": "Expected Version",
+          "type": "integer"
+        },
+        "idempotency_key": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Idempotency Key",
+          "type": "string"
+        },
+        "replaced_by": {
+          "pattern": "^[A-Z][1-9][0-9]{0,3}$",
+          "title": "Replaced By",
+          "type": "string"
+        }
+      },
+      "required": [
+        "expected_version",
+        "idempotency_key",
+        "replaced_by"
+      ],
+      "title": "ReplaceRule",
       "type": "object"
     },
     "RevisionSummary": {
@@ -4040,6 +7036,1325 @@
         "created_at"
       ],
       "title": "RevisionSummary",
+      "type": "object"
+    },
+    "Rule": {
+      "$defs": {
+        "BendsOneWay": {
+          "additionalProperties": false,
+          "description": "Here a stretch of any length counts. For `smooth_edge` it is one shorter than 300 mm.",
+          "properties": {
+            "dent_mm": {
+              "default": 0.05,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Dent Mm",
+              "type": "number"
+            },
+            "kind": {
+              "const": "bends_one_way",
+              "default": "bends_one_way",
+              "title": "Kind",
+              "type": "string"
+            },
+            "kink_degrees": {
+              "default": 0.5,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Kink Degrees",
+              "type": "number"
+            }
+          },
+          "title": "BendsOneWay",
+          "type": "object"
+        },
+        "FallsBetween": {
+          "additionalProperties": false,
+          "description": "The panel falls all the way from one place to another. Without limits only that counts.",
+          "properties": {
+            "flattest_degrees": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 10000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Flattest Degrees"
+            },
+            "kind": {
+              "const": "falls_between",
+              "default": "falls_between",
+              "title": "Kind",
+              "type": "string"
+            },
+            "longest_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 10000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Longest Mm"
+            }
+          },
+          "title": "FallsBetween",
+          "type": "object"
+        },
+        "FreeOpening": {
+          "additionalProperties": false,
+          "description": "Lines straight down through an opening meet no part above a height that the place states.\n\nParts with these roles close the opening and do not count.",
+          "properties": {
+            "closed_by": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "Closed By",
+              "type": "array"
+            },
+            "kind": {
+              "const": "free_opening",
+              "default": "free_opening",
+              "title": "Kind",
+              "type": "string"
+            },
+            "margin_mm": {
+              "default": 5,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Margin Mm",
+              "type": "number"
+            },
+            "spacing_mm": {
+              "default": 20,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Spacing Mm",
+              "type": "number"
+            }
+          },
+          "title": "FreeOpening",
+          "type": "object"
+        },
+        "HiddenBy": {
+          "additionalProperties": false,
+          "description": "What is pressed in or out by more than this lies where these parts cover it.",
+          "properties": {
+            "covers": {
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "title": "Covers",
+              "type": "array"
+            },
+            "kind": {
+              "const": "hidden_by",
+              "default": "hidden_by",
+              "title": "Kind",
+              "type": "string"
+            },
+            "pressed_mm": {
+              "default": 1,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Pressed Mm",
+              "type": "number"
+            }
+          },
+          "required": [
+            "covers"
+          ],
+          "title": "HiddenBy",
+          "type": "object"
+        },
+        "LedgeWidth": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "ledge_width",
+              "default": "ledge_width",
+              "title": "Kind",
+              "type": "string"
+            },
+            "widest_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 10000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Widest Mm"
+            }
+          },
+          "title": "LedgeWidth",
+          "type": "object"
+        },
+        "NoSharedVolume": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "no_shared_volume",
+              "default": "no_shared_volume",
+              "title": "Kind",
+              "type": "string"
+            },
+            "noise_mm3": {
+              "default": 10,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Noise Mm3",
+              "type": "number"
+            }
+          },
+          "title": "NoSharedVolume",
+          "type": "object"
+        },
+        "NoWayThrough": {
+          "additionalProperties": false,
+          "description": "Lines from the side always meet metal. A hole smaller than the spacing can be missed.",
+          "properties": {
+            "kind": {
+              "const": "no_way_through",
+              "default": "no_way_through",
+              "title": "Kind",
+              "type": "string"
+            },
+            "spacing_mm": {
+              "default": 4,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Spacing Mm",
+              "type": "number"
+            }
+          },
+          "title": "NoWayThrough",
+          "type": "object"
+        },
+        "SeamWidth": {
+          "additionalProperties": false,
+          "properties": {
+            "gap_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Gap Mm",
+              "type": "number"
+            },
+            "kind": {
+              "const": "seam_width",
+              "default": "seam_width",
+              "title": "Kind",
+              "type": "string"
+            },
+            "tolerance_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Tolerance Mm",
+              "type": "number"
+            }
+          },
+          "required": [
+            "gap_mm",
+            "tolerance_mm"
+          ],
+          "title": "SeamWidth",
+          "type": "object"
+        },
+        "SmoothEdge": {
+          "additionalProperties": false,
+          "properties": {
+            "dent_mm": {
+              "default": 0.05,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Dent Mm",
+              "type": "number"
+            },
+            "kind": {
+              "const": "smooth_edge",
+              "default": "smooth_edge",
+              "title": "Kind",
+              "type": "string"
+            },
+            "kink_degrees": {
+              "default": 0.5,
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Kink Degrees",
+              "type": "number"
+            }
+          },
+          "title": "SmoothEdge",
+          "type": "object"
+        },
+        "ValidSolid": {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "valid_solid",
+              "default": "valid_solid",
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          "title": "ValidSolid",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "One version of a rule. A change makes a new version; the old ones are kept.",
+      "properties": {
+        "check": {
+          "anyOf": [
+            {
+              "discriminator": {
+                "mapping": {
+                  "bends_one_way": "#/$defs/BendsOneWay",
+                  "falls_between": "#/$defs/FallsBetween",
+                  "free_opening": "#/$defs/FreeOpening",
+                  "hidden_by": "#/$defs/HiddenBy",
+                  "ledge_width": "#/$defs/LedgeWidth",
+                  "no_shared_volume": "#/$defs/NoSharedVolume",
+                  "no_way_through": "#/$defs/NoWayThrough",
+                  "seam_width": "#/$defs/SeamWidth",
+                  "smooth_edge": "#/$defs/SmoothEdge",
+                  "valid_solid": "#/$defs/ValidSolid"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/FallsBetween"
+                },
+                {
+                  "$ref": "#/$defs/LedgeWidth"
+                },
+                {
+                  "$ref": "#/$defs/BendsOneWay"
+                },
+                {
+                  "$ref": "#/$defs/SmoothEdge"
+                },
+                {
+                  "$ref": "#/$defs/FreeOpening"
+                },
+                {
+                  "$ref": "#/$defs/NoWayThrough"
+                },
+                {
+                  "$ref": "#/$defs/HiddenBy"
+                },
+                {
+                  "$ref": "#/$defs/SeamWidth"
+                },
+                {
+                  "$ref": "#/$defs/NoSharedVolume"
+                },
+                {
+                  "$ref": "#/$defs/ValidSolid"
+                }
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Check"
+        },
+        "check_text": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Check Text"
+        },
+        "decided_by": {
+          "enum": [
+            "owner",
+            "team"
+          ],
+          "title": "Decided By",
+          "type": "string"
+        },
+        "limits_basis": {
+          "anyOf": [
+            {
+              "enum": [
+                "decided",
+                "proposed"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Limits Basis"
+        },
+        "parts": {
+          "default": [],
+          "items": {
+            "maxLength": 96,
+            "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+            "type": "string"
+          },
+          "maxItems": 32,
+          "title": "Parts",
+          "type": "array"
+        },
+        "replaced_by": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Z][1-9][0-9]{0,3}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Replaced By"
+        },
+        "rule_id": {
+          "pattern": "^[A-Z][1-9][0-9]{0,3}$",
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "state": {
+          "default": "active",
+          "enum": [
+            "proposed",
+            "active",
+            "replaced",
+            "withdrawn"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "unchecked": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unchecked"
+        },
+        "version": {
+          "default": 1,
+          "minimum": 1,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "rule_id",
+        "decided_by",
+        "text"
+      ],
+      "title": "Rule",
+      "type": "object"
+    },
+    "RuleFindings": {
+      "$defs": {
+        "Accepted": {
+          "additionalProperties": false,
+          "properties": {
+            "deviation_id": {
+              "format": "uuid",
+              "title": "Deviation Id",
+              "type": "string"
+            },
+            "reason": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Reason",
+              "type": "string"
+            },
+            "version": {
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "deviation_id",
+            "version",
+            "reason"
+          ],
+          "title": "Accepted",
+          "type": "object"
+        },
+        "NumberedFinding": {
+          "additionalProperties": false,
+          "properties": {
+            "finding": {
+              "$ref": "#/$defs/RuleFinding"
+            },
+            "number": {
+              "title": "Number",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "number",
+            "finding"
+          ],
+          "title": "NumberedFinding",
+          "type": "object"
+        },
+        "RuleFinding": {
+          "additionalProperties": false,
+          "description": "Its own name, because the check of an assembly has a Finding too.",
+          "properties": {
+            "accepted": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Accepted"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "at_mm": {
+              "anyOf": [
+                {
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "prefixItems": [
+                    {
+                      "maximum": 1000000,
+                      "minimum": -1000000,
+                      "type": "number"
+                    },
+                    {
+                      "maximum": 1000000,
+                      "minimum": -1000000,
+                      "type": "number"
+                    },
+                    {
+                      "maximum": 1000000,
+                      "minimum": -1000000,
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "At Mm"
+            },
+            "length_mm": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Length Mm"
+            },
+            "limit": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Limit"
+            },
+            "middle_mm": {
+              "anyOf": [
+                {
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "prefixItems": [
+                    {
+                      "maximum": 1000000,
+                      "minimum": -1000000,
+                      "type": "number"
+                    },
+                    {
+                      "maximum": 1000000,
+                      "minimum": -1000000,
+                      "type": "number"
+                    },
+                    {
+                      "maximum": 1000000,
+                      "minimum": -1000000,
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Middle Mm"
+            },
+            "parts": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "Parts",
+              "type": "array"
+            },
+            "place": {
+              "anyOf": [
+                {
+                  "maxLength": 96,
+                  "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Place"
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Reason"
+            },
+            "spacing_mm": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Spacing Mm"
+            },
+            "status": {
+              "enum": [
+                "met",
+                "not_met",
+                "not_checked"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "unit": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "mm",
+                    "mm3",
+                    "degrees",
+                    "percent"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Unit"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Value"
+            },
+            "worse": {
+              "default": "higher",
+              "enum": [
+                "higher",
+                "lower"
+              ],
+              "title": "Worse",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "title": "RuleFinding",
+          "type": "object"
+        },
+        "RuleSummary": {
+          "additionalProperties": false,
+          "description": "One rule in a report, with the number of findings of each kind.",
+          "properties": {
+            "accepted": {
+              "title": "Accepted",
+              "type": "integer"
+            },
+            "limits_basis": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "decided",
+                    "proposed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limits Basis"
+            },
+            "met": {
+              "title": "Met",
+              "type": "integer"
+            },
+            "not_checked": {
+              "title": "Not Checked",
+              "type": "integer"
+            },
+            "not_met": {
+              "title": "Not Met",
+              "type": "integer"
+            },
+            "proposed": {
+              "title": "Proposed",
+              "type": "boolean"
+            },
+            "rule_id": {
+              "pattern": "^[A-Z][1-9][0-9]{0,3}$",
+              "title": "Rule Id",
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "met",
+                "not_met",
+                "not_checked"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "text": {
+              "title": "Text",
+              "type": "string"
+            },
+            "version": {
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "rule_id",
+            "version",
+            "text",
+            "proposed",
+            "limits_basis",
+            "status",
+            "met",
+            "not_met",
+            "accepted",
+            "not_checked"
+          ],
+          "title": "RuleSummary",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "findings": {
+          "items": {
+            "$ref": "#/$defs/NumberedFinding"
+          },
+          "title": "Findings",
+          "type": "array"
+        },
+        "not_listed": {
+          "title": "Not Listed",
+          "type": "integer"
+        },
+        "rule": {
+          "$ref": "#/$defs/RuleSummary"
+        }
+      },
+      "required": [
+        "rule",
+        "findings",
+        "not_listed"
+      ],
+      "title": "RuleFindings",
+      "type": "object"
+    },
+    "SetDrawingAccess": {
+      "additionalProperties": false,
+      "properties": {
+        "ai_may_see": {
+          "title": "Ai May See",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ai_may_see"
+      ],
+      "title": "SetDrawingAccess",
+      "type": "object"
+    },
+    "SetSettings": {
+      "additionalProperties": false,
+      "description": "on_load keeps a drawing with the project as soon as a person loads it, on_request only\nwhen they ask for it. A change deletes nothing.",
+      "properties": {
+        "expected_version": {
+          "minimum": 0,
+          "title": "Expected Version",
+          "type": "integer"
+        },
+        "keep_drawings": {
+          "enum": [
+            "on_load",
+            "on_request"
+          ],
+          "title": "Keep Drawings",
+          "type": "string"
+        }
+      },
+      "required": [
+        "keep_drawings",
+        "expected_version"
+      ],
+      "title": "SetSettings",
+      "type": "object"
+    },
+    "Settings": {
+      "additionalProperties": false,
+      "properties": {
+        "keep_drawings": {
+          "enum": [
+            "on_load",
+            "on_request"
+          ],
+          "title": "Keep Drawings",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "keep_drawings",
+        "version"
+      ],
+      "title": "Settings",
+      "type": "object"
+    },
+    "SettleDeviation": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_version": {
+          "minimum": 1,
+          "title": "Expected Version",
+          "type": "integer"
+        },
+        "idempotency_key": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Idempotency Key",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "state": {
+          "enum": [
+            "active",
+            "withdrawn"
+          ],
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "expected_version",
+        "idempotency_key",
+        "state"
+      ],
+      "title": "SettleDeviation",
+      "type": "object"
+    },
+    "SharedDrawings": {
+      "$defs": {
+        "Drawing": {
+          "additionalProperties": false,
+          "properties": {
+            "added_at": {
+              "title": "Added At",
+              "type": "string"
+            },
+            "file": {
+              "enum": [
+                "ok",
+                "missing",
+                "damaged"
+              ],
+              "title": "File",
+              "type": "string"
+            },
+            "last_used_at": {
+              "title": "Last Used At",
+              "type": "string"
+            },
+            "media_type": {
+              "enum": [
+                "image/png",
+                "image/jpeg",
+                "image/webp"
+              ],
+              "title": "Media Type",
+              "type": "string"
+            },
+            "name": {
+              "maxLength": 255,
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            },
+            "outlines": {
+              "items": {
+                "$ref": "#/$defs/DrawingOutline"
+              },
+              "title": "Outlines",
+              "type": "array"
+            },
+            "sha256": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "title": "Sha256",
+              "type": "string"
+            },
+            "size_bytes": {
+              "title": "Size Bytes",
+              "type": "integer"
+            },
+            "state": {
+              "enum": [
+                "in_use",
+                "placed",
+                "recent",
+                "unused"
+              ],
+              "title": "State",
+              "type": "string"
+            },
+            "views": {
+              "items": {
+                "enum": [
+                  "front",
+                  "rear",
+                  "left",
+                  "right",
+                  "top",
+                  "under"
+                ],
+                "type": "string"
+              },
+              "title": "Views",
+              "type": "array"
+            }
+          },
+          "required": [
+            "sha256",
+            "size_bytes",
+            "added_at",
+            "last_used_at",
+            "state",
+            "file",
+            "name",
+            "media_type",
+            "views",
+            "outlines"
+          ],
+          "title": "Drawing",
+          "type": "object"
+        },
+        "DrawingList": {
+          "additionalProperties": false,
+          "description": "While a revision cannot be read, no drawing of the project counts as unused.",
+          "properties": {
+            "ai_may_see": {
+              "title": "Ai May See",
+              "type": "boolean"
+            },
+            "drawings": {
+              "items": {
+                "$ref": "#/$defs/Drawing"
+              },
+              "title": "Drawings",
+              "type": "array"
+            },
+            "project_id": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            },
+            "unreadable_drawings": {
+              "title": "Unreadable Drawings",
+              "type": "integer"
+            },
+            "unreadable_revisions": {
+              "items": {
+                "type": "integer"
+              },
+              "title": "Unreadable Revisions",
+              "type": "array"
+            },
+            "views": {
+              "items": {
+                "$ref": "#/$defs/PlacedDrawing"
+              },
+              "title": "Views",
+              "type": "array"
+            }
+          },
+          "required": [
+            "project_id",
+            "ai_may_see",
+            "drawings",
+            "views",
+            "unreadable_revisions",
+            "unreadable_drawings"
+          ],
+          "title": "DrawingList",
+          "type": "object"
+        },
+        "DrawingOutline": {
+          "additionalProperties": false,
+          "properties": {
+            "current": {
+              "title": "Current",
+              "type": "boolean"
+            },
+            "latest_revision": {
+              "title": "Latest Revision",
+              "type": "integer"
+            },
+            "slug": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          "required": [
+            "slug",
+            "latest_revision",
+            "current"
+          ],
+          "title": "DrawingOutline",
+          "type": "object"
+        },
+        "DrawingSummary": {
+          "additionalProperties": false,
+          "description": "What a clean-up needs to know.\n\nin_use: an outline of any saved revision names it.\nplaced: it lies in a view, but nothing is traced from it yet.\nrecent: neither, but added, or taken out of a view, in the last 24 hours.\nunused: none of these. Only these can be deleted by an AI client.",
+          "properties": {
+            "added_at": {
+              "title": "Added At",
+              "type": "string"
+            },
+            "file": {
+              "enum": [
+                "ok",
+                "missing",
+                "damaged"
+              ],
+              "title": "File",
+              "type": "string"
+            },
+            "last_used_at": {
+              "title": "Last Used At",
+              "type": "string"
+            },
+            "sha256": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "title": "Sha256",
+              "type": "string"
+            },
+            "size_bytes": {
+              "title": "Size Bytes",
+              "type": "integer"
+            },
+            "state": {
+              "enum": [
+                "in_use",
+                "placed",
+                "recent",
+                "unused"
+              ],
+              "title": "State",
+              "type": "string"
+            }
+          },
+          "required": [
+            "sha256",
+            "size_bytes",
+            "added_at",
+            "last_used_at",
+            "state",
+            "file"
+          ],
+          "title": "DrawingSummary",
+          "type": "object"
+        },
+        "PlacedDrawing": {
+          "additionalProperties": false,
+          "properties": {
+            "mm_per_pixel": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 1000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Mm Per Pixel"
+            },
+            "position_mm": {
+              "anyOf": [
+                {
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "maximum": 1000000,
+                      "minimum": -1000000,
+                      "type": "number"
+                    },
+                    {
+                      "maximum": 1000000,
+                      "minimum": -1000000,
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Position Mm"
+            },
+            "quarter_turns": {
+              "default": 0,
+              "maximum": 3,
+              "minimum": 0,
+              "title": "Quarter Turns",
+              "type": "integer"
+            },
+            "sha256": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "title": "Sha256",
+              "type": "string"
+            },
+            "size_px": {
+              "anyOf": [
+                {
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "maximum": 1000000,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    {
+                      "maximum": 1000000,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Size Px"
+            },
+            "tilt_degrees": {
+              "anyOf": [
+                {
+                  "maximum": 15,
+                  "minimum": -15,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Tilt Degrees"
+            },
+            "tilt_error_degrees": {
+              "anyOf": [
+                {
+                  "maximum": 15,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Tilt Error Degrees"
+            },
+            "version": {
+              "title": "Version",
+              "type": "integer"
+            },
+            "view": {
+              "enum": [
+                "front",
+                "rear",
+                "left",
+                "right",
+                "top",
+                "under"
+              ],
+              "title": "View",
+              "type": "string"
+            }
+          },
+          "required": [
+            "sha256",
+            "view",
+            "version"
+          ],
+          "title": "PlacedDrawing",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "For an AI client. details stays null until the person shares the drawings.",
+      "properties": {
+        "ai_may_see": {
+          "title": "Ai May See",
+          "type": "boolean"
+        },
+        "details": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DrawingList"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "drawings": {
+          "items": {
+            "$ref": "#/$defs/DrawingSummary"
+          },
+          "title": "Drawings",
+          "type": "array"
+        },
+        "project_id": {
+          "format": "uuid",
+          "title": "Project Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "project_id",
+        "ai_may_see",
+        "drawings",
+        "details"
+      ],
+      "title": "SharedDrawings",
       "type": "object"
     },
     "Snapshot": {
@@ -5623,6 +9938,137 @@
       "title": "Snapshot",
       "type": "object"
     },
+    "Storage": {
+      "$defs": {
+        "Amount": {
+          "additionalProperties": false,
+          "properties": {
+            "count": {
+              "title": "Count",
+              "type": "integer"
+            },
+            "size_bytes": {
+              "title": "Size Bytes",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "count",
+            "size_bytes"
+          ],
+          "title": "Amount",
+          "type": "object"
+        },
+        "ProjectStorage": {
+          "additionalProperties": false,
+          "properties": {
+            "drawings_in_use": {
+              "$ref": "#/$defs/Amount"
+            },
+            "drawings_placed": {
+              "$ref": "#/$defs/Amount"
+            },
+            "drawings_recent": {
+              "$ref": "#/$defs/Amount"
+            },
+            "drawings_unused": {
+              "$ref": "#/$defs/Amount"
+            },
+            "kept_files": {
+              "$ref": "#/$defs/Amount"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "maxLength": 160,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Name"
+            },
+            "project_id": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "project_id",
+            "name",
+            "drawings_in_use",
+            "drawings_placed",
+            "drawings_recent",
+            "drawings_unused",
+            "kept_files"
+          ],
+          "title": "ProjectStorage",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Disk space by use. kept_files counts jobs, the others count files.",
+      "properties": {
+        "artifacts": {
+          "$ref": "#/$defs/Amount"
+        },
+        "database_bytes": {
+          "title": "Database Bytes",
+          "type": "integer"
+        },
+        "drawings_in_use": {
+          "$ref": "#/$defs/Amount"
+        },
+        "drawings_placed": {
+          "$ref": "#/$defs/Amount"
+        },
+        "drawings_recent": {
+          "$ref": "#/$defs/Amount"
+        },
+        "drawings_unused": {
+          "$ref": "#/$defs/Amount"
+        },
+        "free_bytes": {
+          "title": "Free Bytes",
+          "type": "integer"
+        },
+        "keep_drawings": {
+          "enum": [
+            "on_load",
+            "on_request"
+          ],
+          "title": "Keep Drawings",
+          "type": "string"
+        },
+        "kept_files": {
+          "$ref": "#/$defs/Amount"
+        },
+        "projects": {
+          "items": {
+            "$ref": "#/$defs/ProjectStorage"
+          },
+          "title": "Projects",
+          "type": "array"
+        }
+      },
+      "required": [
+        "keep_drawings",
+        "drawings_in_use",
+        "drawings_placed",
+        "drawings_recent",
+        "drawings_unused",
+        "kept_files",
+        "artifacts",
+        "database_bytes",
+        "free_bytes",
+        "projects"
+      ],
+      "title": "Storage",
+      "type": "object"
+    },
     "VehicleCheck": {
       "$defs": {
         "VehicleItem": {
@@ -5644,6 +10090,18 @@
               ],
               "default": null,
               "title": "Field"
+            },
+            "id": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Id"
             },
             "part": {
               "anyOf": [
@@ -5803,7 +10261,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "An entry of \"concerns\" in the report of a vehicle build, for a person to look at.\n\nunclear is a place that was built with an assumption, design a flaw of the design itself.\nA concern never changes checks. box_mm has the lowest and then the highest x, y and z in the\nproject frame of ADR-002.",
+      "description": "An entry of \"concerns\" in the report of a vehicle build, for a person to look at.\n\nunclear is a place that was built with an assumption, design a flaw of the design itself.\nA concern never changes checks, whatever its severity: high is for a person to look at first,\nand null means not judged. conflict is the id of the entry of \"conflicts\" that says the same, so\nthat it is shown once. box_mm has the lowest and then the highest x, y and z in the\nproject frame of ADR-002.",
       "properties": {
         "assumed": {
           "anyOf": [
@@ -5868,6 +10326,18 @@
           "title": "Code",
           "type": "string"
         },
+        "conflict": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Conflict"
+        },
         "field": {
           "anyOf": [
             {
@@ -5893,6 +10363,18 @@
           ],
           "title": "Kind",
           "type": "string"
+        },
+        "outline": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Outline"
         },
         "part": {
           "anyOf": [
@@ -5928,6 +10410,22 @@
           ],
           "default": null,
           "title": "Settle"
+        },
+        "severity": {
+          "anyOf": [
+            {
+              "enum": [
+                "high",
+                "low"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Severity"
         },
         "title": {
           "maxLength": 500,
@@ -5984,6 +10482,344 @@
         "title"
       ],
       "title": "VehicleConcern",
+      "type": "object"
+    },
+    "VehicleConcerns": {
+      "$defs": {
+        "ConcernPicture": {
+          "additionalProperties": false,
+          "description": "The drawing that a concern is about. box_px is left, top, right and bottom in it.",
+          "properties": {
+            "box_px": {
+              "anyOf": [
+                {
+                  "maxItems": 4,
+                  "minItems": 4,
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Box Px"
+            },
+            "sha256": {
+              "pattern": "^sha256:[0-9a-f]{64}$",
+              "title": "Sha256",
+              "type": "string"
+            }
+          },
+          "required": [
+            "sha256"
+          ],
+          "title": "ConcernPicture",
+          "type": "object"
+        },
+        "ConcernValue": {
+          "additionalProperties": false,
+          "properties": {
+            "amount": {
+              "title": "Amount",
+              "type": "number"
+            },
+            "unit": {
+              "maxLength": 16,
+              "minLength": 1,
+              "title": "Unit",
+              "type": "string"
+            }
+          },
+          "required": [
+            "amount",
+            "unit"
+          ],
+          "title": "ConcernValue",
+          "type": "object"
+        },
+        "VehicleConcern": {
+          "additionalProperties": false,
+          "description": "An entry of \"concerns\" in the report of a vehicle build, for a person to look at.\n\nunclear is a place that was built with an assumption, design a flaw of the design itself.\nA concern never changes checks, whatever its severity: high is for a person to look at first,\nand null means not judged. conflict is the id of the entry of \"conflicts\" that says the same, so\nthat it is shown once. box_mm has the lowest and then the highest x, y and z in the\nproject frame of ADR-002.",
+          "properties": {
+            "assumed": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Assumed"
+            },
+            "box_mm": {
+              "anyOf": [
+                {
+                  "maxItems": 6,
+                  "minItems": 6,
+                  "prefixItems": [
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Box Mm"
+            },
+            "camera": {
+              "anyOf": [
+                {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Camera"
+            },
+            "code": {
+              "title": "Code",
+              "type": "string"
+            },
+            "conflict": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Conflict"
+            },
+            "field": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Field"
+            },
+            "id": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "unclear",
+                "design"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "outline": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Outline"
+            },
+            "part": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Part"
+            },
+            "picture": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ConcernPicture"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "settle": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Settle"
+            },
+            "severity": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "high",
+                    "low"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Severity"
+            },
+            "title": {
+              "maxLength": 500,
+              "minLength": 1,
+              "title": "Title",
+              "type": "string"
+            },
+            "unclear": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Unclear"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ConcernValue"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "view": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "side",
+                    "plan",
+                    "front",
+                    "rear"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "View"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "code",
+            "title"
+          ],
+          "title": "VehicleConcern",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "The concerns of one vehicle build, high ones first. Empty until the build has succeeded.\n\nnot_listed counts the entries that are missing here: the report was shortened, or an entry\ncannot be read. The file report.json of the build has all of them.",
+      "properties": {
+        "concerns": {
+          "items": {
+            "$ref": "#/$defs/VehicleConcern"
+          },
+          "title": "Concerns",
+          "type": "array"
+        },
+        "job_id": {
+          "format": "uuid",
+          "title": "Job Id",
+          "type": "string"
+        },
+        "not_listed": {
+          "title": "Not Listed",
+          "type": "integer"
+        },
+        "revision": {
+          "title": "Revision",
+          "type": "integer"
+        },
+        "status": {
+          "enum": [
+            "queued",
+            "running",
+            "succeeded",
+            "failed",
+            "cancelled"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "job_id",
+        "revision",
+        "status",
+        "concerns",
+        "not_listed"
+      ],
+      "title": "VehicleConcerns",
       "type": "object"
     },
     "VehicleSpec": {
@@ -6268,6 +11104,25 @@
           }
         },
         "title": "BlenderExportParams",
+        "type": "object"
+      },
+      "version": "1"
+    },
+    "build-rules-check": {
+      "params": {
+        "additionalProperties": false,
+        "description": "A vehicle-build job of the same project that succeeded.",
+        "properties": {
+          "build_job_id": {
+            "format": "uuid",
+            "title": "Build Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "build_job_id"
+        ],
+        "title": "BuildRulesParams",
         "type": "object"
       },
       "version": "1"
@@ -6641,6 +11496,107 @@
               "radius"
             ],
             "title": "Corner",
+            "type": "object"
+          },
+          "CreaseLine": {
+            "additionalProperties": false,
+            "description": "A hollow along a smooth line on the skin, steep beside the line and flat beyond.\n\nThe placement's local +Z points into the part, and the line is seen along it; side is the side\nof the line, on the way from its start to its end, where the hollow lies. The depth counts from\nthe skin at each place, straight in, so the hollow keeps the skin's shape. It is deepest\nat steep_width from the line and ends run_out_width further on. Over fade_length at each end\nthe depth and both widths shrink together to almost nothing.",
+            "properties": {
+              "bottom_radius": {
+                "anyOf": [
+                  {
+                    "maximum": 50000.0,
+                    "minimum": 0.01,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Bottom Radius"
+              },
+              "depth": {
+                "maximum": 50000.0,
+                "minimum": 0.01,
+                "title": "Depth",
+                "type": "number"
+              },
+              "fade_length": {
+                "maximum": 50000.0,
+                "minimum": 0.01,
+                "title": "Fade Length",
+                "type": "number"
+              },
+              "id": {
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                "title": "Id",
+                "type": "string"
+              },
+              "line": {
+                "$ref": "#/$defs/OpenLine"
+              },
+              "op": {
+                "const": "crease_line",
+                "title": "Op",
+                "type": "string"
+              },
+              "placement": {
+                "$ref": "#/$defs/Transform",
+                "default": {
+                  "rotation_xyzw": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ],
+                  "translation_mm": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ]
+                }
+              },
+              "run_out_width": {
+                "maximum": 50000.0,
+                "minimum": 0.01,
+                "title": "Run Out Width",
+                "type": "number"
+              },
+              "side": {
+                "enum": [
+                  "left",
+                  "right"
+                ],
+                "title": "Side",
+                "type": "string"
+              },
+              "steep_width": {
+                "maximum": 50000.0,
+                "minimum": 0.01,
+                "title": "Steep Width",
+                "type": "number"
+              },
+              "target": {
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                "title": "Target",
+                "type": "string"
+              }
+            },
+            "required": [
+              "op",
+              "id",
+              "target",
+              "line",
+              "side",
+              "depth",
+              "steep_width",
+              "run_out_width",
+              "fade_length"
+            ],
+            "title": "CreaseLine",
             "type": "object"
           },
           "CurveProfile": {
@@ -7487,6 +12443,7 @@
                     "mapping": {
                       "bead": "#/$defs/Bead",
                       "chamfer": "#/$defs/EdgeTreatment",
+                      "crease_line": "#/$defs/CreaseLine",
                       "cut": "#/$defs/Boolean",
                       "extrude": "#/$defs/Extrude",
                       "fillet": "#/$defs/EdgeTreatment",
@@ -7525,6 +12482,9 @@
                     },
                     {
                       "$ref": "#/$defs/Bead"
+                    },
+                    {
+                      "$ref": "#/$defs/CreaseLine"
                     },
                     {
                       "$ref": "#/$defs/Place"

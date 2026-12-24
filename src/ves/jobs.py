@@ -29,10 +29,11 @@ from uuid import UUID, uuid4
 
 from pydantic import Field, StrictBool, ValidationError
 
-from ves import vehicle_job
+from ves import rule_job, vehicle_job
 from ves.assembly import Assembly, Contract
 from ves.cad import CadReport, Recipe, part_definition, part_provenance
 from ves.contracts import (
+    Asker,
     Command,
     GraphNode,
     Job,
@@ -41,6 +42,7 @@ from ves.contracts import (
     JobProgress,
     JobRequest,
     KeptFiles,
+    KeptFilesCleared,
     KeptFilesDeleted,
     KeptFilesList,
     Label,
@@ -56,7 +58,9 @@ from ves.service import (
     canonical,
     dirty_nodes,
     now,
+    older_than_a_day,
     page_size,
+    record_activity,
     stored_name,
     validation_reasons,
 )
@@ -91,6 +95,7 @@ class JobContext:
     base_revision: int | None = None
     project: Snapshot | None = None
     timeout_s: int | None = None
+    frozen: dict = field(default_factory=dict)
 
     def artifact(self, artifact_id: str) -> bytes:
         return ArtifactStore(self.artifact_root).get(artifact_id)
@@ -123,6 +128,7 @@ class JobType:
     may refuse it at submission. check_ready names what this computer lacks, beyond requires.
     With uses_project the worker gets the whole project at that revision, and check_project gets it
     with the store folder. reports_checks takes Job.checks from "result" in the report.
+    freeze gives the worker more input from the store, as it is at submission.
     timeout_s applies when the request names none. artifact_bytes limits each output file.
     """
 
@@ -143,6 +149,7 @@ class JobType:
     uses_project: bool = False
     check_project: Callable[[Snapshot, Path], None] | None = None
     reports_checks: bool = False
+    freeze: Callable[[Any, Any, str], dict] | None = None
 
     def missing(self) -> str | None:
         if self.requires is not None:
@@ -301,6 +308,19 @@ register(
         uses_project=True,
         check_project=vehicle_job.check_project,
         reports_checks=True,
+    )
+)
+register(
+    JobType(
+        rule_job.JOB_TYPE,
+        "1",
+        rule_job.BuildRulesParams,
+        "ves.rule_job:check",
+        "Check the parts of a finished vehicle build against the build rules",
+        requires="build123d",
+        memory_bytes=5 * GIB,
+        timeout_s=1800,
+        freeze=rule_job.freeze,
     )
 )
 
@@ -468,7 +488,7 @@ class JobService:
         kind = JOB_TYPES.get(job_type)
         if kind is None:
             raise DomainError("unsupported_job", f"{job_type} is not an allowed job type")
-        if request.node_id is not None and (kind.uses_assembly or kind.uses_project):
+        if request.node_id is not None and (kind.uses_assembly or kind.uses_project or kind.freeze):
             # A node's fingerprint does not cover the project, so it would stay clean too long.
             raise DomainError("unsupported_job", f"{job_type} cannot build a graph node")
         if request.node_id is not None and node.generator_version != kind.version:
@@ -485,6 +505,8 @@ class JobService:
         missing = kind.missing()
         if missing:
             raise DomainError("adapter_unavailable", missing, 503)
+        if kind.freeze:
+            inputs = {**inputs, "frozen": kind.freeze(typed, db, project_id)}
         return None, (current, kind, job_type, params, fingerprint, inputs)
 
     def _node_inputs(self, db, snapshot, node_id: str) -> tuple[GraphNode, str, dict]:
@@ -590,11 +612,25 @@ class JobService:
             total_bytes=sum(job.size_bytes for job in found),
         )
 
-    def delete_kept_files(self, job_id: UUID) -> KeptFilesDeleted:
+    def clear_old_kept_files(self, by: Asker = "person") -> KeptFilesCleared:
+        """What an AI client may delete: files of jobs that failed or were cancelled, once they
+        ended more than a day ago. Files of a job that succeeded stay."""
+        done, failed, freed = [], [], 0
+        for job in self.all_kept_files():
+            if job.status not in ("failed", "cancelled") or not older_than_a_day(job.finished_at):
+                continue
+            try:
+                done.append(self.delete_kept_files(job.job_id, by))
+                freed += max(0, job.size_bytes - done[-1].left_bytes)
+            except DomainError:  # The other jobs must still get their turn.
+                failed.append(job.job_id)
+        return KeptFilesCleared(jobs=done, freed_bytes=freed, failed_jobs=failed)
+
+    def delete_kept_files(self, job_id: UUID, by: Asker = "person") -> KeptFilesDeleted:
         """Delete what the attempts of one ended job left. The job itself stays in the history."""
         with self.projects._connect() as db:  # Only the status: the rest may be damaged.
             row = db.execute(
-                "SELECT CAST(status AS BLOB) FROM jobs WHERE id=?", (str(job_id),)
+                "SELECT CAST(status AS BLOB),project_id FROM jobs WHERE id=?", (str(job_id),)
             ).fetchone()
         if not row:
             raise DomainError("not_found", "Job does not exist", 404)
@@ -603,18 +639,22 @@ class JobService:
             message = "The job has not ended. Cancel it first, or wait"
             raise DomainError("job_active", message, 409)
         work = self.projects.root / "jobs"
+        before = sum(map(folder_size, attempt_folders(work, str(job_id))))
         for directory in attempt_folders(work, str(job_id)):
             remove_folder(directory, pauses=(0.1, 0.5))
         kept = attempt_folders(work, str(job_id))
         pending = [goes_at_start(status, path) for path in kept]
         # Another request may have deleted a folder a moment ago.
         left = [path for path in kept if path.exists()]
+        left_bytes = sum(map(folder_size, left))
+        if before > left_bytes:
+            freed = before - left_bytes
+            with self.projects._connect() as db:
+                record_activity(db, "job_files_deleted", by, row[1], str(job_id), freed)
         if not all(goes or path not in left for goes, path in zip(pending, kept, strict=True)):
             message = "Another program uses files of this job, and the disk may be full. Try again"
             raise DomainError("files_in_use", message, 503)
-        return KeptFilesDeleted(
-            job_id=job_id, left_bytes=sum(map(folder_size, left)), delete_pending=bool(left)
-        )
+        return KeptFilesDeleted(job_id=job_id, left_bytes=left_bytes, delete_pending=bool(left))
 
 
 # --- Work folders --------------------------------------------------------------------------------
@@ -1121,6 +1161,7 @@ def work(directory: Path) -> dict:
             assembly=(a := request.get("assembly")) and Assembly.model_validate(a),
             project=(p := request.get("project")) and Snapshot.model_validate(p),
             timeout_s=request.get("timeout_s"),
+            frozen=request.get("frozen", {}),
         )
         return {"report": getattr(importlib.import_module(module), function)(context)}
     except JobFailure as error:

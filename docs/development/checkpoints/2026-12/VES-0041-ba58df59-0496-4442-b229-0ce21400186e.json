@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0041",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "Merged into the integration branch: PR 216 (rule check of a finished build, record of AI access), 210 (rules for seams and edges), 213 (package test needs the car to appear), 214 and 217 (review reports).",
+    "Tooling: the Foundation job is never skipped (W215-1)",
+    " window files for build rules registered",
+    " contract files handed to VES-0022.",
+    "The contract files are regenerated in a commit of their own, because PR 210 adds fields to contracts that came with PR 208 and 216.",
+    "Left out: claude/cad/parent with PR 212. With it one test of PR 210 expects the older answer."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 7f49a7d1888f9205c8bdfcee088bea293fd84713",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "The combination with claude/cad/parent needs one test change first."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "ba58df59-0496-4442-b229-0ce21400186e",
+  "timestamp_utc": "2026-12-24T21:25:24.462631+00:00",
+  "branch": "claude/tooling/integration",
+  "source_sha": "955e452b210c2050f3270863477b54caeea6a1bf",
+  "base_sha": "2bc5c9b75e1e78038cf967be3f79410b0c631c12",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

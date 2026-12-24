@@ -1,0 +1,55 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 104 (9a6eb14) passes; PR 106 (8bf0dc5) and 107 (c6b7c36) pass when CI is green.",
+    "PR 102 at 0b91e52 needs changes: P102-1 medium, aligned parts get wrong heights with confidence 1.0. The review goes on at its next head."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr102-review.md",
+    "docs/reviews/VES-0023-pr104-review.md",
+    "docs/reviews/VES-0023-pr106-review.md",
+    "docs/reviews/VES-0023-pr107-review.md"
+  ],
+  "tests": [
+    {
+      "command": "own drawings, 40 random layouts (PR 102): over 1,700 heights",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "own drawings, 60 layouts in rows (PR 102): 13 of 300 and 14 of 359 heights wrong",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "pytest tests/depth (PR 102): 38 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest core, jobs, adapters, backup (PR 107): 199 passed",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "CI of PR 106 and 107 had not finished at the review.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the next head of PR 102",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "f2ada60f-4b1c-417b-945e-36497499cd8c",
+  "timestamp_utc": "2026-12-23T17:30:03.056086+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "330fff3b081335bcf1a480ebf201fb46379bd122",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

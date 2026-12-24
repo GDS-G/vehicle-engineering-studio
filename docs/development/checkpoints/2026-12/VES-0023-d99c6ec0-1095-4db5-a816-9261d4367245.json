@@ -1,0 +1,42 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 202 merged. PR 201 at 6a0e952 and PR 204 at 86c80f0 pass once CI is green."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr201-review.md",
+    "docs/reviews/VES-0023-pr204-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest without generators, cad and depth (672 passed, 52 skipped) at 6a0e952",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "playwright test (80 passed, 1 skipped) and vitest (68) at 86c80f0",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review PR 203 when its Windows run has ended",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "d99c6ec0-1095-4db5-a816-9261d4367245",
+  "timestamp_utc": "2026-12-24T18:40:55.847664+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "737f13f8041354a75aad18b7ce79e3e071016d29",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

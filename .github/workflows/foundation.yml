@@ -8,6 +8,12 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# A newer run of a pull request replaces the older one. Runs on main are never replaced.
+concurrency:
+  group: foundation-${{ github.event.pull_request.number || github.run_id }}
+  # A text edit after the merge must not cancel the last run. No job is skipped by a condition here:
+  # GitHub counts a skipped job as passed.
+  cancel-in-progress: ${{ github.event.pull_request.state != 'closed' }}
 jobs:
   foundation:
     name: Foundation (${{ matrix.os }})

@@ -389,6 +389,28 @@ def test_kept_files_are_listed_and_deleted_by_job(bench, monkeypatch):
     assert error.value.code == "not_found"
 
 
+def test_only_old_files_of_failed_and_cancelled_jobs_are_cleared(bench, monkeypatch):
+    old, recent, undated = (bench.submit(key, fail=True) for key in ("old", "recent", "undated"))
+    crashed = bench.submit("crashed", crash_attempts=1)  # Succeeds at the second attempt.
+    bench.runner.run_until_idle()
+    with bench.service._connect() as db:
+        db.execute(
+            "UPDATE jobs SET finished_at='2020-01-01T00:00:00+00:00' WHERE id IN (?,?)",
+            (str(old.job_id), str(crashed.job_id)),
+        )
+        db.execute("UPDATE jobs SET finished_at=NULL WHERE id=?", (str(undated.job_id),))
+    size = {job.job_id: job.size_bytes for job in bench.jobs.kept_files().jobs}
+    done = bench.jobs.clear_old_kept_files("ai")
+    (entry,) = bench.service.activity().entries
+    assert (entry.action, entry.by) == ("job_files_deleted", "ai")
+    assert (entry.subject, entry.size_bytes) == (str(old.job_id), size[old.job_id])
+    assert [job.job_id for job in done.jobs] == [old.job_id]
+    assert (done.freed_bytes, done.failed_jobs) == (size[old.job_id], [])
+    left = {job.job_id for job in bench.jobs.kept_files().jobs}
+    assert left == {recent.job_id, undated.job_id, crashed.job_id}
+    assert bench.jobs.get(old.job_id).status == "failed"
+
+
 def test_kept_files_that_are_held_open_stay_listed_until_a_start(bench, monkeypatch):
     job = bench.submit(fail=True)
     bench.runner.run_until_idle()

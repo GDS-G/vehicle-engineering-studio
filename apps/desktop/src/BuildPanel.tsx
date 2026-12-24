@@ -6,7 +6,7 @@ import { cutOut, frameOf, framePixels, type Drawing, type FixedView, type Frame 
 import { Mark } from './Jobs';
 import { number, when } from './model';
 import type { Shapes } from './exported';
-import { filesOf, progressOf, readReport, resultOf, useQuickCheck, verdict, BUILD, type BuildState, type Check, type Concern, type Item, type Lists, type Result } from './useBuild';
+import { filesOf, progressOf, readReport, resultOf, useQuickCheck, verdict, BUILD, type BuildState, type Check, type Concern, type Item, type Lists, type Report, type Result } from './useBuild';
 import type { StudioScene } from './scene';
 import { usePolled } from './usePolled';
 import type { ProjectState } from './useProject';
@@ -20,6 +20,11 @@ const TITLES: Record<keyof Lists, string> = {
 };
 const VIEW: Record<string, string> = { side: 'Side', plan: 'Plan', front: 'Front', rear: 'Rear', top: 'Top' };
 const active = (job: JobData) => job.status === 'queued' || job.status === 'running';
+
+const reason = (job: JobData) => (job.error?.message ?? 'The service gives no reason').replace(/\.$/, '');
+const ENDED: Partial<Record<JobData['status'], string>> = { succeeded: 'is finished', failed: 'failed', cancelled: 'was cancelled' };
+/** Whether the view can show a build. */
+const hasModel = (job: JobData, report: Report) => job.artifacts.some((a) => a.name === (report.files.glb ?? 'vehicle.glb'));
 
 /** What the window can show beside a concern. */
 export type Compare = {
@@ -71,6 +76,63 @@ export function BuildPanel({ compare, state, build, selectedId, onSelect, unsave
     reload();
   }
 
+  const before = type?.available && (
+    <section key="before" aria-label="Before a build">
+      <p className="hint" role="status">
+        {build.checking
+          ? `Checking revision ${project.revision}`
+          : build.quickError
+            ? `The quick check did not work. ${build.quickError}`
+            : quick &&
+              (quick.lists.missing.length || quick.folder
+                ? `Revision ${project.revision} ${quick.buildable === false ? 'cannot be built yet' : 'can be built, but not completely'}.`
+                : 'Nothing missing was found. Some problems show only in a build.')}
+      </p>
+      {quick?.folder && <p className="warn">{quick.folder}</p>}
+      {quick && <Items lists={quick.lists} onField={onField} />}
+    </section>
+  );
+  /** Comes first when it is about the revision that the window shows. */
+  const result = job && (
+    <section key="result" aria-label="Build result">
+      <div className="build-head">
+        {builds.length > 1 ? (
+          <label>
+            <span className="sr">Build</span>
+            <select value={job.job_id} onChange={(e) => setChosen(e.target.value)}>
+              {builds.map((each) => (
+                <option key={each.job_id} value={each.job_id}>
+                  Revision {each.base_revision}, {when(each.created_at)}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <h3>
+            Revision {job.base_revision}, {when(job.created_at)}
+          </h3>
+        )}
+        {active(job) && (
+          <>
+            <span>{job.cancel_requested ? 'Cancelling' : job.status === 'queued' ? 'Waiting to start' : progressOf(job)}</span>
+            {!job.cancel_requested && <button onClick={() => void cancel(job.job_id)}>Cancel build</button>}
+          </>
+        )}
+        {job.status === 'cancelled' && <span>Cancelled. There is no result.</span>}
+        {job.status === 'failed' && (
+          <span>
+            <Mark kind="error">Failed.</Mark> {reason(job)}. There is no result.
+          </span>
+        )}
+      </div>
+      {job.base_revision !== project.revision && (
+        <p className="warn">The project is at revision {project.revision}, so this build does not show its latest state.</p>
+      )}
+      {job.status === 'succeeded' && (
+        <BuildResult outlines={project.outlines ?? []} compare={compare} job={job} build={build} selectedId={selectedId} onSelect={onSelect} onField={onField} />
+      )}
+    </section>
+  );
   return (
     <div className="build">
       <div className="build-start">
@@ -106,70 +168,83 @@ export function BuildPanel({ compare, state, build, selectedId, onSelect, unsave
         )}
         {unsaved > 0 && <p className="warn">Outlines or sizes are not saved. A build uses only what is saved.</p>}
       </div>
-      {type?.available && (
-        <section aria-label="Before a build">
-          <p className="hint" role="status">
-            {build.checking
-              ? `Checking revision ${project.revision}`
-              : build.quickError
-                ? `The quick check did not work. ${build.quickError}`
-                : quick &&
-                  (quick.lists.missing.length || quick.folder
-                    ? `Revision ${project.revision} ${quick.buildable === false ? 'cannot be built yet' : 'can be built, but not completely'}.`
-                    : 'Nothing missing was found. Some problems show only in a build.')}
-          </p>
-          {quick?.folder && <p className="warn">{quick.folder}</p>}
-          {quick && <Items lists={quick.lists} onField={onField} />}
-        </section>
-      )}
       {error && <p className="form-error">Builds could not be loaded. {error}</p>}
       {cancelError && (
         <p className="form-error" role="alert">
           {cancelError}
         </p>
       )}
-      {job && (
-        <section aria-label="Build result">
-          <div className="build-head">
-            {builds.length > 1 ? (
-              <label>
-                <span className="sr">Build</span>
-                <select value={job.job_id} onChange={(e) => setChosen(e.target.value)}>
-                  {builds.map((each) => (
-                    <option key={each.job_id} value={each.job_id}>
-                      Revision {each.base_revision}, {when(each.created_at)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : (
-              <h3>
-                Revision {job.base_revision}, {when(job.created_at)}
-              </h3>
-            )}
-            {active(job) && (
-              <>
-                <span>{job.cancel_requested ? 'Cancelling' : job.status === 'queued' ? 'Waiting to start' : progressOf(job)}</span>
-                {!job.cancel_requested && <button onClick={() => void cancel(job.job_id)}>Cancel build</button>}
-              </>
-            )}
-            {job.status === 'cancelled' && <span>Cancelled. There is no result.</span>}
-            {job.status === 'failed' && (
-              <span>
-                <Mark kind="error">Failed.</Mark> {(job.error?.message ?? 'The service gives no reason').replace(/\.$/, '')}. There is no result.
-              </span>
-            )}
-          </div>
-          {job.base_revision !== project.revision && (
-            <p className="warn">The project is at revision {project.revision}, so this build does not show its latest state.</p>
-          )}
-          {job.status === 'succeeded' && (
-            <BuildResult outlines={project.outlines ?? []} compare={compare} job={job} build={build} selectedId={selectedId} onSelect={onSelect} onField={onField} />
-          )}
-        </section>
-      )}
+      {job?.base_revision === project.revision ? [result, before] : [before, result]}
       {data && !job && <p className="empty">No builds yet.</p>}
     </div>
+  );
+}
+
+/** In the empty view: how the build of this revision goes. The finished vehicle then takes its place. */
+export function NextBuild({ state, build, onBuild }: { state: ProjectState; build: BuildState; onBuild: () => void }) {
+  const { project_id, revision } = state.latest!.project;
+  const { data } = usePolled(() => api.jobs(project_id), `${project_id}/${BUILD}`);
+  const job = data?.find((j) => j.job_type === BUILD && j.base_revision === revision);
+  const report = job?.status === 'succeeded' ? readReport(job.report) : null;
+  const drawable = Boolean(job && report && hasModel(job, report));
+  const watched = useRef<string | null>(null);
+  useEffect(() => {
+    if (!job) return;
+    if (active(job)) watched.current = job.job_id;
+    else if (watched.current === job.job_id) {
+      // Once, and only while this view is empty. After "Show project" it takes a press.
+      watched.current = null;
+      if (drawable) void build.show(job);
+      else state.setNotice({ text: `The build of revision ${revision} ${ENDED[job.status] ?? 'has ended'}.`, bad: job.status === 'failed' });
+    }
+  }, [job, build, drawable, revision, state]);
+  if (job && report) {
+    return (
+      <>
+        <h2>The vehicle is built</h2>
+        <p>
+          Revision {revision}, PRELIMINARY TEST. {verdict(job, report).words}
+          {!drawable && ' This build has no 3D model to show. The Build tab says what came out of it.'}
+        </p>
+        <div className="actions">
+          {drawable && (
+            <button className="primary" disabled={build.loading === job.job_id} onClick={() => void build.show(job)}>
+              Show the vehicle
+            </button>
+          )}
+          <button className={drawable ? undefined : 'primary'} onClick={onBuild}>
+            Go to Build
+          </button>
+        </div>
+      </>
+    );
+  }
+  if (job?.status === 'failed') {
+    return (
+      <>
+        <h2>The build failed</h2>
+        <p>
+          <Mark kind="error">{`Revision ${revision}.`}</Mark> {reason(job)}. There is no result.
+        </p>
+        <button className="primary" onClick={onBuild}>
+          Go to Build
+        </button>
+      </>
+    );
+  }
+  const running = job && active(job);
+  return (
+    <>
+      <h2>{running ? 'The vehicle is being built' : 'Next: build the vehicle'}</h2>
+      <p>
+        {running
+          ? `${progressOf(job)}. This takes several minutes. The finished vehicle appears here.`
+          : 'The Build tab says what is still missing, and builds the vehicle body.'}
+      </p>
+      <button className={running ? undefined : 'primary'} onClick={onBuild}>
+        Go to Build
+      </button>
+    </>
   );
 }
 
@@ -180,7 +255,7 @@ function BuildResult({ outlines, compare, job, build, selectedId, onSelect, onFi
   const others = (report.shortened.checks ?? 0) - report.parts.reduce((sum, p) => sum + p.more, 0);
   const files = filesOf(job, report);
   const shown = build.opened?.jobId === job.job_id;
-  const hasShapes = files.some((f) => f.name === (report.files.glb ?? 'vehicle.glb'));
+  const hasShapes = hasModel(job, report);
   return (
     <>
       <div className="build-head">
@@ -400,8 +475,10 @@ function Pictures({ concern: { view: seen, box, sha256, pixels }, shapes, compar
   const from = side ?? sides[0];
   const { width, height } = PICTURE;
   const at = box && frameOf(from, box, width / height);
+  /** Nothing of the place is in the picture, for example because it was cropped since. */
+  const outside = named && pixels !== null && (pixels[2] <= 0 || pixels[3] <= 0 || pixels[0] >= named.width || pixels[1] >= named.height);
   const part = named && framePixels(named, pixels ?? [0, 0, named.width, named.height], width / height);
-  const sheet = part?.sheet ?? (at ? drawing : undefined);
+  const sheet = outside ? undefined : (part?.sheet ?? (at ? drawing : undefined));
   const [left, right] = [useRef<HTMLCanvasElement>(null), useRef<HTMLCanvasElement>(null)];
   const place = `${from} ${box}`; // The report is read again at each poll, so the box is a new array.
   useEffect(() => {
@@ -424,13 +501,15 @@ function Pictures({ concern: { view: seen, box, sha256, pixels }, shapes, compar
           <canvas ref={left} {...PICTURE} role="img" aria-label={seen || !sha256 ? `The place in the ${name} drawing` : 'The place in the drawing'} />
         ) : (
           <p>
-            {loaded
-              ? 'Set the scale and position of the drawing to compare.'
-              : sha256 && !traced.some((t) => t.sha256 === sha256)
-                ? 'The drawing that was used is not in this project. Load it to compare.'
-                : wanted.length
-                  ? 'Load the drawing that was used to compare.'
-                  : `Load a ${name} drawing to compare.`}
+            {outside
+              ? 'The place lies outside this drawing.'
+              : loaded
+                ? 'Set the scale and position of the drawing to compare.'
+                : sha256 && !traced.some((t) => t.sha256 === sha256)
+                  ? 'The drawing that was used is not in this project. Load it to compare.'
+                  : wanted.length
+                    ? 'Load the drawing that was used to compare.'
+                    : `Load a ${name} drawing to compare.`}
           </p>
         )}
         <figcaption>Drawing{seen || !sha256 ? `, ${name}` : ''}</figcaption>

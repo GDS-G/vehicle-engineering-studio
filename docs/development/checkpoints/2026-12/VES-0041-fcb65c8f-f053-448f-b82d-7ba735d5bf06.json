@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0041",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "VES-0036 gets the files of the rule report job",
+    " the other parents are unchanged."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 2bc5c9b75e1e78038cf967be3f79410b0c631c12",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "The CAD, generator and Blender tests have not run on the combined version yet."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "fcb65c8f-f053-448f-b82d-7ba735d5bf06",
+  "timestamp_utc": "2026-12-24T17:55:07.747232+00:00",
+  "branch": "claude/tooling/integration",
+  "source_sha": "f1338a2a4a05106e6fb1be3d538020ad92b686b6",
+  "base_sha": "2bc5c9b75e1e78038cf967be3f79410b0c631c12",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

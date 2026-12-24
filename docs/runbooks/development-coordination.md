@@ -114,6 +114,14 @@ There are two levels below main, by owner instruction of 23 December 2026:
   lists its children under `integrates`, and its PR into main needs a checkpoint of its own.
 - One exception: the lead edits the shared documents and the register directly on `claude/tooling/parent`.
   Lead work on tools or tests uses a child like any other subtask.
+- When several reviewed parents are ready, the lead merges them into `claude/tooling/integration` (VES-0041) and
+  brings them into main with one CI run. That branch has no edits of its own, only merges and its
+  checkpoint; a failure goes back to the parent that caused it. A parent goes in only at a head whose
+  pull requests all passed review and CI, and the pull request lists these heads. After a late change
+  CI has to finish on the last head; a green run of an earlier head does not count.
+  One exception to "no edits": when two parents each change the contracts, only their combination shows it.
+  Then the lead regenerates the files with `python tools/check_contracts.py --write` and, in `apps/desktop`,
+  `npm run types`, in a commit of its own. The reviewer repeats both and compares.
 - Task branches made before this rule keep their names and history.
 
 ### Records

@@ -80,12 +80,18 @@ A zip file with exactly these entries:
 
 | Entry | Content |
 | --- | --- |
-| `projects.sqlite` | All projects, revisions, receipts and jobs |
+| `projects.sqlite` | All projects, revisions, receipts and jobs, the build rules and accepted deviations of this folder, and the settings |
 | `artifacts/<SHA-256>` | Each file that a part revision or a job refers to |
+| `drawings/<project ID>/<SHA-256>` | Each drawing that a project keeps, if there are any |
 | `manifest.json` | Versions, counts, known damage, and the size and SHA-256 of every file |
 
 Not included: files that nothing refers to, work folders of running jobs, and upgrade backups named
 `projects.v<version>.backup.sqlite`.
+
+A backup with drawings is as private as they are. `backup` and `verify-backup` say how many it holds, and
+`backup --without-drawings` leaves them out. Such a backup is not restored into a Git checkout, builds
+from before ADR-011 refuse it, and after a restore no drawing is shared with AI clients until a person
+does so again. Deleting a drawing in the studio does not take it out of earlier backups.
 
 `verify-backup` and `restore` compare names and sizes before they write, then check every digest, the
 database, and that every revision and job can be read. Paths inside the zip are never used.
@@ -106,7 +112,7 @@ For some records only SQLite's own check is made, so a wrong value in them is no
   backup or restore is running. The final name never holds an incomplete result, with one exception: on a
   disk without hard links, such as exFAT on Linux, a kill in the last step can leave an empty file.
 - A FAT32 disk refuses files over 4 GB.
-- Settings, credentials and environment variables are not part of a store.
+- The studio settings are part of the store. Credentials and environment variables are not.
 
 Checking every revision takes most of the time. On Linux, a store with 3,300 revisions of up to 300 parts
 and 400 MB of files took 26 s to back up, 17 s to verify and 19 s to restore, with about 53 MB of memory.

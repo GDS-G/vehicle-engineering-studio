@@ -420,7 +420,8 @@ def test_real_local_mcp_stdio_uses_same_store(tmp_path):
             async with ClientSession(read, write) as session:
                 await session.initialize()
                 tools = await session.list_tools()
-                assert all(t.outputSchema is not None for t in tools.tools)
+                # A picture has no schema.
+                assert {t.name for t in tools.tools if t.outputSchema is None} == {"get_drawing"}
                 assert {t.name for t in tools.tools} == {
                     "list_capabilities",
                     "create_project",
@@ -435,7 +436,20 @@ def test_real_local_mcp_stdio_uses_same_store(tmp_path):
                     "get_job",
                     "list_jobs",
                     "cancel_job",
+                    "list_concerns",
                     "list_kept_files",
+                    "delete_old_kept_files",
+                    "get_storage",
+                    "get_settings",
+                    "set_keep_drawings",
+                    "list_drawings",
+                    "get_drawing",
+                    "delete_unused_drawings",
+                    "list_build_rules",
+                    "propose_build_rule",
+                    "list_deviations",
+                    "get_rule_report",
+                    "get_rule_findings",
                 }
                 created = await session.call_tool(
                     "create_project", {"name": "MCP fixture", "creation_key": "mcp-fixture"}

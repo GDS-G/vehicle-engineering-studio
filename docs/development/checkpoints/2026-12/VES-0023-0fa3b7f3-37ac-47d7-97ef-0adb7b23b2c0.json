@@ -1,0 +1,46 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 98 at 6037dcb needs changes: D98-1 and D98-2 medium, D98-3 and D98-4 low."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr98-review.md"
+  ],
+  "tests": [
+    {
+      "command": "npm test (PR 98): 44 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "specProblems against VehicleSpec on 40,000 random entries",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "own browser probes (PR 98): rollback, source text, value put back, known parts longer than the length; expected right results",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "CI of PR 98 had not finished at the review.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the next heads of PR 82 and PR 98",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "0fa3b7f3-37ac-47d7-97ef-0adb7b23b2c0",
+  "timestamp_utc": "2026-12-23T16:16:04.129232+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "858c8e970d0f93bd0cd97e3a34a98e78ae31c9c9",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 88 at 7f72684 passes.",
+    "PR 82 at 422efcc also has G82-4 (medium): the built corners are up to 23 mm off the traced plan line and the report says pass."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr82-review.md",
+    "docs/reviews/VES-0023-pr88-review.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests -k 'coordination or register or document or runbook' (PR 88): 38 passed, 1 skipped",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Outer edge of the built body against the traced plan line (PR 82), expected within 10 mm",
+      "result": "fail",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "CI of PR 88 was still running at the review.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the next head of PR 82, with G82-1 to G82-4",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "9cfef2e8-13ec-43da-bf06-ae0f00b898aa",
+  "timestamp_utc": "2026-12-23T15:10:31.549393+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "8be914f85ca90c77700f5ee60daed5df97cb280c",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
