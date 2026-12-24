@@ -78,10 +78,18 @@ export type Frame = { low: Point; high: Point };
 /** What a picture of a place shows: its box with some room around it, in the shape of the picture. */
 export function frameOf(view: FixedView, box: number[], shape: number): { box: Frame; frame: Frame } {
   const ends = [box.slice(0, 3), box.slice(3)].map((p) => flatten(view, p as Vec3));
-  const low = [0, 1].map((i) => Math.min(ends[0][i], ends[1][i])) as Point;
-  const high = [0, 1].map((i) => Math.max(ends[0][i], ends[1][i])) as Point;
+  return around(ends[0], ends[1], shape, 200);
+}
+/** The same for a part of the drawing, given as left, top, right and bottom in its file. Its scale does not matter. */
+export function framePixels(d: Drawing, [left, top, right, bottom]: number[], shape: number): { sheet: Drawing; box: Frame; frame: Frame } {
+  const sheet: Drawing = { ...d, scale: 1, at: [0, 0] };
+  return { sheet, ...around(toPlane(sheet, [left, top]), toPlane(sheet, [right, bottom]), shape, 40) };
+}
+function around(a: Point, b: Point, shape: number, least: number): { box: Frame; frame: Frame } {
+  const low = [0, 1].map((i) => Math.min(a[i], b[i])) as Point;
+  const high = [0, 1].map((i) => Math.max(a[i], b[i])) as Point;
   const [wide, tall] = [high[0] - low[0], high[1] - low[1]];
-  const room = Math.max(wide, tall, 200) * 0.25;
+  const room = Math.max(wide, tall, least) * 0.25;
   const height = Math.max(tall + 2 * room, (wide + 2 * room) / shape);
   const [x, y] = [(low[0] + high[0]) / 2, (low[1] + high[1]) / 2];
   const half = [(height * shape) / 2, height / 2];

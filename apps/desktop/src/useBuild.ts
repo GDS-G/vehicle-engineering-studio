@@ -38,6 +38,8 @@ export type ViewMatch = {
 };
 /** Something for the person to look at. It never changes whether a build passed. */
 export type Concern = {
+  /** Its place in the report. The report does not promise that its own IDs differ. */
+  id: number;
   /** unclear: built with an assumption. design: a flaw found in the design itself. */
   kind: 'unclear' | 'design';
   title: string;
@@ -46,12 +48,15 @@ export type Concern = {
   unclear: string | null;
   assumed: string | null;
   settle: string | null;
+  /** How large it is, with its unit. */
   value: string | null;
   view: (typeof SIDES)[number] | null;
   /** Two corners of the place, in millimetres in the project. */
   box: number[] | null;
   /** The picture it is about, when the report names one. */
   sha256: string | null;
+  /** Left, top, right and bottom in that picture. */
+  pixels: number[] | null;
 };
 export const SIDES = ['side', 'plan', 'front', 'rear'] as const;
 const LISTS = ['missing', 'conflicts', 'left_out', 'assumptions', 'changed'] as const;
@@ -107,20 +112,25 @@ function readCheck(value: unknown): Check {
     numbers: words.length ? `${words.join(', ')}${text(unit) ? ` ${unit}` : ''}` : '',
   };
 }
-function readConcern(value: unknown): Concern {
+function readConcern(value: unknown, index: number): Concern {
   const { sentence, part, field } = readItem(value);
   const { kind, title, unclear, assumed, settle, value: size, view, box_mm, picture } = record(value);
   const { amount, unit } = record(size);
   const box = list(box_mm).map(count);
   const placed = box.length === 6 && box.every((v, i) => v !== null && (i < 3 || v >= box[i - 3]!));
+  const { sha256, box_px } = record(picture);
+  const pixels = list(box_px).map(count);
+  const cut = pixels.length === 4 && pixels.every((v, i) => v !== null && (i < 2 || v >= pixels[i - 2]!));
   return {
+    id: index,
     kind: kind === 'design' ? kind : 'unclear',
     ...{ title: text(title) ?? sentence, part, field },
     ...{ unclear: text(unclear), assumed: text(assumed), settle: text(settle) },
     value: count(amount) === null ? null : `${short(amount as number)}${text(unit) ? ` ${unit}` : ''}`,
     view: SIDES.find((side) => side === view) ?? null,
     box: placed ? (box as number[]) : null,
-    sha256: text(record(picture).sha256),
+    sha256: text(sha256),
+    pixels: cut ? (pixels as number[]) : null,
   };
 }
 const known = (value: unknown): Result | null =>

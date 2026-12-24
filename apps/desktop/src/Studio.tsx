@@ -113,6 +113,9 @@ export function Studio({ projectId, hold, onClose }: Props) {
     document.title = project ? `${project.name} · Vehicle Engineering Studio` : 'Vehicle Engineering Studio';
   }, [project]);
   // A measurement belongs to the revision or build it was taken on.
+  /** The place of a concern that is marked in the built vehicle. */
+  const [spot, setSpot] = useState<{ id: number; box: number[] } | null>(null);
+  useEffect(() => setSpot(null), [built]);
   useEffect(() => setPoints([]), [project?.revision, built]);
   // The parts of a build and those of the project have nothing in common.
   useEffect(() => {
@@ -216,9 +219,10 @@ export function Studio({ projectId, hold, onClose }: Props) {
       points,
       drawing: view && drawn ? { view, sheet: drawn, marking: drawingTask === 'mark' } : undefined,
       outline: tracedLine,
+      spot: built ? spot?.box : undefined,
     }),
     // eslint-disable-next-line -- previewKey stands for the preview values
-    [assembly, built, opened, selectedId, shown, explode, ortho, previewKey, draft?.instanceId, measuring, points, view, drawn, drawingTask, tracedLine],
+    [assembly, built, opened, selectedId, shown, explode, ortho, previewKey, draft?.instanceId, measuring, points, view, drawn, drawingTask, tracedLine, spot],
   );
 
   const onPick = useCallback(
@@ -366,8 +370,9 @@ export function Studio({ projectId, hold, onClose }: Props) {
     const id = `spec-${field === 'track_mm' ? 'front_track_mm' : field}`;
     setTimeout(() => document.getElementById(id)?.focus());
   }
-  /** From a concern to its place in the built vehicle. */
-  function showPlace(from: FixedView | null, box: number[] | null, part: string | null) {
+  /** From a concern to its place in the built vehicle, and marks it there. */
+  function showPlace(id: number, from: FixedView | null, box: number[] | null, part: string | null) {
+    setSpot(box && { id, box });
     showAll();
     setExplode(0);
     setSelectedId(part);
@@ -709,7 +714,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
         build={build}
         unsaved={unsaved}
         onField={goTo}
-        compare={{ drawings, traced: (latest?.project.outlines ?? []).flatMap((o) => o.drawing ?? []), scene, goTo: showPlace }}
+        compare={{ drawings, traced: (latest?.project.outlines ?? []).flatMap((o) => o.drawing ?? []), scene, goTo: showPlace, marked: spot?.id ?? null, unmark: () => setSpot(null) }}
       />
 
       <footer className="statusbar">

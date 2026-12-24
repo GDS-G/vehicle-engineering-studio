@@ -123,13 +123,14 @@ describe('the report of a build', () => {
     const box_mm = [0, 0, 0, 100, 50, 20];
     const full = {
       ...{ id: '1', kind: 'design', title: 'Tyre touches the arch', part: 'a', field: 'tyre_width_mm', view: 'side', box_mm },
-      ...{ unclear: 'u', assumed: 'b', settle: 'c', value: { amount: 12.345, unit: 'mm' }, picture: { sha256: 'sha256:x' } },
+      ...{ unclear: 'u', assumed: 'b', settle: 'c', value: { amount: 12.345, unit: 'mm' }, picture: { sha256: 'sha256:x', box_px: [10, 20, 30, 40] } },
     };
-    const bad = [null, 'x', { kind: 'new', box_mm: [1, 2, 3, 0, 5, 6], view: 'top', value: { amount: 'much' } }, { box_mm: [1, 2, null, 4, 5, 6] }];
+    const bad = [{ picture: { box_px: [9, 0, 1, 2] } }, 'x', { kind: 'new', box_mm: [1, 2, 3, 0, 5, 6], view: 'top', value: { amount: 'much' } }, { box_mm: [1, 2, null, 4, 5, 6] }];
     const report = readReport({ ...good, concerns: [full, ...bad] });
     expect(verdict(job('pass'), report)).toEqual({ result: 'pass', words: 'Built, and its checks passed. 5 quality concerns.' });
-    expect(report.concerns[0]).toMatchObject({ kind: 'design', value: '12.35 mm', box: box_mm, view: 'side', sha256: 'sha256:x' });
-    for (const c of report.concerns.slice(1)) expect(c).toMatchObject({ kind: 'unclear', box: null, view: null, value: null });
+    expect(report.concerns[0]).toMatchObject({ kind: 'design', value: '12.35 mm', box: box_mm, view: 'side', sha256: 'sha256:x', pixels: [10, 20, 30, 40] });
+    for (const c of report.concerns.slice(1)) expect(c).toMatchObject({ kind: 'unclear', box: null, view: null, value: null, pixels: null });
+    expect(new Set(report.concerns.map((c) => c.id)).size).toBe(5);
     expect(report.concerns[2].title).toBe('x');
   });
 

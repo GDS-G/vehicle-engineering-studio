@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { api, type ApiError, type JobData } from './api';
 import type { Outline, OutlineDrawing } from './contracts.gen';
-import { cutOut, frameOf, type Drawing, type FixedView, type Frame } from './drawing';
+import { cutOut, frameOf, framePixels, type Drawing, type FixedView, type Frame } from './drawing';
 import { Mark } from './Jobs';
 import { number, when } from './model';
 import type { Shapes } from './exported';
@@ -27,8 +27,11 @@ export type Compare = {
   /** Pictures that outlines were traced on, and where they lay then. */
   traced: OutlineDrawing[];
   scene: RefObject<StudioScene | null>;
-  /** Turn the view to a place. */
-  goTo: (view: FixedView | null, box: number[] | null, part: string | null) => void;
+  /** Turn the view to the place of a concern and mark it. */
+  goTo: (id: number, view: FixedView | null, box: number[] | null, part: string | null) => void;
+  /** The concern whose place is marked. */
+  marked: number | null;
+  unmark: () => void;
 };
 type Props = {
   compare: Compare;
@@ -299,6 +302,9 @@ const SIDE: Record<NonNullable<Concern['view']>, [FixedView, FixedView?]> = {
   front: ['front'],
   rear: ['rear'],
 };
+/** Where a place is, for a list that must also be readable without pictures. */
+const placeOf = (box: number[]) =>
+  `${['X', 'Y', 'Z'].map((axis, i) => `${axis} ${number(box[i], 0)} to ${number(box[i + 3], 0)}`).join(', ')} mm`;
 const KINDS = { unclear: 'Unclear in the drawing', design: 'Design notes' } as const;
 
 function Concerns({ concerns, build, compare, onField }: {
@@ -318,16 +324,18 @@ function Concerns({ concerns, build, compare, onField }: {
           {KINDS[kind]} ({some.length})
         </h4>
         <ul className="concerns">
-          {some.map((c, i) => {
+          {some.map((c) => {
             const part = c.part && shapes?.has(c.part) ? c.part : null;
             const lines = [
               [kind === 'design' ? 'What was found' : 'What was unclear', c.unclear],
-              ['What was assumed', [c.assumed, c.value].filter(Boolean).join(' ') || null],
+              ['What was assumed', c.assumed],
+              ['Size', c.value],
               ['What could settle it', c.settle],
+              ['Place', c.box && placeOf(c.box)],
             ].filter(([, words]) => words);
             return (
-              <li key={i}>
-                {c.box && <Pictures view={c.view ?? 'side'} box={c.box} sha256={c.sha256} shapes={shapes} compare={compare} />}
+              <li key={c.id}>
+                {(c.box || c.sha256) && <Pictures concern={c} shapes={shapes} compare={compare} />}
                 <div>
                   <b>{c.title}</b>
                   {c.part && <span className="muted"> {c.part}</span>}
@@ -340,8 +348,13 @@ function Concerns({ concerns, build, compare, onField }: {
                     ))}
                   </dl>
                   {shapes && (c.box || part) && (
-                    <button className="link" onClick={() => compare.goTo(c.view && SIDE[c.view][0], c.box, part)}>
+                    <button className="link" onClick={() => compare.goTo(c.id, c.view && SIDE[c.view][0], c.box, part)}>
                       Show the place<span className="sr"> of: {c.title}</span>
+                    </button>
+                  )}
+                  {shapes && compare.marked === c.id && (
+                    <button className="link" onClick={compare.unmark}>
+                      Remove the mark<span className="sr"> of: {c.title}</span>
                     </button>
                   )}
                   {c.field && canGo(c.field) && (
@@ -361,15 +374,17 @@ function Concerns({ concerns, build, compare, onField }: {
 
 const PICTURE = { width: 480, height: 320 };
 
-/** The same place in the drawing and in the model, at one scale. The drawing never leaves this window. */
-function Pictures({ view, box, sha256, shapes, compare }: {
-  view: NonNullable<Concern['view']>;
-  box: number[];
-  sha256: string | null;
+/**
+ * The place in the drawing and in the model. When the report gives the part of the drawing itself, that part is
+ * shown. Otherwise both show the same millimetres at one scale. The drawing never leaves this window.
+ */
+function Pictures({ concern: { view: seen, box, sha256, pixels }, shapes, compare }: {
+  concern: Concern;
   shapes: Shapes | undefined;
   compare: Compare;
 }) {
   const { drawings, traced, scene } = compare;
+  const view = seen ?? 'side';
   const sides = SIDE[view].flatMap((each) => each ?? []);
   // Where a picture lay while its outline was traced counts more than where it lies now.
   const known = traced.filter((t) => sides.includes(t.view) && (!sha256 || t.sha256 === sha256));
@@ -377,22 +392,27 @@ function Pictures({ view, box, sha256, shapes, compare }: {
   const usable = sides.filter((each) => drawings[each] && (!wanted.length || wanted.includes(drawings[each].sha256)));
   const side = usable.find((each) => drawings[each]!.scaled && drawings[each]!.placed) ?? usable[0];
   const loaded = side && drawings[side];
+  /** The picture that the report names, in whatever view it was loaded. It needs no scale or position. */
+  const named = sha256 !== null && (pixels || !box) ? Object.values(drawings).find((d) => d.sha256 === sha256) : undefined;
   const lay = known.find((t) => t.view === side && t.sha256 === loaded?.sha256);
   const drawing =
     loaded && lay ? { ...loaded, scale: lay.mm_per_pixel, at: lay.position_mm, turns: lay.quarter_turns ?? 0 } : loaded?.scaled && loaded.placed ? loaded : undefined;
   const from = side ?? sides[0];
   const { width, height } = PICTURE;
-  const at = frameOf(from, box, width / height);
+  const at = box && frameOf(from, box, width / height);
+  const part = named && framePixels(named, pixels ?? [0, 0, named.width, named.height], width / height);
+  const sheet = part?.sheet ?? (at ? drawing : undefined);
   const [left, right] = [useRef<HTMLCanvasElement>(null), useRef<HTMLCanvasElement>(null)];
   const place = `${from} ${box}`; // The report is read again at each poll, so the box is a new array.
   useEffect(() => {
-    if (!drawing || !left.current) return;
+    const where = part ?? at;
+    if (!sheet || !where || !left.current) return;
     blank(left.current);
-    cutOut(drawing, at.frame, left.current);
-    outline(left.current, at);
-  }, [place, drawing?.image, drawing?.scale, drawing?.turns, String(drawing?.at)]);
+    cutOut(sheet, where.frame, left.current);
+    outline(left.current, where);
+  }, [place, String(pixels), sheet?.image, sheet?.scale, sheet?.turns, String(sheet?.at)]);
   useEffect(() => {
-    if (!shapes || !right.current) return;
+    if (!shapes || !at || !right.current) return;
     scene.current?.picture(from, at.frame, right.current);
     outline(right.current, at);
   }, [place, shapes, scene]);
@@ -400,21 +420,31 @@ function Pictures({ view, box, sha256, shapes, compare }: {
   return (
     <div className="pictures">
       <figure>
-        {drawing ? (
-          <canvas ref={left} {...PICTURE} role="img" aria-label={`The place in the ${name} drawing`} />
+        {sheet ? (
+          <canvas ref={left} {...PICTURE} role="img" aria-label={seen || !sha256 ? `The place in the ${name} drawing` : 'The place in the drawing'} />
         ) : (
-          <p>{loaded ? 'Set the scale and position of the drawing to compare.' : wanted.length ? 'Load the drawing that was used to compare.' : `Load a ${name} drawing to compare.`}</p>
+          <p>
+            {loaded
+              ? 'Set the scale and position of the drawing to compare.'
+              : sha256 && !traced.some((t) => t.sha256 === sha256)
+                ? 'The drawing that was used is not in this project. Load it to compare.'
+                : wanted.length
+                  ? 'Load the drawing that was used to compare.'
+                  : `Load a ${name} drawing to compare.`}
+          </p>
         )}
-        <figcaption>Drawing, {name}</figcaption>
+        <figcaption>Drawing{seen || !sha256 ? `, ${name}` : ''}</figcaption>
       </figure>
-      <figure>
-        {shapes ? (
-          <canvas ref={right} {...PICTURE} role="img" aria-label={`The place in the model, ${name}`} />
-        ) : (
-          <p>Show the build in the view to compare.</p>
-        )}
-        <figcaption>Model, {name}</figcaption>
-      </figure>
+      {box && (
+        <figure>
+          {shapes ? (
+            <canvas ref={right} {...PICTURE} role="img" aria-label={`The place in the model, ${name}`} />
+          ) : (
+            <p>Show the build in the view to compare.</p>
+          )}
+          <figcaption>Model, {name}</figcaption>
+        </figure>
+      )}
     </div>
   );
 }
@@ -427,7 +457,7 @@ function blank(canvas: HTMLCanvasElement) {
 function outline(canvas: HTMLCanvasElement, { box, frame }: { box: Frame; frame: Frame }) {
   const ink = canvas.getContext('2d')!;
   const scale = canvas.width / (frame.high[0] - frame.low[0]);
-  ink.strokeStyle = '#a3123f';
+  ink.strokeStyle = '#b36b00';
   ink.lineWidth = 3;
   ink.strokeRect(
     ...([(box.low[0] - frame.low[0]) * scale, (frame.high[1] - box.high[1]) * scale] as const),
