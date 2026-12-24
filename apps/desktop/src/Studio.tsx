@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { Hold } from './App';
-import { Dock } from './Dock';
+import { Dock, type Tab } from './Dock';
 import {
   flatten,
   placeA,
@@ -57,6 +57,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
   const build = useBuild(state, exports.close);
   const built = build.opened;
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>('findings');
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const [isolated, setIsolated] = useState<string | null>(null);
   const [ortho, setOrtho] = useState(false);
@@ -79,6 +80,8 @@ export function Studio({ projectId, hold, onClose }: Props) {
   ];
   const saver = useSave(projectId, state);
   const spec = useSpec(latest?.project, saver);
+  /** Sizes or outlines are saved, so a build is the next step. */
+  const begun = !!latest && (!!latest.project.vehicle_spec || !!latest.project.outlines?.length);
   /** Why the last try to save an outline failed. It counts only for the line that was sent, over the same saved one. */
   const [refused, setRefused] = useState<{ line: Outline; over: OutlineEditor['saved']; why: string } | null>(null);
   const extras = useExtras(latest?.project);
@@ -686,13 +689,31 @@ export function Studio({ projectId, hold, onClose }: Props) {
         </div>
         {instances.length === 0 && !past && !drawn && !tracedLine && !built && (
           <div className="start">
-            <h2>{state.loading ? 'Loading the synthetic sample' : 'This project has no parts yet'}</h2>
+            <h2>
+              {state.loading ? 'Loading the synthetic sample' : begun ? 'Next: build the vehicle' : 'This project has no parts yet'}
+            </h2>
             {state.loading && state.busy ? (
               <>
                 <progress max={state.loading.total} value={state.loading.done} aria-label="Sample commands sent" />
                 <p>
                   {state.loading.done} of {state.loading.total} commands sent
                 </p>
+              </>
+            ) : begun && !state.loading ? (
+              <>
+                <p>
+                  This project has sizes or outlines. The Build tab says what is still missing, and builds the vehicle
+                  body.
+                </p>
+                <button
+                  className="primary"
+                  onClick={() => {
+                    setTab('build');
+                    document.getElementById('tab-build')?.focus();
+                  }}
+                >
+                  Go to Build
+                </button>
               </>
             ) : (
               <>
@@ -721,6 +742,8 @@ export function Studio({ projectId, hold, onClose }: Props) {
 
       <Inspector state={state} selectedId={selectedId} onSelect={setSelectedId} spec={spec} traced={tracedSizes} />
       <Dock
+        tab={tab}
+        setTab={setTab}
         state={state}
         selectedId={selectedId}
         onSelect={setSelectedId}
