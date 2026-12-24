@@ -807,7 +807,6 @@
       "claim_id": "CLAIM-VES-0014-CLAUDE-2026-12-23",
       "permitted_paths": [
         "docs/architecture.md",
-        "docs/runbooks/operators.md",
         "docs/system-register.json",
         "docs/development/register.json",
         "HANDOFF.md",
@@ -1229,7 +1228,11 @@
         "src/ves/generators/",
         "tests/generators/",
         "docs/runbooks/generators.md",
-        "fixtures/generators/"
+        "fixtures/generators/",
+        "src/ves/outline.py",
+        "tests/test_outline.py",
+        "docs/adr/008-outlines.md",
+        "tests/test_outlines.py"
       ],
       "protected_paths": [
         "uv.lock",
@@ -1664,7 +1667,10 @@
         "apps/desktop/src/useExport.ts",
         "apps/desktop/src-tauri/",
         "apps/desktop/src/Jobs.tsx",
-        "apps/desktop/scripts/native-smoke.mjs"
+        "apps/desktop/scripts/native-smoke.mjs",
+        "apps/desktop/src/api.ts",
+        "apps/desktop/src/KeptFiles.tsx",
+        "apps/desktop/src/ProjectBrowser.tsx"
       ],
       "protected_paths": [
         "uv.lock",
@@ -1726,11 +1732,7 @@
         "tests/test_graph.py",
         ".env.example",
         "contracts/foundation-v1.json",
-        "src/ves/outline.py",
-        "tests/test_outline.py",
-        "docs/adr/008-outlines.md",
-        "tests/test_outlines.py",
-        "apps/desktop/src/api.ts"
+        "docs/runbooks/operators.md"
       ],
       "protected_paths": [
         "uv.lock",
