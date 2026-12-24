@@ -538,6 +538,10 @@ counts the sharp corners of the design, and `inward_bends` its rounded bends to 
   place that could not be measured, and another number of corners or bends than stated are always faults.
 - `in_round` means that a wall is still curved at `depth_mm`: make it larger. `no_wall` means that B has no wall there: make it
   smaller. `no_neighbour` means that A has no wall within 60 mm, as at the open side of a door over a sill.
+- A bend goes on over straight pieces of up to 100 mm, as traced lines have them. So a dent or a bend to the inside in short straight
+  pieces counts once, with its whole depth.
+- For rules of other modules `ves.cad.fit_kernel.read_line(first, second, rule)` gives everything at once, whatever the limits: each
+  place along the outline with its gap, flush or fault, and all kinks, dents and bends with place, length and turn.
 - **Limits:** a wave on a tight curve that only weakens the bend, and never turns it round, is not a dent; if the other side has
   no such wave, the gap shows it. Only B's outline is checked for smoothness: swap the parts for the other side. A burr
   narrower than `step_mm` can be missed.
