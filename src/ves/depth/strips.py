@@ -176,7 +176,7 @@ def cut_short(
         end, back = line[-1], line[-min(len(line), 7)]
         way = (end - back) / np.hypot(*(end - back))
         ahead, beside = (mark - end) @ way, (mark - end) @ (-way[1], way[0])
-        if not crossed and ahead > THICK and abs(beside) <= max(reach, ahead):
+        if ahead > (2 * THICK if crossed else THICK) and abs(beside) <= max(reach, ahead):
             short.append((end, float(ahead)))
     return short
 

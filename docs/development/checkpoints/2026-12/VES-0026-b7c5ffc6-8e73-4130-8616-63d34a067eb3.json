@@ -1,0 +1,78 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "No drawn panel line stops the car any more: edges too short for the gap are left out of a line, loops from moving it are cut off, the wavering inner edge of a half hood is moved onto the centre plane, and a panel whose line still cannot be used is left out and listed as panel_unusable.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "ruff check, ruff format --check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "no findings"
+    },
+    {
+      "command": "pytest -m 'not cad' tests/generators",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "324 passed, among them 24 random door edges and 3 roughly traced cars; the random door edges come from the review, where most stopped the car"
+    },
+    {
+      "command": "pytest -m cad tests/generators/test_panels.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "2 passed"
+    },
+    {
+      "command": "plans of 232 random cars, outside the test suite",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "None stops. Before: 13 of 60 with two doors came through"
+    },
+    {
+      "command": "build of a car traced every 6 mm with 4 mm noise",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "All eight parts are built; the gap checks fail as they should, with 2.2 to 4.5 mm"
+    },
+    {
+      "command": "pytest -m cad tests/generators, the other tests",
+      "result": "not_run",
+      "exit_code": null,
+      "evidence": "14 passed on 822d946; CI runs them again"
+    }
+  ],
+  "risks": [
+    "A very finely and roughly traced car took 21 minutes to build beside two test runs; the job limit is 30 minutes",
+    "Panels that overlap by more than 12 mm are not joined; the checks then fail and name the parts",
+    "Panels are plain outer sheets without folded edges, inner parts, hinges or seals",
+    "A project can name panels only when schema 1.6 is connected",
+    "Building the skin beforehand costs up to about 20 s"
+  ],
+  "next_action": "Review by VES_Foundation_Review, then the pillar between the doors.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "b7c5ffc6-8e73-4130-8616-63d34a067eb3",
+  "timestamp_utc": "2026-12-24T13:08:59.979363+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "1e7bbef0e83cf45977213f44fd7e258795179159",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/generators.md",
+    "src/ves/generators/body_shape.py",
+    "src/ves/generators/concerns.py",
+    "src/ves/generators/outlines.py",
+    "src/ves/generators/panels.py",
+    "tests/generators/test_panels.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

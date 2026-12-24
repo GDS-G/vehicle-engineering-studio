@@ -1,0 +1,38 @@
+{
+  "task_id": "VES-0038",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "PR 193: claude/generators/parent with the rules page of PR 192 is merged into the branch. The test against the page passes now.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md",
+    "docs/vehicle-build-rules.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/buildrules",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "31 on Linux, with the page of the parent"
+    }
+  ],
+  "risks": [
+    "At b31ab498 the Windows run of CI failed only in the test against the old page (1571 others passed); CI on the new head has not finished.",
+    "by and decided_by are stated by the caller, not proven.",
+    "Somebody who replaces the digest of a public rule together with its text gets past the test (R193-8); only the review sees it.",
+    "A store has to leave out all versions of an entry whose newest one it cannot read (R193-7)."
+  ],
+  "next_action": "CI, merge by the lead. Then the checks S5, S6, B6 and B7 in a pull request of their own.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "3d874295-760c-44b1-ab14-0359ee36e251",
+  "timestamp_utc": "2026-12-24T16:45:38.585787+00:00",
+  "branch": "claude/generators/ves-0038-build-rules",
+  "source_sha": "60621e782a06833b2c66c1d470b9fb3242fe25bb",
+  "base_sha": "6b97aa2d597e87db132da9e4eed1c5c92e2ca82e",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -1,0 +1,397 @@
+{
+ "schema_version": "ves.buildrules.rules.v1",
+ "rules": [
+  {
+   "rule": {
+    "rule_id": "T1",
+    "decided_by": "owner",
+    "text": "When sources disagree, use written dimensions first, then the fit between parts, then the front view, then the top view (owner).",
+    "unchecked": "It says how to work, not what the finished parts look like",
+    "version": 1
+   },
+   "digests": [
+    "sha256:07d7c753f0dac2ed980891bcecc467ba5418f4caba4665827edc5532ba706ce2"
+   ]
+  },
+  {
+   "rule": {
+    "rule_id": "T2",
+    "decided_by": "team",
+    "text": "The rear view counts like the front view. Where the two disagree, the front view wins.",
+    "unchecked": "It says how to work, not what the finished parts look like",
+    "version": 1
+   },
+   "digests": [
+    "sha256:0f294d568edd629edfb8fdfeaf858360adbd28e0ab76b075934e9f917078cc41"
+   ]
+  },
+  {
+   "rule": {
+    "rule_id": "T3",
+    "decided_by": "team",
+    "text": "The side view gives lengths and heights along the car. Check first that it is not drawn tilted: compare the heights of the same points in the front and rear views.",
+    "unchecked": "It says how to work, not what the finished parts look like",
+    "version": 1
+   },
+   "digests": [
+    "sha256:b426fa3052b1ec91a5896d437ffccf0e15c7c8c68d5bccde319826aa2f93fd49"
+   ]
+  },
+  {
+   "rule": {
+    "rule_id": "T4",
+    "decided_by": "owner",
+    "text": "When views disagree about whether a part exists, keep what is mechanically needed and close the gaps it leaves (owner).",
+    "unchecked": "A person looks at what the views disagree about",
+    "version": 1
+   },
+   "digests": [
+    "sha256:cb6e02e0053b9abd020e1289424602101b65792244cc1e7cf065a5f9a6d3f854"
+   ]
+  },
+  {
+   "rule": {
+    "rule_id": "T5",
+    "decided_by": "owner",
+    "text": "What no view shows is built from an assumption, marked, and shown as a quality concern with the drawing beside the model (owner).",
+    "unchecked": "A person looks at the list of concerns",
+    "version": 1
+   },
+   "digests": [
+    "sha256:aca5c26da963c176fdfddd8e73a7c930733794ba0ae8e336461b211908454748"
+   ]
+  },
+  {
+   "rule": {
+    "rule_id": "T6",
+    "decided_by": "owner",
+    "text": "The finished model lies within 10 mm of the source that counts under T1 (owner). Places where a drawing lies further off are listed.",
+    "unchecked": "Needs the drawings beside the model",
+    "version": 1
+   },
+   "digests": [
+    "sha256:38c3092ed76d656c63b08c20ebc8c204ffb3c823fffedb37198b525394717687"
+   ]
+  },
+  {
+   "rule": {
+    "rule_id": "D1",
+    "decided_by": "owner",
+    "text": "A part further back is not a part higher up. A line that stands higher in the side view needs a second view before it becomes height (owner).",
+    "check_text": "The same feature has the same height in the front, rear and side views.",
+    "unchecked": "Needs the drawings beside the model",
+    "version": 1
+   },
+   "digests": [
+    "sha256:08baa1a9e4196ca14abe85ddf28feeb7a07b1894f3681f243792c7430e13bd44"
+   ]
+  },
+  {
+   "rule": {
+    "rule_id": "D2",
+    "decided_by": "owner",
+    "text": "Ridges and panels need a direction, inward or outward. Read it from shading or a second view. Raised is the default only when nothing shows it (owner).",
+    "check_text": "Every ridge names its source or is listed as assumed.",
+    "unchecked": "A person looks at the source of each ridge",
+    "version": 1
+   },
+   "digests": [
+    "sha256:a8b57a19ee69fa01454aec569fe9bbbb008cab0a776e9711f3e89fb29125d66d"
+   ]
+  },
+  {
+   "rule": {
+    "rule_id": "B1",
+    "decided_by": "owner",
+    "text": "The front of the fender follows one curve into the nose. Both parts of a joint run in the same line (owner).",
+    "check_text": "No step or kink across the joint; the ridge lines meet.",
+    "unchecked": "A person looks at the joint. No check is written yet",
+    "version": 1
+   },
+   "digests": [
+    "sha256:2264b3a3d2467484a98eb6e6dafb577ba9d6371dad1e870eeab1fe88817af310"
+   ]
+  },
+  {
+   "rule": {
+    "rule_id": "B2",
+    "decided_by": "owner",
+    "text": "The frame front joins the inner fender without a gap (owner).",
+    "check_text": "The parts touch, or the seam has the set width.",
+    "unchecked": "A person looks at the joint. No check is written yet",
+    "version": 1
+   },
+   "digests": [
+    "sha256:90573b98ba2c3490cf7e4f211fcdc231b5a7dc52177a99108497252cdb7d6e30"
+   ]
+  },
+  {
+   "rule": {
+    "rule_id": "B3",
+    "decided_by": "owner",
+    "text": "The panel below the windshield slopes down to the firewall, short and steep. It never leans out toward the front (owner).",
+    "check_text": "In side view it falls all the way from the glass to the firewall.",
+    "parts": [
+     "body"
+    ],
+    "check": {
+     "kind": "falls_between",
+     "longest_mm": null,
+     "flattest_degrees": null
+    },
+    "limits_basis": "decided",
+    "version": 1
+   },
+   "digests": [
+    "sha256:f27804a725e6cee0c17fc6d0d16f24aca32682c1e12732142ad661ea9572d050"
+   ]
+  },
+  {
+   "rule": {
+    "rule_id": "B4",
+    "decided_by": "owner",
+    "text": "The ledge that carries the windshield is narrow, only as wide as the glass seat needs (owner).",
+    "check_text": "Ledge width around the opening.",
+    "parts": [
+     "body"
+    ],
+    "check": {
+     "kind": "ledge_width",
+     "widest_mm": null
+    },
+    "limits_basis": "decided",
+    "version": 1
+   },
+   "digests": [
+    "sha256:a44d82063d07549ce82b68bfaa940c55c50604e7116d2afaf89f1401853826bb"
+   ]
+  },
+  {
+   "rule": {
+    "rule_id": "B5",
+    "decided_by": "owner",
+    "text": "The front edge of the roof is one even curve. Middle and sides bend the same way (owner).",
+    "check_text": "No change of bending direction along the edge.",
+    "parts": [
+     "body"
+    ],
+    "check": {
+     "dent_mm": 0.05,
+     "kink_degrees": 0.5,
+     "kind": "bends_one_way"
+    },
+    "limits_basis": "proposed",
+    "version": 1
+   },
+   "digests": [
+    "sha256:f01f26b862b70b8ce63f588cafbfaafe422021256322ccb565fcfd3663d33aa2"
+   ]
+  },
+  {
+   "rule": {
+    "rule_id": "B6",
+    "decided_by": "owner",
+    "text": "The rear deck ends at the base of the rear window. Nothing stands in the trunk opening (owner).",
+    "check_text": "A straight look down through the opening meets only trunk parts.",
+    "check": {
+     "kind": "free_opening",
+     "closed_by": [
+      "trunk-lid"
+     ],
+     "margin_mm": 5.0,
+     "spacing_mm": 20.0
+    },
+    "limits_basis": "proposed",
+    "version": 1
+   },
+   "digests": [
+    "sha256:218f1b7d2f1b8bcc54182b82eaf8ddd7b3ce47b9de6ab8ea5902705483584c7d"
+   ]
+  },
+  {
+   "rule": {
+    "rule_id": "B7",
+    "decided_by": "owner",
+    "text": "The pillar between the doors has pressed ridges and no hole that goes through it (owner).",
+    "check_text": "Straight lines through the pillar from the side always meet metal.",
+    "check": {
+     "kind": "no_way_through",
+     "spacing_mm": 4.0
+    },
+    "limits_basis": "proposed",
+    "version": 1
+   },
+   "digests": [
+    "sha256:1bab1ce8d0cf903ac602de4c9e3d4c036cf07a1aae9eb9acd619b2e37441756d"
+   ]
+  },
+  {
+   "rule": {
+    "rule_id": "B8",
+    "decided_by": "team",
+    "text": "Pillar slots and ribs lie where the closed doors hide them. Skin that the doors do not cover stays smooth.",
+    "check_text": "Slots lie inside the door outline.",
+    "check": {
+     "kind": "hidden_by",
+     "covers": [
+      "front-door",
+      "rear-door"
+     ],
+     "pressed_mm": 1.0
+    },
+    "limits_basis": "proposed",
+    "version": 1
+   },
+   "digests": [
+    "sha256:04bd274b988dc5e7e667a416a48078251d73de4b3481906856dd599d327b70c9"
+   ]
+  },
+  {
+   "rule": {
+    "rule_id": "B9",
+    "decided_by": "owner",
+    "text": "Rear body and frame meet in an even line above the bumper (owner).",
+    "check_text": "Seam width along the whole joint.",
+    "unchecked": "A person looks at the joint. No check is written yet",
+    "version": 1
+   },
+   "digests": [
+    "sha256:8a960f4c590ec345f4906bf68dfefd5e5319d4cdcf5cdd09c483e5f302fc41b3"
+   ]
+  },
+  {
+   "rule": {
+    "rule_id": "B10",
+    "decided_by": "owner",
+    "text": "There is no upper crossbar in front of the engine bay unless the front view shows it (owner).",
+    "check_text": "Front view against the model.",
+    "unchecked": "Needs the drawings beside the model",
+    "version": 1
+   },
+   "digests": [
+    "sha256:1e3fe28710a0e72e0e9e5bd1294deac104abda241ab01621aeade1ab9b1ba4e7"
+   ]
+  },
+  {
+   "rule": {
+    "rule_id": "B11",
+    "decided_by": "owner",
+    "text": "The wheels never touch the arches. Design it that way; if it happens, change the arch (owner).",
+    "check_text": "Clearance with the wheel turned and the suspension pressed in.",
+    "unchecked": "Needs the wheels in their turned and pressed-in positions",
+    "version": 1
+   },
+   "digests": [
+    "sha256:7b0cca35e9b908ca5bd495da72237ead23b6ca8992cee69d96dd58d2a78ad5e0"
+   ]
+  },
+  {
+   "rule": {
+    "rule_id": "B12",
+    "decided_by": "owner",
+    "text": "Engine bay, trunk, firewall, floor and pillars get their contours, not flat sheets (owner).",
+    "check_text": "Each has its named ridges and pressings.",
+    "unchecked": "A person looks at the named ridges and pressings",
+    "version": 1
+   },
+   "digests": [
+    "sha256:7f5189d1d15df87c8925f92712733cd57cfcd39f03bd46af84c782bc13476e36"
+   ]
+  },
+  {
+   "rule": {
+    "rule_id": "S1",
+    "decided_by": "owner",
+    "text": "Seams are 3 mm, door, hood and trunk jambs included. Parts lie close together and stay separate (owner; 0.5 mm tolerance is proposed).",
+    "check_text": "Seam width along the whole edge.",
+    "check": {
+     "kind": "seam_width",
+     "gap_mm": 3.0,
+     "tolerance_mm": 0.5
+    },
+    "limits_basis": "proposed",
+    "version": 1
+   },
+   "digests": [
+    "sha256:bde9f3bfc629fe0fc14270cdc204974870c9a84e498aed0a34c70aebe444072a"
+   ]
+  },
+  {
+   "rule": {
+    "rule_id": "S2",
+    "decided_by": "owner",
+    "text": "Edges are smooth curves. They never dip in and out, look uneven or look meshy (owner).",
+    "check_text": "No short changes of direction along an edge.",
+    "check": {
+     "dent_mm": 0.05,
+     "kink_degrees": 0.5,
+     "kind": "smooth_edge"
+    },
+    "limits_basis": "proposed",
+    "version": 1
+   },
+   "digests": [
+    "sha256:60cbfaf3c52c1fb7a4dafdc59c8e4e956cb928ac416da409a03e2f6ef6ccacc3"
+   ]
+  },
+  {
+   "rule": {
+    "rule_id": "S3",
+    "decided_by": "owner",
+    "text": "Body creases have a 10 mm radius. Ridges are 25 mm wide and 5 mm high (owner).",
+    "check_text": "Measured on the part.",
+    "unchecked": "A person looks. No check is written yet",
+    "version": 1
+   },
+   "digests": [
+    "sha256:fe980e16d59ee1512f63764a02a46ab1f42ec1754d20ee4a9ff793fb515da225"
+   ]
+  },
+  {
+   "rule": {
+    "rule_id": "S4",
+    "decided_by": "owner",
+    "text": "Sheet metal is 1 mm. Frame parts are thicker (owner).",
+    "check_text": "Measured on the part. The generator does not reach this yet: it builds the body with a 30 mm wall.",
+    "unchecked": "No check is written yet. The generator builds the body with a 30 mm wall, so this is not a fault of one car",
+    "version": 1
+   },
+   "digests": [
+    "sha256:b1e9e80e182274ef70b89e85ec14b4e2c14734bf5c854740464871bd9f56ea4d"
+   ]
+  },
+  {
+   "rule": {
+    "rule_id": "S5",
+    "decided_by": "team",
+    "text": "Parts never overlap. Trim the simpler of the two.",
+    "check_text": "Shared volume of every pair is at most 10 mm³, the measuring error where parts touch.",
+    "check": {
+     "kind": "no_shared_volume",
+     "noise_mm3": 10.0
+    },
+    "limits_basis": "decided",
+    "version": 1
+   },
+   "digests": [
+    "sha256:5ebcb99e4184b59488e15fa36aac72ed304473f0701b381a03801c54b32fc510"
+   ]
+  },
+  {
+   "rule": {
+    "rule_id": "S6",
+    "decided_by": "team",
+    "text": "Every part is one valid, closed solid.",
+    "check_text": "CAD kernel check after each step.",
+    "check": {
+     "kind": "valid_solid"
+    },
+    "limits_basis": "decided",
+    "version": 1
+   },
+   "digests": [
+    "sha256:05b909c7cb84af74673db1686c10114629d8cf5fb40da7338ab3cf1e52d0c338"
+   ]
+  }
+ ]
+}

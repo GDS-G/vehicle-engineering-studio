@@ -112,7 +112,7 @@ See `fixtures/generators/invented-traced-sedan.json`.
 | `silhouette` | side, plan | The whole side outline, closed; or half the width along the car |
 | `section` | front, rear | Half width from bottom to top at the station `x` |
 | `opening` | any | A closed line that cuts through the body, smooth between its corners |
-| `panel` | any | An edge between panels; kept, not used yet |
+| `panel` | side, plan | Closed: the line of a panel that becomes a part of its own, see below. Open: an edge between panels; kept, not used yet |
 | `reference` | any | Kept only |
 
 `corners` lists the points where the drawing has a sharp corner. The line is smooth between them.
@@ -209,6 +209,50 @@ quarter of it.
 The body is one closed solid with a 30 mm wall, wheel arches, housings and window openings. In
 ladder vehicles it carries its own floor. In unibody vehicles the floor is part of the frame.
 
+### Panels
+
+A closed line with `use: "panel"` in the side or top view becomes a part of its own, such as a door
+or the hood. `panel` names it: `hood`, `trunk`, `front_door`, `rear_door`, `front_bumper`,
+`rear_bumper` or `other`. A line in the side view gives a left and a right part.
+
+- **One line for both sides of the gap.** The drawn line is the middle of the gap. The panel ends
+  1.5 mm inside it and the body 1.5 mm outside it, measured along the skin, so the gap is 3 mm also
+  where the skin leans.
+- **One skin.** A panel is cut from the skin of the body, so both are flush. The inside of its 1 mm
+  sheet is a copy of the same skin, moved in one direction. Where a panel bends far, the sheet gets
+  thinner at the edge; less than 60% is listed as `panel_thin`.
+- **The built skin counts.** Between its sections a loft runs a few millimetres beside the planned
+  surface. The skin is therefore built once beforehand and looked at along the panel lines. If that
+  fails, the planned skin is used and the gaps are measured all the same.
+- **The same door as a panel and as an opening:** the panel gives the line, the opening is compared.
+- **A window inside a door** opens the door, not the body.
+- **Two panels drawn up to 12 mm apart, or overlapping by as much, share one line,** the one in the
+  middle, because no useful skin fits between them. The report says how far apart they were. A strip of body less than 20 mm
+  wide that still stays between two panels is listed as `panel_narrow`.
+- **A line that cannot be used never stops the car.** If a panel line still crosses itself after it
+  is moved by half a gap, or leaves hardly any panel, that panel is left out, the body stays closed
+  there, and `panel_unusable` names it. Edges under 5 mm are left out of a line beforehand.
+- **Half a hood or lid seen from above:** an inner edge drawn up to 12 mm from the centre plane is
+  moved onto it.
+- **Names:** the part is called like its outline. If another part has that name, for example a hood
+  outline called `body`, the part gets `panel-` in front and the report says so.
+- **Two lines for one panel, or a panel inside another:** one is built. A door counts first from the
+  side, hood and trunk lid from above; otherwise the larger one counts. The other is listed as
+  `panel_twice`.
+
+Folded edges, inner parts, hinges and seals are not built yet.
+
+### Bar below the rear window
+
+Where one opening from above takes the rear window and the trunk together, no skin is left between
+them. The bar that the window stands on is then built as the part `rear-window-bar`. It has the skin
+and the wall thickness of the body and touches the body at both ends. Its front edge is the base of
+the rear window. With a line for the trunk lid it ends 3 mm before the lid; without one it is 120 mm
+wide, which the report states as an assumption.
+
+Behind the bar the line of the lid counts: the body closes up to it, even where the one opening was
+drawn wider. The report gives the largest distance between the two lines.
+
 ### Outlines stored in a project
 
 `src/ves/outline.py` defines the outline that a person traces in the studio: 2 to 500 points, marked
@@ -262,7 +306,9 @@ result and never stops a build.
 Listed are outlines more than 10 mm away from a written size, front and rear drawings that differ by
 more than 10 mm, places where the body leaves a drawn line by more than 10 mm, a track wider than the
 body, sections that are only a proposal, and assumptions that shape something visible: the floor
-tunnel, the rails of a ladder frame, the cabin seen from the front, and the rounding of nose and tail.
+tunnel, the rails of a ladder frame, the cabin seen from the front, and the rounding of nose and tail. Uneven
+panel gaps, edges that are not flush, parts that should touch and do not, thin sheet, and a panel
+drawn twice are listed too.
 
 A section with the basis `proposed` was not traced. The body is compared with it under `compared`,
 and a difference is never a failed check.
@@ -331,7 +377,12 @@ beside each size.
 | Skin between an opening from above and the glass | at least 20 mm |
 | Rim beside an opening from above, below its cut edge | at least 20 mm |
 | Floor and wheel housings below the openings are whole | 3 mm |
-| Frame, body and tyres do not touch or overlap | gap above 0 |
+| Frame, body, panels and tyres do not touch or overlap | gap above 0 |
+| Gap between a panel and its neighbours, smallest and largest | 3 mm, 0.5 mm more or less |
+| The same gap 5 mm from each corner of a panel | 3 mm, 1 mm more or less |
+| Step between a panel and its neighbours, along the lines | 0.5 mm |
+| Length, width and height | of the body together with its panels |
+| Parts that belong together touch: the bar below the rear window and the body | gap up to 0.05 mm, shared volume up to 10 mm³ |
 | Control: a tyre moved into the frame, and one moved into the body, is reported | 1000 mm³ |
 
 The result is `pass`, `fail` or `incomplete`. It is `incomplete` when everything built is right but a
@@ -383,5 +434,5 @@ edges, and likeness to a drawing beyond the traced outlines.
 
 - Assumed shapes are plain. They show that the method works, not what a vehicle looks like.
 - Nose and tail are single rounded surfaces without lamps, grille or bumpers.
-- Doors, hood and other panels are not separate parts yet.
+- Panels are plain outer sheets without folded edges or inner parts. Bumpers are not separate yet.
 - On vehicles with a sloping tail, the ledge below the rear window is thin.
