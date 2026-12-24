@@ -125,7 +125,9 @@ There are two levels below main, by owner instruction of 23 December 2026:
   Second: when a change in one parent makes a test in another parent expect an outdated result, and the
   corrected test waits in a pull request that isn't ready, the lead may take that one commit with
   `git cherry-pick -x`. It touches tests only, comes from the owner of the test, is unchanged, and the pull request
-  names it. The reviewer compares it with the source and confirms that the test still catches the fault.
+  names it. The change that made the expectation outdated has passed review itself, and the commit changes
+  nothing but that expectation. The reviewer compares it with the source and confirms that the test still
+  catches the fault.
 - Task branches made before this rule keep their names and history.
 
 ### Records
