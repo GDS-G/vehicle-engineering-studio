@@ -198,7 +198,13 @@ region and the count still apply. A step named only here does not count as used.
   into a hole of the part. Rim and foot must each be one closed line with material beside it. Rounds are measured like those of a `fillet`.
 - **`invalid_recess`** means that the recess does not fit: it goes through the part, the outline reaches the edge of the skin, leaning
   walls meet above the floor, or a radius leaves nothing of a wall. The message says which.
-- **Known limit:** a rim or foot that crosses a **sharp** crease can often not be rounded. Give the crease a radius with a `corner`.
+- **Rim or foot across a line where the skin bends**, such as where two lofts meet: round that line first, with a `fillet` or a `corner` of at least **twice** the radius of
+  the rim and foot. On invented skins, a 5 mm rim and foot worked in all 70 tries across lines that bend by 7 to 20 degrees and have a radius of 6 mm or more; at 39 degrees
+  7.5 mm still failed in 3 of 10, and 10 mm worked in the 5 places tried. Across a line that stays sharp, or has a smaller radius than the rim, it depends on the place. If the foot does not
+  fit after the rim, the step tries the foot first. Moving the outline by up to 1 mm did not help.
+- **Depth:** beside a skin that slants by an angle `s` a round of radius `r` takes `r * tan(45 + s/2)` of the wall, so rim and foot of 5 mm need more than 10 mm, and 14.3 mm at
+  20 degrees. A refusal gives the depth for the steepest place.
+- **Corners of the outline** need a radius larger than rim and foot once the skin slants: with 5 mm rounds, corners of 6 and 8 mm worked at 5, 10 and 20 degrees, corners of 0 to 5 mm did not.
 - **Also refused, although possible in principle:** 6 mm rounds on a 20 mm deep recess across two creases of 20 and 30 mm radius, and
   a second recess that shares a wall with the first.
 - Raised shapes other than ridges are not covered yet.
@@ -278,8 +284,12 @@ Each file is read back and must keep the same solid and face counts, within thes
 **Measurements:** volume, area and centroid are integrated adaptively, on copies of the faces that are cut at every knot of their
 splines. Without the cuts the kernel takes too few points there: the volume was 2.6% off for an invented plate inside one closed
 spline, 14% for a plate cut by a box, and 62% for a closed spline with strong waves. With them it is within 1e-6 relative of the area found
-by following the outline. As a guard, the area of every cut face is compared with that of the uncut one, and if these disagree with that of
-a mesh. If more than 1% of the whole area differs from all of them, the run ends with a `kernel_error` instead of a wrong number; a smaller error would not be seen.
+by following the outline. The kernel can lose a piece of a face while it cuts: on an invented car body 5% of one small face, and 0.1% of the volume with it. So the
+pieces must have the same area as the face in the two parameters of its surface, apart from what a border moved by 0.0001 mm would
+change, and at most 1e-4 of the face (rounding was like 0.000012 mm at most on five invented bodies and on beads). If not, the face is cut in
+another way, up to six. An edge that the kernel made with a loose tolerance (0.65 mm was seen) changes every cut a little; then the best way is taken if it is
+within 1e-4 of the face, else the run ends with a `kernel_error`. As a second guard, the area of every cut face is compared
+with that of the uncut one, and if these disagree with that of a mesh. More than 1% of the whole area is a `kernel_error` too.
 On an invented car body with 122 faces one measurement takes about 8 s.
 The area of an elliptical side was up to 0.8% off in invented parts and is now within 1e-9 relative.
 **Reports made before this change can have wrong volumes, areas and centroids for parts with spline outlines. Make them again before
@@ -318,6 +328,9 @@ The kernel carries a round on along every edge that joins smoothly, also past th
   refused. In a sample of 274 such rounds, half were less than 0.03 mm out of place and the worst 0.5 mm. Try another radius.
 - On one more part a patch of 0.5 mm² at the end of a round had a radius of 0.17 instead of 1.5 mm. It had passed every
   other check and is refused now.
+- **Slight edges are refused.** The kernel cannot round or chamfer an edge that bends by less than about 6 degrees and used to skip it without a word. The step now ends with
+  `edge_selection` and gives the place, length and bend of the first one. Such an edge is a soft line, not a hole; leave it out of the selection if it may stay.
+  Edges that bend by less than 0.5 degrees count as smooth, such as a seam or the border of an earlier round. They may be selected and stay as they are.
 - **Corners are not refused.** Where rounds meet, the kernel fills the corner with a patch. Nearly sharp patches are
   common between inner and outer corners, so no limit separates good from crumpled ones. `report.json` lists
   `sharpest_corner_mm` for each fillet under `rounds`. If it is far below `radius_mm`, look at the corner.
@@ -337,11 +350,15 @@ each of these steps VES compares the result with the inputs, without using anoth
   other input can hold are left out.
 - Each point is inside or outside by counting surface crossings along a ray. The ray starts 1 mm behind the
   point, because the kernel can miss a crossing at the very start. A difference counts only if a vote of 5 new rays repeats it.
-  Beside an edge of large curved faces the kernel lets a face reach up to 0.02 mm too far, or misses one or both faces, and most rays
-  can count wrong. So only rays without such an error vote: a whole line must cross the skin an even number of times, and no hit may
-  lie outside its face.
+  Beside an edge of large curved faces the kernel lets a face reach up to 0.05 mm too far, or misses one or both faces, and most rays
+  can count wrong. So only clear rays vote: a whole line must cross the skin an even number of times, and no hit may lie outside its face.
+  At 60 bad points clear rays never disagreed. Where the extension of a face runs through the point there are almost none; then the rays vote whose
+  count is even once the hits outside their face are left out.
   The kernel's own solid classifier is no substitute: it cleared 318 of 319 wrong points on a known wrong ring cut. Points inside two result solids at once also count.
-- Any difference refuses the step with `boolean_mismatch`. Change the shapes slightly or build the
+- **Second try:** on a wavy skin the kernel can miss where two faces cross, and then cuts nothing: seen at two wheel openings of an invented car. If the check refuses,
+  the step runs once more and treats faces and edges closer than 0.01 mm as touching. That result has to pass the same check, and `report.json` lists the step under `retries`.
+  Smaller tolerances, moving the tool by up to 5 mm and cutting one tool at a time did not help in that case.
+- A difference in the second try too refuses the step with `boolean_mismatch`. Change the shapes slightly or build the
   part another way; the check makes a hard case safe, it does not solve it.
 
 **What it can miss:** a face that is out of place by less than about 0.014 mm, or an error that covers only a

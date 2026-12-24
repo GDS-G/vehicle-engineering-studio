@@ -111,6 +111,15 @@ class CreaseRadius(Contract):
     sharpest_at_mm: Vec3
 
 
+class BooleanRetry(Contract):
+    """The kernel's first result of this step was wrong. The one used treats faces and edges
+    closer than tolerance_mm as touching, and passed the same check.
+    """
+
+    step: str
+    tolerance_mm: Positive
+
+
 class CadReport(Contract):
     schema_version: Literal["ves.cad.report.v1"] = REPORT_VERSION
     status: Literal["pass"] = "pass"
@@ -125,6 +134,8 @@ class CadReport(Contract):
     recesses: list[RecessDepth] = Field(default_factory=list)
     creases: list[CreaseRadius] = Field(default_factory=list)
     beads: list[BeadShape] = Field(default_factory=list)
+    # Steps that needed a second try.
+    retries: list[BooleanRetry] = Field(default_factory=list)
     artifacts: Annotated[list[Artifact], Field(min_length=2, max_length=2)]
 
 
