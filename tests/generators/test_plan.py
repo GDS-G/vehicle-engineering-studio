@@ -796,6 +796,19 @@ def test_opening_taken_as_a_half_or_evened_is_listed(side, inner, code, amount, 
         assert c["value"]["amount"] == pytest.approx(amount, abs=12)
 
 
+def test_half_window_far_past_the_middle_is_as_wide_on_both_sides(car_with_doors):
+    wide = []
+    for side in (1, -1):
+        points = [[side * y, z] for y, z in ((-12, 960), (560, 960), (500, 1330), (-12, 1330))]
+        car_with_doors["outlines"]["windshield"]["points"] = points
+        made = build.plan(Blueprint.model_validate(car_with_doors))
+        [cut] = [c for c in made.body.cuts if c.name == "opening-windshield"]
+        wide.append(max(y for y, _ in cut.ring) - min(y for y, _ in cut.ring))
+        [found] = [c for c in concerns(made) if c["id"] == "sides-opening-windshield"]
+        assert f"{wide[-1]:.0f} mm wide" in found["assumed"]
+    assert wide[0] == pytest.approx(572, abs=2) and wide[1] == pytest.approx(wide[0], abs=0.1)
+
+
 @pytest.mark.parametrize("low, high", [(-6, 6), (-8, 20)])
 def test_small_opening_in_the_middle_is_not_a_half(low, high):
     assert outlines._both_halves([(low, 0), (high, 0), (high, 30), (low, 30)]) is None

@@ -351,24 +351,32 @@ export const storedOutlines = (all: OutlineData[] | undefined, kind: Kind) =>
 
 /** This near the centre plane, a half opening ends on it, as in the generator. */
 const ON_CENTRE = 10;
+/** How far an opening goes to its own side of the centre plane, and how far past it to the other (below 0: not at all). */
+function reaches(plane: Plane, points: Point[]): { own: number; other: number; sign: 1 | -1 } {
+  const across = points.map((p) => p[acrossOf(plane)!]);
+  const [low, high] = [Math.min(...across), Math.max(...across)];
+  return high >= -low ? { own: high, other: -low, sign: 1 } : { own: -low, other: high, sign: -1 };
+}
 /**
  * Whether an opening stands for its mirror image as well: 'apart' from the centre plane, or as the 'half' of one
  * opening that ends on it. An opening from the side always goes through both sides and needs no mirror.
  */
 export function mirrored(plane: Plane, points: Point[]): 'apart' | 'half' | null {
   if (plane === 'side' || !points.length) return null;
-  const across = points.map((p) => p[acrossOf(plane)!]);
-  const [low, high] = [Math.min(...across), Math.max(...across)];
-  if (low < -ON_CENTRE && high > ON_CENTRE) return null;
-  return Math.min(Math.abs(low), Math.abs(high)) <= ON_CENTRE ? 'half' : 'apart';
+  const { own, other } = reaches(plane, points);
+  if (other < -ON_CENTRE) return 'apart';
+  // A small opening in the middle also goes only a little to the other side.
+  return other <= 0 || (other <= ON_CENTRE && own > 3 * ON_CENTRE) ? 'half' : null;
 }
-/** The point of a half opening that lies furthest past the middle. A build then makes the opening too narrow. */
+/**
+ * The point furthest past the middle, if an opening looks like a half but goes too far for one. A build takes it for a
+ * whole opening with two different sides, and makes it too narrow.
+ */
 export function pastMiddle(plane: Plane, points: Point[]): { index: number; by: number } | null {
-  if (mirrored(plane, points) !== 'half') return null;
-  const across = points.map((p) => p[acrossOf(plane)!]);
-  const side = Math.max(...across) > ON_CENTRE ? 1 : -1;
-  const by = Math.max(...across.map((v) => -v * side));
-  return by > 0 ? { index: across.indexOf(-by * side), by } : null;
+  if (plane === 'side' || !points.length) return null;
+  const { own, other, sign } = reaches(plane, points);
+  if (other <= ON_CENTRE || own <= 3 * other) return null;
+  return { index: points.findIndex((p) => p[acrossOf(plane)!] === -other * sign), by: other };
 }
 /** Whether a line is drawn with its mirror image. */
 export const hasTwin = (kind: Kind, plane: Plane, line: Point[]) =>

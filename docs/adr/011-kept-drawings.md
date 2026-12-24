@@ -1,7 +1,6 @@
 # ADR-011: Kept drawings, settings and disk space
 
-Status: storage and backup implemented for VES-0036; REST, MCP and the command line for drawings, settings
-and the storage report are not yet; independent review pending. The owner chose the default, the second
+Status: implemented for VES-0036; independent review pending. The owner chose the default, the second
 choice and the access for AI clients on 24 December 2026.
 
 ## What is kept

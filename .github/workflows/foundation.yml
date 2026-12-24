@@ -8,8 +8,14 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# A newer run of a pull request replaces the older one. Runs on main are never replaced.
+concurrency:
+  group: foundation-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 jobs:
   foundation:
+    # A text edit of a closed pull request also starts this workflow.
+    if: github.event.pull_request.state != 'closed'
     name: Foundation (${{ matrix.os }})
     strategy:
       fail-fast: false

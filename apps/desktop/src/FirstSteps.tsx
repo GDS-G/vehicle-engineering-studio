@@ -10,13 +10,16 @@ const NAME = 'Sample car';
 function carEdits(): Edit[] {
   const spec = { ...car.spec, vehicle_id: crypto.randomUUID() } as VehicleSpec;
   const outlines = car.outlines.map((line) => ({ ...line, outline_id: crypto.randomUUID() }) as Outline);
+  // The sizes come last. Without them nothing can be built, so an unfinished sample never looks finished.
   return [
-    { operation: 'set_vehicle_spec', args: spec },
     ...outlines.map((args): Edit => ({ operation: 'define_outline', args })),
+    { operation: 'set_vehicle_spec', args: spec },
   ];
 }
 
 export function FirstSteps({ open, onOpen }: { open: boolean; onOpen: (id: string) => void }) {
+  // Only at first: the list can change while the person reads, or while the sample is not complete.
+  const [atFirst] = useState(open);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   // What is still to send. A failed request keeps its key, so another try cannot do anything twice.
@@ -49,7 +52,7 @@ export function FirstSteps({ open, onOpen }: { open: boolean; onOpen: (id: strin
   }
 
   return (
-    <details className="first" open={open}>
+    <details className="first" open={atFirst}>
       <summary>First steps</summary>
       <p>
         Here you turn the sizes and drawings of a vehicle into a preliminary 3D body. Nothing it makes is ready for

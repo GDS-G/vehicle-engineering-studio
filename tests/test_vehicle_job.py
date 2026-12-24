@@ -23,7 +23,7 @@ from ves.capabilities import capabilities
 from ves.contracts import Command, CreateProject, JobRequest, VehicleConcern
 from ves.jobs import JobRunner, JobService
 from ves.service import DomainError, ProjectService
-from ves.vehicle_job import slug, vehicle_check
+from ves.vehicle_job import concerns, slug, vehicle_check
 
 # The name of the vehicle chooses how the stand-in behaves.
 STAND_IN = """
@@ -72,6 +72,13 @@ def build_vehicle(blueprint, output, timeout_s, progress):
     report = {"result": name if name in ("fail", "incomplete", "odd") else "pass", "parts": parts,
               "tracks": [spec.front_track_mm, spec.rear_track_mm], "timeout_s": timeout_s,
               "outlines": len(blueprint.outlines), "lost": name == "lost"}
+    if name == "doubtful":
+        entry = {"kind": "unclear", "code": "c", "title": "t"}
+        high = {"id": "c", "severity": "high", "conflict": "length"}
+        report["concerns"] = ["damaged", *(entry | more for more in (
+            {"id": "a", "severity": "low"}, {"id": "b"}, high,
+            {"id": "d", "severity": "urgent"}, {"id": "e"}))]
+        report["shortened"] = {"concerns": 3}
     (output / "report.json").write_text(json.dumps(report))
     return report
 
@@ -369,6 +376,9 @@ CONCERN = {
     "view": "side",
     "box_mm": [2000, -800, 200, 2400, 800, 400],
     "picture": {"sha256": "sha256:" + "a" * 64, "box_px": [500, 100, 600, 150]},
+    "severity": "high",
+    "outline": "side-lower",
+    "conflict": None,
     "camera": None,
 }
 
@@ -376,7 +386,44 @@ CONCERN = {
 def test_a_concern_can_say_everything_or_very_little():
     full = VehicleConcern.model_validate(CONCERN)
     assert json.loads(full.model_dump_json()) == CONCERN
-    VehicleConcern(id="1", kind="design", code="low", title="The frame is close to the ground")
+    little = VehicleConcern(id="1", kind="design", code="low", title="The frame is low")
+    assert little.severity is None
+
+
+def test_the_concerns_of_a_build_are_read_over_every_route(vehicle, tmp_path):
+    vehicle.save("doubtful")
+    job = vehicle.build()
+    assert job.checks == "pass"
+    vehicle.save()  # A later revision does not matter.
+    with TestClient(create_app(tmp_path / "projects", TOKEN, run_jobs=False)) as client:
+        url = f"/v1/jobs/{job.job_id}/concerns"
+        assert client.get(url).status_code == 403
+        client.headers["Authorization"] = f"Bearer {TOKEN}"
+        found = client.get(url).json()
+        assert client.get(f"/v1/jobs/{uuid4()}/concerns").status_code == 404
+    assert [c["id"] for c in found["concerns"]] == ["c", "b", "e", "a"]
+    assert (found["revision"], found["status"], found["not_listed"]) == (1, "succeeded", 5)
+    assert found["concerns"][0]["conflict"] == "length"
+    command = [sys.executable, "-m", "ves.cli", "--data-dir", str(tmp_path / "projects")]
+    command += ["concerns", str(job.job_id)]
+    done = subprocess.run(command, capture_output=True, text=True, check=True)
+    assert json.loads(done.stdout) == found
+
+
+def test_a_build_without_concerns_gives_an_empty_list(vehicle):
+    vehicle.save("refused")
+    waiting = vehicle.submit()
+    for status in ("queued", "failed"):
+        found = concerns(vehicle.jobs.get(waiting.job_id))
+        assert (found.status, found.concerns, found.not_listed) == (status, [], 0)
+        JobRunner(vehicle.service, poll_s=0.02).run_until_idle()
+    vehicle.save()
+    done = vehicle.build(idempotency_key="other")
+    assert concerns(done).concerns == []
+    for report in ({"concerns": 5, "shortened": []}, {"shortened": {"concerns": "many"}}):
+        found = concerns(done.model_copy(update={"report": report}))
+        assert (found.concerns, found.not_listed) == ([], 0)
+    refused("not_a_vehicle_build", concerns, done.model_copy(update={"job_type": "mock"}))
 
 
 @pytest.mark.parametrize(
@@ -390,6 +437,7 @@ def test_a_concern_can_say_everything_or_very_little():
         {"value": {"amount": float("nan"), "unit": "mm"}},
         {"picture": {"sha256": "a" * 64}},
         {"result": "fail"},
+        {"severity": "medium"},
     ],
 )
 def test_a_wrong_concern_is_refused(wrong):
