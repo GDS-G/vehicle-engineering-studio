@@ -167,6 +167,9 @@ CREASE_TOLERANCE = 0.2  # of the radius, at a section
 CREASE_SHARPEST = 0.5  # of the asked radius, anywhere between two sections
 ALONG_SHARES = tuple((i + 0.5) / 9 for i in range(9))
 ALONG_MM = 0.001
+# An edge that bends less is smooth: a seam, or where an earlier round meets its sides.
+SMOOTH_DEG = 0.5
+SLIGHT_DEG = 6
 RECESS_GRID = 12  # rays per direction over the outline
 RECESS_CLEAR_MM = 1.0  # how far the cutter reaches out of the skin
 DEPTH_SPOTS = 600  # places inside and around a recess where its depth is measured
@@ -1251,7 +1254,7 @@ def _round_edges(radius: float, body: Solid, edges: list) -> tuple[list[Solid], 
     builder = BRepFilletAPI_MakeFillet(body.wrapped)
     for edge in edges:
         builder.Add(radius, edge.wrapped)
-    _refuse_skipped(body, builder, edges)
+    edges = _bending(body, builder, edges)
     builder.Build()
     if not builder.IsDone():
         return list(body.fillet(radius, edges).solids()), None  # raises with the kernel's reason
@@ -1283,22 +1286,61 @@ def _round_edges(radius: float, body: Solid, edges: list) -> tuple[list[Solid], 
     return list(Shape.cast(builder.Shape()).solids()), min(corners, default=None)
 
 
-def _refuse_skipped(body: Solid, builder, edges: list[Edge]):
-    """The kernel leaves out an edge that bends by less than 0.1 rad, without an error."""
+def _bend_along(body: Solid, edge: Edge) -> float:
+    """The largest angle, in degrees, between the two sides of an edge.
+
+    A seam has the same face on both sides, so each side is read on its own curve in the face.
+    """
+    sides = []
+    for face in body.faces():
+        flip = -1 if face.wrapped.Orientation() == TopAbs_REVERSED else 1
+        surface, walk = (
+            BRepAdaptor_Surface(face.wrapped),
+            TopExp_Explorer(face.wrapped, TopAbs_EDGE),
+        )
+        while walk.More():
+            if walk.Current().IsSame(edge.wrapped):
+                curve = BRepAdaptor_Curve2d(TopoDS.Edge(walk.Current()), face.wrapped)
+                first, last = curve.FirstParameter(), curve.LastParameter()
+                normals = []
+                for share in ALONG_SHARES:
+                    spot = curve.Value(first + share * (last - first))
+                    local = BRepLProp_SLProps(surface, spot.X(), spot.Y(), 1, 1e-9)
+                    if local.IsNormalDefined():
+                        normals.append(Vector(*_xyz(local.Normal())) * flip)
+                sides.append(normals)
+            walk.Next()
+    if len(sides) != 2 or not sides[0] or len(sides[0]) != len(sides[1]):
+        return 180.0
+    return max(one.get_angle(other) for one, other in zip(*sides, strict=True))
+
+
+def _bending(body: Solid, builder, edges: list[Edge]) -> list[Edge]:
+    """The edges without those that are smooth already. Fail where the kernel would skip a bend.
+
+    It leaves out an edge that bends by less than 0.1 rad, without an error.
+    """
+    bending = []
     for edge in edges:
         if builder.Contour(edge.wrapped):
+            bending.append(edge)
             continue
-        middle = edge.position_at(0.5)
-        sides = [f for f in body.faces() if any(e.is_same(edge) for e in f.edges())]
-        bend = sides[0].normal_at(middle).get_angle(sides[-1].normal_at(middle))
-        at = ", ".join(f"{v:.2f}" for v in middle)
+        bend = _bend_along(body, edge)
+        if bend <= SMOOTH_DEG:
+            continue
+        at = ", ".join(f"{v:.2f}" for v in edge.position_at(0.5))
+        if bend > SLIGHT_DEG:
+            raise ValueError(f"The kernel cannot round or chamfer the edge at ({at}) mm")
         raise CadError(
             "edge_selection",
             f"The edge at ({at}) mm, {edge.length:.1f} mm long, bends by only {bend:.1f} degrees. "
-            "The kernel cannot round or chamfer less than about 6. It is a soft line in the skin, "
-            "not a hole or a fault. Leave it out of this step, or draw the outline with a corner "
-            "of a large radius there to make it smooth",
+            f"The kernel cannot round or chamfer less than about {SLIGHT_DEG}. It is a soft line "
+            "in the skin, not a hole or a fault. Leave it out of this step, or draw the outline "
+            "with a corner of a large radius there to make it smooth",
         )
+    if not bending:
+        raise CadError("edge_selection", "All chosen edges are smooth already")
+    return bending
 
 
 def _note_rounds(notes: dict, step, radius: float, sharpest: float | None):
@@ -1567,17 +1609,23 @@ def _recess(step, solids: list[Solid], notes: dict) -> list[Solid]:
                     "invalid_recess",
                     f"The {name} radius of {radius:g} mm does not fit the recess. If the outline "
                     "crosses a line where the skin bends, first round that line with a fillet of "
-                    f"at least {2 * radius:g} mm",
+                    f"at least {2 * radius:g} mm. Corners of the outline need a radius of more "
+                    f"than {radius:g} mm",
                 ) from error
             corners.append((radius, sharpest))
             if not _keeps_walls(solid, walls, sides):
                 # Beside a skin that slants, a round reaches further down the wall.
                 need = sum(r for _, r, _ in rounds) * math.tan(math.pi / 4 + slant / 2)
+                way_out = (
+                    f"Where the skin slants most, by {math.degrees(slant):.1f} degrees, the rounds "
+                    f"need a depth of more than {need:.1f} mm"
+                    if step.depth <= need
+                    else "The depth is enough. Give the corners of the outline a radius of more "
+                    f"than {max(r for _, r, _ in rounds):g} mm"
+                )
                 raise CadError(
                     "invalid_recess",
-                    f"The {name} radius leaves nothing of a wall. Where the skin slants most, by "
-                    f"{math.degrees(slant):.1f} degrees, the rounds need a depth of more than "
-                    f"{need:.1f} mm",
+                    f"The {name} radius leaves nothing of a wall. {way_out}",
                 )
         return solid, corners
 
@@ -1885,7 +1933,7 @@ def _treat_edges(step, bodies, notes: dict) -> list[Solid]:
     builder = BRepFilletAPI_MakeChamfer(body.wrapped)
     for edge in chosen:
         builder.Add(step.size, edge.wrapped)
-    _refuse_skipped(body, builder, chosen)
+    chosen = _bending(body, builder, chosen)
     return list(body.chamfer(step.size, None, chosen).solids())
 
 

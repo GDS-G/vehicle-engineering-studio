@@ -204,6 +204,7 @@ region and the count still apply. A step named only here does not count as used.
   fit after the rim, the step tries the foot first. Moving the outline by up to 1 mm did not help.
 - **Depth:** beside a skin that slants by an angle `s` a round of radius `r` takes `r * tan(45 + s/2)` of the wall, so rim and foot of 5 mm need more than 10 mm, and 14.3 mm at
   20 degrees. A refusal gives the depth for the steepest place.
+- **Corners of the outline** need a radius larger than rim and foot once the skin slants: with 5 mm rounds, corners of 6 and 8 mm worked at 5, 10 and 20 degrees, corners of 0 to 5 mm did not.
 - **Also refused, although possible in principle:** 6 mm rounds on a 20 mm deep recess across two creases of 20 and 30 mm radius, and
   a second recess that shares a wall with the first.
 - Raised shapes other than ridges are not covered yet.
@@ -329,6 +330,7 @@ The kernel carries a round on along every edge that joins smoothly, also past th
   other check and is refused now.
 - **Slight edges are refused.** The kernel cannot round or chamfer an edge that bends by less than about 6 degrees and used to skip it without a word. The step now ends with
   `edge_selection` and gives the place, length and bend of the first one. Such an edge is a soft line, not a hole; leave it out of the selection if it may stay.
+  Edges that bend by less than 0.5 degrees count as smooth, such as a seam or the border of an earlier round. They may be selected and stay as they are.
 - **Corners are not refused.** Where rounds meet, the kernel fills the corner with a patch. Nearly sharp patches are
   common between inner and outer corners, so no limit separates good from crumpled ones. `report.json` lists
   `sharpest_corner_mm` for each fillet under `rounds`. If it is far below `radius_mm`, look at the corner.
