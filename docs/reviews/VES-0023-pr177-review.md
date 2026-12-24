@@ -3,7 +3,7 @@
 Task VES-0023, independent Claude review. PR 177, head `3a0dae015d879bdc90dd47d108b4cdb69ddb58fb`, base `claude/core/parent` at `804427d`.
 The reviewer shares a model with the author. Owner acceptance is open.
 
-**Verdict at the first head: not passed** because of J177-1. **At `c7deebd`: PASS** once CI is green.
+**Verdict at the first head: not passed** because of J177-1. **At `c7deebd`: PASS**, and at the last head `f74c652` too, once CI is green.
 Nothing outside the folders of a job was deleted in any test.
 
 **Findings**
@@ -34,3 +34,8 @@ J177-1 and J177-2 are closed.
   damaged job ID is left out.
 - A full disk together with a file held open gives the error `files_in_use` instead of a promise that the next start does not keep.
 - Listing and deleting by three threads while 24 jobs ran: every job ended as expected, no error, nothing left. 87 job and adapter tests pass here.
+
+## Last head `f74c652ef31952a90f29f66e111f5ce0b06cbb12`
+
+**PASS** once CI is green. Against its base `67e145a` the changes to source, tests, contract, window types and ADR are the same as those reviewed at
+`c7deebd`. New are the lines for the two commands in `docs/runbooks/operators.md`, which are right, and the author's checkpoint.

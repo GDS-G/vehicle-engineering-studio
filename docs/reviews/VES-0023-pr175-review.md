@@ -3,7 +3,7 @@
 Task VES-0023, independent Claude review. PR 175, head `c6748ad0a3d736c5a1ae2e766a3f0b423fec58de`, base `claude/generators/parent`.
 The reviewer shares a model with the author. Owner acceptance is open. All shapes are invented.
 
-**Verdict: not passed** because of G175-1 to G175-3. The method itself holds: a car with hood, trunk lid and four doors was built and measured.
+**Verdict: not passed** at `c6748ad` (G175-1 to G175-3), at `822d946` (G175-5) and at `1e7bbef` (G175-6).
 
 **Findings**
 
@@ -34,3 +34,30 @@ The reviewer shares a model with the author. Owner acceptance is open. All shape
 - 280 generator tests pass here.
 
 **Not covered:** real drawings, tilted side views together with panels, and the desktop view of the new parts.
+
+## Retest at `822d94680992d2c3eaf51c780e37c08fe21aa18c`
+
+**Not passed yet** because of G175-5.
+
+- G175-1 closed: a line called `body`, `frame` or like another part gets a name of its own, and the build passes.
+- G175-2 closed for lines with room between them: 4 and 8 mm apart they become one line, and the builds pass.
+- G175-3 closed: a rear door over the wheel arch no longer makes the body too narrow. G175-4 is good enough.
+- **G175-5, medium: door lines that overlap by up to 12 mm are not joined, although the report says that they share the line in the middle.** With an overlap
+  of 2 mm the gap between the doors is 1.1 to 1.9 mm. With 4 and 8 mm it falls to 0.1 mm and the doors share volume. The build fails with these measures, so
+  nothing wrong passes, but the sentence in the report is false. The corners of one line lie on the top and bottom edge of the other, so the nearest distance
+  is 0 and nothing moves. With more points along the edge only the last millimetre at the corners stays (155 of 160 random pairs).
+- 480 random pairs of lines with room between them: no crossing. The new line is at most 0.8 mm off the middle, 1.7 mm with rough points.
+- Not run: the generator tests at this head.
+
+## Retest at `1e7bbef0e83cf45977213f44fd7e258795179159`
+
+**Not passed** because of G175-6. G175-5 is closed: exact lines up to 8 mm apart or overlapping are all joined, with less than 0.5 mm left.
+
+- **G175-6, high: joining two door lines often stops the build of the whole car.** The shared edge of the rear door was moved by up to 8 mm and its points by 1 to
+  3 mm, as in tracing by hand. In 60 random cases 24 ended with a panel line that crosses itself (`invalid_recipe`), 14 with a division by zero in
+  `panels.places`, and 22 were fine. Two of them were built, and both builds stopped with an exception and without any part.
+  - At `822d946` the same test gives 24, 6 and 30. The reviewer missed it there, because the lines of that retest were only shifted.
+  - Causes: joined lines can hold the same point twice, and points stay nearer to a moved corner than the 1.5 mm by which the line is set back.
+  - Wanted: very near points are dropped after joining. If a line still crosses itself, the drawn lines stay and the report names it.
+- What held: the car with all panels builds, all eight parts pass and no check fails. No line changes its direction.
+- The generator tests were at 96 % without a failure when this was written. They do not cover G175-6.
