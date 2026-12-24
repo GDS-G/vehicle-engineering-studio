@@ -17,6 +17,12 @@ THIN_SHARE = 0.6  # Of the sheet. Less than that at a panel edge is listed.
 AROUND_MM = 150.0  # Shown to each side of a single place.
 # Assumptions that shape something a person sees: what is unclear, and what settles it.
 ASSUMED = {
+    "pillar_slots": (
+        "body",
+        "Slots in the pillar between the doors",
+        "No drawing shows the pillar behind the closed doors",
+        "A picture or drawing of the car with its doors open",
+    ),
     "tunnel_half_width": (
         "frame",
         "Width of the floor tunnel",
@@ -630,6 +636,30 @@ def _twice(made) -> list[dict]:
     return found
 
 
+def _overlapping(made) -> list[dict]:
+    """Two panels whose lines still overlap, so that one would lie inside the other."""
+    found = []
+    for (first, second), (deep, p) in (made.body.overlap if made.body else {}).items():
+        if not (seam := next((s for s in made.body.seams if s.name == first), None)):
+            continue
+        found.append(
+            _concern(
+                f"panel-overlap-{first}-{second}",
+                "unclear",
+                "panel_overlap",
+                f"{first} and {second} overlap",
+                part="body",
+                unclear=f"One panel reaches up to {deep:.0f} mm into the other",
+                assumed="Both are built as drawn there and share that space",
+                settle="One line for the edge between them",
+                value=_mm(deep),
+                view=seam.view,
+                box_mm=_around([on_skin(made.body, seam, p, side) for side in (1, -1)]),
+            )
+        )
+    return found
+
+
 def _unusable(made) -> list[dict]:
     """Panels that were left out because of their line."""
     found = []
@@ -758,6 +788,7 @@ def concerns(made, checks: list[dict] = (), compared: list[dict] = ()) -> list[d
         *_twice(made),
         *_narrow(made),
         *_unusable(made),
+        *_overlapping(made),
         *_thin(made),
         *_tilted(made, whole),
         *_ends(made, whole),

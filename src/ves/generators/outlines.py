@@ -1379,12 +1379,17 @@ def _to_the_middle(inputs: Inputs, name: str, ring: list[Flat]) -> list[Flat]:
 def _can_be_set_back(inputs: Inputs, body: BodyShape, seam) -> bool:
     """One line that cannot be used leaves out its panel, never the whole car."""
     seam.ring = panels.thinned(seam.ring)
-    for distance in (PANEL_GAP_MM / 2, -PANEL_GAP_MM / 2):
-        ring = panels.set_back(body, seam.view, seam.ring, distance)
+    moved = [
+        (panels.set_back(body, seam.view, seam.ring, side * PANEL_GAP_MM / 2), 0.8)
+        for side in (1, -1)
+    ]
+    if seam.view == "side":
+        moved.append((panels.through(body, seam), 0.1))  # The hole inside its flange.
+    for ring, least in moved:
         if (
             len(ring) < 3
             or crossing([*ring, ring[0]], True) is not None
-            or not 0.8 < panels.area(ring) / panels.area(seam.ring) < 1.25
+            or not least < panels.area(ring) / panels.area(seam.ring) < 1.25
         ):
             missing = "a line with room for the gap on both sides, that does not cross itself"
             inputs.skip(f"panel-{seam.name}", [missing], False)
@@ -1400,6 +1405,10 @@ def _one_line(inputs: Inputs, body: BodyShape, seams: list) -> list:
             if first.view != second.view:
                 continue
             one, other, apart = panels.as_one(first.ring, second.ring, ONE_LINE_MM)
+            for ring, beside in ((one, other), (other, one)):
+                deep, at = max((-clearance(p, beside), p) for p in panels._close_set(ring))
+                if deep > max(PANEL_GAP_MM, body.overlap.get((first.name, second.name), (0,))[0]):
+                    body.overlap[first.name, second.name] = deep, at
             if wide := panels.strip(one, other, NARROW_MM):
                 body.narrow[first.name, second.name] = wide - PANEL_GAP_MM
             if apart < 0:
@@ -1525,11 +1534,13 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
         )
         if seam.view == "side":
             wide = traced.half + 80
-            made.append(steps.along_y(step, ring, -wide, wide))
+            # Right through only inside the flange that the door closes against.
+            through = panels.through(body, seam)
+            made.append(steps.along_y(step, through, -wide, wide))
             body.cuts.append(Cut("side", ring, traced.tail, traced.nose, step))
             a, b = (math.fsum(p[i] for p in ring) / len(ring) for i in (0, 1))
             body.openings[step] = a, traced.width(a, b), b
-            body.room[step] = -clearance((a, b), ring)
+            body.room[step] = -clearance((a, b), through)
         else:
             line = inputs.blueprint.outlines[seam.name]
             if line.depth is None:

@@ -17,7 +17,7 @@ from ves.cad.recipe import Recipe
 from ves.cad.report import CadError
 from ves.cad.worker import load_recipe, run_recipe
 from ves.generators import body as body_generator
-from ves.generators import body_shape, outlines, panels, skin
+from ves.generators import body_shape, outlines, panels, pillar, skin
 from ves.generators import frame as frame_generator
 from ves.generators.accents import outward
 from ves.generators.blueprint import (
@@ -44,6 +44,7 @@ SURFACE_TOLERANCE_MM = 5.0  # Between sections, a loft may leave the feature lin
 WAVE_MM = 3.0  # Highest wave between stations that the blueprint does not have.
 MIRROR_MM = 0.05
 GAP_TOLERANCE_MM = 0.5
+LEAST_FLANGE_MM = 5.0  # Of the 10 mm that are planned.
 CORNER_TOLERANCE_MM = 1.0
 TYRES = tuple(f"tyre-{end}-{side}" for end in ("front", "rear") for side in ("left", "right"))
 TOUCH_MM = 0.05  # Parts that belong together lie no further apart than this,
@@ -483,6 +484,11 @@ def _wall_rays(made: Plan) -> dict[str, list]:
                 if outlines.in_opening(body, at):
                     continue
                 rays[f"{end}@{share * half:.0f}, {z:.0f}"] = [at, [float(sign), 0.0, 0.0]]
+    for seam in body.seams:
+        if seam.view == "side":
+            places = panels.flange_places(body, seam)
+            rays |= {n: [list(at), list(out)] for n, (at, out, _) in places.items()}
+    rays |= {n: [list(at), list(out)] for n, (at, out) in pillar.rays(body).items()}
     return rays
 
 
@@ -649,6 +655,55 @@ def _wall_check(walls: dict[str, float | None]) -> dict:
     )
 
 
+def _slot_checks(made: Plan, walls: dict[str, float | None]) -> list[dict]:
+    """What is left of the wall behind each slot in a pillar: never a hole, never a whole wall."""
+    if not (places := pillar.rays(made.body)):
+        return []
+    left = [walls.get(name) or 0.0 for name in places]
+    good = min(left) >= pillar.LEAST_LEFT_MM and max(left) <= pillar.most_left()
+    return [
+        _check(
+            "body: wall behind the slots of the pillar",
+            good,
+            measured=round(min(left), 1),
+            at_least=pillar.LEAST_LEFT_MM,
+            thickest=round(max(left), 1),
+            thickest_allowed=pillar.most_left(),
+            places=len(places),
+            places_measured=sum(walls.get(name) is not None for name in places),
+        )
+    ]
+
+
+def _flange_checks(made: Plan, walls: dict[str, float | None]) -> list[dict]:
+    """The flange that a door closes against, all round where no arch or window takes it."""
+    checks = []
+    for seam in made.body.seams:
+        if seam.view != "side" or not (places := panels.flange_places(made.body, seam)):
+            continue
+        own = {name: walls.get(name) or 0.0 for name in places}
+        # Thicker than this, the step was not cut and the inner part of the door has no room.
+        most = {
+            name: body_shape.WALL / square - panels.STEP_MM / 2
+            for name, (_, _, square) in places.items()
+        }
+        close = min(own, key=lambda name: most[name] - own[name])
+        good = min(own.values()) >= LEAST_FLANGE_MM and own[close] <= most[close]
+        checks.append(
+            _check(
+                f"body: flange round the opening {seam.name}",
+                good,
+                measured=round(min(own.values()), 1),
+                at_least=LEAST_FLANGE_MM,
+                thickest=round(own[close], 1),
+                thickest_allowed=round(most[close], 1),
+                places=len(own),
+                places_measured=sum(walls.get(name) is not None for name in places),
+            )
+        )
+    return checks
+
+
 def _strip_checks(made: Plan) -> list[dict]:
     """Material that stays between two traced openings."""
     checks = []
@@ -694,7 +749,11 @@ def _strip_checks(made: Plan) -> list[dict]:
 def _fit_checks(made: Plan, found: dict, request: dict, controls: dict[str, str]) -> list[dict]:
     checks, points = _wave_checks(found["heights"]), found["points"]
     if found["walls"]:
-        checks.append(_wall_check(found["walls"]))
+        flanges = {n: v for n, v in found["walls"].items() if n.startswith("flange ")}
+        slots = {n: v for n, v in found["walls"].items() if n.startswith("slot ")}
+        rest = found["walls"].keys() - flanges.keys() - slots.keys()
+        checks.append(_wall_check({n: v for n, v in found["walls"].items() if n in rest}))
+        checks += _flange_checks(made, flanges) + _slot_checks(made, slots)
         checks += _strip_checks(made)
     stated = _stated_points(made) if made.body else {}
     openings = made.body.openings if made.body else {}

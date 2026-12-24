@@ -234,6 +234,11 @@ or the hood. `panel` names it: `hood`, `trunk`, `front_door`, `rear_door`, `fron
   there, and `panel_unusable` names it. Edges under 5 mm are left out of a line beforehand.
 - **Half a hood or lid seen from above:** an inner edge drawn up to 12 mm from the centre plane is
   moved onto it.
+- **Slots in the pillar between two doors:** up to four on each side, 30 x 110 mm and 15 mm deep in
+  the 30 mm wall, with a 10 mm round edge and sloped walls. They lean with the pillar and end where it
+  turns into the roof. No drawing shows them, so they are listed as assumed. Doors that share one line
+  leave a pillar too narrow for them.
+- **Panels that still overlap** after their lines were joined are listed as `panel_overlap`.
 - **Names:** the part is called like its outline. If another part has that name, for example a hood
   outline called `body`, the part gets `panel-` in front and the report says so.
 - **Two lines for one panel, or a panel inside another:** one is built. A door counts first from the
@@ -241,6 +246,12 @@ or the hood. `panel` names it: `hood`, `trunk`, `front_door`, `rear_door`, `fron
   `panel_twice`.
 
 Folded edges, inner parts, hinges and seals are not built yet.
+
+**Door openings have a step.** Up to the line of a door only the outer 20 mm of the 30 mm wall are
+cut away. Inside the line a flange stays, 30 mm wide and 10 mm thick, which the door closes against.
+A pillar between two doors so has a step to each. Where both doors end at one line, the two flanges
+are the pillar. The three sizes are assumptions in the report. All doors of one side are set back in
+the same direction, so both steps of a pillar are level.
 
 ### Bar below the rear window
 
@@ -379,9 +390,11 @@ beside each size.
 | Floor and wheel housings below the openings are whole | 3 mm |
 | Frame, body, panels and tyres do not touch or overlap | gap above 0 |
 | Gap between a panel and its neighbours, smallest and largest | 3 mm, 0.5 mm more or less |
+| Flange round a door opening, every 40 mm, except where an arch or a window takes it | at least 5 mm thick, and at least 10 mm thinner than the whole wall |
 | The same gap 5 mm from each corner of a panel | 3 mm, 1 mm more or less |
 | Step between a panel and its neighbours, along the lines | 0.5 mm |
 | Length, width and height | of the body together with its panels |
+| Wall behind each slot of the pillar | 5 to 22.5 mm |
 | Parts that belong together touch: the bar below the rear window and the body | gap up to 0.05 mm, shared volume up to 10 mm³ |
 | Control: a tyre moved into the frame, and one moved into the body, is reported | 1000 mm³ |
 

@@ -17,6 +17,8 @@ from ves.generators.inputs import Inputs
 
 Flat = tuple[float, float]
 Ring = list[Flat]
+FLANGE_MM = 30.0  # Seen from the side, from the line of a door inward.
+STEP_MM = 20.0  # Of the 30 mm wall, so that 10 mm stay as the flange.
 CORNER = 0.8  # Cosine of the turn from which a line has a corner.
 CORNER_MM = 5.0  # From a corner to the places where its gap is measured.
 BESIDE_MM = 100.0  # Lines closer together over less than this only meet.
@@ -161,14 +163,22 @@ def _missed(ring: Ring, i: int) -> float:
 def thinned(ring: Ring) -> Ring:
     """The line without edges shorter than the gap can follow.
 
-    Of the two ends of such an edge, the one goes that the line misses least, so corners stay.
+    Of the two ends of such an edge, the one goes that the line misses least, so corners stay. It
+    is compared with the line as it was, or the loss would add up in a round corner of many points.
     """
-    ring = list(ring)
+    ring, gone = list(ring), [[] for _ in ring]  # Points left out between each one and the next.
+
+    def missed(i: int) -> float:
+        a, b = ring[i - 1], ring[(i + 1) % len(ring)]
+        return max(_nearest_on(p, [(a, b)])[0] for p in (*gone[i - 1], ring[i], *gone[i]))
+
     while len(ring) > 3:
         long, i = min((math.dist(ring[i - 1], p), i) for i, p in enumerate(ring))
         if long >= LEAST_EDGE_MM:
             break
-        del ring[min(((i - 1) % len(ring), i), key=lambda k: _missed(ring, k))]
+        k = min(((i - 1) % len(ring), i), key=missed)
+        gone[k - 1] = [*gone[k - 1], ring[k], *gone[k]]
+        del ring[k], gone[k]
     return ring
 
 
@@ -422,6 +432,110 @@ def recipe_steps(inputs: Inputs, body: BodyShape, seam: Seam, side: int) -> list
     if holes:
         made += [*holes, steps.combine("cut", "panel", "sheet", [h["id"] for h in holes])]
     return made
+
+
+def door_way(body: BodyShape, side: int) -> list[float]:
+    """The way into the vehicle, one for all doors of a side, so that their steps are level."""
+    seams = [s for s in body.seams if s.view == "side"]
+    total = [math.fsum(v) for v in zip(*(inward(body, s, side) for s in seams), strict=True)]
+    return [v / math.hypot(*total) for v in total]
+
+
+def jamb_steps(inputs: Inputs, body: BodyShape, skin: str) -> tuple[list[dict], list[str]]:
+    """The step round each door opening, and the IDs of what has to be cut from the body.
+
+    Up to the line of the door only the outer part of the wall is cut away. Inside it a flange
+    stays, which the door closes against, so a pillar between two doors has a step to each.
+    """
+    made, cutters = [], []
+    seams = [s for s in body.seams if s.view == "side"]
+    if not seams:
+        return made, cutters
+    deep = inputs.assume("door_step", STEP_MM, "Room behind the edge of a door for its inner part")
+    inputs.assume("door_flange", FLANGE_MM, "Width of the flange round a door opening")
+    ways = {side: [deep * v for v in door_way(body, side)] for side in (1, -1)}
+    for seam in seams:
+        ring = set_back(body, seam.view, seam.ring, -PANEL_GAP_MM / 2)
+        for side in (1, -1):
+            name, way = f"step-{seam.part(side)}", ways[side]
+            ends = sorted((side * MIDDLE_MM, side * (body.traced.half + 80)))
+            made += [
+                steps.along_y(f"{name}-field", ring, *ends),
+                steps.moved(f"{name}-floor", skin, way),
+                steps.combine("cut", name, f"{name}-field", [f"{name}-floor"]),
+            ]
+            cutters.append(name)
+    return made, cutters
+
+
+def through(body: BodyShape, seam: Seam) -> Ring:
+    """The hole inside the flange of a door opening, seen from the side.
+
+    The flange lies deep in the wall. Where the skin leans, it is further down there than at the
+    skin, and a hole cut straight across the vehicle has to leave that much more.
+    """
+    ring = _close_set(seam.ring if area(seam.ring) > 0 else seam.ring[::-1])
+    count = len(ring)
+    ways = []  # Of each piece from one point to the next.
+    for p, q in zip(ring, ring[1:] + ring[:1], strict=True):
+        ways.append((-(q[1] - p[1]) / math.dist(p, q), (q[0] - p[0]) / math.dist(p, q)))
+    bends = [i for i in range(count) if math.sumprod(ways[i - 1], ways[i]) < CORNER]
+    if not bends:
+        bends = [0]
+    line = []
+    # Each side between two corners is moved on its own. Where two sides cross is the new corner.
+    for start, end in zip(bends, [*bends[1:], bends[0] + count], strict=True):
+        side = []
+        for i in range(start, end + 1):
+            before, after = ways[max(i - 1, start) % count], ways[min(i, end - 1) % count]
+            way = [u + v for u, v in zip(before, after, strict=True)]
+            way = [v / math.hypot(*way) for v in way]
+            at = ring[i % count]
+            out = normal(body, seam, at, 1)
+            down = -(out[0] * way[0] + out[2] * way[1])
+            wide = FLANGE_MM * _lean(body, "side", at, way) + WALL * max(down, 0.0)
+            side.append((at, way, wide))
+        # Even along the side, because the skin can turn sharply at one place.
+        last = len(side) - 1
+        for i, (at, way, _) in enumerate(side):
+            near = [side[min(max(i + n, 0), last)][2] for n in range(-2, 3)]
+            wide = math.fsum(near) / len(near)
+            line.append((at[0] + way[0] * wide, at[1] + way[1] * wide))
+    return _needed(thinned(unfolded(line)))
+
+
+def _needed(ring: Ring) -> Ring:
+    """The line without points that a straight piece gives as well."""
+    kept: Ring = []
+    for i, p in enumerate(ring):
+        a, b = kept[-1] if kept else ring[i - 1], ring[(i + 1) % len(ring)]
+        off = abs((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / math.dist(a, b)
+        if off > 0.3:
+            kept.append(p)
+    return kept
+
+
+def flange_places(body: BodyShape, seam: Seam) -> dict[str, tuple]:
+    """Rays from outside through the middle of the flange round a door opening, left side.
+
+    With each ray comes the cosine of its angle to the skin. A ray that meets a wall at an angle
+    runs through it for longer.
+    """
+    doors = {f"opening-{s.name}": s for s in body.seams if s.view == "side"}
+    holes = [
+        through(body, doors[c.name]) if c.name in doors else c.ring
+        for c in body.cuts
+        if c.view == "side"
+    ]
+    found, out = {}, tuple(-v for v in door_way(body, 1))
+    for i, p in enumerate(_close_set(unfolded(set_back(body, "side", seam.ring, FLANGE_MM / 2)))):
+        if any(outlines.clearance(p, hole) < FLANGE_MM / 6 for hole in holes):
+            continue
+        if any(math.dist(p, (x, z)) < r + FLANGE_MM for x, z, r in body.arches.values()):
+            continue
+        square = math.fsum(a * b for a, b in zip(out, normal(body, seam, p, 1), strict=True))
+        found[f"flange {seam.name} {i}"] = on_skin(body, seam, p, 1), out, max(square, 0.5)
+    return found
 
 
 def places(body: BodyShape, seam: Seam, side: int) -> dict[str, tuple]:
