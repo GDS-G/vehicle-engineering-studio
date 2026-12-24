@@ -18,6 +18,7 @@ from ves.assembly import Contract, Coordinate, Digest, Slug, Text
 Flat = tuple[float, float]
 View = Literal["side", "plan", "front", "rear"]
 Use = Literal["reference", "silhouette", "section", "opening", "panel"]
+Panel = Literal["hood", "trunk", "front_door", "rear_door", "front_bumper", "rear_bumper", "other"]
 # Studio views in which each outline can be traced.
 DRAWN = {
     "side": ("left", "right"),
@@ -168,8 +169,11 @@ def check_line(
         raise ValueError("A section needs its station x, and nothing else has one")
     if use == "reference":
         return
-    if closed != (use == "opening" or (use, view) == ("silhouette", "side")):
-        raise ValueError("An opening and a side silhouette are closed; other lines in use are open")
+    if use != "panel" and closed != (use == "opening" or (use, view) == ("silhouette", "side")):
+        raise ValueError(
+            "An opening and a side silhouette are closed, a panel line may be, "
+            "and other lines in use are open"
+        )
     views = {"silhouette": ("side", "plan", "front", "rear"), "section": ("front", "rear")}
     if view not in views.get(use, (view,)):
         raise ValueError(f"A {use} cannot come from the {view} view")
@@ -205,6 +209,9 @@ def check_line(
         raise ValueError(f"The line crosses itself near ({at[0]:.0f}, {at[1]:.0f})")
 
 
+Pixels = Annotated[StrictInt, Field(ge=1, le=1_000_000)]
+
+
 class OutlineDrawing(Contract):
     """Where the drawing lay while the outline was traced. The picture itself is not stored."""
 
@@ -214,6 +221,24 @@ class OutlineDrawing(Contract):
     # Middle of the picture, in millimetres to the right and up as seen in that view.
     position_mm: tuple[Coordinate, Coordinate]
     quarter_turns: Annotated[StrictInt, Field(ge=0, le=3)] = 0  # To the left.
+    # Schema 1.6. Left out when null, which means not known and never zero.
+    # Width and height of the decoded picture, upright by its orientation mark, before the turns.
+    size_px: tuple[Pixels, Pixels] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    # How far the drawing looks down (above zero) or up, and how far off that may be.
+    tilt_degrees: Annotated[float, Field(ge=-15, le=15, allow_inf_nan=False)] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    tilt_error_degrees: Annotated[float, Field(ge=0, le=15, allow_inf_nan=False)] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+    @model_validator(mode="after")
+    def check_tilt(self):
+        if self.tilt_error_degrees is not None and self.tilt_degrees is None:
+            raise ValueError("tilt_error_degrees needs tilt_degrees")
+        return self
 
 
 class Outline(Contract):
@@ -222,9 +247,12 @@ class Outline(Contract):
     - reference: only kept;
     - silhouette in the side view: closed, on the centre plane;
     - silhouette in the plan view: half width along the vehicle, front to rear, y from 0 up;
+    - silhouette in the front or rear view: half width from bottom to top, y from 0 up;
     - section in the front or rear view: half width from bottom to top at station x;
     - opening: closed, cuts through the body;
-    - panel: an edge between panels, lies on the body and does not cut it.
+    - panel: an edge between panels, lies on the body and does not cut it. `panel` names the part
+      it belongs to; without a name it counts as other. It is open or closed. In the plan, front
+      and rear view it is the left half, and what ends on the centre plane goes on mirrored.
 
     `curve` gives the line between the points, and `half_widths` the one of a plan silhouette. A
     closed line does not repeat its first point. A smooth line may reach a few millimetres across
@@ -243,11 +271,29 @@ class Outline(Contract):
     accuracy_mm: Annotated[float, Field(gt=0, le=1000, allow_inf_nan=False)] | None = None
     provenance: Text
     drawing: OutlineDrawing | None = None
+    # Schema 1.6. Left out when null, so older projects keep their exact content.
+    panel: Panel | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    def version(self, ends: bool = True) -> Literal["1.3", "1.6"]:
+        """The first schema version that can hold this outline.
+
+        Without `ends` a front or rear silhouette does not count: older builds saved it as 1.3.
+        """
+        drawing = self.drawing
+        new = (
+            self.panel is not None
+            or (self.use == "panel" and self.closed)
+            or (ends and self.use == "silhouette" and self.view in ("front", "rear"))
+            or (drawing and (drawing.size_px, drawing.tilt_degrees) != (None, None))
+        )
+        return "1.6" if new else "1.3"
 
     @model_validator(mode="after")
     def check_outline(self):
         if any(a >= b for a, b in zip(self.corners, self.corners[1:], strict=False)):
             raise ValueError("Corners must be listed once each, in rising order")
+        if self.panel is not None and self.use != "panel":
+            raise ValueError("Only an outline used as panel can name a panel")
         if self.corners and self.corners[-1] >= len(self.points):
             raise ValueError("A corner names a point that does not exist")
         ends = [*self.points, self.points[0]] if self.closed else self.points

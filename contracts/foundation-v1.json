@@ -569,7 +569,7 @@
         },
         "Outline": {
           "additionalProperties": false,
-          "description": "Flat line in one view. Side is (x, z), plan is (x, y), front and rear are (y, z).\n\n- reference: only kept;\n- silhouette in the side view: closed, on the centre plane;\n- silhouette in the plan view: half width along the vehicle, front to rear, y from 0 up;\n- section in the front or rear view: half width from bottom to top at station x;\n- opening: closed, cuts through the body;\n- panel: an edge between panels, lies on the body and does not cut it.\n\n`curve` gives the line between the points, and `half_widths` the one of a plan silhouette. A\nclosed line does not repeat its first point. A smooth line may reach a few millimetres across\nthe centre plane; whoever builds from it cuts it there.",
+          "description": "Flat line in one view. Side is (x, z), plan is (x, y), front and rear are (y, z).\n\n- reference: only kept;\n- silhouette in the side view: closed, on the centre plane;\n- silhouette in the plan view: half width along the vehicle, front to rear, y from 0 up;\n- silhouette in the front or rear view: half width from bottom to top, y from 0 up;\n- section in the front or rear view: half width from bottom to top at station x;\n- opening: closed, cuts through the body;\n- panel: an edge between panels, lies on the body and does not cut it. `panel` names the part\n  it belongs to; without a name it counts as other. It is open or closed. In the plan, front\n  and rear view it is the left half, and what ends on the centre plane goes on mirrored.\n\n`curve` gives the line between the points, and `half_widths` the one of a plan silhouette. A\nclosed line does not repeat its first point. A smooth line may reach a few millimetres across\nthe centre plane; whoever builds from it cuts it there.",
           "properties": {
             "accuracy_mm": {
               "anyOf": [
@@ -613,6 +613,27 @@
               "format": "uuid",
               "title": "Outline Id",
               "type": "string"
+            },
+            "panel": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "hood",
+                    "trunk",
+                    "front_door",
+                    "rear_door",
+                    "front_bumper",
+                    "rear_bumper",
+                    "other"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Panel"
             },
             "points": {
               "items": {
@@ -737,6 +758,60 @@
               "pattern": "^sha256:[0-9a-f]{64}$",
               "title": "Sha256",
               "type": "string"
+            },
+            "size_px": {
+              "anyOf": [
+                {
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "maximum": 1000000,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    {
+                      "maximum": 1000000,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Size Px"
+            },
+            "tilt_degrees": {
+              "anyOf": [
+                {
+                  "maximum": 15,
+                  "minimum": -15,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Tilt Degrees"
+            },
+            "tilt_error_degrees": {
+              "anyOf": [
+                {
+                  "maximum": 15,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Tilt Error Degrees"
             },
             "view": {
               "enum": [
@@ -1539,7 +1614,8 @@
             "1.2",
             "1.3",
             "1.4",
-            "1.5"
+            "1.5",
+            "1.6"
           ],
           "title": "Schema Version",
           "type": "string"
@@ -2110,7 +2186,7 @@
         },
         "Outline": {
           "additionalProperties": false,
-          "description": "Flat line in one view. Side is (x, z), plan is (x, y), front and rear are (y, z).\n\n- reference: only kept;\n- silhouette in the side view: closed, on the centre plane;\n- silhouette in the plan view: half width along the vehicle, front to rear, y from 0 up;\n- section in the front or rear view: half width from bottom to top at station x;\n- opening: closed, cuts through the body;\n- panel: an edge between panels, lies on the body and does not cut it.\n\n`curve` gives the line between the points, and `half_widths` the one of a plan silhouette. A\nclosed line does not repeat its first point. A smooth line may reach a few millimetres across\nthe centre plane; whoever builds from it cuts it there.",
+          "description": "Flat line in one view. Side is (x, z), plan is (x, y), front and rear are (y, z).\n\n- reference: only kept;\n- silhouette in the side view: closed, on the centre plane;\n- silhouette in the plan view: half width along the vehicle, front to rear, y from 0 up;\n- silhouette in the front or rear view: half width from bottom to top, y from 0 up;\n- section in the front or rear view: half width from bottom to top at station x;\n- opening: closed, cuts through the body;\n- panel: an edge between panels, lies on the body and does not cut it. `panel` names the part\n  it belongs to; without a name it counts as other. It is open or closed. In the plan, front\n  and rear view it is the left half, and what ends on the centre plane goes on mirrored.\n\n`curve` gives the line between the points, and `half_widths` the one of a plan silhouette. A\nclosed line does not repeat its first point. A smooth line may reach a few millimetres across\nthe centre plane; whoever builds from it cuts it there.",
           "properties": {
             "accuracy_mm": {
               "anyOf": [
@@ -2154,6 +2230,27 @@
               "format": "uuid",
               "title": "Outline Id",
               "type": "string"
+            },
+            "panel": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "hood",
+                    "trunk",
+                    "front_door",
+                    "rear_door",
+                    "front_bumper",
+                    "rear_bumper",
+                    "other"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Panel"
             },
             "points": {
               "items": {
@@ -2278,6 +2375,60 @@
               "pattern": "^sha256:[0-9a-f]{64}$",
               "title": "Sha256",
               "type": "string"
+            },
+            "size_px": {
+              "anyOf": [
+                {
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "maximum": 1000000,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    {
+                      "maximum": 1000000,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Size Px"
+            },
+            "tilt_degrees": {
+              "anyOf": [
+                {
+                  "maximum": 15,
+                  "minimum": -15,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Tilt Degrees"
+            },
+            "tilt_error_degrees": {
+              "anyOf": [
+                {
+                  "maximum": 15,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Tilt Error Degrees"
             },
             "view": {
               "enum": [
@@ -2605,7 +2756,8 @@
                 "1.2",
                 "1.3",
                 "1.4",
-                "1.5"
+                "1.5",
+                "1.6"
               ],
               "title": "Schema Version",
               "type": "string"
@@ -4246,7 +4398,7 @@
         },
         "Outline": {
           "additionalProperties": false,
-          "description": "Flat line in one view. Side is (x, z), plan is (x, y), front and rear are (y, z).\n\n- reference: only kept;\n- silhouette in the side view: closed, on the centre plane;\n- silhouette in the plan view: half width along the vehicle, front to rear, y from 0 up;\n- section in the front or rear view: half width from bottom to top at station x;\n- opening: closed, cuts through the body;\n- panel: an edge between panels, lies on the body and does not cut it.\n\n`curve` gives the line between the points, and `half_widths` the one of a plan silhouette. A\nclosed line does not repeat its first point. A smooth line may reach a few millimetres across\nthe centre plane; whoever builds from it cuts it there.",
+          "description": "Flat line in one view. Side is (x, z), plan is (x, y), front and rear are (y, z).\n\n- reference: only kept;\n- silhouette in the side view: closed, on the centre plane;\n- silhouette in the plan view: half width along the vehicle, front to rear, y from 0 up;\n- silhouette in the front or rear view: half width from bottom to top, y from 0 up;\n- section in the front or rear view: half width from bottom to top at station x;\n- opening: closed, cuts through the body;\n- panel: an edge between panels, lies on the body and does not cut it. `panel` names the part\n  it belongs to; without a name it counts as other. It is open or closed. In the plan, front\n  and rear view it is the left half, and what ends on the centre plane goes on mirrored.\n\n`curve` gives the line between the points, and `half_widths` the one of a plan silhouette. A\nclosed line does not repeat its first point. A smooth line may reach a few millimetres across\nthe centre plane; whoever builds from it cuts it there.",
           "properties": {
             "accuracy_mm": {
               "anyOf": [
@@ -4290,6 +4442,27 @@
               "format": "uuid",
               "title": "Outline Id",
               "type": "string"
+            },
+            "panel": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "hood",
+                    "trunk",
+                    "front_door",
+                    "rear_door",
+                    "front_bumper",
+                    "rear_bumper",
+                    "other"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Panel"
             },
             "points": {
               "items": {
@@ -4414,6 +4587,60 @@
               "pattern": "^sha256:[0-9a-f]{64}$",
               "title": "Sha256",
               "type": "string"
+            },
+            "size_px": {
+              "anyOf": [
+                {
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "prefixItems": [
+                    {
+                      "maximum": 1000000,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    {
+                      "maximum": 1000000,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Size Px"
+            },
+            "tilt_degrees": {
+              "anyOf": [
+                {
+                  "maximum": 15,
+                  "minimum": -15,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Tilt Degrees"
+            },
+            "tilt_error_degrees": {
+              "anyOf": [
+                {
+                  "maximum": 15,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Tilt Error Degrees"
             },
             "view": {
               "enum": [
@@ -5165,7 +5392,8 @@
             "1.2",
             "1.3",
             "1.4",
-            "1.5"
+            "1.5",
+            "1.6"
           ],
           "title": "Schema Version",
           "type": "string"
@@ -7660,5 +7888,5 @@
       "version": "1"
     }
   },
-  "schema_version": "1.5"
+  "schema_version": "1.6"
 }
