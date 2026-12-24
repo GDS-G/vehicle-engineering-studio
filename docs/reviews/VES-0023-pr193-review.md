@@ -37,3 +37,8 @@ The reviewer shares a model with the author. Owner acceptance is open.
 ## Retest at `b31ab4981db56be1f55709af368e81e241344964`
 
 **PASS** holds. R193-10 is closed: a value without any place covers only the same part files. That is the only code change since `cef1dae`; 31 tests pass.
+
+## Check at `b124a87f99efd79dcc74815e8ced4057301f2e11`
+
+Only a merge of the parent, with the page of PR 192, and a receipt. The rules, their tests and ADR 012 are unchanged, and the 31 tests pass. **PASS** holds once
+CI is green.
