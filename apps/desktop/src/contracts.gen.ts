@@ -127,7 +127,7 @@ export interface Activity {
   subject: string;
 }
 /**
- * Newest first. Only the last 10,000 reads and the last 10,000 deletions are kept.
+ * Newest first. Only the last 10,000 are kept.
  */
 export interface ActivityList {
   entries: Activity[];
