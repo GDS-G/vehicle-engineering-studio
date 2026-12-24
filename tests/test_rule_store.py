@@ -293,6 +293,25 @@ def test_a_row_that_took_the_place_of_another_is_noticed(store):
     assert own(store) == [] and "rule L1" in store.rules().unreadable
 
 
+@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("change", ["id=CAST(id AS BLOB)", "kind=CAST(kind AS BLOB)"])
+def test_a_key_stored_as_bytes_keeps_the_order(store, change, version):
+    propose(store, "a")
+    store.confirm("L1", seen(1, "yes"))
+    run_sql(store, f"UPDATE build_rules SET {change} WHERE version={version}")
+    assert own(store) == [("L1", 2, "active")] and store.rules().unreadable == []
+
+
+def test_two_rows_for_one_version_are_damage(store):
+    propose(store, "a")
+    run_sql(
+        store,
+        "INSERT INTO build_rules SELECT CAST(kind AS BLOB),id,version,data,'other',request,"
+        "created_at FROM build_rules",
+    )
+    assert own(store) == [] and store.rules().unreadable == ["rule L1"]
+
+
 def test_damage_of_an_unknown_kind_is_named_in_both_lists(store):
     pid = vehicle(store)
     propose(store)

@@ -91,7 +91,10 @@ class RuleStore:
         ):
             kind, name, time = (v.decode("utf-8", "replace") for v in (kind, name, time))
             try:
-                good[kind, name][version] = entry_of(kind, name, version, data)
+                entry = entry_of(kind, name, version, data)
+                if version in good[kind, name]:  # A key stored as bytes reads like its text.
+                    raise ValueError("Two rows for one version")
+                good[kind, name][version] = entry
                 times[name] = time
             except (ValueError, KeyError, TypeError):
                 damaged.append(((kind, name), version, named_in(data, request)))
@@ -105,7 +108,7 @@ class RuleStore:
                 entry
                 for key, versions in good.items()
                 if key[0] == wanted and key not in lost
-                for entry in versions.values()
+                for _, entry in sorted(versions.items())
             ]
             for wanted in MODELS
         }
