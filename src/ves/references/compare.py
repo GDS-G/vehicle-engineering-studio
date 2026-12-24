@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 from scipy import ndimage
 
 from ves.references.combine import coordinates, to_vehicle
@@ -22,6 +22,7 @@ FAR_MM = 10.0  # Every place further off is listed, and fails if the accuracy ca
 LONGEST_MISSING_MM = 30.0
 CONTROL_MM = 10.0
 MOST_PIXELS = 16_000_000
+FORMATS = ("PNG", "JPEG", "WEBP", "TIFF")  # No reader that is not needed sees the file.
 
 
 @dataclass(frozen=True)
@@ -42,7 +43,11 @@ def load_grey(path: Path, sha256: str) -> np.ndarray:
     data = path.read_bytes()
     if hashlib.sha256(data).hexdigest() != sha256:
         raise ValueError(f"{path.name} has changed since it was recorded")
-    with Image.open(path) as image:
+    try:
+        opened = Image.open(path, formats=FORMATS)
+    except UnidentifiedImageError:
+        raise ValueError(f"{path.name} is not a picture in one of {', '.join(FORMATS)}") from None
+    with opened as image:
         if image.width * image.height > MOST_PIXELS:
             raise ValueError(f"{path.name} has more than {MOST_PIXELS} pixels")
         if image.mode.startswith("I"):  # 16 bits per pixel, which convert() would cut off.

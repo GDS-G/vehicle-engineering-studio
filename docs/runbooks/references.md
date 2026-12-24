@@ -13,7 +13,8 @@ use invented drawings only.
 ## Steps
 
 1. Write a sheet (`ves.tracing.v1`, see `src/ves/references/sheet.py`). For each view it names the
-   image and its SHA-256, two points with their real distance, and the vehicle origin. Instead of a
+   image (PNG, JPEG, WebP or TIFF) and its SHA-256, two points with their real distance, and the
+   vehicle origin. Instead of a
    point, mark at least five points around a wheel arch; its centre is used. That is exact across the
    drawing but not down, so a length between arches must run across. For a bare body shell
    take the wheelbase, because its length lacks the bumpers.

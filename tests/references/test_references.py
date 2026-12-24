@@ -369,3 +369,16 @@ def test_drawing_with_16_bits_is_read_like_one_with_8(tmp_path):
         assert image.mode.startswith("I")
     read = compare.load_grey(path, hashlib.sha256(path.read_bytes()).hexdigest())
     assert (read == grey).all()
+
+
+@pytest.mark.parametrize("kind", ["PNG", "JPEG", "WEBP", "TIFF", "BMP", "GIF", "PPM"])
+def test_only_expected_picture_formats_are_read(kind, tmp_path):
+    # The name says PNG each time: what counts is what the file holds.
+    path = tmp_path / "side.png"
+    Image.new("L", (40, 30), 128).save(path, kind)
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    if kind in compare.FORMATS:
+        assert compare.load_grey(path, digest).shape == (30, 40)
+    else:
+        with pytest.raises(ValueError, match="side.png is not a picture in one of PNG, JPEG"):
+            compare.load_grey(path, digest)
