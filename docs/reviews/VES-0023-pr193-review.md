@@ -3,7 +3,7 @@
 Task VES-0023, independent Claude review. PR 193, head `ccdb0d0ccb1b74f8541a8c51b9ae02aa22c0b24d`, base `claude/generators/parent` at `d16b7d1`.
 The reviewer shares a model with the author. Owner acceptance is open.
 
-**Verdict: not passed** at `ccdb0d0` because of R193-1 to R193-3. **At `cef1dae`: PASS** once CI is green.
+**Verdict: not passed** at `ccdb0d0` because of R193-1 to R193-3. **At `cef1dae` and `b31ab49`: PASS** once CI is green.
 
 **Findings**, all reproduced with calls to the functions
 
@@ -33,3 +33,7 @@ The reviewer shares a model with the author. Owner acceptance is open.
 - An accepted fault is reported again when it is worse, more than 50 mm away, in other words, or for another car.
 - **R193-10, low:** a finding with a value but without any place is still covered in other part files. The ADR says that the files have to be the same.
 - 30 tests pass with the page of PR 192 in place.
+
+## Retest at `b31ab4981db56be1f55709af368e81e241344964`
+
+**PASS** holds. R193-10 is closed: a value without any place covers only the same part files. That is the only code change since `cef1dae`; 31 tests pass.
