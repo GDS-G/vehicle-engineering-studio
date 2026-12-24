@@ -1736,7 +1736,6 @@
         "uv.lock",
         "pyproject.toml",
         "src/ves/cad/",
-        "src/ves/outline.py",
         "src/ves/generators/",
         "fixtures/kaito-lumi-planning.json"
       ],
