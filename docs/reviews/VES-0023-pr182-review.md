@@ -3,7 +3,7 @@
 Task VES-0023, independent Claude review. PR 182, head `9e76ceee1acbba61fe6fe0d97e674d909cbb7b48`, base `claude/cad/parent` at `67e145a`.
 The reviewer shares a model with the author. Owner acceptance is open. All shapes are invented.
 
-**Verdict: not passed yet** because of K182-1. The geometry on smooth skins is right. The contract check is red on purpose until PR 177 is merged.
+**Verdict: not passed** at `9e76cee` because of K182-1. **At `69de2d7`: PASS** once CI is green. The geometry on smooth skins was right at both.
 
 **Findings**
 
@@ -22,3 +22,12 @@ The reviewer shares a model with the author. Owner acceptance is open. All shape
 - No refusal that was read names a wrong cause. The 11 crease tests pass.
 
 **Not covered:** the whole test suite, and rounding the edge at the line afterwards.
+
+## Retest at `69de2d70d720d38e2b207d29b47e5f38ec3eefa8`
+
+**PASS** once CI is green. K182-1 and K182-2 are closed.
+
+- `largest_error_mm` in the report says by how much a crease is deeper or shallower than stated. On 47 creases, 25 of them on skins with a sharp line, it
+  agrees with separate rays within 0.15 mm. The two creases of K182-1 now say 4.11 and 4.40 mm; the rays show 4.17 and 4.40 mm.
+- 23 more creases on skins with a sharp line were refused. Beside a window the refusal names the opening.
+- The contract file gains 105 lines, and none is changed. The 11 crease tests and the contract check pass; the whole suite was not run here.
