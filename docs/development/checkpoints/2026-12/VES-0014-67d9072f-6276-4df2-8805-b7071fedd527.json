@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "contracts/foundation-v1.json moves from VES-0022 back to VES-0036, because schema 1.5 changes it next. The CAD change to it is in main through PR 130."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base ef04bf86e904fadb2b62044b7f8e1f6593473eb5",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "VES-0022 cannot change the generated contract file until the claim moves back."
+  ],
+  "next_action": "Merge, then VES-0036 opens schema 1.5.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "67d9072f-6276-4df2-8805-b7071fedd527",
+  "timestamp_utc": "2026-12-23T23:07:41.046748+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "ef04bf86e904fadb2b62044b7f8e1f6593473eb5",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/development/register.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

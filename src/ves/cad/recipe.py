@@ -112,6 +112,18 @@ class Polygon(Contract):
         return self
 
 
+class ClosedSpline(Contract):
+    """One smooth closed curve through all the points, with no joint. Do not repeat the first."""
+
+    kind: Literal["closed_spline"]
+    points: Annotated[list[Point2], Field(min_length=4, max_length=MAX_POINTS)]
+
+    @model_validator(mode="after")
+    def check_points(self):
+        _check_spacing([*self.points, self.points[0]], "Closed spline")
+        return self
+
+
 class LineTo(Contract):
     kind: Literal["line"]
     to: Point2
@@ -176,7 +188,8 @@ class CurveProfile(Contract):
 
 
 Profile = Annotated[
-    Rectangle | Circle | Ellipse | Polygon | CurveProfile, Field(discriminator="kind")
+    Rectangle | Circle | Ellipse | Polygon | ClosedSpline | CurveProfile,
+    Field(discriminator="kind"),
 ]
 
 
@@ -337,6 +350,51 @@ class Recess(Contract):
     foot_radius: Length | None = None
 
 
+class OpenLine(Contract):
+    """An open chain of lines, arcs and splines in the placement's XY plane."""
+
+    start: Point2
+    segments: Annotated[
+        list[Annotated[LineTo | ArcTo | SplineTo, Field(discriminator="kind")]],
+        Field(min_length=1, max_length=64),
+    ]
+
+    @model_validator(mode="after")
+    def check_points(self):
+        points = [self.start]
+        for segment in self.segments:
+            points += [*_through(segment), segment.to]
+        _check_spacing(points, "Line")
+        return self
+
+
+def _through(segment) -> list[Point2]:
+    if segment.kind == "line":
+        return []
+    return [segment.through] if segment.kind == "arc" else segment.through
+
+
+class Bead(Contract):
+    """A ridge or groove of even width along a smooth line on the skin, with round ends.
+
+    The placement's local +Z points into the part, and the line is seen along it. The top is the
+    skin itself, moved straight out or in by height. The width is measured at the skin.
+    wall_angle_rad is the angle between a wall and the placement's plane.
+    """
+
+    op: Literal["bead"]
+    id: StepId
+    target: StepId
+    line: OpenLine
+    placement: Transform = Transform()
+    direction: Literal["out", "in"]
+    width: Length
+    height: Length
+    wall_angle_rad: Annotated[float, Field(ge=0.35, le=math.pi / 2, allow_inf_nan=False)]
+    top_radius: Length | None = None
+    skin_radius: Length | None = None
+
+
 class Place(Contract):
     op: Literal["place"]
     id: StepId
@@ -355,7 +413,7 @@ class PolarArray(Contract):
 
 
 Step = Annotated[
-    Extrude | Revolve | Loft | Sweep | Boolean | EdgeTreatment | Recess | Place | PolarArray,
+    Extrude | Revolve | Loft | Sweep | Boolean | EdgeTreatment | Recess | Bead | Place | PolarArray,
     Field(discriminator="op"),
 ]
 
@@ -367,7 +425,7 @@ def inputs(step: Step) -> list[str]:
 
 
 def _points(profile: Profile) -> int:
-    if profile.kind == "polygon":
+    if profile.kind in ("polygon", "closed_spline"):
         return len(profile.points)
     if profile.kind == "curve":
         return sum(len(getattr(s, "through", ())) + 1 for s in profile.segments)

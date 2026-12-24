@@ -1,0 +1,55 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "PR 119 is merged. New: the bead step for ridges and grooves on a curved skin, and closed_spline, an outline without a joint. Fault found in merged code and fixed: reported volume, area and centroid were wrong for outlines that are splines through many points, up to 2.6% on invented plates; they are now integrated on a copy cut at every knot. Reports made before must be made again before use. A spline outline that crosses itself is refused.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad (Linux)",
+      "evidence": "258 passed."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests --ignore=tests/cad -k 'contract or coordination or recipe' (Linux)",
+      "evidence": "42 passed; the rest of the other tests is left to CI."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local: a 1.8 m bead out and in on an invented body of 4.6 m",
+      "evidence": "Accepted, height 5 mm, 12 to 17 s each."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "A bead must lie on one smooth face; it cannot cross a sharp crease or another bead.",
+    "Rounds across the line where two lofts meet are still refused; that is the normal case on real bodies.",
+    "A wrong spot smaller than the space between the measured lines can escape the depth check.",
+    "Volumes, areas and centroids in reports made before this change can be wrong for parts with spline outlines."
+  ],
+  "next_action": "CI, independent review and merge; then the seam check with edge smoothness, rounds across the line between two lofts, body creases, the sheet step and a body and door recipe pair as a test.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "4ba2cea2-ac58-4cb0-a1ef-8ee40e097527",
+  "timestamp_utc": "2026-12-23T20:14:20.288099+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "af8a3232879fdd3512ed428ba1f3cf4b39a200d1",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
