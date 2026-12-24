@@ -37,6 +37,7 @@ CUT_MARGIN = 45.0  # Nothing is measured this close to an opening.
 CUT_EDGE = 12.0  # Places on a traced outline may lie closer to it.
 STRETCH = 20.0  # Of the outline, for finding its height at a place.
 TURN = 1.8  # Slope of the plan outline at which nose and tail hand over to the sides.
+PLANNED = "planned width"  # Compared like an outline. No slug has a space.
 OUTLINE_CLOSE_MM = 10.0  # The body and its drawings may be this far apart.
 MOST_OPENING_POINTS = 120
 OUTSIDE = "an outline that lies on the body"
@@ -208,9 +209,11 @@ def _heights(traced: Traced) -> list[float]:
     low, high = traced.low - 100, traced.high + 100
     chosen, tries = spread(low, high, 1, 6, 6), spread(low, high, 10, 2, 400)
     wanted = {}
-    for w in traced.walls:
-        # Above the outline there is no body, so only the shape below it counts.
-        wanted[w.x] = {z: traced.wanted(w.x, z) for z in tries if z < traced.top(w.x) + 30}
+    # Between the drawn sections the shapes blend, and beside a windshield they bend elsewhere.
+    for x in sorted({w.x for w in traced.walls} | set(traced.xs)):
+        if traced.tail < x < traced.nose:
+            # Above the outline there is no body, so only the shape below it counts.
+            wanted[x] = {z: traced.wanted(x, z) for z in tries if z < traced.top(x) + 30}
     while len(chosen) < HEIGHTS:
         off = {}
         for x, widths in wanted.items():
@@ -1545,6 +1548,32 @@ def comparison(
             above = z <= shown.reach and z > traced.upper(x, y * share) + 1
             why = "above the side outline" if above else blocked(place)
             found.setdefault(name, {})[str(i)] = Spot(place, (0.0, ny, nz), "", why)
+    if between := _between_sections(traced, blocked):
+        found[PLANNED] = between
+    return found
+
+
+def _between_sections(traced: Traced, blocked: Callable[[Place], str]) -> dict[str, Spot]:
+    """Places of the sides where no drawn section stands, as wide as the drawings together give.
+
+    Only places are named that can be measured. Doors may leave few of them.
+    """
+    found = {}
+    front_back, rear_back = traced.setbacks
+    for a, b in zip(traced.xs, traced.xs[1:], strict=False):
+        x = (a + b) / 2
+        if not traced.tail + 20 < x < traced.nose - 20:
+            continue
+        for z in spread(traced.bottom(x) + 40, traced.top(x) - 40, 60, 2, 40):
+            y = traced.wanted(x, z)
+            slope = (traced.wanted(x, z + 5) - traced.wanted(x, z - 5)) / 10
+            # Roof, nose and tail end the side where they lie further in.
+            ends = traced.front(z) - front_back(y) - x, x - traced.rear(z) - rear_back(y)
+            place = (x, y, z)
+            if traced.upper(x, y) < z + 20 or min(ends) < 20 or blocked(place):
+                continue
+            size = math.hypot(1, slope)
+            found[f"{x:.0f}/{z:.0f}"] = Spot(place, (0.0, 1 / size, -slope / size))
     return found
 
 

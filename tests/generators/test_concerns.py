@@ -1,6 +1,7 @@
 """Places to look at: assumptions that show, and flaws of the design. All data is invented."""
 
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -59,6 +60,38 @@ def test_track_wider_than_the_body_is_a_flaw_of_the_design(car):
     [track] = [c for c in listed if c["kind"] == "design"]
     assert track["code"] == "track_wider_than_body" and track["field"] == "front_track_mm"
     assert track["box_mm"][0] > 0
+
+
+@pytest.mark.parametrize("view", ["front", "rear"])
+@pytest.mark.parametrize("ground", [0, 2])
+def test_drawing_down_to_the_ground_keeps_its_heights(car, view, ground):
+    seen = {k: v for k, v in car["outlines"]["cabin"].items() if k not in ("x", "drawing")}
+    points = [[840, ground], [848, 100], *seen["points"][1:]]
+    seen |= {"use": "silhouette", "view": view, "points": points}
+    car["outlines"]["ahead"] = seen
+    made = build.plan(Blueprint.model_validate(car))
+    before = max(z for _, z in points)
+    after = made.placed.outlines["ahead"].points
+    scale = made.placed.size("height") / before
+    for (_, z), (_, new) in zip(points[1:], after[1:], strict=True):
+        assert new == pytest.approx(z * scale, abs=2)
+    assert not [m for m in made.moved if m.outline == "ahead" and m.place == "underside"]
+
+
+@pytest.mark.parametrize("coarse", ["front", "rear"])
+@pytest.mark.parametrize("count", [6, 8, 10, 14])
+def test_the_same_drawing_with_few_and_many_points_does_not_differ(car, count, coarse):
+    seen = {k: v for k, v in car["outlines"]["cabin"].items() if k not in ("x", "drawing")}
+    fine, way = seen["points"], [0.0]
+    for a, b in zip(fine, fine[1:], strict=False):
+        way.append(way[-1] + math.dist(a, b))
+    stops = [way[-1] * i / (count - 1) for i in range(count)]
+    clicks = [fine[min(range(len(way)), key=lambda i: abs(way[i] - s))] for s in stops]
+    for view in ("front", "rear"):
+        points = clicks if view == coarse else fine
+        line = seen | {"use": "silhouette", "view": view, "points": points, "corners": []}
+        car["outlines"][view] = line
+    assert "front-against-rear" not in found(car)
 
 
 def test_front_and_rear_drawing_that_differ(car):

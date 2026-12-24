@@ -198,11 +198,14 @@ A built body must meet written sizes within 1 mm. Where openings take away its e
 
 ### View from the front
 
-A silhouette from the front, drawn as the left half from the lowest to the highest point, stands
-above the plan outline and the sections: the body is made as wide as it at every height. Above the
-belt a section keeps its drawn width, so the cabin does not follow a waist of the plan outline.
-Without any section, the front view also gives the shape of the cabin. A silhouette from the rear is
-used only without one from the front. The finished body is compared with it over its whole length.
+A silhouette from the front, drawn as the left half from the lowest to the highest point, stands above
+the plan outline and the sections: the body is made as wide as it at every height. Above the belt a
+section keeps its drawn width, so the cabin does not follow a waist of the plan outline. Trace it
+without mirrors, and up to the roof: it is fitted to the written width and height, so a mirror makes the
+body narrower, and a line that ends at the hood is stretched to the roof. A line that starts on the
+ground keeps its heights. Without any section, the front view also gives the shape of the cabin. A
+silhouette from the rear is used only without one from the front. The finished body is compared with it
+over its whole length.
 
 ### Places to look at
 
@@ -282,6 +285,7 @@ beside each size.
 | Left and right half of a window traced across the centre | 15 mm |
 | Distance from the places of each traced outline to the body, on average | 2 mm |
 | The same, at the farthest place; `at` says where it lies and `body_is` in which direction | 10 mm |
+| Sides between the drawn sections, against the width that all drawings give together | 2 mm on average, 10 mm at the farthest place |
 | Wall of the body along the sides and roof, and from outside into nose and tail | at least 20 mm |
 | Material between two traced openings of the same view | at least 20 mm |
 | Pillar between a windshield or rear window and the next side opening | at least 20 mm |

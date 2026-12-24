@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from .blueprint import SUM_TOLERANCE_MM, Blueprint, Outline
 from .curves import built_line
-from .outlines import plan_line, side_runs
+from .outlines import plan_line, section_line, side_runs
 
 Flat = tuple[float, float]
 Map = Callable[[float], float]
@@ -103,7 +103,8 @@ def _once(bp: Blueprint) -> tuple[Blueprint, list[Moved]]:
 
     def note(name, view, size, place, drawn, used, fixed):
         if abs(used - drawn) > LEAST_MOVE_MM:
-            scale = (used - fixed) / (drawn - fixed)
+            # A line that already lies on the fixed place is moved, not stretched.
+            scale = (used - fixed) / (drawn - fixed) if drawn != fixed else 1.0
             values = round(drawn, 2), round(used, 2), round(scale, 5)
             moved.append(Moved(name, view, size, place, *values))
 
@@ -144,14 +145,18 @@ def _once(bp: Blueprint) -> tuple[Blueprint, list[Moved]]:
             maps[view] = along, across
     for view in ("front", "rear"):
         for name, line in bp.traced("silhouette", view).items():
-            wide = max(p[0] for p in line.points)
-            low, high = _range(p[1] for p in line.points)
+            points = section_line(line)
+            wide = max(y for y, _ in points)
+            low, high = _range(z for _, z in points)
             aside = upward = stay
             if width := _written(bp, "body_width"):
                 aside = _upward((0.0, wide), (0.0, width / 2))
                 note(name, view, "body_width", "widest place", wide, width / 2, 0.0)
             floor = _written(bp, "ground_clearance") or low
             roof = _written(bp, "height") or high
+            if low < floor / 2:
+                # Drawn down to the ground, with its wheels. The ground stays where it is.
+                floor = low
             if roof > floor:
                 upward = _upward((low, high), (floor, roof))
                 note(name, view, "ground_clearance", "underside", low, floor, 0.0)

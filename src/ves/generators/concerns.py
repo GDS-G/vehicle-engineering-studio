@@ -8,7 +8,7 @@ import math
 from collections.abc import Iterable
 
 from .blueprint import PlacedBlueprint
-from .outlines import OUTLINE_CLOSE_MM, wall
+from .outlines import OUTLINE_CLOSE_MM, PLANNED, _nearest, section_line, wall
 
 Box = list[float]
 AROUND_MM = 150.0  # Shown to each side of a single place.
@@ -185,13 +185,25 @@ def _ends(placed: PlacedBlueprint, whole: Box | None) -> list[dict]:
     views = [list(placed.traced("silhouette", v).values()) for v in ("front", "rear")]
     if not all(views) or whole is None:
         return []
-    front, rear = (wall(list(lines[0].points), 0.0) for lines in views)
-    low, high = whole[2] + 40, min(front.reach, rear.reach)
-    levels = [low + (high - low) * i / 60 for i in range(61)]
-    level = max(levels, key=lambda z: abs(front.half(z) - rear.half(z)))
-    off = rear.half(level) - front.half(level)
-    if abs(off) <= OUTLINE_CLOSE_MM:
+    front, rear = (lines[0] for lines in views)
+    # Between a few clicked points nobody knows the line. So the points of the coarser drawing are
+    # compared with the line of the other one.
+    fewer, other = (rear, front) if len(rear.points) <= len(front.points) else (front, rear)
+    line = section_line(other)
+    line += line[-2:0:-1]  # There and back, because the line is open.
+    reach = min(wall(section_line(o), 0.0).reach for o in (front, rear))
+    points = [p for p in fewer.points if whole[2] + 40 <= p[1] <= reach]
+    if not points:
         return []
+    away = {p: _nearest(p, line) for p in points}
+    worst = max(points, key=lambda p: away[p][0])
+    off, near = away[worst]
+    if off <= OUTLINE_CLOSE_MM:
+        return []
+    level = worst[1]
+    # Further out or higher up than the other line counts as wider.
+    outside = (worst[0] - near[0]) + (worst[1] - near[1]) > 0
+    off = off if outside == (fewer is rear) else -off
     word = "wider" if off > 0 else "narrower"
     return [
         _concern(
@@ -228,10 +240,12 @@ def _off(made, whole: Box | None, checks: list[dict]) -> list[dict]:
         view = line if line in ("side", "plan") else view
         found.append(
             _concern(
-                f"off-{line}",
+                f"off-{line.replace(' ', '-')}",
                 "unclear",
                 "off_the_drawing",
-                f"The body leaves the drawn line {line}",
+                "The body leaves the width that the drawings give together"
+                if line == PLANNED
+                else f"The body leaves the drawn line {line}",
                 part="body",
                 unclear=f"The body is {abs(off):.0f} mm {c['body_is']} at this place",
                 settle="Compare the drawing with the model here",
