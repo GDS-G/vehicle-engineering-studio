@@ -1219,6 +1219,9 @@ dependencies = [
 [package.optional-dependencies]
 cad = [
     { name = "build123d" },
+    { name = "numpy" },
+    { name = "pillow" },
+    { name = "scipy" },
 ]
 
 [package.dev-dependencies]
@@ -1234,7 +1237,10 @@ requires-dist = [
     { name = "build123d", marker = "extra == 'cad'", specifier = ">=0.10,<0.15" },
     { name = "fastapi", specifier = ">=0.121,<1" },
     { name = "mcp", specifier = ">=1.23,<2" },
+    { name = "numpy", marker = "extra == 'cad'", specifier = ">=2,<3" },
+    { name = "pillow", marker = "extra == 'cad'", specifier = ">=12,<14" },
     { name = "pydantic", specifier = ">=2.12,<3" },
+    { name = "scipy", marker = "extra == 'cad'", specifier = ">=1.14,<2" },
     { name = "uvicorn", specifier = ">=0.38,<1" },
 ]
 provides-extras = ["cad"]
