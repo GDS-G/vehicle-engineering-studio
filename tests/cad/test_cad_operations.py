@@ -2999,3 +2999,144 @@ def test_recess_islands_count_as_points_and_take_no_corner():
     }
     text = fails("invalid_recipe", box(**ISLAND_BLOCK), recess(size=(60, 40), islands=[bent]))
     assert "a corner can only be used in a loft section" in text
+
+
+def straight(*points) -> dict:
+    return {"start": points[0], "segments": [{"kind": "line", "to": p} for p in points[1:]]}
+
+
+def sheet(**changes) -> dict:
+    """A flat plate of 300 x 200 mm and 1 mm, its drawn side at z = 0."""
+    return {
+        "op": "sheet",
+        "id": "sheet",
+        "outline": {"kind": "rectangle", "width": 300, "height": 200},
+        "thickness": 1,
+        **changes,
+    }
+
+
+def rib(*points, **changes) -> dict:
+    return {
+        "kind": "rib",
+        "line": straight(*points),
+        "width": 25,
+        "depth": 5,
+        "ramp": 14,
+        **changes,
+    }
+
+
+def heights_at(part, x, y) -> list[float]:
+    from build123d import Axis
+
+    return sorted(p.Z for p, _ in part.find_intersection_points(Axis((x, y, -500), (0, 0, 1))))
+
+
+def test_flat_sheet_has_its_outline_holes_and_thickness():
+    holes = [
+        {"kind": "circle", "radius": 20, "center": [80, 0]},
+        {"kind": "rectangle", "width": 30, "height": 10, "center": [-60, 20]},
+    ]
+    (part,), notes = evaluate_with_notes(sheet(holes=holes))
+    assert part.volume == pytest.approx(300 * 200 - math.pi * 400 - 300, rel=1e-6)
+    assert heights_at(part, 0, 0) == pytest.approx([-1, 0], abs=1e-6)
+    (found,) = notes["sheets"]
+    assert found["smallest_radius_mm"] is None and found["largest_error_mm"] < 1e-6
+    (above,) = solids(sheet(thickness=2, thickness_side="above"))
+    assert heights_at(above, 0, 0) == pytest.approx([0, 2], abs=1e-6)
+
+
+def test_later_pressings_of_a_sheet_replace_earlier_ones():
+    pressings = [
+        rib((-140, 0), (140, 0)),
+        rib((0, -90), (0, 90)),
+        {
+            "kind": "panel",
+            "profile": {"kind": "circle", "radius": 30, "center": [90, 0]},
+            "depth": -8,
+            "ramp": 16,
+        },
+        {"kind": "ring", "center": [-90, 0], "radius": 40, "width": 25, "depth": 6, "ramp": 14},
+    ]
+    (part,), notes = evaluate_with_notes(sheet(pressings=pressings))
+    # Both ribs, their crossing, the panel, the ring and the rib that is left inside the ring.
+    for x, y, height in (
+        (45, 0, 5),
+        (0, 50, 5),
+        (0, 0, 5),
+        (90, 0, -8),
+        (-90, 40, 6),
+        (-90, 0, 5),
+        (60, 70, 0),
+    ):
+        assert heights_at(part, x, y)[-1] == pytest.approx(height, abs=0.1), (x, y)
+    # Half the depth is reached at half the width.
+    assert heights_at(part, 45, 12.5)[-1] == pytest.approx(2.5, abs=0.1)
+    (found,) = notes["sheets"]
+    assert found["largest_error_mm"] < 0.15 and 0.95 < found["thinnest_mm"] <= 1
+    assert found["smallest_radius_mm"] > 1 and found["grid_mm"] == 3.5
+
+
+def test_sheet_follows_a_line_along_and_one_across_and_its_placement():
+    step = sheet(
+        along={
+            "start": [-150, 0],
+            "segments": [{"kind": "arc", "through": [0, 20], "to": [150, 0]}],
+        },
+        across=straight((-100, 0), (100, 40)),
+        pressings=[rib((0, -80), (0, 80))],
+    )
+    (part,) = solids(step)
+    assert heights_at(part, 0, 0)[-1] == pytest.approx(20 + 20 + 5, abs=0.1)
+    assert heights_at(part, 145, 90)[-1] == pytest.approx(38 + 1.36, abs=0.1)
+    # The thickness is square to the sheet, so it is more along Z.
+    low, high = heights_at(part, 0, 0)
+    assert high - low == pytest.approx(math.hypot(1, 0.2), abs=0.01)
+    turned = {"translation_mm": [5, 6, 7], "rotation_xyzw": [0, 0, math.sqrt(0.5), math.sqrt(0.5)]}
+    (moved,) = solids({**step, "placement": turned})
+    assert heights_at(moved, 5, 6)[-1] == pytest.approx(45 + 7, abs=0.1)
+    assert moved.volume == pytest.approx(part.volume, rel=1e-6)
+
+
+@pytest.mark.parametrize(
+    ("changes", "text"),
+    [
+        ({"holes": [{"kind": "circle", "radius": 20, "center": [140, 0]}]}, "reaches the outline"),
+        ({"along": straight((-100, 0), (100, 0))}, "but the outline"),
+        ({"along": straight((-150, 0), (0, 0), (150, 20))}, "corner"),
+        ({"across": straight((-100, 0), (100, 500))}, "at most 65 degrees"),
+        ({"pressings": [rib((-90, 0), (90, 0), width=10)]}, "above its ramp"),
+        ({"pressings": [rib((-90, 0), (90, 0), depth=30)]}, "a ramp of at least 21.0 mm"),
+        ({"pressings": [rib((-90, 0), (90, 0), ramp=8)], "thickness": 3}, "towards its thickness"),
+    ],
+)
+def test_sheet_that_cannot_be_built_names_the_cause(changes, text):
+    assert text in fails("invalid_sheet", sheet(**changes))
+
+
+def test_sheet_recipe_refuses_a_pressing_without_depth():
+    with pytest.raises(CadError, match="must not be zero"):
+        load_recipe(recipe(sheet(pressings=[rib((-90, 0), (90, 0), depth=0)])))
+
+
+def test_sums_along_the_border_agree_with_a_face_cut_at_its_knots(monkeypatch):
+    from ves.cad import kernel
+
+    line = {
+        "start": [-150, 0],
+        "segments": [{"kind": "arc", "through": [0, 20], "to": [150, 0]}],
+    }
+    placement = {"translation_mm": [400, -300, 250]}
+    holes = [{"kind": "circle", "radius": 30, "center": [40, 20]}]
+    monkeypatch.setattr(kernel, "SHEET_GAP_MM", 40.0)
+    (part,) = solids(sheet(along=line, holes=holes, placement=placement))
+    found = []
+    for limit in (10**9, 1):
+        monkeypatch.setattr(kernel, "MANY_PATCHES", limit)
+        kernel._KNOWN_PROPERTIES.clear()
+        found.append(kernel._properties(part))
+    kernel._KNOWN_PROPERTIES.clear()
+    (volume, centre, area), (other, middle, size) = found
+    assert other == pytest.approx(volume, rel=1e-6) and size == pytest.approx(area, rel=1e-7)
+    assert middle == pytest.approx(centre, abs=1e-3)

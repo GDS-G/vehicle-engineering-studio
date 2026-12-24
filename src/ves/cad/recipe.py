@@ -422,6 +422,64 @@ class CreaseLine(Contract):
     bottom_radius: Length | None = None
 
 
+class _Pressing(Contract):
+    """Depth above zero goes towards local +Z. Half of the ramp lies on each side of the border."""
+
+    depth: Position
+    ramp: Length
+
+    @model_validator(mode="after")
+    def check_depth(self):
+        if abs(self.depth) < MIN_LENGTH_MM:
+            raise ValueError("The depth of a pressing must not be zero")
+        return self
+
+
+class RibPressing(_Pressing):
+    kind: Literal["rib"]
+    line: OpenLine
+    width: Length
+
+
+class PanelPressing(_Pressing):
+    kind: Literal["panel"]
+    profile: Profile
+
+
+class RingPressing(_Pressing):
+    kind: Literal["ring"]
+    center: Point2 = (0.0, 0.0)
+    radius: Length
+    width: Length
+
+
+Pressing = Annotated[RibPressing | PanelPressing | RingPressing, Field(discriminator="kind")]
+
+
+class Sheet(Contract):
+    """A pressed sheet of even thickness, drawn as a height above the placement's XY plane.
+
+    The height is that of along at the place's X plus that of across at its Y, both flat if left
+    out, each drawn as a line of (X or Y, height). The pressings then follow in their order. Each
+    one replaces the depth of the earlier ones inside its border and blends into it over its ramp,
+    whose width is seen from above. Widths and borders are where half the depth is reached.
+
+    The heights are those of one side of the sheet; the thickness goes below it, or above it.
+    Outline and holes are cut along local Z.
+    """
+
+    op: Literal["sheet"]
+    id: StepId
+    placement: Transform = Transform()
+    outline: Profile
+    holes: list[Profile] = Field(default_factory=list, max_length=64)
+    along: OpenLine | None = None
+    across: OpenLine | None = None
+    pressings: list[Pressing] = Field(default_factory=list, max_length=64)
+    thickness: Length
+    thickness_side: Literal["below", "above"] = "below"
+
+
 class Place(Contract):
     op: Literal["place"]
     id: StepId
@@ -449,6 +507,7 @@ Step = Annotated[
     | Recess
     | Bead
     | CreaseLine
+    | Sheet
     | Place
     | PolarArray,
     Field(discriminator="op"),
@@ -514,6 +573,14 @@ class Recipe(Contract):
             used.update(references)
             if step.op == "loft":
                 points += sum(_points(s.profile) for s in step.sections)
+            elif step.op == "sheet":
+                panels = [p.profile for p in step.pressings if p.kind == "panel"]
+                for profile in (step.outline, *step.holes, *panels):
+                    if has_corner(profile):
+                        raise ValueError(
+                            f"Step {step.id}: a corner can only be used in a loft section"
+                        )
+                    points += _points(profile)
             elif hasattr(step, "profile"):
                 for profile in (step.profile, *getattr(step, "islands", ())):
                     if has_corner(profile):

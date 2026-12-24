@@ -55,13 +55,14 @@ from OCP.BRepClass import BRepClass_FaceClassifier
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepFill import BRepFill
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeChamfer, BRepFilletAPI_MakeFillet
-from OCP.BRepGProp import BRepGProp
+from OCP.BRepGProp import BRepGProp, BRepGProp_Domain, BRepGProp_Face, BRepGProp_Vinert
 from OCP.BRepLib import BRepLib
 from OCP.BRepLProp import BRepLProp_SLProps
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
-from OCP.collections import Array1_double, List_TopoDS_Shape
+from OCP.collections import Array1_double, Array1_int, Array2_gp_Pnt, List_TopoDS_Shape
 from OCP.GCPnts import GCPnts_QuasiUniformDeflection
+from OCP.Geom import Geom_BSplineSurface
 from OCP.GeomAbs import (
     GeomAbs_BezierCurve,
     GeomAbs_BezierSurface,
@@ -105,7 +106,7 @@ from OCP.TopAbs import (
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Wire
-from scipy.interpolate import PchipInterpolator
+from scipy.interpolate import BSpline, PchipInterpolator
 
 from ves.cad.recipe import Recipe, has_corner, recipe_digest
 from ves.cad.report import TOLERANCES, CadError
@@ -115,6 +116,10 @@ ROUND_TOLERANCE = 0.05  # of the radius
 MAX_FACES = 5000
 MIN_VOLUME_MM3 = 1e-6
 STEP_TIMESTAMP = "1970-01-01T00:00:00"  # Fixed so that it never adds digest noise.
+MANY_PATCHES = 1000  # of a face; from here on the sums run along its border
+BORDER_BATCH = 200  # places on a border at once
+BORDER_NODES = 12  # in each row of patches
+BORDER_SPOTS = 6  # between two knots
 INTEGRATION_PRECISION = 1e-12  # 1e-7 was 2e-5 off for an ellipse
 DIVIDE_MM = 1e-7
 SWEPT_PARTS = 8
@@ -131,6 +136,7 @@ AREA_RELATIVE = 0.01
 CROSSING_PIECES = 16  # between two knots
 CLOSED_MM = 1e-6
 BOUNDS_STARTS = 12
+BOUNDS_MORE = 50
 BOUNDS_CHECK_MM = 0.01
 MERGE_VOLUME_RELATIVE = 1e-8
 MERGE_BOUNDS_MM = 1e-5
@@ -164,6 +170,15 @@ BEAD_MIN_TOP_MM = 0.1
 # Sections along the line, and what is left of the depth and widths at the very ends. The first try
 # that passes all checks counts. On 60 random lines 65 sections made wavy walls and failed often.
 # The last ones have straight walls: a smooth floor cannot follow a skin across a sharp line.
+SHEET_STEEPEST = math.tan(math.radians(65))
+SHEET_GAP_MM = 6.0  # between the points of a sheet's surface, at most
+SHEET_CELLS = 4  # of them across the narrowest ramp
+SHEET_ERROR_MM = 0.3  # between the stated and the built height
+SHEET_BEND = 0.7  # thickness against the radius of a bend towards it
+SHEET_THIN = 0.1  # of the thickness, up or down
+SHEET_PLACES = 400
+SHEET_AREA_RELATIVE = 1e-4
+MAX_SHEET_POINTS = 120_000  # 150,000 took 2.2 of the 4 GB that a worker may use
 CREASE_TRIES = (
     (17, 0.01, True),
     (25, 0.01, True),
@@ -568,20 +583,29 @@ def _sweep(step) -> Solid:
     return Solid.sweep(face, path, transition=Transition.RIGHT)
 
 
-def _properties(solid: Solid) -> tuple[GProp_GProps, float]:
-    """Volume and area. Integrate copies of the faces that are cut at every knot.
+def _properties(solid: Solid) -> tuple[float, np.ndarray, float]:
+    """Volume, its centre, and area. Integrate copies of the faces that are cut at every knot.
 
     The kernel's integration, the adaptive one too, takes too few points on a curve with many
     knots: the volume of a plate inside one closed spline was 2.6% off, one with strong waves 62%.
     Between two knots everything is one polynomial, and the result is exact. Each face is cut on
     its own: cutting a whole car body at once gave broken faces without any error.
+    A face with very many knots is integrated along its border instead.
     """
     for shape, *known in _KNOWN_PROPERTIES:
         if shape.IsEqual(solid.wrapped):
             return tuple(known)
     builder, pieces, areas = BRep_Builder(), TopoDS_Compound(), []
     builder.MakeCompound(pieces)
+    volume, moment, box = 0.0, np.zeros(3), solid.bounding_box()
+    # Seen from the middle of the part, small gaps between its faces matter least.
+    middle = np.array([(a + b) / 2 for a, b in zip(box.min, box.max, strict=True)])
     for face in solid.faces():
+        if _has_many_knots(face):
+            own, volume_there, moment_there = _border_sums(face, middle)
+            areas.append(own)
+            volume, moment = volume + volume_there, moment + moment_there
+            continue
         divided, area = _cut_at_knots(face), GProp_GProps()
         builder.Add(pieces, divided)
         BRepGProp.SurfaceProperties_s(divided, area, False)
@@ -598,10 +622,191 @@ def _properties(solid: Solid) -> tuple[GProp_GProps, float]:
             "kernel_error",
             f"The measurement is uncertain: {off:.1f} of {area:.1f} mm2 differ from a mesh",
         )
-    volume = GProp_GProps()
-    BRepGProp.VolumeProperties_s(pieces, volume, INTEGRATION_PRECISION, False, False)
-    _KNOWN_PROPERTIES.append((solid.wrapped, volume, area))
-    return volume, area
+    if volume or moment.any():
+        # For part of a skin the kernel measures from a point of its own choice, so ask by face.
+        for piece in Shape.cast(pieces).faces():
+            there = BRepGProp_Face(piece.wrapped)
+            own = BRepGProp_Vinert(
+                there, BRepGProp_Domain(piece.wrapped), gp_Pnt(*middle), INTEGRATION_PRECISION
+            )
+            if own.Mass():
+                moment += own.Mass() * (np.array(_xyz(own.CentreOfMass())) - middle)
+                volume += own.Mass()
+    else:
+        whole = GProp_GProps()
+        BRepGProp.VolumeProperties_s(pieces, whole, INTEGRATION_PRECISION, False, False)
+        volume = whole.Mass()
+        moment = volume * (np.array(_xyz(whole.CentreOfMass())) - middle)
+    _KNOWN_PROPERTIES.append((solid.wrapped, volume, middle + moment / volume, area))
+    return volume, middle + moment / volume, area
+
+
+def _has_many_knots(face: Face) -> bool:
+    surface = BRepAdaptor_Surface(face.wrapped)
+    if surface.GetType() != GeomAbs_BSplineSurface:
+        return False
+    spline = surface.BSpline()
+    plain = not (
+        spline.IsURational() or spline.IsVRational() or spline.IsUPeriodic() or spline.IsVPeriodic()
+    )
+    return plain and (spline.NbUKnots() - 1) * (spline.NbVKnots() - 1) > MANY_PATCHES
+
+
+def _border_sums(face: Face, middle: np.ndarray) -> tuple[float, float, np.ndarray]:
+    """Area, volume and first moment of a spline face, as cones from middle like the kernel's. The
+    moment is about middle too.
+
+    A sum over the face is a sum along its border of what lies between a fixed line and the
+    border, by Green's theorem. That part runs from knot to knot, where all is one polynomial.
+    """
+    spline = BRepAdaptor_Surface(face.wrapped).BSpline()
+    degrees = spline.UDegree(), spline.VDegree()
+    poles = (
+        np.array(
+            [
+                [_xyz(spline.Pole(i + 1, j + 1)) for j in range(spline.NbVPoles())]
+                for i in range(spline.NbUPoles())
+            ]
+        )
+        - middle
+    )
+    knots = [
+        np.repeat([at(i + 1) for i in range(n)], [times(i + 1) for i in range(n)])
+        for at, times, n in (
+            (spline.UKnot, spline.UMultiplicity, spline.NbUKnots()),
+            (spline.VKnot, spline.VMultiplicity, spline.NbVKnots()),
+        )
+    ]
+    acting = [BSpline(k, np.eye(len(k) - d - 1), d) for k, d in zip(knots, degrees, strict=True)]
+    lines = np.unique(knots[0])
+    spots, weights = (np.array(x) for x in np.polynomial.legendre.leggauss(BORDER_SPOTS))
+    half = np.diff(lines) / 2
+    # Between two knots only a few points of the surface count.
+    first = np.searchsorted(knots[0], lines[:-1], "right") - 1 - degrees[0]
+    near = first[:, None] + np.arange(degrees[0] + 1)
+
+    def across(u, cell):
+        """How much the near points count at u, of shape (places, spots), and the slopes."""
+        return (
+            np.take_along_axis(
+                acting[0](u.ravel(), slope).reshape(*u.shape, -1), near[cell][:, None, :], axis=2
+            )
+            for slope in (0, 1)
+        )
+
+    def sums(value, slope, v_value, v_slope, how):
+        """Area, volume and moment per unit of both parameters."""
+        at, along_u, along_v = (
+            np.einsum(how, a, b, optimize=True)
+            for a, b in ((value, v_value), (slope, v_value), (value, v_slope))
+        )
+        normal = np.cross(along_u, along_v)
+        height = (at * normal).sum(-1)[..., None]
+        size = np.linalg.norm(normal, axis=-1)[..., None]
+        return np.concatenate([size, height / 3, at * height / 4], axis=-1)
+
+    def v_poles(v):
+        return [
+            np.einsum("kb,abd->kad", acting[1](v, slope), poles, optimize=True) for slope in (0, 1)
+        ]
+
+    source, places, steps = TopoDS.Face(face.wrapped.Oriented(TopAbs_FORWARD)), [], []
+    walk = TopExp_Explorer(source, TopAbs_EDGE)
+    while walk.More():
+        edge = TopoDS.Edge(walk.Current())
+        at, step = _border_places(BRepAdaptor_Curve2d(edge, source), knots, spots, weights)
+        places.append(at)
+        steps.append(-step if edge.Orientation() == TopAbs_REVERSED else step)
+        walk.Next()
+    (u, v), steps = np.vstack(places).T, np.concatenate(steps)
+    rows = np.unique(knots[1])
+    u, v = np.clip(u, lines[0], lines[-1]), np.clip(v, rows[0], rows[-1])
+    cell = np.clip(np.searchsorted(lines, u, "right") - 1, 0, len(half) - 1)
+    row = np.clip(np.searchsorted(rows, v, "right") - 1, 0, len(rows) - 2)
+
+    # Whole patches, from the first line on, are summed at a few places of each row only. In v
+    # these sums are one polynomial, which so many places fix.
+    nodes = np.cos((np.arange(BORDER_NODES) + 0.5) * math.pi / BORDER_NODES)
+    factors = np.array([1 / np.prod(n - np.delete(nodes, k)) for k, n in enumerate(nodes)])
+    used, index = np.unique(row, return_inverse=True)
+    size = np.diff(rows)[used] / 2
+    at = (rows[used][:, None] + size[:, None] * (1 + nodes)).ravel()
+    whole = tuple(across(lines[:-1, None] + half[:, None] * (1 + spots), np.arange(len(half))))
+    upto = np.zeros((len(at), len(lines), 5))
+    for low in range(0, len(at), BORDER_BATCH):
+        both = (q[:, near] for q in v_poles(at[low : low + BORDER_BATCH]))
+        found = sums(*whole, *both, "csa,kcad->kcsd")
+        cells = np.einsum("kcsd,s,c->kcd", found, weights, half, optimize=True)
+        upto[low : low + BORDER_BATCH, 1:] = np.cumsum(cells, axis=1)
+    upto = upto.reshape(len(used), BORDER_NODES, len(lines), 5)
+    apart = ((v - rows[row]) / size[index] - 1)[:, None] - nodes
+    apart = np.where(np.abs(apart) < 1e-14, 1e-14, apart)
+    share = factors / apart
+    share /= share.sum(1, keepdims=True)
+    total = steps @ np.einsum("kn,knd->kd", share, upto[index, :, cell])
+
+    # And the patch that holds the place, from its first line to the place.
+    left = (u - lines[cell]) / 2
+    for low in range(0, len(u), BORDER_BATCH):
+        now = slice(low, low + BORDER_BATCH)
+        there = across(lines[cell[now]][:, None] + left[now, None] * (1 + spots), cell[now])
+        own = (np.take_along_axis(q, near[cell[now]][:, :, None], axis=1) for q in v_poles(v[now]))
+        part = sums(*there, *own, "ksa,kad->ksd")
+        total += np.einsum("ksd,s,k,k->d", part, weights, left[now], steps[now], optimize=True)
+    # The border may run round the face either way; the area says which.
+    total *= math.copysign(1, total[0])
+    turned = -1 if face.wrapped.Orientation() == TopAbs_REVERSED else 1
+    return total[0], turned * total[1], turned * total[2:]
+
+
+def _border_places(curve, knots, spots, weights) -> tuple[np.ndarray, np.ndarray]:
+    """Places along one edge in the parameters of its face, and the step in v each stands for.
+
+    The edge is cut where it crosses a knot line, so that each piece belongs to one patch.
+    """
+    ends = Array1_double(1, curve.NbIntervals(GeomAbs_CN) + 1)
+    curve.Intervals(ends, GeomAbs_CN)
+    ends = [ends.Value(i + 1) for i in range(ends.Length())]
+    places, steps = [], []
+    knots = [np.unique(k) for k in knots]
+    cell = [np.diff(k).min() for k in knots]
+
+    def at(share):
+        point = curve.Value(float(share))
+        return point.X(), point.Y()
+
+    def crossing(one, other, axis, line):
+        below = at(one)[axis] < line
+        for _ in range(50):
+            middle = (one + other) / 2
+            if (at(middle)[axis] < line) == below:
+                one = middle
+            else:
+                other = middle
+        return (one + other) / 2
+
+    for one, other in zip(ends, ends[1:], strict=False):
+        spread = np.array([at(s) for s in np.linspace(one, other, 9)])
+        count = math.ceil((np.abs(np.diff(spread, axis=0)).sum(0) / cell).max() * 2) or 1
+        shares = np.linspace(one, other, count + 1)
+        spread = np.array([at(s) for s in shares])
+        cuts = list(shares)
+        for axis, lines in enumerate(knots):
+            for k in range(count):
+                low, high = sorted((spread[k, axis], spread[k + 1, axis]))
+                for line in lines[
+                    np.searchsorted(lines, low, "right") : np.searchsorted(lines, high)
+                ]:
+                    cuts.append(crossing(shares[k], shares[k + 1], axis, line))
+        cuts = np.unique(cuts)
+        for low, high in zip(cuts, cuts[1:], strict=False):
+            half = (high - low) / 2
+            for spot, weight in zip(spots, weights, strict=True):
+                point, along = gp_Pnt2d(), gp_Vec2d()
+                curve.D1(float(low + half * (1 + spot)), point, along)
+                places.append((point.X(), point.Y()))
+                steps.append(half * weight * along.Y())
+    return np.array(places), np.array(steps)
 
 
 def _uncut_areas(solid: Solid) -> list[float]:
@@ -723,16 +928,12 @@ def _parameter_area(shape) -> float:
     return abs(total)
 
 
-def _volume_properties(solid: Solid) -> GProp_GProps:
+def _solid_volume(solid: Solid) -> float:
     return _properties(solid)[0]
 
 
-def _solid_volume(solid: Solid) -> float:
-    return _volume_properties(solid).Mass()
-
-
 def _solid_area(solid: Solid) -> float:
-    return _properties(solid)[1]
+    return _properties(solid)[2]
 
 
 def _volume(solids: list[Solid]) -> float:
@@ -2273,6 +2474,340 @@ def _crease_line(step, solids: list[Solid], notes: dict) -> list[Solid]:
     return result
 
 
+def _trail(edges: list[Edge]) -> np.ndarray:
+    """Points along the edges, close enough to take the straight lines between them."""
+    spots = []
+    for edge in edges:
+        count = 1 if edge.geom_type == GeomType.LINE else max(32, math.ceil(edge.length))
+        # By the curve's own parameter: finding a share of the length can fail on a long spline.
+        curve = BRepAdaptor_Curve(edge.wrapped)
+        ends = curve.FirstParameter(), curve.LastParameter()
+        if edge.wrapped.Orientation() == TopAbs_REVERSED:
+            ends = ends[::-1]
+        points = [curve.Value(float(at)) for at in np.linspace(*ends, count + 1)]
+        spots += [(p.X(), p.Y()) for p in points[bool(spots) :]]
+    return np.array(spots)
+
+
+def _distances(places: np.ndarray, trail: np.ndarray) -> np.ndarray:
+    """How far each place is from the nearest point of the trail."""
+    least = np.full(len(places), np.inf)
+    for one, other in zip(trail, trail[1:], strict=False):
+        way = other - one
+        share = np.clip((places - one) @ way / (way @ way), 0, 1)
+        least = np.minimum(least, np.hypot(*(places - one - share[:, None] * way).T))
+    return least
+
+
+def _is_inside(places: np.ndarray, trail: np.ndarray) -> np.ndarray:
+    inside, (x, y) = np.zeros(len(places), bool), places.T
+    for (ax, ay), (bx, by) in zip(trail, trail[1:], strict=False):
+        if ay != by:
+            inside ^= ((ay > y) != (by > y)) & (x < ax + (y - ay) * (bx - ax) / (by - ay))
+    return inside
+
+
+class _Heights:
+    """The stated height of a sheet at any places of its plan."""
+
+    def __init__(self, step, low, high):
+        self.step, self.bases, self.trails = step, [], []
+        for axis, name in enumerate(("along", "across")):
+            line = getattr(step, name)
+            if line is None:
+                continue
+            trail = _trail(_Centre(line, "invalid_sheet").edges)
+            trail = trail if trail[-1, 0] > trail[0, 0] else trail[::-1]
+            steps = np.diff(trail, axis=0)
+            if (steps[:, 0] <= 0).any() or np.abs(steps[:, 1] / steps[:, 0]).max() > SHEET_STEEPEST:
+                raise CadError(
+                    "invalid_sheet",
+                    f"{name} must run on in one direction and rise by at most 65 degrees",
+                )
+            if trail[0, 0] > low[axis] + 1e-6 or trail[-1, 0] < high[axis] - 1e-6:
+                raise CadError(
+                    "invalid_sheet",
+                    f"{name} runs from {trail[0, 0]:g} to {trail[-1, 0]:g} mm, but the outline "
+                    f"from {low[axis]:g} to {high[axis]:g} mm",
+                )
+            # It runs on straight beyond its ends, where the sheet is cut off later.
+            ends = [
+                trail[0] - steps[0] / steps[0, 0] * 1e3,
+                trail[-1] + steps[-1] / steps[-1, 0] * 1e3,
+            ]
+            self.bases.append((axis, np.vstack([ends[0], trail, ends[1]])))
+        for index, pressing in enumerate(step.pressings):
+            if pressing.kind == "rib":
+                trail = _trail(_Centre(pressing.line, "invalid_sheet").edges)
+            elif pressing.kind == "panel":
+                trail = _trail(list(profile_face(pressing.profile).outer_wire().order_edges()))
+            else:
+                trail = None
+            if pressing.kind != "panel" and pressing.width <= pressing.ramp:
+                raise CadError(
+                    "invalid_sheet",
+                    f"Pressing {index} reaches its depth only if its width is above its ramp of "
+                    f"{pressing.ramp:g} mm",
+                )
+            if 1.5 * abs(pressing.depth) / pressing.ramp > SHEET_STEEPEST:
+                raise CadError(
+                    "invalid_sheet",
+                    f"The wall of pressing {index} is steeper than 65 degrees. A depth of "
+                    f"{abs(pressing.depth):g} mm needs a ramp of at least "
+                    f"{1.5 * abs(pressing.depth) / SHEET_STEEPEST:.1f} mm",
+                )
+            self.trails.append(trail)
+
+    def at(self, places: np.ndarray) -> np.ndarray:
+        base, pressed = np.zeros(len(places)), np.zeros(len(places))
+        for axis, trail in self.bases:
+            base += np.interp(places[:, axis], *trail.T)
+        for pressing, trail in zip(self.step.pressings, self.trails, strict=True):
+            if pressing.kind == "ring":
+                off = np.abs(np.hypot(*(places - pressing.center).T) - pressing.radius)
+                off -= pressing.width / 2
+            else:
+                reach = pressing.ramp + getattr(pressing, "width", 0)
+                near = ((places > trail.min(0) - reach) & (places < trail.max(0) + reach)).all(1)
+                off = np.full(len(places), np.inf)
+                off[near] = _distances(places[near], trail)
+                if pressing.kind == "rib":
+                    off -= pressing.width / 2
+                else:
+                    off[_is_inside(places, trail)] *= -1
+            share = np.clip(0.5 - off / pressing.ramp, 0, 1)
+            share = share * share * (3 - 2 * share)
+            pressed = pressed * (1 - share) + pressing.depth * share
+        return base + pressed
+
+
+class _Cubic:
+    """One direction of a cubic spline surface with even knots, ending in its outer points."""
+
+    def __init__(self, low: float, high: float, cells: int):
+        self.count, self.low, self.gap = cells + 3, low, (high - low) / cells
+        self.knots = np.concatenate([[0] * 3, np.arange(cells + 1), [cells] * 3]).astype(float)
+        self.own = np.array([self.knots[i + 1 : i + 4].mean() for i in range(self.count)])
+        # Places where the points act, and how much each point counts there, and its slope.
+        self.places = low + self.own * self.gap
+        acting = BSpline(self.knots, np.eye(self.count), 3)
+        self.value, self.slope, self.bend = (acting(self.own, order) for order in range(3))
+
+
+def _spline_surface(points: np.ndarray) -> Geom_BSplineSurface:
+    poles = Array2_gp_Pnt(1, points.shape[0], 1, points.shape[1])
+    for i, row in enumerate(points.tolist()):
+        for j, point in enumerate(row):
+            poles.SetValue(i + 1, j + 1, gp_Pnt(*point))
+    knots = []
+    for count in points.shape[:2]:
+        at, times = Array1_double(1, count - 2), Array1_int(1, count - 2)
+        for i in range(count - 2):
+            at.SetValue(i + 1, float(i))
+            times.SetValue(i + 1, 4 if i in (0, count - 3) else 1)
+        knots.append((at, times))
+    (u, times_u), (v, times_v) = knots
+    return Geom_BSplineSurface(poles, u, v, times_u, times_v, 3, 3)
+
+
+def _sheet_blank(step, heights: _Heights, low, high, gap: float) -> tuple[Solid, dict]:
+    """The sheet before it is trimmed, and where its drawn side bends most."""
+    # The rim goes away with the trimming; it also takes up what leans outwards there.
+    rim = 3 * gap + 3 * step.thickness
+    u, v = (
+        _Cubic(a - rim, b + rim, math.ceil((b - a + 2 * rim) / gap))
+        for a, b in zip(low, high, strict=True)
+    )
+    x, y = np.meshgrid(u.places, v.places, indexing="ij")
+    z = heights.at(np.column_stack([x.ravel(), y.ravel()])).reshape(x.shape)
+    # The surface passes through these heights. With the heights as its own control points, ribs
+    # of 25 mm were up to 1.4 mm too low.
+    z = np.linalg.solve(u.value, np.linalg.solve(v.value, z.T).T)
+    points = np.stack([x, y, z], axis=2)
+
+    def read(one, other, values=points):
+        return np.einsum("ia,jb,abk->ijk", one, other, values, optimize=True)
+
+    along, across = read(u.slope, v.value), read(u.value, v.slope)
+    normals = np.cross(along, across)
+    normals /= np.linalg.norm(normals, axis=2, keepdims=True)
+    way = step.thickness if step.thickness_side == "above" else -step.thickness
+    # Bends of the drawn side; above zero it bends towards its own normal.
+    e, f, g = ((a * b).sum(2) for a, b in ((along, along), (along, across), (across, across)))
+    bends = (read(u.bend, v.value), read(u.slope, v.slope), read(u.value, v.bend))
+    ll, mm, nn = ((b * normals).sum(2) for b in bends)
+    mean = (e * nn - 2 * f * mm + g * ll) / (e * g - f * f) / 2
+    root = np.sqrt(np.maximum(mean**2 - (ll * nn - mm * mm) / (e * g - f * f), 0))
+    inside = ((x >= low[0]) & (x <= high[0]) & (y >= low[1]) & (y <= high[1]))[..., None]
+    bends = np.stack([mean - root, mean + root], axis=2) * inside
+    sharpest = np.abs(bends).max()
+    spot = np.unravel_index(np.abs(bends).max(axis=2).argmax(), x.shape)
+    towards = (bends * math.copysign(1, way)).max()
+    tight = np.unravel_index((bends * math.copysign(1, way)).max(axis=2).argmax(), x.shape)
+    if towards * step.thickness > SHEET_BEND:
+        raise CadError(
+            "invalid_sheet",
+            f"At ({x[tight]:.1f}, {y[tight]:.1f}) the sheet bends with a radius of "
+            f"{1 / towards:.2f} mm towards its thickness of {step.thickness:g} mm; it needs at "
+            f"least {step.thickness / SHEET_BEND:.2f} mm. Make the ramps there wider, the depths "
+            "smaller, or round the corners of a panel",
+        )
+    wanted, moved = read(u.value, v.value) + way * normals, points + way * normals
+    for _ in range(3):
+        moved = moved + wanted - read(u.value, v.value, moved)
+    turned = np.cross(read(u.slope, v.value, moved), read(u.value, v.slope, moved))[..., 2]
+    if (turned <= 0).any():
+        raise CadError("invalid_sheet", "The far side of the sheet folds over itself")
+    faces = [
+        Face(BRepBuilderAPI_MakeFace(_spline_surface(p), 1e-6).Face()) for p in (points, moved)
+    ]
+    sewing = BRepBuilderAPI_Sewing(1e-3)
+    for face in faces:
+        sewing.Add(face.wrapped)
+    for edge in faces[0].edges():
+        other = min(faces[1].edges(), key=lambda o, e=edge: (o @ 0.5 - e @ 0.5).length)
+        sewing.Add(BRepFill.Face_s(edge.wrapped, other.wrapped))
+    sewing.Perform()
+    shells = Shape.cast(sewing.SewedShape()).shells()
+    if sewing.NbFreeEdges() or len(shells) != 1:
+        raise CadError("invalid_sheet", "The sides of the sheet do not close")
+    solid = BRepBuilderAPI_MakeSolid(TopoDS.Shell(shells[0].wrapped)).Solid()
+    BRepLib.OrientClosedSolid_s(solid)
+    bent = sharpest > 1e-6
+    return Solid(solid), {
+        "smallest_radius_mm": float(1 / sharpest) if bent else None,
+        "smallest_radius_at_mm": (float(x[spot]), float(y[spot])) if bent else None,
+    }
+
+
+def _sheet(step, notes: dict) -> list[Solid]:
+    outline = profile_face(step.outline)
+    box = outline.bounding_box()
+    low, high = (box.min.X, box.min.Y), (box.max.X, box.max.Y)
+    plan, holes = outline, [profile_face(hole) for hole in step.holes]
+    for hole in holes:
+        plan = plan - hole
+    plan = plan.faces()
+    room = outline.area - sum(hole.area for hole in holes)
+    if len(plan) != 1 or abs(plan[0].area - room) > 1e-6 * outline.area:
+        raise CadError("invalid_sheet", "A hole reaches the outline or another hole")
+    heights = _Heights(step, low, high)
+    ramp = min([math.inf, *(p.ramp for p in step.pressings)])
+    # A large sheet gets a wider grid; what that costs shows in the measured heights.
+    least = math.sqrt((high[0] - low[0]) * (high[1] - low[1]) / MAX_SHEET_POINTS)
+    if least > ramp / 2:
+        raise CadError(
+            "too_complex",
+            f"For a sheet of this size each ramp must be at least {2 * least:.1f} mm wide; the "
+            f"narrowest is {ramp:g} mm. Make it wider, or divide the sheet",
+        )
+    gap = max(least, min(SHEET_GAP_MM, ramp / SHEET_CELLS))
+    blank, bend = _sheet_blank(step, heights, low, high, gap)
+    box = blank.bounding_box()
+    cutter = Solid.extrude(
+        plan[0].moved(Location((0, 0, box.min.Z - 1))), Vector(0, 0, box.max.Z - box.min.Z + 2)
+    )
+    # The check of a Boolean takes a minute on such a face, so the sheet is measured instead.
+    result = Shape.cast(BRepAlgoAPI_Common(blank.wrapped, cutter.wrapped).Shape()).solids()
+    if len(result) != 1 or not result[0].is_valid:
+        raise CadError("invalid_solid", "The kernel could not trim the sheet")
+    found = _measure_sheet(step, heights, plan[0], result[0])
+    notes["sheets"].append({"step": step.id, **found, **bend, "grid_mm": gap})
+    return [result[0].moved(location(step.placement))]
+
+
+def _measure_sheet(step, heights: _Heights, plan: Face, sheet: Solid) -> dict:
+    """Compare the finished sheet with what the step states: extent, heights and thickness."""
+    sides = sorted(sheet.faces(), key=lambda face: -face.area)[:2]
+    for side in sides:
+        seen = _seen_area(side)
+        if abs(seen / plan.area - 1) > SHEET_AREA_RELATIVE:
+            raise CadError(
+                "invalid_sheet",
+                f"The trimmed sheet covers {seen:.1f} mm2 seen from above; expected "
+                f"{plan.area:.1f} mm2",
+            )
+    rng, box = np.random.default_rng(CHECK_SEED), plan.bounding_box()
+    places = rng.uniform((box.min.X, box.min.Y), (box.max.X, box.max.Y), (SHEET_PLACES, 2))
+    # A rib is narrow, so look along the middle of each pressing too.
+    for pressing, trail in zip(step.pressings, heights.trails, strict=True):
+        if pressing.kind == "ring":
+            turn = np.linspace(0, 2 * math.pi, 12, endpoint=False)
+            ring = np.column_stack([np.cos(turn), np.sin(turn)]) * pressing.radius
+            places = np.vstack([places, ring + pressing.center])
+        elif pressing.kind == "rib":
+            along = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(trail, axis=0).T))])
+            at = np.linspace(0, along[-1], 12)
+            places = np.vstack(
+                [places, np.column_stack([np.interp(at, along, c) for c in trail.T])]
+            )
+    trails = [_trail(list(wire.order_edges())) for wire in plan.wires()]
+    kept = np.logical_xor.reduce([_is_inside(places, trail) for trail in trails])
+    kept &= np.min([_distances(places, trail) for trail in trails], axis=0) > 2 * step.thickness
+    places = places[kept]
+    rays = IntCurvesFace_ShapeIntersector()
+    rays.Load(sheet.wrapped, 1e-6)
+    pick = -1 if step.thickness_side == "below" else 0
+    worst, where, thicknesses = 0.0, None, []
+    for (x, y), stated in zip(places, heights.at(places), strict=True):
+        rays.Perform(gp_Lin(gp_Pnt(float(x), float(y), 0), gp_Dir(0, 0, 1)), -1e7, 1e7)
+        hits = sorted((rays.WParameter(i), i) for i in range(1, rays.NbPnt() + 1))
+        if not hits:
+            raise CadError("invalid_sheet", f"The sheet has a gap at ({x:.2f}, {y:.2f})")
+        height, index = hits[pick]
+        if abs(height - stated) >= worst:
+            worst, where = abs(height - stated), (x, y)
+        surface = BRepAdaptor_Surface(rays.Face(index))
+        point, one, other = gp_Pnt(), gp_Vec(), gp_Vec()
+        surface.D1(rays.UParameter(index), rays.VParameter(index), point, one, other)
+        rays.Perform(gp_Lin(point, gp_Dir(one.Crossed(other))), -1e7, 1e7)
+        across = [abs(rays.WParameter(i)) for i in range(1, rays.NbPnt() + 1)]
+        across = [d for d in across if d > step.thickness / 2]
+        if not across:
+            raise CadError("invalid_sheet", f"The sheet has one side only at ({x:.2f}, {y:.2f})")
+        thicknesses.append(min(across))
+    if not thicknesses:
+        raise CadError("invalid_sheet", "The sheet is too small to measure it anywhere")
+    if worst > SHEET_ERROR_MM:
+        raise CadError(
+            "invalid_sheet",
+            f"The sheet is {worst:.2f} mm off the stated height at ({where[0]:.2f}, "
+            f"{where[1]:.2f}). A sharp bend in along or across, or borders that cross within "
+            "a narrow ramp can do that",
+        )
+    if max(abs(t - step.thickness) for t in thicknesses) > SHEET_THIN * step.thickness:
+        raise CadError(
+            "invalid_sheet",
+            f"The sheet is {min(thicknesses):.3f} to {max(thicknesses):.3f} mm thick instead of "
+            f"{step.thickness:g} mm. Make the ramps wider or the depths smaller",
+        )
+    return {
+        "largest_error_mm": float(worst),
+        "thinnest_mm": min(thicknesses),
+        "thickest_mm": max(thicknesses),
+    }
+
+
+def _seen_area(face: Face) -> float:
+    """The area that a face covers seen along Z, from its border alone."""
+    total = 0.0
+    walk = TopExp_Explorer(face.wrapped.Oriented(TopAbs_FORWARD), TopAbs_EDGE)
+    while walk.More():
+        curve = BRepAdaptor_Curve(TopoDS.Edge(walk.Current()))
+        ends = Array1_double(1, curve.NbIntervals(GeomAbs_CN) + 1)
+        curve.Intervals(ends, GeomAbs_CN)
+        side = 0.0
+        for i in range(1, ends.Length()):
+            half = (ends.Value(i + 1) - ends.Value(i)) / 2
+            for at, weight in zip(*GAUSS, strict=True):
+                point, along = gp_Pnt(), gp_Vec()
+                curve.D1(ends.Value(i) + half * (1 + at), point, along)
+                side += half * weight * (point.X() * along.Y() - point.Y() * along.X()) / 2
+        total += -side if walk.Current().Orientation() == TopAbs_REVERSED else side
+        walk.Next()
+    return abs(total)
+
+
 def _evaluate(step, bodies, notes: dict) -> list[Solid]:
     if step.op == "extrude":
         placed = location(step.placement)
@@ -2289,6 +2824,8 @@ def _evaluate(step, bodies, notes: dict) -> list[Solid]:
         return [Solid.loft(wires, ruled=step.ruled)]
     if step.op == "sweep":
         return [_sweep(step)]
+    if step.op == "sheet":
+        return _sheet(step, notes)
     if step.op in ("union", "cut", "intersect"):
         return _boolean(step, bodies, notes)
     if step.op in ("fillet", "chamfer"):
@@ -2334,14 +2871,18 @@ def check_solids(solids: list[Solid], checked: list[Solid] = ()):
 def evaluate(recipe: Recipe, notes: dict | None = None) -> list[Solid]:
     """The solids of the last step. notes collects what the report lists for single steps."""
     notes = {} if notes is None else notes
-    notes.update(rounds=[], recesses=[], creases=[], beads=[], crease_lines=[], retries=[])
+    notes.update(rounds=[], recesses=[], creases=[], beads=[], crease_lines=[], sheets=[])
+    notes.update(retries=[])
     bodies: dict[str, list[Solid]] = {}
     for step in recipe.steps:
         try:
             solids = _evaluate(step, bodies, notes)
             # The last step gets the full check; it is the slow part of a large body.
             last = step is recipe.steps[-1]
-            check_solids(solids, () if last else bodies.get(getattr(step, "target", None), ()))
+            before = () if last else bodies.get(getattr(step, "target", None), ())
+            # Both sides of a sheet are heights over one plane and a measured distance apart, so
+            # they cannot cross. The kernel took minutes to compare them.
+            check_solids(solids, solids if step.op == "sheet" else before)
         except CadError as error:
             raise CadError(error.code, error.message, step.id) from error
         except Exception as error:  # OCP raises many unrelated exception types.
@@ -2517,10 +3058,21 @@ def exact_bounds(shape) -> tuple[list[float], list[float]]:
                     continue
                 starts.append((u, v))
                 best = max(best, _climb_face(surface, inside, axis + 1, sign, (u, v)))
-        for _, nodes, points, _, inside in surfaces:
-            for node, point in zip(nodes, points, strict=True):
-                if sign * point[axis] > best + BOUNDS_CHECK_MM and inside(*node):
-                    raise CadError("kernel_error", "A point of the part lies outside its bounds")
+        # Of two peaks close together only one was a start, so go on from any higher point.
+        for _ in range(BOUNDS_MORE):
+            higher = [
+                (sign * point[axis], surface, inside, node)
+                for surface, nodes, points, _, inside in surfaces
+                for node, point in zip(nodes, points, strict=True)
+                if sign * point[axis] > best + BOUNDS_CHECK_MM
+            ]
+            higher = [h for h in higher if h[2](*h[3])]
+            if not higher:
+                break
+            value, surface, inside, node = max(higher, key=lambda h: h[0])
+            best = max(value, _climb_face(surface, inside, axis + 1, sign, node))
+        else:
+            raise CadError("kernel_error", "A point of the part lies outside its bounds")
         if not math.isfinite(best):
             raise CadError("kernel_error", "No point was found to measure the bounds")
         return sign * best
@@ -2532,17 +3084,16 @@ def measure(shape) -> dict:
     solids = list(shape.solids())
     if not solids:
         raise CadError("empty_result", "No solid was found")
-    props = [_volume_properties(s) for s in solids]
-    volume = sum(p.Mass() for p in props)
-    centers = [(p.Mass(), p.CentreOfMass()) for p in props]
+    props = [_properties(s) for s in solids]
+    volume = sum(p[0] for p in props)
     minimum, maximum = exact_bounds(shape)
     return {
         "valid": bool(shape.is_valid) and all(s.is_valid for s in solids),
         "solids": len(solids),
         "faces": len(shape.faces()),
-        "volume_mm3": volume,
-        "area_mm2": sum(_solid_area(s) for s in solids),
-        "centroid_mm": [sum(v * c.Coord(i) for v, c in centers) / volume for i in (1, 2, 3)],
+        "volume_mm3": float(volume),
+        "area_mm2": float(sum(p[2] for p in props)),
+        "centroid_mm": [float(sum(v * c[i] for v, c, _ in props) / volume) for i in range(3)],
         "bounds": {"minimum_mm": minimum, "maximum_mm": maximum},
     }
 

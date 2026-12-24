@@ -48,7 +48,7 @@ Every failure raises `CadError` with `code`, `message`, `step_id` and `evidence`
 | Codes | Meaning |
 | --- | --- |
 | `invalid_recipe`, `invalid_request`, `output_exists` | Rejected before the worker started |
-| `invalid_profile`, `invalid_axis`, `edge_selection`, `face_selection`, `invalid_target`, `invalid_recess`, `invalid_bead`, `invalid_crease` | A step's input does not fit its geometry |
+| `invalid_profile`, `invalid_axis`, `edge_selection`, `face_selection`, `invalid_target`, `invalid_recess`, `invalid_bead`, `invalid_crease`, `invalid_sheet` | A step's input does not fit its geometry |
 | `no_effect`, `empty_result`, `solid_count` | A step ran but gave the wrong kind of result |
 | `boolean_mismatch` | A Boolean or a recess gave a valid solid of the wrong shape, so the step was refused |
 | `wrong_round` | A fillet or a recess gave a valid solid, but a round does not have the stated radius |
@@ -127,6 +127,7 @@ geometry. Placements use the assembly `Transform`, and profiles lie in its local
 | `recess` | Presses an outline into a curved skin; see below |
 | `bead` | Raises or presses in a ridge along a line on a curved skin; see below |
 | `crease_line` | Presses in a body crease that fades at both ends; see below |
+| `sheet` | A pressed sheet of even thickness from a base shape and a list of pressings; see below |
 | `place`, `polar_array` | Rigid move; 2 to 64 even copies over a full turn |
 
 Profiles: rectangle, circle, ellipse, polygon, a closed smooth curve through points, or a closed chain of lines, arcs and splines. In
@@ -272,6 +273,41 @@ stiffening ridges of pillars, firewalls, frames and floors.
   seams at 0 to 10 degrees passed, where the skin bends by at most 1 degree.
 - **Limits:** only hollows, not raised lines. The edge at the line stays sharp; rounding it afterwards has not been tried.
 - **Time:** 5 to 16 s for one crease of 1 to 1.4 m on a skin of 2 m.
+
+### Pressed sheets
+
+`sheet` makes a whole pressed part, such as a floor or a firewall, in one step: a base shape, pressings on it, an outline and holes.
+
+```json
+{"op": "sheet", "id": "floor", "thickness": 1, "thickness_side": "below",
+ "outline": {"kind": "rectangle", "width": 300, "height": 200},
+ "holes": [{"kind": "circle", "radius": 20, "center": [90, 60]}],
+ "along": {"start": [-150, 0], "segments": [{"kind": "arc", "through": [0, 20], "to": [150, 0]}]},
+ "pressings": [
+  {"kind": "rib", "line": {"start": [-120, 0], "segments": [{"kind": "line", "to": [120, 0]}]}, "width": 25, "depth": 5, "ramp": 14},
+  {"kind": "panel", "profile": {"kind": "circle", "radius": 30, "center": [-90, 50]}, "depth": -8, "ramp": 16},
+  {"kind": "ring", "center": [90, 60], "radius": 40, "width": 25, "depth": 4, "ramp": 14}]}
+```
+
+- **Base:** the height over the placement's XY plane is that of `along` at the place's X plus that of `across` at its Y. Both are lines of (X or Y, height); leave out both for a flat sheet. They must reach over the
+  whole outline, have no corner and rise by at most 65 degrees.
+- **Pressings:** a rib along a line, a panel inside an outline, a ring round a centre. `depth` above zero goes towards local +Z and counts along Z, not square to a slanted base. `ramp` is the width of the sloped wall
+  seen from above. `width` and outlines are measured at half the depth.
+- **Order counts:** a later pressing replaces the depth of the earlier ones inside its border and blends into them over its ramp. Two equal ribs that cross keep their depth, they do not add up.
+- **Radius:** at the top and the foot of a wall the smallest radius is about ramp² / (6 × depth): 6.5 mm for a depth of 5 mm over 14 mm. A panel with sharp corners is much tighter there; draw its corners with
+  arcs. A bend towards the thickness needs a radius of 1.43 times the thickness, or the step refuses it and says where. `report.json` gives `smallest_radius_mm` and its place.
+- **Thickness** is square to the sheet and goes `below` or `above` the drawn side. **Outline and holes** are cut along local Z.
+- **Checks:** the finished part must cover the area of its outline, be within 0.3 mm of the stated height and within 10% of its thickness, at 400 random places and along each rib and ring. The largest errors are in the report.
+- **`invalid_sheet` names the cause** and mostly the value that would fit.
+- **Tried on an invented sheet** of 1,200 x 600 mm with 12 pressings, many crossing, and three holes: on a flat, a curved and a tunnel base the height was within 0.06 mm and the thickness 0.98 to 1.01 mm.
+
+- **Random trial:** of 97 invented sheets with 1 to 9 pressings 75 were built, at most 0.25 mm off the stated height and 0.95 to 1.03 times the thickness. 19 were refused for a bend too tight for their
+  thickness and 3 for a hole too close to an edge.
+- **Time and size:** about 15 s for a sheet of 600 mm. A floor of 1,700 x 1,480 mm with 15 pressings took 90 to 124 s as a complete job and its STEP file 19 MB; **give a sheet of more than one square metre a
+  `timeout_s` of 300**. Above that size the grid gets wider, and each ramp must be at least twice as wide as the grid; the refusal gives the width.
+- **Steps after a sheet**, such as a cut or a union, get the kernel's full checks, which can take minutes on such faces. Put holes and outline into the sheet itself.
+
+A face with more than 1,000 patches is measured along its border instead of being cut at every knot, which would take many minutes.
 
 ## Limits
 

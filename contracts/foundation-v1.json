@@ -12064,6 +12064,70 @@
             "title": "OpenLine",
             "type": "object"
           },
+          "PanelPressing": {
+            "additionalProperties": false,
+            "properties": {
+              "depth": {
+                "maximum": 50000.0,
+                "minimum": -50000.0,
+                "title": "Depth",
+                "type": "number"
+              },
+              "kind": {
+                "const": "panel",
+                "title": "Kind",
+                "type": "string"
+              },
+              "profile": {
+                "discriminator": {
+                  "mapping": {
+                    "circle": "#/$defs/Circle",
+                    "closed_spline": "#/$defs/ClosedSpline",
+                    "curve": "#/$defs/CurveProfile",
+                    "ellipse": "#/$defs/Ellipse",
+                    "polygon": "#/$defs/Polygon",
+                    "rectangle": "#/$defs/Rectangle"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Rectangle"
+                  },
+                  {
+                    "$ref": "#/$defs/Circle"
+                  },
+                  {
+                    "$ref": "#/$defs/Ellipse"
+                  },
+                  {
+                    "$ref": "#/$defs/Polygon"
+                  },
+                  {
+                    "$ref": "#/$defs/ClosedSpline"
+                  },
+                  {
+                    "$ref": "#/$defs/CurveProfile"
+                  }
+                ],
+                "title": "Profile"
+              },
+              "ramp": {
+                "maximum": 50000.0,
+                "minimum": 0.01,
+                "title": "Ramp",
+                "type": "number"
+              }
+            },
+            "required": [
+              "depth",
+              "ramp",
+              "kind",
+              "profile"
+            ],
+            "title": "PanelPressing",
+            "type": "object"
+          },
           "Path3": {
             "additionalProperties": false,
             "properties": {
@@ -12491,6 +12555,7 @@
                       "polar_array": "#/$defs/PolarArray",
                       "recess": "#/$defs/Recess",
                       "revolve": "#/$defs/Revolve",
+                      "sheet": "#/$defs/Sheet",
                       "sweep": "#/$defs/Sweep",
                       "union": "#/$defs/Boolean"
                     },
@@ -12523,6 +12588,9 @@
                     },
                     {
                       "$ref": "#/$defs/CreaseLine"
+                    },
+                    {
+                      "$ref": "#/$defs/Sheet"
                     },
                     {
                       "$ref": "#/$defs/Place"
@@ -12685,6 +12753,111 @@
             "title": "Revolve",
             "type": "object"
           },
+          "RibPressing": {
+            "additionalProperties": false,
+            "properties": {
+              "depth": {
+                "maximum": 50000.0,
+                "minimum": -50000.0,
+                "title": "Depth",
+                "type": "number"
+              },
+              "kind": {
+                "const": "rib",
+                "title": "Kind",
+                "type": "string"
+              },
+              "line": {
+                "$ref": "#/$defs/OpenLine"
+              },
+              "ramp": {
+                "maximum": 50000.0,
+                "minimum": 0.01,
+                "title": "Ramp",
+                "type": "number"
+              },
+              "width": {
+                "maximum": 50000.0,
+                "minimum": 0.01,
+                "title": "Width",
+                "type": "number"
+              }
+            },
+            "required": [
+              "depth",
+              "ramp",
+              "kind",
+              "line",
+              "width"
+            ],
+            "title": "RibPressing",
+            "type": "object"
+          },
+          "RingPressing": {
+            "additionalProperties": false,
+            "properties": {
+              "center": {
+                "default": [
+                  0.0,
+                  0.0
+                ],
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  },
+                  {
+                    "maximum": 50000.0,
+                    "minimum": -50000.0,
+                    "type": "number"
+                  }
+                ],
+                "title": "Center",
+                "type": "array"
+              },
+              "depth": {
+                "maximum": 50000.0,
+                "minimum": -50000.0,
+                "title": "Depth",
+                "type": "number"
+              },
+              "kind": {
+                "const": "ring",
+                "title": "Kind",
+                "type": "string"
+              },
+              "radius": {
+                "maximum": 50000.0,
+                "minimum": 0.01,
+                "title": "Radius",
+                "type": "number"
+              },
+              "ramp": {
+                "maximum": 50000.0,
+                "minimum": 0.01,
+                "title": "Ramp",
+                "type": "number"
+              },
+              "width": {
+                "maximum": 50000.0,
+                "minimum": 0.01,
+                "title": "Width",
+                "type": "number"
+              }
+            },
+            "required": [
+              "depth",
+              "ramp",
+              "kind",
+              "radius",
+              "width"
+            ],
+            "title": "RingPressing",
+            "type": "object"
+          },
           "Section": {
             "additionalProperties": false,
             "properties": {
@@ -12731,6 +12904,182 @@
               "placement"
             ],
             "title": "Section",
+            "type": "object"
+          },
+          "Sheet": {
+            "additionalProperties": false,
+            "description": "A pressed sheet of even thickness, drawn as a height above the placement's XY plane.\n\nThe height is that of along at the place's X plus that of across at its Y, both flat if left\nout, each drawn as a line of (X or Y, height). The pressings then follow in their order. Each\none replaces the depth of the earlier ones inside its border and blends into it over its ramp,\nwhose width is seen from above. Widths and borders are where half the depth is reached.\n\nThe heights are those of one side of the sheet; the thickness goes below it, or above it.\nOutline and holes are cut along local Z.",
+            "properties": {
+              "across": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/OpenLine"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "along": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/OpenLine"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "holes": {
+                "items": {
+                  "discriminator": {
+                    "mapping": {
+                      "circle": "#/$defs/Circle",
+                      "closed_spline": "#/$defs/ClosedSpline",
+                      "curve": "#/$defs/CurveProfile",
+                      "ellipse": "#/$defs/Ellipse",
+                      "polygon": "#/$defs/Polygon",
+                      "rectangle": "#/$defs/Rectangle"
+                    },
+                    "propertyName": "kind"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/Rectangle"
+                    },
+                    {
+                      "$ref": "#/$defs/Circle"
+                    },
+                    {
+                      "$ref": "#/$defs/Ellipse"
+                    },
+                    {
+                      "$ref": "#/$defs/Polygon"
+                    },
+                    {
+                      "$ref": "#/$defs/ClosedSpline"
+                    },
+                    {
+                      "$ref": "#/$defs/CurveProfile"
+                    }
+                  ]
+                },
+                "maxItems": 64,
+                "title": "Holes",
+                "type": "array"
+              },
+              "id": {
+                "maxLength": 64,
+                "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
+                "title": "Id",
+                "type": "string"
+              },
+              "op": {
+                "const": "sheet",
+                "title": "Op",
+                "type": "string"
+              },
+              "outline": {
+                "discriminator": {
+                  "mapping": {
+                    "circle": "#/$defs/Circle",
+                    "closed_spline": "#/$defs/ClosedSpline",
+                    "curve": "#/$defs/CurveProfile",
+                    "ellipse": "#/$defs/Ellipse",
+                    "polygon": "#/$defs/Polygon",
+                    "rectangle": "#/$defs/Rectangle"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Rectangle"
+                  },
+                  {
+                    "$ref": "#/$defs/Circle"
+                  },
+                  {
+                    "$ref": "#/$defs/Ellipse"
+                  },
+                  {
+                    "$ref": "#/$defs/Polygon"
+                  },
+                  {
+                    "$ref": "#/$defs/ClosedSpline"
+                  },
+                  {
+                    "$ref": "#/$defs/CurveProfile"
+                  }
+                ],
+                "title": "Outline"
+              },
+              "placement": {
+                "$ref": "#/$defs/Transform",
+                "default": {
+                  "rotation_xyzw": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0
+                  ],
+                  "translation_mm": [
+                    0.0,
+                    0.0,
+                    0.0
+                  ]
+                }
+              },
+              "pressings": {
+                "items": {
+                  "discriminator": {
+                    "mapping": {
+                      "panel": "#/$defs/PanelPressing",
+                      "rib": "#/$defs/RibPressing",
+                      "ring": "#/$defs/RingPressing"
+                    },
+                    "propertyName": "kind"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/RibPressing"
+                    },
+                    {
+                      "$ref": "#/$defs/PanelPressing"
+                    },
+                    {
+                      "$ref": "#/$defs/RingPressing"
+                    }
+                  ]
+                },
+                "maxItems": 64,
+                "title": "Pressings",
+                "type": "array"
+              },
+              "thickness": {
+                "maximum": 50000.0,
+                "minimum": 0.01,
+                "title": "Thickness",
+                "type": "number"
+              },
+              "thickness_side": {
+                "default": "below",
+                "enum": [
+                  "below",
+                  "above"
+                ],
+                "title": "Thickness Side",
+                "type": "string"
+              }
+            },
+            "required": [
+              "op",
+              "id",
+              "outline",
+              "thickness"
+            ],
+            "title": "Sheet",
             "type": "object"
           },
           "Socket": {
