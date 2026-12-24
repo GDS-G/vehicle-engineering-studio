@@ -1649,7 +1649,6 @@
         "apps/desktop/src/model.ts",
         "apps/desktop/src/model.test.ts",
         "apps/desktop/src/Dock.tsx",
-        "apps/desktop/src/api.ts",
         "apps/desktop/src/styles.css",
         "apps/desktop/e2e/",
         "docs/runbooks/desktop.md",
