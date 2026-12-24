@@ -275,7 +275,7 @@ class StepLine(Contract):
 
     From two outer edges: how far the surface reaches at each height, and how far at each place
     along or across the vehicle. Each alone shows only the outermost place. Of an outline in the top
-    view: from the upper edge in a side view and one or two lines across the panel in an end view.
+    view: from the upper edge in a side view and one or more lines across the panel in an end view.
     Where such a line lies its height counts, and the side view says how it changes from there.
     """
 
@@ -289,6 +289,9 @@ class StepLine(Contract):
     errors_mm: list[Size]
     corner_mm: Amount  # The largest part of it that comes from that.
     covers: Unit  # Share of the points that both views show.
+    # Of an outline in the top view: the longest stretch along X without a line across the panel,
+    # as a share of its length. There the heights rest on the side view alone.
+    unchecked: Unit = 0
 
 
 class Step(Contract):
@@ -422,6 +425,9 @@ class Concern(Contract):
         # A height that rests on a side view whose tilt nothing checks, or on a rear view that fewer
         # than three agreeing details check. Or a mark that does not fit the others there.
         "unchecked",
+        # Heights of a panel in the top view far from any line across it. The side view may show
+        # something higher there instead, such as a fender.
+        "side_view_only",
         # A place along or across the vehicle that rests on a picture whose drawn size differs from
         # the written one, so that it may be more than 10 mm off.
         "stretched",

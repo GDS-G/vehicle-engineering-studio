@@ -10,6 +10,7 @@ from .views import FRAMES
 
 AROUND = 30  # Pixels shown around the marks.
 STRETCHED = 10.0  # Millimetres that a place may be off without a word.
+ALONE = 0.6  # Share of a panel without a line across it above which that is a concern.
 LITTLE = 0.05  # Share of an outline that a better view may leave out without a word.
 
 
@@ -179,6 +180,12 @@ def find_concerns(points: DepthPoints, marks, steps, ridges, fitted, seams=()) -
             for side in ENDS:
                 if side not in {end.side for end in step.ends}:
                     add(step.name, "step", "top", step.outline, "unchecked", side)
+        for line in result.lines:
+            if line.unchecked > ALONE:
+                drawn = next(
+                    d for d in step.depths if (d.view, d.side) == (line.views[1], line.side)
+                )
+                add(step.name, "step", drawn.view, drawn.points, "side_view_only", line.side)
         for line, surface in zip(step.depths, result.surfaces, strict=True):
             if surface.open is None and not surface.second_to and (why := suspected(line.view)):
                 add(step.name, "step", line.view, line.points, why, line.side)

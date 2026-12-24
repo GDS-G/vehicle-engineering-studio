@@ -54,7 +54,8 @@ def finish(name, solid, lines, middle, tone=0.6):
 def vehicle(top_hood=HOOD, tilt=0.0, fender=0):
     """Top, left and front pictures. `top_hood` is where the top picture draws the hood.
 
-    `fender` is by how much the side view shows something higher beside the hood.
+    `fender` is by how much the side view shows something higher beside the hood, everywhere or as
+    a function of X.
     """
     (x0, x1), (y0, y1) = HOOD
     x, y = grid(720, 520)
@@ -67,7 +68,8 @@ def vehicle(top_hood=HOOD, tilt=0.0, fender=0):
     # Seen a little from above, a place shows the lower the nearer it is to the viewer (left, +Y).
     sides = np.linspace(-400, 400, 81)
     upper = np.max([surface(x[0], s) - slope * s for s in sides], axis=0)
-    upper = upper + fender * ((x[0] > 100) & (x[0] < 560))
+    fender = fender if callable(fender) else lambda x, high=fender: high * ((x > 100) & (x < 560))
+    upper = upper + fender(x[0])
     solid = (abs(x) < 600) & (z < upper) & (z > -slope * 400)
     edges = [(abs(x - e) < 3) & (abs(z - ridge(e) + 60) < 60) for e in (x0, x1)]
     left = finish("left", solid, edges[0] | edges[1], (0.0, 250.0))
@@ -264,6 +266,35 @@ def test_a_crown_that_changes_along_the_hood(monkeypatch, crown):
     assert both.open is None
     assert [s.at for s in both.surfaces] == [None, "behind", "ahead"]
     assert ("corner", "inside") not in reasons(concerns)
+
+
+def test_a_fender_that_rises_only_between_the_edges():
+    def fender(x):
+        return 35 * np.clip(1 - ((x - 325) / 150) ** 2, 0, None)
+
+    views = vehicle(fender=fender)
+    places = np.linspace(145, 505, 13)
+    upper = along(views).model_copy(
+        update={"points": [pixels(views, "left", x, ridge(x) + fender(x)) for x in places]}
+    )
+    edges = [upper, across(views), across(views, "ahead")]
+    step, concerns, _ = measure(views, hood(views, depths=edges))
+    assert step.lines[0].unchecked == pytest.approx(1, abs=0.05)
+    assert ("side_view_only", "inside") in reasons(concerns)  # No picture shows that it is wrong.
+    front = views[2].picture.copy()  # A line across the middle of the hood.
+    y, z = grid(520, 380, 250)
+    front[(abs(z - surface(325, y)) < 3) & (abs(y) < 300)] = 0.2
+    views[2] = replace(views[2], picture=front)
+    points = [pixels(views, "front", y, surface(325, y)) for y in np.linspace(-295, 295, 9)]
+    middle = DepthLine(side="inside", view="front", points=points, depth_mm=(320, 330))
+    for lines in ([*edges, middle], [middle, *edges]):
+        step, concerns, _ = measure(views, hood(views, depths=lines))
+        away, errors = heights(step)
+        assert abs(away).max() < 15
+        assert (abs(away) < 2 * errors).mean() > 0.95
+        assert step.open == "conflict"
+        assert step.lines[0].unchecked == pytest.approx(0.5, abs=0.05)
+        assert ("side_view_only", "inside") not in reasons(concerns)
 
 
 def test_a_line_across_the_hood_may_lie_at_a_stated_place():

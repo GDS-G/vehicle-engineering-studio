@@ -327,9 +327,12 @@ difference beyond the errors is named. A side view shows the highest place acros
 panel alone. A line across the panel in an end view gives it where the line lies, which the mark has to say. The side view
 gives only the change from there, and two lines also give a crown that changes along the panel. Comparing the ranges of both
 views instead left a fender 60 mm above the hood unnamed, because the hood slopes by more than that.
-Of 198 invented hoods with tapered sides, bowed edges, a changing crown and in part a fender above them, all 100 with two
-lines were within 10 mm. Of the 98 with one line 57 were; in 40 others at least 95 % of the points were within twice their
-stated error, and the last one was named. All 222 side ends marked past the corner were within 8 mm. Of 174 marked short of
+All lines count, each between its neighbours. Far from any line the height rests on the side view alone, and no picture can
+tell a fender there from the panel. So that is always named (`side_view_only`), not only when something looks wrong.
+Of 237 invented hoods with tapered sides, bowed edges, a changing crown and in part a fender above them, also one that rises
+only between the edges, all 84 with lines at both edges and in the middle were within 10 mm. With fewer lines 66 of 153
+were; in 59 others at least 95 % of the points were within twice their stated error, and the other 28 were named.
+In an earlier run with the same ends, all 222 side ends marked past the corner were within 8 mm. Of 174 marked short of
 it 20 were not, 7 of them unnamed.
 
 ### Cut corners, and which edge is meant

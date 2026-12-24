@@ -17,6 +17,9 @@ SPOTS = 48  # Points along a line.
 # How far the crown of a panel may differ at its other end (one standard deviation): by this share
 # of the crown itself, and of the distance from its highest place.
 CROWN, FLANK = 0.5, 0.04
+# The same for something beside the panel that the side view shows instead of it, such as a fender
+# over the wheel: share of the distance from the nearest lines across the panel.
+BESIDE = 0.04
 INSET = 0.05  # Share of the width at each end of an edge that is left out.
 
 
@@ -92,14 +95,13 @@ def across_panel(outline, surfaces, slack: dict) -> tuple[list[result.StepLine],
             continue
         above = min(above, key=lambda s: s.error_mm)
         lines = sorted(lines, key=lambda s: sum(s.at_mm))
-        lines = [lines[0], lines[-1]] if len(lines) > 1 else lines
         along, heights = np.array(above.profile).T
         x, y = spots.T
         room = slack[above.view]
         missing = (x < along[0] - room) | (x > along[-1] + room)
         for low, high in above.steep:
             missing |= (x > low) & (x < high)
-        places, lower, doubts, offs, covered = [], [], [], [], []
+        places, lower, doubts, covered, spans, wrong = [], [], [], [], [], []
         for line in lines:
             across, level = np.array(line.profile).T
 
@@ -112,7 +114,10 @@ def across_panel(outline, surfaces, slack: dict) -> tuple[list[result.StepLine],
             below = level - np.interp(place(across), along, heights)
             top = int(below.argmax())
             off = float(below[top])
-            clash |= abs(off) > SAME * np.hypot(above.error_mm, line.error_mm)
+            # A place that is only known as a range makes the comparison less exact.
+            span = 0.0 if line.at else np.ptp(np.interp(line.at_mm, along, heights)) / 12**0.5
+            spans.append(np.hypot(line.error_mm, span))
+            clash |= abs(off) > SAME * np.hypot(above.error_mm, spans[-1])
             fit = np.polynomial.Polynomial.fit(across, below, min(len(across) - 1, 2))
             near = np.clip(y, across[0], across[-1])
             beyond = fit(y) - fit(near)  # The panel may be wider elsewhere.
@@ -120,21 +125,29 @@ def across_panel(outline, surfaces, slack: dict) -> tuple[list[result.StepLine],
             lower.append(np.interp(near, across, below) + beyond)
             crown = off - np.interp(near, across, below)
             doubts.append(CROWN * crown + FLANK * abs(y - across[top]) + abs(beyond))
-            offs.append(abs(off))
+            wrong.append(abs(off))
             covered.append(abs(y - near) <= slack[line.view])
         length = max(np.ptp(x), 1e-6)
-        if len(lines) == 1:
-            share = np.minimum(abs(x - places[0]) / length, 1)
-            drop, grows = lower[0], share * (doubts[0] + offs[0])
-        else:
-            part = (x - places[0]) / np.maximum(places[1] - places[0], 1e-6)
-            part = np.clip(part, 0, 1)
-            drop = (1 - part) * lower[0] + part * lower[1]
-            grows = part * (1 - part) * (np.maximum(*doubts) + max(offs))
+        doubts = [d + o for d, o in zip(doubts, wrong, strict=True)]
+        # Beyond the first and the last line the panel keeps its distance to the side view.
+        drop = np.where(x < places[0], lower[0], lower[-1])
+        share = np.where(x < places[0], places[0] - x, np.maximum(x - places[-1], 0)) / length
+        share = np.clip(share, 0, 1)
+        grows = share * (np.where(x < places[0], doubts[0], doubts[-1]) + BESIDE * length)
+        for k in range(len(lines) - 1):
+            gap = np.maximum(places[k + 1] - places[k], 1e-6)
+            part = (x - places[k]) / gap
+            here = (part >= 0) & (part <= 1)
+            between = (1 - part) * lower[k] + part * lower[k + 1]
+            doubt = np.hypot(np.maximum(doubts[k], doubts[k + 1]) / 2, 2 * BESIDE * gap)
+            drop = np.where(here, between, drop)
+            grows = np.where(here, part * (1 - part) * doubt, grows)
+        middles = [sum(line.at_mm) / 2 for line in lines]
+        gaps = np.diff([min(x.min(), middles[0]), *middles, max(x.max(), middles[-1])])
         known = ~missing & np.any(covered, axis=0)
         if not known.any():
             continue
-        error = np.hypot(above.error_mm, max(s.error_mm for s in lines))
+        error = np.hypot(above.error_mm, max(spans))
         points = np.column_stack([x, y, np.interp(x, along, heights) + drop])
         found.append(
             result.StepLine(
@@ -144,6 +157,7 @@ def across_panel(outline, surfaces, slack: dict) -> tuple[list[result.StepLine],
                 errors_mm=np.hypot(error, grows)[known].tolist(),
                 corner_mm=float(grows[known].max()),
                 covers=float(known.mean()),
+                unchecked=float(min(gaps.max() / length, 1)),
             )
         )
     return found, bool(clash)

@@ -588,11 +588,14 @@ def crossing(one: result.StepSurface, two: result.StepSurface) -> bool:
     return {one.along, two.along} == {"x", "y"}
 
 
+ANOTHER = 20  # Millimetres between two lines across a panel that are not the same one.
+
+
 def apart(one: result.StepSurface, two: result.StepSurface) -> bool:
     """Whether they are lines across a panel at different places along the vehicle."""
     if one.at_mm is None or two.at_mm is None:
         return False
-    return max(one.at_mm[0], two.at_mm[0]) > min(one.at_mm[1], two.at_mm[1])
+    return abs(sum(one.at_mm) - sum(two.at_mm)) / 2 > ANOTHER
 
 
 def ranked(surfaces: list[result.StepSurface], clear: list) -> list[result.StepSurface]:

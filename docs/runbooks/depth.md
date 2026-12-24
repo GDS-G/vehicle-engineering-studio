@@ -182,7 +182,9 @@ front view shows how far the outline reaches to the sides, or a side view how fa
   panel from side to side. `lines` then holds the outline in three directions.
 - Each line across needs its place: `"at": "behind"` for the rear edge of the outline, `"at": "ahead"` for its front edge,
   or `depth_mm` with the X between which it lies.
-- **Mark both edges, if they are visible.** Between them the crown changes evenly. With only one, the crown is taken to
+- **Mark both edges, and a line between them if one is visible.** Between the lines the crown changes evenly. Far from any
+  line the height rests on the side view alone. A fender that rises only there, as over a wheel, makes the panel too high
+  and no picture tells it, so `side_view_only` is in `concerns` if more than 60 % of the length has no line. With only one, the crown is taken to
   be the same everywhere; the error grows with the distance from the line, and above 10 mm `corner` is in `concerns`.
 - Where a line across lies, its height counts. The side view only says how the height changes from there, because it shows
   the highest place across, which may be a fender. If the two differ there by more than their errors, that is a `conflict`.
