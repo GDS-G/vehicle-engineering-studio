@@ -1,4 +1,4 @@
-import { filesOf, progressOf, readReport, verdict } from './useBuild';
+import { filesOf, progressOf, readReport, resultOf, verdict } from './useBuild';
 import { describe, expect, it, test } from 'vitest';
 import { jobBody, type JobData } from './api';
 import { longerLimit, readRecipe } from './useJobs';
@@ -83,6 +83,37 @@ describe('the report of a build', () => {
       'Built, 1 part failed, 1 part was not built.',
     );
     expect(verdict(job('fail'), readReport(good)).words).toBe('Built, but a check failed.');
+  });
+
+  it('takes the checks of a part from the whole list when the part only counts them', () => {
+    // As the generator writes it: each part has a number, and every check stands in the list of the report.
+    const checks = [
+      { sentence: 'No tunnel', part: 'b', result: 'not_measured' },
+      { sentence: 'Length', part: 'a', result: 'pass' },
+      { sentence: 'No overlap', part: null, result: 'pass' },
+      { sentence: 'Of another part', part: 'z', result: 'pass' },
+    ];
+    const report = readReport({ result: 'incomplete', parts: [{ ...part, checks: 1 }, { ...part, name: 'b', result: 'incomplete', checks: 1 }], checks });
+    expect(report.parts.map((p) => [p.checks.map((c) => c.sentence), resultOf(p)])).toEqual([
+      [['Length'], 'pass'],
+      [['No tunnel'], 'incomplete'],
+    ]);
+    expect(report.checks.map((c) => c.sentence)).toEqual(['No overlap', 'Of another part']);
+    const failed = readReport({ ...good, parts: [{ ...part, checks: 1 }], checks: [{ sentence: 'x', part: 'a', result: 'fail' }] });
+    expect(verdict(job('pass'), failed).words).toBe('Built, 1 check failed.');
+  });
+
+  it('says once what counts for several parts, and how much a shortened list leaves out', () => {
+    const same = { sentence: 'Roof width assumed' };
+    const report = readReport({
+      ...{ assumptions: [{ ...same, part: 'frame' }, { ...same, part: 'body' }, { ...same, part: 'body' }] },
+      ...{ missing: [{ sentence: 'a', part: 'x' }], left_out: [{ sentence: 'a', part: 'x' }, { sentence: 'b', part: 'x' }] },
+      ...{ concerns: [{ title: 't' }], shortened: { concerns: 2, checks: 0, changed: 'x' } },
+    });
+    expect(report.lists.assumptions.map((i) => i.part)).toEqual(['frame, body']);
+    expect(report.lists.left_out.map((i) => i.sentence)).toEqual(['b']);
+    expect(report.shortened).toEqual({ concerns: 2 });
+    expect(verdict(job('pass'), report).words).toContain('3 ');
   });
 
   it('counts concerns, reads what it can of them, and still says passed', () => {
