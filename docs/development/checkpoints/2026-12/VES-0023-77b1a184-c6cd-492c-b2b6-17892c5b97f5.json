@@ -1,0 +1,53 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 209 merged. PR 204 at 1038663 and PR 208 at 041c122 pass once CI is green. PR 210 at 0debf05 is not passed yet (R210-1)."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr204-review.md",
+    "docs/reviews/VES-0023-pr208-review.md",
+    "docs/reviews/VES-0023-pr210-review.md"
+  ],
+  "tests": [
+    {
+      "command": "playwright: 81 passed, 1 skipped at 5e34622; build and first steps (15) at 1038663",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest of the rules store, drawings, backup, MCP and buildrules (209) at 041c122",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/buildrules (74) at 0debf05",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "S1 and S2 on a door of the generated sample car at 0debf05: straight edges reported as dented",
+      "result": "fail",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Retest PR 210 at its next head",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "77b1a184-c6cd-492c-b2b6-17892c5b97f5",
+  "timestamp_utc": "2026-12-24T19:29:28.729997+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "775d097f14ba5e4ff38913f89cc1ef7e6e114589",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
