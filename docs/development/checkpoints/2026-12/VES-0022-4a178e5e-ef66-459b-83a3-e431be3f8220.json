@@ -1,0 +1,59 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "Finding R210-1: a straight edge counted as dented. Dents of an outline are now measured along the cut wall instead of in the skin, where a straight cut through a leaning crowned skin is really bent. A single kink between straight pieces counts only as a kink. Limits and contract unchanged. claude/cad/parent at 9b9bae0 is the base.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad/test_cad_fit.py (Linux, before the kink change)",
+      "evidence": "56 passed"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad/test_cad_fit.py -k kink (Linux, final code)",
+      "evidence": "1 passed; it fails without the change"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run python tools/check_contracts.py",
+      "evidence": "The snapshot matches the implementation."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "uv run pytest (Linux, whole suite)",
+      "evidence": "Still running when this checkpoint was written."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "Without a wall at the stated depth, as in a sheet measured deeper than it is thick, bends are still measured in the skin.",
+    "Doors cut along traced lines keep kinks of up to 10 degrees, because those lines are cut in straight pieces; that belongs to the generator."
+  ],
+  "next_action": "VES_CAD_Kernel: read the whole suite's result, then open the pull request into claude/cad/parent for VES_Foundation_Review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "4a178e5e-ef66-459b-83a3-e431be3f8220",
+  "timestamp_utc": "2026-12-24T19:53:10.293718+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "34560481731fd576f36b7f53716822917921ef0e",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
