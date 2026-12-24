@@ -132,6 +132,36 @@ test('a build with a failed check is shown part by part, and never as passed', a
   await expect(banner(page)).toHaveCount(0);
 });
 
+test('a finished vehicle appears by itself in an empty view, once', async ({ page }) => {
+  await page.setViewportSize({ width: 1040, height: 740 });
+  const conflicts = Array.from({ length: 30 }, (_, i) => ({ sentence: `Two inputs differ, number ${i}`, field: 'length_mm' }));
+  const service = await fake(page, { checks: 'pass', check: { conflicts } });
+  await page.route('**/v1/projects?limit=*', (route) => route.fulfill({ json: [] }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open a sample car' }).click();
+  const start = page.locator('.start');
+  await start.getByRole('button', { name: 'Go to Build' }).click();
+  await page.getByRole('button', { name: 'Build revision 8' }).click();
+  await expect(start.getByRole('heading')).toHaveText('The vehicle is being built');
+  // The long list scrolls in its panel, and never makes the page itself longer.
+  expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeLessThanOrEqual(0);
+  const whole = REPORT.parts.slice(0, 2).map((part) => ({ ...part, result: 'pass', checks: [REPORT.checks[0]] }));
+  service.finish({ report: { ...REPORT, result: 'pass', left_out: [], parts: whole } });
+  // It appears without a press, because the view was empty.
+  await expect(banner(page)).toContainText('Build of revision 8.');
+  await expect(banner(page)).toContainText('Built, and its checks passed.');
+  await expect(start).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Build result' }).getByText('Built, and its checks passed.')).toBeInViewport();
+
+  await banner(page).getByRole('button', { name: 'Show project' }).click();
+  await expect(start.getByRole('heading')).toHaveText('The vehicle is built');
+  await expect(start).toContainText('Revision 8, PRELIMINARY TEST. Built, and its checks passed.');
+  await page.waitForTimeout(2500); // The list of jobs is read again. The project stays in the view.
+  await expect(banner(page)).toHaveCount(0);
+  await start.getByRole('button', { name: 'Show the vehicle' }).click();
+  await expect(banner(page)).toBeVisible();
+});
+
 test('a report in the form of the generator is read part by part', async ({ page }) => {
   const service = await fake(page, { checks: 'incomplete' });
   const panel = await open(page, 'Counted');

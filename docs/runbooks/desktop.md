@@ -50,7 +50,8 @@ at once. If an answer is lost, pressing it again goes on where it stopped and ma
 The sizes of the sample are sent last. A sample that was not finished has none, so it cannot be built.
 
 A project without parts points to its next step: the sizes if it has only outlines, the side view if it has only
-sizes, and the **Build** tab after that.
+sizes, and the **Build** tab after that. While the vehicle is built, the view says so. The finished vehicle then appears
+by itself, if the view is still empty. Otherwise press **Show in view** in the Build tab.
 
 ## Keys
 

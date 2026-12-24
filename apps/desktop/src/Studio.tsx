@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { Hold } from './App';
+import { NextBuild } from './BuildPanel';
 import { Dock, type Tab } from './Dock';
 import {
   flatten,
@@ -27,11 +28,6 @@ import { drawn as drawnLine, extrasOf, sameStored, undoKey, useExtras, useOutlin
 import { draftValue, useProject } from './useProject';
 import { Viewport } from './Viewport';
 
-const NEXT = {
-  sizes: 'Next: set the sizes',
-  side: 'Next: trace the side view',
-  nothing: 'Next: build the vehicle',
-};
 const VIEWS: [View, string, string][] = [
   ['iso', 'Iso', '0'],
   ['front', 'Front', '1'],
@@ -700,52 +696,50 @@ export function Studio({ projectId, hold, onClose }: Props) {
         </div>
         {instances.length === 0 && !past && !drawn && !tracedLine && !built && (
           <div className="start">
-            <h2>
-              {state.loading ? 'Loading the synthetic sample' : begun ? NEXT[missing ?? 'nothing'] : 'This project has no parts yet'}
-            </h2>
-            {state.loading && state.busy ? (
-              <>
-                <progress max={state.loading.total} value={state.loading.done} aria-label="Sample commands sent" />
-                <p>
-                  {state.loading.done} of {state.loading.total} commands sent
-                </p>
-              </>
-            ) : begun && missing && !state.loading ? (
-              <>
-                <p>
-                  {missing === 'sizes'
-                    ? 'A build fits the outlines to the sizes of the vehicle. Type the ones you know.'
-                    : 'A body needs the outline of the side view. Load a drawing of the side, place it, and mark the outline on it.'}
-                </p>
-                <button className="primary" onClick={() => goTo(missing === 'sizes' ? 'length_mm' : 'outline:side')}>
-                  {missing === 'sizes' ? 'Set sizes' : 'Open the side view'}
-                </button>
-              </>
-            ) : begun && !state.loading ? (
-              <>
-                <p>
-                  This project has sizes or outlines. The Build tab says what is still missing, and builds the vehicle
-                  body.
-                </p>
-                <button
-                  className="primary"
-                  onClick={() => {
+            {begun && !state.loading ? (
+              missing ? (
+                <>
+                  <h2>{missing === 'sizes' ? 'Next: set the sizes' : 'Next: trace the side view'}</h2>
+                  <p>
+                    {missing === 'sizes'
+                      ? 'A build fits the outlines to the sizes of the vehicle. Type the ones you know.'
+                      : 'A body needs the outline of the side view. Load a drawing of the side, place it, and mark the outline on it.'}
+                  </p>
+                  <button className="primary" onClick={() => goTo(missing === 'sizes' ? 'length_mm' : 'outline:side')}>
+                    {missing === 'sizes' ? 'Set sizes' : 'Open the side view'}
+                  </button>
+                </>
+              ) : (
+                <NextBuild
+                  state={state}
+                  build={build}
+                  onBuild={() => {
                     setTab('build');
                     document.getElementById('tab-build')?.focus();
                   }}
-                >
-                  Go to Build
-                </button>
-              </>
+                />
+              )
             ) : (
               <>
-                <p>
-                  The synthetic sample is a set of made-up boxes for trying the studio. It is not a vehicle
-                  design. Each part, joint and connection is saved as its own revision.
-                </p>
-                <button className="primary" onClick={() => void state.loadSample()} disabled={state.busy}>
-                  Load synthetic sample
-                </button>
+                <h2>{state.loading ? 'Loading the synthetic sample' : 'This project has no parts yet'}</h2>
+                {state.loading && state.busy ? (
+                  <>
+                    <progress max={state.loading.total} value={state.loading.done} aria-label="Sample commands sent" />
+                    <p>
+                      {state.loading.done} of {state.loading.total} commands sent
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      The synthetic sample is a set of made-up boxes for trying the studio. It is not a vehicle
+                      design. Each part, joint and connection is saved as its own revision.
+                    </p>
+                    <button className="primary" onClick={() => void state.loadSample()} disabled={state.busy}>
+                      Load synthetic sample
+                    </button>
+                  </>
+                )}
               </>
             )}
           </div>
