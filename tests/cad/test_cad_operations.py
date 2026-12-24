@@ -1118,6 +1118,23 @@ def bead(*segments, target="skin", at=(0, 850, 850), turn=(H, 0, 0, H), **change
     }
 
 
+def crease_line(*segments, target="skin", at=(0, 850, 850), **changes) -> dict:
+    """A crease 5 mm deep in the left side of a body, hollow on the upper side of the line."""
+    return {
+        "op": "crease_line",
+        "id": "crease",
+        "target": target,
+        "line": {"start": (-140, 0), "segments": segments or [{"kind": "line", "to": (140, 0)}]},
+        "placement": {"translation_mm": at, "rotation_xyzw": (H, 0, 0, H)},
+        "side": "right",
+        "depth": 5,
+        "steep_width": 15,
+        "run_out_width": 40,
+        "fade_length": 60,
+        **changes,
+    }
+
+
 def bead_volume(length, width=24, height=5, wall=PI / 3) -> float:
     def area(z):
         w = width - 2 * z / math.tan(wall)
@@ -2736,3 +2753,150 @@ def test_wrong_boolean_is_tried_again_and_the_report_says_so(op, monkeypatch):
     with pytest.raises(CadError) as refused:
         solids(*steps)
     assert refused.value.code == "boolean_mismatch"
+
+
+FLAT = {"at": (0, 60, 0)}
+
+
+def evaluate_with_notes(*steps):
+    from ves.cad.kernel import evaluate
+
+    notes = {}
+    return evaluate(load_recipe(recipe(*steps)), notes), notes
+
+
+def depth_at(part, x, z, face=50) -> float:
+    """How far the skin lies below the flat face at y = 50, looking straight in."""
+    from build123d import Axis
+
+    hits = part.find_intersection_points(Axis((x, 500, z), (0, -1, 0)))
+    return face - max(point.Y for point, _ in hits)
+
+
+def test_crease_line_on_a_flat_face_has_the_stated_shape():
+    block = box("skin", (400, 100, 200), (0, 0, -100))
+    (part,), notes = evaluate_with_notes(block, crease_line(**FLAT))
+
+    def size(at):
+        near = min(1.0, at / 60)
+        return 0.01 + 0.99 * math.sin(PI / 2 * near)
+
+    # Every section is a triangle, 55 mm wide and 5 mm deep times the size there.
+    ends = simpson(lambda at: 55 * 5 / 2 * size(at) ** 2, 0, 60)
+    taken = 2 * ends + (280 - 120) * 55 * 5 / 2
+    assert 400 * 100 * 200 - part.volume == pytest.approx(taken, rel=0.01)
+    (crease,) = notes["crease_lines"]
+    assert crease["step"] == "crease" and crease["length_mm"] == pytest.approx(280)
+    assert crease["deepest_mm"] == pytest.approx(5, abs=0.15)
+    for (x, z), depth in {(0, 15): 5, (0, 35): 2.5, (0, -3): 0, (0, 60): 0, (139, 3): 0}.items():
+        assert depth_at(part, x, z) == pytest.approx(depth, abs=0.2)
+
+
+def test_crease_line_can_lie_on_the_left_and_have_a_round_bottom():
+    block = box("skin", (400, 100, 200), (0, 0, -100))
+    (part,), _ = evaluate_with_notes(block, crease_line(side="left", bottom_radius=20, **FLAT))
+    assert depth_at(part, 0, -15) == pytest.approx(5, abs=0.2)
+    assert depth_at(part, 0, 15) == pytest.approx(0, abs=1e-6)
+    # A round of 20 mm rises by 3 * 3 / 2 / 20 mm on 3 mm. Between sharp walls it would be 0.69.
+    rise = depth_at(part, 0, -15) - (depth_at(part, 0, -12) + depth_at(part, 0, -18)) / 2
+    assert rise == pytest.approx(0.225, abs=0.05)
+
+
+@pytest.mark.parametrize(("turn", "side"), [(35, "left"), (35, "right"), (0, "right")])
+def test_crease_line_keeps_its_depth_where_the_skin_beside_it_is_curved(turn, side):
+    """Beside a shoulder the flank turns away or is a little hollow. The depth counts from there."""
+
+    def out(z):
+        if not turn:
+            return 50 - 3 * math.exp(-(((z - 20) / 25) ** 2))
+        slope = math.tan(math.radians(turn))
+        return 50 - slope * (max(0, z + 40) ** 2 / 160 if z < 40 else z)
+
+    heights = [-100, -80, -60, -40, -20, 0, 20, 40, 60, 80, 100]
+    curve = {"kind": "spline", "through": [(out(z), z) for z in heights[1:-1]]}
+    rest = [(-90, 100), (-90, -100), (out(-100), -100)]
+    segments = [{**curve, "to": (out(100), 100)}, *({"kind": "line", "to": at} for at in rest)]
+    skin = {
+        "op": "extrude",
+        "id": "skin",
+        "profile": {"kind": "curve", "start": rest[-1], "segments": segments},
+        "distance": 400,
+        "placement": {"translation_mm": (-200, 0, 0), "rotation_xyzw": (0.5, 0.5, 0.5, 0.5)},
+    }
+    line = crease_line(side=side, depth=6, run_out_width=60, **FLAT)
+    (before,), _ = evaluate_with_notes(skin)
+    (part,), notes = evaluate_with_notes(skin, line)
+    way = 1 if side == "right" else -1
+    for across, depth in {15: 6, 30: 4.5, 45: 3, 60: 1.5}.items():
+        z = way * across
+        found = depth_at(part, 0, z) - depth_at(before, 0, z)
+        assert found == pytest.approx(depth, abs=0.2)
+    assert notes["crease_lines"][0]["follows_skin"]
+
+
+@pytest.mark.parametrize("bend", [0.5, 5])
+def test_crease_line_crosses_a_line_where_the_skin_bends_a_little(bend):
+    """At a small angle to that line, other tools were cut wrongly without an error."""
+    lean = 100 * math.tan(math.radians(bend))
+    ridge = [(-50, -100), (50 - lean, -100), (50, 0), (50 - lean, 100), (-50, 100)]
+    skin = {
+        "op": "extrude",
+        "id": "skin",
+        "profile": {"kind": "polygon", "points": ridge},
+        "distance": 400,
+        "placement": {"translation_mm": (-200, 0, 0), "rotation_xyzw": (0.5, 0.5, 0.5, 0.5)},
+    }
+    line = crease_line({"kind": "line", "to": (140, 10)}, **FLAT)
+    line["line"]["start"] = (-140, -10)
+    (part,), notes = evaluate_with_notes(skin, line)
+    assert part.is_valid
+    (crease,) = notes["crease_lines"]
+    assert 4.8 < crease["deepest_mm"] < 6.45
+    # Where the walls are straight the hollow is wrong beside its bottom, and the report says so.
+    from build123d import Vector
+
+    way, errors = Vector(140, 10).normalized(), []
+    for along in range(-75, 76, 15):
+        for across in range(1, 55, 3):
+            x, z = along * way.X - across * way.Y, along * way.Y + across * way.X
+            stated = 5 * (across / 15 if across < 15 else (55 - across) / 40)
+            skin_at = 50 - abs(z) * lean / 100
+            errors.append(abs(depth_at(part, x, z, skin_at) - stated))
+    assert max(errors) == pytest.approx(crease["largest_error_mm"], abs=0.25)
+    assert crease["follows_skin"] == (crease["largest_error_mm"] < 0.25)
+
+
+def test_crease_line_that_does_not_fit_names_the_cause():
+    block = box("skin", (400, 100, 200), (0, 0, -100))
+    for text, changes in {
+        "reaches past the edge of the part or into an opening": {"run_out_width": 200},
+        "fade_length must be at most 140.0 mm": {"fade_length": 150},
+        "goes through the part": {"depth": 101},
+        "bottom radius must be below": {"bottom_radius": 500},
+    }.items():
+        assert text in fails("invalid_crease", block, crease_line(**{**FLAT, **changes}))
+    bend = {"kind": "arc", "through": (0, 20), "to": (30, 0)}
+    tight = crease_line(bend, side="left", fade_length=20, **FLAT)
+    tight["line"]["start"] = (-30, 0)
+    assert "bends towards the hollow" in fails("invalid_crease", block, tight)
+    corner = [{"kind": "line", "to": (0, 0)}, {"kind": "line", "to": (140, 40)}]
+    assert "has a corner" in fails("invalid_crease", block, crease_line(*corner, **FLAT))
+
+
+def test_crease_line_is_built_another_way_if_a_result_fails(monkeypatch):
+    from ves.cad import kernel
+
+    block, tried, build = box("skin", (400, 100, 200), (0, 0, -100)), [], kernel._crease_tool
+
+    def fails_first(crease, count):
+        tried.append((count, crease.tip, crease.follows))
+        if len(tried) < 3:
+            raise CadError("invalid_crease", f"number {len(tried)}")
+        return build(crease, count)
+
+    monkeypatch.setattr(kernel, "_crease_tool", fails_first)
+    assert len(solids(block, crease_line(**FLAT))) == 1
+    assert tuple(tried) == kernel.CREASE_TRIES[:3]
+    monkeypatch.setattr(kernel, "CREASE_TRIES", kernel.CREASE_TRIES[:2])
+    tried.clear()
+    assert "number 1" in fails("invalid_crease", block, crease_line(**FLAT))

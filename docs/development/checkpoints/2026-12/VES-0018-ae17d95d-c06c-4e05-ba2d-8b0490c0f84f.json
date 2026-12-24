@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0018",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "PR 182 is merged into claude/cad/parent as 3971eee77d9abc82c3e5e6f5fb916249ae6133f6.",
+    "The CAD kernel can add creases (ribs and grooves) along lines on a surface."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base fe35b3794aeadc456ba4b6739d746cb2efd64898",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "Some straight ribs report a self-intersection that is not there; rounded crease edges follow later."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "ae17d95d-c06c-4e05-ba2d-8b0490c0f84f",
+  "timestamp_utc": "2026-12-24T16:44:19.579760+00:00",
+  "branch": "claude/cad/parent",
+  "source_sha": "1073c0bb7d4fc3c05fe51de8154bc709ba130f45",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

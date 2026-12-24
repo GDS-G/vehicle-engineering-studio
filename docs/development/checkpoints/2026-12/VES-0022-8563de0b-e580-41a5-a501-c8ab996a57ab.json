@@ -1,0 +1,55 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "The step for body creases is ready for review. The lead's second trial on the pilot body made all four lines with follows_skin true, 0.03 to 0.22 mm deeper than asked. claude/cad/parent at 67e145a is merged in (register and one checkpoint only). contracts/foundation-v1.json is not regenerated, by agreement: it waits for PR 177, so check_contracts fails in CI until then.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests (Linux, whole suite, at 83847df)",
+      "evidence": "1260 passed, 52 skipped in 61 min"
+    },
+    {
+      "result": "fail",
+      "exit_code": 1,
+      "command": "uv run python tools/check_contracts.py",
+      "evidence": "Contract drift, expected until the snapshot is regenerated."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local: random creases on five invented skins",
+      "evidence": "240 of 240 passed all checks."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "Where the crease crosses a line at which the skin bends it can be up to a quarter deeper than stated; the report gives the depth.",
+    "Crossing a line of 23 degrees or more is refused.",
+    "Rounding the edge at the line afterwards has not been tried.",
+    "All skins tried with this version are invented."
+  ],
+  "next_action": "Review of the pull request; after PR 177 merges and the contract file is moved to VES-0022, regenerate it as the last commit.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "8563de0b-e580-41a5-a501-c8ab996a57ab",
+  "timestamp_utc": "2026-12-24T12:29:05.832136+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "3278b8dda56433c303e1019418f63107a89fee61",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

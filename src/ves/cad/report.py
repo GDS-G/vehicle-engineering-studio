@@ -22,6 +22,7 @@ TOLERANCES = {
 }
 
 Positive = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+NonNegative = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 Count = Annotated[int, Field(ge=1, strict=True)]
 
 
@@ -97,6 +98,22 @@ class BeadShape(Contract):
     steepest_slant_rad: Annotated[float, Field(ge=0, le=math.pi / 2)]
 
 
+class CreaseLineShape(Contract):
+    """deepest_mm is the most that the hollow takes away, measured straight in.
+
+    follows_skin is false where the hollow crosses a line at which the skin bends. Its walls are
+    straight there, and beside its bottom it can be several mm deeper or shallower than stated.
+    largest_error_mm is the most by which it is, at the places measured.
+    """
+
+    step: str
+    depth_mm: Positive
+    deepest_mm: Positive
+    largest_error_mm: NonNegative
+    length_mm: Positive
+    follows_skin: bool
+
+
 class CreaseRadius(Contract):
     """The sharpest radius found along a crease that a loft builds from `corner` segments.
 
@@ -134,6 +151,7 @@ class CadReport(Contract):
     recesses: list[RecessDepth] = Field(default_factory=list)
     creases: list[CreaseRadius] = Field(default_factory=list)
     beads: list[BeadShape] = Field(default_factory=list)
+    crease_lines: list[CreaseLineShape] = Field(default_factory=list)
     # Steps that needed a second try.
     retries: list[BooleanRetry] = Field(default_factory=list)
     artifacts: Annotated[list[Artifact], Field(min_length=2, max_length=2)]
