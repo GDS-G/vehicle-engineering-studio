@@ -820,7 +820,6 @@
         ".github/workflows/foundation.yml",
         ".github/workflows/toolchain.yml",
         ".github/workflows/desktop.yml",
-        ".github/workflows/blender.yml",
         "codex.md",
         "CLAUDE.md",
         "pyproject.toml",
@@ -888,7 +887,8 @@
       ],
       "integrates": [
         "VES-0013",
-        "VES-0028"
+        "VES-0028",
+        "VES-0040"
       ],
       "active_claim": true,
       "claim_id": "CLAIM-VES-0016-CLAUDE-2026-12-23",
@@ -1643,6 +1643,8 @@
       "active_claim": true,
       "claim_id": "CLAIM-VES-0035-CLAUDE-2026-12-23",
       "permitted_paths": [
+        "apps/desktop/src/FirstSteps.tsx",
+        "apps/desktop/src/sampleCar.json",
         "apps/desktop/src/outline.ts",
         "apps/desktop/src/outline.test.ts",
         "apps/desktop/src/OutlinePanel.tsx",
@@ -1736,7 +1738,9 @@
         "docs/runbooks/operators.md",
         "src/ves/drawings.py",
         "tests/test_drawings.py",
-        "docs/adr/011-kept-drawings.md"
+        "docs/adr/011-kept-drawings.md",
+        "src/ves/rule_store.py",
+        "tests/test_rule_store.py"
       ],
       "protected_paths": [
         "uv.lock",
@@ -1868,6 +1872,45 @@
         "src/ves/"
       ],
       "next_action": "Installer for one Windows user with its own Python and the CAD kernel, tested in CI on a clean path; unsigned, no release."
+    },
+    {
+      "id": "VES-0040",
+      "title": "Quality checks on a whole assembly",
+      "system": "mesh",
+      "milestones": [
+        "M05",
+        "M06"
+      ],
+      "status": "claimed",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/mesh/ves-0040-assembly-quality",
+      "base_branch": "claude/mesh/parent",
+      "base_sha": "fe35b3794aeadc456ba4b6739d746cb2efd64898",
+      "source_sha": "fe35b3794aeadc456ba4b6739d746cb2efd64898",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0028",
+        "VES-0022"
+      ],
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0040-CLAUDE-2026-12-24",
+      "permitted_paths": [
+        "src/ves/mesh/quality.py",
+        "src/ves/mesh/quality_worker.py",
+        "tests/test_assembly_quality.py",
+        "docs/runbooks/assembly-quality.md",
+        ".github/workflows/blender.yml"
+      ],
+      "protected_paths": [
+        "uv.lock",
+        "pyproject.toml",
+        "contracts/",
+        "src/ves/cad/",
+        "src/ves/jobs.py"
+      ],
+      "next_action": "Overlap, floating, hidden, coincident and zero-area concerns for all parts of a build. Concerns never reject a design. Starts after VES-0028 is merged into the mesh parent."
     }
   ]
 }
