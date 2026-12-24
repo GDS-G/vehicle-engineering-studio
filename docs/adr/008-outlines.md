@@ -42,6 +42,8 @@ its version.
 Builds before schema 1.6 could already save a front or rear silhouette, in a project of version 1.3 to
 1.5. Such a project opens as it is, and its stored revisions do not change. The next save gives it 1.6.
 This holds only if nothing else in it needs 1.6.
+A command for such a silhouette that an older client sent as 1.3 and repeats after the update is refused
+and not replayed. Nothing is saved twice.
 
 A stored project is checked again whenever it is read. So a later rule must not refuse outlines that
 an earlier build accepted.
