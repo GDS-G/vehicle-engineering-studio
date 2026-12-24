@@ -319,6 +319,22 @@ on both sides, and the average distance to the mark decides between the two. The
 is rough, but errs to both sides. The outline is named in any case. Of 144 invented cases none is wrong without
 a word; with the mark on the edge none is wrong, with a mark 3 pixels too far out about half still are.
 
+### Outlines in the top view
+
+A hood or a trunk lid shows its shape only from above, but the top view of generated art is the least exact one. So the
+outline takes its shape from there and its ends from the front and the side view, evenly stretched between them, and every
+difference beyond the errors is named. A side view shows the highest place across at each X. That may be a fender, so it cannot give the height of the
+panel alone. A line across the panel in an end view gives it where the line lies, which the mark has to say. The side view
+gives only the change from there, and two lines also give a crown that changes along the panel. Comparing the ranges of both
+views instead left a fender 60 mm above the hood unnamed, because the hood slopes by more than that.
+All lines count, each between its neighbours. Far from any line the height rests on the side view alone, and no picture can
+tell a fender there from the panel. So that is always named (`side_view_only`), not only when something looks wrong.
+Of 237 invented hoods with tapered sides, bowed edges, a changing crown and in part a fender above them, also one that rises
+only between the edges, all 84 with lines at both edges and in the middle were within 10 mm. With fewer lines 66 of 153
+were; in 59 others at least 95 % of the points were within twice their stated error, and the other 28 were named.
+In an earlier run with the same ends, all 222 side ends marked past the corner were within 8 mm. Of 174 marked short of
+it 20 were not, 7 of them unnamed.
+
 ### Cut corners, and which edge is meant
 
 No rule for a faint edge served both a lamp and a door on real art: what the lamp needs took the door off its

@@ -47,7 +47,7 @@ class Request(Contract):
     decisions: Annotated[list[Decision], Field(max_length=2000)] = []
     # With marks, only these are measured. Without them, all closed lines are searched for.
     marks: Annotated[list[Mark], Field(max_length=500)] = []
-    # Steps in side and end pictures, such as door frames and sills.
+    # Steps in side and end pictures, such as door frames and sills, and outlines in the top one.
     steps: Annotated[list[StepMark], Field(max_length=200)] = []
     # Ridges and pressed beads, and where the light comes from in the pictures that show them.
     ridges: Annotated[list[RidgeMark], Field(max_length=300)] = []
@@ -131,7 +131,9 @@ def step_in_view(step: StepMark, pictures: list[PictureFile]) -> StepMark:
                 raise DepthError(f"{step.name} has columns outside the {step.view} view")
             change["only"] = tuple(c - left for c in line.only)
         depths.append(line.model_copy(update=change))
-    return step.model_copy(update={"outline": shift(step.outline, step.view), "depths": depths})
+    ends = [e.model_copy(update={"points": shift(e.points, e.view)}) for e in step.ends]
+    outline = shift(step.outline, step.view)
+    return step.model_copy(update={"outline": outline, "depths": depths, "ends": ends})
 
 
 def line_in_view(line, pictures: list[PictureFile]):
