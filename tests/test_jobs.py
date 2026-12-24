@@ -296,6 +296,81 @@ def test_a_cancelled_job_of_a_dead_service_keeps_nothing(bench):
     assert bench.jobs.get(job.job_id).status == "cancelled" and files(bench) == []
 
 
+def test_a_cancelled_job_keeps_nothing_of_an_earlier_attempt(bench, monkeypatch):
+    """Cancelled in the queue after a crash, or in the attempt that follows the crash."""
+    queued = bench.submit("queued", crash_attempts=5)
+    bench.runner.backoff_s = 60
+    assert bench.runner.step() and files(bench)
+    bench.jobs.cancel(queued.job_id)
+    assert bench.jobs.get(queued.job_id).status == "cancelled" and files(bench) == []
+
+    running = bench.submit("running", crash_attempts=1, seconds=1)
+    bench.runner.backoff_s = 0
+    assert bench.runner.step() and files(bench)
+    watch = bench.runner._watch
+
+    def cancel_first(job, worker):
+        bench.jobs.cancel(running.job_id)
+        return watch(job, worker)
+
+    monkeypatch.setattr(bench.runner, "_watch", cancel_first)
+    assert bench.runner.step()
+    done = bench.jobs.get(running.job_id)
+    assert (done.status, done.attempts) == ("cancelled", 2) and files(bench) == []
+
+
+def test_a_start_deletes_what_a_dead_service_left_without_a_note(bench):
+    """It ended between the commit and the delete. Attempts that failed are kept."""
+    done = bench.submit("done", crash_attempts=1)
+    failed = bench.submit("failed", fail=True)
+    cancelled = bench.submit("cancelled")
+    bench.jobs.cancel(cancelled.job_id)
+    bench.runner.run_until_idle()
+    kept = files(bench)
+    assert {path.relative_to(bench.runner.work).parts[0] for path in kept} == {
+        str(done.job_id),
+        str(failed.job_id),
+    }
+    for job in (done, cancelled):
+        folder = bench.runner.work / str(job.job_id) / "left"
+        folder.mkdir(parents=True)
+        (folder / "request.json").write_text("{}")
+        if job is done:
+            (folder / "result.json").write_text('{"report": {}}')
+    bench.runner.start()
+    bench.runner.stop()
+    assert files(bench) == kept
+
+
+def test_cancel_wins_over_the_time_limit(bench, monkeypatch):
+    job = bench.submit(seconds=60)
+
+    def cancelled_at_the_limit(*_):
+        bench.jobs.cancel(job.job_id)
+        return "timeout"
+
+    monkeypatch.setattr(bench.runner, "_watch", cancelled_at_the_limit)
+    assert bench.runner.step()
+    assert bench.jobs.get(job.job_id).status == "cancelled" and files(bench) == []
+
+
+def test_a_late_worker_whose_folder_is_gone_does_not_stop_the_runner(bench, monkeypatch):
+    job = bench.submit()
+
+    def taken_over(late, worker):
+        worker.wait(20)
+        bench.jobs.cancel(job.job_id)
+        with bench.service._connect() as db:
+            db.execute("UPDATE jobs SET lease_expires=0")
+        assert not JobRunner(bench.service).step()
+        assert not (bench.runner.work / late.job_id / late.lease).exists()
+        return "exited"
+
+    monkeypatch.setattr(bench.runner, "_watch", taken_over)
+    bench.runner.run_until_idle()
+    assert bench.jobs.get(job.job_id).status == "cancelled" and files(bench) == []
+
+
 def test_clean_stop_requeues_without_using_an_attempt(bench):
     job = bench.submit(seconds=60, limits={"max_attempts": 1})
     bench.runner.start()

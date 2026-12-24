@@ -227,6 +227,7 @@ class _JobObject:
             if not (handle := self.kernel.OpenProcess(0x100000 | 0x1000, False, number)):
                 continue
             # The process may have ended just now and its number may belong to another one.
+            inside.value = 0
             self.kernel.IsProcessInJob(handle, self.handle, ctypes.byref(inside))
             if inside.value:
                 found.append(handle)
