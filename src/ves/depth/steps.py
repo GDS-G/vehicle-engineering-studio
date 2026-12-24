@@ -226,10 +226,11 @@ def find_steps(
 def lifted(step: StepMark, picture: Placed, surfaces, points: np.ndarray):
     """Pixels in mm, with heights corrected for the tilt of the view, and what error that leaves.
 
-    Last, whether the step may lie on the side toward the viewer.
+    There is no error if nothing tells of one. Last, whether the step may lie on the side toward
+    the viewer.
     """
     placed = picture.to_mm(points)
-    if not (picture.tilt and picture.tilt.likely):
+    if not (picture.tilt and (picture.tilt.likely or picture.tilt.warning == "shift")):
         return placed, None, False
     axes = ["xyz"[axis] for axis, _ in FRAMES[step.view][:2]]
     sign = FRAMES[step.view][2][1]
@@ -249,7 +250,7 @@ def lifted(step: StepMark, picture: Placed, surfaces, points: np.ndarray):
         placed[:, 1], errors = picture.tilt.settle(shown, low, high)
     near = high is None or picture.tilt.near_side(np.mean(low), np.mean(high))
     error = float(np.sqrt(np.mean(errors**2)))
-    return placed, error, bool(near and picture.tilt.corrected)
+    return placed, error or None, bool(near and picture.tilt.corrected and picture.tilt.far_side)
 
 
 def contains(ring: np.ndarray, points: np.ndarray) -> bool:

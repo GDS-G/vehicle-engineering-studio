@@ -20,7 +20,7 @@ def find_concerns(points: DepthPoints, marks, steps, ridges, fitted) -> list[Con
         top = fitted["top"].fitted
         return written or tuple(sorted(float(v) for v in top.axes[axis].move(top.size[axis])))
 
-    def add(name, kind, view, spots, reason, side=None, preferred=None, along=None):
+    def add(name, kind, view, spots, reason, side=None, preferred=None, along=None, shown=None):
         if not spots:
             return
         picture = fitted[view]
@@ -46,14 +46,18 @@ def find_concerns(points: DepthPoints, marks, steps, ridges, fitted) -> list[Con
                 reason=reason,
                 side=side,
                 possible_mm=None if along is None else possible(along),
+                shown_mm=shown,
                 preferred_view=preferred[0] if preferred else None,
                 preferred_mm=preferred[1] if preferred else None,
             )
         )
 
     def suspected(view):
+        """Why a height that rests on this view alone is not safe."""
         tilt = fitted[view].tilt
-        return bool(tilt and tilt.suspected)
+        if view == "rear":
+            return None if tilt and tilt.checked else "unchecked"
+        return "tilt" if tilt and tilt.suspected else None
 
     def front(pairs):
         """The front view counts where pictures disagree."""
@@ -69,8 +73,9 @@ def find_concerns(points: DepthPoints, marks, steps, ridges, fitted) -> list[Con
         if result.open and result.open != "unmeasured":
             known = [(line.view, line.z_mm) for line in result.lines if line.z_mm is not None]
             preferred = front(known) if result.open == "conflict" else None
-            for view, _ in known:
-                add(mark.name, "mark", view, lines[view].points, result.open, preferred=preferred)
+            for view, z in known:
+                spots, shown = lines[view].points, z if result.open == "conflict" else None
+                add(mark.name, "mark", view, spots, result.open, preferred=preferred, shown=shown)
         for line in result.lines:
             if line.far_side:
                 add(mark.name, "mark", line.view, lines[line.view].points, "far_side")
@@ -112,16 +117,19 @@ def find_concerns(points: DepthPoints, marks, steps, ridges, fitted) -> list[Con
     for tilt in points.tilts:
         for name in tilt.left_out:
             add(name, "mark", tilt.view, rough_lines[name, tilt.view], "tilt")
+    for shift in points.shifts:
+        for name in shift.left_out:
+            add(name, "mark", shift.view, rough_lines[name, shift.view], "unchecked")
     for mark, result in zip(marks, points.marks, strict=True):
         known = [line.view for line in result.lines if line.z_mm is not None]
-        if len(known) == 1 and suspected(known[0]):  # No straight view shows the height.
-            add(mark.name, "mark", known[0], rough_lines[mark.name, known[0]], "tilt")
+        if len(known) == 1 and (reason := suspected(known[0])):  # No other view shows it.
+            add(mark.name, "mark", known[0], rough_lines[mark.name, known[0]], reason)
     for step, result in zip(steps, points.steps, strict=True):
-        if result.outline and suspected(step.view):
-            add(step.name, "step", step.view, step.outline, "tilt")
+        if result.outline and (reason := suspected(step.view)):
+            add(step.name, "step", step.view, step.outline, reason)
     for mark, result in zip(ridges, points.ridges, strict=True):
-        if result.line and suspected(mark.view):
-            add(mark.name, "ridge", mark.view, mark.points, "tilt")
+        if result.line and (reason := suspected(mark.view)):
+            add(mark.name, "ridge", mark.view, mark.points, reason)
     for kind, results in (("step", points.steps), ("ridge", points.ridges)):
         rough = {s.name: (s.view, s.outline) for s in steps}
         rough |= {r.name: (r.view, r.points) for r in ridges} if kind == "ridge" else {}

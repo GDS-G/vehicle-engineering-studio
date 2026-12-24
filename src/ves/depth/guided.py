@@ -18,6 +18,7 @@ from ves.assembly import Contract, Coordinate, Slug, Text
 from . import result
 from .contours import tidy
 from .match import SAME, DepthError, Fitted, fit_views
+from .rear import Shift, find_shift
 from .result import DepthPoints, Name, Range, Side, Sizes
 from .snap import (
     Edges,
@@ -38,6 +39,7 @@ Spot = tuple[Pixels, Pixels]  # Column and row of the picture file.
 # Pixels, one standard deviation: a painted edge has no exact place, and views differ by this much.
 SOFT = 1.5
 OUTLINE = 2.5  # The same for a single point of an outline, which also follows the painted strip.
+UNSURE = 15.0  # Millimetres; a height less certain than this does not check another view.
 SHORTEST = 8.0  # Pixels; a shorter line or outline cannot be told from its surroundings.
 
 
@@ -204,7 +206,7 @@ def straighten(marks, snaps, known: DepthPoints, fitted: dict[str, Placed], stat
     if given and z is None:
         raise DepthError("A stated tilt needs the written height of the vehicle")
     y = known.sizes.y or fitted["top"].fitted.size[1]
-    end = next((v for v in ("front", "rear") if v in fitted and fitted[v].fitted.used), None)
+    end = "front" if "front" in fitted and fitted["front"].fitted.used else None
     for view in ("left", "right"):
         if view not in fitted or not fitted[view].fitted.used or z is None:
             continue
@@ -230,8 +232,61 @@ def straighten(marks, snaps, known: DepthPoints, fitted: dict[str, Placed], stat
         found = tilt.data()
         rest = [n for n in dict.fromkeys(m.name for m in marks) if n in left_out]
         tilts.append(found.model_copy(update={"left_out": found.left_out + rest}))
+    shifts = []
+    if "rear" in fitted and fitted["rear"].fitted.used and z is not None:
+        shift = check_rear(marks, snaps, fitted, z, known)
+        fitted = fitted | {"rear": replace(fitted["rear"], tilt=shift)}
+        shifts.append(shift.data())
     pictures = [p.data() for p in fitted.values()]
-    return known.model_copy(update={"tilts": tilts, "pictures": pictures}), fitted
+    change = {"tilts": tilts, "shifts": shifts, "pictures": pictures}
+    return known.model_copy(update=change), fitted
+
+
+def check_rear(marks, snaps, fitted: dict[str, Placed], z, known) -> Shift:
+    """The rear view against the side views, whose own tilt is corrected, or the front view."""
+    seen, picture = [], fitted["rear"]
+    for mark in marks:
+        lines = {line.view: line for line in mark.lines}
+        snap = snaps.get((mark.name, "rear"))
+        if "rear" not in lines or snap is None or snap.best is None:
+            continue
+        place = depth_range(mark, lines["rear"], snaps, fitted)
+        for view in ("left", "right", "front"):
+            found = snaps.get((mark.name, view)) if view in lines else None
+            if place is None or not (found and found.best):
+                continue
+            if belongs_far(mark, lines[view], snaps, fitted):
+                continue
+            other = fitted[view]
+            near = depth_range(mark, lines[view], snaps, fitted)
+            true = height(other, lines[view], found.best)
+            lean = 0.0
+            if view != "front":  # A side view counts only if it was checked how far it is tilted.
+                if other.tilt is None:
+                    continue
+                value, lean = other.tilt.height(true, *(near or ()))
+                if other.tilt.corrected:
+                    true = float(value)
+                else:
+                    lean = np.hypot(value - true, lean)
+                if lean > UNSURE:
+                    continue
+            half = known.agreement_mm / 2
+            seen.append(
+                Seen(
+                    name=mark.name,
+                    shown=height(picture, lines["rear"], snap.best),
+                    error=float(np.hypot(edge_error(picture, snap.best), half)),
+                    low=place[0],
+                    high=place[1],
+                    along=0.0,
+                    true=true,
+                    true_error=float(np.linalg.norm([edge_error(other, found.best), lean, half])),
+                )
+            )
+            break
+    x = known.sizes.x or fitted["top"].fitted.size[0]
+    return find_shift("rear", seen, z, toward("rear", *x))
 
 
 def compare(view, end, marks, snaps, fitted, z, y, stated, left_out, known) -> Tilt | None:
@@ -272,11 +327,11 @@ def compare(view, end, marks, snaps, fitted, z, y, stated, left_out, known) -> T
 
 
 def depth_range(mark: Mark, line: MarkLine, snaps: dict, fitted: dict) -> tuple | None:
-    """Between which places toward the viewer the edge of a line in a side view lies."""
+    """Between which places toward the viewer the edge of a line in a side or end view lies."""
     if line.depth_mm:
         return toward(line.view, *line.depth_mm)
     axis, found = FRAMES[line.view][2][0], []
-    for name in ("front", "rear", "top"):
+    for name in ("front", "rear", "left", "right", "top"):
         snap = snaps.get((mark.name, name))
         shown = [a for a, _ in FRAMES[name][:2]]
         if snap and snap.best and axis in shown:
@@ -291,7 +346,9 @@ def depth_range(mark: Mark, line: MarkLine, snaps: dict, fitted: dict) -> tuple 
 def belongs_far(mark: Mark, line: MarkLine, snaps: dict, fitted: dict) -> bool:
     """Whether a mark on the near side was found at an outer edge that shows the far side."""
     tilt, snap = fitted[line.view].tilt, snaps.get((mark.name, line.view))
-    if not (tilt and tilt.corrected and snap and snap.best and snap.best.beside_paper):
+    if not (
+        tilt and tilt.far_side and tilt.corrected and snap and snap.best and snap.best.beside_paper
+    ):
         return False
     place = depth_range(mark, line, snaps, fitted)
     picture = fitted[line.view].view.picture
@@ -326,7 +383,8 @@ class Placed:
     fitted: Fitted
     knots: tuple  # For each picture axis: shown and written coordinates, rising.
     stations: list[result.StationFit]
-    tilt: Tilt | None = None  # Of a side view, whether or not it is large enough to matter.
+    # Of a side or rear view, whether or not it is large enough to matter.
+    tilt: Tilt | Shift | None = None
 
     @property
     def view(self) -> View:
@@ -380,7 +438,7 @@ class Placed:
 
     def data(self) -> result.Picture:
         found = warnings(self.view, self.fitted.size)
-        found += ["tilt"] if self.tilt and self.tilt.likely else []
+        found += [self.tilt.warning] if self.tilt and self.tilt.likely else []
         return self.fitted.data().model_copy(update={"stations": self.stations, "warnings": found})
 
 

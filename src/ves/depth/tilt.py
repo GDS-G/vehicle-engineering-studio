@@ -2,7 +2,7 @@
 
 In such a view a thing appears the lower, the nearer it is to the viewer. So the same edge on the
 near and the far side of the vehicle shows at two heights, and a height is right only together with
-the place across the vehicle. The front (or rear) view gives both and is taken as true.
+the place across the vehicle. The front view gives both and is taken as true.
 """
 
 from __future__ import annotations
@@ -27,6 +27,9 @@ FEWEST = 5  # Comparisons behind a tilt that nobody stated.
 LEAN = 1.5  # Standard deviations by which the tilt may move if one mark is left out.
 OUTLIER = 3.0  # Standard deviations.
 ART = 5.0  # Millimetres, one standard deviation: ends of the part are never exact in art.
+# Where the ends of the outline lie, as a share of half the width: usual place and one standard
+# deviation. Tyres and sills reach nearly the full width, but not every part has some.
+LOWER, UPPER = (0.7, 0.3), (0.5, 0.3)
 CENTRAL = 0.1  # Share of the width; what lies nearer to the middle plane is on neither side.
 
 
@@ -49,7 +52,7 @@ class Seen:
     low: float
     high: float
     along: float  # Place along the vehicle, toward the viewer of the front view.
-    true: float | None = None  # Height in the front or rear view.
+    true: float | None = None  # Height in the front view.
     true_error: float = 0.0
 
     @property
@@ -75,6 +78,9 @@ class Tilt:
     stated: bool
     corrected: bool
     end: tuple[float, float] | None  # Tilt of the front view and its error, in degrees.
+
+    warning = "tilt"
+    far_side = True  # What lies on the upper outline of a view looking down is on the far side.
 
     @property
     def likely(self) -> bool:
@@ -193,10 +199,12 @@ def solve(rows, tall: float, width: float, stated: StatedTilt | None):
     slope, scale = 0.0, 1.0
     weights, off = np.ones(len(rows)), np.zeros(len(rows))
     for _ in range(40):
-        # The part is drawn too high or too low by what the far side adds at its ends.
-        far = abs(slope) * width / 4
-        prior = np.array([far, -far, 0.0, 0.0])
-        loose = np.array([np.hypot(ART, far), np.hypot(ART, far), 0.15, 0.03])
+        # The outline is taller than the part, and was laid over the written height. In a view that
+        # looks down its lower end is the near side, its upper end something behind the middle.
+        half = abs(slope) * width / 2
+        prior = np.array([half * LOWER[0], -half * UPPER[0], 0.0, 0.0])
+        ends = np.hypot(ART, half * np.array([LOWER[1], UPPER[1]]))
+        loose = np.array([*ends, 0.15, 0.03])
         factors, values = [np.diag(1 / loose)], [prior / loose]
         if stated:
             error = np.radians(stated.error_degrees)

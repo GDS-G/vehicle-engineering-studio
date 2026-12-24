@@ -162,7 +162,8 @@ times the distance across the vehicle, about 60 mm for each metre at 3.5 degrees
 The tool finds the tilt from `marks` and corrects the heights. It needs at least five comparisons that
 agree, better ten, at different heights and different places across the vehicle:
 
-- a mark with a line in the side view and one in the front (or rear) view, on the same edge, counts once;
+- a mark with a line in the side view and one in the front view, on the same edge, counts once.
+  Mark the end of the edge that the side view sees: the marked range is taken as its place;
 - two marks that name each other with `mirror`, both seen in the side view, count once more.
 
 `tilts` in the result and in the summary gives the angle (positive: looks down) with its error, whether
@@ -188,9 +189,31 @@ wrong by 60 mm there was neither a correction nor a warning in 57 of 100 cases; 
 - The front view is taken as true. `end_view_degrees` estimates its own tilt from the same marks. It is
   only a hint, never corrected, and one wrong mark can make it up.
 
+#### Rear views
+
+The rear view is never taken as true. Give details a line in `rear` and one in `left` or `right`, on the same
+edge, best at different heights and at different places along the vehicle. At least three have to agree;
+if they lie far apart along the vehicle, four, because the tilt has to be found as well. Six let the
+tool recognise a wrong one. The side view itself has to be checked by marks in `front`, as above.
+
+- `shifts` tells what was found: `bottom_mm` and `top_mm` to add, `degrees` if the details show a tilt, the
+  ranges `x` and `z` that the details cover, and `left_out`. Heights far from those ranges get a large error.
+- `corrected` is false if nothing had to be changed, or if `checked` is false.
+- `checked` false: fewer than three details, or they do not agree. No height is changed then. A height that
+  only the rear view shows is in `concerns` with the reason `unchecked`. **Its `error_mm` does not know of
+  a shift that no detail shows.**
+- **Perspective is not covered.** If far things are drawn smaller, details spread over the whole length can
+  agree by chance, and heights are then off by several times the stated error. In such a picture use only
+  details at about the same place along the vehicle, within 0.6 m, and only for heights at that place.
+- For a line in `rear`, give `depth_mm`, the place along the vehicle, if no other line of the mark shows it.
+
 The written sizes set the scale of each picture, so the ends of the vehicle have to be clear in it.
-`size_differences_mm` in the summary says how far the found size was from the written one. Look at the
-ends of the vehicle in that picture if it is above 10 mm. These lead the tool astray without another
+`size_differences_mm` in the summary says how much longer the part is drawn than written. Look at the
+ends of the vehicle in that picture if it is more than 10 mm either way. A side view that looks down is
+taller by itself: its lower end belongs to the near side, its upper end to something farther away, about
+50 to 90 mm for 3.5 degrees and a width of 1.8 m. The tool lays the outline over the written height first
+and takes this back with the tilt. How much it takes back is an estimate, the better the more shared
+marks there are, also with a stated tilt. These lead the tool astray without another
 warning: a soft shadow on the paper under the vehicle, dots or dimension lines within about 8 pixels of
 it, and parts thinner than about 8 pixels that stick out farthest, such as a mirror.
 
@@ -241,6 +264,8 @@ which it can lie at all. Do not put it on the nearest surface.
 | `tangent` | The surface runs nearly along the direction of view there; take its depth from another view |
 | `far_side` | The mark lies on the outline of the far side; mark the edge of the near side |
 | `tilt` | The mark is in `left_out`: check whether both lines mean one edge. Otherwise the view is probably tilted: add marks, or a line in the front view |
+| `unchecked` | The height rests on the rear view alone, or the mark does not fit the other details there |
+| `conflict` | `shown_mm` is what this view gives, `preferred_mm` what the front view gives |
 | `unknown_direction`, `unknown_height` | A person decides whether a ridge is raised, and how high |
 | the others | As for `status` and `open` above |
 

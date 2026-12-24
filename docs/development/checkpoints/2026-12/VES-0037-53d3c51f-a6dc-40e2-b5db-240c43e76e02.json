@@ -1,0 +1,49 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "The outline of a view that looks down is taller than the part, and its lower end is farther from the middle than its upper end. The fit of the tilt now knows this, so heights with a stated tilt and few shared marks are nearer. The summary gives the real size difference of each picture, not the place of its zero.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md",
+    "Message from the lead, 2026-12-23 22:44 UTC"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "127 passed on Linux, run in three parts"
+    },
+    {
+      "command": "Calculated shapes like a car, tilt of 3.5 degrees stated, no or one shared mark",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Typical height error 7 mm instead of 10 to 11"
+    },
+    {
+      "command": "First values, which assumed tyres and sills at every part",
+      "result": "fail",
+      "exit_code": 0,
+      "evidence": "For other shapes the errors were up to 1.7 times the stated ones; wider values were taken"
+    }
+  ],
+  "risks": [
+    "For shapes with ends anywhere the typical error with a stated tilt grows from 10 to 11 up to 11 to 12 mm; it stays within the stated error.",
+    "Not tried on real art."
+  ],
+  "next_action": "Independent review of PR 131; the lead repeats the real side and rear views; then the warning for unchecked side views and the list of edges that fit a stated tilt.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "53d3c51f-a6dc-40e2-b5db-240c43e76e02",
+  "timestamp_utc": "2026-12-23T22:57:22.595071+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "46a46992322ca289a44acff4a7b3c7975eb75d98",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
