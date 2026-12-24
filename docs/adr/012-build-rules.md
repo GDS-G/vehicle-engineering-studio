@@ -29,8 +29,8 @@ A check is a kind from a fixed list with numbers. A rule can never bring code, a
 
 ## What is checked
 
-A build is described by a `Subject`: its parts with role, BREP file, digest and placement, its named places and, if there
-is one, its blueprint. A place says where to look: a box, a line or an outline in one view, with its source. The vehicle
+A build is described by a `Subject`: its parts with role, STEP or BREP file and digest, and its named places. Every part
+lies where it belongs in the vehicle. A place says where to look, such as an outline in one view, with its source. The vehicle
 generator can fill in places from the blueprint. For parts that were made in another way a person or an AI states them.
 Without its place a rule is `not_checked`. Places are never guessed.
 
@@ -47,6 +47,13 @@ Without its place a rule is `not_checked`. Places are never guessed.
 | S5 | `no_shared_volume` | Shared volume of each pair whose boxes meet | Nothing more |
 | S6 | `valid_solid` | One closed, valid solid for each part | Nothing more |
 
+Parts that overlap in several places have a finding for each place, so that an accepted overlap cannot hide a new one.
+Pieces within 50 mm of a larger one count as one place with it, and one accepted deviation covers one finding. The doors
+cannot be named as parts of a pillar.
+
+The digest of a file is compared before the kernel reads the file again. A program that changes the file in between would
+not be noticed; the studio runs on the user's own computer and accepts that.
+
 The kernel runs in a worker process, as for `ves.generators.measure` and `ves.cad.fit`, and their measurements are used
 where they fit. Lines through a part have a stated spacing. A hole smaller than that can be missed, so the spacing is part
 of the result.
@@ -60,6 +67,7 @@ One entry for each rule, and within it one finding for each place:
 - `status`: `met`, `not_met` or `not_checked` with a `reason`. A rule is `met` only if every place it names was measured.
 - `value`, `limit`, `unit`, `limits_basis`, `at_mm` (the worst place, in the frame of ADR 002), `parts` and `spacing_mm`.
 - A value without a decided or proposed limit is reported, and the rule is `not_checked`: "no limit is decided".
+- A rule lists at most 500 findings, the worst first. One more for each status says how many were left out.
 - `accepted`: the accepted deviation that covers the finding. The status stays `not_met`.
 
 The report holds the version and the text of each rule and the version of each accepted deviation, so an old report stays

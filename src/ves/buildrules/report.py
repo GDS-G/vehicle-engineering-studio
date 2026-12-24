@@ -18,6 +18,7 @@ from .rules import Rule, RuleId, Version
 
 Status = Literal["met", "not_met", "not_checked"]
 SAME = 1e-6  # Share of a value that is not a change for the worse.
+MOST_PARTS = 32  # In one finding.
 NEAR_MM = 50.0  # A fault further away than this from the accepted one is another fault.
 
 
@@ -39,7 +40,7 @@ class Finding(Contract):
     status: Status
     reason: Text | None = None  # Why it was not checked, or what is wrong in words.
     place: Slug | None = None
-    parts: Annotated[list[Slug], Field(max_length=32)] = []
+    parts: Annotated[list[Slug], Field(max_length=MOST_PARTS)] = []
     value: Finite | None = None
     unit: Literal["mm", "mm3", "degrees", "percent"] | None = None
     limit: Finite | None = None
@@ -146,10 +147,11 @@ def judged(
     deviations: Sequence[Deviation],
     parts: Sequence[CheckedPart],
 ) -> RuleResult:
-    done = []
+    done, left = [], list(deviations)
     for finding in findings:
-        by = next((d for d in deviations if covers(d, rule, finding, parts)), None)
+        by = next((d for d in left if covers(d, rule, finding, parts)), None)
         if by and finding.status == "not_met":
+            left.remove(by)  # One accepted fault covers one fault.
             mark = Accepted(deviation_id=by.deviation_id, version=by.version, reason=by.reason)
             finding = finding.model_copy(update={"accepted": mark})
         done.append(finding)
