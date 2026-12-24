@@ -18,11 +18,13 @@ import os
 import signal
 import subprocess
 import sys
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import BinaryIO
 
 MEMORY_LIMITED = sys.platform in ("linux", "win32")
+END_S = 10  # Windows ends a process in the background. Longer than this is not waited for.
 
 # The guard leads the worker's process group, so the group ID stays reserved while it lives. Only
 # this process holds the other end of its input, which closes however this process ends.
@@ -168,6 +170,11 @@ class _JobObject:
         kernel.AssignProcessToJobObject.argtypes = (c_void_p, c_void_p)
         kernel.TerminateJobObject.argtypes = (c_void_p, c_uint32)
         kernel.CloseHandle.argtypes = (c_void_p,)
+        kernel.QueryInformationJobObject.argtypes = (c_void_p, c_int, c_void_p, c_uint32, c_void_p)
+        kernel.OpenProcess.argtypes = (c_uint32, c_int, c_uint32)
+        kernel.OpenProcess.restype = c_void_p
+        kernel.IsProcessInJob.argtypes = (c_void_p, c_void_p, c_void_p)
+        kernel.WaitForSingleObject.argtypes = (c_void_p, c_uint32)
         self.system = ctypes.WinDLL("ntdll")
         self.system.NtResumeProcess.argtypes = (c_void_p,)
 
@@ -201,8 +208,45 @@ class _JobObject:
         if status:
             raise OSError(f"The worker could not be resumed: status {status & 0xFFFFFFFF:#x}")
 
+    def members(self) -> list[int]:
+        """Open handles of the processes in the job, for waiting until they have ended."""
+        import ctypes
+
+        class Listed(ctypes.Structure):
+            _fields_ = [
+                ("assigned", ctypes.c_uint32),
+                ("count", ctypes.c_uint32),
+                ("ids", ctypes.c_size_t * 1024),
+            ]
+
+        listed, inside, found = Listed(), ctypes.c_int(), []
+        size = ctypes.sizeof(listed)
+        self.kernel.QueryInformationJobObject(self.handle, 3, ctypes.byref(listed), size, None)
+        for number in listed.ids[: listed.count]:
+            # SYNCHRONIZE and PROCESS_QUERY_LIMITED_INFORMATION
+            if not (handle := self.kernel.OpenProcess(0x100000 | 0x1000, False, number)):
+                continue
+            # The process may have ended just now and its number may belong to another one.
+            self.kernel.IsProcessInJob(handle, self.handle, ctypes.byref(inside))
+            if inside.value:
+                found.append(handle)
+            else:
+                self.kernel.CloseHandle(handle)
+        return found
+
     def stop(self):
+        """End every process and wait for it. Until then its files are open and cannot be deleted.
+
+        The count of the job is not enough: it may reach zero before the files are closed.
+        """
+        waiting = self.members()
         self.kernel.TerminateJobObject(self.handle, 1)
+        waiting += self.members()  # What started in between.
+        deadline = time.monotonic() + END_S
+        for handle in waiting:
+            left = max(deadline - time.monotonic(), 0)
+            self.kernel.WaitForSingleObject(handle, int(left * 1000))
+            self.kernel.CloseHandle(handle)
         self.kernel.CloseHandle(self.handle)
 
 
