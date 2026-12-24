@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "PR 188, answers to the review. A line across a panel in an end view now says where it lies; there its height counts, and a side view that shows a fender above it is a conflict. Two lines give a crown that changes along the panel; with one the stated error grows with the distance. A flank that still leans outward where its line ends is compared more strictly.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "330 on Linux in four parts, 19 of them for outlines in the top view"
+    },
+    {
+      "command": "uv run pytest --collect-only",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "1512 tests collected"
+    }
+  ],
+  "risks": [
+    "With one line across, heights far from it may be more than 10 mm off; this is stated in the errors and named above 10 mm.",
+    "A side end marked short of the corner can be too short without a word (7 of 174 invented ones); the runbook says to mark past it.",
+    "Ends and heights are not tried on real art, because hood and trunk lid are not drawn yet."
+  ],
+  "next_action": "Retest by the reviewer, CI, then merge by the lead.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "ed18e814-5bed-40d3-8323-3fe1bc4a2cd7",
+  "timestamp_utc": "2026-12-24T14:37:12.915859+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "b5315cdf1613f757d5b94a1d815bdd1d411696c7",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
