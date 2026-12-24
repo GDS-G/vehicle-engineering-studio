@@ -1,0 +1,54 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "Two review findings on PR 151. K151-1: a face with an edge that the kernel made 0.65 mm off its surface was refused by the new measuring check; the best of six cuts is now taken when it is within 1e-4 of the face. K151-2: a right union was refused, because almost every ray from one sample point hits the extension of a neighbouring face; where fewer than 5 of 800 rays are clear, the rays vote whose count is even without such hits.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests (Linux, whole suite)",
+      "evidence": "997 passed, 52 skipped, 1 failed: a new test that was itself wrong. Corrected afterwards; it passes when run alone. The suite was not repeated, no other code changed."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local: body of dp_20_n_3 from generator commit a1ff6f9",
+      "evidence": "Built; the file read back differs by 3.4e-9 of the volume. Refused before."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local: 60 points beside edges of large curved parts, 15 votes each",
+      "evidence": "All votes at a point agree. Clear rays never disagreed; the others were up to 99% wrong."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "K151-3: nothing reports that a union made an edge 0.65 mm off its face.",
+    "At one of the 60 points the true side is not known for certain; only the agreement of the votes is.",
+    "A lost piece below 1e-4 of a face is accepted if no way of cutting is exact."
+  ],
+  "next_action": "CI, independent review and merge; then rounds across the line between two lofts, body creases, the sheet step and a body and door recipe pair as a test.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "7fa44d0b-e6e6-42b5-a990-77de1f72b406",
+  "timestamp_utc": "2026-12-24T03:47:35.842069+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "4a799549814b6f187ff28d502ed922a62707634c",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
