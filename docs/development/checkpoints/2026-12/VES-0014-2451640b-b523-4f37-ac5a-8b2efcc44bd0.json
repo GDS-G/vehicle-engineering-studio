@@ -1,0 +1,48 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "VES-0040 registered: quality checks on a whole assembly. VES-0036 gets the rule store files.",
+    "NumPy, SciPy and Pillow are direct entries of the cad extra, because the code imports them. Locked versions are unchanged."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base fe35b3794aeadc456ba4b6739d746cb2efd64898",
+      "result": "not_run"
+    },
+    {
+      "command": "uv lock --check",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "OpenCV from the P17 list stays out for now: it was faster in a trial, not more accurate, and adds about 170 MB."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "2451640b-b523-4f37-ac5a-8b2efcc44bd0",
+  "timestamp_utc": "2026-12-24T16:45:01.019438+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "fe35b3794aeadc456ba4b6739d746cb2efd64898",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/development/register.json",
+    "pyproject.toml",
+    "uv.lock"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
