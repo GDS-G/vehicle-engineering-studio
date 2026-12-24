@@ -82,6 +82,8 @@ export function Studio({ projectId, hold, onClose }: Props) {
   const spec = useSpec(latest?.project, saver);
   /** Sizes or outlines are saved, so a build is the next step. */
   const begun = !!latest && (!!latest.project.vehicle_spec || !!latest.project.outlines?.length);
+  /** Every body needs a side outline. */
+  const sideTraced = !!latest?.project.outlines?.some((o) => o.view === 'side' && o.use === 'silhouette');
   /** Why the last try to save an outline failed. It counts only for the line that was sent, over the same saved one. */
   const [refused, setRefused] = useState<{ line: Outline; over: OutlineEditor['saved']; why: string } | null>(null);
   const extras = useExtras(latest?.project);
@@ -690,7 +692,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
         {instances.length === 0 && !past && !drawn && !tracedLine && !built && (
           <div className="start">
             <h2>
-              {state.loading ? 'Loading the synthetic sample' : begun ? 'Next: build the vehicle' : 'This project has no parts yet'}
+              {state.loading ? 'Loading the synthetic sample' : begun ? (sideTraced ? 'Next: build the vehicle' : 'Next: trace the side view') : 'This project has no parts yet'}
             </h2>
             {state.loading && state.busy ? (
               <>
@@ -698,6 +700,16 @@ export function Studio({ projectId, hold, onClose }: Props) {
                 <p>
                   {state.loading.done} of {state.loading.total} commands sent
                 </p>
+              </>
+            ) : begun && !sideTraced && !state.loading ? (
+              <>
+                <p>
+                  A body needs the outline of the side view. Load a drawing of the side, place it, and mark the outline
+                  on it.
+                </p>
+                <button className="primary" onClick={() => goTo('outline:side')}>
+                  Open the side view
+                </button>
               </>
             ) : begun && !state.loading ? (
               <>
