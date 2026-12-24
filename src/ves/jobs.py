@@ -41,6 +41,7 @@ from ves.contracts import (
     JobProgress,
     JobRequest,
     KeptFiles,
+    KeptFilesCleared,
     KeptFilesDeleted,
     KeptFilesList,
     Label,
@@ -56,6 +57,7 @@ from ves.service import (
     canonical,
     dirty_nodes,
     now,
+    older_than_a_day,
     page_size,
     stored_name,
     validation_reasons,
@@ -589,6 +591,20 @@ class JobService:
             total_jobs=len(found),
             total_bytes=sum(job.size_bytes for job in found),
         )
+
+    def clear_old_kept_files(self) -> KeptFilesCleared:
+        """What an AI client may delete: files of jobs that failed or were cancelled, once they
+        ended more than a day ago. Files of a job that succeeded stay."""
+        done, failed, freed = [], [], 0
+        for job in self.all_kept_files():
+            if job.status not in ("failed", "cancelled") or not older_than_a_day(job.finished_at):
+                continue
+            try:
+                done.append(self.delete_kept_files(job.job_id))
+                freed += max(0, job.size_bytes - done[-1].left_bytes)
+            except DomainError:  # The other jobs must still get their turn.
+                failed.append(job.job_id)
+        return KeptFilesCleared(jobs=done, freed_bytes=freed, failed_jobs=failed)
 
     def delete_kept_files(self, job_id: UUID) -> KeptFilesDeleted:
         """Delete what the attempts of one ended job left. The job itself stays in the history."""
