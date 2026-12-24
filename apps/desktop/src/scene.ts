@@ -36,8 +36,10 @@ export type TracedLine = {
   /** The line is finished, so a press beside it adds nothing. */
   done: boolean;
   line: Point[];
-  /** The other half of a plan outline. It is only shown. */
+  /** The other half of the line. It is only shown. */
   mirror: Point[];
+  /** Other lines in the same plane. They are only shown. */
+  others: Point[][];
   /** Where the line crosses itself, or two points coincide. */
   wrong?: Point;
   /** Places where a point is missing. */
@@ -681,9 +683,9 @@ export class StudioScene {
   }
 
   /** The traced outline. Corners are square, smooth points are round. */
-  private trace({ view, points, corners, line, mirror, wrong, doubts, selected }: TracedLine) {
+  private trace({ view, points, corners, line, mirror, others, wrong, doubts, selected }: TracedLine) {
     const place = (p: Point) => new THREE.Vector3(...raise(view, p));
-    for (const [flat, width] of [[mirror, 1], [line, 2]] as const) {
+    for (const [flat, width] of [...[...others, mirror].map((each) => [each, 1] as const), [line, 2] as const]) {
       const path = flat.map((p) => raise(view, p));
       if (path.length > 1) this.overlay.add(this.fat(path.slice(1).flatMap((p, i) => [...path[i], ...p]), TRACE, width));
     }

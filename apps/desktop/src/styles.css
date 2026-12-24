@@ -168,6 +168,12 @@ input[aria-invalid='true'] { border-color: var(--error); }
 .plain { display: contents; }
 .outline .notice { display: grid; gap: 6px; justify-items: start; }
 .badge { margin-left: 8px; padding: 0 6px; font-weight: 400; background: var(--alert-wash); border: 1px solid #dcb873; border-radius: 3px; }
+.lines { display: grid; gap: 4px; width: 100%; margin: 0; padding: 0; list-style: none; }
+.lines li { display: flex; align-items: center; gap: 8px; }
+.lines button { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.named { display: flex; align-items: center; gap: 8px; width: 100%; color: var(--muted); }
+.named input { flex: 1; min-width: 0; color: var(--ink); }
+.outline h3 .muted { margin-left: 8px; font-weight: 400; }
 .outline .compare { margin: 0; }
 .outline .compare tbody tr:last-child * { font-weight: 400; }
 .fit-state { padding: 0 12px 12px; font-variant-numeric: tabular-nums; }

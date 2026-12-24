@@ -138,6 +138,33 @@ with these differences:
   100 mm past two points, or more than 10 mm across the centre plane.
 - The panel compares length and width with the vehicle specification.
 
+### Openings
+
+An opening is a hole in the body: a window, a door opening, a grille, a lamp, the engine bay or the trunk. Trace it in
+the view that shows it best, in any of the six.
+
+1. Set the scale and the position of the drawing as above, and press **Add opening** under **Lines in this view**.
+2. Give it a name in small letters and numbers. The name is only a label. A build decides by view and place what the
+   opening is.
+3. Press **Trace opening**, click along its edge and close the line. Points and corners work as in the side outline.
+4. Press **Save opening**. Each save is one revision, as for the outlines.
+
+Press a line in the list to edit it. The others stay in the view as thin lines. A view can have any number of
+openings, and you can start the next one before the last is saved.
+
+| View | What a build does with it |
+| --- | --- |
+| Left, Right | Cuts through both sides, so draw it once |
+| Front, Rear | Cuts the glass above hood or trunk, and the nose or tail below it |
+| Top, Under | Cuts only the skin, to show the engine bay or the trunk |
+
+An opening in the front, the rear or the plan may lie across the middle. If it lies on one side only, a build cuts the
+same one on the other side, and the view shows it thin. A half that ends in the middle works in the plan only. In the
+front and the rear the panel asks for the whole opening.
+
+**Delete opening** clears it in the window, and **Remove from project** then removes it there. Until you choose another
+line, **Undo** brings it back.
+
 ### Save an outline
 
 Press **Save outline** once the line is finished and nothing is wrong with it. Each save is one new revision, and
@@ -293,8 +320,8 @@ It is in `src-tauri/target/window-test`, apart from the normal build.
 - Of a part, only the position can be edited. Rotation, parameters, sockets and joints are read-only.
 - Drawings must be loaded again each time a project is opened. PDF files, mirroring and an automatic match
   score are not supported. Placeholder solids show only the bounds of a part. Show an export to compare its shape.
-- Only the side outline and the plan outline can be traced, one of each, with at most 500 points. Front sections,
-  openings and panel lines cannot be traced yet.
+- The side outline, the plan outline and openings can be traced, each with at most 500 points. Front sections and
+  panel lines cannot be traced yet.
 - Findings cover socket fit at rest, not clearance, collision or motion.
 - Joint axes and limits are shown, but joints do not move.
 - The Generation tab is read-only. Steps, and jobs that build a step, are added through the command line or
