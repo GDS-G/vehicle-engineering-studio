@@ -29,8 +29,8 @@ A check is a kind from a fixed list with numbers. A rule can never bring code, a
 
 ## What is checked
 
-A build is described by a `Subject`: its parts with role, BREP file, digest and placement, its named places and, if there
-is one, its blueprint. A place says where to look: a box, a line or an outline in one view, with its source. The vehicle
+A build is described by a `Subject`: its parts with role, STEP or BREP file and digest, and its named places. Every part
+lies where it belongs in the vehicle. A place says where to look, such as an outline in one view, with its source. The vehicle
 generator can fill in places from the blueprint. For parts that were made in another way a person or an AI states them.
 Without its place a rule is `not_checked`. Places are never guessed.
 
@@ -60,6 +60,7 @@ One entry for each rule, and within it one finding for each place:
 - `status`: `met`, `not_met` or `not_checked` with a `reason`. A rule is `met` only if every place it names was measured.
 - `value`, `limit`, `unit`, `limits_basis`, `at_mm` (the worst place, in the frame of ADR 002), `parts` and `spacing_mm`.
 - A value without a decided or proposed limit is reported, and the rule is `not_checked`: "no limit is decided".
+- A rule lists at most 500 findings, the worst first. One more for each status says how many were left out.
 - `accepted`: the accepted deviation that covers the finding. The status stays `not_met`.
 
 The report holds the version and the text of each rule and the version of each accepted deviation, so an old report stays

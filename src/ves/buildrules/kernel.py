@@ -6,7 +6,7 @@ import itertools
 import math
 from pathlib import Path
 
-from ves.generators.measure import _box, _boxes_apart, _shared_volume, work
+from ves.generators.measure import SLACK_MM, _box, _boxes_apart, _shared_volume, work
 
 from .subject import STEP_FILES
 
@@ -93,7 +93,9 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
         if _boxes_apart(parts.boxes[a], parts.boxes[b]) > 0:
             continue
         try:
-            volume = sum(_shared_volume(x, y) for x in solids[a] for y in solids[b])
+            shared = [(_shared_volume(x, y), x, y) for x in solids[a] for y in solids[b]]
+            volume = sum(s[0] for s in shared)
+            middle = None if volume <= limit else middle_of_shared(*max(shared, key=first)[1:])
         except Exception:
             reason = "The kernel could not intersect them"
             found.append({"status": "not_checked", "parts": [a, b], "reason": reason})
@@ -102,10 +104,6 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
         if volume <= limit:
             most = max(most, volume)
             continue
-        middle = [
-            (max(one[0], two[0]) + min(one[1], two[1])) / 2
-            for one, two in zip(parts.boxes[a], parts.boxes[b], strict=True)
-        ]
         found.append(
             {
                 "status": "not_met",
@@ -122,6 +120,31 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
             {"status": "met", "reason": reason, "value": most, "unit": "mm3", "limit": limit}
         )
     return found
+
+
+def first(items):
+    return items[0]
+
+
+def middle_of_shared(a, b) -> tuple[float, float, float] | None:
+    """The middle of the largest piece that two solids share."""
+    from build123d import Shape
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+    from OCP.collections import List_TopoDS_Shape
+
+    for slack in (0.0, SLACK_MM):  # As `_shared_volume` does.
+        call = BRepAlgoAPI_Common()
+        for shape, use in ((a, call.SetArguments), (b, call.SetTools)):
+            shapes = List_TopoDS_Shape()
+            shapes.Append(shape.wrapped)
+            use(shapes)
+        call.SetFuzzyValue(slack)
+        call.SetNonDestructive(True)
+        call.Build()
+        pieces = Shape.cast(call.Shape()).solids() if call.IsDone() else []
+        if pieces:
+            return tuple(max(pieces, key=lambda p: p.volume).center())
+    return None
 
 
 def grid(outline: list, spacing: float, margin: float) -> tuple[list[tuple[float, float]], float]:

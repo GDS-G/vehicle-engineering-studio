@@ -77,6 +77,28 @@ def test_overlaps_are_found_and_touching_is_none(tmp_path):
 
 
 @cad
+def test_an_overlap_is_shown_where_it_is(tmp_path):
+    """An L whose box holds the other part, so the middle of both boxes is far from the fault."""
+    corner = box((0, 500), (0, 20), (0, 20)) + box((0, 20), (0, 500), (0, 20))
+    other = box((400, 600), (15, 500), (0, 20))
+    shapes = {"corner": ("body", corner), "other": ("frame", other)}
+    found = next(f for f in results(tmp_path, shapes)["S5"].findings if f.status == "not_met")
+    assert found.value == pytest.approx(100 * 5 * 20)
+    assert found.at_mm == pytest.approx((450, 17.5, 10), abs=0.01)
+
+
+@cad
+@pytest.mark.parametrize("high, status", [(3, "met"), (4, "not_met")])
+def test_noise_of_the_kernel_is_no_overlap(tmp_path, high, status):
+    """9 mm3 are within the 10 of the rule, 12 are not."""
+    shapes = {
+        "a": ("body", box((0, 100), (0, 100), (0, 100))),
+        "b": ("frame", box((99, 200), (0, 3), (0, high))),
+    }
+    assert results(tmp_path, shapes)["S5"].status == status
+
+
+@cad
 def test_every_part_is_one_closed_solid(tmp_path):
     from build123d import Compound, Shell
 
