@@ -1,0 +1,36 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": [
+    "The program folder src-tauri and the smoke test of the real window go from VES-0039 to VES-0035 for kept drawings."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 7f49a7d1888f9205c8bdfcee088bea293fd84713",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "VES-0039 must not change these files until they come back."
+  ],
+  "next_action": "Take it into main with the fourth combined run.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "9ecfb5dd-7b1d-4e55-87f9-c48cfe1cac4d",
+  "timestamp_utc": "2026-12-24T21:32:26.519917+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "37cce14dfe88032d7bfc34ebf65f64c51241cfa5",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/development/register.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
