@@ -3,7 +3,7 @@
 Task VES-0023, independent Claude review. PR 208, head `55a9a1fe66aed86ccc546cde3bb00cdcc9145f62`, base `claude/core/parent` at `9b9bae0`.
 The reviewer shares a model with the author. Owner acceptance is open. All drawings, rules and projects are invented.
 
-**Verdict: not passed yet** because of R208-1 and R208-2.
+**Verdict at `55a9a1f`: not passed yet** because of R208-1 and R208-2. **At `041c122`: PASS** once CI is green, see the retest below.
 
 **Findings**, all reproduced through the app or the MCP server
 
@@ -26,3 +26,13 @@ The reviewer shares a model with the author. Owner acceptance is open. All drawi
 
 - Windows. Real AI clients. Accepting a deviation, which nobody can do from outside yet.
 - Whoever holds the REST token counts as a person, and the command line can delete a drawing in use. The pull request says so.
+
+## Retest at `041c122e6ef67b845a62a6263f316b93d18a0e0c`
+
+**PASS** once CI is green. R208-1 to R208-5 are closed.
+
+- A rule history was damaged in 262 ways, one column at a time. A withdrawn or replaced rule never came back, and no entry was lost without a word.
+- An empty project ID deletes nothing. A backup with rules is refused inside a checkout. 209 tests pass.
+- The limits for new entries (100 and 4000) and the clean-up at a start were read, and are covered by the author's tests only.
+- **R208-6, low, open:** if the key of version 1 is stored as a blob, the rule list answers 500 (6 of the 262 cases). A blob sorts after text, so
+  the versions arrive in the wrong order. One damaged entry then hides all rules.
