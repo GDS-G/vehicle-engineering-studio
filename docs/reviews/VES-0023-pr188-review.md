@@ -5,6 +5,7 @@ Measured at `6d1dd24`; the newer head only renames a test file. The reviewer sha
 All shapes are invented.
 
 **Verdict: not passed yet**, at `33433f5` (G188-1 and G188-2) and at `00e1e70` (G188-4).
+**At `853d1b2`: PASS** once CI is green.
 
 **Findings**
 
@@ -39,3 +40,13 @@ All shapes are invented.
 - Held: 24 random tapered and bowed hoods with a crown of 5 to 80 mm at each end and fenders up to 60 mm higher. With both edges marked all others are
   within 12 mm, and each fender that is higher at an edge by 14 mm or more is named as a conflict.
 - Held: lines over a part of the width are named. A rear view line of the same edge changes nothing in 14 cases. All 330 depth tests pass.
+
+## Retest at `853d1b29a31ca9244264bc753753b952a394ff8b`
+
+**PASS** once CI is green. G188-4 is closed: all lines across the panel count, and heights far from any of them are named.
+
+- 22 new random hoods, each with one, two and three lines across, a third of them with a fender that rises only between the edges, by up to 58 mm: in all
+  66 runs every height that is more than 10 mm off comes with a concern (`side_view_only` or `conflict`).
+- With the line in the middle such a fender lifts the hood by at most 22 mm instead of 54 mm, and that is named as a conflict.
+- All 331 depth tests pass.
+- A limit: a stretch without a line that is just under 60 % of the length is not named.
