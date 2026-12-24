@@ -1644,6 +1644,8 @@
       "active_claim": true,
       "claim_id": "CLAIM-VES-0035-CLAUDE-2026-12-23",
       "permitted_paths": [
+        "apps/desktop/src/FirstSteps.tsx",
+        "apps/desktop/src/sampleCar.json",
         "apps/desktop/src/outline.ts",
         "apps/desktop/src/outline.test.ts",
         "apps/desktop/src/OutlinePanel.tsx",
@@ -1899,7 +1901,8 @@
         "src/ves/mesh/quality.py",
         "src/ves/mesh/quality_worker.py",
         "tests/test_assembly_quality.py",
-        "docs/runbooks/assembly-quality.md"
+        "docs/runbooks/assembly-quality.md",
+        ".github/workflows/blender.yml"
       ],
       "protected_paths": [
         "uv.lock",
