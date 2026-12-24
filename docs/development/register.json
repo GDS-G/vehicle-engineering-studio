@@ -824,7 +824,8 @@
         "codex.md",
         "CLAUDE.md",
         "pyproject.toml",
-        "uv.lock"
+        "uv.lock",
+        "docs/vehicle-build-rules.md"
       ],
       "protected_paths": [],
       "next_action": "Keep shared documents and the register current, then merge to main."
@@ -1275,9 +1276,7 @@
       "permitted_paths": [
         "src/ves/references/",
         "tests/references/",
-        "docs/runbooks/references.md",
-        "pyproject.toml",
-        "uv.lock"
+        "docs/runbooks/references.md"
       ],
       "protected_paths": [
         "src/ves/cad/",
@@ -1816,7 +1815,6 @@
       "permitted_paths": [
         "src/ves/buildrules/",
         "tests/buildrules/",
-        "docs/vehicle-build-rules.md",
         "docs/adr/012-build-rules.md"
       ],
       "protected_paths": [
