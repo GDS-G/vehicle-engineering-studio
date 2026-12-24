@@ -1672,7 +1672,10 @@
         "apps/desktop/src/Jobs.tsx",
         "apps/desktop/src/api.ts",
         "apps/desktop/src/KeptFiles.tsx",
-        "apps/desktop/src/ProjectBrowser.tsx"
+        "apps/desktop/src/ProjectBrowser.tsx",
+        "apps/desktop/src/kept.ts",
+        "apps/desktop/src/kept.test.ts",
+        "apps/desktop/src/Settings.tsx"
       ],
       "protected_paths": [
         "uv.lock",
