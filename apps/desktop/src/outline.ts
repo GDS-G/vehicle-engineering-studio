@@ -362,6 +362,14 @@ export function mirrored(plane: Plane, points: Point[]): 'apart' | 'half' | null
   if (low < -ON_CENTRE && high > ON_CENTRE) return null;
   return Math.min(Math.abs(low), Math.abs(high)) <= ON_CENTRE ? 'half' : 'apart';
 }
+/** The point of a half opening that lies furthest past the middle. A build then makes the opening too narrow. */
+export function pastMiddle(plane: Plane, points: Point[]): { index: number; by: number } | null {
+  if (mirrored(plane, points) !== 'half') return null;
+  const across = points.map((p) => p[acrossOf(plane)!]);
+  const side = Math.max(...across) > ON_CENTRE ? 1 : -1;
+  const by = Math.max(...across.map((v) => -v * side));
+  return by > 0 ? { index: across.indexOf(-by * side), by } : null;
+}
 /** Whether a line is drawn with its mirror image. */
 export const hasTwin = (kind: Kind, plane: Plane, line: Point[]) =>
   kind === 'plan' || (kind === 'panel' ? plane !== 'side' : kind === 'opening' && mirrored(plane, line) !== null);

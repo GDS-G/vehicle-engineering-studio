@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { NumberField } from './DrawingPanel';
 import type { Drawing, FixedView, Point } from './drawing';
 import { number } from './model';
-import { AXES, basisOf, fromFlat, halfway, isExtra, lineSize, mirrored, MOST_POINTS, outdated, toFlat, type Extra, type Part, type Plane } from './outline';
+import { AXES, basisOf, fromFlat, halfway, isExtra, lineSize, mirrored, MOST_POINTS, outdated, pastMiddle, toFlat, type Extra, type Part, type Plane } from './outline';
 import { leastPoints, type OutlineEditor } from './useOutlines';
 
 type ListProps = {
@@ -139,6 +139,7 @@ export function OutlinePanel({ view, drawing: d, spec, editor, editing, onEdit, 
   const ends = plan || gap;
   const what = opening ? 'opening' : gap ? 'line' : 'outline';
   const twin = opening && done ? mirrored(plane, line) : null;
+  const past = opening && done ? pastMiddle(plane, outline.points) : null;
   const least = leastPoints(kind);
   const n = points.length;
   const ready = Boolean(d?.visible && d.scaled && d.placed);
@@ -390,15 +391,13 @@ export function OutlinePanel({ view, drawing: d, spec, editor, editing, onEdit, 
               <p className="hint">How many degrees the drawing looks down on the vehicle, or up if below zero. Leave it empty if you do not know.</p>
             </div>
           )}
-          {twin === 'half' &&
-            (plane === 'plan' ? (
-              <p className="hint">It ends at the middle of the vehicle, so it stands for both halves.</p>
-            ) : (
-              <p className="warn">
-                It ends at the middle of the vehicle. From the front and the rear a build cannot join two halves yet, so trace
-                the whole opening.
-              </p>
-            ))}
+          {twin === 'half' && <p className="hint">It ends at the middle of the vehicle, so it stands for both halves.</p>}
+          {past && (
+            <p className="warn">
+              Point {past.index + 1} lies {number(past.by, 1)} mm past the middle. A build would make the opening too narrow. Set
+              its Y to 0.
+            </p>
+          )}
           {editor.bulges.map(({ side, by, after, at: place }) => (
             <div className="notice" key={side}>
               <p className="warn">

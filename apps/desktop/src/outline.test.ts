@@ -15,6 +15,7 @@ import {
   freeName,
   insertPoint,
   mirrored,
+  pastMiddle,
   nameProblem,
   nearest,
   outdated,
@@ -243,6 +244,17 @@ it('knows which openings stand for their mirror image', () => {
   expect(mirrored('front', box(0, 600))).toBe('half');
   expect(mirrored('side', box(500, 700))).toBeNull();
   expect(mirrored('plan', [[1500, 4], [1500, 600], [700, 600], [700, 0]])).toBe('half');
+});
+
+it('finds the point of a half opening that lies past the middle', () => {
+  const half = (y: number): Point[] => [[0, 960], [560, 960], [500, 1330], [y, 1330]];
+  expect(pastMiddle('front', half(0))).toBeNull();
+  expect(pastMiddle('front', half(6))).toBeNull(); // It ends before the middle, and a build closes the gap.
+  expect(pastMiddle('front', half(-6))).toEqual({ index: 3, by: 6 });
+  expect(pastMiddle('rear', half(-6).map(([y, z]) => [-y, z]))).toEqual({ index: 3, by: 6 });
+  expect(pastMiddle('plan', half(-6).map(([y, x]) => [x, y]))).toEqual({ index: 3, by: 6 });
+  expect(pastMiddle('front', half(-600))).toBeNull(); // The whole opening.
+  expect(pastMiddle('side', half(-6))).toBeNull();
 });
 
 it('stores an opening in its own plane, with the name it was given', () => {
