@@ -170,8 +170,9 @@ openings, and you can start the next one before the last is saved.
 | Top, Under | Cuts only the skin, to show the engine bay or the trunk |
 
 An opening in the front, the rear or the plan may lie across the middle. If it lies on one side only, a build cuts the
-same one on the other side, and the view shows it thin. A half that ends in the middle stands for both halves. If one of
-its points lies past the middle, the panel names it: set its Y to 0, or a build makes the opening too narrow.
+same one on the other side, and the view shows it thin. A half that ends in the middle stands for both halves. Its ends
+may lie up to 10 mm beside the middle. If a point of a half lies further past it, the panel names it: set its Y to 0, or
+a build makes the opening too narrow.
 
 **Delete opening** clears it in the window, and **Remove from project** then removes it there. Until you choose another
 line, **Undo** brings it back.
