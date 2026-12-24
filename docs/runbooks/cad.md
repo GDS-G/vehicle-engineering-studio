@@ -355,7 +355,10 @@ each of these steps VES compares the result with the inputs, without using anoth
   At 60 bad points clear rays never disagreed. Where the extension of a face runs through the point there are almost none; then the rays vote whose
   count is even once the hits outside their face are left out.
   The kernel's own solid classifier is no substitute: it cleared 318 of 319 wrong points on a known wrong ring cut. Points inside two result solids at once also count.
-- Any difference refuses the step with `boolean_mismatch`. Change the shapes slightly or build the
+- **Second try:** on a wavy skin the kernel can miss where two faces cross, and then cuts nothing: seen at two wheel openings of an invented car. If the check refuses,
+  the step runs once more and treats faces and edges closer than 0.01 mm as touching. That result has to pass the same check, and `report.json` lists the step under `retries`.
+  Smaller tolerances, moving the tool by up to 5 mm and cutting one tool at a time did not help in that case.
+- A difference in the second try too refuses the step with `boolean_mismatch`. Change the shapes slightly or build the
   part another way; the check makes a hard case safe, it does not solve it.
 
 **What it can miss:** a face that is out of place by less than about 0.014 mm, or an error that covers only a
