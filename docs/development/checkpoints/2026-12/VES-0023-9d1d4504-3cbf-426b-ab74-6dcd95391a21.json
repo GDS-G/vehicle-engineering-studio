@@ -1,0 +1,42 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 182 at 9e76cee does not pass yet: across a sharp line in the skin a crease can be over 4 mm deeper than stated and the report gives no number (K182-1).",
+    "66 random creases on smooth skins are within 0.2 mm of the stated shape."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr182-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/cad/test_cad_operations.py -k crease at 9e76cee",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "probe: creases across a bend in the skin at 9e76cee",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Retest PR 175 (G175-6) and PR 182 (K182-1) at their next heads",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "9d1d4504-3cbf-426b-ab74-6dcd95391a21",
+  "timestamp_utc": "2026-12-24T12:44:32.290026+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "59b9b5774b11b0d486e9fce1827f5149f625368a",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

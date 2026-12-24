@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import json
 import math
+import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -16,7 +17,7 @@ from ves.cad.recipe import Recipe
 from ves.cad.report import CadError
 from ves.cad.worker import load_recipe, run_recipe
 from ves.generators import body as body_generator
-from ves.generators import body_shape, outlines
+from ves.generators import body_shape, outlines, panels, skin
 from ves.generators import frame as frame_generator
 from ves.generators.accents import outward
 from ves.generators.blueprint import (
@@ -42,6 +43,15 @@ WRITTEN_TOLERANCE_MM = 1.0  # Of a traced body against a written size.
 SURFACE_TOLERANCE_MM = 5.0  # Between sections, a loft may leave the feature lines this far.
 WAVE_MM = 3.0  # Highest wave between stations that the blueprint does not have.
 MIRROR_MM = 0.05
+GAP_TOLERANCE_MM = 0.5
+LEAST_FLANGE_MM = 5.0  # Of the 10 mm that are planned.
+FLANGE_DEPTH_MM = 10.0  # The built skin runs up to a few millimetres beside the planned one.
+CORNER_TOLERANCE_MM = 1.0
+TYRES = tuple(f"tyre-{end}-{side}" for end in ("front", "rear") for side in ("left", "right"))
+TOUCH_MM = 0.05  # Parts that belong together lie no further apart than this,
+TOUCH_MM3 = 10.0  # and share no more than the rounding of the kernel.
+SEEN_FROM_MM = 5.0
+STEP_TOLERANCE_MM = 0.5  # Two neighbours must be flush.
 CHANGE_LIMIT_MM = 100.0  # A blueprint value changed by more is no longer that blueprint's vehicle.
 OUTLINE_AVERAGE_MM = 2.0
 OUTLINE_LARGEST_MM = outlines.OUTLINE_CLOSE_MM
@@ -73,6 +83,7 @@ class Plan:
     failed: dict[str, list[str]] = field(default_factory=dict)  # Part to its missing inputs.
     body: body_shape.BodyShape | None = None
     frame: frame_generator.FrameShape | None = None
+    panels: dict[str, tuple[panels.Seam, int]] = field(default_factory=dict)  # Part to line, side.
     straight: Blueprint | None = None  # As given, with a tilted side view corrected.
     tilt: Straightened | None = None
 
@@ -123,6 +134,15 @@ class Plan:
             "conflicts": [c.model_dump() for c in find_conflicts(self.straight or self.blueprint)],
             "not_imported": self.blueprint.not_imported,
             "moved_to_written_sizes": [asdict(m) for m in self.moved],
+            "panels": {
+                part: {
+                    "title": seam.title(side),
+                    "outline": seam.name,
+                    "view": seam.view,
+                    "kind": seam.kind,
+                }
+                for part, (seam, side) in self.panels.items()
+            },
             "side_view_tilt": self.tilt and asdict(self.tilt),
             "left_out": self.left_out(),
             "parts": parts,
@@ -138,12 +158,13 @@ def _recipe(blueprint: Blueprint, part: str, inputs: Inputs, steps: list[dict]) 
         if blueprint.purpose == "synthetic_test"
         else "PRELIMINARY blueprint. Not approved for production."
     )
+    family = {"frame": f"{blueprint.construction}-frame", "body": "master-body"}
     return {
         "schema_version": "ves.cad.recipe.v1",
         "purpose": blueprint.purpose,
         "part_id": str(uuid5(NAMESPACE, f"{blueprint.slug}/{part}")),
         "slug": f"{blueprint.slug[:80]}-{part}",
-        "family": f"{blueprint.construction}-frame" if part == "frame" else "master-body",
+        "family": family.get(part, "outer-panel"),
         "provenance": f"{note} ves.generators {GENERATOR_VERSION}; see the generator report.",
         "parameters": parameters,
         "steps": steps,
@@ -160,8 +181,11 @@ def _traced(fit: Blueprint):
     return body.traced and (body.traced, there)
 
 
-def plan(blueprint: Blueprint) -> Plan:
-    """Pure Python. A part whose inputs are missing is left out and says what it needs."""
+def plan(blueprint: Blueprint, relief: dict | None = None) -> Plan:
+    """Pure Python. A part whose inputs are missing is left out and says what it needs.
+
+    `relief` is what `looked` found of the built skin along the panel lines.
+    """
     straight, tilt = blueprint, None
     try:
         straight, tilt = straightened(blueprint, _traced)
@@ -171,6 +195,7 @@ def plan(blueprint: Blueprint) -> Plan:
     result = Plan(blueprint, placed(fit), moved, straight=straight, tilt=tilt)
     for part in ("frame", "body"):
         inputs = result.inputs[part] = Inputs(result.placed)
+        inputs.relief = relief or {}
         try:
             inputs.axles(part)  # Without the wheelbase nothing can be placed in a project.
             if part == "frame":
@@ -182,6 +207,20 @@ def plan(blueprint: Blueprint) -> Plan:
             inputs.skip(error.step, error.missing)
             continue
         result.recipes[part] = _recipe(blueprint, part, inputs, steps)
+    seams, added = (result.body.seams, result.body.added) if "body" in result.recipes else ([], [])
+    # The bar comes first, because nobody chose its name.
+    for name, called in panels.named(
+        [*added, *seams], {"frame", "body", "assembly", *TYRES}
+    ).items():
+        why = f"Another part is called {name}, so the part from this outline is called {called}"
+        result.inputs["body"].assume(f"{name}_part_name", called, why, unit="name")
+    for seam in [*seams, *added]:
+        for side in seam.sides:
+            part = seam.part(side)
+            inputs = result.inputs[part] = Inputs(result.placed)
+            steps = panels.recipe_steps(inputs, result.body, seam, side)
+            result.panels[part] = seam, side
+            result.recipes[part] = _recipe(blueprint, part, inputs, steps)
     return result
 
 
@@ -451,6 +490,10 @@ def _wall_rays(made: Plan) -> dict[str, list]:
                 if outlines.in_opening(body, at):
                     continue
                 rays[f"{end}@{share * half:.0f}, {z:.0f}"] = [at, [float(sign), 0.0, 0.0]]
+    for seam in body.seams:
+        if seam.view == "side":
+            places = panels.flange_places(body, seam)
+            rays |= {n: [list(at), list(out)] for n, (at, out) in places.items()}
     return rays
 
 
@@ -502,9 +545,12 @@ def _change_checks(made: Plan) -> list[dict]:
 
 
 def _size_checks(
-    blueprint: Blueprint, parts: dict[str, dict], taken: tuple[float, float] = (0.0, 0.0)
+    blueprint: Blueprint,
+    parts: dict[str, dict],
+    taken: tuple[float, float] = (0.0, 0.0),
+    outside: Iterable[str] = (),
 ) -> list[dict]:
-    """parts holds what was measured on the mesh of each part that was built.
+    """parts holds what was measured on the mesh of each part, outside names the outer panels.
 
     taken is what openings in nose and tail take off its length, because the foremost place of a
     rounded nose may lie in the middle of the grille.
@@ -517,7 +563,10 @@ def _size_checks(
     written = {n for n, d in blueprint.dimensions.items() if d.basis in WRITTEN and d.value}
     bounds = {n: (p["minimum_mm"], p["maximum_mm"]) for n, p in parts.items()}
     if "body" in bounds:
-        low, high = bounds["body"]
+        # The widest place of a car often lies on a door, so the panels count with the body.
+        shell = [b for n, b in bounds.items() if n == "body" or n in outside]
+        low = [min(b[0][i] for b in shell) for i in range(3)]
+        high = [max(b[1][i] for b in shell) for i in range(3)]
         for name, measured in (
             ("length", high[0] - low[0]),
             ("body_width", high[1] - low[1]),
@@ -543,6 +592,8 @@ def _size_checks(
         found = _check(name, low >= limit, measured=round(low, 3), at_least=limit)
         checks.append({**found, "mesh_tolerance": MESH_MM})
     for name, part in parts.items():
+        if name not in ("frame", "body"):
+            continue  # A door is compared with the line it shares with its neighbours.
         error = part["mirror_mm"]
         checks.append(_near(f"{name}: left and right mirror", error, 0.0, MIRROR_MM))
     return checks
@@ -609,6 +660,46 @@ def _wall_check(walls: dict[str, float | None]) -> dict:
     )
 
 
+def _flange_checks(
+    made: Plan, walls: dict[str, float | None], depths: dict[str, float | None]
+) -> list[dict]:
+    """The flange that a door closes against, all round where no arch or window takes it.
+
+    How deep it lies says whether the step was cut. How thick it is does not, because the wall
+    itself is thicker below a windshield, for example.
+    """
+    checks = []
+    for seam in made.body.seams:
+        if seam.view != "side" or not (places := panels.flange_places(made.body, seam)):
+            continue
+        thick = {name: walls.get(name) or 0.0 for name in places}
+        # Nothing met at all: the flange is missing, and the ray has gone on into the vehicle.
+        deep = {name: math.inf if depths.get(name) is None else depths[name] for name in places}
+        worst = max(deep, key=lambda name: abs(deep[name] - panels.STEP_MM))
+        seen = sum(depths.get(name) is not None for name in places)
+        least = min(thick.values())
+        for title, good, values in (
+            (
+                f"flange round the opening {seam.name}, thinnest place",
+                least >= LEAST_FLANGE_MM,
+                {"measured": round(least, 1), "at_least": LEAST_FLANGE_MM},
+            ),
+            (
+                f"depth of the flange round the opening {seam.name}, worst place",
+                abs(deep[worst] - panels.STEP_MM) <= FLANGE_DEPTH_MM,
+                {
+                    "measured": None if seen < len(deep) else round(deep[worst], 1),
+                    "expected": panels.STEP_MM,
+                    "tolerance": FLANGE_DEPTH_MM,
+                },
+            ),
+        ):
+            checks.append(
+                _check(f"body: {title}", good, **values, places=len(places), places_measured=seen)
+            )
+    return checks
+
+
 def _strip_checks(made: Plan) -> list[dict]:
     """Material that stays between two traced openings."""
     checks = []
@@ -621,6 +712,7 @@ def _strip_checks(made: Plan) -> list[dict]:
             continue
         checks.append(_check(name, good, measured=round(left, 1), at_least=LEAST_WALL_MM))
     lines = sorted(made.placed.traced("opening").items())
+    lines = [(n, o) for n, o in lines if any(c.name == f"opening-{n}" for c in made.body.cuts)]
     glazed = {c.name for c in made.body.cuts if c.glass}
     for (bay, other), (left, y) in sorted(outlines.strips(made.body).items()):
         # An opening may run on from the top into the nose or tail, but never into the glass.
@@ -653,7 +745,10 @@ def _strip_checks(made: Plan) -> list[dict]:
 def _fit_checks(made: Plan, found: dict, request: dict, controls: dict[str, str]) -> list[dict]:
     checks, points = _wave_checks(found["heights"]), found["points"]
     if found["walls"]:
-        checks.append(_wall_check(found["walls"]))
+        flanges = {n: v for n, v in found["walls"].items() if n.startswith("flange ")}
+        rest = found["walls"].keys() - flanges.keys()
+        checks.append(_wall_check({n: v for n, v in found["walls"].items() if n in rest}))
+        checks += _flange_checks(made, flanges, found["depths"])
         checks += _strip_checks(made)
     stated = _stated_points(made) if made.body else {}
     openings = made.body.openings if made.body else {}
@@ -705,13 +800,17 @@ def _fit_checks(made: Plan, found: dict, request: dict, controls: dict[str, str]
         place = [round(v, 1) for v in spots[worst].at]
         checks.append({**largest, "at": place, "body_is": _side(values[worst]), **share})
     checks += _seen_checks(made, found.get("seen", {}))
+    checks += _seam_checks(made, found.get("seams", {}))
     guessed = {f"body: distance to the {name} outline" for name in _proposed(made)}
     for check in checks:
         if check["check"].partition(",")[0] in guessed:
             check["only_compared"] = True
+    joined = {f"body/{part}" for part, (seam, _) in made.panels.items() if seam.touching}
     for pair, value in found["pairs"].items():
         gap, overlap = value["gap_mm"], value["overlap_mm3"]
-        if pair in controls:
+        if pair in joined:
+            name, good = f"touch: {pair}", gap <= TOUCH_MM and overlap <= TOUCH_MM3
+        elif pair in controls:
             name, good = f"control: {controls[pair]}", overlap > MINIMUM_OVERLAP_MM3
         else:
             name, good = f"no overlap: {pair}", gap > 0 and overlap == 0
@@ -719,10 +818,73 @@ def _fit_checks(made: Plan, found: dict, request: dict, controls: dict[str, str]
     return checks
 
 
+def _seam_places(made: Plan, parts: dict) -> dict[str, dict]:
+    """Places on the line of each panel where the gap to its neighbour is measured."""
+    found = {}
+    for part, (seam, side) in made.panels.items():
+        if part not in parts:
+            continue
+        beside = [
+            name
+            for name, (other, half) in made.panels.items()
+            if name in parts and other is not seam and half == side and other.view == seam.view
+        ]
+        for name, (at, flat) in panels.places(made.body, seam, side).items():
+            out = panels.normal(made.body, seam, flat, side)
+            # From a little outside, the outer edges are the nearest, not a wall behind them.
+            at = [a + SEEN_FROM_MM * n for a, n in zip(at, out, strict=True)]
+            found[f"{part}@{name}"] = {
+                "part": part,
+                "others": [n for n in ("body", *beside) if n in parts],
+                "at": at,
+                "out": list(out),
+            }
+    return {k: v for k, v in found.items() if v["others"]}
+
+
+def _seam_checks(made: Plan, found: dict[str, dict]) -> list[dict]:
+    """The gap around each panel, how even it is, and whether both edges are flush."""
+    checks = []
+    for part in made.panels:
+        looked = {k: v for k, v in found.items() if k.partition("@")[0] == part}
+        values = {k: v for k, v in looked.items() if v["gap_mm"] is not None}
+        if part not in made.recipes or not values:
+            checks.append({"check": f"{part}: gap to its neighbours", "result": "not_measured"})
+            continue
+        share = {"places": len(looked), "places_measured": len(values), "part": part}
+        touches = bool(made.panels[part][0].touching)
+        gap = 0.0 if touches else body_shape.PANEL_GAP_MM
+        places = _seam_places(made, {part: "", "body": ""})
+        # In a corner two gaps meet, so the shortest way across it differs a little.
+        corners = {k: values.pop(k) for k in list(values) if "@corner-" in k}
+        share |= {"places": len(looked) - sum("@corner-" in k for k in looked)}
+        share |= {"places_measured": len(values)}
+        for seam, word, size, pick, wanted, limit, those in (
+            ("gap", "least", "gap_mm", min, gap, GAP_TOLERANCE_MM, values),
+            ("gap", "largest", "gap_mm", max, gap, GAP_TOLERANCE_MM, values),
+            ("step", "largest", "step_mm", max, 0.0, STEP_TOLERANCE_MM, values),
+            ("gap", "least in a corner", "gap_mm", min, gap, CORNER_TOLERANCE_MM, corners),
+            ("gap", "largest in a corner", "gap_mm", max, gap, CORNER_TOLERANCE_MM, corners),
+        ):
+            if not those:
+                continue
+            size = {k: abs(v[size]) for k, v in those.items()}
+            worst = pick(size, key=size.get)
+            name = f"{part}: {seam} to its neighbours, {word}"
+            at = [round(v, 1) for v in places[worst]["at"]]
+            count = (
+                {"places": len(those), "places_measured": len(those)} if those is corners else {}
+            )
+            found_here = _near(name, size[worst], wanted, limit)
+            checks.append({**found_here, **share, **count, "seam": seam, "seam_at": at})
+    return checks
+
+
 def _request(made: Plan, output: Path) -> tuple[dict, dict[str, str]]:
     parts = {n: str((output / n / "part.brep").resolve()) for n in made.recipes}
     tyres = _tyres(made)
-    pairs = [["frame", "body"]] if len(parts) == 2 else []
+    names = list(parts)
+    pairs = [[a, b] for i, a in enumerate(names) for b in names[i + 1 :]]
     pairs += [[part, tyre] for part in parts for tyre in tyres]
     # Prove in every run that an overlap would be found: put one tyre where it cannot fit.
     controls, cylinders = {}, dict(tyres)
@@ -733,7 +895,7 @@ def _request(made: Plan, output: Path) -> tuple[dict, dict[str, str]]:
             "body": (x, y, z + 150.0),
             "frame": (x, 0.0, z + 150.0),
         }
-        for part in parts:
+        for part in moved.keys() & parts.keys():
             name = f"misplaced-tyre-{part}"
             cylinders[name] = {**first, "centre": list(moved[part])}
             if part == "frame":
@@ -767,12 +929,30 @@ def _request(made: Plan, output: Path) -> tuple[dict, dict[str, str]]:
         "lines": _surface_lines(made) if "body" in parts else {},
         "walls": _wall_rays(made) if "body" in parts else {},
         "seen": {name: [s.up, s.at] for name, s in _seen_places(made).items()},
+        "seams": _seam_places(made, parts),
     }
     return request, controls
 
 
 def _silent(step: str, done: int, total: int) -> None:
     pass
+
+
+def looked(made: Plan, timeout_s: float) -> dict[str, tuple[float, float, float]]:
+    """Height and slopes of the skin along the panel lines. Without them the planned skin counts."""
+    if timeout_s < 1:
+        return {}
+    inputs = made.inputs["body"]
+    recipe = _recipe(made.placed, "skin", inputs, panels.skin_steps(inputs, made.body)[0])
+    places = {}
+    for seam in made.body.seams:
+        places |= panels.looked_at(made.body, seam)
+    try:
+        with tempfile.TemporaryDirectory(prefix="ves-skin-") as folder:
+            found = skin.look(recipe, places, Path(folder), timeout_s)
+    except CadError:
+        return {}
+    return {name: tuple(place) for name, place in found.items() if place is not None}
 
 
 def build(
@@ -791,6 +971,9 @@ def build(
     """
     check_purpose(blueprint)
     made = plan(blueprint)
+    if made.panels:
+        progress("Looking at the skin along the panel lines", 0, len(made.recipes) + 3)
+        made = plan(blueprint, looked(made, min(timeout_s, deadline - time.monotonic())))
     recipes = {name: load_recipe(data) for name, data in made.recipes.items()}
     record = write_plan(made, output)
     if not recipes:
@@ -845,7 +1028,7 @@ def build(
             taken = (0.0, 0.0)
             if "body" in built and any(c.view == "front" and not c.glass for c in made.body.cuts):
                 taken = outlines.ends_left(made.body)
-            record["checks"] += _size_checks(made.placed, found["parts"], taken)
+            record["checks"] += _size_checks(made.placed, found["parts"], taken, made.panels)
             if "frame" in built:
                 record["checks"] += _frame_checks(made, found)
             fit = _fit_checks(made, found, request, controls)

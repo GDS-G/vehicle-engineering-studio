@@ -1,0 +1,41 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 93 at 75935d3 passes: F93-1 closed. F93-2 (low, .env.example) stays open with the lead."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr93-review.md"
+  ],
+  "tests": [
+    {
+      "command": "own command-line trials of the change-over with empty, damaged, locked and real stores (PR 93)",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "uv run pytest tests/test_data_folder.py tests/test_backup.py tests/test_adapters.py (PR 93): 72 passed, 1 skipped",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "CI of PR 93 had not finished at the retest.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the next head of PR 82",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "817b2b20-6e5b-41d8-bff4-5c5d1cf47784",
+  "timestamp_utc": "2026-12-23T15:50:10.950299+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "4c691242b24c898056d520aec0965d74559900e0",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

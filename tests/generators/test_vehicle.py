@@ -1,18 +1,21 @@
 """From a studio project to a vehicle: the five functions of the vehicle-build job."""
 
+import hashlib
 import json
 import math
 import struct
 import tempfile
 from pathlib import Path
+from uuid import uuid5
 
 import pytest
-from project import project_outlines, specification
+from project import SPACE, project_outlines, specification
 
 from ves.generators import build as builder
 from ves.generators import vehicle
 from ves.generators.build import GeneratorError
-from ves.outline import Outline, curve
+from ves.generators.concerns import concerns
+from ves.outline import Outline, OutlineDrawing, curve
 
 TYRES = {"tyre_diameter_mm": 670.0, "tyre_width_mm": 225.0}
 
@@ -68,6 +71,63 @@ def test_picture_of_an_outline_is_kept_for_the_places_to_look_at():
     found = vehicle.project_blueprint(specification(**TYRES), lines, "car").outlines
     assert found["side"].picture_sha256 == drawing["sha256"]
     assert found["plan"].picture_sha256 is None
+
+
+def drawn(tilt=None, error=None):
+    seen = {
+        "sha256": "sha256:" + "ab" * 32,
+        "view": "left",
+        "mm_per_pixel": 2.0,
+        "position_mm": (0, 0),
+    }
+    return OutlineDrawing(**seen, tilt_degrees=tilt, tilt_error_degrees=error)
+
+
+@pytest.mark.parametrize(
+    "tilt, error, expected",
+    [(None, None, None), (3.0, 0.5, (3.0, 0.5)), (-2.0, None, (-2.0, 1.0)), (0.0, 0.0, (0.0, 0.1))],
+)
+def test_tilt_of_a_drawing_reaches_the_generator(tilt, error, expected):
+    outlines = [o.model_copy(update={"drawing": drawn(tilt, error)}) for o in project_outlines()]
+    for line in blueprint(outlines).outlines.values():
+        assert (line.tilt and (line.tilt.degrees, line.tilt.error_degrees)) == expected
+
+
+def panel_line(slug, panel, points, closed=True):
+    return Outline(
+        outline_id=uuid5(SPACE, slug),
+        slug=slug,
+        view="side",
+        use="panel",
+        closed=closed,
+        points=points,
+        corners=list(range(len(points))) if closed else [],
+        panel=panel,
+        provenance="Invented for tests",
+    )
+
+
+def test_named_panel_of_the_project_becomes_a_part_of_its_kind():
+    door = [(150, 350), (650, 350), (650, 800), (150, 800)]
+    again = [(200, 380), (600, 380), (600, 780), (200, 780)]
+    lines = [
+        *project_outlines(),
+        panel_line("first", "front_door", door),
+        panel_line("second", "front_door", again),
+        panel_line("hem", "rear_door", [(-900, 500), (-700, 500)], closed=False),
+        panel_line("crease", None, [(-900, 600), (-700, 600)], closed=False),
+    ]
+    found = blueprint(lines)
+    made = builder.plan(found)
+    kinds = {seam.kind for seam, _ in made.panels.values()}
+    assert kinds == {"front_door"} and len(made.panels) == 2  # Left and right.
+    assert ["front door" in c.detail for c in found.conflicts].count(True) == 1
+    listed = {c["id"]: c for c in concerns(made) if c["code"].startswith("panel_")}
+    # An open line without a name is only a line on the skin.
+    assert set(listed) == {"panel-twice-second", "panel-open-hem"}
+    low, high = listed["panel-open-hem"]["box_mm"][:3], listed["panel-open-hem"]["box_mm"][3:]
+    assert [low[0], high[0], low[2], high[2]] == pytest.approx([-900, -700, 500, 500], abs=1)
+    assert low[1] > 500
 
 
 def test_glass_and_ground_clearance_are_measured_on_the_side_outline():
@@ -276,6 +336,13 @@ def test_project_becomes_parts_an_assembly_and_a_view(outside):
     assert {v["outline"] for v in report["views"]} == ids
     assert all(abs(v["largest_mm"]) < 10 for v in report["views"])
 
+    subject = json.loads((output / report["files"]["subject"]).read_text("utf-8"))
+    assert subject["vehicle"] == str(found.vehicle_id)
+    assert [(p["name"], p["role"]) for p in subject["parts"]] == [
+        ("frame", "frame"),
+        ("body", "body"),
+    ]
+
     document = _glb(output / "vehicle.glb")
     nodes = [n for n in document["nodes"] if "mesh" in n]
     assert [n["extras"]["ves_part"] for n in nodes] == ["frame", "body"]
@@ -291,6 +358,29 @@ def test_project_becomes_parts_an_assembly_and_a_view(outside):
 
     short = vehicle.summary(report)
     assert short["shortened"] == {} and len(json.dumps(short).encode()) < 256 * 1024
+
+
+def test_parts_are_named_for_the_build_rules(tmp_path):
+    names = ["body", "lid", "front-door-left", "front-door-right", "flap"]
+    kinds = {"lid": "trunk", "flap": None} | dict.fromkeys(names[2:4], "front_door")
+    for name in names:
+        (tmp_path / f"{name}.step").write_text(name, "utf-8")
+    record = {"panels": {name: {"kind": kind} for name, kind in kinds.items()}}
+    found = blueprint()
+    subject = vehicle._subject(found, record, names, tmp_path)
+    assert {p["name"]: p["role"] for p in subject["parts"]} == {
+        "body": "body",
+        "lid": "trunk-lid",
+        "front-door-left": "front-door",
+        "front-door-right": "front-door",
+        "flap": "panel",
+    }
+    assert subject["parts"][0]["sha256"] == "sha256:" + hashlib.sha256(b"body").hexdigest()
+    assert subject["vehicle"] == str(specification().vehicle_id)
+    # Accepted deviations of a project never apply to a blueprint from a file.
+    alone = found.model_copy(update={"vehicle_id": None})
+    assert vehicle._subject(alone, record, [], tmp_path)["vehicle"] == "invented-car"
+    assert "vehicle_id" not in alone.model_dump()
 
 
 def test_outline_of_the_project_is_the_curve_that_was_drawn():

@@ -1,0 +1,110 @@
+"""Checks a finished build against the rules. `check_build` is the only entry point.
+
+The CAD kernel runs in a process of its own. A part or a place that cannot be measured is
+`not_checked` with the reason; the other checks go on.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+import tempfile
+from collections import Counter
+from pathlib import Path
+
+from pydantic import ValidationError
+
+from ves.generators.measure import run_worker
+
+from .book import Book, accepted, present
+from .report import CheckedPart, Finding, RuleReport, make_report
+from .subject import Subject
+
+TIMEOUT_S = 1800.0
+# Which kind of place a check looks at. Those that are not here look at whole parts.
+PLACES = {"free_opening": "opening", "no_way_through": "pillar"}
+READY = {*PLACES, "no_shared_volume", "valid_solid"}
+MOST = 500  # Findings of one rule in a report. A build has at most as many parts.
+MISSING = {"opening": "The build states no opening", "pillar": "The build states no pillar"}
+
+
+def check_build(
+    subject: Subject, folder: Path, book: Book | None = None, timeout_s: float = TIMEOUT_S
+) -> RuleReport:
+    """`folder` holds the files of the parts. Raises CadError if the kernel process fails."""
+    book, folder = book or Book(), Path(folder)
+    rules = present(book)
+    wrong, files = {}, {}
+    for part in subject.parts:
+        path = folder / part.file
+        try:
+            digest = "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+        except OSError:
+            wrong[part.name] = "Its file cannot be read"
+            continue
+        if digest != part.sha256:
+            wrong[part.name] = "Its file is not the one that the build names"
+        else:
+            files[part.name] = str(path.resolve())
+    findings: dict[str, list[Finding]] = {}
+    asked = []
+    for rule in rules:
+        if rule.check is None or rule.check.kind not in READY:
+            continue
+        roles = {p.name for p in subject.parts if not rule.parts or p.role in rule.parts}
+        kind = PLACES.get(rule.check.kind)
+        places = [p for p in subject.places if p.kind == kind]
+        if kind and not places:
+            reason = MISSING[kind]
+            findings[rule.rule_id] = [Finding(status="not_checked", reason=reason)]
+            continue
+        asked.append(
+            {
+                "rule_id": rule.rule_id,
+                "check": rule.check.model_dump(mode="json"),
+                "parts": sorted(roles),
+                "places": [p.model_dump(mode="json") for p in places],
+            }
+        )
+    request = {
+        "parts": [
+            {"name": p.name, "role": p.role, "file": files.get(p.name), "wrong": wrong.get(p.name)}
+            for p in subject.parts
+        ],
+        "asked": asked,
+    }
+    if asked:
+        with tempfile.TemporaryDirectory(prefix="ves-rules-", ignore_cleanup_errors=True) as name:
+            made = run_worker("ves.buildrules.kernel", "rules", request, Path(name), timeout_s)
+        for rule_id, found in made["findings"].items():
+            findings[rule_id] = shortened(read(found))
+    parts = [CheckedPart(name=p.name, role=p.role, sha256=p.sha256) for p in subject.parts]
+    return make_report(subject.vehicle, parts, rules, findings, accepted(book, subject.vehicle))
+
+
+def read(found: list[dict]) -> list[Finding]:
+    """What cannot be read costs its own rule only, not the report."""
+    try:
+        return [Finding.model_validate(f) for f in found]
+    except ValidationError:
+        reason = "The result of the check does not fit a report"
+        return [Finding(status="not_checked", reason=reason)]
+
+
+def shortened(findings: list[Finding]) -> list[Finding]:
+    """The worst findings, and for each status one more that says how many were left out."""
+    if len(findings) <= MOST:
+        return findings
+    order = ("not_met", "not_checked", "met")
+
+    def place(finding: Finding):
+        known = None not in (finding.value, finding.limit)
+        off = abs(finding.value - finding.limit) if known else math.inf
+        return order.index(finding.status), -off if finding.status == "not_met" else 0
+
+    findings = sorted(findings, key=place)
+    rest = Counter(f.status for f in findings[MOST:])
+    return findings[:MOST] + [
+        Finding(status=status, reason=f"{number} more like this are not listed one by one")
+        for status, number in rest.items()
+    ]

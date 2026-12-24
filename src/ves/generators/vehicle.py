@@ -6,6 +6,7 @@ person can read. Importing this module never loads the CAD kernel.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
@@ -39,6 +40,18 @@ REPORT_VERSION = "ves.generators.vehicle-report.v1"
 SUMMARY_BYTES = 200_000  # The job keeps at most 256 KB.
 SPECIFICATION, OUTLINES = "specification", "outlines"
 PARTS = {"frame": "Frame", "body": "Body"}
+SUBJECT = "subject.json"
+TILT_ERROR = 1.0  # Degrees, for a tilt whose error was not given.
+LEAST_TILT_ERROR = 0.1  # No drawing is measured better, also where the error is given as zero.
+# What the build rules call the panels. Every other panel is a `panel`.
+ROLES = {
+    "hood": "hood",
+    "trunk": "trunk-lid",
+    "front_door": "front-door",
+    "rear_door": "rear-door",
+    "front_bumper": "front-bumper",
+    "rear_bumper": "rear-bumper",
+}
 SIDE, PLAN = "outline:side", "outline:plan"
 # Blueprint sizes, the field of the specification that gives them, and how a sentence calls them.
 SIZES = {
@@ -165,9 +178,24 @@ def _one_each(used: list[tuple[str, Outline]]) -> tuple[list[tuple[str, Outline]
             detail = f"The outlines {seen[key]} and {name} both show {what}; {seen[key]} is used"
             found.append({"subject": f"outline-{len(found)}-{o.view}", "detail": detail})
             continue
+        if o.panel not in (None, "other") and o.closed:
+            key = (o.panel, o.view)
+            if key in seen:
+                what = f"the {o.panel.replace('_', ' ')} in the {o.view} view"
+                detail = f"The lines {seen[key]} and {name} both show {what}; one of them is built"
+                found.append({"subject": f"outline-{len(found)}-{o.view}", "detail": detail})
         seen.setdefault(key, name)
         kept.append((name, o))
     return kept, found
+
+
+def _tilt(outline: Outline) -> dict | None:
+    """How far its drawing looks down or up. Nobody having measured it does not mean straight."""
+    seen = outline.drawing
+    if seen is None or seen.tilt_degrees is None:
+        return None
+    error = TILT_ERROR if seen.tilt_error_degrees is None else seen.tilt_error_degrees
+    return {"degrees": seen.tilt_degrees, "error_degrees": max(error, LEAST_TILT_ERROR)}
 
 
 def _overhangs(spec: VehicleSpec, ends: Flat | None) -> tuple[dict[str, float], list[dict]]:
@@ -324,10 +352,13 @@ def project_blueprint(spec: VehicleSpec, outlines: list[Outline], slug: str) -> 
             "points": [(a - half, b) if along else (a, b) for a, b in o.points],
             "outline_id": o.outline_id,
             "picture_sha256": o.drawing.sha256 if o.drawing else None,
+            "tilt": _tilt(o),
+            "panel": o.panel,
         }
     data = {
         "purpose": "preliminary_test",
         "slug": slug,
+        "vehicle_id": spec.vehicle_id,
         "construction": spec.construction,
         "body_type": spec.body_type,
         "sources": [
@@ -585,12 +616,40 @@ def build_vehicle(
         if built:
             progress("Writing the assembly and the 3D view", total - 1, total)
             _export(report, {n: work / _brep(n) for n in built}, work, output, deadline)
+            builder.write_json(output / SUBJECT, _subject(blueprint, record, built, output))
+            report["files"]["subject"] = SUBJECT
     finally:
         shutil.rmtree(work, ignore_errors=True)
     (output / "blueprint.json").write_text(blueprint_text(blueprint), "utf-8", newline="\n")
     builder.write_json(output / "report.json", report)
     progress("Done", total, total)
     return report
+
+
+def _subject(blueprint: Blueprint, record: dict, built: list[str], output: Path) -> dict:
+    """The built parts and what each of them is, for the check against the build rules.
+
+    Their files lie in vehicle coordinates. Accepted deviations are kept for a vehicle_id, so a
+    blueprint without a project goes by its own name.
+    """
+    kinds = {name: panel["kind"] for name, panel in record["panels"].items()}
+    parts = []
+    for name in built:
+        file = f"{name}.step"
+        parts.append(
+            {
+                "name": name,
+                "role": ROLES.get(kinds[name], "panel") if name in kinds else name,
+                "file": file,
+                "sha256": "sha256:" + hashlib.sha256((output / file).read_bytes()).hexdigest(),
+            }
+        )
+    return {
+        "schema_version": "ves.buildrules.subject.v1",
+        "vehicle": str(blueprint.vehicle_id or blueprint.slug),
+        "parts": parts,
+        "places": [],
+    }
 
 
 def _brep(part: str) -> str:
@@ -621,11 +680,11 @@ def _number(value: float) -> str:
     return f"{value:.1f}".rstrip("0").rstrip(".") if abs(value) < 1e6 else f"{value:.3g}"
 
 
-def _describe(check: dict, blueprint: Blueprint) -> dict:
+def _describe(check: dict, blueprint: Blueprint, names=PARTS) -> dict:
     """The check of the generator with a part, a code and one sentence."""
     title, result = check["check"], check["result"]
     part, _, text = title.partition(": ")
-    if part not in PARTS:
+    if part not in names:
         part, text = None, title
     word = {"pass": "Good", "fail": "Failed", "not_measured": "Not measured"}[result]
     sentence = f"{word}: {text}"
@@ -685,14 +744,15 @@ def _views(blueprint: Blueprint, record: dict) -> list[dict]:
 
 def _report(blueprint: Blueprint, record: dict) -> dict:
     left_out = _left_out(record["left_out"])
-    checks = [_describe(c, blueprint) for c in record.get("checks", [])]
+    titles = PARTS | {name: panel["title"] for name, panel in record["panels"].items()}
+    checks = [_describe(c, blueprint, titles) for c in record.get("checks", [])]
     if "measuring_failed" in record:
         text = f"The parts could not be measured: {record['measuring_failed']}"
         checks.append(_check_item("measuring", "fail", text))
     # A gap must never read as passed, so each one is also a check without a result.
     checks += [i.model_dump() | {"result": "not_measured"} for i in left_out]
     parts = []
-    for name, title in PARTS.items():
+    for name, title in titles.items():
         built = record["build"].get(name)
         own = [c for c in checks if c["part"] == name]
         good = built is not None and built["result"] == "pass"

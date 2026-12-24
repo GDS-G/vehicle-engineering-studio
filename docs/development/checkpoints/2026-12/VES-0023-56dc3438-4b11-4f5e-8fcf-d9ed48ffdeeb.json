@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 188 at 00e1e70 is not passed: G188-4, a third line across the panel is dropped, and a fender that rises between the edges stays unnamed. G188-1 to G188-3 are closed."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr188-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/depth (330) at 00e1e70",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "probe: 24 random hoods with a middle line and a fender over the wheel at 00e1e70",
+      "result": "fail"
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Retest PR 182 and PR 188 at their next heads",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "56dc3438-4b11-4f5e-8fcf-d9ed48ffdeeb",
+  "timestamp_utc": "2026-12-24T14:49:05.131254+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "4387907e069c39a5a0ad66fb3d475be2173d2afe",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -13,9 +13,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 
-from ves.generators import steps
+from ves.generators import panels, steps
 from ves.generators.blueprint import FEATURE_LINES, Blueprint, Outline
-from ves.generators.body_shape import SHAPE, WALL, BodyShape, Line, section_curve
+from ves.generators.body_shape import PANEL_GAP_MM, SHAPE, WALL, BodyShape, Line, section_curve
 from ves.generators.curves import (
     Curve,
     Knot,
@@ -44,6 +44,7 @@ OUTSIDE = "an outline that lies on the body"
 # The curve through the chosen points stays this close to the traced ones. An outline that then
 # still needs too many points gets the next tolerance, which changes it only where it is uneven.
 RUN_TOLERANCES = (1.0, 1.5, 2.0, 3.0, 4.0)
+HALF_OFF_MM = 1.0  # A half that ends further from the centre than this is worth a look.
 STATIONS = 32  # As many as a recipe allows; even ones, because uneven ones make a loft bulge.
 SKIN_SLICES = 17  # Of the side volume. The roof's curve needs all of them, so they never change.
 ROOM_SLICES = (17, 13, 9)  # The cavity gets as many as the points allow.
@@ -1086,9 +1087,27 @@ def symmetric(ring: list[Flat]) -> list[Flat]:
     return left + [(-y, z) for y, z in reversed(left[1:-1])]
 
 
+def _half_of(body: BodyShape, step: str, points: list[Flat]) -> list[Flat] | None:
+    """The whole opening if only its left half was drawn; ends beside the centre are noted."""
+    whole = _both_halves(points)
+    if (
+        whole is not None
+        and (off := max(abs(y) for y, _ in points if y <= ACROSS_MM)) > HALF_OFF_MM
+    ):
+        body.halves[step] = off
+    return whole
+
+
+def _is_left_half(across: list[float]) -> bool:
+    """Whether an outline ends on the centre plane; drawn ends may lie a little beyond it."""
+    low = min(across)
+    # A small opening in the middle also reaches only a little to the other side.
+    return 0 <= low <= ACROSS_MM or (-ACROSS_MM <= low < 0 and max(across) > 3 * ACROSS_MM)
+
+
 def _both_halves(ring: list[Flat]) -> list[Flat] | None:
     """One outline from a left half (y, x) that ends on the centre plane; None if it does not."""
-    if min(p[0] for p in ring) < 0 or min(p[0] for p in ring) > ACROSS_MM:
+    if not _is_left_half([p[0] for p in ring]):
         return None
     ring = [(0.0 if y <= ACROSS_MM else y, x) for y, x in ring]
     starts = [i for i in range(len(ring)) if ring[i - 1][0] > 0 and ring[i][0] == 0]
@@ -1130,7 +1149,7 @@ def _from_above(inputs: Inputs, body: BodyShape, step: str, line, points: list[F
     """Cuts the skin inside an outline of the plan view, down to its depth."""
     traced = body.traced
     turned = [(y, x) for x, y in points]
-    whole = _both_halves(turned)
+    whole = _half_of(body, step, turned)
     if whole is None and min(p[0] for p in turned) < 0:
         whole = _evened(inputs, body, step, turned)
     if whole is not None:
@@ -1185,6 +1204,9 @@ def _evened(inputs: Inputs, body: BodyShape, step: str, points: list[Flat]) -> l
             round(body.uneven[step], 1),
             "Largest difference between the left and right half; their mean is used",
         )
+    # A line that lies almost only on the right is treated like the same line on the left.
+    if -min(y for y, _ in points) > 2 * max(y for y, _ in points):
+        points = mirrored[::-1]
     return symmetric(points)
 
 
@@ -1328,6 +1350,167 @@ def opening_line(line) -> list[Flat]:
     return kept
 
 
+def panel_seams(inputs: Inputs, body: BodyShape) -> list:
+    """The closed panel lines that become parts of their own."""
+    found = []
+    for name, line in sorted(inputs.blueprint.traced("panel").items()):
+        if not line.closed:
+            continue
+        if line.view not in ("side", "plan"):
+            inputs.skip(f"panel-{name}", ["a panel line in the side or top view"])
+            continue
+        ring, sides = opening_line(line), (1, -1)
+        if line.view == "plan":
+            ring = _to_the_middle(inputs, name, ring)
+            whole = _both_halves([(y, x) for x, y in ring])
+            if whole is None and min(p[1] for p in ring) < 0:
+                whole = _evened(inputs, body, f"opening-{name}", [(y, x) for x, y in ring])
+            if whole is not None:
+                ring, sides = [(x, y) for y, x in whole], (0,)
+        a, b = (math.fsum(p[i] for p in ring) / len(ring) for i in (0, 1))
+        if not _on_body(body.traced, line.view, a, b):
+            inputs.skip(f"panel-{name}", [OUTSIDE])
+            continue
+        if panels.area(ring) < 0:
+            ring = ring[::-1]
+        found.append(panels.Seam(name, line.panel, line.view, ring, sides))
+    found = _one_line(inputs, body, _one_each(inputs, body, found))
+    return [seam for seam in found if _can_be_set_back(inputs, body, seam)]
+
+
+def _to_the_middle(inputs: Inputs, name: str, ring: list[Flat]) -> list[Flat]:
+    """A half seen from above, on the left side, with its inner edge on the centre plane.
+
+    A traced inner edge wavers to both sides, and would otherwise count as a whole panel.
+    """
+    if max(y for _, y in ring) < MIDDLE_EDGE_MM:
+        ring = [(x, -y) for x, y in reversed(ring)]
+    low, high = min(y for _, y in ring), max(y for _, y in ring)
+    if low <= -MIDDLE_EDGE_MM or low >= MIDDLE_EDGE_MM or high < 10 * MIDDLE_EDGE_MM:
+        return ring
+    inner = [abs(y) for _, y in ring if y < MIDDLE_EDGE_MM]
+    if max(inner) > ACROSS_MM:
+        inputs.assume(
+            f"{name}_to_the_middle",
+            round(max(inner), 1),
+            "The inner edge was drawn up to this far from the centre plane and is moved onto it",
+        )
+    return [(x, 0.0 if y < MIDDLE_EDGE_MM else y) for x, y in ring]
+
+
+def _can_be_set_back(inputs: Inputs, body: BodyShape, seam) -> bool:
+    """One line that cannot be used leaves out its panel, never the whole car."""
+    seam.ring = panels.thinned(seam.ring)
+    moved = [
+        (panels.set_back(body, seam.view, seam.ring, side * PANEL_GAP_MM / 2), 0.8)
+        for side in (1, -1)
+    ]
+    if seam.view == "side":
+        moved.append((panels.through(body, seam), 0.1))  # The hole inside its flange.
+    for ring, least in moved:
+        if (
+            len(ring) < 3
+            or crossing([*ring, ring[0]], True) is not None
+            or not least < panels.area(ring) / panels.area(seam.ring) < 1.25
+        ):
+            missing = "a line with room for the gap on both sides, that does not cross itself"
+            inputs.skip(f"panel-{seam.name}", [missing], False)
+            body.unusable.append(seam)
+            return False
+    return True
+
+
+def _one_line(inputs: Inputs, body: BodyShape, seams: list) -> list:
+    """Two panels drawn a few millimetres apart share one line, or a sliver of body would stay."""
+    for i, first in enumerate(seams):
+        for second in seams[i + 1 :]:
+            if first.view != second.view:
+                continue
+            one, other, apart = panels.as_one(first.ring, second.ring, ONE_LINE_MM)
+            for ring, beside in ((one, other), (other, one)):
+                deep, at = max((-clearance(p, beside), p) for p in panels._close_set(ring))
+                if deep > max(PANEL_GAP_MM, body.overlap.get((first.name, second.name), (0,))[0]):
+                    body.overlap[first.name, second.name] = deep, at
+            if wide := panels.strip(one, other, NARROW_MM):
+                body.narrow[first.name, second.name] = wide - PANEL_GAP_MM
+            if apart < 0:
+                inputs.assume(
+                    f"{first.name}_{second.name}_as_drawn",
+                    round(-apart, 1),
+                    "The two panels were drawn up to this far apart. One line for both would cross "
+                    "itself there, so each keeps its own",
+                )
+            if apart < 0.01:
+                continue
+            first.ring, second.ring = one, other
+            inputs.assume(
+                f"{first.name}_{second.name}_one_line",
+                round(apart, 1),
+                "The lines of the two panels were drawn up to this far apart, with room "
+                "between them or overlapping. They share the line in the middle",
+            )
+    return seams
+
+
+def _one_each(inputs: Inputs, body: BodyShape, seams: list) -> list:
+    """One line for each panel. A second one, or a panel inside another, would be built twice."""
+
+    def rank(seam) -> tuple:
+        # Doors are drawn best from the side, hood and trunk lid from above.
+        away = seam.kind in HOME_VIEW and HOME_VIEW[seam.kind] != seam.view
+        return away, -abs(panels.area(seam.ring)), seam.name
+
+    kept: list = []
+    for seam in sorted(seams, key=rank):
+        middle = tuple(math.fsum(p[i] for p in seam.ring) / len(seam.ring) for i in (0, 1))
+        twin = next(
+            (
+                k
+                for k in kept
+                if (k.kind == seam.kind and seam.kind not in (None, "other"))
+                or (k.view == seam.view and clearance(middle, k.ring) < 0)
+            ),
+            None,
+        )
+        if twin is None:
+            kept.append(seam)
+            continue
+        body.twice[seam.name] = twin, seam
+        inputs.skip(f"panel-{seam.name}", [f"a panel of its own, {twin.name} is there"], False)
+    return sorted(kept, key=lambda s: s.name)
+
+
+def _in_panel(inputs: Inputs, body: BodyShape, seam, name: str, line) -> bool:
+    """Whether an opening lies inside a panel, or is the same one drawn as an opening too."""
+    if line.view != seam.view:
+        return False
+    ring = opening_line(line)
+    if line.view == "plan" and (whole := _both_halves([(y, x) for x, y in ring])):
+        ring = [(x, y) for y, x in whole]
+    middle = tuple(math.fsum(p[i] for p in ring) / len(ring) for i in (0, 1))
+    if clearance(middle, seam.ring) > 0:
+        return False
+    share = abs(panels.area(ring) / panels.area(seam.ring))
+    if share > 1 / 0.6:
+        return False  # An opening of its own that the panel closes in part.
+    if share > 0.6:
+        edge = [*seam.ring, seam.ring[0]]
+        off, place = max((_nearest(p, edge)[0], p) for p in ring)
+        body.apart[f"opening-{name}"] = off, panels.on_skin(body, seam, place, 1)
+        body.closed_by[f"opening-{name}"] = seam.name
+        inputs.assume(
+            f"opening-{name}_same_as",
+            round(off, 1),
+            f"It is the panel {seam.name}, whose line counts; the value is the largest distance "
+            "between the two",
+        )
+        return True
+    if max(clearance(p, seam.ring) for p in ring) >= 0:
+        return False
+    seam.windows[f"window-{name}"] = ring
+    return True
+
+
 def _on_body(traced: Traced, view: str, a: float, b: float) -> bool:
     """Whether the middle of an opening lies on the body at all, as seen in its view."""
     if view == "side":
@@ -1344,8 +1527,12 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
     housings are added: openings from above, and those in nose and tail. So they cannot harm them.
     """
     made, views, traced, alone = [], set(), body.traced, set()
-    openings = inputs.blueprint.traced("opening").items()
-    whole_rear, twice = None, []
+    body.relief.update(inputs.relief)
+    openings = list(inputs.blueprint.traced("opening").items())
+    seams = panel_seams(inputs, body)
+    for seam in seams:
+        openings = [(n, o) for n, o in openings if not _in_panel(inputs, body, seam, n, o)]
+    whole_rear, rear_lid, twice = None, None, []
     glazed = {}
     if body.windshield:
         glazed["front"] = body.windshield
@@ -1361,12 +1548,38 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
             and _on_body(traced, line.view, a, b)
         ):
             drawn[name] = line.view, ring
+    for seam in seams:
+        # The body ends half a gap outside the line, and the panel half a gap inside it.
+        step, ring = (
+            f"opening-{seam.name}",
+            panels.set_back(body, seam.view, seam.ring, -PANEL_GAP_MM / 2),
+        )
+        if seam.view == "side":
+            wide = traced.half + 80
+            # Right through only inside the flange that the door closes against.
+            through = panels.through(body, seam)
+            made.append(steps.along_y(step, through, -wide, wide))
+            body.cuts.append(Cut("side", ring, traced.tail, traced.nose, step))
+            a, b = (math.fsum(p[i] for p in ring) / len(ring) for i in (0, 1))
+            body.openings[step] = a, traced.width(a, b), b
+            body.room[step] = -clearance((a, b), through)
+        else:
+            line = inputs.blueprint.outlines[seam.name]
+            if line.depth is None:
+                # The opening that the panel closes in part says how deep the bay is.
+                line = next((bay for n, bay in openings if _lid_in(body, seam, bay)), line)
+            cutters = _from_above(inputs, body, step, line, ring)
+            made += cutters
+            alone |= {c["id"] for c in cutters}
+    body.seams.extend(seams)
     # Those from above come first, because one of them can take the place of the rear window.
     for name, line in sorted(openings, key=lambda item: (item[1].view != "plan", item[0])):
         points = opening_line(line)
         step = f"opening-{name}"
         side = {"plan": 1, "front": 0, "rear": 0}.get(line.view)
-        if side is not None and max(p[side] for p in points) <= 0:
+        if side is not None and (
+            max(p[side] for p in points) <= 0 or _is_left_half([-p[side] for p in points])
+        ):
             # Drawn on the right side alone. It is the same opening as its mirror image.
             points = [(p[0], -p[1]) if side else (-p[0], p[1]) for p in reversed(points)]
         a = sum(p[0] for p in points) / len(points)
@@ -1388,11 +1601,13 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
             if same:  # The view from the front or rear gives the edge of the glass.
                 twice.append((same[0], seen))
                 continue
+            if lid := next((s for s in seams if _lid_in(body, s, line)), None):
+                points = _before_the_lid(inputs, body, step, points, lid)
             cutters = _from_above(inputs, body, step, line, points)
             made += cutters
             alone |= {c["id"] for c in cutters}
-            if body.backlight and _covers(body.cuts[-1], body.backlight):
-                whole_rear = body.cuts[-1]
+            if body.backlight and (lid or _covers(body.cuts[-1], body.backlight)):
+                whole_rear, rear_lid = body.cuts[-1], lid
                 views.add("rear")
             continue
         else:
@@ -1433,7 +1648,7 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
                             f"The glass is cut only as far as x = {foot:.0f}, where the slope of "
                             "the side outline turns",
                         )
-            if (whole := _both_halves(points)) is not None:
+            if (whole := _half_of(body, step, points)) is not None:
                 points, a = whole, 0.0
             sides = [points]
             if min(p[0] for p in points) >= 0 and a > 60:
@@ -1452,13 +1667,15 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
         body.room[step] = -clearance((a, b), points)
         if line.view == "side" or window:
             views.add(line.view)
+    if whole_rear is not None:
+        _rear_bar(inputs, body, whole_rear, rear_lid)
     for cutter in _trunk_to_the_sill(inputs, body):
         made.append(cutter)
         alone.add(cutter["id"])
     return made, views, alone
 
 
-def _upper_edge(ring: list[Flat]) -> list[Flat]:
+def _upper_edge(ring: list[Flat], tolerance: float = 0.5) -> list[Flat]:
     """The right half of the upper edge of an opening (y, z), from the middle until it falls away.
 
     It ends where the outline turns steeper than 45 degrees, in a rounded corner or at a side.
@@ -1479,7 +1696,106 @@ def _upper_edge(ring: list[Flat]) -> list[Flat]:
         if line[-1][1] - top(y) > y - line[-1][0]:
             break
         line.append((y, top(y)))
-    return _thinned(line, 0.5) if len(line) > 1 else line
+    return _thinned(line, tolerance) if len(line) > 1 else line
+
+
+def _side_at(ring: list[Flat], x: float) -> float:
+    """How far an outline seen from above reaches to its positive side at x."""
+    return max(
+        a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])
+        for a, b in zip(ring, [*ring[1:], ring[0]], strict=True)
+        if a[0] != b[0] and min(a[0], b[0]) <= x <= max(a[0], b[0])
+    )
+
+
+def _lid_in(body: BodyShape, seam, line) -> bool:
+    """Whether a trunk lid closes the rear part of an opening for window and trunk."""
+    if not body.backlight or line.view != "plan" or seam.view != "plan" or seam.sides != (0,):
+        return False
+    ring = opening_line(line)
+    if (whole := _both_halves([(y, x) for x, y in ring])) is not None:
+        ring = [(x, y) for y, x in whole]
+    xs = [p[0] for p in ring]
+    seen = Cut("plan", ring, min(xs), max(xs), "")
+    middle = math.fsum(p[0] for p in seam.ring) / len(seam.ring)
+    return (
+        _covers(seen, body.backlight)
+        and middle < body.backlight[0][0]
+        and clearance((middle, 0.0), ring) < 0
+    )
+
+
+def _lid_edges(body: BodyShape, seam) -> dict[int, list[Flat]]:
+    """The body's edge in front of a trunk lid, (y, x) on each side, from the middle outward."""
+    ring = panels.set_back(body, "plan", seam.ring, -PANEL_GAP_MM / 2)
+    # Finer than elsewhere, because the gap between bar and lid depends on it.
+    return {side: _upper_edge([(side * y, x) for x, y in ring], 0.05) for side in (1, -1)}
+
+
+def _before_the_lid(inputs: Inputs, body: BodyShape, step: str, ring: list[Flat], lid) -> list:
+    """The part of an opening before the lid. Beside and behind it the lid's own line counts.
+
+    Otherwise a hole would stay wherever the opening was drawn a little wider than the lid.
+    """
+    rear = min(x for edge in _lid_edges(body, lid).values() for _, x in edge)
+    edge = [*lid.ring, lid.ring[0]]
+    behind = [(x, abs(y)) for x, y in _dense(ring) if x < rear and abs(y) > ACROSS_MM]
+    if behind:
+        off, place = max((_nearest(p, edge)[0], p) for p in behind)
+        body.apart[step] = off, panels.on_skin(body, lid, place, 1)
+        body.closed_by[step] = lid.name
+        inputs.assume(
+            f"{step}_behind",
+            round(off, 1),
+            f"Behind the bar below the rear window the line of {lid.name} counts; the value is "
+            "the largest distance between the two",
+        )
+    kept = []
+    for a, b in zip(ring, ring[1:] + ring[:1], strict=True):
+        if a[0] >= rear:
+            kept.append(a)
+        if (a[0] - rear) * (b[0] - rear) < 0:
+            kept.append((rear, a[1] + (b[1] - a[1]) * (rear - a[0]) / (b[0] - a[0])))
+    return kept
+
+
+def _rear_bar(inputs: Inputs, body: BodyShape, bay: Cut, lid) -> None:
+    """The bar across at the base of the rear window, where one opening takes window and trunk.
+
+    The window stands on it and the trunk lid ends at it. Its ends lie on the edge of the opening,
+    so they touch the body. The drawings show its front edge, and its rear edge only with a lid.
+    """
+    front, step = body.backlight[0][0], "rear-window-bar"
+    if lid is not None:
+        # The lid's front edge on each side, from the middle to where it turns back.
+        edges = _lid_edges(body, lid)
+        rear = min(x for edge in edges.values() for _, x in edge)
+        nearest = max(x for edge in edges.values() for _, x in edge)
+        inputs.used[f"{step}_width"] = front - nearest
+    else:
+        width = inputs.assume(
+            f"{step}_width", REAR_BAR_MM, "The drawings do not show where the trunk lid begins"
+        )
+        rear = nearest = front - width
+        edges = {1: [], -1: []}
+    if front - nearest < LEAST_BAR_MM:
+        inputs.skip(step, ["room between the rear window and the trunk lid"], needed=False)
+        return
+
+    halves, touching = {}, []
+    for side in (1, -1):
+        # The very corners of the opening on this side, so that both edges are one line.
+        own = [(x, side * y) for x, y in bay.ring]
+        ends = [(x, _side_at(own, x)) for x in (rear, front)]
+        between = sorted(p for p in own if p[1] > 0 and rear + 0.1 < p[0] < front - 0.1)
+        behind = [(x, y) for y, x in edges[side] if 1 < y < ends[0][1] - 20]
+        halves[side] = [(x, side * y) for x, y in (*behind, ends[0], *between, ends[1])]
+        touching += [(x, side * _side_at(own, x)) for x in spread(rear, front, 20, 5, 9)[1:-1]]
+    middle = [(edges[1][0][1], 0.0)] if lid is not None else []
+    ring = [*middle, *halves[1], *reversed(halves[-1])]
+    if panels.area(ring) < 0:
+        ring = ring[::-1]
+    body.added.append(panels.Seam(step, None, "plan", ring, (0,), touching=touching))
 
 
 def _trunk_to_the_sill(inputs: Inputs, body: BodyShape) -> list[dict]:
@@ -1526,6 +1842,12 @@ def _trunk_to_the_sill(inputs: Inputs, body: BodyShape) -> list[dict]:
     return made
 
 
+HOME_VIEW = {"front_door": "side", "rear_door": "side", "hood": "plan", "trunk": "plan"}
+ONE_LINE_MM = 12.0  # Between two panels. With 3 mm for the gap, less than 9 mm of skin is left.
+MIDDLE_EDGE_MM = 12.0  # Closer to the centre plane, a point seen from above lies on it.
+NARROW_MM = 23.0  # With 3 mm for the gap, less than 20 mm of skin is left, which is listed.
+REAR_BAR_MM = 120.0  # Along the car, below the rear window.
+LEAST_BAR_MM = 40.0
 BAR_MM = 250.0  # Of skin between trunk and tail opening. A wider one is a panel of its own.
 NEIGHBOURS = 500.0  # Openings further apart need no check of the skin between them.
 OPEN_SHARE = 0.25  # Of the area of hood or trunk. A smaller opening is a vent, not the bay.
@@ -1884,7 +2206,7 @@ def in_opening(body: BodyShape, point: Place, margin: float = CUT_MARGIN) -> boo
     return any(cut.near(point, margin) for cut in body.cuts)
 
 
-def _side_skin(body: BodyShape, x: float, z: float) -> float | None:
+def side_skin(body: BodyShape, x: float, z: float) -> float | None:
     """Half width of the outer skin at one place along the car and height; None above the car."""
     if body.traced is None:
         curve = section_curve(body, x)
@@ -1926,7 +2248,7 @@ def pillars(body: BodyShape) -> dict[str, tuple[float, float]]:
             line = []
             for i in range(int((abs(head - foot) + PILLAR_REACH) / 4)):
                 x = foot + inward * 4 * i
-                if body.tail < x < body.nose and (y := _side_skin(body, x, z)) is not None:
+                if body.tail < x < body.nose and (y := side_skin(body, x, z)) is not None:
                     line.append((x, y, z))
             kept, length, glazed = [], 0.0, False
             for i, point in enumerate(line):

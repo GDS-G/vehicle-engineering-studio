@@ -1,0 +1,34 @@
+{
+  "task_id": "VES-0025",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "main is merged in, so VES-0038 can work with the registered rules page and the tests run in parallel."
+  ],
+  "design_refs": [
+    "docs/vehicle-build-rules.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base fb869f4f232f3cf6c67ff17f322c70c661043546",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "None known."
+  ],
+  "next_action": "Collect VES-0037, then VES-0038 and VES-0026, and bring them into main.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "b60702fe-814e-4609-9ade-fe8e4a812a2d",
+  "timestamp_utc": "2026-12-24T16:00:31.182890+00:00",
+  "branch": "claude/generators/parent",
+  "source_sha": "fb869f4f232f3cf6c67ff17f322c70c661043546",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

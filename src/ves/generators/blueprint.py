@@ -182,6 +182,11 @@ class AccentLine(Sourced, Tracing):
         return self
 
 
+PanelKind = Literal[
+    "hood", "trunk", "front_door", "rear_door", "front_bumper", "rear_bumper", "other"
+]
+
+
 class Tilt(Contract):
     """How far a drawing looks down (positive) or up, with one standard deviation.
 
@@ -203,7 +208,8 @@ class Outline(Sourced, Tracing):
     - section in the front or rear view: half width from bottom to top at station x;
     - opening: closed, cuts through the body; in the plan view it opens the engine bay or trunk
       from above. It may cross the centre plane, or end on it and stand for both halves;
-    - panel: an edge between panels, lies on the body and does not cut it.
+    - panel: an edge between panels, lies on the body and does not cut it. A closed one that names
+      its `panel` is the middle of the gap around a part of its own.
     """
 
     view: View
@@ -222,16 +228,21 @@ class Outline(Sourced, Tracing):
     picture_sha256: Digest | None = Field(default=None, exclude_if=lambda value: value is None)
     # Of its drawing. None: nobody has measured it, which does not mean straight.
     tilt: Tilt | None = Field(default=None, exclude_if=lambda value: value is None)
+    panel: PanelKind | None = Field(default=None, exclude_if=lambda value: value is None)
     points: Annotated[list[tuple[Coordinate, Coordinate]], Field(min_length=2, max_length=5000)]
 
     @model_validator(mode="after")
     def check(self):
         self._check_reason(False)
-        if self.depth is not None and (self.use, self.view) != ("opening", "plan"):
+        if self.panel is not None and self.use != "panel":
+            raise ValueError("Only a panel line names a panel")
+        # A closed panel line follows the rules of an opening.
+        use = "opening" if self.use == "panel" and self.closed else self.use
+        if self.depth is not None and (use, self.view) != ("opening", "plan"):
             raise ValueError("Only an opening in the plan view has a depth")
         if self.corners and max(self.corners) >= len(self.points):
             raise ValueError("A corner names a point that does not exist")
-        check_line(self.view, self.use, self.closed, self.x, self.points)
+        check_line(self.view, use, self.closed, self.x, self.points)
         return self
 
 
@@ -272,6 +283,7 @@ class Blueprint(Contract):
     schema_version: Literal["ves.blueprint.v1"] = BLUEPRINT_VERSION
     purpose: Literal["synthetic_test", "preliminary_test"]
     slug: Slug
+    vehicle_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     construction: Literal["ladder", "unibody"] | None
     body_type: Literal["three_box", "two_box", "van", "pickup"] | None
     sources: Annotated[list[Source], Field(min_length=1, max_length=32)]

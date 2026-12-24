@@ -17,11 +17,15 @@ from ves.contracts import (
     Command,
     CreateProject,
     JobRequest,
+    ProposeRule,
+    SetSettings,
     contract_schema,
 )
+from ves.drawings import DrawingService
 from ves.jobs import JobRunner, JobService
+from ves.rule_store import RuleStore
 from ves.service import DomainError, ProjectService, default_folder, folder_note, user_folder
-from ves.vehicle_job import vehicle_check
+from ves.vehicle_job import concerns, vehicle_check
 
 # Verbs that open no store, or name their own files.
 WITHOUT_STORE = ("doctor", "capabilities", "schema", "cad-smoke", "verify-backup", "restore")
@@ -94,7 +98,7 @@ def main() -> int:
     vehicle.add_argument("--plan", action="store_true", help="find more; takes seconds")
     submit = sub.add_parser("submit-job", help="queue a job from a JSON file")
     submit.add_argument("file", type=Path)
-    for verb in ("get-job", "cancel-job"):
+    for verb in ("get-job", "cancel-job", "concerns"):
         sub.add_parser(verb).add_argument("job_id", type=UUID)
     listing = sub.add_parser("list-jobs")
     listing.add_argument("project_id", type=UUID)
@@ -105,9 +109,31 @@ def main() -> int:
     which.add_argument("--job-id", type=UUID)
     which.add_argument("--all", action="store_true", help="of all jobs; needs --yes")
     unkeep.add_argument("--yes", action="store_true", help="confirm --all")
+    sub.add_parser("build-rules", help="how vehicles are built: public and own rules")
+    propose = sub.add_parser("propose-build-rule", help="from a JSON file; a person confirms it")
+    propose.add_argument("file", type=Path)
+    listing = sub.add_parser("deviations", help="what was accepted although it breaks a rule")
+    listing.add_argument("project_id", type=UUID)
+    sub.add_parser("storage", help="disk space by use, for all projects")
+    settings = sub.add_parser("settings", help="show the settings, or change one")
+    settings.add_argument(
+        "--keep-drawings",
+        choices=("on_load", "on_request"),
+        help="keep a drawing as soon as it is loaded, or only when asked to",
+    )
+    sub.add_parser("drawings", help="kept drawings").add_argument("project_id", type=UUID)
+    drop = sub.add_parser("delete-drawing", help="delete one kept drawing for good")
+    drop.add_argument("project_id", type=UUID)
+    drop.add_argument("sha256", help="with its prefix sha256:")
+    drop.add_argument("--in-use", action="store_true", help="even if a view or outline names it")
+    unused = sub.add_parser("delete-unused-drawings", help="of all projects, or of one")
+    unused.add_argument("--project-id", type=UUID)
     sub.add_parser("run-jobs", help="run queued jobs in this process until none are left")
     backup = sub.add_parser("backup", help="save the whole store to one new file while VES runs")
     backup.add_argument("backup", type=Path)
+    backup.add_argument(
+        "--without-drawings", action="store_true", help="leave the kept drawings out"
+    )
     verify = sub.add_parser("verify-backup", help="read a whole backup and check it")
     verify.add_argument("backup", type=Path)
     restore = sub.add_parser("restore", help="check a backup, then restore it to a new folder")
@@ -167,7 +193,9 @@ def main() -> int:
                 raise DomainError("cad_smoke_failed", completed.stderr[-4000:], 503)
             result = json.loads(completed.stdout.strip().splitlines()[-1])
         elif args.verb == "backup":
-            result = create_backup(args.data_dir, args.backup, args.allow_damaged)
+            result = create_backup(
+                args.data_dir, args.backup, args.allow_damaged, args.without_drawings
+            )
         elif args.verb == "verify-backup":
             result = verify_backup(args.backup)
         elif args.verb == "restore":
@@ -188,7 +216,8 @@ def main() -> int:
             return 0
         else:
             service = ProjectService(args.data_dir)
-            jobs = JobService(service)
+            jobs, drawings = JobService(service), DrawingService(service)
+            rules = RuleStore(service)
             if args.verb == "create-project":
                 model = service.create_project(CreateProject(name=args.name, creation_key=args.key))
             elif args.verb == "list-projects":
@@ -211,6 +240,8 @@ def main() -> int:
                 model = vehicle_check(service, args.project_id, args.revision, args.plan)
             elif args.verb == "get-job":
                 model = jobs.get(args.job_id)
+            elif args.verb == "concerns":
+                model = concerns(jobs.get(args.job_id))
             elif args.verb == "cancel-job":
                 model = jobs.cancel(args.job_id)
             elif args.verb == "list-jobs":
@@ -223,6 +254,24 @@ def main() -> int:
                 model = jobs.delete_kept_files(args.job_id)
             elif args.verb == "delete-kept-files":
                 model, result = None, delete_all_kept_files(jobs, args.yes)
+            elif args.verb == "build-rules":
+                model = rules.rules()
+            elif args.verb == "deviations":
+                model = rules.deviations(args.project_id)
+            elif args.verb == "storage":
+                model = drawings.storage(jobs)
+            elif args.verb == "settings":
+                model = drawings.settings()
+                if args.keep_drawings:
+                    change = {"keep_drawings": args.keep_drawings}
+                    change = SetSettings(**change, expected_version=model.version)
+                    model = drawings.change_settings(change)
+            elif args.verb == "drawings":
+                model = drawings.shared(args.project_id)
+            elif args.verb == "delete-drawing":
+                model = drawings.delete(args.project_id, args.sha256, args.in_use)
+            elif args.verb == "delete-unused-drawings":
+                model = drawings.delete_unused(args.project_id)
             elif args.verb == "run-jobs":
                 JobRunner(service).run_until_idle()
                 model, result = None, {"status": "idle"}
@@ -232,6 +281,8 @@ def main() -> int:
                 text = args.file.read_text("utf-8")
                 if args.verb == "submit-job":
                     model = jobs.submit(JobRequest.model_validate_json(text))
+                elif args.verb == "propose-build-rule":
+                    model = rules.propose("ai", ProposeRule.model_validate_json(text))
                 else:
                     model = service.submit(Command.model_validate_json(text))
             if model is not None:

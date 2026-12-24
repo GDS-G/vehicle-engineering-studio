@@ -1,0 +1,57 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 82 (a3214c1), 98 (1ccbabe), 100, 101 and 104 pass. PR 99 (0943961) passes when its CI is green.",
+    "Open on PR 82: G82-5 medium (invented-traced-sedan fails by 13.2 mm at the hood section), G82-6 and G82-7 low."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr82-review.md",
+    "docs/reviews/VES-0023-pr98-review.md",
+    "docs/reviews/VES-0023-pr99-review.md",
+    "docs/reviews/VES-0023-pr100-review.md",
+    "docs/reviews/VES-0023-pr101-review.md",
+    "docs/reviews/VES-0023-pr104-review.md"
+  ],
+  "tests": [
+    {
+      "command": "200 random command histories in the old and new core (PR 101)",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "npm test (PR 98): 47 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "1,451 rounds on random parts, also built 10 and 20% off (PR 99)",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "python -m ves.generators build invented-traced-sedan (PR 82): hood outline 13.2 mm off",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "CI of PR 99 and PR 104 had not finished at the review.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review PR 102 (VES-0037, heights from pictures)",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "187b07c3-ba7a-422c-afa9-4b1ea78bda09",
+  "timestamp_utc": "2026-12-23T17:13:28.813191+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "dd263ca92a24e0a7deb876e7b7908babba613ac7",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

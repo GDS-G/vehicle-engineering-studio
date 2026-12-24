@@ -53,6 +53,7 @@ class Place:
     ghost: bool = False  # Nearly white on both sides.
     beside_paper: bool = False  # An outer edge, or something seen through an opening.
     swerves: tuple[Swerve, ...] = ()
+    hidden: tuple[np.ndarray, ...] = ()  # Both ends of each stretch without an edge under it.
 
 
 @dataclass(frozen=True)

@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from ves.cad.recipe import Recipe
+from ves.contracts import VehicleConcern
 from ves.generators import body_shape, build, frame, outlines, steps
 from ves.generators.__main__ import main
 from ves.generators.blueprint import FEATURE_LINES, Blueprint, _shifted, load_blueprint, placed
@@ -165,6 +166,7 @@ def test_checks_fail_on_wrong_sizes_and_overlaps():
     found = {
         "heights": {"top-3": [0.0, 0.4, 5.0, 0.2, 0.1], "side_panel-3": [0.0, 1.0, 2.0, 3.0, 4.0]},
         "walls": {},
+        "depths": {},
         "points": {"windshield_base": 0.1, "windshield-opening": 2.0},
         "skin": {"roof@-1500": -9.0},
         "pairs": {"frame/body": touching, "body/tyre": deep, "body/ok": clear, "body/moved": clear},
@@ -658,7 +660,7 @@ def test_outline_without_places_does_not_read_as_passed(monkeypatch, car_with_do
     monkeypatch.setattr(build, "_outline_spots", lambda made: spots)
     request, controls = build._request(made, Path("unused"))
     # As if every place were met exactly.
-    found = {"heights": {}, "walls": {"side": 30.0}, "pairs": {}}
+    found = {"heights": {}, "walls": {"side": 30.0}, "depths": {}, "pairs": {}}
     found["points"] = {n: 99.0 if n.startswith("opening") else 0.0 for n in request["points"]}
     found["skin"] = dict.fromkeys(request["skin"], 0.0)
     checks = {c["check"]: c for c in build._fit_checks(made, found, request, controls)}
@@ -744,13 +746,72 @@ def test_width_between_the_sections_is_measured_on_the_finished_body():
         assert math.hypot(*spot.out) == pytest.approx(1)
 
 
-def test_left_half_of_a_window_is_one_opening(car_with_doors):
+@pytest.mark.parametrize("side", [1, -1])
+@pytest.mark.parametrize("inner", [(0, 0), (6, 6), (-6, -6), (-9, 4)])
+def test_left_half_of_a_window_is_one_opening(inner, side, car_with_doors):
     line = car_with_doors["outlines"]["windshield"]
-    line["points"] = [[0, 960], [560, 960], [500, 1330], [0, 1330]]
+    points = [[inner[0], 960], [560, 960], [500, 1330], [inner[1], 1330]]
+    line["points"] = [[side * y, z] for y, z in points]
     made = build.plan(Blueprint.model_validate(car_with_doors))
     (ring,) = (c.ring for c in made.body.cuts if c.name == "opening-windshield")
     assert min(y for y, _ in ring) == -max(y for y, _ in ring) == pytest.approx(-560, abs=5)
     assert "opening-windshield-right" not in {s["id"] for s in made.recipes["body"]["steps"]}
+
+
+@pytest.mark.parametrize("side", [1, -1])
+@pytest.mark.parametrize("inner", [0, 6, -6])
+def test_left_half_seen_from_above_is_one_opening(inner, side, car_with_doors):
+    lines = car_with_doors["outlines"]
+    points = [[700, inner], [700, 300], [400, 300], [400, inner]]
+    lines["hatch"] = lines["windshield"] | {
+        "view": "plan",
+        "drawing": lines["plan"]["drawing"],
+        "points": [[x, side * y] for x, y in points],
+    }
+    made = build.plan(Blueprint.model_validate(car_with_doors))
+    (ring,) = (c.ring for c in made.body.cuts if c.name == "opening-hatch")
+    assert min(y for _, y in ring) == -max(y for _, y in ring) == pytest.approx(-300, abs=5)
+
+
+@pytest.mark.parametrize(
+    "inner, code, amount",
+    [
+        ((0, 0), None, 0),
+        ((-6, -6), "opening_half", 6),
+        ((4, 0), "opening_half", 4),
+        ((-12, -12), "opening_uneven", 548),
+        ((-6, 14), "opening_uneven", 554),
+    ],
+)
+@pytest.mark.parametrize("side", [1, -1])
+def test_opening_taken_as_a_half_or_evened_is_listed(side, inner, code, amount, car_with_doors):
+    line = car_with_doors["outlines"]["windshield"]
+    points = [[inner[0], 960], [560, 960], [500, 1330], [inner[1], 1330]]
+    line["points"] = [[side * y, z] for y, z in points]
+    made = build.plan(Blueprint.model_validate(car_with_doors))
+    found = [c for c in concerns(made) if c["id"] == "sides-opening-windshield"]
+    assert [c["code"] for c in found] == ([code] if code else [])
+    for c in found:
+        VehicleConcern.model_validate(c)
+        assert c["value"]["amount"] == pytest.approx(amount, abs=12)
+
+
+def test_half_window_far_past_the_middle_is_as_wide_on_both_sides(car_with_doors):
+    wide = []
+    for side in (1, -1):
+        points = [[side * y, z] for y, z in ((-12, 960), (560, 960), (500, 1330), (-12, 1330))]
+        car_with_doors["outlines"]["windshield"]["points"] = points
+        made = build.plan(Blueprint.model_validate(car_with_doors))
+        [cut] = [c for c in made.body.cuts if c.name == "opening-windshield"]
+        wide.append(max(y for y, _ in cut.ring) - min(y for y, _ in cut.ring))
+        [found] = [c for c in concerns(made) if c["id"] == "sides-opening-windshield"]
+        assert f"{wide[-1]:.0f} mm wide" in found["assumed"]
+    assert wide[0] == pytest.approx(572, abs=2) and wide[1] == pytest.approx(wide[0], abs=0.1)
+
+
+@pytest.mark.parametrize("low, high", [(-6, 6), (-8, 20)])
+def test_small_opening_in_the_middle_is_not_a_half(low, high):
+    assert outlines._both_halves([(low, 0), (high, 0), (high, 30), (low, 30)]) is None
 
 
 def with_window_from_above(data, wider=0.0, longer=(0.0, 0.0)):

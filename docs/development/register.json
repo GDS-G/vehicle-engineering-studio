@@ -823,8 +823,7 @@
         "codex.md",
         "CLAUDE.md",
         "pyproject.toml",
-        "uv.lock",
-        "docs/vehicle-build-rules.md"
+        "uv.lock"
       ],
       "protected_paths": [],
       "next_action": "Keep shared documents and the register current, then merge to main."
@@ -1095,8 +1094,7 @@
         "src/ves/cad/worker.py",
         "tests/cad/test_cad_recipes.py",
         "tests/cad/test_cad_jobs.py",
-        "src/ves/cad/fit_kernel.py",
-        "contracts/foundation-v1.json"
+        "src/ves/cad/fit_kernel.py"
       ],
       "protected_paths": [
         "uv.lock",
@@ -1674,7 +1672,10 @@
         "apps/desktop/src/Jobs.tsx",
         "apps/desktop/src/api.ts",
         "apps/desktop/src/KeptFiles.tsx",
-        "apps/desktop/src/ProjectBrowser.tsx"
+        "apps/desktop/src/ProjectBrowser.tsx",
+        "apps/desktop/src/kept.ts",
+        "apps/desktop/src/kept.test.ts",
+        "apps/desktop/src/Settings.tsx"
       ],
       "protected_paths": [
         "uv.lock",
@@ -1710,6 +1711,9 @@
       "active_claim": true,
       "claim_id": "CLAIM-VES-0036-CLAUDE-2026-12-23",
       "permitted_paths": [
+        "src/ves/rule_job.py",
+        "tests/test_rule_job.py",
+        "contracts/foundation-v1.json",
         "src/ves/contracts.py",
         "src/ves/jobs.py",
         "src/ves/process.py",
@@ -1816,6 +1820,7 @@
       "active_claim": true,
       "claim_id": "CLAIM-VES-0038-CLAUDE-2026-12-24",
       "permitted_paths": [
+        "docs/vehicle-build-rules.md",
         "src/ves/buildrules/",
         "tests/buildrules/",
         "docs/adr/012-build-rules.md"
@@ -1911,6 +1916,62 @@
         "src/ves/jobs.py"
       ],
       "next_action": "Overlap, floating, hidden, coincident and zero-area concerns for all parts of a build. Concerns never reject a design. Starts after VES-0028 is merged into the mesh parent."
+    },
+    {
+      "id": "VES-0041",
+      "title": "Integration branch: several reviewed parents into main in one run",
+      "system": "tooling",
+      "milestones": [
+        "M00"
+      ],
+      "status": "claimed",
+      "contributor": "claude",
+      "reviewer": null,
+      "branch": "claude/tooling/integration",
+      "base_branch": "main",
+      "base_sha": "2bc5c9b75e1e78038cf967be3f79410b0c631c12",
+      "source_sha": "2bc5c9b75e1e78038cf967be3f79410b0c631c12",
+      "issue": null,
+      "pr": null,
+      "dependencies": [
+        "VES-0014"
+      ],
+      "integrates": [
+        "VES-0012",
+        "VES-0013",
+        "VES-0014",
+        "VES-0015",
+        "VES-0016",
+        "VES-0017",
+        "VES-0018",
+        "VES-0019",
+        "VES-0020",
+        "VES-0021",
+        "VES-0022",
+        "VES-0023",
+        "VES-0024",
+        "VES-0025",
+        "VES-0026",
+        "VES-0027",
+        "VES-0028",
+        "VES-0029",
+        "VES-0030",
+        "VES-0031",
+        "VES-0032",
+        "VES-0033",
+        "VES-0034",
+        "VES-0035",
+        "VES-0036",
+        "VES-0037",
+        "VES-0038",
+        "VES-0039",
+        "VES-0040"
+      ],
+      "active_claim": true,
+      "claim_id": "CLAIM-VES-0041-CLAUDE-2026-12-24",
+      "permitted_paths": [],
+      "protected_paths": [],
+      "next_action": "Merge the current parents, run CI once, merge into main, then update all parents. No edits of its own."
     }
   ]
 }

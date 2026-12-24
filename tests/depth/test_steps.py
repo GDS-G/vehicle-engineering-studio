@@ -218,6 +218,15 @@ def test_nested_outlines_on_the_same_edge_are_reported():
     assert [s.open for s in points.steps] == [None, "crosses"]
 
 
+def test_the_edge_at_the_mark_is_only_for_closed_outlines():
+    data = rocker().model_dump()
+    assert data["edge"] == "strongest"
+    with pytest.raises(ValueError, match="pick"):
+        StepMark.model_validate(data | {"edge": "at_mark"})
+    outline = [*data["outline"], (300, 200)]
+    StepMark.model_validate(data | {"edge": "at_mark", "closed": True, "outline": outline})
+
+
 def test_wrong_marks_are_refused():
     line = side("outside", 230, 670)
     for depth in (

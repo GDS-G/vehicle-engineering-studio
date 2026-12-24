@@ -48,6 +48,15 @@ does not lose a finished build. Two things still do, as anywhere in the summary:
 (`worker_crashed`) and more than 256 KB (`report_limit`). The generator must prevent both. `box_mm` is in the project frame of ADR 002. The studio window cuts the pictures of the
 drawing and the model itself: there are no picture files, and no drawing leaves the project.
 
+`severity` is `high` for what a person should look at first and `low` for the rest; null means not judged. The
+generator decides: every flaw of the design is high, and so is a place that can be more than 50 mm off.
+`outline` names the outline that a concern comes from. A conflict that is also a concern has an `id`, and the
+concern gives it as `conflict`, so that the window shows it once.
+
+`GET /v1/jobs/{id}/concerns`, the MCP tool `list_concerns` and `ves concerns` give only this list, high ones
+first, without the rest of the report. `not_listed` counts what the shortened report left out and entries
+that cannot be read. A build that has not succeeded gives an empty list and its status.
+
 ## Before the build
 
 `GET /v1/projects/{id}/vehicle-check?revision=N`, the MCP tool `check_vehicle` and `ves vehicle-check` answer

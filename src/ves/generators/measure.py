@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import subprocess
 import sys
@@ -21,6 +22,9 @@ SLACK_MM = 0.001  # Of the second look for an overlap.
 MESH_MM = 0.2  # Largest distance between the measuring mesh and the surface.
 MIRROR_POINTS = 200
 MEMORY_LIMIT_BYTES = 4 * 1024**3
+NEAR_MM = 50.0  # Parts further apart than this need no exact distance.
+Range = tuple[float, float]
+SEAM_MM = 25.0  # Edges further from a panel line do not belong to its gap.
 LOOK_MM = 100.0  # Skin further than this from its place is missing.
 WALL_REACH_MM = 200.0  # Rays through a wall run this far to both sides of the skin.
 ENVIRONMENT = {
@@ -208,8 +212,8 @@ def _skin(shape, spots: dict) -> dict:
     return result
 
 
-def _walls(shape, rays: dict) -> dict:
-    """Thickness of the first wall that a ray meets when it comes from outside."""
+def _walls(shape, rays: dict) -> tuple[dict, dict]:
+    """Thickness of the first wall that a ray meets from outside, and how far in it begins."""
     from OCP.BRepClass3d import BRepClass3d_SolidClassifier
     from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
     from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
@@ -217,7 +221,7 @@ def _walls(shape, rays: dict) -> dict:
 
     finder = IntCurvesFace_ShapeIntersector()
     finder.Load(shape.wrapped, 1e-6)
-    result = {}
+    result, depths = {}, {}
     for name, (at, outward) in rays.items():
         finder.Perform(gp_Lin(gp_Pnt(*at), gp_Dir(*outward)), -WALL_REACH_MM, WALL_REACH_MM)
         hits = []
@@ -225,6 +229,7 @@ def _walls(shape, rays: dict) -> dict:
             # A ray through an edge meets both faces beside it.
             if not hits or place - hits[-1] > 0.01:
                 hits.append(place)
+        depths[name] = -hits[-1] if hits else None
         if not hits:
             result[name] = None
             continue
@@ -234,7 +239,7 @@ def _walls(shape, rays: dict) -> dict:
         behind = gp_Pnt(*(a + middle * o for a, o in zip(at, outward, strict=True)))
         solid = BRepClass3d_SolidClassifier(shape.wrapped, behind, 1e-6)
         result[name] = hits[-1] - inner if solid.State() == TopAbs_State.TopAbs_IN else 0.0
-    return result
+    return result, depths
 
 
 def _gap(a, b) -> float:
@@ -244,6 +249,43 @@ def _gap(a, b) -> float:
     if not found.IsDone():
         raise RuntimeError("The kernel found no distance")
     return found.Value()
+
+
+class _Part:
+    """A part with the boxes of its faces, so that only what lies close by is measured."""
+
+    def __init__(self, shape):
+        self.shape, self.box = shape, _box(shape)
+        self.faces = [(_box(face), face) for face in shape.faces()]
+
+    def close_to(self, box: list[Range]):
+        from build123d import Compound
+
+        found = [face for own, face in self.faces if _boxes_apart(own, box) < NEAR_MM]
+        return Compound(found) if found else None
+
+
+def _box(shape) -> list[Range]:
+    found = shape.bounding_box()
+    return list(zip(tuple(found.min), tuple(found.max), strict=True))
+
+
+def _boxes_apart(one: list[Range], two: list[Range]) -> float:
+    return math.hypot(*(max(a[0] - b[1], b[0] - a[1], 0.0) for a, b in zip(one, two, strict=True)))
+
+
+def _parts_gap(a: _Part, b: _Part) -> float:
+    """Distance between two parts. From NEAR_MM on it is only known to be at least the result."""
+    apart = _boxes_apart(a.box, b.box)
+    if apart >= NEAR_MM:
+        return apart
+    one, two = a.close_to(b.box), b.close_to(a.box)
+    gap = NEAR_MM if one is None or two is None else min(_gap(one, two), NEAR_MM)
+    # Surfaces say nothing about a part that lies wholly inside the other.
+    inside = any(
+        p.shape.is_inside(q.shape.vertices()[0].center(), 1e-6) for p, q in ((a, b), (b, a))
+    )
+    return 0.0 if inside else gap
 
 
 def _shared_volume(a, b) -> float:
@@ -281,6 +323,43 @@ def _volume(shape) -> float:
     return abs(properties.Mass())
 
 
+def _seam(edges: dict, seam: dict) -> dict:
+    """Distance between the two edges that are nearest to a place on their shared line.
+
+    The place may lie a little off the skin; only the edges count. `step_mm` is how much the
+    neighbour stands out.
+    """
+    from build123d import Vertex
+
+    place = Vertex(*seam["at"])
+
+    def nearest(part: str):
+        """Only edges close by are measured, because a whole body takes a second each time."""
+        found = None
+        for low, high, edge in edges[part]:
+            if all(
+                a - SEAM_MM <= v <= b + SEAM_MM for a, v, b in zip(low, place, high, strict=True)
+            ):
+                away, at, _ = edge.distance_to_with_closest_points(place)
+                if found is None or away < found[0]:
+                    found = away, tuple(at)
+        return found
+
+    here = nearest(seam["part"])
+    near = {n: v for n in seam["others"] if (v := nearest(n)) is not None}
+    if here is None or not near:
+        return {"to": None, "gap_mm": None, "step_mm": None}
+    other = min(near, key=lambda n: near[n][0])
+    between = [b - a for a, b in zip(here[1], near[other][1], strict=True)]
+    step = sum(a * b for a, b in zip(between, seam["out"], strict=True))
+    return {"to": other, "gap_mm": math.hypot(*between), "step_mm": step}
+
+
+def _boxed_edges(solid) -> list[tuple]:
+    boxes = [(edge.bounding_box(), edge) for edge in solid.edges()]
+    return [(tuple(b.min), tuple(b.max), edge) for b, edge in boxes]
+
+
 def run(request: dict) -> dict:
     from build123d import Plane, Solid, Vertex, import_brep
 
@@ -292,8 +371,10 @@ def run(request: dict) -> dict:
             "parts": {},
             "heights": {},
             "walls": {},
+            "depths": {},
             "skin": {},
             "seen": {},
+            "seams": {},
         },
     )
     for name, file in request["parts"].items():
@@ -317,13 +398,19 @@ def run(request: dict) -> dict:
     if request["lines"]:
         result["heights"] = _heights(shapes["body"], request["lines"])
     if request["walls"]:
-        result["walls"] = _walls(shapes["body"], request["walls"])
+        result["walls"], result["depths"] = _walls(shapes["body"], request["walls"])
     if request["skin"]:
         result["skin"] = _skin(shapes["body"], request["skin"])
+    seams = request.get("seams", {})
+    named = {n for seam in seams.values() for n in (seam["part"], *seam["others"])}
+    edges = {n: _boxed_edges(shapes[n]) for n in named}
+    for name, seam in seams.items():
+        result["seams"][name] = _seam(edges, seam)
     if request.get("seen"):
         result["seen"] = _seen(shapes["body"], request["seen"])
+    whole = {n: _Part(shapes[n]) for n in {n for pair in request["pairs"] for n in pair}}
     for a, b in request["pairs"]:
-        gap = _gap(shapes[a], shapes[b])
+        gap = _parts_gap(whole[a], whole[b])
         # The distance does not depend on the kernel's intersections, which have failed before.
         volume = _shared_volume(shapes[a], shapes[b]) if gap < 1e-6 else 0.0
         result["pairs"][f"{a}/{b}"] = {"gap_mm": gap, "overlap_mm3": volume}
