@@ -74,6 +74,11 @@ input::placeholder { color: #6a7579; }
 .field-row { display: flex; gap: 8px; }
 .field-row input { flex: 1; }
 .browser .form-error { min-height: 20px; margin-top: 8px; }
+.first { max-width: 640px; margin-top: 12px; }
+.first summary { cursor: pointer; font-weight: 600; }
+.first p, .first ol { margin: 10px 0; }
+.first ol { padding-left: 20px; }
+.first li { margin: 6px 0; }
 .kept { margin-top: 28px; }
 .kept summary { cursor: pointer; font-weight: 600; }
 .kept .notice p { margin-bottom: 8px; }

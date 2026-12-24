@@ -41,6 +41,14 @@ The second command writes `src-tauri/target/debug/ves-desktop`. The app runs the
 this repository's `.venv`. Set `VES_REPO`, `VES_PYTHON` or `VES_DATA_DIR` to override the paths. There
 is no installer. Bundling the Python service belongs to M12-01.
 
+## First steps
+
+The start page explains the way to a first body in three steps: sizes, drawings, build. It is open until there is a
+project, then closed. **Open a sample car** makes a project with invented sizes and outlines, so a build can start
+at once. If an answer is lost, pressing it again goes on where it stopped and makes nothing twice.
+
+A project with sizes or outlines but without parts points to the **Build** tab.
+
 ## Keys
 
 | Key | Action |
