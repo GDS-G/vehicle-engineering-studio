@@ -3,7 +3,7 @@
 Task VES-0023, independent Claude review. PR 167, head `b77ef6d251057298aac398a2750cdb9bcd3396cf`, base `claude/generators/parent`.
 The reviewer shares a model with the author. Owner acceptance is open. All shapes are invented.
 
-**Verdict: not passed** because of G167-1. D159-2 and D159-3 are closed.
+**Verdict at the first head: not passed** because of G167-1. **At `839eb9a`: PASS** once CI is green. D159-2 and D159-3 are closed.
 
 **Findings**
 
@@ -22,3 +22,12 @@ The reviewer shares a model with the author. Owner acceptance is open. All shape
 - 225 depth tests pass here.
 
 **Not covered:** real drawings.
+
+## Retest at `839eb9ab839e34b3deb48ee4a510b8fe0822e8e2`
+
+**PASS** once CI is green.
+
+- G167-1 is closed: 24 combinations of picture width and label length are all drawn.
+- G167-2 is closed as far as intended: openings of 28 x 20 px with a dark line inside are at most 2.4 px off and named, before 6 to 7 px without a word.
+  A thick line close outside a very faint edge can still pull a small opening out; the runbook says so.
+- The 600 larger cases give the same results as at `b77ef6d`. 232 depth tests pass here.
