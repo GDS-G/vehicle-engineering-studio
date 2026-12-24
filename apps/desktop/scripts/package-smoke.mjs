@@ -70,6 +70,20 @@ try {
   console.log('Opened the saved project again.');
   await window.close();
   await until('the app and its service to stop', () => !processes(application).length && !processes(data).length);
+
+  // Only the installer marks its program, and it is tested on Windows alone.
+  if (process.platform === 'win32') {
+    const script = path.join(folder, 'service/serve.py');
+    renameSync(script, `${script}.away`);
+    window = await start();
+    await until('the message about missing files', () =>
+      window.script(`return document.body.innerText.includes('Install it again');`),
+    );
+    console.log('Said that files are missing.');
+    await window.close();
+    await until('the app to stop', () => !processes(application).length);
+    renameSync(`${script}.away`, script);
+  }
 } finally {
   stop();
   if (existsSync(hidden)) renameSync(hidden, venv);
