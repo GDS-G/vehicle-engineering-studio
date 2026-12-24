@@ -47,7 +47,10 @@ The start page explains the way to a first body in three steps: sizes, drawings,
 project, then closed. **Open a sample car** makes a project with invented sizes and outlines, so a build can start
 at once. If an answer is lost, pressing it again goes on where it stopped and makes nothing twice.
 
-A project with sizes or outlines but without parts points to the **Build** tab.
+The sizes of the sample are sent last. A sample that was not finished has none, so it cannot be built.
+
+A project without parts points to its next step: the side view if it has sizes but no side outline, and the **Build**
+tab after that.
 
 ## Keys
 
