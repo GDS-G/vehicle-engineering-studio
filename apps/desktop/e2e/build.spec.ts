@@ -162,6 +162,40 @@ test('a finished vehicle appears by itself in an empty view, once', async ({ pag
   await expect(banner(page)).toBeVisible();
 });
 
+test('an empty view says how a build ended when there is nothing to show', async ({ page }) => {
+  const service = await fake(page);
+  await page.route('**/v1/projects?limit=*', (route) => route.fulfill({ json: [] }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open a sample car' }).click();
+  const start = page.locator('.start');
+  const run = async () => {
+    await page.getByRole('tab', { name: 'Build' }).click();
+    await page.getByRole('button', { name: 'Build revision 8' }).click();
+    await expect(start.getByRole('heading')).toHaveText('The vehicle is being built');
+    await page.getByRole('tab', { name: 'Findings' }).click(); // Another tab must not hide the end.
+  };
+  const notice = page.getByTestId('notice');
+  await run();
+  service.finish({ status: 'failed', checks: undefined, report: null, artifacts: [], error: { code: 'worker', message: 'The worker stopped.' } });
+  await expect(start.getByRole('heading')).toHaveText('The build failed');
+  await expect(start).toContainText('The worker stopped. There is no result.');
+  await expect(notice).toHaveText('The build of revision 8 failed.');
+
+  await run();
+  service.finish({ status: 'cancelled', checks: undefined, report: null, artifacts: [] });
+  await expect(start.getByRole('heading')).toHaveText('Next: build the vehicle');
+  await expect(notice).toHaveText('The build of revision 8 was cancelled.');
+
+  await run();
+  service.finish({ artifacts: [{ name: 'report.json', artifact_id: 'a', size_bytes: 1 }] });
+  await expect(start.getByRole('heading')).toHaveText('The vehicle is built');
+  await expect(start).toContainText('This build has no 3D model to show.');
+  await expect(start.getByRole('button', { name: 'Show the vehicle' })).toHaveCount(0);
+  await expect(notice).toHaveText('The build of revision 8 is finished.');
+  await start.getByRole('button', { name: 'Go to Build' }).click();
+  await expect(page.getByRole('region', { name: 'Build result' })).toContainText('1 check failed');
+});
+
 test('a report in the form of the generator is read part by part', async ({ page }) => {
   const service = await fake(page, { checks: 'incomplete' });
   const panel = await open(page, 'Counted');
