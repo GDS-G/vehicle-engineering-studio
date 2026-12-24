@@ -1,0 +1,48 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "A fillet or chamfer on an edge that bends by less than about 6 degrees was skipped by the kernel without a word; the step now refuses and gives place, length and bend. A recess across a line where the skin bends tries the foot before the rim if the usual order fails, and its refusals name the depth or the radius to change.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests (Linux, whole suite, on parent d4d3e7f plus this change)",
+      "evidence": "1108 passed, 52 skipped"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local: recess with 5 mm rim and foot across a line rounded with 6 mm or more, bend 7 to 20 degrees",
+      "evidence": "70 of 70 built. At 39 degrees 7.5 mm failed in 3 of 10; 10 mm worked in 5 of 5."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "A recipe that selected slight edges for a fillet or chamfer passed before and is refused now.",
+    "Across a line that stays sharp the rim or foot can still fail; the refusal says to round that line first.",
+    "All shapes tried are invented."
+  ],
+  "next_action": "CI, independent review and merge; then the second try for wrong cuts on wavy skins, body creases, the sheet step and a body and door recipe pair as a test.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "b4f22ac9-cf7f-49f3-a10b-dd7c2e3b3184",
+  "timestamp_utc": "2026-12-24T05:37:52.196030+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "54181e43eccefaed63f13fa37551a128eaead262",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

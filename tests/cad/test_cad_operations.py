@@ -2437,8 +2437,8 @@ def test_slim_parts_can_be_measured(name):
     assert found["valid"]
 
 
-def test_recess_across_the_sharp_line_between_two_lofts():
-    """The kernel misses both faces beside that line for four of ten rays from one sample point."""
+def recess_across_a_sharp_line(lean, height, **changes):
+    """A field in a side whose upper and lower half are two lofts that meet at 750 mm."""
 
     def skin(name, lean):
         sections = []
@@ -2480,13 +2480,126 @@ def test_recess_across_the_sharp_line_between_two_lofts():
         "rim_radius": 5,
         "profile": {"kind": "curve", "start": points[0], "segments": segments},
         "placement": {
-            "translation_mm": (0, 905, 850),
+            "translation_mm": (0, 905, height),
             "rotation_xyzw": (math.sqrt(0.5), 0, 0, math.sqrt(0.5)),
         },
+        **changes,
     }
     cross = {"op": "intersect", "id": "body", "target": "low", "tools": ["up"]}
-    steps = [skin("low", 0.175), skin("up", -0.175), cross, field]
-    assert len(solids(*steps)) == 1
+    return solids(skin("low", lean), skin("up", -lean), cross, field)
+
+
+def test_recess_across_the_sharp_line_between_two_lofts():
+    """The kernel misses both faces beside that line for four of ten rays from one sample point."""
+    assert len(recess_across_a_sharp_line(0.175, 850)) == 1
+
+
+@pytest.mark.parametrize("lean", [0.1, 0.175])
+def test_foot_is_rounded_before_the_rim_where_only_that_works(lean):
+    (part,) = recess_across_a_sharp_line(lean, 750, depth=25, foot_radius=5)
+    assert part.is_valid
+
+
+def test_recess_too_shallow_for_its_rounds_says_how_deep_it_must_be():
+    """Beside a skin that slants by 10 degrees, 5 mm of radius take 6 mm of the wall."""
+    with pytest.raises(CadError, match=r"nothing of a wall.*depth of more than 1[0-9]\.\d mm"):
+        recess_across_a_sharp_line(0.35, 810, depth=12, foot_radius=5)
+
+
+def test_round_that_does_not_fit_across_a_sharp_line_names_the_way_out():
+    with pytest.raises(CadError, match="first round that line with a fillet of at least 10 mm"):
+        recess_across_a_sharp_line(0.175, 970, depth=25, foot_radius=5)
+
+
+@pytest.mark.parametrize("op", ["fillet", "chamfer"])
+def test_edge_that_bends_too_little_is_refused_and_not_skipped(op):
+    """The kernel rounded the other edge and left this one sharp, without an error."""
+    rise = 50 * math.tan(math.radians(2.5))
+    roof = [(0, 0), (100, 0), (100, 40), (50, 40 + rise), (0, 40)]
+    block = {
+        "op": "extrude",
+        "id": "roof",
+        "profile": {"kind": "polygon", "points": roof},
+        "distance": 30,
+    }
+    edges = {"minimum_mm": (40, 39, -1), "maximum_mm": (101, 50, 31), "expected_count": 4}
+    with pytest.raises(
+        CadError, match=r"\(50\.00, 42\.18, 15\.00\) mm, 30\.0 mm.*only 5\.0 "
+    ) as no:
+        solids(block, {"op": op, "id": "r", "target": "roof", "edges": edges, "size": 2})
+    assert no.value.code == "edge_selection"
+
+
+@pytest.mark.parametrize("op", ["fillet", "chamfer"])
+def test_smooth_edges_among_the_chosen_ones_are_left_alone(op):
+    """The seam of a cylinder, and the lines where an earlier round meets the flat sides."""
+    from ves.cad.kernel import _bend_along
+
+    def rest(count):
+        everywhere = {"minimum_mm": (-99, -99, -99), "maximum_mm": (99, 99, 99)}
+        edges = {**everywhere, "expected_count": count}
+        return {"op": op, "id": "rest", "target": "part", "edges": edges, "size": 2}
+
+    rod = {"kind": "circle", "radius": 20}
+    (part,) = solids({"op": "extrude", "id": "part", "profile": rod, "distance": 30}, rest(3))
+    assert part.is_valid and len(part.faces()) == 5
+    corner = {"minimum_mm": (29, 19, -99), "maximum_mm": (31, 21, 99), "expected_count": 1}
+    first = {"op": "fillet", "id": "part", "target": "box", "edges": corner, "size": 5}
+    (part,) = solids(box("box", (60, 40, 20)), first, rest(15))
+    assert part.is_valid
+    assert not [
+        edge
+        for edge in part.edges()
+        if edge.length > 5 and op == "fillet" and _bend_along(part, edge) > 0.5
+    ]
+
+
+def test_a_seam_with_a_kink_is_not_taken_for_smooth():
+    """Both sides of a seam are the same face, so each has to be read on its own."""
+    from types import SimpleNamespace
+
+    from build123d import Face, Solid, Spline, Wire
+
+    from ves.cad.kernel import _bend_along, _bending
+
+    drop = Spline((0, 0), (30, 20), (60, 0), (30, -20), (0, 0), tangents=((1, 1), (-1, 1)))
+    body = Solid.extrude(Face(Wire([drop])), (0, 0, 10))
+    (seam,) = [edge for edge in body.edges() if abs(edge.position_at(0.5).Z - 5) < 1e-6]
+    assert _bend_along(body, seam) == pytest.approx(90, abs=0.1)
+    nothing = SimpleNamespace(Contour=lambda _: 0)
+    with pytest.raises(ValueError, match=r"cannot round or chamfer the edge at \(0\.00, 0\.00, 5"):
+        _bending(body, nothing, [seam])
+
+
+def test_refusals_of_a_recess_do_not_blame_the_depth_or_a_slight_edge():
+    slope = 150 * math.tan(math.radians(10))
+
+    def field(profile, rise, **changes):
+        wedge = [(-150, -100), (150, -100), (150, 100 + rise), (-150, 100 - rise)]
+        side = {"kind": "polygon", "points": wedge}
+        return (
+            {"op": "extrude", "id": "side", "profile": side, "distance": 300},
+            {
+                "op": "recess",
+                "id": "field",
+                "target": "side",
+                "profile": profile,
+                "rim_radius": 5,
+                "foot_radius": 5,
+                "placement": {
+                    "translation_mm": (0, 400, 150),
+                    "rotation_xyzw": (math.sqrt(0.5), 0, 0, math.sqrt(0.5)),
+                },
+                **changes,
+            },
+        )
+
+    sharp = {"kind": "rectangle", "width": 80, "height": 60}
+    assert "depth of more than 11.9 mm" in fails("invalid_recess", *field(sharp, slope, depth=11))
+    text = fails("invalid_recess", *field(sharp, slope, depth=20))
+    assert "The depth is enough" in text and "a radius of more than 5 mm" in text
+    steep = field({"kind": "circle", "radius": 35}, 150 * math.tan(math.radians(50)), depth=10)
+    assert "does not fit the recess" in fails("invalid_recess", *steep)
 
 
 def test_piece_of_a_face_lost_while_measuring_is_noticed_and_the_face_cut_again(monkeypatch):
