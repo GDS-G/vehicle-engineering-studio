@@ -114,6 +114,9 @@ Below it stands how much space everything takes. The clean-up lists the drawings
 of any revision, and not in the last 24 hours. It deletes only what the list shows. Deleted drawings cannot be brought
 back, but an earlier backup still has them. See [ADR-011](../adr/011-kept-drawings.md).
 
+**What an AI looked at, and what was deleted** in the same place lists the last 100 entries, newest first: who, what, which
+project, when and how large. The list never holds a picture.
+
 ## Trace the side outline
 
 1. In the Left or Right view, set the scale and the position of a drawing as above.

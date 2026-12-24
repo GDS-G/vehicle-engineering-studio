@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { ownStudio } from './own';
@@ -144,6 +145,24 @@ test('the person decides whether an AI may see the drawings', async ({ page }) =
   await page.reload();
   await leftView(page);
   await expect(choice).toBeChecked();
+
+  // What an AI then looks at is listed on the start page.
+  const repo = path.resolve(import.meta.dirname, '../../..');
+  const python = process.env.VES_PYTHON ?? path.join(repo, process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python');
+  const look = `
+import sys, uuid
+from pathlib import Path
+from ves.drawings import DrawingService
+from ves.service import ProjectService
+service, project = DrawingService(ProjectService(Path(sys.argv[1]))), uuid.UUID(sys.argv[2])
+service.show(project, service.list(project).drawings[0].sha256)
+`;
+  execFileSync(python, ['-c', look, data(), page.url().split('/').pop()!], { cwd: repo });
+  await page.goto(HOME);
+  await page.getByText('Settings and disk space').click();
+  const list = page.getByRole('region', { name: 'What an AI looked at, and what was deleted' });
+  await expect(list.getByRole('listitem').first()).toContainText('An AI looked at a drawing: shared.png');
+  await expect(list.getByRole('listitem').first()).toContainText('Shared, ');
 });
 
 test('on request, a drawing stays in the window until the person keeps it', async ({ page }) => {

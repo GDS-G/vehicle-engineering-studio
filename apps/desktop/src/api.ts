@@ -4,6 +4,7 @@ import { specVersion } from './model';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import type {
   AcceptDeviation,
+  ActivityList,
   Assembly,
   BuildRules,
   BuildRulesReport,
@@ -256,6 +257,7 @@ export const api = {
   settings: () => request<Settings>('GET', '/v1/settings'),
   changeSettings: (change: SetSettings) => request<Settings>('PUT', '/v1/settings', change),
   storage: () => request<Storage>('GET', '/v1/storage'),
+  activity: (limit: number) => request<ActivityList>('GET', `/v1/activity?limit=${limit}`),
   /** What the project keeps, and which drawing lies in which view. */
   drawings: (id: string) => request<DrawingList>('GET', `/v1/projects/${id}/drawings`),
   keepDrawing,

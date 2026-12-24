@@ -1,14 +1,21 @@
 // The settings of the studio, and the disk space of all projects.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type ApiError } from './api';
-import type { Drawing, Settings as Choice, Storage } from './contracts.gen';
-import { fileSize } from './model';
+import type { Activity, ActivityList, Drawing, Settings as Choice, Storage } from './contracts.gen';
+import { fileSize, when } from './model';
 
 type Line = Pick<Drawing, 'sha256' | 'name' | 'size_bytes'> & { projectId: string; project: string };
 const WAYS: [Choice['keep_drawings'], string, string][] = [
   ['on_load', 'As soon as I load it', 'It is there again when you open the project.'],
   ['on_request', 'Only when I press “Keep with project”', 'Until then it stays in the window and is gone when you close the project.'],
 ];
+const LISTED = 100;
+const WHO: Record<Activity['by'], string> = { ai: 'An AI', person: 'You, in the window', command_line: 'A command' };
+const DID: Record<Activity['action'], string> = {
+  drawing_read: 'looked at a drawing',
+  drawing_deleted: 'deleted a drawing',
+  job_files_deleted: 'deleted the files of a failed job',
+};
 const drawings = (n: number) => (n === 1 ? '1 drawing' : `${n} drawings`);
 
 export function Settings() {
@@ -105,6 +112,7 @@ export function Settings() {
           </p>
         </fieldset>
       )}
+      {choice && <Record projects={storage?.projects ?? []} again={storage} />}
       {storage && all && (
         <section aria-label="Disk space">
           <h3>Disk space</h3>
@@ -160,5 +168,55 @@ export function Settings() {
         </section>
       )}
     </details>
+  );
+}
+
+/** What an AI looked at, and what was deleted by whom. */
+function Record({ projects, again }: { projects: Storage['projects']; again: unknown }) {
+  const [list, setList] = useState<ActivityList | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let live = true;
+    api.activity(LISTED).then(
+      (next) => {
+        if (!live) return;
+        setList(next);
+        setError('');
+      },
+      // An older service keeps no such list.
+      (e: ApiError) => live && e.status !== 404 && setError(`The list could not be loaded. ${e.message}`),
+    );
+    return () => {
+      live = false;
+    };
+  }, [again]);
+  if (!list && !error) return null;
+  return (
+    <section aria-label="What an AI looked at, and what was deleted">
+      <h3>What an AI looked at, and what was deleted</h3>
+      {error && <p className="form-error">{error}</p>}
+      {list?.entries.length === 0 && <p className="hint">Nothing so far.</p>}
+      {list && list.entries.length > 0 && (
+        <ul className="record" tabIndex={0} aria-label="Newest first">
+          {list.entries.map((a, i) => (
+            <li key={i}>
+              <div>
+                <span>
+                  <b>{WHO[a.by]}</b> {DID[a.action]}
+                  {a.name && `: ${a.name}`}
+                </span>
+                <span className="muted">
+                  {a.project_id && `${projects.find((p) => p.project_id === a.project_id)?.name ?? 'A project that is gone'}, `}
+                  {when(a.at)}
+                </span>
+              </div>
+              <span className="tab-num">{fileSize(a.size_bytes)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {list && list.entries.length >= LISTED && <p className="hint">Only the last {LISTED} are listed.</p>}
+      {list && list.unreadable > 0 && <p className="warn">{list.unreadable} more cannot be read.</p>}
+    </section>
   );
 }
