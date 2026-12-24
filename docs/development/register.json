@@ -1094,7 +1094,9 @@
         "src/ves/cad/worker.py",
         "tests/cad/test_cad_recipes.py",
         "tests/cad/test_cad_jobs.py",
-        "src/ves/cad/fit_kernel.py"
+        "src/ves/cad/fit_kernel.py",
+        "contracts/foundation-v1.json",
+        "apps/desktop/src/contracts.gen.ts"
       ],
       "protected_paths": [
         "uv.lock",
@@ -1715,7 +1717,6 @@
       "permitted_paths": [
         "src/ves/rule_job.py",
         "tests/test_rule_job.py",
-        "contracts/foundation-v1.json",
         "src/ves/contracts.py",
         "src/ves/jobs.py",
         "src/ves/process.py",
@@ -1726,7 +1727,6 @@
         "src/ves/capabilities.py",
         "src/ves/backup.py",
         "src/ves/vehicle_job.py",
-        "apps/desktop/src/contracts.gen.ts",
         "apps/desktop/scripts/studio.mjs",
         "tests/test_core.py",
         "tests/test_jobs.py",
