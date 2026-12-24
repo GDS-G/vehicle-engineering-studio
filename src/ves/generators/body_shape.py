@@ -78,6 +78,7 @@ class BodyShape:
     joined: dict[tuple[str, str], float] = field(default_factory=dict)
     room: dict[str, float] = field(default_factory=dict)  # From their middle to their edge.
     uneven: dict[str, float] = field(default_factory=dict)  # Openings traced across the centre.
+    halves: dict[str, float] = field(default_factory=dict)  # Where a half ends beside the centre.
     # Openings drawn in two views: the largest distance between both edges, and where that is.
     apart: dict[str, tuple[float, tuple[float, float, float]]] = field(default_factory=dict)
     # Openings in the tail that were joined to one from above: its name, the width of the bar left
@@ -90,6 +91,7 @@ class BodyShape:
     seams: list = field(default_factory=list)  # Panels that are parts of their own.
     closed_by: dict[str, str] = field(default_factory=dict)  # Opening to the panel that counts.
     twice: dict[str, tuple] = field(default_factory=dict)  # Unused line to the one used, itself.
+    overlap: dict[tuple[str, str], tuple] = field(default_factory=dict)  # Depth and place.
     unusable: list = field(default_factory=list)  # Panel lines that nothing can be cut along.
     narrow: dict[tuple[str, str], float] = field(default_factory=dict)  # Skin between two panels.
     added: list = field(default_factory=list)  # Pieces of skin that are welded to the body.

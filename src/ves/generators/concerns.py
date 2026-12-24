@@ -14,6 +14,7 @@ from .tilt import UNSURE_MM
 
 Box = list[float]
 THIN_SHARE = 0.6  # Of the sheet. Less than that at a panel edge is listed.
+UNEVEN_LISTED_MM = 10.0  # Difference between left and right from which an opening is listed.
 AROUND_MM = 150.0  # Shown to each side of a single place.
 # Assumptions that shape something a person sees: what is unclear, and what settles it.
 ASSUMED = {
@@ -464,6 +465,45 @@ def _windows(made, whole: Box | None) -> list[dict]:
     return found
 
 
+def _sides(made, whole: Box | None) -> list[dict]:
+    """Openings across the centre whose sides differ, and halves that do not end on it."""
+    found = []
+    if made.body is None or whole is None:
+        return found
+    for name, off in (made.body.uneven | made.body.halves).items():
+        half, opening = name in made.body.halves, name.removeprefix("opening-")
+        if name not in made.body.openings or (not half and off <= UNEVEN_LISTED_MM):
+            continue
+        if half:
+            title = f"The opening {opening} was taken as the left or right half"
+            unclear = f"Its line ends up to {off:.0f} mm beside the centre of the vehicle"
+            assumed = "It is completed with its mirror image"
+            settle = "Ends exactly on the centre for a half, or the line of the whole opening"
+        else:
+            title = f"Left and right side of the opening {opening} differ"
+            unclear = f"They lie up to {off:.0f} mm apart"
+            assumed = "The mean of both sides is cut"
+            settle = "The line of the whole opening, or of one half that ends on the centre"
+        line = made.placed.outlines.get(opening)
+        found.append(
+            _concern(
+                f"sides-{name}",
+                "unclear",
+                "opening_half" if half else "opening_uneven",
+                title,
+                part="body",
+                unclear=unclear,
+                assumed=assumed,
+                settle=settle,
+                value=_mm(off),
+                view=line.view if line else None,
+                box_mm=_near(whole, made.body.openings[name]),
+                picture=_picture(made, opening),
+            )
+        )
+    return found
+
+
 def _bars(made, whole: Box | None) -> list[dict]:
     """Skin between trunk and tail opening that was left out, because it would be a narrow bar."""
     found = []
@@ -630,6 +670,30 @@ def _twice(made) -> list[dict]:
     return found
 
 
+def _overlapping(made) -> list[dict]:
+    """Two panels whose lines still overlap, so that one would lie inside the other."""
+    found = []
+    for (first, second), (deep, p) in (made.body.overlap if made.body else {}).items():
+        if not (seam := next((s for s in made.body.seams if s.name == first), None)):
+            continue
+        found.append(
+            _concern(
+                f"panel-overlap-{first}-{second}",
+                "unclear",
+                "panel_overlap",
+                f"{first} and {second} overlap",
+                part="body",
+                unclear=f"One panel reaches up to {deep:.0f} mm into the other",
+                assumed="Both are built as drawn there and share that space",
+                settle="One line for the edge between them",
+                value=_mm(deep),
+                view=seam.view,
+                box_mm=_around([on_skin(made.body, seam, p, side) for side in (1, -1)]),
+            )
+        )
+    return found
+
+
 def _unusable(made) -> list[dict]:
     """Panels that were left out because of their line."""
     found = []
@@ -758,10 +822,12 @@ def concerns(made, checks: list[dict] = (), compared: list[dict] = ()) -> list[d
         *_twice(made),
         *_narrow(made),
         *_unusable(made),
+        *_overlapping(made),
         *_thin(made),
         *_tilted(made, whole),
         *_ends(made, whole),
         *_windows(made, whole),
+        *_sides(made, whole),
         *_bars(made, whole),
         *_guessed(made, whole, compared),
         *_assumed(made, whole),
