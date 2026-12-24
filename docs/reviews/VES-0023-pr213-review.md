@@ -11,3 +11,11 @@ The reviewer shares a model with the author. Owner acceptance is open. The car i
 **Not covered**
 
 - The change was read, not run. The Windows run was still open, and its picture and installer were not looked at.
+
+## Windows run 51659032134
+
+**PASS** once its Foundation runs are green. D203-1 is closed on Windows.
+
+- The sample car was built in 189 seconds by the installed program and stands in the view without a press. The picture was looked at.
+- `package.json` in the installer names the head, and the SHA-256 of the setup file matches `SHA256.txt`.
+- **D213-1, low:** in a small window the banner covers part of the car.
