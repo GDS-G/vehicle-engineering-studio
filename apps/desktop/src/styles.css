@@ -112,7 +112,8 @@ table.grid { width: 100%; border-collapse: collapse; }
 .statusbar { grid-area: status; display: flex; align-items: center; gap: 20px; padding: 0 10px; background: var(--bar); border-top: 1px solid var(--line); }
 .panel { display: flex; flex-direction: column; min-height: 0; background: var(--paper); }
 .panel > header { display: flex; align-items: center; justify-content: space-between; padding: 0 10px; min-height: 34px; }
-.scroll { flex: 1; min-height: 0; overflow: auto; }
+/* Positioned, or the hidden labels in it make the whole page longer. */
+.scroll { position: relative; flex: 1; min-height: 0; overflow: auto; }
 .empty { padding: 12px 10px; color: var(--muted); }
 
 .tree { grid-area: tree; border-right: 1px solid var(--line); }
