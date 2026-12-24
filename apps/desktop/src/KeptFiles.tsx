@@ -6,7 +6,7 @@ import { fileSize, when } from './model';
 import { BUILD } from './useBuild';
 import { OFFERED } from './useJobs';
 
-const JOBS: Record<string, string> = { ...OFFERED, [BUILD]: 'Build vehicle' };
+const JOBS: Record<string, string> = { ...OFFERED, [BUILD]: 'Build vehicle', 'build-rules-check': 'Check the build rules' };
 const ENDED: Record<NonNullable<Kept['status']>, string> = { failed: 'Failed', cancelled: 'Cancelled', succeeded: 'Succeeded' };
 const jobs = (n: number) => (n === 1 ? '1 job' : `${n} jobs`);
 const sum = (some: Kept[]) => some.reduce((all, each) => all + each.size_bytes, 0);

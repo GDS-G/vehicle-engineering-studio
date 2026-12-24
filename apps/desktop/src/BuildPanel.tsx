@@ -7,6 +7,7 @@ import { Mark } from './Jobs';
 import { number, when } from './model';
 import type { Shapes } from './exported';
 import { filesOf, progressOf, readReport, resultOf, useQuickCheck, verdict, BUILD, type BuildState, type Check, type Concern, type Item, type Lists, type Report, type Result } from './useBuild';
+import { RulesReport } from './RulesReport';
 import type { StudioScene } from './scene';
 import { usePolled } from './usePolled';
 import type { ProjectState } from './useProject';
@@ -129,7 +130,7 @@ export function BuildPanel({ compare, state, build, selectedId, onSelect, unsave
         <p className="warn">The project is at revision {project.revision}, so this build does not show its latest state.</p>
       )}
       {job.status === 'succeeded' && (
-        <BuildResult outlines={project.outlines ?? []} compare={compare} job={job} build={build} selectedId={selectedId} onSelect={onSelect} onField={onField} />
+        <BuildResult state={state} jobs={data ?? []} reload={reload} outlines={project.outlines ?? []} compare={compare} job={job} build={build} selectedId={selectedId} onSelect={onSelect} onField={onField} />
       )}
     </section>
   );
@@ -261,7 +262,7 @@ export function NextBuild({ revision, jobs, build, onBuild }: { revision: number
   );
 }
 
-function BuildResult({ outlines, compare, job, build, selectedId, onSelect, onField }: Pick<Props, 'compare' | 'build' | 'selectedId' | 'onSelect' | 'onField'> & { job: JobData; outlines: Outline[] }) {
+function BuildResult({ state, jobs, reload, outlines, compare, job, build, selectedId, onSelect, onField }: Pick<Props, 'state' | 'compare' | 'build' | 'selectedId' | 'onSelect' | 'onField'> & { job: JobData; jobs: JobData[]; reload: () => void; outlines: Outline[] }) {
   const report = readReport(job.report);
   const { result, words } = verdict(job, report);
   /** Left out checks that belong to no part, or that no part counts. */
@@ -285,6 +286,7 @@ function BuildResult({ outlines, compare, job, build, selectedId, onSelect, onFi
       <Items lists={report.lists} shortened={report.shortened} names={['missing', 'left_out']} onField={onField} />
       <Concerns concerns={report.concerns} build={shown ? build : null} compare={compare} onField={onField} />
       <Shortened by={report.shortened.concerns} what="quality concerns" />
+      <RulesReport key={job.job_id} state={state} built={job} jobs={jobs} reload={reload} shapes={shown ? build.opened!.shapes : null} compare={compare} />
       {files.length > 0 && (
         <ul className="build-files" aria-label="Files">
           {files.map(({ name, label }) => (

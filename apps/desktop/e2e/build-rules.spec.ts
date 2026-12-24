@@ -1,15 +1,17 @@
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { glb } from './glb';
 import { ownStudio } from './own';
 import { expect, test, type Page } from './test';
 
 const { HOME, data } = ownStudio(4182);
 
+const repo = path.resolve(import.meta.dirname, '../../..');
+const python = process.env.VES_PYTHON ?? path.join(repo, process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python');
+
 /** What an AI client proposes. The command line counts as one. */
 function propose(text: string, more: object = { unchecked: 'A person looks' }) {
-  const repo = path.resolve(import.meta.dirname, '../../..');
-  const python = process.env.VES_PYTHON ?? path.join(repo, process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python');
   const file = path.join(data(), 'rule.json');
   writeFileSync(file, JSON.stringify({ text, decided_by: 'team', idempotency_key: crypto.randomUUID(), ...more }));
   const out = execFileSync(python, ['-m', 'ves.cli', '--data-dir', data(), 'propose-build-rule', file], { cwd: repo });
@@ -90,4 +92,93 @@ test('a proposal of an AI waits for the person, who decides about what they read
   await waiting.getByRole('button', { name: 'Reject it' }).click();
   await expect(waiting).toHaveCount(0);
   await expect(box).not.toContainText('Mirrors are round.');
+});
+
+/** Stores a finished build of invented boxes, and what a check found in it. A real one takes several minutes. */
+function store(project: string, revision: number, model: Buffer) {
+  const script = `
+import json, sqlite3, sys, uuid
+from pathlib import Path
+from ves.buildrules.report import CheckedPart, Finding, make_report
+from ves.buildrules.rules import public_rules
+from ves.service import ArtifactStore, ProjectService
+root, project, revision = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+files = ArtifactStore(root / "artifacts")
+vehicle = str(ProjectService(root).get_project(uuid.UUID(project)).vehicle_spec.vehicle_id)
+digest = "sha256:" + "0" * 64
+parts = [CheckedPart(name=name, role=name, sha256=digest) for name in ("body", "frame")]
+found = {
+    "S1": [
+        Finding(status="not_met", place="door-front-edge", parts=["body"], value=5.25, limit=3.5, unit="mm", at_mm=(500, 800, 700)),
+        Finding(status="met", place="door-rear-edge", parts=["body"], value=3.1, limit=3.5, unit="mm", at_mm=(-500, 800, 700)),
+    ],
+    "S6": [Finding(status="met", parts=["body"])],
+}
+report = make_report(vehicle, parts, public_rules(), found)
+build, check = str(uuid.uuid4()), str(uuid.uuid4())
+def job(id, kind, params, report, artifacts, created):
+    row = dict(
+        id=id, project_id=project, key=id, request="{}", job_type=kind, params=json.dumps(params), inputs="[]",
+        base_revision=revision, status="succeeded", attempts=1, max_attempts=1, timeout_s=60, next_run=0,
+        created_at=created, report=json.dumps(report),
+        artifacts=json.dumps([{"name": n, "artifact_id": a.artifact_id, "size_bytes": a.size_bytes} for n, a in artifacts]),
+    )
+    with db:
+        db.execute(f"INSERT INTO jobs ({','.join(row)}) VALUES ({','.join('?' * len(row))})", list(row.values()))
+db = sqlite3.connect(root / "projects.sqlite", timeout=20)
+shown = [dict(name=n, title=n.title(), built=True, files={}, result="pass", checks=[], depth_source=None) for n in ("body", "frame")]
+job(build, "vehicle-build", {}, dict(result="pass", parts=shown, checks=[], left_out=[], views=[], files={"glb": "vehicle.glb"}),
+    [("vehicle.glb", files.put(sys.stdin.buffer.read()))], "2026-01-01T00:00:00+00:00")
+job(check, "build-rules-check", {"build_job_id": build},
+    dict(build_job_id=build, build_revision=revision, vehicle=vehicle, counts=report.counts(), unreadable=[]),
+    [("rule-report.json", files.put(report.model_dump_json().encode()))], "2026-01-01T00:01:00+00:00")
+db.close()
+`;
+  execFileSync(python, ['-c', script, data(), project, String(revision)], { cwd: repo, input: model });
+}
+
+test('a report puts what is not met first, shows its place, and a person accepts it', async ({ page }) => {
+  await page.goto(HOME);
+  await page.getByRole('button', { name: 'Open a sample car' }).click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 8');
+  const project = page.url().split('/').pop()!;
+  const at = { translation_mm: [0, 0, 0] as [number, number, number], rotation_xyzw: [0, 0, 0, 1] as [number, number, number, number] };
+  const box = (name: string, low: number[], high: number[]) => ({ instance_id: name, parent_id: null, transform: at, name, low, high });
+  store(project, 8, Buffer.from(glb([box('body', [-2000, -800, 300], [2200, 800, 1400]), box('frame', [-1900, -500, 200], [2000, 500, 300])])));
+
+  await page.getByRole('tab', { name: 'Build' }).click();
+  const report = page.getByRole('region', { name: 'Build rules' });
+  await expect(report.getByRole('region').first()).toHaveAccessibleName('Not met');
+  const broken = report.getByRole('region', { name: 'Not met', exact: true });
+  await expect(broken.getByRole('heading')).toHaveText('Not met (1)');
+  await expect(broken).toContainText('Door front edge, body. 1.75 mm too much. Measured: 5.25 mm, limit: 3.5 mm. At 500, 800, 700 mm.');
+  await expect(report.getByRole('region', { name: 'Not checked' })).toBeVisible();
+  await expect(report.getByRole('region', { name: 'Met', exact: true }).getByRole('heading')).toHaveText('Met (1)');
+  await expect(report.getByRole('button', { name: 'Check again' })).toBeEnabled();
+
+  await expect(broken.getByRole('button', { name: /^Show the place/ })).toHaveCount(0); // Not before the view has this build.
+  await page.getByRole('tabpanel').getByRole('button', { name: 'Show in view' }).click();
+  await broken.getByRole('button', { name: 'Show the place 1 of rule S1' }).click();
+  await expect(broken.getByRole('button', { name: 'Remove the mark' })).toBeVisible();
+
+  await broken.getByRole('button', { name: 'Accept for this vehicle at place 1 of rule S1' }).click();
+  await broken.getByLabel('Why is it fine for this vehicle?').fill('A test panel');
+  let lost = true;
+  await page.route('**/deviations', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    if (!lost) return route.continue();
+    lost = false;
+    await route.fetch();
+    await route.abort();
+  });
+  await broken.getByRole('button', { name: 'Accept', exact: true }).click();
+  await expect(broken.getByRole('alert')).toContainText('No answer arrived.');
+  await broken.getByRole('button', { name: 'Check again' }).click();
+  await expect(broken).toContainText('Accepted: A test panel. The next check counts it.');
+  const list = report.getByRole('region', { name: 'Accepted for this vehicle' });
+  await expect(list.getByRole('listitem')).toHaveCount(1);
+  await expect(list).toContainText('Rule S1. Door front edge, body. Measured: 5.25. Reason: A test panel.');
+  await list.getByRole('button', { name: 'Withdraw for rule S1' }).click();
+  await expect(list).toHaveCount(0);
+  await expect(broken.getByRole('button', { name: 'Accept for this vehicle at place 1 of rule S1' })).toBeVisible();
 });

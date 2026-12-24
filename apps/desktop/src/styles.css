@@ -301,6 +301,15 @@ dt, dd { overflow-wrap: anywhere; }
 .build .preliminary { padding: 1px 8px; background: var(--alert-wash); border: 1px solid #dcb873; border-radius: 3px; }
 .build summary { cursor: pointer; }
 .build .concerns { display: grid; gap: 12px; }
+.build h5 { margin: 6px 0 2px; font-size: 13px; }
+.rule-report .build-more { gap: 4px; }
+.rule-report details { padding: 4px 0; border-top: 1px solid var(--line); }
+.findings li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 4px 0 4px 16px; }
+.findings form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; width: 100%; }
+.findings form label:first-child { flex: 1; min-width: 220px; }
+.findings form input { display: block; width: 100%; padding: 4px 8px; }
+.findings form select { display: block; }
+.findings form p { width: 100%; }
 .concerns li { display: flex; flex-wrap: wrap; gap: 8px 14px; padding-top: 8px; border-top: 1px solid #dfe4e4; }
 .concerns li > div:last-child { flex: 1 1 260px; }
 .concerns dl { display: block; margin: 4px 0; }

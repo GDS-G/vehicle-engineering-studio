@@ -3,11 +3,15 @@
 import { specVersion } from './model';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import type {
+  AcceptDeviation,
   Assembly,
   BuildRules,
+  BuildRulesReport,
   ChangeRule,
   Command,
   CommandResult,
+  Deviation,
+  Deviations,
   DrawingDeleted,
   DrawingList,
   Finding,
@@ -34,7 +38,9 @@ import type {
   ProposeRule,
   RevisionSummary,
   Rule,
+  RuleFindings,
   SetSettings,
+  SettleDeviation,
   Settings,
   Snapshot,
   Storage,
@@ -270,6 +276,14 @@ export const api = {
   /** version is the one that the person has read. */
   settleRule: (id: string, how: 'confirm' | 'withdraw', version: number, key: string) =>
     request<Rule>('POST', `/v1/build-rules/${id}/${how}`, { expected_version: version, idempotency_key: key }),
+  /** What a build-rules-check job found, rule by rule, and the places of one rule. */
+  rulesReport: (jobId: string) => request<BuildRulesReport>('GET', `/v1/jobs/${jobId}/build-rules`),
+  ruleFindings: (jobId: string, rule: string, limit: number) =>
+    request<RuleFindings>('GET', `/v1/jobs/${jobId}/build-rules/${rule}?limit=${limit}`),
+  deviations: (id: string) => request<Deviations>('GET', `/v1/projects/${id}/deviations`),
+  acceptDeviation: (id: string, change: AcceptDeviation) => request<Deviation>('POST', `/v1/projects/${id}/deviations`, change),
+  settleDeviation: (id: string, deviation: string, change: SettleDeviation) =>
+    request<Deviation>('POST', `/v1/projects/${id}/deviations/${deviation}/settle`, change),
   cancelJob: (jobId: string) => request<JobData>('POST', `/v1/jobs/${jobId}/cancel`),
   submit: (command: Command) =>
     request<{ new_revision: CommandResult['new_revision'] }>('POST', `/v1/projects/${command.project_id}/commands`, command),

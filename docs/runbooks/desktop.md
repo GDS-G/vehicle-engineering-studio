@@ -302,6 +302,21 @@ Without it, the tab says so.
    file, and adds a number instead. A browser downloads the file as usual.
    Files of other jobs are saved in the **Jobs** tab, under **Save files** in the job's row.
 
+### Check the build rules
+
+**Check the build rules** below a finished build compares its parts with the rules of how vehicles are built. The report
+lists what is **Not met** first, with the size of each deviation and its place. **Show the place** marks it on the model while
+the view shows that build. Then follow the rules that were not checked, with the reason when you open them, and those that
+are met. A rule that is not met stops nothing.
+
+**Accept for this vehicle** needs a reason. It holds for that place and that size: if a later build is worse, or the rule
+changes, it is reported again. The next check counts it, and **Withdraw** ends it. What an AI proposes to accept counts only
+after you press **Confirm**.
+
+The rules themselves are on the start page, under **Build rules**. You can add your own; they stay on this computer and hold
+for all projects. A rule of yours is not measured by the studio: reports list it for a person to look at. Rules that an AI proposes
+stand on top until you confirm or reject them. The public rules can only be read here.
+
 ## Start a job
 
 1. Open the **Jobs** tab and press **New job**.
