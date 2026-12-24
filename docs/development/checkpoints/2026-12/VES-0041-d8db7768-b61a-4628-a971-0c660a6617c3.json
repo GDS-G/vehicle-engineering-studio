@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0041",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "The pillar between the doors, checks on finished parts, the Windows package, the first page with a sample car and the review reports are together on one branch.",
+    "Each part passed its own review and CI on its parent."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 9b9bae04a3cd5fd33d450a5ccf40bfd6629da497",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "The installer is unsigned and not tested on Windows 10. The pull requests 203, 204 and 206 follow in the next run."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "d8db7768-b61a-4628-a971-0c660a6617c3",
+  "timestamp_utc": "2026-12-24T18:56:22.806350+00:00",
+  "branch": "claude/tooling/integration",
+  "source_sha": "7aaf06db8466d9b4af6de829a764f9155f656383",
+  "base_sha": "2bc5c9b75e1e78038cf967be3f79410b0c631c12",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

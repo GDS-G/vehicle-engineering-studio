@@ -201,7 +201,9 @@ that the view is straight. A project has no field for it yet, so only a blueprin
 A window drawn both from above and from the front or rear is cut once, as seen from the front or rear.
 Both count as the same window if they cover the same part of the glass and the narrower one has more than 60% of
 the width of the other. `concerns` names edges that differ by more than 10 mm, seen from above. In all
-three views, an outline that ends on the centre plane is a left half.
+three views, an outline that ends on the centre plane is a left half. Its ends may lie
+up to 10 mm beside the plane. Ends beside it, and sides that differ by more than 10 mm, are listed
+under `concerns`.
 
 `closed_over` in the report names hood or trunk when no opening shows at least a
 quarter of it.
@@ -234,6 +236,8 @@ or the hood. `panel` names it: `hood`, `trunk`, `front_door`, `rear_door`, `fron
   there, and `panel_unusable` names it. Edges under 5 mm are left out of a line beforehand.
 - **Half a hood or lid seen from above:** an inner edge drawn up to 12 mm from the centre plane is
   moved onto it.
+- **Skin between two doors that lie apart** stays smooth as drawn, because closed doors do not cover it.
+- **Panels that still overlap** after their lines were joined are listed as `panel_overlap`.
 - **Names:** the part is called like its outline. If another part has that name, for example a hood
   outline called `body`, the part gets `panel-` in front and the report says so.
 - **Two lines for one panel, or a panel inside another:** one is built. A door counts first from the
@@ -241,6 +245,12 @@ or the hood. `panel` names it: `hood`, `trunk`, `front_door`, `rear_door`, `fron
   `panel_twice`.
 
 Folded edges, inner parts, hinges and seals are not built yet.
+
+**Door openings have a step.** Up to the line of a door only the outer 20 mm of the 30 mm wall are
+cut away. Inside the line a flange stays, 30 mm wide and 10 mm thick, which the door closes against.
+A pillar between two doors so has a step to each. Where both doors end at one line, the two flanges
+are the pillar. The three sizes are assumptions in the report. All doors of one side are set back in
+the same direction, so both steps of a pillar are level.
 
 ### Bar below the rear window
 
@@ -379,6 +389,8 @@ beside each size.
 | Floor and wheel housings below the openings are whole | 3 mm |
 | Frame, body, panels and tyres do not touch or overlap | gap above 0 |
 | Gap between a panel and its neighbours, smallest and largest | 3 mm, 0.5 mm more or less |
+| Flange round a door opening, every 40 mm, except where an arch or a window takes it | at least 5 mm thick |
+| The same flange, how deep it lies behind the skin | 20 mm, 10 mm more or less |
 | The same gap 5 mm from each corner of a panel | 3 mm, 1 mm more or less |
 | Step between a panel and its neighbours, along the lines | 0.5 mm |
 | Length, width and height | of the body together with its panels |

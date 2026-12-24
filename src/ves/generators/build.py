@@ -44,6 +44,8 @@ SURFACE_TOLERANCE_MM = 5.0  # Between sections, a loft may leave the feature lin
 WAVE_MM = 3.0  # Highest wave between stations that the blueprint does not have.
 MIRROR_MM = 0.05
 GAP_TOLERANCE_MM = 0.5
+LEAST_FLANGE_MM = 5.0  # Of the 10 mm that are planned.
+FLANGE_DEPTH_MM = 10.0  # The built skin runs up to a few millimetres beside the planned one.
 CORNER_TOLERANCE_MM = 1.0
 TYRES = tuple(f"tyre-{end}-{side}" for end in ("front", "rear") for side in ("left", "right"))
 TOUCH_MM = 0.05  # Parts that belong together lie no further apart than this,
@@ -483,6 +485,10 @@ def _wall_rays(made: Plan) -> dict[str, list]:
                 if outlines.in_opening(body, at):
                     continue
                 rays[f"{end}@{share * half:.0f}, {z:.0f}"] = [at, [float(sign), 0.0, 0.0]]
+    for seam in body.seams:
+        if seam.view == "side":
+            places = panels.flange_places(body, seam)
+            rays |= {n: [list(at), list(out)] for n, (at, out) in places.items()}
     return rays
 
 
@@ -649,6 +655,46 @@ def _wall_check(walls: dict[str, float | None]) -> dict:
     )
 
 
+def _flange_checks(
+    made: Plan, walls: dict[str, float | None], depths: dict[str, float | None]
+) -> list[dict]:
+    """The flange that a door closes against, all round where no arch or window takes it.
+
+    How deep it lies says whether the step was cut. How thick it is does not, because the wall
+    itself is thicker below a windshield, for example.
+    """
+    checks = []
+    for seam in made.body.seams:
+        if seam.view != "side" or not (places := panels.flange_places(made.body, seam)):
+            continue
+        thick = {name: walls.get(name) or 0.0 for name in places}
+        # Nothing met at all: the flange is missing, and the ray has gone on into the vehicle.
+        deep = {name: math.inf if depths.get(name) is None else depths[name] for name in places}
+        worst = max(deep, key=lambda name: abs(deep[name] - panels.STEP_MM))
+        seen = sum(depths.get(name) is not None for name in places)
+        least = min(thick.values())
+        for title, good, values in (
+            (
+                f"flange round the opening {seam.name}, thinnest place",
+                least >= LEAST_FLANGE_MM,
+                {"measured": round(least, 1), "at_least": LEAST_FLANGE_MM},
+            ),
+            (
+                f"depth of the flange round the opening {seam.name}, worst place",
+                abs(deep[worst] - panels.STEP_MM) <= FLANGE_DEPTH_MM,
+                {
+                    "measured": None if seen < len(deep) else round(deep[worst], 1),
+                    "expected": panels.STEP_MM,
+                    "tolerance": FLANGE_DEPTH_MM,
+                },
+            ),
+        ):
+            checks.append(
+                _check(f"body: {title}", good, **values, places=len(places), places_measured=seen)
+            )
+    return checks
+
+
 def _strip_checks(made: Plan) -> list[dict]:
     """Material that stays between two traced openings."""
     checks = []
@@ -694,7 +740,10 @@ def _strip_checks(made: Plan) -> list[dict]:
 def _fit_checks(made: Plan, found: dict, request: dict, controls: dict[str, str]) -> list[dict]:
     checks, points = _wave_checks(found["heights"]), found["points"]
     if found["walls"]:
-        checks.append(_wall_check(found["walls"]))
+        flanges = {n: v for n, v in found["walls"].items() if n.startswith("flange ")}
+        rest = found["walls"].keys() - flanges.keys()
+        checks.append(_wall_check({n: v for n, v in found["walls"].items() if n in rest}))
+        checks += _flange_checks(made, flanges, found["depths"])
         checks += _strip_checks(made)
     stated = _stated_points(made) if made.body else {}
     openings = made.body.openings if made.body else {}

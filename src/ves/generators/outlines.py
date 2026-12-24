@@ -44,6 +44,7 @@ OUTSIDE = "an outline that lies on the body"
 # The curve through the chosen points stays this close to the traced ones. An outline that then
 # still needs too many points gets the next tolerance, which changes it only where it is uneven.
 RUN_TOLERANCES = (1.0, 1.5, 2.0, 3.0, 4.0)
+HALF_OFF_MM = 1.0  # A half that ends further from the centre than this is worth a look.
 STATIONS = 32  # As many as a recipe allows; even ones, because uneven ones make a loft bulge.
 SKIN_SLICES = 17  # Of the side volume. The roof's curve needs all of them, so they never change.
 ROOM_SLICES = (17, 13, 9)  # The cavity gets as many as the points allow.
@@ -1086,9 +1087,27 @@ def symmetric(ring: list[Flat]) -> list[Flat]:
     return left + [(-y, z) for y, z in reversed(left[1:-1])]
 
 
+def _half_of(body: BodyShape, step: str, points: list[Flat]) -> list[Flat] | None:
+    """The whole opening if only its left half was drawn; ends beside the centre are noted."""
+    whole = _both_halves(points)
+    if (
+        whole is not None
+        and (off := max(abs(y) for y, _ in points if y <= ACROSS_MM)) > HALF_OFF_MM
+    ):
+        body.halves[step] = off
+    return whole
+
+
+def _is_left_half(across: list[float]) -> bool:
+    """Whether an outline ends on the centre plane; drawn ends may lie a little beyond it."""
+    low = min(across)
+    # A small opening in the middle also reaches only a little to the other side.
+    return 0 <= low <= ACROSS_MM or (-ACROSS_MM <= low < 0 and max(across) > 3 * ACROSS_MM)
+
+
 def _both_halves(ring: list[Flat]) -> list[Flat] | None:
     """One outline from a left half (y, x) that ends on the centre plane; None if it does not."""
-    if min(p[0] for p in ring) < 0 or min(p[0] for p in ring) > ACROSS_MM:
+    if not _is_left_half([p[0] for p in ring]):
         return None
     ring = [(0.0 if y <= ACROSS_MM else y, x) for y, x in ring]
     starts = [i for i in range(len(ring)) if ring[i - 1][0] > 0 and ring[i][0] == 0]
@@ -1130,7 +1149,7 @@ def _from_above(inputs: Inputs, body: BodyShape, step: str, line, points: list[F
     """Cuts the skin inside an outline of the plan view, down to its depth."""
     traced = body.traced
     turned = [(y, x) for x, y in points]
-    whole = _both_halves(turned)
+    whole = _half_of(body, step, turned)
     if whole is None and min(p[0] for p in turned) < 0:
         whole = _evened(inputs, body, step, turned)
     if whole is not None:
@@ -1379,12 +1398,17 @@ def _to_the_middle(inputs: Inputs, name: str, ring: list[Flat]) -> list[Flat]:
 def _can_be_set_back(inputs: Inputs, body: BodyShape, seam) -> bool:
     """One line that cannot be used leaves out its panel, never the whole car."""
     seam.ring = panels.thinned(seam.ring)
-    for distance in (PANEL_GAP_MM / 2, -PANEL_GAP_MM / 2):
-        ring = panels.set_back(body, seam.view, seam.ring, distance)
+    moved = [
+        (panels.set_back(body, seam.view, seam.ring, side * PANEL_GAP_MM / 2), 0.8)
+        for side in (1, -1)
+    ]
+    if seam.view == "side":
+        moved.append((panels.through(body, seam), 0.1))  # The hole inside its flange.
+    for ring, least in moved:
         if (
             len(ring) < 3
             or crossing([*ring, ring[0]], True) is not None
-            or not 0.8 < panels.area(ring) / panels.area(seam.ring) < 1.25
+            or not least < panels.area(ring) / panels.area(seam.ring) < 1.25
         ):
             missing = "a line with room for the gap on both sides, that does not cross itself"
             inputs.skip(f"panel-{seam.name}", [missing], False)
@@ -1400,6 +1424,10 @@ def _one_line(inputs: Inputs, body: BodyShape, seams: list) -> list:
             if first.view != second.view:
                 continue
             one, other, apart = panels.as_one(first.ring, second.ring, ONE_LINE_MM)
+            for ring, beside in ((one, other), (other, one)):
+                deep, at = max((-clearance(p, beside), p) for p in panels._close_set(ring))
+                if deep > max(PANEL_GAP_MM, body.overlap.get((first.name, second.name), (0,))[0]):
+                    body.overlap[first.name, second.name] = deep, at
             if wide := panels.strip(one, other, NARROW_MM):
                 body.narrow[first.name, second.name] = wide - PANEL_GAP_MM
             if apart < 0:
@@ -1525,11 +1553,13 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
         )
         if seam.view == "side":
             wide = traced.half + 80
-            made.append(steps.along_y(step, ring, -wide, wide))
+            # Right through only inside the flange that the door closes against.
+            through = panels.through(body, seam)
+            made.append(steps.along_y(step, through, -wide, wide))
             body.cuts.append(Cut("side", ring, traced.tail, traced.nose, step))
             a, b = (math.fsum(p[i] for p in ring) / len(ring) for i in (0, 1))
             body.openings[step] = a, traced.width(a, b), b
-            body.room[step] = -clearance((a, b), ring)
+            body.room[step] = -clearance((a, b), through)
         else:
             line = inputs.blueprint.outlines[seam.name]
             if line.depth is None:
@@ -1544,7 +1574,9 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
         points = opening_line(line)
         step = f"opening-{name}"
         side = {"plan": 1, "front": 0, "rear": 0}.get(line.view)
-        if side is not None and max(p[side] for p in points) <= 0:
+        if side is not None and (
+            max(p[side] for p in points) <= 0 or _is_left_half([-p[side] for p in points])
+        ):
             # Drawn on the right side alone. It is the same opening as its mirror image.
             points = [(p[0], -p[1]) if side else (-p[0], p[1]) for p in reversed(points)]
         a = sum(p[0] for p in points) / len(points)
@@ -1613,7 +1645,7 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
                             f"The glass is cut only as far as x = {foot:.0f}, where the slope of "
                             "the side outline turns",
                         )
-            if (whole := _both_halves(points)) is not None:
+            if (whole := _half_of(body, step, points)) is not None:
                 points, a = whole, 0.0
             sides = [points]
             if min(p[0] for p in points) >= 0 and a > 60:
