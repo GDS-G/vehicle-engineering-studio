@@ -4,7 +4,7 @@ Task VES-0023, independent Claude review. PR 188, head `33433f59d0d2aa6438db4ab5
 Measured at `6d1dd24`; the newer head only renames a test file. The reviewer shares a model with the author. Owner acceptance is open.
 All shapes are invented.
 
-**Verdict: not passed yet** (G188-1 and G188-2).
+**Verdict: not passed yet**, at `33433f5` (G188-1 and G188-2) and at `00e1e70` (G188-4).
 
 **Findings**
 
@@ -27,3 +27,15 @@ All shapes are invented.
 **Not covered**
 
 - Stations together with ends, and side views that look down, beyond the test of the author. Real art.
+
+## Retest at `00e1e708afcb341aea6c1ba511fe3659962d12b4`
+
+**Not passed yet** (G188-4). G188-1 as reported, G188-2 and G188-3 are closed: a line across the panel now says where it lies, and its height counts there.
+
+- **G188-4, medium: a third line across the panel is dropped without a word.** Only the first and the last line are used and compared. With a fender that
+  rises only between the two edges, as over a wheel, the middle of the hood is 18 to 38 mm too high, with 7 to 9 mm stated, and nothing names it. That is
+  so in all 6 such cases of 24. A marked line across the middle is measured to 1 to 2 mm and would show it, but the result stays the same.
+  With the two edges alone the pictures cannot show such a fender, and nothing says that the height between them rests on the side view.
+- Held: 24 random tapered and bowed hoods with a crown of 5 to 80 mm at each end and fenders up to 60 mm higher. With both edges marked all others are
+  within 12 mm, and each fender that is higher at an edge by 14 mm or more is named as a conflict.
+- Held: lines over a part of the width are named. A rear view line of the same edge changes nothing in 14 cases. All 330 depth tests pass.
