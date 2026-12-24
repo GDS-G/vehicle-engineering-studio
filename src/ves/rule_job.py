@@ -77,7 +77,6 @@ def check(context) -> dict:
         raise JobFailure("invalid_input", validation_reasons(error)) from error
     except DomainError as error:
         raise JobFailure(error.code, error.message) from error
-    context.progress("Checking the parts against the build rules", 0, 1)
     with tempfile.TemporaryDirectory(dir=context.output.parent, ignore_cleanup_errors=True) as name:
         for part in subject.parts:
             # A file that is missing or damaged stays away, and the report names its part.
@@ -89,7 +88,7 @@ def check(context) -> dict:
                     continue
                 (Path(name) / part.file).write_bytes(data)
         try:
-            report = check_build(subject, Path(name), book, timeout_s=context.timeout_s)
+            report = check_build(subject, Path(name), book, context.timeout_s, context.progress)
         except CadError as error:
             raise JobFailure(error.code, error.message) from error
     context.output.mkdir()

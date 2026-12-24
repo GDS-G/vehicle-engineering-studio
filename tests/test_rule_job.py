@@ -19,7 +19,7 @@ from test_rule_store import TOKEN, folder, propose, seen, store, vehicle  # noqa
 from ves import rule_job
 from ves.api import create_app
 from ves.contracts import AcceptDeviation, Command, JobRequest
-from ves.jobs import JobRunner, JobService
+from ves.jobs import JobContext, JobRunner, JobService
 from ves.service import DomainError
 
 SHARED = "S5"  # Parts share no volume.
@@ -114,6 +114,29 @@ def test_a_check_reports_and_never_fails_the_build(store, boxes):  # noqa: F811
     first = built.rule(job).findings[0].finding
     assert (first.status, sorted(first.parts)) == ("not_met", ["left", "right"])
     assert first.value == pytest.approx(2 * 100 * 100, rel=0.01)
+
+
+def test_a_check_says_what_it_does(store, boxes, folder):  # noqa: F811
+    built, steps = Built(store, boxes), []
+
+    class Context(JobContext):
+        def progress(self, *step):
+            steps.append(step)
+
+    params = rule_job.BuildRulesParams(build_job_id=built.build)
+    with built.service._connect() as db:
+        given = rule_job.freeze(params, db, str(built.pid))
+    rule_job.check(
+        Context(
+            params=params,
+            output=folder / "output",
+            attempt=1,
+            artifact_root=built.service.artifacts.root,
+            timeout_s=60,
+            frozen=given,
+        )
+    )
+    assert steps == [("Reading the parts", 0, 2), ("Measuring the parts", 1, 2), ("Done", 2, 2)]
 
 
 def test_only_a_finished_build_with_its_parts_is_checked(store, boxes):  # noqa: F811
