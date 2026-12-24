@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from ves.buildrules import book as books
 from ves.buildrules.book import Book, Deviation, RuleError
-from ves.buildrules.report import CheckedPart, Finding, RuleReport, make_report
+from ves.buildrules.report import CheckedPart, Finding, RuleReport, make_report, said
 from ves.buildrules.rules import Rule, page_rules, public_history, public_rules
 
 PAGE = Path(__file__).parents[2] / "docs" / "vehicle-build-rules.md"
@@ -74,13 +74,17 @@ def test_what_an_ai_adds_waits_for_a_person():
     book, rule = books.change_rule(book, "ai", "L1", text="Door handles lie flush with the skin.")
     assert (rule.version, rule.state) == (2, "proposed")
     with pytest.raises(RuleError, match="Only a person"):
-        books.confirm_rule(book, "ai", "L1")
-    book, rule = books.confirm_rule(book, "person", "L1")
+        books.confirm_rule(book, "ai", "L1", 2)
+    with pytest.raises(RuleError, match="Read version 2 first"):
+        books.confirm_rule(book, "person", "L1", 1)  # The text that the person has read.
+    book, rule = books.confirm_rule(book, "person", "L1", 2)
     assert (rule.version, rule.state) == (3, "active")
     with pytest.raises(RuleError, match="Only a person"):
         books.change_rule(book, "ai", "L1", text="Anything goes.")
+    with pytest.raises(RuleError, match="Only a person"):
+        books.change_rule(book, "mcp", "L1", text="Anything goes.")
     with pytest.raises(RuleError, match="not proposed"):
-        books.confirm_rule(book, "person", "L1")
+        books.confirm_rule(book, "person", "L1", 3)
     assert [r.version for r in book.rules] == [1, 2, 3]
     assert books.present(book)[-1] == rule
 
@@ -98,8 +102,11 @@ def test_a_change_cannot_touch_number_and_state():
 def test_a_local_rule_ends_when_the_page_has_it():
     book, _ = books.add_rule(Book(), "person", **NEW)
     for wrong in ("L1", "B99"):
-        with pytest.raises(RuleError, match="no other rule"):
+        with pytest.raises(RuleError, match="no other confirmed rule"):
             books.replace_rule(book, "person", "L1", wrong)
+    waiting, _ = books.add_rule(book, "ai", **NEW)
+    with pytest.raises(RuleError, match="no other confirmed rule L2"):
+        books.replace_rule(waiting, "person", "L1", "L2")
     book, _ = books.replace_rule(book, "person", "L1", "S2")
     assert "L1" not in {r.rule_id for r in books.present(book)}
     with pytest.raises(RuleError, match="replaced by S2"):
@@ -118,7 +125,7 @@ def test_a_person_can_withdraw_a_rule(by):
     assert "L1" not in {r.rule_id for r in books.present(book)}
     for change in (
         lambda: books.withdraw_rule(book, "person", "L1"),
-        lambda: books.confirm_rule(book, "person", "L1"),
+        lambda: books.confirm_rule(book, "person", "L1", 2),
         lambda: books.change_rule(book, "person", "L1", text="Other."),
         lambda: books.replace_rule(book, "person", "L1", "S2"),
     ):
@@ -186,8 +193,14 @@ def seam(value, limit=3.5, **change):
     return Finding(**(data | {"unit": "mm", "limit": limit} | change))
 
 
-def report(book, *findings, vehicle="test-car", rule_id="S1"):
-    parts = [CheckedPart(name="hood", role="hood", sha256="sha256:" + "0" * 64)]
+def part(name, digit="0"):
+    return CheckedPart(name=name, role=name, sha256="sha256:" + digit * 64)
+
+
+PARTS = [part("hood"), part("body", "1")]
+
+
+def report(book, *findings, parts=PARTS, vehicle="test-car", rule_id="S1"):
     deviations = books.accepted(book, vehicle)
     made = make_report(vehicle, parts, books.present(book), {rule_id: findings}, deviations)
     assert RuleReport.model_validate_json(made.model_dump_json()) == made
@@ -209,6 +222,8 @@ def test_an_accepted_deviation_covers_its_own_place_up_to_its_value():
     assert report(book, seam(3.8), vehicle="other-car")[0].findings[0].accepted is None
     result, made = report(book, seam(3.8), seam(4.2, place="trunk-seam"))
     assert made.counts()["accepted"] == 0  # One place is still open.
+    unknown = Finding(status="not_checked", reason="No place is stated")
+    assert report(book, seam(3.8), unknown)[1].counts()["accepted"] == 0
 
 
 def test_a_value_can_be_worse_when_it_is_lower():
@@ -223,14 +238,16 @@ def test_deviations_are_confirmed_and_withdrawn_by_a_person():
     assert found.state == "proposed"
     assert report(book, seam(3.8))[0].findings[0].accepted is None
     with pytest.raises(RuleError, match="Only a person"):
-        books.settle(book, "ai", ONE, "active", DAY)
-    book, _ = books.settle(book, "person", ONE, "active", DAY)
+        books.settle(book, "ai", ONE, 1, "active", DAY)
+    with pytest.raises(RuleError, match="Read version 1 first"):
+        books.settle(book, "person", ONE, 2, "active", DAY)
+    book, _ = books.settle(book, "person", ONE, 1, "active", DAY)
     assert report(book, seam(3.8))[0].findings[0].accepted.version == 2
-    book, _ = books.settle(book, "person", ONE, "withdrawn", LATER, "The seam was corrected")
+    book, _ = books.settle(book, "person", ONE, 2, "withdrawn", LATER, "The seam was corrected")
     assert book.deviations[-1].on == LATER
     assert report(book, seam(3.8))[0].findings[0].accepted is None
     with pytest.raises(RuleError, match="withdrawn"):
-        books.settle(book, "person", ONE, "active", DAY)
+        books.settle(book, "person", ONE, 3, "active", DAY)
     assert len(book.deviations) == 3
     with pytest.raises(RuleError, match="there already"):
         accepted(book)
@@ -239,11 +256,72 @@ def test_deviations_are_confirmed_and_withdrawn_by_a_person():
             accepted(book, deviation_id=TWO, **change)
 
 
+def test_only_what_is_in_force_for_this_vehicle_covers_a_finding():
+    """Also if the caller hands over every deviation there is."""
+    active, _ = accepted(Book())
+    proposed, _ = accepted(Book(), by="ai")
+    gone, _ = books.settle(active, "person", ONE, 1, "withdrawn", LATER)
+    for deviations, vehicle, covered in (
+        (active.deviations, "test-car", True),
+        (active.deviations, "other-car", False),
+        (proposed.deviations, "test-car", False),
+        (gone.deviations, "test-car", False),
+        (gone.deviations[::-1], "test-car", False),
+    ):
+        made = make_report(vehicle, PARTS, public_rules(), {"S1": [seam(3.8)]}, deviations)
+        result = next(r for r in made.results if r.rule_id == "S1")
+        assert (result.findings[0].accepted is not None) == covered
+
+
+def test_an_accepted_fault_does_not_cover_one_elsewhere():
+    def shared(x, value):
+        return Finding(status="not_met", parts=["hood", "body"], value=value, unit="mm3",
+                       limit=10, at_mm=(x, 0, 500))  # fmt: skip
+
+    book, _ = accepted(Book(), rule_id="S5", **said(shared(1000, 500), PARTS))
+    for x, value, covered in ((1000, 499, True), (1040, 500, True), (1060, 499, False),
+                              (-2000, 499, False), (1000, 501, False)):  # fmt: skip
+        found = report(book, shared(x, value), rule_id="S5")[0].findings[0]
+        assert (found.accepted is not None) == covered
+
+
+def test_a_fault_without_a_value_is_covered_only_if_it_is_the_same():
+    def fault(words, at=None):
+        return Finding(status="not_met", parts=["body"], reason=words, at_mm=at)
+
+    small = fault("One small open edge")
+    book, _ = accepted(Book(), rule_id="S6", **said(small, PARTS))
+    changed = [part("hood"), part("body", "2")]
+    other_hood = [part("hood", "3"), part("body", "1")]
+    for finding, parts, covered in (
+        (small, PARTS, True),
+        (small, other_hood, True),
+        (small, changed, False),  # The same words, but perhaps another fault.
+        (fault("It has no solid"), PARTS, False),
+    ):
+        found = report(book, finding, rule_id="S6", parts=parts)[0].findings[0]
+        assert (found.accepted is not None) == covered
+    book, _ = accepted(Book(), rule_id="S6", **said(fault("Open", (0, 0, 0)), PARTS))
+    for at, covered in (((0, 0, 20), True), ((0, 0, 90), False), (None, False)):
+        found = report(book, fault("Open", at), rule_id="S6", parts=changed)[0].findings[0]
+        assert (found.accepted is not None) == covered
+
+
+def test_a_status_follows_from_the_value():
+    for value, limit, worse, status in (
+        (500, 10, "higher", "met"), (5, 10, "higher", "not_met"),
+        (2, 2.5, "lower", "met"), (3, 2.5, "lower", "not_met"),
+    ):  # fmt: skip
+        with pytest.raises(ValidationError, match="does not follow"):
+            Finding(status=status, value=value, unit="mm", limit=limit, worse=worse)
+    Finding(status="met", value=10, unit="mm", limit=10)
+
+
 def test_a_changed_rule_has_to_be_accepted_again():
     book, _ = books.add_rule(Book(), "person", **NEW)
     place = {"rule_id": "L1", "place": None, "parts": [], "value": None}
-    book, _ = accepted(book, **place)
     wrong = Finding(status="not_met", reason="The handle stands out")
+    book, _ = accepted(book, **(place | said(wrong, PARTS)))
     assert report(book, wrong, rule_id="L1")[0].findings[0].accepted
     book, _ = books.change_rule(book, "person", "L1", text="Door handles lie 1 mm deep.")
     result, _ = report(book, wrong, rule_id="L1")

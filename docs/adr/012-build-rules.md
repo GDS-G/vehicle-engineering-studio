@@ -12,7 +12,7 @@ part or decides whether a build passes: `checks` of ADR 009 stays as it is.
 
 `src/ves/buildrules/rules.json` holds the public rules. A test compares ID, text, check and the mark (owner) with the page,
 so neither can change alone. It also keeps the digest of every version, so a public rule cannot change under its old
-version.
+version unnoticed. Somebody who replaces the digest as well gets past the test; the review of the change has to see that.
 
 | Field | Meaning |
 | --- | --- |
@@ -67,9 +67,12 @@ readable after a rule changes. It also names the digest of each part and of the 
 
 ## Accepted deviations
 
-For one vehicle and one rule: the place, the reason, `decided_by`, the date and the value that was accepted. If a later build
-is worse than that value, the finding lies elsewhere or the rule has a new version, it is reported again. A deviation has
+For one vehicle and one rule: the place, the reason, `decided_by`, the date and the value that was accepted. It also keeps where the
+fault was. If a later build is worse than that value, the fault lies elsewhere or more than 50 mm away, or the rule has a
+new version, it is reported again. A fault without a value has to read the same, and if nothing says where it is, the
+files of the parts have to be the same. A deviation has
 versions like a rule. It can be withdrawn, not deleted. What an AI enters covers nothing until a person confirms it.
+Who confirms a rule or a deviation names the version they have read.
 
 ## Adding a rule
 
@@ -86,7 +89,8 @@ deviation, report of a build. This task gives them as values: a `Book` holds the
 `add_rule`, `change_rule`, `confirm_rule`, `replace_rule`, `withdraw_rule`, `accept` and `settle` return a new one. Each takes `by`, a person
 or an AI; whoever offers access has to know which: the window is a person, MCP and the command line are an AI.
 `decided_by` is kept as stated, not as proven. An AI with a shell or the token of the REST interface can get around this.
-The functions never read the clock. `load` and `save` keep a book in a file for use without the store.
+The functions never read the clock. A store that cannot read the newest version of an entry leaves out all its versions,
+so that nothing withdrawn applies again. `load` and `save` keep a book in a file for use without the store.
 
 ## Order of work
 

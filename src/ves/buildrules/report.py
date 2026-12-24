@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections.abc import Mapping, Sequence
 from typing import Annotated, Literal
 from uuid import UUID
@@ -12,11 +13,12 @@ from pydantic import Field, model_validator
 
 from ves.assembly import Contract, Digest, Finite, Slug, Text, Vec3
 
-from .book import Deviation
+from .book import Deviation, in_force
 from .rules import Rule, RuleId, Version
 
 Status = Literal["met", "not_met", "not_checked"]
 SAME = 1e-6  # Share of a value that is not a change for the worse.
+NEAR_MM = 50.0  # A fault further away than this from the accepted one is another fault.
 
 
 class CheckedPart(Contract):
@@ -54,6 +56,10 @@ class Finding(Contract):
             raise ValueError("A value and its unit belong together")
         if self.accepted and self.status != "not_met":
             raise ValueError("Only what does not meet a rule can be accepted")
+        if self.status != "not_checked" and None not in (self.value, self.limit):
+            way = 1 if self.worse == "higher" else -1
+            if (way * (self.value - self.limit) > 0) != (self.status == "not_met"):
+                raise ValueError("The status does not follow from the value and its limit")
         return self
 
 
@@ -83,12 +89,12 @@ class RuleReport(Contract):
     results: Annotated[list[RuleResult], Field(max_length=6000)]
 
     def counts(self) -> dict[str, int]:
-        """How many rules have each status, and how many of `not_met` are accepted as a whole."""
+        """How many rules have each status, and in how many of `not_met` nothing is left open."""
         found = {name: 0 for name in ("met", "not_met", "not_checked", "accepted")}
         for r in self.results:
             found[r.status] += 1
-            open_ = [f for f in r.findings if f.status == "not_met" and not f.accepted]
-            found["accepted"] += r.status == "not_met" and not open_
+            settled = all(f.status == "met" or f.accepted for f in r.findings)
+            found["accepted"] += r.status == "not_met" and settled
         return found
 
 
@@ -100,11 +106,33 @@ def overall(findings: Sequence[Finding]) -> Status:
     return "not_checked" if "not_checked" in kinds or not kinds else "met"
 
 
-def covers(deviation: Deviation, rule: Rule, finding: Finding) -> bool:
+def said(finding: Finding, parts: Sequence[CheckedPart]) -> dict:
+    """What a deviation keeps of a finding, so that it covers this one and nothing else."""
+    kept = {"place": finding.place, "parts": finding.parts, "value": finding.value}
+    kept |= {"at_mm": finding.at_mm, "words": None, "sha256": []}
+    if finding.value is None:
+        kept["words"] = finding.reason
+        if finding.at_mm is None:
+            # Nothing says where the fault is, so only the same files can have the same one.
+            own = [p.sha256 for p in parts if not finding.parts or p.name in finding.parts]
+            kept["sha256"] = sorted(own)
+    return kept
+
+
+def covers(
+    deviation: Deviation, rule: Rule, finding: Finding, parts: Sequence[CheckedPart]
+) -> bool:
     if (deviation.rule_id, deviation.rule_version) != (rule.rule_id, rule.version):
         return False
-    same = deviation.place == finding.place and set(deviation.parts) == set(finding.parts)
-    if not same or (deviation.value is None) != (finding.value is None):
+    now = said(finding, parts)
+    if set(deviation.parts) != set(now["parts"]) or any(
+        getattr(deviation, name) != now[name] for name in ("place", "words", "sha256")
+    ):
+        return False
+    for before, after in ((deviation.value, finding.value), (deviation.at_mm, finding.at_mm)):
+        if (before is None) != (after is None):
+            return False
+    if finding.at_mm and math.dist(deviation.at_mm, finding.at_mm) > NEAR_MM:
         return False
     if finding.value is None:
         return True
@@ -112,10 +140,15 @@ def covers(deviation: Deviation, rule: Rule, finding: Finding) -> bool:
     return (more if finding.worse == "higher" else -more) <= SAME * abs(deviation.value)
 
 
-def judged(rule: Rule, findings: Sequence[Finding], deviations: Sequence[Deviation]) -> RuleResult:
+def judged(
+    rule: Rule,
+    findings: Sequence[Finding],
+    deviations: Sequence[Deviation],
+    parts: Sequence[CheckedPart],
+) -> RuleResult:
     done = []
     for finding in findings:
-        by = next((d for d in deviations if covers(d, rule, finding)), None)
+        by = next((d for d in deviations if covers(d, rule, finding, parts)), None)
         if by and finding.status == "not_met":
             mark = Accepted(deviation_id=by.deviation_id, version=by.version, reason=by.reason)
             finding = finding.model_copy(update={"accepted": mark})
@@ -138,7 +171,11 @@ def make_report(
     measured: Mapping[str, Sequence[Finding]],
     deviations: Sequence[Deviation] = (),
 ) -> RuleReport:
-    """Every rule has a result. One that nobody measured is `not_checked` and says why."""
+    """Every rule has a result. One that nobody measured is `not_checked` and says why.
+
+    Of the deviations only those count that are in force for this vehicle.
+    """
+    deviations = in_force(deviations, vehicle)
     if unknown := set(measured) - {r.rule_id for r in rules}:
         raise ValueError(f"Measured for rules that are not used: {', '.join(sorted(unknown))}")
     results = []
@@ -147,7 +184,7 @@ def make_report(
         if not findings:
             why = rule.unchecked or "The studio cannot check this yet"
             findings = [Finding(status="not_checked", reason=why)]
-        results.append(judged(rule, findings, deviations))
+        results.append(judged(rule, findings, deviations, parts))
     used = json.dumps([r.model_dump(mode="json") for r in rules], sort_keys=True)
     return RuleReport(
         vehicle=vehicle,

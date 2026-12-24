@@ -9,6 +9,7 @@ A book is a value: every change gives a new one, so whoever stores it decides ho
 from __future__ import annotations
 
 import os
+from collections.abc import Iterable
 from datetime import date
 from pathlib import Path
 from typing import Annotated, Literal
@@ -16,7 +17,7 @@ from uuid import UUID
 
 from pydantic import Field, ValidationError, model_validator
 
-from ves.assembly import Contract, Finite, Reason, Slug
+from ves.assembly import Contract, Digest, Finite, Reason, Slug, Text, Vec3
 
 from .rules import LOCAL, Decider, Rule, RuleId, Version, order, public_rules
 
@@ -30,7 +31,10 @@ class RuleError(ValueError):
 
 
 class Deviation(Contract):
-    """What was accepted for one vehicle, although it does not meet a rule."""
+    """What was accepted for one vehicle, although it does not meet a rule.
+
+    From `place` to `sha256` it holds what the finding said; `report.said` gives these fields.
+    """
 
     deviation_id: UUID
     version: Version = 1
@@ -38,15 +42,24 @@ class Deviation(Contract):
     vehicle: Slug
     rule_id: RuleId
     rule_version: Version  # After a change of the rule it has to be accepted again.
-    place: Slug | None = None  # As in the finding. Null: the finding names none.
-    parts: Annotated[list[Slug], Field(max_length=32)] = []  # As in the finding.
+    place: Slug | None = None  # Null: the finding names none.
+    parts: Annotated[list[Slug], Field(max_length=32)] = []
     value: Finite | None = None  # The worst value that was accepted.
+    at_mm: Vec3 | None = None
+    words: Text | None = None  # What was wrong, if there is no value.
+    sha256: Annotated[list[Digest], Field(max_length=500)] = []  # If nothing says where it is.
     reason: Reason
     decided_by: Decider
     on: date
 
 
 class Book(Contract):
+    """Every version of every entry, as far as it could be read.
+
+    A store that cannot read the newest version of an entry has to leave out all of them.
+    Otherwise something withdrawn or replaced would apply again.
+    """
+
     schema_version: Literal["ves.buildrules.book.v1"] = "ves.buildrules.book.v1"
     rules: Annotated[list[Rule], Field(max_length=5000)] = []
     deviations: Annotated[list[Deviation], Field(max_length=5000)] = []
@@ -75,8 +88,16 @@ def present(book: Book) -> list[Rule]:
 
 
 def accepted(book: Book, vehicle: str) -> list[Deviation]:
-    last = {d.deviation_id: d for d in book.deviations if d.vehicle == vehicle}
-    return [d for d in last.values() if d.state == "active"]
+    return in_force(book.deviations, vehicle)
+
+
+def in_force(deviations: Iterable[Deviation], vehicle: str) -> list[Deviation]:
+    """Those of one vehicle whose last version is active."""
+    last: dict[UUID, Deviation] = {}
+    for d in deviations:
+        if d.deviation_id not in last or d.version > last[d.deviation_id].version:
+            last[d.deviation_id] = d
+    return [d for d in last.values() if d.state == "active" and d.vehicle == vehicle]
 
 
 def _with_rule(book: Book, rule: Rule) -> Book:
@@ -116,7 +137,7 @@ def change_rule(book: Book, by: Who, rule_id: str, **fields) -> tuple[Book, Rule
     A rule can get a check later, but then keeps its kind. Another kind is another rule.
     """
     old = _local(book, rule_id)
-    if by == "ai" and old.state != "proposed":
+    if by != "person" and old.state != "proposed":
         raise RuleError(f"{rule_id} was confirmed. Only a person can change it")
     if fixed := {"rule_id", "version", "state", "replaced_by"} & set(fields):
         raise RuleError(f"This cannot be changed: {', '.join(sorted(fixed))}")
@@ -126,10 +147,17 @@ def change_rule(book: Book, by: Who, rule_id: str, **fields) -> tuple[Book, Rule
     return _with_rule(book, rule), rule
 
 
-def confirm_rule(book: Book, by: Who, rule_id: str) -> tuple[Book, Rule]:
+def _seen(old: Rule | Deviation, version: int) -> None:
+    if old.version != version:
+        raise RuleError(f"It was changed since. Read version {old.version} first")
+
+
+def confirm_rule(book: Book, by: Who, rule_id: str, version: int) -> tuple[Book, Rule]:
+    """`version` is the one that the person has read. An AI may have changed it since."""
     old = _local(book, rule_id)
     if by != "person":
         raise RuleError("Only a person can confirm a rule")
+    _seen(old, version)
     if old.state != "proposed":
         raise RuleError(f"{rule_id} is not proposed")
     rule = old.model_copy(update={"state": "active", "version": old.version + 1})
@@ -141,8 +169,9 @@ def replace_rule(book: Book, by: Who, rule_id: str, replaced_by: str) -> tuple[B
     old = _local(book, rule_id)
     if by != "person":
         raise RuleError("Only a person can replace a rule")
-    if replaced_by == rule_id or replaced_by not in {r.rule_id for r in present(book)}:
-        raise RuleError(f"There is no other rule {replaced_by}")
+    active = {r.rule_id for r in present(book) if r.state == "active"}
+    if replaced_by == rule_id or replaced_by not in active:
+        raise RuleError(f"There is no other confirmed rule {replaced_by}")
     change = {"state": "replaced", "replaced_by": replaced_by, "version": old.version + 1}
     rule = Rule(**(old.model_dump() | change))
     return _with_rule(book, rule), rule
@@ -170,15 +199,25 @@ def accept(book: Book, by: Who, **fields) -> tuple[Book, Deviation]:
 
 
 def settle(
-    book: Book, by: Who, deviation_id: UUID, state: str, on: date, reason: str | None = None
+    book: Book,
+    by: Who,
+    deviation_id: UUID,
+    version: int,
+    state: str,
+    on: date,
+    reason: str | None = None,
 ) -> tuple[Book, Deviation]:
-    """Confirms a proposed deviation (`active`), or withdraws one (`withdrawn`), on this day."""
+    """Confirms a proposed deviation (`active`), or withdraws one (`withdrawn`), on this day.
+
+    `version` is the one that the person has read.
+    """
     found = [d for d in book.deviations if d.deviation_id == deviation_id]
     if not found:
         raise RuleError("There is no such deviation")
     old = found[-1]
     if by != "person":
         raise RuleError("Only a person can confirm or withdraw a deviation")
+    _seen(old, version)
     if (old.state, state) not in (
         ("proposed", "active"),
         ("proposed", "withdrawn"),
