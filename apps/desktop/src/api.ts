@@ -209,10 +209,16 @@ export const api = {
     request<{ new_revision: CommandResult['new_revision'] }>('POST', `/v1/projects/${command.project_id}/commands`, command),
 };
 
+/** An outline that uses something new needs schema 1.6. Older versions of the program cannot open the project then. */
+const outlineVersion = ({ use, view, closed, panel, drawing: d }: Outline) =>
+  panel || (use === 'panel' && closed) || (use === 'silhouette' && (view === 'front' || view === 'rear')) || d?.size_px || d?.tilt_degrees != null
+    ? '1.6'
+    : '1.3';
+
 /** Build one command. Keep the object and resend it unchanged if the outcome is unknown. */
 export function toCommand(projectId: string, baseRevision: number, edit: Edit): Command {
   return {
-    schema_version: edit.operation === 'set_vehicle_spec' ? specVersion(edit.args) : edit.operation.endsWith('_outline') ? '1.3' : '1.1',
+    schema_version: edit.operation === 'set_vehicle_spec' ? specVersion(edit.args) : edit.operation === 'define_outline' ? outlineVersion(edit.args) : edit.operation === 'remove_outline' ? '1.3' : '1.1',
     project_id: projectId,
     base_revision: baseRevision,
     idempotency_key: crypto.randomUUID(),

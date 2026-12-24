@@ -165,6 +165,35 @@ front and the rear the panel asks for the whole opening.
 **Delete opening** clears it in the window, and **Remove from project** then removes it there. Until you choose another
 line, **Undo** brings it back.
 
+### Panel lines
+
+A panel line is the gap between two parts of the body, such as the edge of a door or the hood. It does not cut the
+body. A build does not use panel lines yet; they are kept with the project.
+
+1. Press **Add panel line**, and choose the **Part** it belongs to. **Trunk or tailgate** counts for both. On a car
+   with two doors, each door is a front door. A name that you did not type follows the part.
+2. Trace the **middle of the gap**. The width of the gap is not part of the line.
+3. Click the last point again, or press **Finish line**, for a line that ends at another edge. Click the first point,
+   or press **Close line**, for one that goes all the way round. **Continue line** goes on after the last point.
+4. Press **Save line**.
+
+Doors are drawn from the side, hood and trunk from the side or above, and bumpers from any side that shows them. From
+above, the front and the rear, trace the **left half** only. The other half is its mirror image and is drawn thin.
+Draw one line for each part in a view. The panel names a second one, and you can still save it.
+
+### Size and tilt of the drawing
+
+With every outline the studio saves the width and height of its picture in pixels. **Tilt** is how many degrees
+the drawing looks down on the vehicle, or up if it is below zero, and **±** how far off that may be. Leave them empty
+if you do not know: empty is never taken as zero. The tilt belongs to the picture, so it is dropped when the outline is
+traced on another one.
+
+What another tool saved with an outline stays when you edit it. Only the accuracy of a line is dropped once the line
+itself changes.
+
+A project with a panel line that names its part or is closed, or with the size or tilt of a drawing, needs this version
+of the program or a later one. Older versions cannot open it.
+
 ### Save an outline
 
 Press **Save outline** once the line is finished and nothing is wrong with it. Each save is one new revision, and
@@ -322,8 +351,8 @@ It is in `src-tauri/target/window-test`, apart from the normal build.
 - Of a part, only the position can be edited. Rotation, parameters, sockets and joints are read-only.
 - Drawings must be loaded again each time a project is opened. PDF files, mirroring and an automatic match
   score are not supported. Placeholder solids show only the bounds of a part. Show an export to compare its shape.
-- The side outline, the plan outline and openings can be traced, each with at most 500 points. Front sections and
-  panel lines cannot be traced yet.
+- The side outline, the plan outline, openings and panel lines can be traced, each with at most 500 points. Front
+  sections cannot be traced yet, and a build does not use panel lines yet.
 - Findings cover socket fit at rest, not clearance, collision or motion.
 - Joint axes and limits are shown, but joints do not move.
 - The Generation tab is read-only. Steps, and jobs that build a step, are added through the command line or

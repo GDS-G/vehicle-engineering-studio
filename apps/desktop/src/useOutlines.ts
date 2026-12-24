@@ -10,30 +10,37 @@ import {
   freeName,
   halfWidths,
   insertPoint,
+  isExtra,
   MOST_POINTS,
   movePoint,
   nearest,
   outdated,
+  panelProblem,
   planProblem,
   problem,
   removePoint,
   sameShape,
   shapeOf,
   storedOutlines,
+  tiltFrom,
   toggleCorner,
   type Basis,
+  type Extra,
   type Kind,
   type Outline,
+  type Part,
   type Plane,
+  type Tilt,
 } from './outline';
 import type { ProjectState } from './useProject';
 
 /**
  * The outline, and for each point how the picture lay when it was placed there. A typed point has
  * none, because its millimetres do not come from a picture. Undo brings back both. `closed` means
- * that the person has finished the line. A plan outline still has two ends then. Only an opening has a name here.
+ * that the person has finished the line. A plan outline still has two ends then, and a panel line too unless it is
+ * a `ring`. Only an opening and a panel line have a name here.
  */
-type Step = Outline & { on: (Basis | null)[]; name: string };
+type Step = Outline & { on: (Basis | null)[]; name: string; ring: boolean; panel: Part | null; tilt: Tilt | null };
 type Saved = OutlineData | null;
 type State = {
   /** The outline in the project that this one started from. */
@@ -63,8 +70,13 @@ export type Action =
   | { type: 'settle' }
   | { type: 'remove' | 'corner'; index: number }
   | { type: 'name'; name: string }
-  /** `reopen` goes on at the end of a finished plan outline. */
-  | { type: 'close' | 'reopen' | 'clear' | 'undo' | 'redo' }
+  /** What a panel line belongs to. A new name may come with it. */
+  | { type: 'part'; panel: Part | null; name: string }
+  | { type: 'tilt'; tilt: Tilt | null; tag: string }
+  /** `ring` joins the ends of a panel line. */
+  | { type: 'close'; ring?: boolean }
+  /** `reopen` goes on at the end of a finished line that may have two ends. */
+  | { type: 'reopen' | 'clear' | 'undo' | 'redo' }
   /** After the picture was scaled or moved: take its older points along, or leave them where they are. */
   | { type: 'follow' | 'keep'; to: Basis }
   | { type: 'select'; index: number | null }
@@ -77,9 +89,19 @@ export type Action =
 /** The project says how the drawing lay, but not which points were typed. */
 const opened = (saved: Saved): Step =>
   saved
-    ? { points: saved.points, corners: saved.corners, closed: true, on: saved.points.map(() => basisFrom(saved.drawing)), name: saved.slug }
-    : { ...EMPTY_OUTLINE, on: [], name: '' };
-const start = (kind: Kind, plane: Plane = kind === 'opening' ? 'side' : kind): State => ({
+    ? {
+        ...{ points: saved.points, corners: saved.corners, closed: true, ring: saved.closed },
+        ...{ on: saved.points.map(() => basisFrom(saved.drawing)), tilt: tiltFrom(saved.drawing) },
+        ...{ name: saved.slug, panel: saved.panel ?? null },
+      }
+    : { ...EMPTY_OUTLINE, ring: false, on: [], tilt: null, name: '', panel: null };
+/** The line itself. `closed` of a step only says that it is finished. */
+const lineOf = (kind: Kind, now: Step): Outline => ({
+  points: now.points,
+  corners: now.corners,
+  closed: now.closed && (kind === 'panel' ? now.ring : kind !== 'plan'),
+});
+const start = (kind: Kind, plane: Plane = isExtra(kind) ? 'side' : kind): State => ({
   kind,
   plane,
   base: null,
@@ -104,14 +126,14 @@ const onto = (state: State, saved: Saved): State => ({
 /** Whether saving would change the project. */
 function differs(kind: Kind, now: Step, saved: Saved): boolean {
   if (!now.points.length || !saved) return now.points.length > 0 || saved !== null;
-  return !now.closed || !sameShape(shapeOf(kind, now), saved) || (kind === 'opening' && now.name !== saved.slug);
+  return !now.closed || !sameShape(shapeOf(kind, { ...now, ...lineOf(kind, now) }), saved) || (isExtra(kind) && now.name !== saved.slug);
 }
-/** Whether two versions in the project say the same. Only an opening can be renamed here. */
+/** Whether two versions in the project say the same. A silhouette cannot be renamed here. */
 export const sameStored = (a: Saved, b: Saved) =>
   a === b ||
-  (a !== null && b !== null && a.outline_id === b.outline_id && sameShape(a, b) && (a.use !== 'opening' || a.slug === b.slug));
+  (a !== null && b !== null && a.outline_id === b.outline_id && sameShape(a, b) && (a.use === 'silhouette' || a.slug === b.slug));
 const UNDO_STEPS = 200;
-export const leastPoints = (kind: Kind) => (kind === 'plan' ? 2 : 3);
+export const leastPoints = (kind: Kind) => (kind === 'plan' || kind === 'panel' ? 2 : 3);
 
 function reduce(state: State, action: Action): State {
   const { past, now, future, selected } = state;
@@ -155,12 +177,18 @@ function reduce(state: State, action: Action): State {
       return step(toggleCorner(now, action.index));
     case 'name':
       return action.name === now.name ? state : step({ name: action.name }, selected, 'name');
-    case 'close':
-      return now.closed || now.points.length < leastPoints(state.kind) ? state : step({ closed: true }, null);
+    case 'part':
+      return action.panel === now.panel ? state : step({ panel: action.panel, name: action.name });
+    case 'tilt':
+      return step({ tilt: action.tilt }, selected, action.tag);
+    case 'close': {
+      const ring = action.ring ?? false;
+      return now.closed || now.points.length < (ring ? 3 : leastPoints(state.kind)) ? state : step({ closed: true, ring }, null);
+    }
     case 'reopen':
-      return state.kind === 'plan' && now.closed ? step({ closed: false }, now.points.length - 1) : state;
+      return (state.kind === 'plan' || state.kind === 'panel') && now.closed ? step({ closed: false }, now.points.length - 1) : state;
     case 'clear':
-      return now.points.length ? step({ ...EMPTY_OUTLINE, on: [] }, null) : state;
+      return now.points.length ? step({ ...EMPTY_OUTLINE, ring: false, on: [] }, null) : state;
     case 'follow':
     case 'keep': {
       const { to } = action;
@@ -238,9 +266,14 @@ export function useSave(projectId: string, { latest, busy, refresh, setNotice }:
 /** Everything that follows from the line alone. Moving one line leaves the results of the others as they are. */
 const worked = new WeakMap<Step, ReturnType<typeof work>>();
 function work({ kind, plane, now }: State) {
-  const outline: Outline = { points: now.points, corners: now.corners, closed: now.closed && kind !== 'plan' };
+  const outline = lineOf(kind, now);
   const line = drawn(kind, outline);
-  const wrong = kind === 'plan' ? planProblem(outline, now.closed) : problem(outline, line, plane);
+  const wrong =
+    kind === 'plan'
+      ? planProblem(outline, now.closed)
+      : kind === 'panel'
+        ? panelProblem(outline, line, plane, now.closed)
+        : problem(outline, line, plane);
   return { outline, line, wrong, bulges: wrong ? [] : bulges(outline, kind) };
 }
 function worksOf(state: State) {
@@ -252,7 +285,7 @@ function worksOf(state: State) {
 /** How a line stands against the project. The project's own changes only when the person saves. */
 function compared({ kind, now, base, id, fresh, since, sent }: State, project: Project | undefined) {
   const all = storedOutlines(project?.outlines, kind);
-  const own = id ?? (kind === 'opening' ? fresh : null);
+  const own = id ?? (isExtra(kind) ? fresh : null);
   const found = (own === null ? all[0] : all.find((o) => o.outline_id === own)) ?? null;
   const saved = project && project.revision >= since ? found : base;
   // Without changes here, a removal by somebody else still leaves a line that only this window has.
@@ -273,8 +306,12 @@ function editorOf(state: State, project: Project | undefined, act: (action: Acti
     plane: state.plane,
     /** For an outline that the project does not have yet. It also tells the lines of this window apart. */
     id: state.fresh,
-    /** Only of an opening. */
+    /** Only of an opening or a panel line. */
     name: state.now.name,
+    panel: state.now.panel,
+    /** As it would be saved, so without a tilt of another picture. */
+    drawing: shapeOf(state.kind, { ...state.now, ...works.outline }).drawing,
+    tilt: state.now.tilt,
     saved,
     changed,
     conflict,
@@ -301,29 +338,29 @@ export function useOutline(kind: 'side' | 'plan', project: Project | undefined):
   return useMemo(() => editorOf(state, project, act), [state, project]);
 }
 
-type Openings = {
+type Extras = {
   all: State[];
-  /** The opening that is chosen in each plane, by its ID in this window. */
+  /** The line that is chosen in each plane, by its ID in this window. */
   chosen: Partial<Record<Plane, string | null>>;
 };
-type OpeningAction =
+type ExtraAction =
   | { to: string; action: Action }
-  | { type: 'add'; plane: Plane; name: string }
+  | { type: 'add'; kind: Extra; plane: Plane; name: string }
   | { type: 'choose'; plane: Plane; id: string | null }
   | { type: 'sync'; project: Project };
 
-/** An opening without a line is only worth keeping while it is chosen, or as long as the project has it. */
-const worth = ({ all, chosen }: Openings): Openings => ({
+/** An opening or a panel line without points is only worth keeping while it is chosen, or as long as the project has it. */
+const worth = ({ all, chosen }: Extras): Extras => ({
   chosen,
   all: all.filter((s) => s.now.points.length > 0 || s.base !== null || chosen[s.plane] === s.fresh),
 });
-function reduceOpenings(state: Openings, action: OpeningAction): Openings {
+function reduceExtras(state: Extras, action: ExtraAction): Extras {
   if ('to' in action) {
     return { ...state, all: state.all.map((s) => (s.fresh === action.to ? reduce(s, action.action) : s)) };
   }
   if (action.type === 'choose') return worth({ ...state, chosen: { ...state.chosen, [action.plane]: action.id } });
   if (action.type === 'add') {
-    const next = start('opening', action.plane);
+    const next = start(action.kind, action.plane);
     next.now = { ...next.now, name: action.name };
     return worth({ all: [...state.all, next], chosen: { ...state.chosen, [action.plane]: next.fresh } });
   }
@@ -332,17 +369,20 @@ function reduceOpenings(state: Openings, action: OpeningAction): Openings {
     const { update } = compared(s, project);
     return update ? reduce(s, update) : s;
   });
-  // A project from before the last save here may still show an opening that was removed since.
+  // A project from before the last save here may still show a line that was removed since.
   const known = new Set(all.map((s) => s.id ?? s.fresh));
   const since = Math.max(0, ...all.map((s) => s.since));
-  const more = project.revision < since ? [] : storedOutlines(project.outlines, 'opening').filter((o) => !known.has(o.outline_id));
-  const added = more.map((o) => reduce({ ...start('opening', o.view), id: o.outline_id }, { type: 'load', saved: o }));
+  const more = project.revision < since ? [] : extrasOf(project.outlines).filter((o) => !known.has(o.outline_id));
+  const added = more.map((o) => reduce({ ...start(o.use as Extra, o.view), id: o.outline_id }, { type: 'load', saved: o }));
   return !added.length && all.every((s, i) => s === state.all[i]) ? state : { ...state, all: [...all, ...added] };
 }
 
-/** All openings of this window. Each is edited and saved like the side outline, as a revision of its own. */
-export function useOpenings(project: Project | undefined) {
-  const [state, act] = useReducer(reduceOpenings, { all: [], chosen: {} });
+/** The openings and panel lines of a project. */
+export const extrasOf = (all: OutlineData[] | undefined) => (['opening', 'panel'] as const).flatMap((kind) => storedOutlines(all, kind));
+
+/** All openings and panel lines of this window. Each is edited and saved like the side outline, as a revision of its own. */
+export function useExtras(project: Project | undefined) {
+  const [state, act] = useReducer(reduceExtras, { all: [], chosen: {} });
   useEffect(() => {
     if (project) act({ type: 'sync', project });
   }, [state, project]);
@@ -354,9 +394,9 @@ export function useOpenings(project: Project | undefined) {
     editors,
     chosen: (plane: Plane) => editors.find((e) => e.id === state.chosen[plane]) ?? null,
     choose: (plane: Plane, id: string | null) => act({ type: 'choose', plane, id }),
-    add: (plane: Plane) => {
+    add: (kind: Extra, plane: Plane) => {
       const taken = [...editors.map((e) => e.name), ...(project?.outlines ?? []).map((o) => o.slug)];
-      act({ type: 'add', plane, name: freeName('opening', taken) });
+      act({ type: 'add', kind, plane, name: freeName(kind === 'opening' ? 'opening' : 'panel-line', taken) });
     },
   };
 }
