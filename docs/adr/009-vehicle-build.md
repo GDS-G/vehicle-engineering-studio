@@ -43,8 +43,9 @@ A summary with another result, or one that names a file that is not there, fails
 The summary can have a list `concerns`: places for a person to look at. Each entry is a `VehicleConcern` of
 the contract. `unclear` is a place that was built with a marked assumption, `design` a flaw of the design
 itself. The generator writes the entries, and `shortened.concerns` says how many it left out, as for the
-other lists. Concerns never change `checks`, and the job does not look at them, so a wrong entry cannot lose
-a finished build. `box_mm` is in the project frame of ADR 002. The studio window cuts the pictures of the
+other lists. Concerns never change `checks`, and the job does not check them, so an entry of the wrong form
+does not lose a finished build. Two things still do, as anywhere in the summary: a number that is not finite
+(`worker_crashed`) and more than 256 KB (`report_limit`). The generator must prevent both. `box_mm` is in the project frame of ADR 002. The studio window cuts the pictures of the
 drawing and the model itself: there are no picture files, and no drawing leaves the project.
 
 ## Before the build
@@ -69,8 +70,8 @@ Submitting asks the same quick question, before it takes the write lock of the s
 ## Limits
 
 - 1800 s unless the request says otherwise (at most 3600 s), 64 MiB for each file, and 5 GiB of memory (ADR 007). The parts are
-  built one after the other. One real build of an invented sedan took 258 s, its largest process 565 MiB and
-  its files 18 MB (Linux, 4 cores, 2026-12-23, with the generator of pull request 123).
+  built one after the other. One real build of an invented sedan took 178 s, its largest process 637 MiB and
+  its files 18 MB (Linux, 4 cores, 2026-12-24, with the generator of pull request 123).
 - A graph node cannot run this job, because its fingerprint does not cover the outlines.
 
 ## Progress
