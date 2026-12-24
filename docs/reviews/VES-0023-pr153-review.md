@@ -3,7 +3,7 @@
 Task VES-0023, independent Claude review. PR 153 (VES-0036), head `1edc04d09b3cf8709fadb220c597a699b65c7faf`, base `claude/core/parent` at
 `7b878d4`. The reviewer shares a model with the author. Owner acceptance is open.
 
-**Verdict: not passed** because of J153-1.
+**Verdict at `1edc04d`: not passed** because of J153-1. **At `41d06dd`: PASS** once CI is green.
 
 **Findings**
 
@@ -26,3 +26,13 @@ Task VES-0023, independent Claude review. PR 153 (VES-0036), head `1edc04d09b3cf
 of a job stops the start of the runner; nothing in this repository writes one.
 
 **Not covered:** the Windows part was only read. The Windows run in CI decides, and it was not finished for this head.
+
+## Retest at `41d06ddefb371dbf0feb2df161462ea64dd0260c`
+
+**PASS** once CI is green. J153-1, J153-2 and J153-3 are closed.
+
+- Each case that kept files before keeps none now: a crash and then a cancel, in the queue or in the second attempt, a service that ends right after
+  the job is stored as cancelled, and a cancel in the same moment as the time limit.
+- A folder that is deleted under a live worker no longer ends the runner. A file named only `.remove` is ignored.
+- Two runners, 60 jobs and 28 hard kills left nothing wrong. Failed attempts of other jobs stay. 97 tests pass here.
+- The author reports that the second head was green on Windows.
