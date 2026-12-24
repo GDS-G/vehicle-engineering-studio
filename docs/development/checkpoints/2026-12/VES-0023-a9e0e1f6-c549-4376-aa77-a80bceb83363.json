@@ -1,0 +1,41 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 127 at ac78520: not passed. K127-1 to K127-3 are closed. K127-4: the new area guard refuses correct slim parts."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr127-review.md"
+  ],
+  "tests": [
+    {
+      "command": "Measuring slim tubes, rods and ellipses (PR 127 at ac78520)",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "Volumes against fine meshes on eight shapes (PR 127 at ac78520)",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "On main, volume, area and centre of mass of plates with closed smooth outlines can be wrong by up to 62%.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Retest the next heads of PR 123, 127 and 128",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a9e0e1f6-c549-4376-aa77-a80bceb83363",
+  "timestamp_utc": "2026-12-23T21:39:15.493812+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "afe51764fdcc471fd8758c347c8ab81207312a33",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

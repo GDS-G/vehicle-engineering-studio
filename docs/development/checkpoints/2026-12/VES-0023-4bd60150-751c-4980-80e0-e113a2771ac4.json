@@ -1,0 +1,38 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 175 at 267f5e4 passes: G175-6 is closed, no stop in 60 door pairs and 80 roughly traced cars; two low notes (G175-7, G175-8).",
+    "PR 185 at 86d2a07 passes: only the contract file changes its owner."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr175-review.md",
+    "docs/reviews/VES-0023-pr185-review.md"
+  ],
+  "tests": [
+    {
+      "command": "probe: 60 random door pairs and 80 roughly traced cars at 267f5e4",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Retest PR 182 at its next head (K182-1)",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "4bd60150-751c-4980-80e0-e113a2771ac4",
+  "timestamp_utc": "2026-12-24T14:01:48.859842+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "320a9dc3224771254eeacdf242c79a97d119eef2",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

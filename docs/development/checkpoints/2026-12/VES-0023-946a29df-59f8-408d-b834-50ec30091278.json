@@ -1,0 +1,56 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 190 passes; PR 191 and 192 pass once CI is green.",
+    "PR 189 at 9a31113 not passed yet: G189-2, a check that fails a sound body.",
+    "PR 193 at ccdb0d0 not passed yet: R193-1 to R193-3."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr189-review.md",
+    "docs/reviews/VES-0023-pr190-review.md",
+    "docs/reviews/VES-0023-pr191-review.md",
+    "docs/reviews/VES-0023-pr192-review.md",
+    "docs/reviews/VES-0023-pr193-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest -n 4 -m 'not cad' in shuffled order (1224) at f9dc864",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "vitest (68) and playwright outline, kept (33) at b862af8",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/buildrules (26) at ccdb0d0 with the page of PR 192",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/generators -m 'not cad' at 9a31113",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Retest PR 189 and PR 193",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "946a29df-59f8-408d-b834-50ec30091278",
+  "timestamp_utc": "2026-12-24T16:06:45.225516+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "0f4a8deccc344f9993c48d9bea611fca0d2f4bfe",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

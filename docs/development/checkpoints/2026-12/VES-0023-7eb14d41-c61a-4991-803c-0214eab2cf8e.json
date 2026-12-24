@@ -1,0 +1,55 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 89 at 0adeece needs changes: K89-1 medium, K89-2 and K89-3 low.",
+    "PR 90 at 06f81a1 needs changes: D90-1 medium, D90-2 to D90-4 low.",
+    "K22-F1, a crumpled corner after a fillet, is recorded as reported by its author."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr89-review.md",
+    "docs/reviews/VES-0023-pr90-review.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/cad/test_cad_fit.py tests/cad/test_cad_jobs.py (PR 89): 65 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Plate with 40 holes over a recess (PR 89), expected not within the limit",
+      "result": "fail",
+      "exit_code": 0
+    },
+    {
+      "command": "npm run e2e, outline tests (PR 90): 17 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Keep mine after the open outline was removed (PR 90), expected a new outline",
+      "result": "fail",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "K22-F1 was not reproduced here.",
+    "The complete CAD and browser suites were left to CI.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the next heads of PR 82, 89 and 90",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "7eb14d41-c61a-4991-803c-0214eab2cf8e",
+  "timestamp_utc": "2026-12-23T15:23:34.431967+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "551b6eb0ef9e58d173b56e851ad9c5c86f9c203a",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

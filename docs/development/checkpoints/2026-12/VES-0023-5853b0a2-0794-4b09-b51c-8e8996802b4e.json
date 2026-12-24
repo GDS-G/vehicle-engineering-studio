@@ -1,0 +1,42 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 139 at a49856d: not passed. D139-1 (high, memory), D139-2 (medium, uncertain stated tilt) and D139-3 (low) are open.",
+    "PR 136 passed all checks and is merged."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr139-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/depth at a49856d",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "level_pieces on a cloudy picture of 5000 x 2500 pixels at a49856d, 11 GB allowed",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "D139-1: a large, textured picture can end the depth tool and lose its result.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Retest PR 139 after its fix",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "5853b0a2-0794-4b09-b51c-8e8996802b4e",
+  "timestamp_utc": "2026-12-24T00:47:43.292327+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "f1b9f3572d49c150e0c2925060f98427b682ab34",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
