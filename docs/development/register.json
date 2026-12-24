@@ -1708,6 +1708,8 @@
       "active_claim": true,
       "claim_id": "CLAIM-VES-0036-CLAUDE-2026-12-23",
       "permitted_paths": [
+        "src/ves/rule_job.py",
+        "tests/test_rule_job.py",
         "contracts/foundation-v1.json",
         "src/ves/contracts.py",
         "src/ves/jobs.py",
