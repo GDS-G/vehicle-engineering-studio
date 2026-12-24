@@ -1,5 +1,6 @@
 // Transport to the VES API. In a browser the dev proxy adds the token. In the desktop shell the
 // Rust side makes the request, so the token never reaches the page in either case.
+import { specVersion } from './model';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import type {
   Assembly,
@@ -11,23 +12,34 @@ import type {
   InstanceRef,
   Job,
   JobRequest,
+  KeptFilesDeleted,
+  KeptFilesList,
   Joint,
   JointRef,
   Mate,
   MateRef,
   Material,
+  Outline,
+  OutlineDrawing,
+  OutlineRef,
   PartDefinition,
   PartInstance,
   ProjectSummary,
   RevisionSummary,
   Snapshot,
+  VehicleSpec,
 } from './contracts.gen';
 
 /** Responses always carry defaulted fields, which the schema marks optional for requests. */
 export type Full<T> = T extends object ? { [K in keyof T]-?: Full<T[K]> } : T;
 export type AssemblyData = Full<Assembly>;
-/** The API leaves assembly and graph out until the first edit to them. */
-export type Project = Full<Omit<Snapshot, 'assembly' | 'graph'>> & {
+/** Schema 1.6. The API leaves these out when they are not known. */
+type Unsized = 'size_px' | 'tilt_degrees' | 'tilt_error_degrees';
+type DrawingPlace = Full<Omit<OutlineDrawing, Unsized>> & Pick<OutlineDrawing, Unsized>;
+export type OutlineData = Full<Omit<Outline, 'panel' | 'drawing'>> & Pick<Outline, 'panel'> & { drawing: DrawingPlace | null };
+/** The API leaves assembly, graph and outlines out until the first edit to them. */
+export type Project = Full<Omit<Snapshot, 'assembly' | 'graph' | 'outlines'>> & {
+  outlines?: OutlineData[];
   assembly?: AssemblyData;
   graph?: Full<GenerationGraph>;
 };
@@ -36,9 +48,11 @@ export type Part = Full<PartDefinition>;
 export type FindingData = Full<Finding>;
 export type JobData = Full<Job>;
 
-export type JobType = { name: string; available: boolean };
+/** missing says what a job type lacks on this computer. timeout_s is the limit it gets when a request names none. */
+export type JobType = { name: string; available: boolean; missing?: string | null; timeout_s?: number };
 
 export type Edit =
+  | { operation: 'set_vehicle_spec'; args: VehicleSpec }
   | { operation: 'define_material'; args: Material }
   | { operation: 'define_part'; args: PartDefinition }
   | { operation: 'attach_component'; args: PartInstance }
@@ -46,7 +60,9 @@ export type Edit =
   | { operation: 'define_joint'; args: Joint }
   | { operation: 'connect_sockets'; args: Mate }
   | { operation: 'disconnect_sockets'; args: MateRef }
-  | { operation: 'remove_joint'; args: JointRef };
+  | { operation: 'remove_joint'; args: JointRef }
+  | { operation: 'define_outline'; args: Outline }
+  | { operation: 'remove_outline'; args: OutlineRef };
 
 /** status 0 means no answer arrived, so the outcome of a write is unknown. */
 export class ApiError extends Error {
@@ -59,7 +75,9 @@ export class ApiError extends Error {
   }
 }
 
-async function send(method: 'GET' | 'POST', path: string, body?: unknown) {
+type Method = 'GET' | 'POST' | 'DELETE';
+
+async function send(method: Method, path: string, body?: unknown) {
   // A string is JSON text already.
   const payload = body === undefined || typeof body === 'string' ? body : JSON.stringify(body);
   if (isTauri()) {
@@ -87,7 +105,7 @@ function readable(body: string) {
   }
 }
 
-async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+async function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
   let answer;
   try {
     answer = await send(method, path, body);
@@ -102,8 +120,11 @@ async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown):
 // eslint-disable-next-line -- any JSON
 function refusal(status: number, data: any) {
   if (data?.error?.code) return new ApiError(status, data.error.code, data.error.message);
-  const detail = Array.isArray(data?.detail)
-    ? data.detail.map((d: { msg: string }) => d.msg.replace(/^Value error, /, '')).join('; ')
+  // The service tries a command against every kind it knows, and lists what each of them refused.
+  const all = Array.isArray(data?.detail) ? data.detail : null;
+  const own = all?.filter((d: { loc: unknown[] }) => /\bOutline\]$/.test(String(d.loc[2])) && d.loc.length === 3);
+  const detail = all
+    ? (own.length ? own : all).map((d: { msg: string }) => d.msg.replace(/^Value error, /, '')).join('; ')
     : (data?.detail ?? data?.error ?? `Request failed with status ${status}`);
   return new ApiError(status, 'rejected', String(detail));
 }
@@ -123,6 +144,24 @@ async function download(jobId: string, name: string): Promise<ArrayBuffer> {
     refused = reason as typeof refused;
   }
   throw refusal(refused.status, readable(refused.body));
+}
+
+/** Saves a job's file for the person. Returns its full path in the desktop app, where the shell writes it. */
+async function saveArtifact(jobId: string, name: string): Promise<string | null> {
+  if (isTauri()) {
+    try {
+      return await invoke<string>('save_job_file', { jobId, name });
+    } catch (reason) {
+      const { status, body } = reason as { status: number; body: string };
+      throw typeof body === 'string' ? refusal(status, readable(body)) : noAnswer(reason);
+    }
+  }
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([await download(jobId, name)]));
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000); // The browser reads it after the click.
+  return null;
 }
 
 const PAGE = 500; // The most the API returns at once.
@@ -162,18 +201,31 @@ export const api = {
     request<GraphStatus>('GET', `/v1/projects/${id}/graph${at(revision)}`),
   jobs: (id: string) => request<JobData[]>('GET', `/v1/projects/${id}/jobs`),
   artifact: download,
+  saveArtifact,
+  /** What a vehicle build of a saved revision would lack. A read that starts nothing. */
+  vehicleCheck: (id: string, revision: number) =>
+    request<unknown>('GET', `/v1/projects/${id}/vehicle-check${at(revision)}&plan=false`),
   capabilities: () => request<{ job_types: JobType[] }>('GET', '/v1/capabilities'),
   /** body comes from jobBody. Resend it unchanged if the outcome is unknown. */
   startJob: (id: string, body: string) => request<JobData>('POST', `/v1/projects/${id}/jobs`, body),
+  /** What ended jobs of all projects left on the disk, newest first. */
+  keptFiles: () => request<KeptFilesList>('GET', '/v1/kept-files'),
+  deleteKeptFiles: (jobId: string) => request<KeptFilesDeleted>('DELETE', `/v1/jobs/${jobId}/kept-files`),
   cancelJob: (jobId: string) => request<JobData>('POST', `/v1/jobs/${jobId}/cancel`),
   submit: (command: Command) =>
     request<{ new_revision: CommandResult['new_revision'] }>('POST', `/v1/projects/${command.project_id}/commands`, command),
 };
 
+/** An outline that uses something new needs schema 1.6. Older versions of the program cannot open the project then. */
+const outlineVersion = ({ use, view, closed, panel, drawing: d }: Outline) =>
+  panel || (use === 'panel' && closed) || (use === 'silhouette' && (view === 'front' || view === 'rear')) || d?.size_px || d?.tilt_degrees != null
+    ? '1.6'
+    : '1.3';
+
 /** Build one command. Keep the object and resend it unchanged if the outcome is unknown. */
 export function toCommand(projectId: string, baseRevision: number, edit: Edit): Command {
   return {
-    schema_version: '1.1',
+    schema_version: edit.operation === 'set_vehicle_spec' ? specVersion(edit.args) : edit.operation === 'define_outline' ? outlineVersion(edit.args) : edit.operation === 'remove_outline' ? '1.3' : '1.1',
     project_id: projectId,
     base_revision: baseRevision,
     idempotency_key: crypto.randomUUID(),
@@ -185,7 +237,7 @@ export function toCommand(projectId: string, baseRevision: number, edit: Edit): 
  * Build one job request as JSON text. params goes in as it was written, because a round trip through
  * JavaScript turns 10.0 into 10, and the service would take that for a different recipe.
  */
-export function jobBody(projectId: string, baseRevision: number, type: string, params: string, timeoutS: number) {
+export function jobBody(projectId: string, baseRevision: number, type: string, params: string, timeoutS?: number) {
   const request = {
     schema_version: '1.2',
     project_id: projectId,

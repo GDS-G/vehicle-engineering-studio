@@ -27,7 +27,15 @@ SpecField = Literal[
     "rear_overhang_mm",
     "track_mm",
     "rim_diameter_in",
+    "front_track_mm",
+    "rear_track_mm",
+    "construction",
+    "body_type",
+    "tyre_diameter_mm",
+    "tyre_width_mm",
 ]
+SPEC_FIELDS_1_4 = {"front_track_mm", "rear_track_mm", "construction", "body_type"}
+SPEC_FIELDS_1_5 = {"tyre_diameter_mm", "tyre_width_mm"}
 
 
 class GraphNode(Contract):
@@ -41,7 +49,7 @@ class GraphNode(Contract):
         dict[Slug, StrictBool | StrictInt | Finite | StrictStr | None], Field(max_length=256)
     ] = Field(default_factory=dict)
     inputs: Annotated[list[Slug], Field(max_length=256)] = Field(default_factory=list)
-    spec_fields: Annotated[list[SpecField], Field(max_length=8)] = Field(default_factory=list)
+    spec_fields: Annotated[list[SpecField], Field(max_length=14)] = Field(default_factory=list)
     material_ids: Annotated[list[UUID], Field(max_length=256)] = Field(default_factory=list)
 
     @model_validator(mode="after")
@@ -50,6 +58,12 @@ class GraphNode(Contract):
         _unique(self.spec_fields, "spec field")
         _unique(self.material_ids, "material ID")
         return self
+
+    def version(self) -> str:
+        """The first schema version that can hold this node."""
+        if not SPEC_FIELDS_1_5.isdisjoint(self.spec_fields):
+            return "1.5"
+        return "1.2" if SPEC_FIELDS_1_4.isdisjoint(self.spec_fields) else "1.4"
 
 
 class NodeRef(Contract):

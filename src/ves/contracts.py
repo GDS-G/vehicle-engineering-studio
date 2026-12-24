@@ -3,17 +3,17 @@
 from __future__ import annotations
 
 import json
-import math
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import Field, StrictBool, model_validator
 
 from ves.assembly import (
     Assembly,
     Contract,
     Digest,
     Finding,
+    Finite,
     InstanceRef,
     Joint,
     JointRef,
@@ -22,15 +22,30 @@ from ves.assembly import (
     Material,
     PartDefinition,
     PartInstance,
+    Reason,
     Slug,
+    Text,
     _unique,
 )
+from ves.buildrules.book import Deviation
+from ves.buildrules.report import Finding as MeasuredFinding
+from ves.buildrules.report import Status
+from ves.buildrules.rules import Check, Decider, Rule, RuleId
 from ves.graph import GenerationGraph, GraphNode, GraphStatus, NodeRef
-from ves.outline import Outline
+from ves.outline import Coordinate, Outline, Pixels, View
 
 # Newest supported version. Requests that omit a version still mean 1.0, so old retries replay.
-SCHEMA_VERSION = "1.3"
-SchemaVersion = Literal["1.0", "1.1", "1.2", "1.3"]
+SCHEMA_VERSION = "1.6"
+SchemaVersion = Literal["1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6"]
+# What needs each version within an operation that older versions have too.
+NEW_IN = {
+    "1.4": "construction, body_type, separate tracks and a length that differs by more than "
+    "0.01 mm from wheelbase plus overhangs",
+    "1.5": "tyre sizes, a length more than 1 mm off wheelbase plus overhangs, and a track wider "
+    "than the vehicle",
+    "1.6": "a front or rear silhouette, a closed or named panel line, and the size or tilt of a "
+    "drawing",
+}
 # Fits the largest valid part, even indented and ASCII-escaped. REST and the CLI share it.
 MAX_REQUEST_BYTES = 4 * 1024 * 1024
 # Each revision stores every outline.
@@ -38,6 +53,11 @@ MAX_OUTLINES = 128
 MAX_OUTLINE_POINTS = 32_000
 PositiveMM = Annotated[float, Field(gt=0, le=100_000, allow_inf_nan=False)]
 Label = Annotated[str, Field(min_length=1, max_length=160)]
+
+
+Construction = Literal["ladder", "unibody"]
+BodyType = Literal["three_box", "two_box", "van", "pickup"]
+LENGTH_GAP_MM = 1.0  # Published sizes are rounded. Before schema 1.4 it was 0.01 mm.
 
 
 class CreateProject(Contract):
@@ -55,13 +75,45 @@ class VehicleSpec(Contract):
     wheelbase_mm: PositiveMM | None = None
     front_overhang_mm: PositiveMM | None = None
     rear_overhang_mm: PositiveMM | None = None
-    track_mm: PositiveMM | None = None
+    track_mm: PositiveMM | None = None  # Both axles. Otherwise give front and rear below.
     rim_diameter_in: Annotated[float, Field(gt=0, le=40, allow_inf_nan=False)] | None = None
     unknown_reasons: dict[str, Annotated[str, Field(min_length=1, max_length=500)]]
     provenance: Annotated[str, Field(min_length=1, max_length=2000)]
+    # Schema 1.4. Left out when null, so older requests and projects keep their exact content.
+    construction: Construction | None = Field(default=None, exclude_if=lambda value: value is None)
+    body_type: BodyType | None = Field(default=None, exclude_if=lambda value: value is None)
+    front_track_mm: PositiveMM | None = Field(default=None, exclude_if=lambda value: value is None)
+    rear_track_mm: PositiveMM | None = Field(default=None, exclude_if=lambda value: value is None)
+    # Schema 1.5, in the same way. The outside size of the tyre, the same on both axles.
+    tyre_diameter_mm: PositiveMM | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    tyre_width_mm: PositiveMM | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    def length_gap(self) -> float:
+        """How far length is from wheelbase plus overhangs, or 0 while one of them is unknown."""
+        parts = (self.wheelbase_mm, self.front_overhang_mm, self.rear_overhang_mm)
+        if self.length_mm is None or None in parts:
+            return 0.0
+        return abs(self.length_mm - sum(parts))
+
+    def disagrees(self) -> bool:
+        """Sizes that do not fit together but can still be built. Before schema 1.5 they were
+        refused. The generator reports them as conflicts."""
+        tracks = (self.track_mm, self.front_track_mm, self.rear_track_mm)
+        wide = self.width_mm is not None and max(t or 0 for t in tracks) > self.width_mm
+        return wide or round(self.length_gap(), 6) > LENGTH_GAP_MM  # 4500.1 - 4499.1 is not 1.
+
+    def version(self) -> SchemaVersion:
+        """The first schema version that can hold this specification."""
+        if (self.tyre_diameter_mm, self.tyre_width_mm) != (None, None) or self.disagrees():
+            return "1.5"
+        new = (self.construction, self.body_type, self.front_track_mm, self.rear_track_mm)
+        return "1.0" if new == (None,) * 4 and self.length_gap() <= 0.01 else "1.4"
 
     @model_validator(mode="after")
     def check_dimensions(self):
+        tracks = (self.front_track_mm, self.rear_track_mm)
         dimensions = (
             "length_mm",
             "width_mm",
@@ -73,18 +125,18 @@ class VehicleSpec(Contract):
             "rim_diameter_in",
         )
         for name in dimensions:
+            if name == "track_mm" and None not in tracks:
+                continue
             if getattr(self, name) is None and not self.unknown_reasons.get(name):
                 raise ValueError(f"{name} needs an explicit unknown reason")
-        values = (self.length_mm, self.wheelbase_mm, self.front_overhang_mm, self.rear_overhang_mm)
-        if all(v is not None for v in values):
-            if not math.isclose(values[0], sum(values[1:]), abs_tol=0.01):
-                raise ValueError("length must equal wheelbase plus both overhangs within 0.01 mm")
         if self.length_mm is not None and self.wheelbase_mm is not None:
             if self.wheelbase_mm >= self.length_mm:
                 raise ValueError("wheelbase must be shorter than length")
-        if self.track_mm is not None and self.width_mm is not None:
-            if self.track_mm > self.width_mm:
-                raise ValueError("track cannot exceed overall width")
+        if self.track_mm is not None and tracks != (None, None):
+            raise ValueError("Give track_mm for both axles, or front_track_mm and rear_track_mm")
+        if None not in (self.tyre_diameter_mm, self.rim_diameter_in):
+            if self.tyre_diameter_mm <= self.rim_diameter_in * 25.4:
+                raise ValueError("tyre diameter must be larger than the rim diameter")
         return self
 
 
@@ -179,6 +231,10 @@ class Command(Contract):
             raise ValueError(f"{self.operation} has the wrong argument contract")
         if self.schema_version < since:
             raise ValueError(f"{self.operation} needs schema_version {since}")
+        if isinstance(self.args, VehicleSpec | GraphNode | Outline):
+            needed = self.args.version()
+            if self.schema_version < needed:
+                raise ValueError(f"{NEW_IN[needed]} need schema_version {needed}")
         return self
 
 
@@ -186,6 +242,20 @@ class Checkpoint(Contract):
     checkpoint_id: UUID
     label: Label
     source_revision: int
+
+
+def content_version(spec, assembly, graph, outlines, ends: bool = True) -> SchemaVersion:
+    """The first schema version that can hold this project content. `ends` as in the outline."""
+    needed = ["1.0"]
+    if spec is not None:
+        needed.append(spec.version())
+    if assembly is not None:
+        needed.append("1.1")
+    if graph is not None:
+        needed += ["1.2", *(node.version() for node in graph.nodes)]
+    if outlines is not None:
+        needed += ["1.3", *(outline.version(ends) for outline in outlines)]
+    return max(needed)
 
 
 class Snapshot(Contract):
@@ -207,11 +277,11 @@ class Snapshot(Contract):
 
     @model_validator(mode="after")
     def check_version(self):
-        needed = "1.0"
-        for version, part in (("1.1", self.assembly), ("1.2", self.graph), ("1.3", self.outlines)):
-            if part is not None:
-                needed = version
-        if self.schema_version != needed:
+        content = (self.vehicle_spec, self.assembly, self.graph, self.outlines)
+        needed = content_version(*content)
+        # Builds before schema 1.6 saved front and rear silhouettes under an older version. Such a
+        # project opens unchanged if nothing else in it is newer. The next save gives it 1.6.
+        if self.schema_version not in (needed, content_version(*content, ends=False)):
             raise ValueError(f"This snapshot content needs schema_version {needed}")
         if self.graph is not None:
             known = {m.material_id for m in self.assembly.materials} if self.assembly else set()
@@ -299,6 +369,415 @@ class JobRequest(Contract):
         return self
 
 
+class KeptFiles(Contract):
+    """What the attempts of one ended job left on the disk: request, log and partial output.
+
+    The request can hold a copy of the project. What cannot be read in a damaged record is null.
+    With delete_pending the files could not be deleted yet and go when the service starts again.
+    """
+
+    job_id: UUID
+    project_id: UUID | None
+    project_name: Label | None
+    job_type: Slug | None
+    status: Literal["succeeded", "failed", "cancelled"] | None
+    base_revision: int | None
+    finished_at: str | None
+    error: JobError | None
+    attempts: int  # How many of them left files.
+    size_bytes: int
+    delete_pending: bool
+
+
+class KeptFilesList(Contract):
+    """Newest first. The totals also count jobs beyond the limit of the list."""
+
+    jobs: list[KeptFiles]
+    total_jobs: int
+    total_bytes: int
+
+
+class KeptFilesDeleted(Contract):
+    """Nothing is left if delete_pending is false. Otherwise the rest goes at the next start."""
+
+    job_id: UUID
+    left_bytes: int
+    delete_pending: bool
+
+
+class KeptFilesCleared(Contract):
+    """What a clean-up took. A job in failed_jobs still has its files; try again later."""
+
+    jobs: list[KeptFilesDeleted]
+    freed_bytes: int
+    failed_jobs: list[UUID]
+
+
+KeepDrawings = Literal["on_load", "on_request"]
+DrawnView = Literal["front", "rear", "left", "right", "top", "under"]
+FileName = Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class SetSettings(Contract):
+    """on_load keeps a drawing with the project as soon as a person loads it, on_request only
+    when they ask for it. A change deletes nothing."""
+
+    keep_drawings: KeepDrawings
+    expected_version: Annotated[int, Field(ge=0, strict=True)]
+
+
+class Settings(Contract):
+    keep_drawings: KeepDrawings
+    version: int  # Rises with every change.
+
+
+class SetDrawingAccess(Contract):
+    ai_may_see: StrictBool
+
+
+class DrawingPlace(Contract):
+    """Where a drawing lies in a view, with the same meaning as in OutlineDrawing. Without a
+    scale or position, the person has not set it yet."""
+
+    sha256: Digest
+    mm_per_pixel: Annotated[float, Field(gt=0, le=1000, allow_inf_nan=False)] | None = None
+    position_mm: tuple[Coordinate, Coordinate] | None = None
+    quarter_turns: Annotated[int, Field(ge=0, le=3, strict=True)] = 0
+    size_px: tuple[Pixels, Pixels] | None = None
+    tilt_degrees: Annotated[float, Field(ge=-15, le=15, allow_inf_nan=False)] | None = None
+    tilt_error_degrees: Annotated[float, Field(ge=0, le=15, allow_inf_nan=False)] | None = None
+
+
+class PlaceDrawing(DrawingPlace):
+    # The version of the view that the client saw, or null if the view was empty.
+    expected_version: Annotated[int, Field(ge=1, strict=True)] | None
+
+
+class PlacedDrawing(DrawingPlace):
+    view: DrawnView
+    version: int
+
+
+class DrawingSummary(Contract):
+    """What a clean-up needs to know.
+
+    in_use: an outline of any saved revision names it.
+    placed: it lies in a view, but nothing is traced from it yet.
+    recent: neither, but added, or taken out of a view, in the last 24 hours.
+    unused: none of these. Only these can be deleted by an AI client.
+    """
+
+    sha256: Digest
+    size_bytes: int
+    added_at: str
+    last_used_at: str
+    state: Literal["in_use", "placed", "recent", "unused"]
+    file: Literal["ok", "missing", "damaged"]  # By its size. Reading it checks the digest.
+
+
+class DrawingOutline(Contract):
+    slug: Slug
+    latest_revision: int
+    current: bool  # Whether the newest revision still has it.
+
+
+class Drawing(DrawingSummary):
+    name: FileName  # For display only.
+    media_type: Literal["image/png", "image/jpeg", "image/webp"]
+    views: list[DrawnView]
+    outlines: list[DrawingOutline]
+
+
+class DrawingList(Contract):
+    """While a revision cannot be read, no drawing of the project counts as unused."""
+
+    project_id: UUID
+    ai_may_see: bool
+    drawings: list[Drawing]
+    views: list[PlacedDrawing]
+    unreadable_revisions: list[int]
+    unreadable_drawings: int
+
+
+class SharedDrawings(Contract):
+    """For an AI client. details stays null until the person shares the drawings."""
+
+    project_id: UUID
+    ai_may_see: bool
+    drawings: list[DrawingSummary]
+    details: DrawingList | None
+
+
+class DrawingDeleted(Contract):
+    project_id: UUID
+    sha256: Digest
+    size_bytes: int
+    delete_pending: bool  # Another program holds the file. It goes when the service starts again.
+
+
+class DrawingsDeleted(Contract):
+    drawings: list[DrawingDeleted]
+    freed_bytes: int
+
+
+Asker = Literal["person", "ai", "command_line"]
+
+
+class Activity(Contract):
+    """One picture that an AI client read, or one deletion. It never holds the picture."""
+
+    at: str
+    action: Literal["drawing_read", "drawing_deleted", "job_files_deleted"]
+    by: Asker  # The way in that was used. Whoever holds the REST token counts as a person.
+    project_id: UUID | None
+    subject: str  # The digest of the drawing, or the job ID.
+    size_bytes: int  # Of the picture, or the space that a deletion frees.
+    name: FileName | None  # Only while the project still keeps the drawing.
+
+
+class ActivityList(Contract):
+    """Newest first. Only the last 10,000 are kept."""
+
+    entries: list[Activity]
+    unreadable: int
+
+
+class Amount(Contract):
+    count: int
+    size_bytes: int
+
+
+class ProjectStorage(Contract):
+    project_id: UUID
+    name: Label | None
+    drawings_in_use: Amount
+    drawings_placed: Amount
+    drawings_recent: Amount
+    drawings_unused: Amount
+    kept_files: Amount
+
+
+class Storage(Contract):
+    """Disk space by use. kept_files counts jobs, the others count files."""
+
+    keep_drawings: KeepDrawings
+    drawings_in_use: Amount
+    drawings_placed: Amount
+    drawings_recent: Amount
+    drawings_unused: Amount
+    kept_files: Amount
+    artifacts: Amount
+    database_bytes: int
+    free_bytes: int
+    projects: list[ProjectStorage]
+
+
+RequestKey = Annotated[str, Field(min_length=1, max_length=128)]
+SeenVersion = Annotated[int, Field(ge=1, strict=True)]
+
+
+class RuleFields(Contract):
+    """What a build rule says. It has a check and its limits_basis, or says in unchecked why the
+    studio cannot check it. decided_by is kept as stated and not proven."""
+
+    text: Text
+    check_text: Text | None = None  # How a person checks it.
+    parts: Annotated[list[Slug], Field(max_length=32)] = Field(default_factory=list)
+    check: Check | None = None
+    unchecked: Text | None = None
+    limits_basis: Literal["decided", "proposed"] | None = None
+    decided_by: Decider
+
+
+class ProposeRule(RuleFields):
+    idempotency_key: RequestKey
+
+
+class ChangeRule(RuleFields):
+    """All fields, as they should be afterwards."""
+
+    expected_version: SeenVersion
+    idempotency_key: RequestKey
+
+
+class ConfirmRule(Contract):
+    expected_version: SeenVersion
+    idempotency_key: RequestKey
+
+
+class ReplaceRule(ConfirmRule):
+    replaced_by: RuleId
+
+
+class RuleEntry(Contract):
+    rule: Rule
+    local: bool  # A rule of this data folder. The others come with VES and never change here.
+    recorded_at: str | None
+
+
+class BuildRules(Contract):
+    """unreadable names entries that are damaged or come from a newer build."""
+
+    rules: list[RuleEntry]
+    unreadable: list[str]
+
+
+class AcceptDeviation(Contract):
+    """One finding of a report. What it says is taken from the report and never from the client."""
+
+    job_id: UUID  # The build-rules-check job.
+    deviation_id: UUID
+    rule_id: RuleId
+    rule_version: SeenVersion
+    finding: Annotated[int, Field(ge=0, strict=True)]  # The number in RuleFindings.
+    reason: Reason
+    decided_by: Decider
+    idempotency_key: RequestKey
+
+
+class SettleDeviation(ConfirmRule):
+    state: Literal["active", "withdrawn"]
+    reason: Reason | None = None
+
+
+class RuleSummary(Contract):
+    """One rule in a report, with the number of findings of each kind."""
+
+    rule_id: RuleId
+    version: int
+    text: str
+    proposed: bool
+    limits_basis: Literal["decided", "proposed"] | None
+    status: Status
+    met: int
+    not_met: int
+    accepted: int  # Of those that are not met.
+    not_checked: int
+
+
+class BuildRulesReport(Contract):
+    """What a build does about each rule. It judges no build: that is Job.checks of the build.
+
+    unreadable names rules and deviations of this data folder that could not be used.
+    """
+
+    job_id: UUID
+    build_job_id: UUID
+    build_revision: int
+    vehicle: str
+    counts: dict[str, int]
+    unreadable: list[str]
+    rules: list[RuleSummary]
+
+
+class RuleFinding(MeasuredFinding):
+    """Its own name, because the check of an assembly has a Finding too."""
+
+
+class NumberedFinding(Contract):
+    number: int
+    finding: RuleFinding
+
+
+class RuleFindings(Contract):
+    rule: RuleSummary
+    findings: list[NumberedFinding]
+    not_listed: int
+
+
+class Deviations(Contract):
+    deviations: list[Deviation]
+    unreadable: list[str]
+
+
+class VehicleItem(Contract):
+    """One thing a vehicle build lacks, assumes or finds. The sentence is ready to show."""
+
+    code: str
+    sentence: str
+    field: str | None = None  # A key of the vehicle specification, or for example outline:side.
+    part: str | None = None
+    id: str | None = None  # Only for a conflict, if a concern names it.
+
+
+class VehicleCheck(Contract):
+    """What a vehicle build of one revision would lack or assume, without building anything.
+
+    complete is false for the quick answer: planning can find more, above all assumptions.
+    missing means not given. Only buildable says whether a build can start.
+    """
+
+    revision: int
+    buildable: bool
+    complete: bool
+    unsuitable_folder: str | None = None
+    missing: list[VehicleItem] = Field(default_factory=list)
+    assumptions: list[VehicleItem] = Field(default_factory=list)
+    conflicts: list[VehicleItem] = Field(default_factory=list)
+    left_out: list[VehicleItem] = Field(default_factory=list)
+
+
+class ConcernValue(Contract):
+    amount: Finite
+    unit: Annotated[str, Field(min_length=1, max_length=16)]
+
+
+class ConcernPicture(Contract):
+    """The drawing that a concern is about. box_px is left, top, right and bottom in it."""
+
+    sha256: Digest
+    box_px: tuple[Finite, Finite, Finite, Finite] | None = None
+
+
+class VehicleConcern(Contract):
+    """An entry of "concerns" in the report of a vehicle build, for a person to look at.
+
+    unclear is a place that was built with an assumption, design a flaw of the design itself.
+    A concern never changes checks, whatever its severity: high is for a person to look at first,
+    and null means not judged. conflict is the id of the entry of "conflicts" that says the same, so
+    that it is shown once. box_mm has the lowest and then the highest x, y and z in the
+    project frame of ADR-002.
+    """
+
+    id: Annotated[str, Field(min_length=1, max_length=128)]
+    kind: Literal["unclear", "design"]
+    code: str
+    title: Annotated[str, Field(min_length=1, max_length=500)]
+    part: str | None = None
+    unclear: str | None = None  # What was unclear, or what was found in the design.
+    assumed: str | None = None
+    settle: str | None = None  # What could settle it.
+    value: ConcernValue | None = None
+    field: str | None = None  # As in VehicleItem.
+    view: View | None = None
+    box_mm: tuple[Finite, Finite, Finite, Finite, Finite, Finite] | None = None
+    picture: ConcernPicture | None = None
+    severity: Literal["high", "low"] | None = None
+    outline: str | None = None  # The name of the outline that it comes from.
+    conflict: str | None = None
+    camera: dict[str, Any] | None = None  # Not used yet.
+
+    @model_validator(mode="after")
+    def check(self):
+        if self.box_mm and any(a > b for a, b in zip(self.box_mm, self.box_mm[3:], strict=False)):
+            raise ValueError("box_mm needs the lowest corner first")
+        return self
+
+
+class VehicleConcerns(Contract):
+    """The concerns of one vehicle build, high ones first. Empty until the build has succeeded.
+
+    not_listed counts the entries that are missing here: the report was shortened, or an entry
+    cannot be read. The file report.json of the build has all of them.
+    """
+
+    job_id: UUID
+    revision: int
+    status: Literal["queued", "running", "succeeded", "failed", "cancelled"]
+    concerns: list[VehicleConcern]
+    not_listed: int
+
+
 class JobError(Contract):
     code: str
     message: str
@@ -310,8 +789,26 @@ class JobArtifact(Contract):
     size_bytes: int
 
 
+class JobProgress(Contract):
+    """What a running job does now. done of total steps are finished; steps differ in length."""
+
+    done: Annotated[int, Field(ge=0)]
+    total: Annotated[int, Field(ge=1)]
+    step: Annotated[str, Field(min_length=1, max_length=200)]
+
+    @model_validator(mode="after")
+    def check(self):
+        if self.done > self.total:
+            raise ValueError("done is over total")
+        return self
+
+
 class Job(Contract):
-    """succeeded, failed and cancelled are final. new_revision is set only if a job committed."""
+    """succeeded, failed and cancelled are final. new_revision is set only if a job committed.
+
+    checks is only there for a finished job that checks what it built. Nothing but pass is passed.
+    progress is only there while a job runs that reports it.
+    """
 
     job_id: UUID
     project_id: UUID
@@ -333,6 +830,10 @@ class Job(Contract):
     artifacts: list[JobArtifact] = Field(default_factory=list)
     new_revision: int | None = None
     replayed: bool = False
+    checks: Literal["pass", "incomplete", "fail"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    progress: JobProgress | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 def contract_schema() -> dict:
@@ -359,6 +860,36 @@ def contract_schema() -> dict:
                 GraphStatus,
                 JobRequest,
                 Job,
+                KeptFilesList,
+                KeptFilesDeleted,
+                KeptFilesCleared,
+                SetSettings,
+                Settings,
+                SetDrawingAccess,
+                PlaceDrawing,
+                PlacedDrawing,
+                Drawing,
+                DrawingList,
+                SharedDrawings,
+                DrawingDeleted,
+                DrawingsDeleted,
+                ActivityList,
+                Storage,
+                Rule,
+                ProposeRule,
+                ChangeRule,
+                ConfirmRule,
+                ReplaceRule,
+                BuildRules,
+                Deviation,
+                AcceptDeviation,
+                SettleDeviation,
+                Deviations,
+                BuildRulesReport,
+                RuleFindings,
+                VehicleCheck,
+                VehicleConcern,
+                VehicleConcerns,
             )
         },
     }

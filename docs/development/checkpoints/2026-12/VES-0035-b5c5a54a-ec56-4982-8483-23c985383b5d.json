@@ -1,0 +1,48 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "First real build in the window, with the generator of PR 123 at e4309d2 and the invented sedan of its tests: body in 81 s, frame and body in about 3 minutes, shown, compared with the outlines and marked PRELIMINARY TEST. It showed a reading mistake: the generator gives each part only the number of its checks, so a passed body read Not complete. The window now takes a part's checks from the list of the whole report, says once what counts for several parts, names the compared outline, and says how many entries a shortened list leaves out.",
+  "design_refs": [
+    "Lead, 2026-12-23: try the Build tab against the real generator",
+    "VES-0036, 2026-12-23: shortened gives the number of entries left out"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "60 unit tests."
+    },
+    {
+      "command": "npm run build && npx playwright test --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "63 browser tests on Linux, one with a real Blender export."
+    },
+    {
+      "command": "Real builds in a browser, with PR 123 at e4309d2 merged into a local worktree with PR 136",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "By hand, not an automatic test. Result incomplete, because the width of the floor tunnel is not known. Average difference from the outlines 0.5 to 0.7 mm, largest 5.9 mm, as measured by the generator."
+    }
+  ],
+  "risks": [
+    "Not tried with a real drawing, a real report with concerns or a shortened one, or on Windows.",
+    "The worker of a service started with PYTHONPATH alone does not see that path, so such a test needs its own environment."
+  ],
+  "next_action": "Independent review and CI. Then the tyre fields of schema 1.5, ready locally, once 1.5 is in claude/core/parent.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "b5c5a54a-ec56-4982-8483-23c985383b5d",
+  "timestamp_utc": "2026-12-24T00:11:34.344395+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "945b5bd303f1d7e6b9a27413d81328a74b6d1012",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

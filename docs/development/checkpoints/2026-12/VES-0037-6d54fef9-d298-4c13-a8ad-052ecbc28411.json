@@ -1,0 +1,37 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Edges that run up, such as those of the B-pillar, with the surface ahead of and behind them. Two pictures that give one side different depths are reported as a conflict.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md",
+    "Messages from the lead, 2026-12-23 18:27 and 18:31 UTC"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth/test_steps.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "12 passed; the other depth tests do not use the changed code and passed before it"
+    }
+  ],
+  "risks": [
+    "Not tried on real art.",
+    "The depth of the doors beside a pillar is not visible in a straight view and stays unknown."
+  ],
+  "next_action": "The lead tries door frames and the B-pillar on real art; VES_Foundation_Review reviews PR 117; then ridges and beads.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "6d54fef9-d298-4c13-a8ad-052ecbc28411",
+  "timestamp_utc": "2026-12-23T18:40:04.870599+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "8dd6afd9aaa323ee5bebfdcea32f35eda421375e",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

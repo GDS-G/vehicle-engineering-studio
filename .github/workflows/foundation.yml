@@ -8,6 +8,12 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# A newer run of a pull request replaces the older one. Runs on main are never replaced.
+concurrency:
+  group: foundation-${{ github.event.pull_request.number || github.run_id }}
+  # A text edit after the merge must not cancel the last run. No job is skipped by a condition here:
+  # GitHub counts a skipped job as passed.
+  cancel-in-progress: ${{ github.event.pull_request.state != 'closed' }}
 jobs:
   foundation:
     name: Foundation (${{ matrix.os }})
@@ -27,7 +33,7 @@ jobs:
       - run: uv sync --locked --extra cad
       - run: uv run --locked ruff check .
       - run: uv run --locked ruff format --check .
-      - run: uv run --locked pytest --basetemp=Build/test-tmp
+      - run: uv run --locked pytest -n auto --dist worksteal --basetemp=Build/test-tmp
       - run: uv run --locked ves doctor
       - run: uv run --locked ves cad-smoke --output Build/ci-cad-smoke
       - run: uv run --locked python tools/check_contracts.py

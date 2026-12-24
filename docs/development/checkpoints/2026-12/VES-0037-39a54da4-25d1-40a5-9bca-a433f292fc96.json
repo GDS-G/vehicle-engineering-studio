@@ -1,0 +1,56 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Two findings of the review of PR 128 are fixed. G128-1: a ridge marked at the width of its flat top got the wrong direction with full support; its direction now stays open with the reason flanks. G128-2: a tilt that is likely but not corrected now counts in the stated errors, and heights that no other view confirms are listed.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md",
+    "docs/reviews/VES-0023-pr128-review.md in PR 124"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "115 passed on Linux, run in three parts"
+    },
+    {
+      "command": "Ridges marked at the width of the flat top, before the fix",
+      "result": "fail",
+      "exit_code": 0,
+      "evidence": "64 of 76 directions read were wrong"
+    },
+    {
+      "command": "300 rendered ridges marked at three widths, and 342 on invented bodies",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "No wrong direction. On invented bodies 164 of 192 directions are read instead of 178"
+    },
+    {
+      "command": "Tilt of 3.5 degrees with four marks",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "A height 27.5 mm off states an error of 28 to 30 mm instead of 5 and is listed"
+    }
+  ],
+  "risks": [
+    "Not tried on real art with these fixes.",
+    "A wrong stated light turns every direction round.",
+    "Rear and front views that are tilted themselves are not corrected; the lead found that on real art."
+  ],
+  "next_action": "Second look by the reviewer at PR 128; the lead repeats the real drawings; then a tilt, scale and offset for front and rear views.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "39a54da4-25d1-40a5-9bca-a433f292fc96",
+  "timestamp_utc": "2026-12-23T21:48:47.121590+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "5ac0742e37a57efd9a9981c8c7b5776a1e3647df",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

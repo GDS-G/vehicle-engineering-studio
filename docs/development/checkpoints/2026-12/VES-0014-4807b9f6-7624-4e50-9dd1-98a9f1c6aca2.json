@@ -1,0 +1,36 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": [
+    "Two new files for the build rules in the window are registered with VES-0035."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 4d8ffa1d74473144185771b7171552da883e8134",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "None known."
+  ],
+  "next_action": "Take it into main with the next combined run.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "4807b9f6-7624-4e50-9dd1-98a9f1c6aca2",
+  "timestamp_utc": "2026-12-24T20:29:12.381789+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "ba7ca85704f276af83abb9ab2c67c5f3e5099a93",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/development/register.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -132,6 +132,35 @@ def test_stopped_worker_leaves_no_child(tmp_path):
     assert_ends(beat)
 
 
+# Closing thousands of files makes the end of a process slow enough to see who waits for it.
+HOLD = """
+import os, sys, time
+others = [os.open(sys.argv[1], os.O_RDONLY) for _ in range(int(sys.argv[3]))]
+held = open(sys.argv[2], "wb")
+open(sys.argv[2] + ".ready", "w").close()
+time.sleep(60)
+"""
+HOLDERS = """
+import subprocess, sys, time
+for i in range(6):
+    subprocess.Popen([sys.executable, "-c", *sys.argv[1:3], f"{sys.argv[3]}{i}", sys.argv[4]])
+time.sleep(60)
+"""
+
+
+def test_files_of_every_child_can_be_deleted_after_the_stop(tmp_path):
+    (tmp_path / "source").touch()
+    count = 4000 if os.name == "nt" else 100
+    names = [tmp_path / f"held{i}" for i in range(6)]
+    with start(tmp_path, HOLDERS, HOLD, tmp_path / "source", tmp_path / "held", count):
+        deadline = time.monotonic() + 60
+        while not all(Path(f"{name}.ready").exists() for name in names):
+            assert time.monotonic() < deadline, output(tmp_path)
+            time.sleep(0.02)
+    for name in names:
+        name.unlink()  # Windows refuses this while a process holds the file open.
+
+
 @pytest.mark.parametrize("depth", [0, 1])
 def test_killed_service_leaves_no_process(tmp_path, depth):
     command = [sys.executable, "-c", NEST, str(depth), str(tmp_path), BEAT, HANG, NEST]

@@ -1,0 +1,37 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Seams between panels are measured as one line in the middle of the drawn seam, with the drawn width apart from it, covered stretches and neighbouring lines named.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "253 on Linux in four parts, 21 of them new"
+    }
+  ],
+  "risks": [
+    "A very faint seam beside or under a far stronger line may be taken for that line without a word: 4 of 600 random cases.",
+    "The drawn width is not the gap of the real part.",
+    "Seams were not tried on real art."
+  ],
+  "next_action": "Independent review; trial of seams on real art by the lead; then a faint edge at the mark against a stronger one beside it in closed outlines.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "f392880c-c723-4fcb-9d36-f91693bba210",
+  "timestamp_utc": "2026-12-24T08:39:50.673897+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "0097cab1fe7892b844704702a958a77200edddfe",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

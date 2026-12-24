@@ -34,6 +34,17 @@ See ADR-007.
 Traced outlines use `"schema_version": "1.3"`: `define_outline` and `remove_outline`. An outline traced
 from a private drawing is private too. See ADR-008.
 
+Vehicle sizes use `"schema_version": "1.4"` when they hold `construction` (`ladder` or `unibody`),
+`body_type` (`three_box`, `two_box`, `van` or `pickup`), or `front_track_mm` and `rear_track_mm` in
+place of `track_mm`. The length may differ from wheelbase plus overhangs by up to 1 mm, because
+published sizes are rounded; more than 0.01 mm needs version 1.4.
+A graph node that depends on one of these new fields needs 1.4 too.
+
+Vehicle sizes need `"schema_version": "1.5"` when they hold `tyre_diameter_mm` or `tyre_width_mm`, or
+when they do not fit together: a length more than 1 mm away from wheelbase plus overhangs, or a track
+wider than the vehicle. Such sizes are kept, and the vehicle build reports each one as a conflict.
+Before 1.5 they were refused.
+
 ## Projects and revisions
 
 `ves list-projects` and `ves list-revisions <project id>` show 100 entries by default and up to 500 with
@@ -46,7 +57,53 @@ stored creation request is damaged has no name; use its ID.
 Queue a job with `ves submit-job <file>`, then read it with `ves get-job <id>`. Jobs run while the REST
 or MCP server is open, or with `ves run-jobs`. `ves list-jobs`, `ves cancel-job` and
 `ves graph-status` cover the rest. Use a new key for each new job; the same key and input returns the
-same job. `ves capabilities` lists the job types and their parameters. Example file:
+same job. `ves capabilities` lists the job types and their parameters.
+
+`ves concerns <id>` lists what to look at in a finished vehicle build, without the rest of its report.
+
+Failed attempts keep their files, which can hold a copy of the model. `ves kept-files` lists them.
+`ves delete-kept-files --job-id <id>` deletes those of one job, `--all --yes` those of all ended jobs.
+
+## Build rules
+
+`ves build-rules` lists how vehicles are built: the public rules and those of this data folder.
+`ves propose-build-rule <file>` proposes one; a person confirms or withdraws it in the studio window.
+`ves deviations <project id>` lists what a person accepted for one vehicle although it breaks a rule. Send
+the same `idempotency_key` again only for the same request. See ADR 012. Example file:
+
+```json
+{
+  "text": "The test bracket has four holes.",
+  "unchecked": "A person looks",
+  "decided_by": "team",
+  "idempotency_key": "rule-four-holes"
+}
+```
+
+### Check a finished build
+
+A `build-rules-check` job measures the parts of a vehicle build that succeeded. Its only parameter is
+`build_job_id`. It uses the rules as they are when it is submitted. A rule that is not met does not fail
+the job and does not change the result of the build. `ves rule-report <job id>` shows the rules,
+`--rule S5` the findings of one. `not_checked` means that nobody looked, not that all is well. A build
+that does not list its parts in `subject.json` is refused with `no_part_list`: build the vehicle again.
+A person can accept a finding for one vehicle. It stays `not_met` and is shown as accepted.
+
+## Drawings and disk space
+
+`ves storage` shows the disk space by use for all projects. `ves drawings <project id>` lists the kept
+drawings of one project. `ves delete-unused-drawings` deletes those that no view and no saved outline
+uses and that were not used in the last 24 hours. `ves delete-drawing <project id> <digest>` deletes one;
+add `--in-use` if a view or outline still names it. Deleting is final.
+
+`ves activity` lists the last 10,000 events at most: each picture that an AI client read, and each deletion
+of a drawing or of leftover job files, with the time, the way in and the size. The name of a drawing is
+shown only while it is kept.
+
+`ves settings --keep-drawings on_request` keeps a drawing only when a person asks for it. The default,
+`on_load`, keeps it as soon as it is loaded. See ADR-011.
+
+Example job file:
 
 ```json
 {

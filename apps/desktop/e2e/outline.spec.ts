@@ -261,7 +261,6 @@ test('an unsaved outline is not lost by accident, and nothing is sent', async ({
   const goal = [0, 0.3, 0.6, 1].map(arch);
   for (const p of [...goal, goal[0]]) await click(page, at(p));
   await expect(panel).toContainText('Not saved');
-  await expect(panel).toContainText('Outlines cannot be saved in the project yet.');
   const before = await read(page);
 
   // A corrected scale leaves the millimetres alone until the person moves the outline.
@@ -519,4 +518,638 @@ test('nothing typed is lost while a replaced drawing is still being read', async
   await expect(panel).not.toContainText('Reading the drawing…');
   await panel.getByLabel('Point A Y in pixels').fill('470');
   await expect(panel.getByLabel('Point A X in pixels')).toHaveValue('300');
+});
+
+/** Four points of the arch, closed with corners at the ends. */
+async function traceArch(page: Page, at: (p: Pair) => Pair) {
+  const panel = page.getByRole('complementary', { name: 'Drawing' });
+  await panel.getByRole('button', { name: 'Trace outline' }).click();
+  const goal = [0, 0.3, 0.6, 1].map(arch);
+  for (const p of [...goal, goal[0]]) await click(page, at(p));
+  await expect(panel.getByRole('status', { name: 'Outline state' })).toContainText('4 points');
+}
+const snapshot = async (page: Page) =>
+  (await page.request.get(`/v1/projects/${page.url().split('/').pop()}/snapshot`)).json();
+
+test('a saved outline is there again, and so is the place of its drawing', async ({ page }) => {
+  test.setTimeout(120_000);
+  const panel = await open(page, 'Saved');
+  const { at } = await calibrate(page, 'Left', true);
+  const save = panel.getByRole('button', { name: 'Save outline' });
+  await panel.getByRole('button', { name: 'Trace outline' }).click();
+  await click(page, at(arch(0)));
+  await expect(save).toBeDisabled(); // Not a finished outline.
+  await panel.getByRole('button', { name: 'Undo' }).click();
+  await panel.getByRole('button', { name: 'Trace outline' }).click();
+  await traceArch(page, at);
+  const traced = await read(page);
+  expect((await snapshot(page)).revision).toBe(0); // Nothing is saved without being asked.
+  await save.click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 1');
+  await expect(panel).not.toContainText('Not saved');
+  await expect(save).toHaveCount(0);
+  const { outlines } = await snapshot(page);
+  expect(outlines).toHaveLength(1);
+  expect(outlines[0]).toMatchObject({ slug: 'side-outline', view: 'side', use: 'silhouette', closed: true, corners: [] });
+  expect(outlines[0].drawing).toMatchObject({ view: 'left', mm_per_pixel: SHEET.scale, quarter_turns: 1 });
+  expect(JSON.stringify(outlines)).not.toContain('invented.png'); // Not even the name of the file is stored.
+
+  // Leaving does not ask any more. After a restart everything is as it was.
+  await page.reload();
+  await page.getByRole('button', { name: 'Drawing' }).click();
+  await page.getByRole('button', { name: 'Left', exact: true }).click();
+  await panel.getByRole('button', { name: 'Edit outline' }).click();
+  expect(await read(page)).toEqual(traced);
+  await expect(panel).not.toContainText('Not saved');
+  await panel
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'other-name.png', mimeType: 'image/png', buffer: await sheet(page, 'left', true) });
+  await expect(panel.getByRole('status', { name: 'Drawing accuracy' })).toHaveText(`1 px is ${SHEET.scale} mm.`);
+  await panel.getByRole('button', { name: 'Over' }).click();
+  await panel.getByRole('slider', { name: 'Opacity' }).fill('1');
+  await page.getByRole('button', { name: 'Fit', exact: true }).click();
+  const again = await screen(page, 'left');
+  await panel.getByRole('button', { name: 'Edit outline' }).click();
+  for (const [i, p] of traced.points.entries()) {
+    await click(page, again.at(p)); // Each point is where the drawing shows it.
+    await expect(panel.getByRole('status', { name: 'Selected point' })).toHaveText(`Point ${i + 1} of 4`);
+  }
+
+  // A change is one more revision of the same outline. The earlier one can still be seen, but not edited.
+  await panel.getByLabel('Outline point Z in millimetres').fill('260');
+  await expect(panel).toContainText('Not saved');
+  await save.click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 2');
+  const later = (await snapshot(page)).outlines;
+  expect(later).toHaveLength(1);
+  expect(later[0].outline_id).toBe(outlines[0].outline_id);
+  expect(later[0].points[3][1]).toBe(260);
+  await page.getByRole('tab', { name: 'Revisions' }).click();
+  await expect(page.getByRole('tabpanel')).toContainText('Save outline');
+
+  // Clearing removes nothing from the project until the person says so.
+  await panel.getByRole('button', { name: 'Clear outline' }).click();
+  await expect(panel).toContainText('The project still has this outline.');
+  expect((await snapshot(page)).revision).toBe(2);
+  await panel.getByRole('button', { name: 'Remove from project' }).click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 3');
+  expect((await snapshot(page)).outlines).toEqual([]);
+});
+
+test('a plan outline traced from the tail is saved from the nose, and does not change here', async ({ page }) => {
+  const panel = await open(page, 'Plan saved');
+  await page.getByRole('button', { name: 'Top', exact: true }).click();
+  await panel
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'invented.png', mimeType: 'image/png', buffer: await planSheet(page) });
+  for (const [name, value] of [
+    ['Point A X in pixels', 100], ['Point A Y in pixels', 1150], ['Point B X in pixels', 500], ['Point B Y in pixels', 1150],
+    ['Distance from A to B in millimetres', 1600],
+  ] as const) await panel.getByLabel(name).fill(String(value));
+  await panel.getByRole('button', { name: 'Set scale' }).click();
+  await panel.getByLabel('Point A X in millimetres').fill('-2200');
+  await panel.getByLabel('Point A Y in millimetres').fill('800');
+  await panel.getByRole('button', { name: 'Trace outline' }).click();
+  const goal = [1, 0.7, 0.4, 0].map(flank);
+  for (const [x, y] of goal) {
+    await panel.getByRole('button', { name: 'Add point' }).click();
+    await panel.getByLabel('Outline point X in millimetres').fill(x.toFixed(2));
+    await panel.getByLabel('Outline point Y in millimetres').fill(Math.abs(y).toFixed(2));
+  }
+  await panel.getByRole('button', { name: 'Finish line' }).click();
+  const before = await read(page, 'Y');
+  await panel.getByRole('button', { name: 'Save outline' }).click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 1');
+  await expect(panel).not.toContainText('Not saved');
+  expect(await read(page, 'Y')).toEqual(before);
+  const [saved] = (await snapshot(page)).outlines;
+  expect(saved).toMatchObject({ view: 'plan', closed: false });
+  expect(saved.points).toEqual([...before.points].reverse());
+});
+
+test('two windows never overwrite each other without asking', async ({ page, context }) => {
+  test.setTimeout(120_000);
+  const panel = await open(page, 'Two windows');
+  const { at } = await calibrate(page, 'Left');
+  await traceArch(page, at);
+  await panel.getByRole('button', { name: 'Save outline' }).click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 1');
+
+  const other = await context.newPage();
+  await other.goto(page.url());
+  await other.getByRole('button', { name: 'Drawing' }).click();
+  await other.getByRole('button', { name: 'Left', exact: true }).click();
+  const theirs = other.getByRole('complementary', { name: 'Drawing' });
+  const type = async (of: typeof panel, index: number, z: number) => {
+    const next = of.getByRole('button', { name: 'Next point' });
+    if (!(await next.isVisible())) await of.getByRole('button', { name: 'Edit outline' }).click();
+    const chosen = of.getByRole('status', { name: 'Selected point' });
+    await next.click();
+    while (!(await chosen.textContent())!.startsWith(`Point ${index} of`)) await next.click();
+    await of.getByLabel('Outline point Z in millimetres').fill(String(z));
+  };
+  await type(theirs, 2, 1111);
+  await type(panel, 3, 1222);
+  await theirs.getByRole('button', { name: 'Save outline' }).click();
+  await expect(other.getByTestId('revision')).toHaveText('Revision 2');
+
+  // This window learns of it when it saves, or before.
+  await panel.getByRole('button', { name: 'Save outline' }).click();
+  await expect(panel).toContainText('Somebody else saved another version of this outline');
+  await expect(panel.getByRole('button', { name: 'Save outline' })).toHaveCount(0);
+  expect((await snapshot(page)).outlines[0].points[1][1]).toBe(1111);
+  await panel.getByRole('button', { name: 'Use the saved version' }).click();
+  await expect(panel).not.toContainText('Not saved');
+  expect((await read(page)).points[1][1]).toBe(1111);
+  // Undo brings back the own version, which can then be saved over the other one on purpose.
+  await panel.getByRole('button', { name: 'Undo' }).click();
+  await expect(panel).toContainText('Not saved');
+  await expect(panel.getByRole('alert')).toHaveCount(0);
+  expect((await read(page)).points[2][1]).toBe(1222);
+  await panel.getByRole('button', { name: 'Save outline' }).click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 3');
+  const [{ points }] = (await snapshot(page)).outlines;
+  expect([points[1][1] === 1111, points[2][1]]).toEqual([false, 1222]);
+
+  // A window without changes of its own just follows.
+  await other.getByRole('button', { name: 'Refresh' }).click();
+  await expect(other.getByTestId('revision')).toHaveText('Revision 3');
+  await expect(theirs).not.toContainText('Not saved');
+  expect((await read(other)).points[2][1]).toBe(1222);
+});
+
+test('work that goes on during a slow save is kept, and is nobody else\'s', async ({ page }) => {
+  const panel = await open(page, 'Slow save');
+  const { at } = await calibrate(page, 'Left');
+  await traceArch(page, at);
+  let go = () => {};
+  const held = new Promise<void>((done) => (go = done));
+  await page.route('**/commands', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await panel.getByRole('button', { name: 'Save outline' }).click();
+  await panel.getByRole('button', { name: 'Next point' }).click();
+  await panel.getByLabel('Outline point Z in millimetres').fill('270');
+  await expect(panel.getByRole('button', { name: 'Save outline' })).toBeDisabled();
+  go();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 1');
+  await expect(panel).toContainText('Not saved');
+  await expect(panel).not.toContainText('Somebody else');
+  await panel.getByRole('button', { name: 'Save outline' }).click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 2');
+  expect((await snapshot(page)).outlines[0].points.flat()).toContain(270);
+});
+
+test('a lost answer does not save twice, and a refusal says why', async ({ page }) => {
+  test.setTimeout(90_000);
+  const panel = await open(page, 'Lost answer');
+  const { at } = await calibrate(page, 'Left');
+  await traceArch(page, at);
+  const save = panel.getByRole('button', { name: 'Save outline' });
+
+  // The service saves, but the answer never arrives.
+  await page.route('**/commands', async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await save.click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 1');
+  await expect(panel).not.toContainText('Not saved');
+  await page.unroute('**/commands');
+
+  // Nothing reaches the service.
+  await panel.getByRole('button', { name: 'Next point' }).click();
+  await panel.getByLabel('Outline point X in millimetres').fill('2150');
+  await page.route('**/commands', (route) => route.abort());
+  await save.click();
+  await expect(panel.getByRole('alert')).toContainText('It is not certain that this was saved. Try again.');
+  await expect(panel).toContainText('Not saved');
+  await page.unroute('**/commands');
+
+  // The service refuses a line that the window let through. Only the reason of this command is shown.
+  await page.route('**/commands', async (route) => {
+    const data = route.request().postDataJSON();
+    data.args.points = [[0, 0], [500, 500], [500, 0], [0, 500]];
+    data.args.corners = [0, 1, 2, 3];
+    await route.fulfill({ response: await route.fetch({ postData: JSON.stringify(data) }) });
+  });
+  await save.click();
+  await expect(panel.getByRole('alert')).toHaveText('The line crosses itself near (250, 250)');
+  await page.unroute('**/commands');
+  await save.click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 2');
+  await expect(panel.getByRole('alert')).toHaveCount(0);
+});
+
+test('an earlier revision shows its own outline and cannot be edited', async ({ page }) => {
+  const panel = await open(page, 'Earlier');
+  const { at } = await calibrate(page, 'Left');
+  await traceArch(page, at);
+  await panel.getByRole('button', { name: 'Save outline' }).click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 1');
+  await panel.getByRole('button', { name: 'Clear outline' }).click();
+  await panel.getByRole('button', { name: 'Remove from project' }).click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 2');
+  const violet = async () => (await pixels(page, await page.locator('canvas').screenshot(), 'violet')).length;
+  expect(await violet()).toBe(0);
+  await page.getByRole('tab', { name: 'Revisions' }).click();
+  await page.getByRole('tabpanel').getByRole('button', { name: 'View revision 1' }).click();
+  await expect(panel).toContainText('As it was saved in this revision.');
+  await expect.poll(violet).toBeGreaterThan(200);
+  await expect(panel.getByRole('button', { name: /outline$/ })).toHaveCount(0);
+});
+
+/** A command of somebody else, on the latest revision. */
+async function command(page: Page, operation: string, args: object, schema_version = '1.3') {
+  const { project_id, revision } = await snapshot(page);
+  const reply = await page.request.post(`/v1/projects/${project_id}/commands`, {
+    headers: { origin: new URL(page.url()).origin },
+    data: { schema_version, project_id, base_revision: revision, idempotency_key: crypto.randomUUID(), operation, args },
+  });
+  expect(reply.ok(), await reply.text()).toBe(true);
+}
+/** Selects the first point and types its height. */
+async function lift(page: Page, z: number) {
+  const panel = page.getByRole('complementary', { name: 'Drawing' });
+  await panel.getByRole('button', { name: 'Next point' }).click();
+  await panel.getByLabel('Outline point Z in millimetres').fill(String(z));
+}
+const OTHER = { slug: 'other-side', view: 'side', use: 'silhouette', closed: true, points: [[0, 0], [900, 0], [900, 700]], corners: [0, 1, 2], provenance: 'Invented' };
+
+test('an outline that somebody removed never turns into another one', async ({ page }) => {
+  test.setTimeout(90_000);
+  const panel = await open(page, 'Removed');
+  const { at } = await calibrate(page, 'Left');
+  await traceArch(page, at);
+  const save = panel.getByRole('button', { name: 'Save outline' });
+  await save.click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 1');
+  const [mine] = (await snapshot(page)).outlines;
+  const other = { ...OTHER, outline_id: crypto.randomUUID() };
+  await command(page, 'define_outline', other);
+  await command(page, 'remove_outline', { outline_id: mine.outline_id });
+
+  // Without changes of its own the window still says so, and keeps showing the line.
+  const before = await read(page);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 3');
+  await expect(panel).toContainText('Somebody else removed this outline from the project.');
+  await expect(panel).toContainText('Not saved');
+  expect(await read(page)).toEqual(before);
+  await lift(page, 333);
+  await panel.getByRole('button', { name: 'Keep mine' }).click();
+  await save.click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 4');
+  await expect(panel).not.toContainText('Not saved');
+  const { outlines } = await snapshot(page);
+  expect(outlines).toHaveLength(2);
+  expect(outlines.find((o: { slug: string }) => o.slug === 'other-side')).toMatchObject(other);
+  expect(outlines.find((o: { slug: string }) => o.slug === 'side-outline').points.flat()).toContain(333);
+
+  // Only an empty editor takes another one, and then the panel names it.
+  await panel.getByRole('button', { name: 'Clear outline' }).click();
+  await panel.getByRole('button', { name: 'Remove from project' }).click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 5');
+  await expect(panel).toContainText('This is other-side.');
+  await expect(panel).not.toContainText('Not saved');
+});
+
+test('a refresh that fails after a save brings no old line back', async ({ page }) => {
+  test.setTimeout(90_000);
+  const panel = await open(page, 'Failed refresh');
+  const { at } = await calibrate(page, 'Left');
+  await traceArch(page, at);
+  const save = panel.getByRole('button', { name: 'Save outline' });
+  for (const z of [null, 345]) {
+    if (z !== null) await lift(page, z);
+    const before = await read(page);
+    await page.route('**/snapshot*', (route) => route.abort());
+    await save.click();
+    await expect(panel).not.toContainText('Not saved');
+    expect(await read(page)).toEqual(before);
+    await page.unroute('**/snapshot*');
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(page.getByTestId('revision')).toHaveText(z === null ? 'Revision 1' : 'Revision 2');
+    await expect(panel).not.toContainText('Not saved');
+    expect(await read(page)).toEqual(before);
+    await expect(panel.getByRole('button', { name: 'Undo' })).toBeEnabled();
+  }
+});
+
+test('an own save whose answer is lost is not called somebody else\'s', async ({ page }) => {
+  const panel = await open(page, 'Own save');
+  const { at } = await calibrate(page, 'Left');
+  await traceArch(page, at);
+  const save = panel.getByRole('button', { name: 'Save outline' });
+  await page.route('**/commands', async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await page.route('**/snapshot*', (route) => route.abort());
+  await save.click();
+  await expect(panel.getByRole('alert')).toContainText('It is not certain that this was saved.');
+  await page.unroute('**/commands');
+  await page.unroute('**/snapshot*');
+  await lift(page, 444);
+  await save.click(); // On the old revision, so the service refuses it.
+  await expect(page.getByTestId('revision')).toHaveText('Revision 1');
+  await expect(panel).not.toContainText('Somebody else');
+  await save.click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 2');
+  expect((await snapshot(page)).outlines[0].points[0][1]).toBe(444);
+});
+
+test('a new place of the drawing alone can be saved', async ({ page }) => {
+  const panel = await open(page, 'New place');
+  const { at } = await calibrate(page, 'Left');
+  await traceArch(page, at);
+  const save = panel.getByRole('button', { name: 'Save outline' });
+  await save.click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 1');
+  const [was] = (await snapshot(page)).outlines;
+  await panel.getByRole('button', { name: 'Edit outline' }).click(); // Ends editing.
+  await panel.getByRole('button', { name: 'Turn 90° left' }).click();
+  await panel.getByRole('button', { name: 'Keep the millimetres' }).click();
+  await expect(panel).toContainText('Not saved');
+
+  // A command that never arrives must not count as saved because the points are the same.
+  await page.route('**/commands', (route) => route.abort());
+  await save.click();
+  await expect(panel.getByRole('alert')).toContainText('It is not certain that this was saved.');
+  await page.unroute('**/commands');
+  await save.click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 2');
+  await expect(panel).not.toContainText('Not saved');
+  const [now] = (await snapshot(page)).outlines;
+  expect(now.points).toEqual(was.points);
+  expect(now.drawing.quarter_turns).not.toBe(was.drawing.quarter_turns);
+});
+
+/** Traces a closed line and leaves the last press on its first point. */
+async function trace(page: Page, points: Pair[], at: (p: Pair) => Pair) {
+  await page.getByRole('complementary', { name: 'Drawing' }).getByRole('button', { name: 'Trace opening' }).click();
+  for (const p of [...points, points[0]]) await click(page, at(p));
+}
+const [WINDOW, DOOR]: Pair[][] = [[[600, 900], [600, 1200], [100, 1250], [0, 900]], [[-200, 400], [-200, 850], [-900, 850], [-900, 400]]];
+
+test('several openings are traced, named, saved, changed and removed beside the side outline', async ({ page }) => {
+  test.setTimeout(120_000);
+  const panel = await open(page, 'Openings');
+  const { at } = await calibrate(page, 'Left');
+  await traceArch(page, at);
+  await panel.getByRole('button', { name: 'Save outline' }).click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 1');
+  const list = panel.getByRole('list');
+  const save = panel.getByRole('button', { name: 'Save opening' });
+  const name = panel.getByRole('textbox', { name: 'Name', exact: true });
+
+  await panel.getByRole('button', { name: 'Add opening' }).click();
+  await expect(list.getByRole('button', { pressed: true })).toHaveText('opening');
+  await name.fill('Side window');
+  await expect(name).toHaveValue('side-window');
+  await trace(page, WINDOW, at);
+  await expect(panel).toContainText('It cuts through both sides of the vehicle.');
+  await expect(panel.getByRole('status', { name: 'Outline state' })).toContainText(/^4 points, 0 corners\. \d+ × \d+ mm\.$/);
+  for (const [bad, why] of [['', 'Give the line a name.'], ['a--b', 'Use small letters and numbers'], ['side-outline', 'Another outline has this name.']]) {
+    await name.fill(bad);
+    await expect(panel).toContainText(why);
+    await expect(save).toBeDisabled();
+  }
+  await name.fill('window');
+
+  // A second one is traced while the first is not saved yet. Both are kept.
+  await panel.getByRole('button', { name: 'Add opening' }).click();
+  await name.fill('door');
+  await trace(page, DOOR, at);
+  await expect(list).toHaveText('Side outlinewindowNot saveddoor');
+  await save.click();
+  await expect(page.getByTestId('notice')).toHaveText('Saved the opening door in revision 2.');
+  await list.getByRole('button', { name: 'window' }).click();
+  await save.click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 3');
+  const [body, door, first] = (await snapshot(page)).outlines;
+  expect([body.slug, door.slug, first.slug]).toEqual(['side-outline', 'door', 'window']);
+  expect(first).toMatchObject({ view: 'side', use: 'opening', closed: true, x: null, drawing: { view: 'left' } });
+  first.points.forEach((p: Pair, i: number) => p.forEach((v, k) => expect(Math.abs(v - WINDOW[i][k])).toBeLessThan(12)));
+
+  // Everything is there again after a restart, and a new name alone is a change.
+  await page.reload();
+  await page.getByRole('button', { name: 'Drawing' }).click();
+  await page.getByRole('button', { name: 'Right', exact: true }).click();
+  await expect(list).toHaveText('Side outlinedoorwindow');
+  await expect(list.getByRole('button', { pressed: true })).toHaveText('Side outline');
+  await list.getByRole('button', { name: 'door' }).click();
+  await name.fill('front-door');
+  await save.click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 4');
+  expect((await snapshot(page)).outlines[1]).toEqual({ ...door, slug: 'front-door' });
+
+  await panel.getByRole('button', { name: 'Delete opening' }).click();
+  await panel.getByRole('button', { name: 'Remove from project' }).click();
+  await expect(page.getByTestId('notice')).toHaveText('Removed the opening front-door in revision 5.');
+  await list.getByRole('button', { name: 'Side outline' }).click();
+  await expect(list).toHaveText('Side outlinewindow');
+  expect((await snapshot(page)).outlines.map((o: { slug: string }) => o.slug)).toEqual(['side-outline', 'window']);
+});
+
+test('front and rear hold openings only, in Y and Z', async ({ page }) => {
+  const panel = await open(page, 'Front');
+  const base = { use: 'opening', closed: true, corners: [], provenance: 'Invented' };
+  const glass: Pair[] = [[-600, 900], [600, 900], [450, 1300], [-450, 1300]];
+  const lamp: Pair[] = [[500, 500], [700, 500], [700, 650]];
+  await command(page, 'define_outline', { ...base, outline_id: crypto.randomUUID(), slug: 'windshield', view: 'front', points: glass });
+  await command(page, 'define_outline', { ...base, outline_id: crypto.randomUUID(), slug: 'lamp', view: 'front', points: lamp });
+  await command(page, 'define_outline', { ...base, outline_id: crypto.randomUUID(), slug: 'half', view: 'front', points: lamp.map(([y, z]) => [y - 500, z + 500]) });
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await page.getByRole('button', { name: 'Rear', exact: true }).click();
+  await expect(panel.getByRole('button', { name: 'windshield' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Front', exact: true }).click();
+  const list = panel.getByRole('list');
+  await expect(list).toHaveText('windshieldlamphalf');
+  await expect(list.getByRole('button', { pressed: true })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: /outline/i })).toHaveCount(0);
+
+  await list.getByRole('button', { name: 'windshield' }).click();
+  await expect(panel.getByRole('status', { name: 'Outline state' })).toContainText('1200 × ');
+  await panel.getByRole('button', { name: 'Edit opening' }).click();
+  await panel.getByRole('button', { name: 'Next point' }).click();
+  await expect(panel.getByLabel('Outline point Y in millimetres')).toHaveValue('-600');
+  await expect(panel.getByLabel('Outline point Z in millimetres')).toHaveValue('900');
+  await list.getByRole('button', { name: 'lamp' }).click();
+  await expect(panel).toContainText('The same opening is cut on the other side.');
+  await list.getByRole('button', { name: 'half' }).click();
+  await expect(panel).toContainText('so it stands for both halves.');
+  await expect(panel).not.toContainText('past the middle');
+  await panel.getByRole('button', { name: 'Edit opening' }).click();
+  await panel.getByRole('button', { name: 'Next point' }).click();
+  await panel.getByLabel('Outline point Y in millimetres').fill('-6');
+  await panel.getByLabel('Outline point Y in millimetres').press('Enter');
+  await expect(panel).toContainText('so it stands for both halves.');
+  await expect(panel).not.toContainText('past the middle');
+  await panel.getByLabel('Outline point Y in millimetres').fill('-12');
+  await panel.getByLabel('Outline point Y in millimetres').press('Enter');
+  await expect(panel).toContainText(
+    'Point 1 lies 12 mm past the middle, too far for a half. A build would make the opening too narrow.',
+  );
+  await expect(panel).not.toContainText('so it stands for both halves.');
+});
+
+test('an opening that somebody else removes or changes is not brought back', async ({ page }) => {
+  const panel = await open(page, 'Others');
+  const opening = { outline_id: crypto.randomUUID(), slug: 'hatch', view: 'side', use: 'opening', closed: true, points: [[0, 500], [400, 500], [400, 900]], corners: [], provenance: 'Invented' };
+  await command(page, 'define_outline', opening);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await page.getByRole('button', { name: 'Left', exact: true }).click();
+  const list = panel.getByRole('list');
+  await list.getByRole('button', { name: 'hatch' }).click();
+  await panel.getByRole('textbox', { name: 'Name', exact: true }).fill('mine');
+  await command(page, 'define_outline', { ...opening, slug: 'theirs' });
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(panel).toContainText('Somebody else saved another version of this opening while you changed yours.');
+  await panel.getByRole('button', { name: 'Use the saved version' }).click();
+  await expect(list).toHaveText('Side outlinetheirs');
+  await command(page, 'remove_outline', { outline_id: opening.outline_id });
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await expect(panel).toContainText('Somebody else removed this opening from the project.');
+  await panel.getByRole('button', { name: 'Remove mine too' }).click();
+  await expect(list).toHaveText('Side outlinetheirsDeleted');
+  await list.getByRole('button', { name: 'Side outline' }).click();
+  await expect(list).toHaveCount(0);
+});
+
+test('panel lines are traced open and closed, and belong to a part', async ({ page }) => {
+  test.setTimeout(120_000);
+  const panel = await open(page, 'Gaps');
+  const { at } = await calibrate(page, 'Left');
+  const list = panel.getByRole('list');
+  const state = panel.getByRole('status', { name: 'Outline state' });
+  const name = panel.getByRole('textbox', { name: 'Name', exact: true });
+  const part = panel.getByRole('combobox', { name: 'Part' });
+  const save = panel.getByRole('button', { name: 'Save line' });
+
+  await panel.getByRole('button', { name: 'Add panel line' }).click();
+  await expect(name).toHaveValue('panel-line');
+  await part.selectOption('Front door');
+  await expect(name).toHaveValue('front-door-line');
+  await expect(panel).toContainText('each door is a front door');
+  await panel.getByRole('button', { name: 'Trace line' }).click();
+  await expect(panel).toContainText('Trace the middle of the gap.');
+  for (const p of [...DOOR, DOOR[0]]) await click(page, at(p)); // The first point closes it.
+  await expect(state).toContainText(/^4 points, 0 corners\. \d+ × \d+ mm\.$/);
+  await expect(panel).toContainText('A build does not use panel lines yet.');
+  await save.click();
+  await expect(page.getByTestId('notice')).toHaveText('Saved the panel line front-door-line in revision 1.');
+
+  // An open one ends at its last point. A second line for the same part is pointed out, and can still be saved.
+  await panel.getByRole('button', { name: 'Add panel line' }).click();
+  await part.selectOption('Front door');
+  await expect(name).toHaveValue('front-door-line-2');
+  await expect(panel).toContainText('The line front-door-line is for the same part in this view.');
+  await panel.getByRole('button', { name: 'Trace line' }).click();
+  for (const p of WINDOW) await click(page, at(p));
+  await expect(state).toHaveText('The line is not finished yet.');
+  await expect(save).toBeDisabled();
+  await click(page, at(WINDOW[3]));
+  await expect(state).toContainText('4 points');
+  await expect(save).toBeEnabled();
+  await part.selectOption('Hood');
+  await expect(name).toHaveValue('hood-line');
+  await expect(panel).not.toContainText('is for the same part');
+  await panel.getByRole('button', { name: 'Undo' }).click();
+  await expect(name).toHaveValue('front-door-line-2');
+  await panel.getByRole('button', { name: 'Redo' }).click();
+  await save.click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 2');
+  await expect(list).toHaveText('Side outlinefront-door-lineFront doorhood-lineHood');
+
+  const saved = await snapshot(page);
+  expect(saved.schema_version).toBe('1.6');
+  const [door, hood] = saved.outlines;
+  expect(door).toMatchObject({ slug: 'front-door-line', use: 'panel', panel: 'front_door', view: 'side', closed: true, drawing: { size_px: [SHEET.width, SHEET.height] } });
+  expect(hood).toMatchObject({ slug: 'hood-line', use: 'panel', panel: 'hood', closed: false });
+  expect(door.drawing).not.toHaveProperty('tilt_degrees'); // Nobody has said it, so it is not zero.
+
+  // Both are there again after a restart, and a finished open line can go on.
+  await page.reload();
+  await page.getByRole('button', { name: 'Drawing' }).click();
+  await page.getByRole('button', { name: 'Right', exact: true }).click();
+  await list.getByRole('button', { name: 'hood-line' }).click();
+  await expect(panel.getByRole('heading', { name: /^Panel line/ })).toContainText('Saved');
+  await panel.getByRole('button', { name: 'Edit line' }).click();
+  await panel.getByRole('button', { name: 'Continue line' }).click();
+  await expect(state).toHaveText('The line is not finished yet.');
+  await panel.getByRole('button', { name: 'Close line' }).click();
+  await save.click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 3');
+  expect((await snapshot(page)).outlines[1]).toEqual({ ...hood, closed: true });
+});
+
+test('what another tool saved with an outline stays when a person edits it', async ({ page }) => {
+  const panel = await open(page, 'Kept');
+  const drawing = {
+    ...{ sha256: `sha256:${'c'.repeat(64)}`, view: 'left', mm_per_pixel: 4, position_mm: [0, 500], quarter_turns: 0 },
+    ...{ size_px: [1200, 800], tilt_degrees: 1.5, tilt_error_degrees: 0.4 },
+  };
+  const line = {
+    ...{ outline_id: crypto.randomUUID(), slug: 'door', view: 'side', use: 'panel', panel: 'rear_door', closed: true },
+    ...{ points: DOOR, corners: [0, 2], accuracy_mm: 3, provenance: 'Another tool', drawing },
+  };
+  await command(page, 'define_outline', line, '1.6');
+  const side = { ...OTHER, outline_id: crypto.randomUUID(), slug: 'side-outline', accuracy_mm: 5, drawing };
+  await command(page, 'define_outline', side, '1.6');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await page.getByRole('button', { name: 'Left', exact: true }).click();
+  const read = async () => (await snapshot(page)).outlines;
+  const [first, second] = await read();
+  await expect(panel.getByRole('heading', { name: /^Side outline/ })).toContainText('Saved');
+
+  // One point of the side outline changes, and nothing else but the accuracy of the old line.
+  await panel.getByRole('button', { name: 'Edit outline' }).click();
+  await lift(page, 25);
+  await panel.getByRole('button', { name: 'Save outline' }).click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 3');
+  expect((await read())[1]).toEqual({ ...second, points: [[0, 25], ...second.points.slice(1)], accuracy_mm: null });
+
+  // A new name keeps the line as it was measured.
+  await panel.getByRole('list').getByRole('button', { name: 'door' }).click();
+  await panel.getByRole('textbox', { name: 'Name', exact: true }).fill('rear-door');
+  await panel.getByRole('button', { name: 'Save line' }).click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 4');
+  expect((await read())[0]).toEqual({ ...first, slug: 'rear-door' });
+
+  // The tilt can be seen, corrected and taken away. Empty is not zero.
+  const [tilt, error] = ['Tilt of the drawing in degrees', 'Accuracy of the tilt in degrees'].map((each) => panel.getByLabel(each));
+  await expect(tilt).toHaveValue('1.5');
+  await expect(error).toHaveValue('0.4');
+  await tilt.fill('20');
+  await expect(tilt).toHaveAttribute('aria-invalid', 'true');
+  await expect(panel.getByRole('button', { name: 'Save line' })).toHaveCount(0);
+  await tilt.fill('-2,5');
+  await panel.getByRole('button', { name: 'Save line' }).click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 5');
+  expect((await read())[0].drawing).toEqual({ ...first.drawing, tilt_degrees: -2.5 });
+  await tilt.fill('');
+  await expect(error).toBeDisabled();
+  await expect(error).toHaveValue('');
+  await panel.getByRole('button', { name: 'Save line' }).click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 6');
+  const { tilt_degrees: _, tilt_error_degrees: __, ...rest } = first.drawing;
+  expect((await read())[0].drawing).toEqual(rest);
+});
+
+test('a panel line from the front is the left half', async ({ page }) => {
+  const panel = await open(page, 'Bumper');
+  const gap = { outline_id: crypto.randomUUID(), slug: 'gap', view: 'front', use: 'panel', closed: false, corners: [], provenance: 'Invented', points: [[0, 450], [600, 470], [800, 500]] };
+  await command(page, 'define_outline', gap);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await page.getByRole('button', { name: 'Front', exact: true }).click();
+  await panel.getByRole('list').getByRole('button', { name: 'gap' }).click();
+  await expect(panel).toContainText('The right half is its mirror image.');
+  await expect(panel.getByRole('combobox', { name: 'Part' }).getByRole('option')).toHaveText(['Not given', 'Front bumper', 'Another part']);
+  await panel.getByRole('button', { name: 'Edit line' }).click();
+  await panel.getByRole('button', { name: 'Next point' }).click();
+  await panel.getByLabel('Outline point Y in millimetres').fill('-30');
+  await expect(panel.getByRole('status', { name: 'Outline state' })).toHaveText('Point 1 is on the right half. Trace the left half only.');
+  await expect(panel.getByRole('button', { name: 'Save line' })).toBeDisabled();
 });

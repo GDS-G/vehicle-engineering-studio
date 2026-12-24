@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0018",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "PR 170 is merged into claude/cad/parent as ac5f6c80a84f91ff4cfd18c1b1b4a4fc12964327.",
+    "Holds PR 151, 163 and 170: rounds that cross a sharp line, and a second try when a cut, union or intersection comes out wrong."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base ce8d39a33a0e002ba286233cf2957b1a62989c43",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "The second try uses a slightly larger tolerance and is kept only if every check passes."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "62fac015-964b-4429-958c-62553be16d18",
+  "timestamp_utc": "2026-12-24T08:31:32.104512+00:00",
+  "branch": "claude/cad/parent",
+  "source_sha": "be16217b6cfc735007b9bf74eab186aa8fc218a1",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

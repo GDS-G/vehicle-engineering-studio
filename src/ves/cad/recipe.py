@@ -13,7 +13,7 @@ import math
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, StrictBool, StrictInt, model_validator
+from pydantic import Field, StrictBool, StrictInt, model_serializer, model_validator
 
 from ves.assembly import Contract, Finite, ParameterText, Revision, Slug, Socket, Transform
 
@@ -112,6 +112,18 @@ class Polygon(Contract):
         return self
 
 
+class ClosedSpline(Contract):
+    """One smooth closed curve through all the points, with no joint. Do not repeat the first."""
+
+    kind: Literal["closed_spline"]
+    points: Annotated[list[Point2], Field(min_length=4, max_length=MAX_POINTS)]
+
+    @model_validator(mode="after")
+    def check_points(self):
+        _check_spacing([*self.points, self.points[0]], "Closed spline")
+        return self
+
+
 class LineTo(Contract):
     kind: Literal["line"]
     to: Point2
@@ -131,20 +143,36 @@ class SplineTo(Contract):
     to: Point2
 
 
+class Corner(Contract):
+    """Rounds the corner between the segment before and the one after it. Only in loft sections."""
+
+    kind: Literal["corner"]
+    radius: Length
+
+
 class CurveProfile(Contract):
     """Open chain of segments that must return exactly to `start`."""
 
     kind: Literal["curve"]
     start: Point2
     segments: Annotated[
-        list[Annotated[LineTo | ArcTo | SplineTo, Field(discriminator="kind")]],
+        list[Annotated[LineTo | ArcTo | SplineTo | Corner, Field(discriminator="kind")]],
         Field(min_length=2, max_length=MAX_POINTS),
     ]
 
     @model_validator(mode="after")
     def check_chain(self):
         current = self.start
+        corners = [s.kind == "corner" for s in self.segments]
+        if (
+            corners[0]
+            or corners[-1]
+            or any(a and b for a, b in zip(corners, corners[1:], strict=False))
+        ):
+            raise ValueError("A corner needs a drawn segment before and after it")
         for index, segment in enumerate(self.segments):
+            if segment.kind == "corner":
+                continue
             points = [current, segment.to]
             if segment.kind == "arc":
                 points = [current, segment.through, segment.to]
@@ -160,7 +188,8 @@ class CurveProfile(Contract):
 
 
 Profile = Annotated[
-    Rectangle | Circle | Ellipse | Polygon | CurveProfile, Field(discriminator="kind")
+    Rectangle | Circle | Ellipse | Polygon | ClosedSpline | CurveProfile,
+    Field(discriminator="kind"),
 ]
 
 
@@ -208,6 +237,10 @@ def _signature(profile: Profile):
     return (profile.kind,)
 
 
+def has_corner(profile: Profile) -> bool:
+    return profile.kind == "curve" and any(s.kind == "corner" for s in profile.segments)
+
+
 class Loft(Contract):
     op: Literal["loft"]
     id: StepId
@@ -218,6 +251,8 @@ class Loft(Contract):
     def check_sections(self):
         if len({_signature(s.profile) for s in self.sections}) != 1:
             raise ValueError("Loft sections must share one profile kind and segment layout")
+        if self.ruled and has_corner(self.sections[0].profile):
+            raise ValueError("A corner needs a smooth loft, not a ruled one")
         return self
 
 
@@ -259,18 +294,30 @@ class EdgeSelector(Contract):
     """Edges lying wholly inside a part-frame box. Kernel edge indices are never used.
 
     expected_count makes a changed topology fail instead of silently selecting other edges.
+    on names one or two earlier steps: an edge then counts only if it runs along the skin of each.
     """
 
     minimum_mm: Point3
     maximum_mm: Point3
     curve: Literal["any", "line", "circle"] = "any"
     expected_count: Annotated[int, Field(ge=1, le=512, strict=True)]
+    on: Annotated[list[StepId], Field(min_length=1, max_length=2)] | None = None
 
     @model_validator(mode="after")
     def check_order(self):
+        if self.on and len(set(self.on)) != len(self.on):
+            raise ValueError("Edge region names the same step twice")
         if any(a > b for a, b in zip(self.minimum_mm, self.maximum_mm, strict=True)):
             raise ValueError("Edge region minimum cannot exceed maximum")
         return self
+
+    @model_serializer(mode="wrap")
+    def leave_out_unused(self, handler):
+        """on came later. Without it a recipe is written, and digested, as it was before."""
+        content = handler(self)
+        if self.on is None:
+            content.pop("on", None)
+        return content
 
 
 class EdgeTreatment(Contract):
@@ -281,6 +328,94 @@ class EdgeTreatment(Contract):
     target: StepId
     edges: EdgeSelector
     size: Length
+
+
+class Recess(Contract):
+    """Press an outline into the skin. The floor is the skin itself, moved straight in by depth.
+
+    The placement's local +Z points into the part. The outline has its stated size in the
+    placement's plane; walls that lean make the recess narrower further in.
+    """
+
+    op: Literal["recess"]
+    id: StepId
+    target: StepId
+    profile: Profile
+    placement: Transform = Transform()
+    depth: Length
+    wall_angle_rad: Annotated[float, Field(ge=0.35, le=math.pi / 2, allow_inf_nan=False)] = (
+        math.pi / 2
+    )
+    rim_radius: Length | None = None
+    foot_radius: Length | None = None
+
+
+class OpenLine(Contract):
+    """An open chain of lines, arcs and splines in the placement's XY plane."""
+
+    start: Point2
+    segments: Annotated[
+        list[Annotated[LineTo | ArcTo | SplineTo, Field(discriminator="kind")]],
+        Field(min_length=1, max_length=64),
+    ]
+
+    @model_validator(mode="after")
+    def check_points(self):
+        points = [self.start]
+        for segment in self.segments:
+            points += [*_through(segment), segment.to]
+        _check_spacing(points, "Line")
+        return self
+
+
+def _through(segment) -> list[Point2]:
+    if segment.kind == "line":
+        return []
+    return [segment.through] if segment.kind == "arc" else segment.through
+
+
+class Bead(Contract):
+    """A ridge or groove of even width along a smooth line on the skin, with round ends.
+
+    The placement's local +Z points into the part, and the line is seen along it. The top is the
+    skin itself, moved straight out or in by height. The width is measured at the skin.
+    wall_angle_rad is the angle between a wall and the placement's plane.
+    """
+
+    op: Literal["bead"]
+    id: StepId
+    target: StepId
+    line: OpenLine
+    placement: Transform = Transform()
+    direction: Literal["out", "in"]
+    width: Length
+    height: Length
+    wall_angle_rad: Annotated[float, Field(ge=0.35, le=math.pi / 2, allow_inf_nan=False)]
+    top_radius: Length | None = None
+    skin_radius: Length | None = None
+
+
+class CreaseLine(Contract):
+    """A hollow along a smooth line on the skin, steep beside the line and flat beyond.
+
+    The placement's local +Z points into the part, and the line is seen along it; side is the side
+    of the line, on the way from its start to its end, where the hollow lies. The depth counts from
+    the skin at each place, straight in, so the hollow keeps the skin's shape. It is deepest
+    at steep_width from the line and ends run_out_width further on. Over fade_length at each end
+    the depth and both widths shrink together to almost nothing.
+    """
+
+    op: Literal["crease_line"]
+    id: StepId
+    target: StepId
+    line: OpenLine
+    placement: Transform = Transform()
+    side: Literal["left", "right"]
+    depth: Length
+    steep_width: Length
+    run_out_width: Length
+    fade_length: Length
+    bottom_radius: Length | None = None
 
 
 class Place(Contract):
@@ -301,7 +436,17 @@ class PolarArray(Contract):
 
 
 Step = Annotated[
-    Extrude | Revolve | Loft | Sweep | Boolean | EdgeTreatment | Place | PolarArray,
+    Extrude
+    | Revolve
+    | Loft
+    | Sweep
+    | Boolean
+    | EdgeTreatment
+    | Recess
+    | Bead
+    | CreaseLine
+    | Place
+    | PolarArray,
     Field(discriminator="op"),
 ]
 
@@ -313,7 +458,7 @@ def inputs(step: Step) -> list[str]:
 
 
 def _points(profile: Profile) -> int:
-    if profile.kind == "polygon":
+    if profile.kind in ("polygon", "closed_spline"):
         return len(profile.points)
     if profile.kind == "curve":
         return sum(len(getattr(s, "through", ())) + 1 for s in profile.segments)
@@ -358,11 +503,16 @@ class Recipe(Contract):
             for name in references:
                 if name not in known:
                     raise ValueError(f"Step {step.id} uses {name}, which is not an earlier step")
+            for name in (step.edges.on or ()) if hasattr(step, "edges") else ():
+                if name not in known:
+                    raise ValueError(f"Step {step.id} looks for edges on {name}, no earlier step")
             known.add(step.id)
             used.update(references)
             if step.op == "loft":
                 points += sum(_points(s.profile) for s in step.sections)
             elif hasattr(step, "profile"):
+                if has_corner(step.profile):
+                    raise ValueError(f"Step {step.id}: a corner can only be used in a loft section")
                 points += _points(step.profile)
                 points += len(step.path.points) if step.op == "sweep" else 0
         unused = [s.id for s in self.steps[:-1] if s.id not in used]

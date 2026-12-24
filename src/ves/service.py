@@ -13,7 +13,7 @@ import time
 import zlib
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import BinaryIO
 from uuid import UUID, uuid4
@@ -22,8 +22,10 @@ from pydantic import ValidationError
 
 from ves.assembly import Assembly, Finding, inspect_assembly
 from ves.contracts import (
-    OPERATIONS,
+    Activity,
+    ActivityList,
     Artifact,
+    Asker,
     Checkpoint,
     Command,
     CommandResult,
@@ -31,6 +33,7 @@ from ves.contracts import (
     ProjectSummary,
     RevisionSummary,
     Snapshot,
+    content_version,
 )
 from ves.graph import GenerationGraph, GraphStatus, dirty_nodes, fingerprints
 
@@ -49,6 +52,8 @@ def canonical(value) -> str:
 
 
 STORE_VERSION = 3
+# What a rollback restores, in the order of content_version.
+CONTENT = ("vehicle_spec", "assembly", "graph", "outlines")
 LOCK_TIMEOUT_S = 10
 
 TABLES = """
@@ -80,8 +85,35 @@ TABLES = """
         created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT,
         error TEXT, report TEXT, artifacts TEXT, new_revision INTEGER,
         UNIQUE(project_id, key));
-    CREATE INDEX IF NOT EXISTS jobs_by_status ON jobs(status, next_run)
+    CREATE INDEX IF NOT EXISTS jobs_by_status ON jobs(status, next_run);
+    CREATE TABLE IF NOT EXISTS settings (
+        scope TEXT NOT NULL, name TEXT NOT NULL, value TEXT NOT NULL, version INTEGER NOT NULL,
+        PRIMARY KEY(scope, name)) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS drawings (
+        project_id TEXT NOT NULL REFERENCES projects(id), sha256 TEXT NOT NULL,
+        state TEXT NOT NULL, name TEXT NOT NULL, media_type TEXT, size_bytes INTEGER,
+        added_at TEXT NOT NULL, last_used_at TEXT NOT NULL, PRIMARY KEY(project_id, sha256));
+    CREATE TABLE IF NOT EXISTS drawing_views (
+        project_id TEXT NOT NULL REFERENCES projects(id), view TEXT NOT NULL,
+        sha256 TEXT, place TEXT, version INTEGER NOT NULL, PRIMARY KEY(project_id, view));
+    CREATE TABLE IF NOT EXISTS activity (
+        id INTEGER PRIMARY KEY, at TEXT NOT NULL, action TEXT NOT NULL, by TEXT NOT NULL,
+        project_id TEXT, subject TEXT NOT NULL, size_bytes INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS build_rules (
+        kind TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL, data TEXT NOT NULL,
+        key TEXT UNIQUE NOT NULL, request TEXT NOT NULL, created_at TEXT NOT NULL,
+        PRIMARY KEY(kind, id, version))
 """
+# Added within version 3. Older builds ignore them, and opening a store adds them.
+ADDED_TABLES = {
+    "revision_log",
+    "settings",
+    "drawings",
+    "drawing_views",
+    "activity",
+    "build_rules",
+}
+ACTIVITIES = 10_000
 
 
 # Receipts name the command behind each older revision. Nothing recorded its time. Every lookup uses
@@ -110,12 +142,32 @@ def stored_name(create_request: bytes) -> str | None:
         return None
 
 
+def record_activity(
+    db, action: str, by: Asker, project_id: str | None, subject: str, size_bytes: int
+):
+    """Part of the caller's transaction. It names no file: names of deleted drawings must go."""
+    fields = (now(), action, by, project_id, subject, size_bytes)
+    last = db.execute(
+        "INSERT INTO activity (at,action,by,project_id,subject,size_bytes) VALUES (?,?,?,?,?,?)",
+        fields,
+    ).lastrowid
+    db.execute("DELETE FROM activity WHERE id<=?", (last - ACTIVITIES,))
+
+
 def page_size(limit: int) -> int:
     return max(1, min(limit, 500))
 
 
 def now() -> str:
     return datetime.now(UTC).isoformat()
+
+
+def older_than_a_day(time: str | None) -> bool:
+    """False for a time that is unknown, unreadable or in the future."""
+    try:
+        return datetime.now(UTC) - datetime.fromisoformat(time or "") > timedelta(days=1)
+    except (ValueError, TypeError):
+        return False
 
 
 def log_revision(db, project_id: str, revision: int, operation: str):
@@ -248,6 +300,11 @@ def user_folder() -> Path:
     return base / "studio.ves.desktop" / "projects"
 
 
+def in_checkout(folder: Path) -> bool:
+    """Whether what is written there could be published by mistake."""
+    return any((place / ".git").exists() for place in (folder, *folder.parents))
+
+
 def has_projects(folder: Path) -> bool:
     """False without a store, or with one that only a start of VES made. It creates nothing."""
     file = folder.resolve() / "projects.sqlite"
@@ -313,9 +370,8 @@ class ProjectService:
                 self._migrate(db)
 
     def _current(self, db) -> bool:
-        """The first builds of version 3 had no revision log. They ignore it when it is there."""
-        log = db.execute("SELECT 1 FROM sqlite_master WHERE name='revision_log'").fetchone()
-        return self._version(db) == STORE_VERSION and log is not None
+        tables = {name for (name,) in db.execute("SELECT name FROM sqlite_master")}
+        return self._version(db) == STORE_VERSION and tables >= ADDED_TABLES
 
     @staticmethod
     def _version(db) -> int:
@@ -424,6 +480,8 @@ class ProjectService:
             db = sqlite3.connect(self.db_path, timeout=LOCK_TIMEOUT_S)
             try:
                 db.execute("PRAGMA foreign_keys=ON")
+                # Deleted text must not stay in the file or in a backup. Not every SQLite does this.
+                db.execute("PRAGMA secure_delete=ON")
                 yield db
                 db.commit()
             except BaseException:
@@ -506,6 +564,28 @@ class ProjectService:
                 (str(project_id), head[0] + 1 if before is None else before, page_size(limit)),
             ).fetchall()
         return [RevisionSummary(revision=r, operation=o, created_at=t) for r, o, t in rows]
+
+    def activity(self, project_id: UUID | None = None, limit: int = 100) -> ActivityList:
+        """What AI clients read and what was deleted, newest first."""
+        texts = ("a.at", "a.action", "a.by", "a.project_id", "a.subject", "d.name")
+        with self._connect() as db:
+            rows = db.execute(
+                f"""SELECT {",".join(f"CAST({t} AS BLOB)" for t in texts)},a.size_bytes
+                    FROM activity a LEFT JOIN drawings d ON d.project_id=a.project_id
+                    AND d.sha256=a.subject AND d.state='kept'
+                    WHERE ? IS NULL OR a.project_id=? ORDER BY a.id DESC LIMIT ?""",
+                (*[project_id and str(project_id)] * 2, page_size(limit)),
+            ).fetchall()
+        entries, unreadable = [], 0
+        for *row, size in rows:
+            try:
+                at, action, by, project, subject, name = (t and t.decode() for t in row)
+                entry = {"at": at, "action": action, "by": by, "project_id": project}
+                entry |= {"subject": subject, "name": name, "size_bytes": size}
+                entries.append(Activity.model_validate(entry))
+            except ValueError:
+                unreadable += 1
+        return ActivityList(entries=entries, unreadable=unreadable)
 
     def inspect(self, project_id: UUID, revision: int | None = None) -> list[Finding]:
         snapshot = self.get_project(project_id, revision)
@@ -605,7 +685,7 @@ class ProjectService:
             if args.revision >= current.revision:
                 raise DomainError("rollback_target", "Roll back to an earlier revision")
             target = self._snapshot(db, project_id, args.revision)
-            for name in ("schema_version", "vehicle_spec", "assembly", "graph", "outlines"):
+            for name in CONTENT:
                 changes[name] = getattr(target, name)
         elif command.operation in ("define_node", "remove_node"):
             nodes = current.graph.nodes if current.graph else []
@@ -613,7 +693,10 @@ class ProjectService:
                 nodes = upsert(nodes, args, "node_id")
             else:
                 nodes = remove(nodes, args.node_id, "node_id", "Graph node")
-            changes["graph"] = {"nodes": [n.model_dump() for n in nodes]}
+            try:
+                changes["graph"] = GenerationGraph(nodes=nodes)
+            except ValidationError as error:
+                raise DomainError("invalid_graph", validation_reasons(error)) from error
         elif command.operation == "define_outline":
             changes["outlines"] = upsert(current.outlines or [], args, "outline_id")
         elif command.operation == "remove_outline":
@@ -625,14 +708,12 @@ class ProjectService:
                 self._require_next_revision(db, project_id, args.part_id, args.revision)
                 self._require_artifacts(args)
             changes["assembly"] = edit_assembly(current.assembly or Assembly(), command)
-        if command.operation != "rollback":
-            changes["schema_version"] = max(
-                current.schema_version, OPERATIONS[command.operation][1]
-            )
-        # Outlines go in as they are: checking the lines of a stored outline again takes long.
-        fields = {**current.model_dump(exclude={"outlines"}), "outlines": current.outlines}
+        # Content goes in as it is: checking the lines of a stored outline again takes long.
+        content = {name: changes.pop(name, getattr(current, name)) for name in CONTENT}
+        fields = {**current.model_dump(exclude=set(CONTENT)), **changes, **content}
+        fields["schema_version"] = content_version(*content.values())
         try:
-            return Snapshot.model_validate({**fields, **changes, "revision": current.revision + 1})
+            return Snapshot.model_validate({**fields, "revision": current.revision + 1})
         except ValidationError as error:
             code = "invalid_outline" if command.operation == "define_outline" else "invalid_graph"
             raise DomainError(code, validation_reasons(error)) from error
@@ -745,15 +826,17 @@ class CheckedFile:
 class ArtifactStore:
     """Immutable digest-addressed bytes; transport upload is intentionally not exposed yet."""
 
-    LIMIT = 16 * 1024 * 1024
+    LIMIT = 16 * 1024 * 1024  # For new files, unless the caller allows more.
+    MAX = 64 * 1024 * 1024  # No stored file is larger.
 
     def __init__(self, root: Path):
         self.root = root.resolve()
         self.root.mkdir(parents=True, exist_ok=True)
 
-    def put(self, data: bytes) -> Artifact:
-        if len(data) > self.LIMIT:
-            raise DomainError("artifact_limit", "Prototype artifact exceeds 16 MiB")
+    def put(self, data: bytes, limit: int = LIMIT) -> Artifact:
+        limit = min(limit, self.MAX)
+        if len(data) > limit:
+            raise DomainError("artifact_limit", f"Artifact exceeds {limit // 1024**2} MiB")
         digest = hashlib.sha256(data).hexdigest()
         path = self.root / digest
         temporary = self.root / f".staging-{uuid4()}"
@@ -792,7 +875,7 @@ class ArtifactStore:
         except FileNotFoundError as error:
             raise DomainError("not_found", "Artifact does not exist", 404) from error
         try:
-            return CheckedFile(stream, artifact_id[7:], self.LIMIT)
+            return CheckedFile(stream, artifact_id[7:], self.MAX)
         except BaseException:
             stream.close()
             raise
@@ -800,7 +883,7 @@ class ArtifactStore:
     def get(self, artifact_id: str) -> bytes:
         path = self._path(artifact_id)
         try:
-            if path.stat().st_size > self.LIMIT:
+            if path.stat().st_size > self.MAX:
                 raise DomainError("artifact_limit", "Stored artifact exceeds the prototype limit")
             data = path.read_bytes()
         except FileNotFoundError as error:

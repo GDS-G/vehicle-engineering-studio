@@ -1,0 +1,55 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "Openings can be traced in the window in all six views, beside the side and plan outline. Lines in this view lists them; one is edited at a time and the others are drawn thin. Each has a name, the same editor and checks as the outlines, and is saved as a revision of its own. Openings on one side of the front, rear or plan are shown mirrored, as a build cuts them. A half in front or rear gets a warning, because the generator cannot join it yet. Front and rear hold openings only; no front or rear silhouette can be made before schema 1.6.",
+  "design_refs": [
+    "Lead, 2026-12-24: openings in the window after PR 143",
+    "Agreed with VES_Vehicle_Generator: use opening, kind decided by view and place",
+    "Schema 1.3 outlines, no contract change"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "64 unit tests."
+    },
+    {
+      "command": "npm run build && npx playwright test --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "67 browser tests on Linux, one with a real Blender export."
+    },
+    {
+      "command": "npm run native:smoke",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "The real window on Linux."
+    },
+    {
+      "command": "Real build with openings typed in the panel, generators/parent at e431a08",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "By hand: a rear side window and a door opening were cut into the body of an invented sedan. The build is not complete, because the tunnel width is unknown."
+    }
+  ],
+  "risks": [
+    "Openings from front, rear and plan made in the window were not tried in a real build.",
+    "The hints on what a build does follow today's generator and must change with it."
+  ],
+  "next_action": "Independent review and CI. Then panel lines after schema 1.6.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "e6d49f9d-aa1f-4196-aa4f-8047bd3f630a",
+  "timestamp_utc": "2026-12-24T01:47:05.641276+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "dd29d8da627b22c297c036407a62476e8f8268d0",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

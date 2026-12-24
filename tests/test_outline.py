@@ -5,13 +5,15 @@ After a wanted change of the curve, write its results again: python tests/test_o
 
 import json
 import math
+import random
+import time
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
 from ves.generators.curves import interpolate
-from ves.outline import Outline, check_line, curve, half_widths
+from ves.outline import Outline, check_line, crossing, curve, half_widths
 
 CURVES = Path(__file__).parents[1] / "fixtures/generators/invented-curves.json"
 SIDE = [[2200, 300], [2150, 700], [900, 950], [300, 1400], [-900, 1420], [-1900, 950], [-2300, 350]]
@@ -125,7 +127,7 @@ SECTION = {"view": "front", "use": "section", "closed": False, "corners": [], "x
         ({"points": SIDE[:2], "corners": []}, "three points"),
         ({"closed": False}, "are closed"),
         ({"x": 10}, "station"),
-        ({"view": "front", "closed": False}, "cannot come from"),
+        ({"use": "section", "x": 10, "closed": False}, "cannot come from"),
         ({"points": [[i * 2, i * i] for i in range(501)]}, "at most 500"),
         ({**PLAN_LINE, "points": [*PLAN[:-1], [-2300, -5]]}, "left half"),
         ({**PLAN_LINE, "points": PLAN[::-1]}, "runs rearward"),
@@ -135,6 +137,76 @@ SECTION = {"view": "front", "use": "section", "closed": False, "corners": [], "x
     ],
 )
 def test_wrong_outline_is_refused(change, message):
+    with pytest.raises(ValidationError, match=message):
+        Outline.model_validate(outline(**change))
+
+
+PICTURE = {
+    "sha256": "sha256:" + "0" * 64,
+    "view": "left",
+    "mm_per_pixel": 2.5,
+    "position_mm": [0, 800],
+}
+DOOR = [[900, 400], [900, 1000], [-100, 1000], [-100, 400]]
+HOOD = [[2100, 0], [2050, 600], [900, 700], [850, 0]]
+NOSE = [[850, 200], [900, 700], [600, 1300], [0, 1400]]
+PANEL = {"use": "panel", "corners": []}
+
+
+@pytest.mark.parametrize(
+    "change, version",
+    [
+        ({}, "1.3"),
+        ({"drawing": PICTURE}, "1.3"),
+        ({**PANEL, "points": DOOR, "closed": False}, "1.3"),
+        ({**PANEL, "points": DOOR}, "1.6"),
+        ({**PANEL, "points": DOOR, "closed": False, "panel": "front_door"}, "1.6"),
+        ({**PANEL, "points": DOOR, "closed": False, "panel": "other"}, "1.6"),
+        ({**PANEL, "view": "plan", "points": HOOD, "panel": "hood", "corners": [0, 3]}, "1.6"),
+        ({**PANEL, "view": "plan", "points": HOOD, "panel": "hood", "closed": False}, "1.6"),
+        ({"view": "front", "points": NOSE, "closed": False, "corners": []}, "1.6"),
+        ({"view": "rear", "points": NOSE, "closed": False, "corners": []}, "1.6"),
+        ({**SECTION, "points": NOSE}, "1.3"),
+        ({"drawing": {**PICTURE, "size_px": [1, 1_000_000]}}, "1.6"),
+        ({"drawing": {**PICTURE, "tilt_degrees": 0}}, "1.6"),
+        ({"drawing": {**PICTURE, "tilt_degrees": -15, "tilt_error_degrees": 0}}, "1.6"),
+    ],
+)
+def test_what_an_outline_needs_and_that_unused_fields_are_left_out(change, version):
+    made = Outline.model_validate(outline(**change))
+    assert made.version() == version
+    saved = made.model_dump(mode="json")
+    assert Outline.model_validate(saved) == made
+    assert ("panel" in saved) == ("panel" in change)
+    given = {"size_px", "tilt_degrees", "tilt_error_degrees"} & set(change.get("drawing", {}))
+    assert {k for k in saved["drawing"] or {} if k.startswith(("size", "tilt"))} == given
+
+
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        ({"panel": "hood"}, "Only an outline used as panel"),
+        ({**PANEL, "points": DOOR, "panel": "roof"}, "'other'"),
+        ({**PANEL, "points": DOOR[:2]}, "three points"),
+        (
+            {**PANEL, "points": [DOOR[0], DOOR[2], DOOR[1], DOOR[3]], "corners": [0, 1, 2, 3]},
+            "cross",
+        ),
+        ({**PANEL, "view": "plan", "points": [*HOOD[:-1], [850, -5]]}, "left half"),
+        ({**PANEL, "view": "front", "points": [[-5, 300], [700, 300], [700, 600]]}, "left half"),
+        ({"view": "front", "points": NOSE, "corners": []}, "other lines in use are open"),
+        ({"view": "rear", "points": NOSE[::-1], "closed": False, "corners": []}, "bottom to top"),
+        ({"drawing": {**PICTURE, "size_px": [0, 10]}}, "greater than or equal to 1"),
+        ({"drawing": {**PICTURE, "size_px": [10, 1_000_001]}}, "less than or equal"),
+        ({"drawing": {**PICTURE, "size_px": [10.5, 10]}}, "valid integer"),
+        ({"drawing": {**PICTURE, "size_px": [10]}}, "Field required"),
+        ({"drawing": {**PICTURE, "tilt_degrees": 15.1}}, "less than or equal to 15"),
+        ({"drawing": {**PICTURE, "tilt_degrees": -15.1}}, "greater than or equal to -15"),
+        ({"drawing": {**PICTURE, "tilt_degrees": 1, "tilt_error_degrees": -1}}, "greater than"),
+        ({"drawing": {**PICTURE, "tilt_error_degrees": 1}}, "needs tilt_degrees"),
+    ],
+)
+def test_wrong_panel_size_or_tilt_is_refused(change, message):
     with pytest.raises(ValidationError, match=message):
         Outline.model_validate(outline(**change))
 
@@ -172,6 +244,46 @@ def test_plan_with_a_flat_nose_is_accepted_and_a_wild_bulge_is_not():
     with pytest.raises(ValidationError, match="add a point there"):
         Outline.model_validate(outline(**(PLAN_LINE | {"points": wild})))
     Outline.model_validate(outline(**(PLAN_LINE | {"points": wild, "corners": [1]})))
+
+
+def test_crossings_are_found_in_lines_of_any_direction():
+    def separate(line):
+        edges = list(zip(line, line[1:], strict=False))
+
+        def turn(a, b, c):
+            return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+        return not any(
+            turn(a, b, c) * turn(a, b, d) <= 0 and turn(c, d, a) * turn(c, d, b) <= 0
+            for i, (a, b) in enumerate(edges)
+            for c, d in edges[i + 2 :]
+        )
+
+    rng, seen = random.Random(3), set()
+    for _ in range(600):
+        wide, tall = rng.choice([(1, 9), (9, 1), (4, 4)])
+        line = [(i * wide + rng.uniform(-6, 6), i * tall + rng.uniform(-6, 6)) for i in range(9)]
+        found = crossing(line, False) is not None
+        assert found != separate(line)
+        assert found == (crossing([(y, x) for x, y in line], False) is not None)
+        seen.add(found)
+    assert seen == {True, False}
+
+
+def test_upright_lines_are_checked_as_fast_as_level_ones():
+    level = [(i * 1.0, 0.0) for i in range(4000)]
+    upright = [(y, x) for x, y in level]
+
+    def seconds(line):
+        spent = []
+        for _ in range(3):
+            start = time.perf_counter()
+            assert crossing(line, False) is None
+            spent.append(time.perf_counter() - start)
+        return min(spent)
+
+    # Comparing every piece with every other would take more than a hundred times as long.
+    assert seconds(upright) < 5 * seconds(level)
 
 
 def test_smooth_line_stays_on_the_left_half():

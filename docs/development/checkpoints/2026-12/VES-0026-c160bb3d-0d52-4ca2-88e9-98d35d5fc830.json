@@ -1,0 +1,71 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Answers to the review of the panels: every panel has a part name of its own, panels drawn up to 12 mm apart share one line and narrow strips are listed, overall sizes are measured on the body together with its panels, and gaps are also measured beside the corners.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "ruff check, ruff format --check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "no findings"
+    },
+    {
+      "command": "pytest -m 'not cad' tests/generators",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "278 passed"
+    },
+    {
+      "command": "pytest -m cad tests/generators/test_panels.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Both pass. The car with doors, hood and lid first failed on the number of gap sentences (24 instead of 12), because the checks beside corners are new; the test now expects both kinds"
+    },
+    {
+      "command": "builds of the two layouts from the review",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Rear door over the wheel arch: width 1809.95 of 1810 mm. Doors 8 mm apart: gap 2.59 to 3.33 mm, after a first try with 1.99 mm"
+    },
+    {
+      "command": "pytest -m cad tests/generators, the other tests",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "14 passed"
+    }
+  ],
+  "risks": [
+    "Panels are plain outer sheets without folded edges, inner parts, hinges or seals",
+    "A project can name panels only when schema 1.6 is connected",
+    "Building the skin beforehand costs up to about 20 s"
+  ],
+  "next_action": "Review by VES_Foundation_Review, then the pillar between the doors.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "c160bb3d-0d52-4ca2-88e9-98d35d5fc830",
+  "timestamp_utc": "2026-12-24T11:13:02.064368+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "c6748ad0a3d736c5a1ae2e766a3f0b423fec58de",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/generators.md",
+    "src/ves/generators/body_shape.py",
+    "src/ves/generators/build.py",
+    "src/ves/generators/concerns.py",
+    "src/ves/generators/outlines.py",
+    "src/ves/generators/panels.py",
+    "tests/generators/test_panels.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

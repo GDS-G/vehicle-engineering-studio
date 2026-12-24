@@ -1,0 +1,37 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "The error of a place between a station and an end of a stretched picture counts from the nearer of the two, and each concern names its direction.",
+  "design_refs": [
+    "docs/runbooks/depth.md",
+    "Trial of PR 146 by the lead, 2026-12-24 01:37 UTC"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "149 passed on Linux, run in three parts"
+    }
+  ],
+  "risks": [
+    "Not tried on real art.",
+    "Without a station the middle of the vehicle counts as safe, which is only certain across it.",
+    "The error of marks and features grows in stretched pictures, so consumers see larger numbers than before."
+  ],
+  "next_action": "Repeat of the trial by the lead; independent review; then nose and tail.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "b3c0ee65-c4ba-4a57-8896-09a9a34566d7",
+  "timestamp_utc": "2026-12-24T01:41:26.110230+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "5c9dbb0e6a6f2f8fba87537dd6eec853a1791fab",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

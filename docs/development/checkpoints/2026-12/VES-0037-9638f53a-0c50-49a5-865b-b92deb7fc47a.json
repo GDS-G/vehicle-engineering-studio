@@ -1,0 +1,44 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "Guided mode for painted art, committed locally and not pushed while PR 102 is open. Rough marks are moved to the real edges, measured in each view and drawn on check pictures. Written stations correct uneven stretching. Unclear marks stay open.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md",
+    "Messages from the lead, 2026-12-23"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "38 passed, run as two files in parallel"
+    },
+    {
+      "command": "Random invented layouts painted softly at 985 pixels, twelve of them not used for tuning",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Holdout: rough marks 59 of 66 heights, corrected marks 66 of 66, largest error 3.0 mm (2.5 pixels). Tuning layouts: 2 of 70 rough marks were about 20 mm off, none after correction."
+    }
+  ],
+  "risks": [
+    "Not tried on real art yet.",
+    "Rough outlines can settle on the neighbouring line of a narrow flank; only the check picture shows it.",
+    "Outlines are less exact than heights, about 2 to 3 pixels."
+  ],
+  "next_action": "Independent review and merge of PR 102, then an own pull request for the guided mode. The lead can then try it on the real art.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "9638f53a-0c50-49a5-865b-b92deb7fc47a",
+  "timestamp_utc": "2026-12-23T17:05:21.652529+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "297df9dae80a0307cf06cb5e03e82852b751f2f3",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

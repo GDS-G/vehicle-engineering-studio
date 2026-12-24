@@ -1,0 +1,51 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Fixes from the review of PR 111. The check before a build runs before the write lock of the store, so others can save meanwhile. A refusal of the generator reaches the person with its code and message. A wrong progress report is ignored.",
+  "design_refs": [
+    "docs/adr/009-vehicle-build.md"
+  ],
+  "changed_interfaces": [
+    "The generator may refuse only with GeneratorError; vehicle-check and job submission answer 422 with its code",
+    "JobProgress: done is at most total"
+  ],
+  "tests": [
+    {
+      "command": "pytest, all test files, with Blender 4.5.9",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "818 passed, 1 skipped on Linux; the vehicle tests use a stand-in that writes small text files"
+    },
+    {
+      "command": "desktop types check, build, unit tests and browser tests",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "36 unit tests and 38 browser tests passed on Linux"
+    },
+    {
+      "command": "ruff, format, contract check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    }
+  ],
+  "risks": [
+    "Never run with the real generator: no real geometry, build time or memory is tested",
+    "Not yet verified on Windows; CI runs there"
+  ],
+  "next_action": "Read CI, then review. Then connect and measure the real generator functions from VES-0026.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "87a8b17f-bc1a-46c4-b8fe-d174fc3fbe60",
+  "timestamp_utc": "2026-12-23T18:21:26.005054+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "af6f7e3db1a844f19e52e01fa319023a24fb0329",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

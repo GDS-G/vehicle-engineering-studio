@@ -33,6 +33,8 @@ export function axisOf(direction: Vec3): { name: 'X' | 'Y' | 'Z'; sign: number }
 export type Drawing = {
   name: string;
   image: HTMLCanvasElement;
+  /** Digest of the file. It stands for the picture in the project, which never stores it. */
+  sha256: string;
   /** Size in pixels of the original file. Marks use these pixels, from the top left. */
   width: number;
   height: number;
@@ -70,6 +72,45 @@ export function toPixel(d: Sheet, [r, u]: Point): Point {
   ];
 }
 
+/** A part of a fixed view, in millimetres right and up. */
+export type Frame = { low: Point; high: Point };
+
+/** What a picture of a place shows: its box with some room around it, in the shape of the picture. */
+export function frameOf(view: FixedView, box: number[], shape: number): { box: Frame; frame: Frame } {
+  const ends = [box.slice(0, 3), box.slice(3)].map((p) => flatten(view, p as Vec3));
+  return around(ends[0], ends[1], shape, 200);
+}
+/** The same for a part of the drawing, given as left, top, right and bottom in its file. Its scale does not matter. */
+export function framePixels(d: Drawing, [left, top, right, bottom]: number[], shape: number): { sheet: Drawing; box: Frame; frame: Frame } {
+  const sheet: Drawing = { ...d, scale: 1, at: [0, 0] };
+  return { sheet, ...around(toPlane(sheet, [left, top]), toPlane(sheet, [right, bottom]), shape, 40) };
+}
+function around(a: Point, b: Point, shape: number, least: number): { box: Frame; frame: Frame } {
+  const low = [0, 1].map((i) => Math.min(a[i], b[i])) as Point;
+  const high = [0, 1].map((i) => Math.max(a[i], b[i])) as Point;
+  const [wide, tall] = [high[0] - low[0], high[1] - low[1]];
+  const room = Math.max(wide, tall, least) * 0.25;
+  const height = Math.max(tall + 2 * room, (wide + 2 * room) / shape);
+  const [x, y] = [(low[0] + high[0]) / 2, (low[1] + high[1]) / 2];
+  const half = [(height * shape) / 2, height / 2];
+  return { box: { low, high }, frame: { low: [x - half[0], y - half[1]], high: [x + half[0], y + half[1]] } };
+}
+
+/** Draw the part of a drawing that a frame covers. */
+export function cutOut(d: Sheet & Pick<Drawing, 'image'>, { low, high }: Frame, into: HTMLCanvasElement) {
+  const ink = into.getContext('2d')!;
+  const place = (pixel: Point): Point => {
+    const [r, u] = toPlane(d, pixel);
+    return [((r - low[0]) / (high[0] - low[0])) * into.width, ((high[1] - u) / (high[1] - low[1])) * into.height];
+  };
+  const [o, x, y] = [place([0, 0]), place([d.width, 0]), place([0, d.height])];
+  const { width, height } = d.image;
+  ink.save();
+  ink.setTransform((x[0] - o[0]) / width, (x[1] - o[1]) / width, (y[0] - o[0]) / height, (y[1] - o[1]) / height, ...o);
+  ink.drawImage(d.image, 0, 0);
+  ink.restore();
+}
+
 /** Move the picture so that point A sits at the given place. */
 export function placeA(d: Drawing, target: Point): Drawing {
   const now = toPlane(d, d.marks[0]);
@@ -98,7 +139,10 @@ const LARGEST = 8192; // Bigger textures fail on some graphics cards.
 
 /** Read a picture inside this window. Nothing is sent anywhere. */
 export async function readDrawing(file: File, box: { low: Point; high: Point } | null): Promise<Drawing> {
-  const picture = await createImageBitmap(file);
+  const [picture, digest] = await Promise.all([
+    createImageBitmap(file),
+    file.arrayBuffer().then((bytes) => crypto.subtle.digest('SHA-256', bytes)),
+  ]);
   const { width, height } = picture;
   const shrink = Math.min(1, LARGEST / Math.max(width, height));
   const image = document.createElement('canvas');
@@ -112,6 +156,7 @@ export async function readDrawing(file: File, box: { low: Point; high: Point } |
   return {
     name: file.name,
     image,
+    sha256: `sha256:${Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')}`,
     width,
     height,
     turns: 0,

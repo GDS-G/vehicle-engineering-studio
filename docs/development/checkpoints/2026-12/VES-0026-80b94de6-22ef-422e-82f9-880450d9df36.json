@@ -1,0 +1,58 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Review fixes for PR 144. G144-3: the heights of the width sections are chosen from every station of the body, no longer only from the drawn sections; the largest error fell from 13 to 4 mm in the calculation. The finished body is now also compared with the planned width between the sections, with or without a front view. G144-2: front and rear drawing are compared as lines, so few clicked points give no false concern. G144-1: a front drawing that starts on the ground no longer ends planning and keeps its heights.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/generators tests/test_outline.py -m \"not cad\"",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "282 passed on Linux"
+    },
+    {
+      "command": "build of the invented car with sections and a matching front silhouette",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Largest distance to the front outline 1.4 mm, was 15.2; planned width between sections at 265 places at most 4.0 mm. Built from a local commit that also held two later changes to openings"
+    },
+    {
+      "command": "build of invented cars clicked with few points, code of ddde571 with kernel commit 723debc",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "The own 15-point car, dp_30_n_3, dp_15_n_3 and hand15 pass every check. dp_20_n_3 has no body: its volume differs by 0.1% after reading the file back"
+    }
+  ],
+  "risks": [
+    "Needs PR 140 (K127-6) in the parent before CI can be green",
+    "CAD tests of this head with the kernel fix were still running when this was written",
+    "Not run on Windows before CI"
+  ],
+  "next_action": "Kernel fix by VES_CAD_Kernel, repeat of the CAD builds, review by VES_Foundation_Review. Then tilt of the side view, trunk opening, and parts that must touch.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "80b94de6-22ef-422e-82f9-880450d9df36",
+  "timestamp_utc": "2026-12-24T02:02:45.337711+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "ddde571e0e987b98cc7786afe094c5fe8acd1b91",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/generators.md",
+    "src/ves/generators/concerns.py",
+    "src/ves/generators/fit.py",
+    "src/ves/generators/outlines.py",
+    "tests/generators/test_concerns.py",
+    "tests/generators/test_plan.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -86,6 +86,44 @@ def through(knots: Iterable[Knot]) -> Curve:
     return curve
 
 
+def spline(xs: Sequence[float], ys: Sequence[float], flat: bool = False) -> Curve:
+    """Cubic spline, straight on beyond its ends. Flat ends are what a smooth loft makes."""
+    last = len(xs) - 1
+    gaps = [b - a for a, b in zip(xs, xs[1:], strict=False)]
+    rise = [(b - a) / h for a, b, h in zip(ys, ys[1:], gaps, strict=False)]
+    # One row (below, middle, above, right side) for the curvature at each point.
+    rows = [(0.0, 2 * gaps[0], gaps[0], 6 * rise[0]) if flat else (0.0, 1.0, 0.0, 0.0)]
+    for i in range(1, last):
+        turn = 6 * (rise[i] - rise[i - 1])
+        rows.append((gaps[i - 1], 2 * (gaps[i - 1] + gaps[i]), gaps[i], turn))
+    rows.append((gaps[-1], 2 * gaps[-1], 0.0, -6 * rise[-1]) if flat else (0.0, 1.0, 0.0, 0.0))
+    share, value = [], []
+    for i, (below, middle, above, right) in enumerate(rows):
+        pivot = middle - (below * share[i - 1] if i else 0.0)
+        share.append(above / pivot)
+        value.append((right - (below * value[i - 1] if i else 0.0)) / pivot)
+    bend = [0.0] * last + [value[last]]
+    for i in range(last - 1, -1, -1):
+        bend[i] = value[i] - share[i] * bend[i + 1]
+    start = rise[0] - gaps[0] * (2 * bend[0] + bend[1]) / 6
+    end = rise[-1] + gaps[-1] * (bend[-2] + 2 * bend[-1]) / 6
+
+    def curve(x: float) -> float:
+        if x <= xs[0]:
+            return ys[0] + start * (x - xs[0])
+        if x >= xs[-1]:
+            return ys[-1] + end * (x - xs[-1])
+        i = bisect_right(xs, x) - 1
+        h, a, b = gaps[i], xs[i + 1] - x, x - xs[i]
+        return (
+            (bend[i] * a**3 + bend[i + 1] * b**3) / (6 * h)
+            + (ys[i] / h - bend[i] * h / 6) * a
+            + (ys[i + 1] / h - bend[i + 1] * h / 6) * b
+        )
+
+    return curve
+
+
 def spread(start: float, end: float, spacing: float, least: int, most: int) -> list[float]:
     """Evenly spaced stations including both ends. Uneven ones make a smooth loft overshoot."""
     count = min(max(math.ceil(abs(end - start) / spacing) + 1, least), most)
@@ -174,3 +212,119 @@ def corners(
         if all(math.dist(ring[i], ring[j]) >= reach for j in found):
             found.append(i)
     return sorted(found)
+
+
+def _end_slope(at: Sequence[float], v: Sequence[float]) -> float:
+    """Slope at the first of three or four places, of the polynomial through all of them."""
+    table, slope, factor = list(v), 0.0, 1.0
+    for order in range(1, len(at)):
+        table = [(table[i + 1] - table[i]) / (at[i + order] - at[i]) for i in range(len(table) - 1)]
+        slope += factor * table[0]
+        factor *= at[0] - at[order]
+    return slope
+
+
+def built_line(points: Sequence[tuple[float, float]], parts: int = 8) -> list[tuple[float, float]]:
+    """Close-set points on the spline that the CAD kernel makes through these points.
+
+    `ves.outline.chords` is the line of the drawing window. Through few points far apart the two
+    differ by up to a few millimetres, so sizes of the finished body are predicted with this one.
+    """
+    count = len(points)
+    if count < 3:
+        return list(points)
+    at = [0.0]
+    for a, b in zip(points, points[1:], strict=False):
+        at.append(at[-1] + math.dist(a, b))
+    h = [b - a for a, b in zip(at, at[1:], strict=False)]
+    near = min(count, 4)
+    columns = []
+    for axis in (0, 1):
+        v = [p[axis] for p in points]
+        first = _end_slope(at[:near], v[:near])
+        last = _end_slope(at[: -near - 1 : -1], v[: -near - 1 : -1])
+        # Equal second derivatives on both sides of each inner point, solved from front to back.
+        slopes, share = [first], [0.0]
+        for i in range(1, count - 1):
+            right = 3 * (h[i] * (v[i] - v[i - 1]) / h[i - 1] + h[i - 1] * (v[i + 1] - v[i]) / h[i])
+            whole = 2 * (h[i - 1] + h[i]) - h[i] * share[-1]
+            share.append(h[i - 1] / whole)
+            slopes.append((right - h[i] * slopes[-1]) / whole)
+        slopes.append(last)
+        for i in range(count - 2, 0, -1):
+            slopes[i] -= share[i] * slopes[i + 1]
+        column = [
+            hermite(
+                at[i] + h[i] * part / parts, at[i], at[i + 1], v[i], v[i + 1], *slopes[i : i + 2]
+            )[0]
+            for i in range(count - 1)
+            for part in range(parts)
+        ]
+        columns.append([*column, v[-1]])
+    return list(zip(*columns, strict=True))
+
+
+def _solved(
+    rows: list[list[float]], values: list[tuple[float, float]]
+) -> list[tuple[float, float]]:
+    """Solves a symmetric band matrix. `rows` holds the diagonal and what follows it in each row."""
+    rows, found = [list(r) for r in rows], [list(v) for v in values]
+    count, band = len(rows), len(rows[0])
+    for i in range(count):
+        for k in range(1, min(band, count - i)):
+            share = rows[i][k] / rows[i][0]
+            for m in range(k, band):
+                rows[i + k][m - k] -= share * rows[i][m]
+            for axis in (0, 1):
+                found[i + k][axis] -= share * found[i][axis]
+    for i in reversed(range(count)):
+        for axis in (0, 1):
+            known = sum(rows[i][k] * found[i + k][axis] for k in range(1, min(band, count - i)))
+            found[i][axis] = (found[i][axis] - known) / rows[i][0]
+    return [tuple(v) for v in found]
+
+
+FAIR_MM = 25.0  # Between the places at which a line is made fair.
+FAIR = 1e3  # Takes away waves shorter than about 400 mm.
+
+
+def fair(points: Sequence[tuple[float, float]], limit: float) -> list[tuple[float, float]]:
+    """An open line without small waves: its bend changes as evenly as it can within `limit` mm.
+
+    Both ends stay, and there are as many points as before. A place that would move further, in a
+    tight bend, is held closer to the line, and the rest still becomes smooth.
+    """
+    along = [0.0]
+    for a, b in zip(points, points[1:], strict=False):
+        along.append(along[-1] + math.dist(a, b))
+    size = along[-1]
+    count = max(round(size / FAIR_MM), len(points) - 1) + 1
+    if len(points) < 4 or count < 5:
+        return list(points)
+    at = [size * i / (count - 1) for i in range(count)]
+    line = [tuple(interpolate(along, [p[axis] for p in points], t) for axis in (0, 1)) for t in at]
+    hold = [1e9 if i in (0, count - 1) else 1.0 for i in range(count)]
+    moves = [(0.0, 0.0)] * count
+    for _ in range(40):
+        rows = [[w, 0.0, 0.0, 0.0] for w in hold]
+        for i in range(count - 3):
+            for j, a in enumerate((-1, 3, -3, 1)):
+                for k, b in enumerate((-1, 3, -3, 1)[j:]):
+                    rows[i + j][k] += FAIR * a * b
+        smooth = _solved(rows, [(w * p[0], w * p[1]) for w, p in zip(hold, line, strict=True)])
+        moves = [(q[0] - p[0], q[1] - p[1]) for p, q in zip(line, smooth, strict=True)]
+        far = [math.hypot(*m) for m in moves]
+        if max(far) <= limit:
+            break
+        hold = [
+            w * 1.5 * (off / limit) ** 2 if off > limit else w
+            for w, off in zip(hold, far, strict=True)
+        ]
+    else:
+        return list(points)
+    moves[0] = moves[-1] = (0.0, 0.0)
+    dx, dy = zip(*moves, strict=True)
+    return [
+        (p[0] + interpolate(at, dx, t), p[1] + interpolate(at, dy, t))
+        for p, t in zip(points, along, strict=True)
+    ]

@@ -1,0 +1,37 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Lines on the nose and tail get a place in three directions from the outer edges of the side view and the top view together, with an error that grows at a corner. A depth from one of them alone is a concern.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "156 passed on Linux, run in three parts"
+    }
+  ],
+  "risks": [
+    "Not tried on real art.",
+    "Two views do not show how a surface runs at a corner; the error is an estimate.",
+    "Mirrors or other parts that stick out must not be the marked outer edge."
+  ],
+  "next_action": "Independent review; trial by the lead on nose and tail; then the smoothness rule for closed outlines.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "15e656f2-1623-4bb3-bb38-0ce407bb3c46",
+  "timestamp_utc": "2026-12-24T02:45:46.029661+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "4e873fd2dbc47f2cc6e55cd175aac05a5067cad1",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

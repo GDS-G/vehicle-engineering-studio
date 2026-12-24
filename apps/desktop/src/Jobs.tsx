@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, type ApiError, type JobData, type Part } from './api';
 import { EMPTY, when } from './model';
+import type { BuildState } from './useBuild';
 import { canShow, type ExportState } from './useExport';
 import { longerLimit, OFFERED, type JobFormState, type Offered } from './useJobs';
 import { usePolled } from './usePolled';
@@ -46,11 +47,12 @@ function jobResult(job: JobData) {
     .join('. ');
 }
 
-export function Jobs({ state, form, onPlaced, exports }: {
+export function Jobs({ state, form, onPlaced, exports, files }: {
   state: ProjectState;
   form: JobFormState;
   onPlaced: () => void;
   exports: ExportState;
+  files: Pick<BuildState, 'saveFile' | 'saving'>;
 }) {
   const { project } = state.latest!;
   const { refresh } = state;
@@ -144,7 +146,25 @@ export function Jobs({ state, form, onPlaced, exports }: {
                   <td className="num nowrap">
                     {job.attempts} of {job.max_attempts}
                   </td>
-                  <td className="result">{jobResult(job)}</td>
+                  <td className="result">
+                    {jobResult(job)}
+                    {job.artifacts.length > 0 && (
+                      <details>
+                        <summary>
+                          Save files<span className="sr"> of the job from {when(job.created_at)}</span>
+                        </summary>
+                        <ul>
+                          {job.artifacts.map(({ name }) => (
+                            <li key={name}>
+                              <button className="link" disabled={files.saving !== null} onClick={() => void files.saveFile(job, name)}>
+                                {files.saving === `${job.job_id}/${name}` ? 'Saving' : 'Save'} {name}
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    )}
+                  </td>
                   <td className="num nowrap">
                     {active(job) && !job.cancel_requested && (
                       <button className="link" onClick={() => void cancel(job)}>

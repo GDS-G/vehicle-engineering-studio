@@ -1,7 +1,8 @@
 """Importer for the CommonWorlds blueprint and chassis outline files.
 
 Source axes: origin on the ground below the front axle, X rearward, Y left, Z up. The change to
-VES axes, x = -x_source, happens here and nowhere else. The result is always `preliminary_test`.
+the axes of the blueprint, x = -x_source with the same origin, happens here and nowhere else. The
+result is always `preliminary_test`.
 """
 
 from __future__ import annotations

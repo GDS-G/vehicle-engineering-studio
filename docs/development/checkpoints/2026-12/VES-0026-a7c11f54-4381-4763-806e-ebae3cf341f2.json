@@ -1,0 +1,73 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Next part after PR 123: the front view shapes and checks the body, sections above the belt keep their drawn width, a list of places to look at (concerns), assumed floor tunnel and ladder frame, outlines clicked with few points built as the line of the drawing window (G123-7, G123-8), frame rails ahead of slanting bumpers, a 3D view within 1 mm of the surface, and a second look for overlaps that the kernel misses.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest -m \"not cad\"",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "884 passed, 6 skipped on Linux with the parent 84718eb merged"
+    },
+    {
+      "command": "pytest tests/generators -m cad, with the unmerged kernel commit a81eb6e of PR 140",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "10 passed when this was written, run not finished. test_car_from_outlines_clicked_by_hand_is_built fails: the kernel refuses a correct body at 1 of 2388 points beside an edge (K127-6). Kept as it is; waits for VES_CAD_Kernel"
+    },
+    {
+      "command": "build of four invented cars clicked without corners, same kernel commit",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "dp_15_n_3 and hand15 pass every check; dp_30_n_3 failed only a control of the overlap measurement, changed since; dp_20_n_3 has no body, volume_relative deviates by 0.00105 after writing and reading the file"
+    }
+  ],
+  "risks": [
+    "Needs the kernel fix for K127-6 before CI can be green",
+    "Doors, hood, glass and other panels are not separate parts yet",
+    "Not run on Windows before CI"
+  ],
+  "next_action": "Kernel fix by VES_CAD_Kernel, repeat of the CAD builds, review by VES_Foundation_Review. Then tilt of the side view, trunk opening, and parts that must touch.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a7c11f54-4381-4763-806e-ebae3cf341f2",
+  "timestamp_utc": "2026-12-24T01:27:35.230624+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "84718eb6806f3070e8f5f4025495967afa769136",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/generators.md",
+    "fixtures/generators/invented-traced-sedan.json",
+    "src/ves/generators/blueprint.py",
+    "src/ves/generators/body.py",
+    "src/ves/generators/build.py",
+    "src/ves/generators/concerns.py",
+    "src/ves/generators/export.py",
+    "src/ves/generators/fit.py",
+    "src/ves/generators/frame.py",
+    "src/ves/generators/ladder.py",
+    "src/ves/generators/measure.py",
+    "src/ves/generators/outlines.py",
+    "src/ves/generators/vehicle.py",
+    "src/ves/outline.py",
+    "tests/generators/test_blueprint.py",
+    "tests/generators/test_concerns.py",
+    "tests/generators/test_export.py",
+    "tests/generators/test_fit.py",
+    "tests/generators/test_plan.py",
+    "tests/generators/test_vehicle.py",
+    "tests/test_outline.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

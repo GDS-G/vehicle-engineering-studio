@@ -1,0 +1,49 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "PR #208 after the first review: R208-1 to R208-5 are fixed at 6123299. A damaged key of a rule row leaves out every entry that the row names; an empty project ID is refused; an AI client stops at 100 open proposals and new entries leave room for a person; a backup with rules is not restored into a Git checkout; a busy store does not stop the start.",
+  "design_refs": [
+    "docs/adr/009-vehicle-build.md",
+    "docs/adr/011-kept-drawings.md",
+    "docs/adr/012-build-rules.md",
+    "docs/runbooks/operators.md"
+  ],
+  "changed_interfaces": [
+    "Error rules_full when an AI client has 100 open proposals or a list holds 4000 versions",
+    "delete_unused_drawings refuses an empty project ID",
+    "restore refuses a backup with build rules inside a Git checkout"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/test_drawings.py tests/test_rule_store.py tests/test_backup.py tests/test_adapters.py tests/test_jobs.py tests/test_core.py tests/test_vehicle_job.py tests/buildrules",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux: 397 passed, and one more test added afterwards passed"
+    },
+    {
+      "command": "Each fix taken out once, with the affected tests",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "A test failed each time; one gap found on the way got its own test"
+    }
+  ],
+  "risks": [
+    "Not yet run on Windows at this head",
+    "Damage that leaves a row readable and consistent is not noticed, nor a row that is gone without a trace"
+  ],
+  "next_action": "Retest by the reviewer and CI of the new head of PR #208.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "2cf12170-516e-4613-9576-5782533f1f0b",
+  "timestamp_utc": "2026-12-24T19:13:22.526185+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "61232992d480f5abf7f64c5303ea21d294eaea04",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

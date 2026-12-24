@@ -1,0 +1,49 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "The Build tab: quick check with a jump to each input, start and cancel, the list of parts with their checks, the difference per view, saving files, and the built parts in the view marked PRELIMINARY TEST. The time limit of a job starts at the one its type reports.",
+  "design_refs": [
+    "Lead, 2026-12-23: the result is a list of parts with their own results; a build with failed checks still delivers its files, clearly marked",
+    "Agreement with VES-0036 on the job, its report and the quick check"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "54 unit tests, five new."
+    },
+    {
+      "command": "npm run build && npx playwright test --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "60 browser tests on Linux on the merged parent d523b3a, five new, one with a real Blender export."
+    },
+    {
+      "command": "cargo test --target-dir target/window-test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Five Rust tests for the command that saves a job file; also tried in the real window on Linux."
+    }
+  ],
+  "risks": [
+    "Tested only against invented answers. The service cannot build a vehicle yet, and the tab says so.",
+    "The Build tab was not tried in the real desktop window or on Windows.",
+    "CI has not run on this change yet."
+  ],
+  "next_action": "Independent review. The lead merges after claude/desktop/parent has gone to main. Then try the tab against the service of VES-0036.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a83a273a-f0a7-440d-a344-88e404fddedb",
+  "timestamp_utc": "2026-12-23T17:44:12.392106+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "65966909f447b9f537cd5290330b90f04aa04b52",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "Main 6c078b83953761cf7dabe38e0c7206253b264347 (PR 160) is merged into claude/tooling/parent.",
+    "No other change to the register or the guides since PR 161 was reviewed."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 6c078b83953761cf7dabe38e0c7206253b264347",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "The outline files stay lent to VES-0036 until schema 1.6 is merged."
+  ],
+  "next_action": "Merge PR 161 when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "c73a103d-03b3-44ea-ad30-c6722f1bd8d2",
+  "timestamp_utc": "2026-12-24T05:25:52.794897+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "c18db595eeff2837840779fac5b3d236955df32b",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

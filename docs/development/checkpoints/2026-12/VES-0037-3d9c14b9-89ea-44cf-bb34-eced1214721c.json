@@ -1,0 +1,48 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "A step or ridge marked in a rear view no longer ends the whole request when nothing tells of a shift. The runbook says that perspective is not covered and how to mark details in such a picture.",
+  "design_refs": [
+    "docs/runbooks/depth.md",
+    "Review of PR 131, findings G131-1 and G131-2, 2026-12-23 23:19 UTC"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "135 passed on Linux, run in three parts"
+    },
+    {
+      "command": "New tests with a step and a ridge in the rear view, on the code of 17bad5a",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "4 of 8 end with the reported ValidationError; all 8 pass now"
+    },
+    {
+      "command": "Calculated perspective, camera 12 m away, 4 and 6 details",
+      "result": "fail",
+      "exit_code": 0,
+      "evidence": "Spread over the vehicle: errors up to 5 times the stated ones for 95 percent of heights; within 0.6 m: 1.2 to 1.5 times"
+    }
+  ],
+  "risks": [
+    "Perspective is not recognised; only the runbook warns.",
+    "Not tried on real art."
+  ],
+  "next_action": "Second look by the reviewer at PR 131; then the lead repeats the real side and rear views.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "3d9c14b9-89ea-44cf-bb34-eced1214721c",
+  "timestamp_utc": "2026-12-23T23:24:32.510135+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "9f28f398296533918cfcb7cba1d9b331b1b6cc70",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

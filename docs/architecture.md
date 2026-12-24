@@ -6,7 +6,7 @@ not implemented services. See ADR-005.
 
 | Module | Responsibility | Current boundary |
 | --- | --- | --- |
-| contracts.py | Pydantic schemas 1.0 to 1.3, UUIDs, dimensions/unknowns, typed commands, jobs, graph records and traced outlines | Passenger-car planning, assembly and generation records |
+| contracts.py | Pydantic schemas 1.0 to 1.5, UUIDs, dimensions/unknowns, typed commands, jobs, graph records and traced outlines | Passenger-car planning, assembly and generation records |
 | assembly.py | Parts, sockets, materials, instances, joints, mates and rest-pose socket findings | Records and checks only; it does not build geometry |
 | service.py / ProjectService | SQLite WAL, serialized writes, immutable revision snapshots, receipts | One local OS user; no multi-user ACL |
 | graph.py | Generation graph, build order and derived dirty state | Records what must be rebuilt; it does not build |

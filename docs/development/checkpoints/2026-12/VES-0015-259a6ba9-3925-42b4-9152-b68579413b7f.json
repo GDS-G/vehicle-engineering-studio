@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0015",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "PR 115 is merged into claude/core/parent as 1d51b37865e11e683a8bde82167ecfe74be51bc3.",
+    "The vehicle-build job with its check before a build, progress and error answers (#107, #111, #115). It stays unavailable until ves.generators.vehicle exists."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 2d52a45f51521edd34de3480e4535aff1f48e264",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "No real vehicle has been built through the job yet, because the generator functions are still to come."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "259a6ba9-3925-42b4-9152-b68579413b7f",
+  "timestamp_utc": "2026-12-23T19:02:08.240155+00:00",
+  "branch": "claude/core/parent",
+  "source_sha": "fd551638cb84f88b9e32166832c01142d964f3cd",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -1,0 +1,52 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Storage of build rules and accepted deviations, severity and direct reading of quality concerns, and access to kept drawings and rules over REST, MCP and command line. The contract snapshot is regenerated once. The job that checks a finished build against the rules follows as its own pull request.",
+  "design_refs": [
+    "docs/adr/009-vehicle-build.md",
+    "docs/adr/011-kept-drawings.md",
+    "docs/adr/012-build-rules.md",
+    "docs/runbooks/operators.md"
+  ],
+  "changed_interfaces": [
+    "REST /v1/settings, /v1/storage, drawings, drawing-views, drawing-access and unused-drawings of a project, /v1/build-rules, deviations of a project, /v1/jobs/{id}/concerns",
+    "MCP tools for drawings, disk space, settings, build rules and concerns",
+    "ves build-rules, propose-build-rule, deviations, storage, settings, drawings, delete-drawing, delete-unused-drawings, concerns",
+    "VehicleConcern has severity, outline and conflict; VehicleItem has id",
+    "New table build_rules; older builds ignore it"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/test_drawings.py tests/test_rule_store.py tests/test_adapters.py tests/test_vehicle_job.py tests/test_backup.py tests/test_jobs.py tests/test_core.py tests/buildrules",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux: 379 passed on the merge with claude/core/parent 9b9bae0"
+    },
+    {
+      "command": "npm run types:check, npm run build, npm test and playwright test in apps/desktop",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "65 unit tests; 67 browser tests passed and 1 skipped at 40127e8"
+    }
+  ],
+  "risks": [
+    "Not yet run on Windows",
+    "The window does not use the new routes yet; that is VES_Desktop_Studio's part",
+    "Whoever holds the REST token counts as a person"
+  ],
+  "next_action": "Independent review and CI. Then the job that checks a build against the rules, after PR #199.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "82303f03-b111-48dd-b448-c44ab3342bc7",
+  "timestamp_utc": "2026-12-24T18:58:58.803988+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "2b30a6f45fa37591d1d195d6e0ef822bd3a6c9a8",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
