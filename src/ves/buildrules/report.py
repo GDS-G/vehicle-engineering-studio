@@ -112,10 +112,10 @@ def said(finding: Finding, parts: Sequence[CheckedPart]) -> dict:
     kept |= {"at_mm": finding.at_mm, "words": None, "sha256": []}
     if finding.value is None:
         kept["words"] = finding.reason
-        if finding.at_mm is None:
-            # Nothing says where the fault is, so only the same files can have the same one.
-            own = [p.sha256 for p in parts if not finding.parts or p.name in finding.parts]
-            kept["sha256"] = sorted(own)
+    if finding.at_mm is None and None in (finding.value, finding.place):
+        # Nothing says where the fault is, so only the same files can have the same one.
+        own = [p.sha256 for p in parts if not finding.parts or p.name in finding.parts]
+        kept["sha256"] = sorted(own)
     return kept
 
 

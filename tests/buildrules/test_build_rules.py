@@ -307,6 +307,17 @@ def test_a_fault_without_a_value_is_covered_only_if_it_is_the_same():
         assert (found.accepted is not None) == covered
 
 
+def test_a_value_without_a_place_is_covered_only_in_the_same_files():
+    def shared(value):
+        return Finding(status="not_met", parts=["hood", "body"], value=value, unit="mm3", limit=10)
+
+    book, _ = accepted(Book(), rule_id="S5", **said(shared(500), PARTS))
+    changed = [part("hood"), part("body", "2")]
+    for parts, value, covered in ((PARTS, 499, True), (PARTS, 501, False), (changed, 499, False)):
+        found = report(book, shared(value), rule_id="S5", parts=parts)[0].findings[0]
+        assert (found.accepted is not None) == covered
+
+
 def test_a_status_follows_from_the_value():
     for value, limit, worse, status in (
         (500, 10, "higher", "met"), (5, 10, "higher", "not_met"),
