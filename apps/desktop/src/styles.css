@@ -74,6 +74,15 @@ input::placeholder { color: #6a7579; }
 .field-row { display: flex; gap: 8px; }
 .field-row input { flex: 1; }
 .browser .form-error { min-height: 20px; margin-top: 8px; }
+.kept { margin-top: 28px; }
+.kept summary { cursor: pointer; font-weight: 600; }
+.kept .notice p { margin-bottom: 8px; }
+.kept > p, .kept > button, .kept > .notice { margin: 10px 0; }
+.kept ul { margin: 0; padding: 0; list-style: none; }
+.kept li { display: grid; grid-template-columns: 1fr auto auto; gap: 6px 14px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.kept li > div:first-child { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.kept li .notice { grid-column: 1 / -1; }
+.kept .notice button + button { margin-left: 8px; }
 .browser td, .browser th { padding: 7px 10px; }
 
 table.grid { width: 100%; border-collapse: collapse; }
