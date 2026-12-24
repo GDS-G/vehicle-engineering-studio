@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api, type ApiError } from './api';
+import { BuildRules } from './BuildRules';
 import type { ProjectSummary } from './contracts.gen';
 import { FirstSteps } from './FirstSteps';
 import { KeptFiles } from './KeptFiles';
@@ -163,6 +164,7 @@ export function ProjectBrowser({ onOpen }: { onOpen: (id: string) => void }) {
           Show more ({found.length - count} left)
         </button>
       )}
+      <BuildRules />
       <KeptFiles />
       <Settings />
     </main>

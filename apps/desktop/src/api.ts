@@ -3,9 +3,16 @@
 import { specVersion } from './model';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import type {
+  AcceptDeviation,
+  ActivityList,
   Assembly,
+  BuildRules,
+  BuildRulesReport,
+  ChangeRule,
   Command,
   CommandResult,
+  Deviation,
+  Deviations,
   DrawingDeleted,
   DrawingList,
   Finding,
@@ -29,8 +36,12 @@ import type {
   PlaceDrawing,
   PlacedDrawing,
   ProjectSummary,
+  ProposeRule,
   RevisionSummary,
+  Rule,
+  RuleFindings,
   SetSettings,
+  SettleDeviation,
   Settings,
   Snapshot,
   Storage,
@@ -246,6 +257,7 @@ export const api = {
   settings: () => request<Settings>('GET', '/v1/settings'),
   changeSettings: (change: SetSettings) => request<Settings>('PUT', '/v1/settings', change),
   storage: () => request<Storage>('GET', '/v1/storage'),
+  activity: (limit: number) => request<ActivityList>('GET', `/v1/activity?limit=${limit}`),
   /** What the project keeps, and which drawing lies in which view. */
   drawings: (id: string) => request<DrawingList>('GET', `/v1/projects/${id}/drawings`),
   keepDrawing,
@@ -260,6 +272,20 @@ export const api = {
     request<DrawingList>('DELETE', `/v1/projects/${id}/drawing-views/${view}?expected_version=${version}`),
   shareDrawings: (id: string, aiMaySee: boolean) =>
     request<DrawingList>('PUT', `/v1/projects/${id}/drawing-access`, { ai_may_see: aiMaySee }),
+  buildRules: () => request<BuildRules>('GET', '/v1/build-rules'),
+  addRule: (rule: ProposeRule) => request<Rule>('POST', '/v1/build-rules', rule),
+  changeRule: (id: string, rule: ChangeRule) => request<Rule>('PUT', `/v1/build-rules/${id}`, rule),
+  /** version is the one that the person has read. */
+  settleRule: (id: string, how: 'confirm' | 'withdraw', version: number, key: string) =>
+    request<Rule>('POST', `/v1/build-rules/${id}/${how}`, { expected_version: version, idempotency_key: key }),
+  /** What a build-rules-check job found, rule by rule, and the places of one rule. */
+  rulesReport: (jobId: string) => request<BuildRulesReport>('GET', `/v1/jobs/${jobId}/build-rules`),
+  ruleFindings: (jobId: string, rule: string, limit: number) =>
+    request<RuleFindings>('GET', `/v1/jobs/${jobId}/build-rules/${rule}?limit=${limit}`),
+  deviations: (id: string) => request<Deviations>('GET', `/v1/projects/${id}/deviations`),
+  acceptDeviation: (id: string, change: AcceptDeviation) => request<Deviation>('POST', `/v1/projects/${id}/deviations`, change),
+  settleDeviation: (id: string, deviation: string, change: SettleDeviation) =>
+    request<Deviation>('POST', `/v1/projects/${id}/deviations/${deviation}/settle`, change),
   cancelJob: (jobId: string) => request<JobData>('POST', `/v1/jobs/${jobId}/cancel`),
   submit: (command: Command) =>
     request<{ new_revision: CommandResult['new_revision'] }>('POST', `/v1/projects/${command.project_id}/commands`, command),
