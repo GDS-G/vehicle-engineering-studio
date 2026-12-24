@@ -7,7 +7,9 @@ that the drawing and the model can be shown there side by side.
 import math
 from collections.abc import Iterable
 
+from .fit import FRONT
 from .outlines import OUTLINE_CLOSE_MM, PLANNED, _nearest, section_line, wall
+from .tilt import UNSURE_MM
 
 Box = list[float]
 AROUND_MM = 150.0  # Shown to each side of a single place.
@@ -162,15 +164,18 @@ def _moved(made, whole: Box | None) -> list[dict]:
             "underside": [x0, y0, z0, x1, y1, (z0 + z1) / 2],
         }.get(m.place, whole)
         size = m.size.replace("_", " ")
+        written = m.size != FRONT
         found.append(
             _concern(
                 f"moved-{m.outline}-{m.place.replace(' ', '-')}",
                 "unclear",
                 "drawing_against_size",
-                f"The {m.view} drawing and the written {size} disagree",
+                f"The {m.view} drawing and the {'written ' if written else ''}{size} disagree",
                 part="body",
-                unclear=f"The {m.place} is drawn {abs(off):.0f} mm away from the written size",
-                assumed="The written size counts, and the drawn line was moved to it",
+                unclear=f"The {m.place} is drawn {abs(off):.0f} mm away from the "
+                f"{'written size' if written else 'height in the front view'}",
+                assumed=f"The {'written size' if written else size} counts, and the drawn line was "
+                "moved to it",
                 settle=f"A {m.view} drawing at the written size, or another {size}",
                 value=_mm(off),
                 field=f"outline:{m.view}",
@@ -180,6 +185,163 @@ def _moved(made, whole: Box | None) -> list[dict]:
             )
         )
     return found
+
+
+def _heights(made, whole: Box | None) -> list[dict]:
+    """The height of the vehicle in the side drawing against the front one, both as drawn."""
+    views = [list(made.straight.traced("silhouette", v).items()) for v in ("side", "front")]
+    if not all(views) or whole is None:
+        return []
+    (name, side), (_, front) = (lines[0] for lines in views)
+    ranges = [[p[1] for p in side.points], [p[1] for p in section_line(front)]]
+    (low, high), (front_low, front_high) = ((min(r), max(r)) for r in ranges)
+    if front_low < low / 2:  # Drawn down to the ground, so only the roof can be compared.
+        low = front_low = 0.0
+    off = (high - low) - (front_high - front_low)
+    if abs(off) <= OUTLINE_CLOSE_MM:
+        return []
+    corrected = made.tilt is not None and made.tilt.corrected
+    after = " after the correction of its tilt" if corrected else ""
+    return [
+        _concern(
+            "side-against-front",
+            "unclear",
+            "heights_disagree",
+            "The side and the front drawing show different heights",
+            part="body",
+            unclear=f"From the lowest place to the roof the side drawing shows {high - low:.0f} mm"
+            f"{after}, the front drawing {front_high - front_low:.0f} mm"
+            + ("" if corrected else ". If the side drawing looks down or up, part of it is depth"),
+            assumed="Written heights count, then the front drawing",
+            settle="Another angle of the side drawing"
+            if corrected
+            else "The angle of the side drawing",
+            value=_mm(off),
+            field="outline:side",
+            view="side",
+            box_mm=whole,
+            picture=_picture(made, name),
+        )
+    ]
+
+
+def _tilted(made, whole: Box | None) -> list[dict]:
+    """A side drawing that looks down or up, by an angle that is not known well enough."""
+    seen, found = made.tilt, []
+    for view in ("plan", "front", "rear"):
+        for name, line in made.placed.traced("silhouette", view).items():
+            if line.tilt is None or whole is None:
+                continue
+            # What the drawing cannot show: height from above, length from the front or rear.
+            axis = 2 if view == "plan" else 0
+            reach = (whole[axis + 3] - whole[axis]) / 2
+            off = reach * math.tan(math.radians(abs(line.tilt.degrees) + line.tilt.error_degrees))
+            if off > UNSURE_MM:
+                found.append(
+                    _concern(
+                        f"tilt-{name}",
+                        "unclear",
+                        "view_tilted",
+                        f"The {view} drawing is tilted",
+                        part="body",
+                        unclear=f"It is tilted by {line.tilt.degrees:.1f} degrees, which can move "
+                        f"what lies far from the middle by {off:.0f} mm",
+                        assumed="It is used as drawn; only side drawings are corrected so far",
+                        settle=f"A {view} drawing without tilt",
+                        value=_mm(off),
+                        view=view,
+                        box_mm=whole,
+                        picture=_picture(made, name),
+                    )
+                )
+    found += _heights(made, whole)
+    if seen is None:
+        return found
+    for i, (rear, front, off) in enumerate(seen.stretches if whole else ()):
+        bottom = [made.body.traced.bottom(x) for x in (rear, front)] if made.body else [whole[2]]
+        found.append(
+            _concern(
+                f"tilt-underside-{i + 1}",
+                "unclear",
+                "height_uncertain",
+                "The underside is uncertain where it turns up",
+                part="body",
+                unclear="The side drawing is tilted, and it does not show where the flat underside "
+                f"ends. Heights there can still be up to {off:.0f} mm off",
+                assumed="The flat underside runs on as far as the drawing allows",
+                settle="The height of the lower edge in the front or rear drawing, or a side "
+                "drawing without tilt",
+                value=_mm(off),
+                field="outline:side",
+                view="side",
+                box_mm=[rear, whole[1], min(bottom) - AROUND_MM, front, whole[4]]
+                + [max(bottom) + AROUND_MM],
+                picture=_picture(made, seen.outline),
+            )
+        )
+    if seen.alone and seen.alone_mm > UNSURE_MM:
+        names = ", ".join(seen.alone)
+        found.append(
+            _concern(
+                "tilt-alone",
+                "unclear",
+                "view_tilted",
+                "Only some lines of the side drawing have a tilt",
+                part="body",
+                unclear=f"No tilt is given for {names}, while other side lines are corrected by "
+                f"theirs. The two can be up to {seen.alone_mm:.0f} mm apart in height",
+                assumed="Lines without a tilt are used as drawn",
+                settle="The tilt of the drawing for each of its lines",
+                value=_mm(seen.alone_mm),
+                field="outline:side",
+                view="side",
+                box_mm=whole,
+            )
+        )
+    if seen.stopped or seen.unsettled_mm > UNSURE_MM / 2:
+        reason = (
+            "With all of it the outline gives no body"
+            if seen.stopped
+            else "Its steps do not come to rest"
+        )
+        found.append(
+            _concern(
+                "tilt-unfinished",
+                "unclear",
+                "side_view_tilted",
+                "The tilt of the side drawing is not fully corrected",
+                part="body",
+                unclear=f"{reason}, so heights can be another {seen.unsettled_mm:.0f} mm off",
+                assumed="The last correction that gives a body is used",
+                settle="A side drawing without tilt",
+                value=_mm(seen.unsettled_mm),
+                field="outline:side",
+                view="side",
+                box_mm=whole,
+                picture=_picture(made, seen.outline),
+            )
+        )
+    if seen.unsure_mm <= UNSURE_MM:
+        return found
+    known = "Heights were corrected by it" if seen.corrected else "Heights are used as drawn"
+    return found + [
+        _concern(
+            "tilt-side",
+            "unclear",
+            "side_view_tilted",
+            "The side drawing looks down or up by an uncertain angle",
+            part="body",
+            unclear=f"It is {seen.degrees:.1f} degrees, give or take {seen.error_degrees:.1f}. "
+            f"Heights at the side of the body can be {seen.unsure_mm:.0f} mm off",
+            assumed=known,
+            settle="More edges marked in both the side and the front drawing",
+            value=_mm(seen.unsure_mm),
+            field="outline:side",
+            view="side",
+            box_mm=whole,
+            picture=_picture(made, seen.outline),
+        )
+    ]
 
 
 def _guessed(made, whole: Box | None, compared: list[dict]) -> list[dict]:
@@ -393,6 +555,7 @@ def concerns(made, checks: list[dict] = (), compared: list[dict] = ()) -> list[d
         *_wheels(made, whole),
         *_off(made, whole, checks),
         *_moved(made, whole),
+        *_tilted(made, whole),
         *_ends(made, whole),
         *_windows(made, whole),
         *_bars(made, whole),

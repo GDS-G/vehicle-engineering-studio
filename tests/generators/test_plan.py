@@ -16,6 +16,7 @@ from ves.generators.concerns import concerns
 from ves.generators.curves import (
     Knot,
     corners,
+    fair,
     interpolate,
     offset_inward,
     running_median,
@@ -1259,3 +1260,22 @@ def test_windows_that_almost_meet_are_reported():
 
     (found,) = (c for c in build._strip_checks(traced(closer)) if c["result"] == "fail")
     assert found["check"] == "body: material between front-window and rear-window"
+
+
+def test_fair_line_loses_small_waves_and_keeps_its_shape():
+    arc = [(3000 * math.sin(a / 60), 3000 * math.cos(a / 60)) for a in range(-40, 41)]
+    wavy = [(x, z + 1.5 * (-1) ** (i // 2)) for i, (x, z) in enumerate(arc)]
+    wavy[0], wavy[-1] = arc[0], arc[-1]
+    smooth = fair(wavy, 3.0)
+    assert len(smooth) == len(wavy) and (smooth[0], smooth[-1]) == (arc[0], arc[-1])
+    assert max(map(math.dist, smooth, wavy)) <= 3.0
+
+    def bends(line):
+        steps = [(b[1] - a[1]) / (b[0] - a[0]) for a, b in zip(line, line[1:], strict=False)]
+        return sum(b > a for a, b in zip(steps, steps[1:], strict=False))
+
+    assert bends(wavy) > 20 and bends(smooth) == 0
+    # A tight bend is held, and a line that is already even stays.
+    bend = [(x, 0.0) for x in range(0, 900, 45)] + [(900.0, z) for z in range(0, 900, 45)]
+    assert max(map(math.dist, fair(bend, 3.0), bend)) <= 3.0
+    assert max(map(math.dist, fair(arc, 3.0), arc)) < 0.2

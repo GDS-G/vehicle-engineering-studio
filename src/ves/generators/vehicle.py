@@ -31,6 +31,7 @@ from ves.generators.blueprint import (
 from ves.generators.build import GeneratorError
 from ves.generators.curves import built_line
 from ves.generators.export import ASSEMBLY, GLB, export
+from ves.generators.fit import FRONT
 from ves.generators.outlines import OUTSIDE, side_runs
 from ves.outline import Outline, half_widths
 
@@ -522,6 +523,7 @@ def quick_check(blueprint: Blueprint, plan: bool = False) -> VehicleCheck:
             buildable = False
         else:
             buildable = "body" in made.recipes
+            conflicts = [_conflict_item(c) for c in find_conflicts(made.straight)]
             left_out = _left_out(made.left_out())
             if plan:
                 assumptions += _assumption_items(made.record()["parts"])
@@ -732,13 +734,24 @@ def _report(blueprint: Blueprint, record: dict) -> dict:
     for m in record["moved_to_written_sizes"]:
         shift = middle if m["place"] in ("nose", "tail") else 0.0
         size = CALLED.get(m["size"], m["size"].replace("_", " "))
+        size = size if m["size"] == FRONT else f"written {size}"
         text = (
             f"{m['outline'].replace('-', ' ')}, {m['place']}: drawn at "
             f"{_number(m['drawn_mm'] + shift)} mm, moved to {_number(m['used_mm'] + shift)} mm "
-            f"to meet the written {size} (scale {m['scale']:.4f})"
+            f"to meet the {size} (scale {m['scale']:.4f})"
         )
         field = {"plan": PLAN, "side": SIDE}.get(m["view"])
         changed.append(_item("moved_to_written_size", text, field, "body").model_dump())
+    seen = record["side_view_tilt"]
+    if seen and seen["corrected"]:
+        name = seen["outline"].replace("-", " ")
+        text = (
+            f"{name}: seen {_number(seen['degrees'])} degrees from "
+            f"above or below, give or take {_number(seen['error_degrees'])}. Heights moved up to "
+            f"{seen['top_mm']:.0f} mm at the top and {seen['bottom_mm']:.0f} mm at the bottom, "
+            f"and the line by up to {seen['smoothed_mm']:.1f} mm more to make it smooth"
+        )
+        changed.append(_item("side_view_tilt", text, SIDE, "body").model_dump())
     assumed = _measured_items(blueprint) + _assumption_items(record["parts"])
     return {
         "schema_version": REPORT_VERSION,

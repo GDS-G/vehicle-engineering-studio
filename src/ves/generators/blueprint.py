@@ -182,6 +182,16 @@ class AccentLine(Sourced, Tracing):
         return self
 
 
+class Tilt(Contract):
+    """How far a drawing looks down (positive) or up, with one standard deviation.
+
+    Only side views are corrected by it so far.
+    """
+
+    degrees: Annotated[float, Field(ge=-15, le=15, allow_inf_nan=False)]
+    error_degrees: Annotated[float, Field(gt=0, le=15, allow_inf_nan=False)]
+
+
 class Outline(Sourced, Tracing):
     """Flat curve in one view. Side is (x, z), plan is (x, y), front and rear are (y, z).
 
@@ -210,6 +220,8 @@ class Outline(Sourced, Tracing):
     outline_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     # The picture that it was traced on.
     picture_sha256: Digest | None = Field(default=None, exclude_if=lambda value: value is None)
+    # Of its drawing. None: nobody has measured it, which does not mean straight.
+    tilt: Tilt | None = Field(default=None, exclude_if=lambda value: value is None)
     points: Annotated[list[tuple[Coordinate, Coordinate]], Field(min_length=2, max_length=5000)]
 
     @model_validator(mode="after")
