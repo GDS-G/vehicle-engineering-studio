@@ -1728,7 +1728,10 @@
         ".env.example",
         "contracts/foundation-v1.json",
         "src/ves/outline.py",
-        "tests/test_outline.py"
+        "tests/test_outline.py",
+        "docs/adr/008-outlines.md",
+        "tests/test_outlines.py",
+        "apps/desktop/src/api.ts"
       ],
       "protected_paths": [
         "uv.lock",
