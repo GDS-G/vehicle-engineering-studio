@@ -436,8 +436,9 @@ class Placed:
         return np.column_stack(placed)
 
     def stretch(self, number: int, places) -> float:
-        """How far places along X or Y may be off because the picture was stretched, at most.
+        """How far places along X or Y may be off because the picture was stretched: the worst one.
 
+        An estimate from the ends and the stations. What is uneven between them stays unseen.
         Heights are left out: the tilt explains why a side view is taller than written.
         """
         which = next((i for i, a in enumerate(self.fitted.axes) if a.number == number), None)

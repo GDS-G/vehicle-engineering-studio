@@ -19,6 +19,7 @@ from ves.assembly import Contract, Slug, Text
 
 from . import result
 from .contours import tidy
+from .curved import join
 from .guided import (
     OUTLINE,
     SHORTEST,
@@ -210,7 +211,7 @@ def find_steps(
                 ring = lifted(step, picture, surfaces, line.best.points)[0]
         rings[step.name] = ring
         surfaces = ranked(surfaces, clear) if lines else []
-        found[step.name] = measured(step, line, picture, surfaces, agreement_mm)
+        found[step.name] = measured(step, line, fitted, surfaces, agreement_mm)
     for step in steps:
         inner, outer = rings[step.name], rings.get(step.within)
         if inner is None or outer is None:
@@ -383,7 +384,8 @@ def profile(along: np.ndarray, depth: np.ndarray, scale: float) -> list[tuple[fl
     return values
 
 
-def measured(step, snap, picture: Placed, surfaces, agreement_mm: float) -> result.Step:
+def measured(step, snap, fitted: dict[str, Placed], surfaces, agreement_mm: float) -> result.Step:
+    picture = fitted[step.view]
     axes = "".join("xyz"[axis] for axis, _ in FRAMES[step.view][:2])
     scale = picture.view.mm_per_pixel * max(axis.scale for axis in picture.fitted.axes)
     outline, lean, far = [], None, False
@@ -406,6 +408,10 @@ def measured(step, snap, picture: Placed, surfaces, agreement_mm: float) -> resu
             else straightened(place(snap.best.points), 0.7 * scale)
         )
     sides = step.sides()
+    slack = {}
+    for line in step.depths:
+        shown = fitted[line.view]
+        slack[line.view] = step.reach_px * shown.view.mm_per_pixel
     known = {side: [s for s in surfaces if s.side == side and s.open is None] for side in sides}
     toward = FRAMES[step.view][2][1]
     return result.Step(
@@ -434,6 +440,7 @@ def measured(step, snap, picture: Placed, surfaces, agreement_mm: float) -> resu
         within=step.within,
         within_gap_mm=None,
         surfaces=surfaces,
+        lines=join(step.view, step.closed, outline, surfaces, fitted, slack),
         unknown=[side for side in sides if not known[side]],
         open=(
             "far_side"
@@ -469,6 +476,11 @@ def both_hold(one: result.StepSurface, two: result.StepSurface) -> bool:
     return max(r[0] for r in ranges[0]) < min(r[1] for r in ranges[0])
 
 
+def complete(one: result.StepSurface, two: result.StepSurface) -> bool:
+    """Whether both show only the outermost places, which differ on a curved surface."""
+    return one.along != two.along and one.beside_paper and two.beside_paper
+
+
 def ranked(surfaces: list[result.StepSurface], clear: list) -> list[result.StepSurface]:
     """The same, and for each one that a better view shows too, which view counts there.
 
@@ -488,6 +500,7 @@ def ranked(surfaces: list[result.StepSurface], clear: list) -> list[result.StepS
             and two.side == one.side
             and order(j) < order(i)
             and both_hold(one, two)
+            and (two.view == "front" or not complete(one, two))
         ]
         change = {}
         if better:
@@ -512,6 +525,8 @@ def disagree(known: dict) -> bool:
                     places = np.linspace(*ends, SAMPLES)
                     away = abs(np.interp(places, *first) - np.interp(places, *second)).max()
                 else:  # Seen along different axes, only their ranges can be compared.
+                    if complete(one, two):
+                        continue
                     away = max(first[1].min() - second[1].max(), second[1].min() - first[1].max())
                 if away > SAME * np.hypot(one.error_mm, two.error_mm):
                     return True

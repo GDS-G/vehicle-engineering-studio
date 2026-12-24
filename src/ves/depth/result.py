@@ -239,6 +239,24 @@ class StepSurface(Contract):
     open: Literal["unmeasured", "misplaced", "tangent"] | None
 
 
+class StepLine(Contract):
+    """One side of a step in three directions, on a surface that curves both ways.
+
+    From two outer edges: how far the surface reaches at each height, and how far at each place
+    along or across the vehicle. Each alone shows only the outermost place.
+    """
+
+    side: StepSide
+    views: tuple[Name, Name]
+    # X, Y and Z along the outline, in its order. Points that one of the views does not show are
+    # left out.
+    points: Annotated[list[tuple[Coordinate, Coordinate, Coordinate]], Field(min_length=1)]
+    # Of the depth at each point. It grows where the surface falls back both ways, as at a corner.
+    errors_mm: list[Size]
+    corner_mm: Amount  # The largest part of it that comes from that.
+    covers: Unit  # Share of the points that both views show.
+
+
 class Step(Contract):
     """A line where the surface steps in or out, as a side or end picture shows it."""
 
@@ -271,6 +289,7 @@ class Step(Contract):
     # Least distance to the outline around it.
     within_gap_mm: Amount | None
     surfaces: list[StepSurface]
+    lines: list[StepLine] = []  # Use these before the profiles of the same side.
     unknown: list[StepSide]  # Sides whose depth no picture gave. Do not fill them in silently.
     # crosses: the line does not lie clear inside the one around it, so one of the two is wrong.
     # conflict: two pictures give one side different depths where both hold.
@@ -336,12 +355,17 @@ class Concern(Contract):
         # A place along or across the vehicle that rests on a picture whose drawn size differs from
         # the written one, so that it may be more than 10 mm off.
         "stretched",
+        # The depth is that of the outermost place at each height, or at each place across, because
+        # only one view shows it. The line itself may lie farther in.
+        "outermost",
+        # The surface falls back both ways there, so the depth may be more than 10 mm off.
+        "corner",
     ]  # fmt: skip
     # For an unknown depth or distance: between which project coordinates it can lie at all.
     possible_mm: Range | None = None
     side: StepSide | None
     shown_mm: Coordinate | None = None  # For a conflict: the height that this view gives.
-    stretch_mm: Amount | None = None  # For `stretched`: how far the place may be off,
+    stretch_mm: Amount | None = None  # For `stretched` and `corner`: how far the place may be off,
     stretch_along: Literal["x", "y"] | None = None  # and in which direction.
     # Where pictures disagree, the front view counts, if it is one of them.
     preferred_view: Name | None
