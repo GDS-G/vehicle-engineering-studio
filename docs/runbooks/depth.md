@@ -245,6 +245,25 @@ each other, such as two parts that meet. `error_mm` also holds the disagreement 
 or a pressed square. `straightened` means that an edge lies on the smooth course too, so the line was
 laid there. Otherwise it was left as found. Compare both kinds with the picture.
 
+#### Stretched pictures
+
+Each picture is stretched to the written sizes. If it was drawn too narrow, or its ends were read at the
+wrong edges, places along (X) or across (Y) the vehicle may be off, most of all far from the middle: a top view
+drawn 4 % too narrow by 28 mm at 0.7 m. The tool cannot tell which of the two it is, so it states the error.
+
+- `stretch_mm` of a surface of a step is part of its `error_mm`. For the outline of a step and for a ridge
+  it stands apart, because it is no error of heights. A mark has `x_error_mm` and `y_error_mm`, and `x_view`
+  and `y_view` name the view that shows the place.
+- More than 10 mm is in `concerns` with the reason `stretched`.
+- **Take widths from the front view wherever it shows the detail.** Give a step a line there in `depths`, also
+  if the top view has one. If both are clear, `second_to` of the other surface names the view that counts:
+  `front`, or else the one with the smallest error. If they differ by more than their errors, the step
+  is a `conflict`.
+- The line of a mark in `front` does not measure a width: its ends are those of the rough mark. So the place
+  of a mark comes from its outline in the top view, if there is one.
+- `stations` keep the places near them safe. Without any, the middle of the vehicle counts as safe.
+- A wrong `mm_per_pixel` changes both axes alike and is no stretch. Heights are not covered here, see tilt.
+
 ### Ridges and pressed beads
 
 ```json
@@ -283,6 +302,7 @@ which it can lie at all. Do not put it on the nearest surface.
 | `far_side` | The mark lies on the outline of the far side; mark the edge of the near side |
 | `tilt` | The mark is in `left_out`: check whether both lines mean one edge. Otherwise the view is probably tilted: add marks, or a line in the front view |
 | `unchecked` | The height rests on a rear view, or on a side view whose tilt nothing checks: add marks that another view shows too. Or the mark does not fit the other details in the rear view |
+| `stretched` | The place may be off by `stretch_mm`: mark the edge in the front view, or give a station |
 | `conflict` | `shown_mm` is what this view gives, `preferred_mm` what the front view gives |
 | `unknown_direction`, `unknown_height` | A person decides whether a ridge is raised, and how high |
 | the others | As for `status` and `open` above |

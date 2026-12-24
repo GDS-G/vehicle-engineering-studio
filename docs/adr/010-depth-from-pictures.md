@@ -280,6 +280,15 @@ direction shows is null, with the range in which it can lie, and never that of t
 Where a surface changes its depth by more than twice the change of height, as at a roof rail, an error of
 5 mm in height is one of 10 mm in depth. Such places count as unknown.
 
+### Stretched pictures
+
+On real art the top view was about 4 % narrower than the written width, while the front view agreed within
+1 %. The written width stays. But either the drawing is too narrow everywhere, and stretching it is right, or
+only its ends were read wrongly, and then stretching moves everything between. So the difference of the
+two, which grows with the distance from the middle, counts as an error of places along and across the
+vehicle. Only what differs between the two axes of a picture counts, since a wrong scale harms nothing.
+Where the front view shows the same depth of a step, it counts; the other is kept and marked.
+
 ## Limits
 
 - The tilt was not tried on real art yet. It is taken to be the same everywhere, without perspective.

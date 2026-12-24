@@ -17,7 +17,7 @@ from ves.assembly import Contract, Coordinate, Slug, Text
 
 from . import result
 from .contours import tidy
-from .match import SAME, DepthError, Fitted, fit_views
+from .match import SAME, DepthError, Fitted, fit_views, stretch
 from .rear import Shift, find_shift
 from .result import DepthPoints, Name, Range, Side, Sizes
 from .snap import (
@@ -435,6 +435,26 @@ class Placed:
             placed.append(values)
         return np.column_stack(placed)
 
+    def stretch(self, number: int, places) -> float:
+        """How far places along X or Y may be off because the picture was stretched, at most.
+
+        Heights are left out: the tilt explains why a side view is taller than written.
+        """
+        which = next((i for i, a in enumerate(self.fitted.axes) if a.number == number), None)
+        if which is None or number == 2:
+            return 0.0
+        knots, places = self.knots[which], np.atleast_1d(np.asarray(places, float))
+        if knots is None:
+            return max(self.fitted.stretch(which, p) for p in places)
+        shown, written = knots
+        safe, slopes = written[1:-1], np.diff(written) / np.diff(shown)  # The stations are safe.
+        found = []
+        for place in places:
+            piece = int(np.clip(np.searchsorted(written, place) - 1, 0, len(slopes) - 1))
+            away = float(abs(safe - place).min())
+            found.append(stretch(self.fitted.axes, which, away, float(slopes[piece])))
+        return max(found)
+
     def data(self) -> result.Picture:
         found = warnings(self.view, self.fitted.size)
         found += [self.tilt.warning] if self.tilt and self.tilt.likely else []
@@ -550,24 +570,45 @@ def even_out(marked: list, features: list) -> tuple[list, list]:
 
 
 def shown_places(mark: Mark, snaps: dict, fitted: dict[str, Placed]):
-    """Ranges along the axes of each picture that shows the mark, the top picture first."""
+    """The view and its ranges for each picture that shows the mark, the top one first.
+
+    The top picture measures the ends at the outline. The ends of a line are only marked roughly.
+    """
     lines = {line.view: line for line in mark.lines}
     for view in ("top", *lines):
         snap = snaps.get((mark.name, view))
         if snap is None or snap.best is None:
             continue
         placed = fitted[view].to_mm(snap.best.points)
-        yield {
-            axis: (float(values.min()), float(values.max()))
-            for (axis, _), values in zip(FRAMES[view][:2], placed.T, strict=True)
-        }
+        yield (
+            view,
+            {
+                axis: (float(values.min()), float(values.max()))
+                for (axis, _), values in zip(FRAMES[view][:2], placed.T, strict=True)
+            },
+        )
     for view, line in lines.items():
         if line.depth_mm:
-            yield {FRAMES[view][2][0]: line.depth_mm}
+            yield None, {FRAMES[view][2][0]: line.depth_mm}
 
 
-def span(ranges: list) -> tuple[float, float] | None:
-    return ranges[0] if ranges else None
+def lying(mark: Mark, snaps: dict, fitted: dict[str, Placed], agreement_mm: float) -> dict:
+    """Where the mark lies along and across the vehicle, which view shows it, and how well."""
+    data = {}
+    for axis, name in enumerate("xy"):
+        for view, places in shown_places(mark, snaps, fitted):
+            if axis not in places:
+                continue
+            data[name] = places[axis]
+            if view:
+                picture = fitted[view]
+                pixels = OUTLINE if view == "top" else mark.reach_px
+                own = pixels * picture.view.mm_per_pixel
+                lean = picture.stretch(axis, places[axis])
+                data[f"{name}_view"] = view
+                data[f"{name}_error_mm"] = float(np.linalg.norm([own, agreement_mm, lean]))
+            break
+    return data
 
 
 def tilt_error(found) -> float:
@@ -651,13 +692,8 @@ def measure(mark: Mark, snaps: dict, fitted: dict[str, Placed], agreement_mm: fl
                 basis="marked", confidence=None,
                 seen_in=seen, source=mark.source,
             )  # fmt: skip
-    lying = {
-        axis: span([places[axis] for places in shown_places(mark, snaps, fitted) if axis in places])
-        for axis in (0, 1)
-    }
     found = result.Marked(
-        x=lying[0],
-        y=lying[1],
+        **lying(mark, snaps, fitted, agreement_mm),
         name=mark.name,
         means=mark.means,
         side=mark.side,
@@ -675,13 +711,12 @@ def measure(mark: Mark, snaps: dict, fitted: dict[str, Placed], agreement_mm: fl
     )
     if not (level and outline):
         return found, None
-    scale = fitted["top"].view.mm_per_pixel
     feature = result.Feature(
         id=mark.name,
         kind="marked",
         x=(float(ends[0][0]), float(ends[1][0])),
         y=(float(ends[0][1]), float(ends[1][1])),
-        error_mm=float(np.hypot(OUTLINE * scale, agreement_mm)),
+        error_mm=max(found.x_error_mm, found.y_error_mm),
         outline=outline,
         level_line=True,
         levels=[level],

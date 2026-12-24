@@ -8,6 +8,7 @@ from .result import Concern, DepthPoints
 from .views import FRAMES
 
 AROUND = 30  # Pixels shown around the marks.
+STRETCHED = 10.0  # Millimetres that a place may be off without a word.
 
 
 def find_concerns(points: DepthPoints, marks, steps, ridges, fitted) -> list[Concern]:
@@ -20,7 +21,9 @@ def find_concerns(points: DepthPoints, marks, steps, ridges, fitted) -> list[Con
         top = fitted["top"].fitted
         return written or tuple(sorted(float(v) for v in top.axes[axis].move(top.size[axis])))
 
-    def add(name, kind, view, spots, reason, side=None, preferred=None, along=None, shown=None):
+    def add(
+        name, kind, view, spots, reason, side=None, preferred=None, along=None, shown=None, off=None
+    ):
         if not spots:
             return
         picture = fitted[view]
@@ -47,6 +50,7 @@ def find_concerns(points: DepthPoints, marks, steps, ridges, fitted) -> list[Con
                 side=side,
                 possible_mm=None if along is None else possible(along),
                 shown_mm=shown,
+                stretch_mm=off,
                 preferred_view=preferred[0] if preferred else None,
                 preferred_mm=preferred[1] if preferred else None,
             )
@@ -133,6 +137,23 @@ def find_concerns(points: DepthPoints, marks, steps, ridges, fitted) -> list[Con
     for mark, result in zip(ridges, points.ridges, strict=True):
         if result.line and (reason := suspected(mark.view)):
             add(mark.name, "ridge", mark.view, mark.points, reason)
+    for mark, result in zip(marks, points.marks, strict=True):
+        spots = {line.view: line.points for line in mark.lines} | {"top": mark.outline}
+        for view in dict.fromkeys((result.x_view, result.y_view)):
+            places = [(0, result.x, result.x_view), (1, result.y, result.y_view)]
+            off = max((fitted[v].stretch(a, r) for a, r, v in places if v and v == view), default=0)
+            if off > STRETCHED:
+                add(mark.name, "mark", view, spots[view], "stretched", off=off)
+    for step, result in zip(steps, points.steps, strict=True):
+        if (result.stretch_mm or 0) > STRETCHED:
+            add(step.name, "step", step.view, step.outline, "stretched", off=result.stretch_mm)
+        for line, surface in zip(step.depths, result.surfaces, strict=True):
+            off = surface.stretch_mm or 0
+            if off > STRETCHED and surface.open is None and surface.second_to is None:
+                add(step.name, "step", line.view, line.points, "stretched", line.side, off=off)
+    for mark, result in zip(ridges, points.ridges, strict=True):
+        if (result.stretch_mm or 0) > STRETCHED:
+            add(mark.name, "ridge", mark.view, mark.points, "stretched", off=result.stretch_mm)
     for kind, results in (("step", points.steps), ("ridge", points.ridges)):
         rough = {s.name: (s.view, s.outline) for s in steps}
         rough |= {r.name: (r.view, r.points) for r in ridges} if kind == "ridge" else {}

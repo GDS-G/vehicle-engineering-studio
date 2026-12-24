@@ -294,11 +294,13 @@ def surface(step, line, snap, fitted, ring, agreement_mm) -> result.StepSurface:
         place = toward(line.view, float(ring[:, 0].min()), float(ring[:, 0].max()))
         placed[:, 1] = picture.tilt.height(placed[:, 1], *place)[0]
     places, depths = placed[:, 1 - across], placed[:, across]
+    stretched = picture.stretch(depth, [depths.min(), depths.max()])
     data |= dict(
         chosen_by="pick" if line.pick else "edge",
         profile=profile(places, depths, scale),
         edge_error_mm=exact,
-        error_mm=float(np.hypot(exact, agreement_mm)),
+        error_mm=float(np.linalg.norm([exact, agreement_mm, stretched])),
+        stretch_mm=stretched,
         beside_paper=snap.best.beside_paper,
         swerves=swerves(snap.best, picture.to_mm, scale),
         open=None,
@@ -397,7 +399,7 @@ def measured(step, snap, picture: Placed, surfaces, agreement_mm: float) -> resu
             if step.closed
             else straightened(place(snap.best.points), 0.7 * scale)
         )
-    sides = step.sides()
+    sides, surfaces = step.sides(), ranked(surfaces)
     known = {side: [s for s in surfaces if s.side == side and s.open is None] for side in sides}
     toward = FRAMES[step.view][2][1]
     return result.Step(
@@ -419,6 +421,9 @@ def measured(step, snap, picture: Placed, surfaces, agreement_mm: float) -> resu
             float(np.linalg.norm([OUTLINE * scale, agreement_mm, lean or 0])) if outline else None
         ),
         tilt_error_mm=lean if outline else None,
+        stretch_mm=(
+            picture.stretch("xyz".index(axes[0]), [p[0] for p in outline]) if outline else None
+        ),
         swerves=swerves(snap.best if snap else None, place, scale),
         within=step.within,
         within_gap_mm=None,
@@ -447,19 +452,49 @@ def swerves(found: Place | None, place, scale: float) -> list[result.Swerve]:
     ]
 
 
+def both_hold(one: result.StepSurface, two: result.StepSurface) -> bool:
+    """Whether two surfaces tell the depth at the same places of the outline."""
+    ranges = [[s.between or (-np.inf, np.inf) for s in (one, two)]]
+    if one.along == two.along:
+        ranges.append([(s.profile[0][0], s.profile[-1][0]) for s in (one, two)])
+        low, high = max(r[0] for r in ranges[1]), min(r[1] for r in ranges[1])
+        if low > high:
+            return False
+    return max(r[0] for r in ranges[0]) < min(r[1] for r in ranges[0])
+
+
+def ranked(surfaces: list[result.StepSurface]) -> list[result.StepSurface]:
+    """The same, and for each one that a better view shows too, which view counts."""
+
+    def order(surface):
+        return surface.view != "front", surface.error_mm
+
+    found = []
+    for one in surfaces:
+        better = [
+            two
+            for two in surfaces
+            if one.open is None
+            and two.open is None
+            and two.side == one.side
+            and order(two) < order(one)
+            and both_hold(one, two)
+        ]
+        view = min(better, key=order).view if better else None
+        found.append(one.model_copy(update={"second_to": view}))
+    return found
+
+
 def disagree(known: dict) -> bool:
     """Whether two pictures give different depths for the same side at the same places."""
     for surfaces in known.values():
         for i, one in enumerate(surfaces):
             for two in surfaces[:i]:
-                ranges = [s.between or (-np.inf, np.inf) for s in (one, two)]
-                if max(r[0] for r in ranges) >= min(r[1] for r in ranges):
-                    continue  # They hold for different parts of the outline.
+                if not both_hold(one, two):
+                    continue
                 first, second = (np.array(s.profile).T for s in (one, two))
                 if one.along == two.along:
                     ends = max(first[0][0], second[0][0]), min(first[0][-1], second[0][-1])
-                    if ends[0] > ends[1]:
-                        continue
                     places = np.linspace(*ends, SAMPLES)
                     away = abs(np.interp(places, *first) - np.interp(places, *second)).max()
                 else:  # Seen along different axes, only their ranges can be compared.

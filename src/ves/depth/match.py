@@ -81,6 +81,17 @@ def fit(number: int, ours, reference, against: str) -> Axis:
     return Axis(number, against, scale, reference[0] - scale * ours[0], worst, longer)
 
 
+def stretch(axes: Sequence[Axis], which: int, away: float, slope: float = 1.0) -> float:
+    """How far a place may be off because its picture was stretched to the written size.
+
+    The size may be drawn wrong, or its ends may be read at the wrong edges; then the stretch moves
+    every other place. `away` is the distance to the nearest place that is safe either way. A
+    wrong `mm_per_pixel` changes both axes alike and does no harm. `slope` is a further stretch.
+    """
+    own, other = axes[which].scale * slope, axes[1 - which].scale
+    return min(abs(own - 1), abs(own / other - 1)) * away
+
+
 def usable(axes: Sequence[Axis]) -> bool:
     return all(abs(axis.scale - 1) <= LARGEST_CORRECTION for axis in axes)
 
@@ -151,6 +162,11 @@ class Fitted:
     axes: list[Axis]
     used: bool
     reason: str
+
+    def stretch(self, which: int, place: float) -> float:
+        """The same for a place along one axis of the picture. Safe is the middle of the part."""
+        low, high = self.axes[which].move(self.size[which])
+        return stretch(self.axes, which, abs(place - (low + high) / 2))
 
     def data(self) -> result.Picture:
         return picture(self.view, self.axes, self.used, self.reason)
@@ -342,7 +358,16 @@ def find_points(
             kind="hole" if contour.hole else "outline",
             x=contour.x,
             y=contour.y,
-            error_mm=max(top_error),
+            error_mm=float(
+                np.hypot(
+                    max(top_error),
+                    max(
+                        first.stretch(axis, value)
+                        for axis, ends in enumerate((contour.x, contour.y))
+                        for value in ends
+                    ),
+                )
+            ),
             outline=polygon(contour),
             level_line=not contour.partial,
             levels=levels,
