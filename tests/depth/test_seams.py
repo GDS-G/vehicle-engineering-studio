@@ -130,11 +130,73 @@ def test_a_line_that_goes_over_to_its_neighbour_at_a_cut_corner_is_named():
     assert best is None or off(best.points, away).max() < 1 or best.swerves
 
 
-def views():
+@pytest.mark.parametrize("width", [2, 4, 8])
+@pytest.mark.parametrize("beyond", [0.1, 0.5, 1.0])
+def test_a_seam_reaches_the_edge_that_it_runs_into(width, beyond):
+    picture = np.where(COLUMNS >= 400, beyond, panel(width))
+    points = marked()
+    points[:, 0] = np.linspace(60, 400, len(OFF))
+    points[:, 1] = 150 + 30 * np.sin(points[:, 0] / 90) + OFF
+    found = traced(picture, points)
+    assert found.snap.best.points[-1, 0] == pytest.approx(399.5, abs=2)
+    # Against a bright part the last pixels of a wide seam lean a little.
+    assert off(found.snap.best.points).max() < 1.6
+    assert found.short == []
+
+
+def bar(end, angle, width, both_ways):
+    way = np.array([np.cos(angle), np.sin(angle)])
+    along = (COLUMNS - end[0]) * way[0] + (ROWS - end[1]) * way[1]
+    beside = (ROWS - end[1]) * way[0] - (COLUMNS - end[0]) * way[1]
+    return np.clip(width / 2 - abs(beside) + 0.5, 0, 1) * (both_ways | (along <= 0))
+
+
+@pytest.mark.parametrize("degrees", [25, 40, 90, 150])
+@pytest.mark.parametrize("beyond", [-2, 6, 14])
+def test_a_seam_ends_on_the_seam_that_it_runs_into(degrees, beyond):
+    angle, end = np.radians(degrees), (300, 160)
+    share = np.maximum(bar(end, 0, 4, True), bar(end, angle, 3, False))
+    steps = np.array([-150, -100, -50, beyond])
+    points = np.array(end) + steps[:, None] * (np.cos(angle), np.sin(angle)) + [[1, 0], [0, 1]] * 2
+    found = traced(0.6 - 0.4 * share, points, reach=6)
+    line = found.snap.best.points - end
+    assert abs(line @ (-np.sin(angle), np.cos(angle))).max() < 1.5
+    assert (line @ (np.cos(angle), np.sin(angle))).max() < 2
+
+
+def test_a_line_that_leaves_the_mark_at_a_corner_is_named():
+    share = np.maximum(bar((300, 160), 0, 4, True) * (COLUMNS >= 300), bar((300, 160), 0.7, 3, 0))
+    steps = np.array([-150, -100, -50, 10])[:, None]
+    found = traced(0.6 - 0.4 * share, (300, 160) + steps * (np.cos(0.7), np.sin(0.7)), reach=6)
+    assert found.snap.best.swerves
+
+
+@pytest.mark.parametrize("gap", [5, 6, 7, 9])
+def test_white_paper_beside_a_seam_does_not_move_it(gap):
+    away = ROWS - 160
+    picture = np.where(away > gap, 1.0, panel(2, away=away))
+    points = [(60, 161), (180, 159), (300, 161), (440, 160)]
+    picture = ndimage.gaussian_filter(picture, 0.7)
+    found = trace(Edges(picture), np.array(points, float), False, 6, "dark")
+    assert off(found.snap.best.points, away).max() < 0.4
+
+
+def test_an_end_that_is_not_seen_is_listed():
+    picture = np.where(COLUMNS >= 400, 0.6, panel())
+    found = traced(picture)
+    ((end, missing),) = found.short
+    assert end[0] == pytest.approx(400, abs=5)
+    assert missing == pytest.approx(440 - end[0], abs=5)
+    points, _, _ = find_all(views(picture), sizes=SIZES, seams=[seam()])
+    assert points.seams[0].short_ends[0].missing_mm == pytest.approx(2 * missing, abs=4)
+    assert "short_end" in [c.reason for c in points.concerns]
+
+
+def views(picture=None):
     top = np.ones(ROWS.shape)
     top[100:200, 20:480] = 0.6
     side = np.ones(ROWS.shape)
-    side[60:240, 20:480] = painted(panel())[60:240, 20:480]
+    side[60:240, 20:480] = painted(panel() if picture is None else picture)[60:240, 20:480]
     noise = np.random.default_rng(1).normal(0, 0.004, ROWS.shape)
     return [
         View("top", np.clip(ndimage.gaussian_filter(top, 1) + noise, 0, 1), 2.0, (0.0, 0.0)),

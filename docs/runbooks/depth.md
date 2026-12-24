@@ -244,6 +244,7 @@ each other, such as two parts that meet. `error_mm` also holds the disagreement 
 `swerves` lists stretches where an open line left its smooth course, which often happens beside a hole
 or a pressed square. `straightened` means that an edge lies on the smooth course too, so the line was
 laid there. Otherwise it was left as found. Compare both kinds with the picture.
+`farthest` is the place where the line was `away_mm` away, so look there first.
 
 A closed outline gets the same check between its corners. A piece between two corners is compared with a
 stiff curve, wobble up to 1.5 pixels is evened out, and a dent goes back to the curve only if the picture
@@ -261,6 +262,12 @@ up to 3 pixels without a word there.
 edge that lies nearer to the mark on average, and one entry in `swerves` covers the whole outline. So draw the mark
 on the edge that you mean: a mark 3 pixels too far out may pick the seal, which was up to 8 pixels off in the tests.
 `straightened` says that the outline went over to the other edge. Always compare such an outline with the picture.
+
+**A faint edge at the mark wins over a strong one beside it**, such as the rim of a slot within a lamp. The stretch goes
+to the edge at the mark if the outline then turns to and fro less, and is in `swerves`. An edge that differs by less
+than about 5 % of the full brightness, or lies within 4 pixels of a strong one, may still lose. So keep the mark within
+2 pixels of such an edge, with a point at every bend.
+
 A thick line 3 to 4 pixels outside a very faint edge may still pull a small opening out without a word.
 
 #### Nose and tail
@@ -362,12 +369,18 @@ between two colours is no seam (`faint`); mark it as a step.
 - `"closed": true` for a seam that runs all around, such as a fuel flap.
 - Put a point of the mark at every bend. A mark that cuts a corner can lead the line onto a neighbour there.
 - `hidden` lists stretches where the seam is not seen, as behind a handle. The line runs on smoothly there.
-  An open line ends where the seam is last seen.
+  An open line ends where the seam is last seen. If that is more than 3 pixels before the marked end, `short_ends`
+  gives the missing length. A seam that runs into another line or an opening reaches it.
 - Wobble up to 1.5 pixels goes back to the smooth course. Larger dents stay and are in `swerves`, as are places
   where the line meets another one beside it.
 - Two lines within reach, about equally near to the mark, are `ambiguous`: move the mark onto the right one, or give a smaller
   `reach_px`. If one is clearly nearer it counts, and `others_mm` lists the other.
 - One picture does not show how far away a seam lies. Give `depth_mm` if it is known.
+- Where the seam runs into another seam, the line ends on the middle of that one, also if the mark goes on a little.
+  Where the other seam only begins there, it could be a bend, so a line that turns away from the mark is in `swerves`.
+- Seams up to about 12 pixels wide can be measured. Mark a wider one as two edges with steps. At 16 pixels the width
+  came out too small, and a still wider one may be missed or measured wrongly.
+- Nearer than about 4 pixels to white paper the paper draws the line over by 1 to 1.5 pixels.
 - A very faint seam beside or under a far stronger line can be taken for that line without a word. So compare
   the green line with the check picture.
 
@@ -392,6 +405,7 @@ which it can lie at all. Do not put it on the nearest surface.
 | `stretched` | The place may be off by `stretch_mm`: mark the edge in the front view, or give a station |
 | `outermost` | Give the depth from the second view too, see nose and tail |
 | `inner` | The line lies within the vehicle in this view: mark the outer edge beside the paper |
+| `short_end` | A seam is not seen up to its marked end: move the mark, or say how it ends |
 | `hidden` | A stretch of a seam is covered: look whether the smooth line is right there |
 | `corner` | Look at how round the corner is, or take the depth from a cut or a written value |
 | `conflict` | `shown_mm` is what this view gives, `preferred_mm` what the front view gives |

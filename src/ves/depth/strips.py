@@ -6,12 +6,12 @@ than both its sides. So it has a middle and a width, and a plain edge is no seam
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from scipy import ndimage, spatial
 
-from .smooth import CORNER, LEAST, SOFT, curve, pieces, smooth_course, to_and_fro
+from .smooth import CORNER, LEAST, SOFT, THICK, curve, pieces, smooth_course, to_and_fro
 from .snap import (
     APART,
     LEAST_SUPPORT,
@@ -37,8 +37,17 @@ WIDER = 1.8  # Times its usual width: something else lies on the seam there.
 WOBBLE = 0.5  # Pixels off the smooth course that are left alone.
 ALONE = 0.4  # Most that the line may lie off the course beside a dent, as a share of its depth.
 BACK = 5.0  # Degrees that a dent turns back at least; a bend turns one way only.
+CROSSED = 30.0  # Pixels before a marked end within which another line may cross.
+BESIDES = 5.0  # Pixels beside that line where its surroundings are read.
+OTHER = 0.35  # Share of the depth of the seam that the other line has at least.
+ENDS = 2.0  # Pixels from the other line within which the seam ends on it.
+ASIDE = 2.5  # Pixels beside half its width from where the other line no longer bends the seam.
+OFF_MARK = 2.0  # Pixels beside the mark, and
+TURNED = 0.35  # sine of the angle to it, from which an end is said to turn away from the mark.
 MEET = 0.3  # Share of their usual distance at which two lines meet.
+FLAT = 0.1  # Share of its rise so far that the brightness rises in a pixel at most, to stop.
 DOUBLE = 0.25  # Share of its depth by which the middle of a strip is less clear than both halves.
+BORDER = 3  # Points beside a covered stretch that do not count.
 MISSED = 6  # Points in a row without the seam before the stretch is listed.
 FURTHER = 4.0  # Pixels that the second look may still move a line.
 
@@ -50,6 +59,7 @@ class Strip:
     snap: Snap
     widths: np.ndarray  # Pixels, where the seam is seen.
     hidden: list[np.ndarray]  # The two ends of each stretch where it is not.
+    short: list[tuple[np.ndarray, float]] = field(default_factory=list)  # See cut_short.
 
 
 def trace(edges: Edges, marked: np.ndarray, closed: bool, reach: float, shade: str) -> Strip:
@@ -77,9 +87,111 @@ def trace(edges: Edges, marked: np.ndarray, closed: bool, reach: float, shade: s
         return Strip(Snap("ambiguous", None, [best, *others]), np.zeros(0), [])
     if others:
         best = replace(best, swerves=(*best.swerves, *meetings(best, others[0], closed)))
+    short = []
+    if not closed:
+        best, ended = off_crossings(edges, best, sign, float(np.median(widths)))
+        short = cut_short(best, marked, reach, ended)
+        best = replace(best, swerves=(*best.swerves, *turned_off(best.points, marked)))
     tree = spatial.cKDTree(best.points)
     away = [float(np.median(tree.query(p.points)[0])) for p in others]
-    return Strip(Snap("snapped", best, others, away), widths, hidden)
+    return Strip(Snap("snapped", best, others, away), widths, hidden, short)
+
+
+def off_crossings(edges: Edges, best: Place, sign: int, width: float) -> tuple[Place, list[bool]]:
+    """The line without a last piece on another line that it runs into, and which ends run into one.
+
+    A mark that goes on beyond such a junction leads the line round onto the other one.
+    """
+    line, ended = best.points, []
+    for _ in range(2):  # The first end, then the last one; each time at the end of the array.
+        line = line[::-1]
+        other = crossing_line(edges, line, sign, width, best.strength)
+        ended.append(other is not None)
+        if other is None:
+            continue
+        point, way = other
+        away = (line - point) @ np.array([-way[1], way[0]])
+        clear = np.flatnonzero(abs(away) >= width / 2 + ASIDE)
+        if not len(clear) or clear[-1] < 5:
+            ended[-1] = False
+            continue
+        last = clear[-1]
+        start = line[max(last - 8, 0)]
+        ahead = (line[last] - start) / np.hypot(*(line[last] - start))
+        rate = ahead @ np.array([-way[1], way[0]])
+        length = -away[last] / rate if abs(rate) > 0.1 else -1.0
+        if not 0 < length < CROSSED:
+            ended[-1] = False
+            continue
+        steps = np.linspace(0, length, max(round(length / STEP), 1) + 1)[1:]
+        line = np.vstack([line[: last + 1], line[last] + steps[:, None] * ahead])
+    return replace(best, points=line), ended
+
+
+def crossing_line(edges: Edges, line: np.ndarray, sign: int, width: float, strength: float):
+    """A point and the direction of a strip on which a line ends, seen on both sides of it."""
+    count = len(line)
+    first = max(count - 1 - round(CROSSED / STEP), 8)
+    if first >= count:
+        return None
+    body = line[first] - line[max(first - 12, 0)]
+    body = body / np.hypot(*body)
+    turns = np.radians(np.arange(15, 166, 5))
+    ways = np.cos(turns)[:, None] * body + np.sin(turns)[:, None] * np.array([-body[1], body[0]])
+    normal = np.column_stack([-ways[:, 1], ways[:, 0]])
+    from_here = np.minimum((width / 2 + BESIDES + 1) / np.sin(turns), CROSSED)
+    depth = np.full((2, count - first, len(turns)), np.inf)
+    for k, arm in enumerate((-1, 1)):
+        steps = arm * (from_here[:, None] + np.arange(8))
+        along = line[first:, None, None] + steps[..., None] * ways[:, None]  # Point, way, step.
+        middle, *sides = (
+            ndimage.map_coordinates(
+                edges.picture * sign,
+                np.moveaxis(along + aside * normal[:, None], -1, 0)[::-1],
+                order=1,
+                mode="nearest",
+            ).mean(axis=-1)
+            for aside in (0, -BESIDES, BESIDES)
+        )
+        depth[k] = np.minimum(*sides) - middle
+    both = depth.min(axis=0)
+    at, turn = np.unravel_index(both.argmax(), both.shape)
+    if both[at, turn] < max(FAINTEST, OTHER * strength):
+        return None
+    point, way = line[first + at], ways[turn]
+    if abs((line[-1] - point) @ normal[turn]) > ENDS:  # It runs on across the other line.
+        return None
+    return point, way
+
+
+def cut_short(
+    best: Place, marked: np.ndarray, reach: float, ended: list[bool]
+) -> list[tuple[np.ndarray, float]]:
+    """The ends of an open line that is seen less far than marked, and the missing pixels."""
+    short = []
+    for line, mark, crossed in (
+        (best.points[::-1], marked[0], ended[0]),
+        (best.points, marked[-1], ended[1]),
+    ):
+        end, back = line[-1], line[-min(len(line), 7)]
+        way = (end - back) / np.hypot(*(end - back))
+        ahead, beside = (mark - end) @ way, (mark - end) @ (-way[1], way[0])
+        if not crossed and ahead > THICK and abs(beside) <= max(reach, ahead):
+            short.append((end, float(ahead)))
+    return short
+
+
+def turned_off(line: np.ndarray, marked: np.ndarray) -> list[Swerve]:
+    """The ends where the line turns away from the mark, as onto a seam that begins there."""
+    found = []
+    for points, (before, end) in ((line[::-1], marked[1::-1]), (line, marked[-2:])):
+        way = (end - before) / np.hypot(*(end - before))
+        across = np.array([-way[1], way[0]])
+        away = abs((points[-1] - end) @ across)
+        tail = points[-1] - points[-min(len(points), 4)]
+        if away > OFF_MARK and abs(tail @ across) > TURNED * np.hypot(*tail):
+            found.append(Swerve(points[[-min(len(points), 8), -1]], float(away), False, points[-1]))
+    return found
 
 
 def meetings(best: Place, other: Place, closed: bool) -> list[Swerve]:
@@ -95,7 +207,8 @@ def meetings(best: Place, other: Place, closed: bool) -> list[Swerve]:
     for (run,) in ndimage.find_objects(runs, number):
         if not closed or count <= run.start < 2 * count:
             ends = best.points[[run.start % count, (run.stop - 1) % count]]
-            found.append(Swerve(ends, usual, False))
+            at = np.arange(run.start, run.stop) % count
+            found.append(Swerve(ends, usual, False, best.points[at[away[at].argmin()]]))
     return found
 
 
@@ -206,15 +319,19 @@ def place(edges, line, closed, sign, reach, course) -> tuple[Place, np.ndarray, 
     _, across, _ = across_line(edges, line, closed, reach)
     score_off = float(np.mean((course / reach) ** 2))
     found = line + course[:, None] * across
-    mode = "wrap" if closed else "nearest"
-    found = ndimage.gaussian_filter1d(found, 2, axis=0, mode=mode)
+    if closed:
+        found = ndimage.gaussian_filter1d(found, 2, axis=0, mode="wrap")
+    else:  # Mirrored through both ends, which would move inwards otherwise.
+        some = min(8, len(found) - 1)
+        before, after = 2 * found[0] - found[some:0:-1], 2 * found[-1] - found[-2 : -some - 2 : -1]
+        found = ndimage.gaussian_filter1d(np.vstack([before, found, after]), 2, axis=0)[some:-some]
     found = resample(found, closed, STEP)
     offsets, across, values = across_line(edges, found, closed, FURTHER)
     clear = clearness(values, sign)
     near = np.flatnonzero(abs(offsets) <= 1.5)
     at = near[0] + clear[near].argmax(axis=0)
     depth = clear[at, np.arange(len(found))]
-    middle, widths = halves(offsets, values * sign, at)
+    middle, widths = halves(offsets, values * sign, at, depth)
     share = seen_share(edges, depth)
     usual = np.median(widths[share > 0.5]) if (share > 0.5).any() else 0
     good = (share > 0.5) & (widths <= max(WIDER * usual, usual + 2)) & (abs(middle) < FURTHER)
@@ -229,19 +346,25 @@ def place(edges, line, closed, sign, reach, course) -> tuple[Place, np.ndarray, 
     return result, widths[good], hidden
 
 
-def halves(offsets, values, at) -> tuple[np.ndarray, np.ndarray]:
+def halves(offsets, values, at, depth) -> tuple[np.ndarray, np.ndarray]:
     """Middle and width of the strip at each point.
 
-    It ends where it is half as deep as against the surroundings on that side.
+    It ends where it is half as deep as against the surroundings on that side. Those are where the
+    brightness stops rising, so that white paper a few pixels farther on does not count.
     """
     points = np.arange(values.shape[1])
     low = values[at, points]
     ends = []
     most = round((WIDTHS[-1] / 2 + FLANK[1]) / FINE)
+    step = round(1 / FINE)
     for way in (-1, 1):
         steps = np.clip(at + way * np.arange(most + 1)[:, None], 0, len(offsets) - 1)
         line = values[steps, points]
-        side = line[: round(8 / FINE)].max(axis=0)
+        rise = np.vstack([line[step:] - line[:-step], np.zeros((step, len(points)))])
+        flat = (line - low >= 0.75 * depth) & (rise < FLAT * np.maximum(line - low, 1e-9))
+        first = np.where(flat.any(axis=0), flat.argmax(axis=0), most)
+        near = np.arange(most + 1)[:, None] <= np.minimum(first + step, round(8 / FINE))
+        side = np.where(near, line, -np.inf).max(axis=0)
         half = (low + side) / 2
         k = np.maximum(np.argmax(line >= half, axis=0), 1)
         a, b = line[k - 1, points], line[k, points]
@@ -259,10 +382,15 @@ def joined(points, good, closed):
     else:
         start = int(np.argmax(good))
         points, good = np.roll(points, -start, axis=0), np.roll(good, -start)
+    # What covers the seam bends it at the border already, so the points there do not count either.
+    covered = ndimage.binary_opening(~good, np.ones(3))
+    seen = good
+    good = good & ~ndimage.binary_dilation(covered, np.ones(2 * BORDER + 1))
+    good[0] = True
     runs, count = ndimage.label(~good)
     hidden = []
     for (run,) in ndimage.find_objects(runs, count):
-        if run.stop - run.start >= MISSED:
+        if (~seen[run]).sum() >= MISSED:
             hidden.append(points[[run.start - 1, run.stop % len(points)]])
     if closed:
         around = np.arange(-(size // 3), size + size // 3) % size
@@ -304,7 +432,8 @@ def steady(line: np.ndarray) -> tuple[np.ndarray, list[tuple[int, Swerve]]]:
         if away <= SWERVE:
             flat[run] = course[run]
         else:
-            found.append((run.start, Swerve(course[[run.start, run.stop - 1]], away, False)))
+            ends, k = course[[run.start, run.stop - 1]], run.start + int(off[run].argmax())
+            found.append((run.start, Swerve(ends, away, False, line[k])))
     even = curve(flat, np.ones(len(flat)), SOFT)
     even[[0, -1]] = line[[0, -1]]
     return even, found

@@ -108,5 +108,9 @@ def measured(mark: SeamMark, strip, picture: Placed, agreement_mm: float) -> res
             hidden=[[tuple(p) for p in place(ends).tolist()] for ends in strip.hidden],
             others_mm=[d * scale for d in snap.apart],
             swerves=swerves(snap.best, place, scale),
+            short_ends=[
+                result.ShortEnd(at=place(at[None])[0].tolist(), missing_mm=gone * scale)
+                for at, gone in strip.short
+            ],
         )
     )

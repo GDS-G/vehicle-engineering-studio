@@ -137,6 +137,8 @@ def find_concerns(points: DepthPoints, marks, steps, ridges, fitted, seams=()) -
             continue
         if result.hidden:
             add(mark.name, "seam", mark.view, mark.points, "hidden")
+        if result.short_ends:
+            add(mark.name, "seam", mark.view, mark.points, "short_end")
         axis = FRAMES[mark.view][2][0]
         if mark.depth_mm is None and axis != 2:
             add(mark.name, "seam", mark.view, mark.points, "unknown_distance", along=axis)
