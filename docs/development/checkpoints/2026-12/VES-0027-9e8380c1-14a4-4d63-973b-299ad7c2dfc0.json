@@ -1,0 +1,45 @@
+{
+  "task_id": "VES-0027",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Review findings R154-1 to R154-5 of PR 154 fixed. The farthest place of a line decides as well as the 95 % value, and every place more than 10 mm off is listed with its position. Views are compared by the ends of a line. A run that proves nothing is incomplete. The accuracy counts both scales and the second length. 16-bit pictures are read. Lengths between wheel arches must run across.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/references.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/references",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "17 passed, invented drawings only"
+    },
+    {
+      "command": "ruff check and format",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "no findings"
+    }
+  ],
+  "risks": [
+    "The nearest edge of the same kind can belong to another line close by.",
+    "A line moved along itself is not noticed.",
+    "Closed outlines have no control yet.",
+    "Traced lines are not written into a blueprint yet."
+  ],
+  "next_action": "Second review of PR 154 by VES_Foundation_Review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "9e8380c1-14a4-4d63-973b-299ad7c2dfc0",
+  "timestamp_utc": "2026-12-24T03:15:06.410220+00:00",
+  "branch": "claude/generators/ves-0027-reference-tracing",
+  "source_sha": "e3945e77115c51abaf03df4acb1265107f2b9069",
+  "base_sha": "4e33858360cc3fcbd542e3453b01f67b609cc3d9",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
