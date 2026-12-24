@@ -366,16 +366,16 @@ class JobRequest(Contract):
 class KeptFiles(Contract):
     """What the attempts of one ended job left on the disk: request, log and partial output.
 
-    The request can hold a copy of the project. project_name is null if the project is damaged.
+    The request can hold a copy of the project. What cannot be read in a damaged record is null.
     With delete_pending the files could not be deleted yet and go when the service starts again.
     """
 
     job_id: UUID
-    project_id: UUID
+    project_id: UUID | None
     project_name: Label | None
-    job_type: Slug
-    status: Literal["succeeded", "failed", "cancelled"]
-    base_revision: int
+    job_type: Slug | None
+    status: Literal["succeeded", "failed", "cancelled"] | None
+    base_revision: int | None
     finished_at: str | None
     error: JobError | None
     attempts: int  # How many of them left files.

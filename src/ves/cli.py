@@ -44,11 +44,16 @@ def delete_all_kept_files(jobs: JobService, confirmed: bool) -> dict:
     if kept and not confirmed:
         found = f"{len(kept)} jobs keep {sum(job.size_bytes for job in kept)} bytes"
         raise DomainError("not_confirmed", f"{found}. Repeat with --yes to delete all of them")
-    done = [jobs.delete_kept_files(job.job_id) for job in kept]
-    return {
-        "deleted_jobs": sum(not d.delete_pending for d in done),
-        "delete_pending": [str(d.job_id) for d in done if d.delete_pending],
-    }
+    result = {"deleted_jobs": 0, "delete_pending": [], "failed": []}
+    for job in kept:
+        try:
+            if jobs.delete_kept_files(job.job_id).delete_pending:
+                result["delete_pending"].append(str(job.job_id))
+            else:
+                result["deleted_jobs"] += 1
+        except DomainError as error:  # The other jobs must still get their turn.
+            result["failed"].append({"job_id": str(job.job_id), **error.as_dict()})
+    return result
 
 
 def main() -> int:
@@ -233,7 +238,8 @@ def main() -> int:
                 result = model.model_dump(mode="json")
         print(json.dumps(result, indent=2, allow_nan=False))
         # A script must not mistake a backup with lost items for a complete one.
-        return int(args.verb == "verify-backup" and result["status"] == "damaged")
+        lost = args.verb == "verify-backup" and result["status"] == "damaged"
+        return int(lost or args.verb == "delete-kept-files" and bool(result.get("failed")))
     except (DomainError, ValidationError, ValueError, OSError, subprocess.TimeoutExpired) as error:
         detail = (
             error.as_dict()

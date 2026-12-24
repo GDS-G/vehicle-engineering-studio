@@ -40,7 +40,9 @@ ADR-006 under "Compatibility". Its schema 1.0 and 1.1 rules still hold.
   `DELETE /v1/jobs/{job_id}/kept-files` deletes those of one job. The job stays in the history. A job that
   is queued or running is neither listed nor deleted. "All" is one delete for each listed job, so nothing
   goes that the person has not seen. What another program holds open stays listed as `delete_pending`
-  until the next start. MCP can list but not delete: that is for a person.
+  until the next start. If even the note for that cannot be written, the answer is the error
+  `files_in_use`. A damaged job record hides no other job: what cannot be read in it is null, and its
+  files can still be deleted. MCP can list but not delete: that is for a person.
 - Deleting only takes folders at `jobs/<job>/<attempt>/` of a job in the store and never follows a link.
   If someone replaces `jobs` or a folder in it with a link, VES neither lists nor deletes what is there,
   not even for a cancelled job.

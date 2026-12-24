@@ -405,7 +405,7 @@ def test_cli_deletes_all_kept_files_only_when_confirmed(tmp_path):
     assert one["left_bytes"] == 0
     assert json.loads(run("kept-files").stdout)["total_jobs"] == 2
     done = json.loads(run("delete-kept-files", "--all", "--yes").stdout)
-    assert done == {"deleted_jobs": 2, "delete_pending": []}
+    assert done == {"deleted_jobs": 2, "delete_pending": [], "failed": []}
     assert json.loads(run("kept-files").stdout)["jobs"] == []
 
 

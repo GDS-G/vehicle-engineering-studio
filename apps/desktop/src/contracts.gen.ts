@@ -550,21 +550,21 @@ export interface JobRequest {
 /**
  * What the attempts of one ended job left on the disk: request, log and partial output.
  *
- * The request can hold a copy of the project. project_name is null if the project is damaged.
+ * The request can hold a copy of the project. What cannot be read in a damaged record is null.
  * With delete_pending the files could not be deleted yet and go when the service starts again.
  */
 export interface KeptFiles {
   attempts: number;
-  base_revision: number;
+  base_revision: number | null;
   delete_pending: boolean;
   error: JobError | null;
   finished_at: string | null;
   job_id: string;
-  job_type: string;
-  project_id: string;
+  job_type: string | null;
+  project_id: string | null;
   project_name: string | null;
   size_bytes: number;
-  status: "succeeded" | "failed" | "cancelled";
+  status: ("succeeded" | "failed" | "cancelled") | null;
 }
 /**
  * Nothing is left if delete_pending is false. Otherwise the rest goes at the next start.

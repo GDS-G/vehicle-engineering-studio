@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -16,6 +17,7 @@ from uuid import uuid4
 import pytest
 
 from ves.capabilities import capabilities
+from ves.cli import delete_all_kept_files
 from ves.contracts import Command, CreateProject, JobRequest
 from ves.jobs import (
     JOB_TYPES,
@@ -400,6 +402,82 @@ def test_kept_files_that_are_held_open_stay_listed_until_a_start(bench, monkeypa
     bench.runner.start()
     bench.runner.stop()
     assert bench.jobs.kept_files().jobs == [] and files(bench) == []
+
+
+@pytest.mark.parametrize(
+    ("column", "value", "field"),
+    [
+        ("error", "damaged", "error"),
+        ("error", "{}", "error"),
+        ("error", b"\xff", "error"),
+        ("finished_at", b"\xff", "finished_at"),
+        ("finished_at", "damaged", "finished_at"),
+        ("job_type", "Not a slug", "job_type"),
+        ("status", "damaged", "status"),
+        ("status", b"\xff", "status"),
+        ("project_id", "damaged", "project_id"),
+        ("base_revision", "damaged", "base_revision"),
+        ("params", "damaged", None),
+        ("request", "damaged", None),
+    ],
+)
+def test_a_damaged_job_hides_no_kept_files_and_can_be_deleted(bench, column, value, field):
+    good, bad = bench.submit("good", fail=True), bench.submit("bad", fail=True)
+    bench.runner.run_until_idle()
+    raw = sqlite3.connect(bench.service.root / "projects.sqlite")
+    with raw:  # Text that is not UTF-8 is what a damaged file gives.
+        new = "CAST(? AS TEXT)" if isinstance(value, bytes) else "?"
+        raw.execute("PRAGMA ignore_check_constraints=1")
+        raw.execute(f"UPDATE jobs SET {column}={new} WHERE id=?", (value, str(bad.job_id)))
+    raw.close()
+    listed = {job.job_id: job for job in bench.jobs.kept_files().jobs}
+    assert set(listed) == {good.job_id, bad.job_id}
+    assert listed[good.job_id].error.code == "mock_failure"
+    if field:
+        assert getattr(listed[bad.job_id], field) is None
+    bench.runner._remove_left()
+    assert bench.jobs.kept_files().total_jobs == 2
+    for job in (bad, good):
+        assert bench.jobs.delete_kept_files(job.job_id).left_bytes == 0
+    assert files(bench) == []
+
+
+def test_two_deletes_at_the_same_time_are_no_error(bench, monkeypatch):
+    job = bench.submit(fail=True)
+    bench.runner.run_until_idle()
+    look = JobService.delete_kept_files.__globals__["attempt_folders"]
+    (folder,) = look(bench.runner.work, str(job.job_id))
+    # The other request deletes the folder just after this one has looked for what is left.
+    monkeypatch.setattr("ves.jobs.attempt_folders", lambda *_: [folder])
+    gone = bench.jobs.delete_kept_files(job.job_id)
+    assert (gone.left_bytes, gone.delete_pending, folder.exists()) == (0, False, False)
+
+
+def test_files_that_cannot_be_noted_for_deletion_are_an_error(bench, monkeypatch):
+    job = bench.submit(fail=True)
+    bench.runner.run_until_idle()
+    free, touch = hold(monkeypatch), Path.touch
+
+    def full(path, *args, **kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(Path, "touch", full)
+    with pytest.raises(DomainError) as error:
+        bench.jobs.delete_kept_files(job.job_id)
+    assert error.value.code == "files_in_use"
+    assert not bench.jobs.kept_files().jobs[0].delete_pending
+    result = delete_all_kept_files(bench.jobs, True)
+    assert result["deleted_jobs"] == 0 and result["failed"][0]["code"] == "files_in_use"
+
+    with bench.service._connect() as db:
+        db.execute("UPDATE jobs SET status='cancelled'")
+    assert bench.jobs.delete_kept_files(job.job_id).delete_pending
+    assert bench.jobs.kept_files().jobs[0].delete_pending
+    monkeypatch.setattr(Path, "touch", touch)
+    free.set()
+    bench.runner.start()
+    bench.runner.stop()
+    assert files(bench) == []
 
 
 def link(path, target):

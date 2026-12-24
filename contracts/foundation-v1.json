@@ -3818,15 +3818,22 @@
         },
         "KeptFiles": {
           "additionalProperties": false,
-          "description": "What the attempts of one ended job left on the disk: request, log and partial output.\n\nThe request can hold a copy of the project. project_name is null if the project is damaged.\nWith delete_pending the files could not be deleted yet and go when the service starts again.",
+          "description": "What the attempts of one ended job left on the disk: request, log and partial output.\n\nThe request can hold a copy of the project. What cannot be read in a damaged record is null.\nWith delete_pending the files could not be deleted yet and go when the service starts again.",
           "properties": {
             "attempts": {
               "title": "Attempts",
               "type": "integer"
             },
             "base_revision": {
-              "title": "Base Revision",
-              "type": "integer"
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Base Revision"
             },
             "delete_pending": {
               "title": "Delete Pending",
@@ -3859,15 +3866,29 @@
               "type": "string"
             },
             "job_type": {
-              "maxLength": 96,
-              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
-              "title": "Job Type",
-              "type": "string"
+              "anyOf": [
+                {
+                  "maxLength": 96,
+                  "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Job Type"
             },
             "project_id": {
-              "format": "uuid",
-              "title": "Project Id",
-              "type": "string"
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
             },
             "project_name": {
               "anyOf": [
@@ -3887,13 +3908,20 @@
               "type": "integer"
             },
             "status": {
-              "enum": [
-                "succeeded",
-                "failed",
-                "cancelled"
+              "anyOf": [
+                {
+                  "enum": [
+                    "succeeded",
+                    "failed",
+                    "cancelled"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
               ],
-              "title": "Status",
-              "type": "string"
+              "title": "Status"
             }
           },
           "required": [
