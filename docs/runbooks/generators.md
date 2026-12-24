@@ -226,8 +226,8 @@ or the hood. `panel` names it: `hood`, `trunk`, `front_door`, `rear_door`, `fron
   fails, the planned skin is used and the gaps are measured all the same.
 - **The same door as a panel and as an opening:** the panel gives the line, the opening is compared.
 - **A window inside a door** opens the door, not the body.
-- **Two panels drawn up to 12 mm apart share one line,** the one in the middle, because no useful
-  skin fits between them. The report says how far apart they were. A strip of body less than 20 mm
+- **Two panels drawn up to 12 mm apart, or overlapping by as much, share one line,** the one in the
+  middle, because no useful skin fits between them. The report says how far apart they were. A strip of body less than 20 mm
   wide that still stays between two panels is listed as `panel_narrow`.
 - **Names:** the part is called like its outline. If another part has that name, for example a hood
   outline called `body`, the part gets `panel-` in front and the report says so.

@@ -116,6 +116,55 @@ def test_doors_drawn_a_little_apart_share_one_line(distance, car_with_doors):
     assert [a.value for a in said] == ([pytest.approx(distance, abs=0.1)] if distance else [])
 
 
+def leaning_doors(data, room, turned=False):
+    """The rear door follows the leaning edge of the front one; below zero they overlap."""
+    points = [[-1360 - room, 1310], [-1390 - room, 230], [-2330, 230], [-2330, 400]]
+    points += [[-2240, 600], [-2120, 950], [-2020, 1290]]
+    data["outlines"]["rear-door"]["points"] = points[::-1] if turned else points
+    return with_panels(data, "front-door", "rear-door")
+
+
+@pytest.mark.parametrize("room", [-11, -8, -4, -2, 0, 4, 8])
+@pytest.mark.parametrize("turned", [False, True])
+def test_doors_that_overlap_share_one_line_too(room, turned, car_with_doors):
+    made = planned(leaning_doors(car_with_doors, room, turned))
+    front, rear = made.body.seams
+    for z in range(231, 1309, 7):
+        x = 1395 - 1360 - 30 * (1310 - z) / 1080 - room / 2
+        for ring in (front.ring, rear.ring):
+            assert abs(outlines.clearance((x, z), ring)) < 0.6
+    assert not made.body.narrow
+
+
+def crossings(ring, z):
+    """Where a level line meets the edges of a ring."""
+    edges = zip(ring, ring[1:] + ring[:1], strict=True)
+    return [
+        a[0] + (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1])
+        for a, b in edges
+        if (a[1] - z) * (b[1] - z) < 0
+    ]
+
+
+@pytest.mark.parametrize("room", [-9, -4, 0, 5])
+def test_shared_line_keeps_both_panels_apart_and_whole(room):
+    front = [(-600, 230), (-610, 860), (-1180, 1310), (-1360, 1310), (-1390, 230)]
+    rear = [(-1360 - room, 1310), (-1390 - room, 230), (-2330, 230), (-2020, 1290)]
+    wave = [round(1.5 * math.sin(k), 3) for k in range(400)]
+    rough = [
+        [(x + wave[i], z + wave[i + 7]) for i, (x, z) in enumerate(panels._close_set(ring))]
+        for ring in (front, rear)
+    ]
+    for one, two in ((front, rear), rough, (rough[0][::-1], rough[1])):
+        first, second, apart = panels.as_one(one, two, 12)
+        assert abs(room) - 3 < apart < abs(room) + 4
+        for new, old in ((first, one), (second, two)):
+            assert abs(panels.area(new)) == pytest.approx(abs(panels.area(old)), rel=0.02)
+        for z in (240.1234 + 15 * k for k in range(70)):
+            left, right = max(crossings(second, z)), min(crossings(first, z))
+            assert abs(left - right) < 1.5
+
+
 @pytest.mark.parametrize("distance", [14, 20, 40])
 def test_narrow_strip_between_doors_is_listed(distance, car_with_doors):
     made = planned(doors_apart(car_with_doors, distance))

@@ -1371,8 +1371,8 @@ def _one_line(inputs: Inputs, body: BodyShape, seams: list) -> list:
             inputs.assume(
                 f"{first.name}_{second.name}_one_line",
                 round(apart, 1),
-                "The two panels were drawn this far apart. They share the line in the middle, "
-                "because no useful skin fits between them",
+                "The lines of the two panels were drawn up to this far apart, with room "
+                "between them or overlapping. They share the line in the middle",
             )
     return seams
 

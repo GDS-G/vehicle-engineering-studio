@@ -7,6 +7,7 @@ sheet alone; folded edges, inner panels and hinges are missing.
 """
 
 import math
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from ves.generators import accents, outlines, steps
@@ -71,50 +72,114 @@ def named(seams: list[Seam], taken: set[str]) -> dict[str, str]:
     return changed
 
 
+def _pairs(ring: Ring) -> list[tuple[Flat, Flat]]:
+    return list(zip(ring, ring[1:] + ring[:1], strict=True))
+
+
+def _against(way: Flat, run: Flat) -> bool:
+    """Whether two edges run against each other, as the shared edges of two panels do.
+
+    Both lines go round their panel the same way. The top edges of two doors then run the same
+    way too, so they never count, even where the doors overlap and their tops lie on each other.
+    """
+    return math.sumprod(way, run) < -0.5 * math.hypot(*way) * math.hypot(*run)
+
+
+def _nearest_on(p: Flat, edges: Iterable[tuple[Flat, Flat]]) -> tuple[float, Flat]:
+    found = [(math.inf, p)]
+    for a, b in edges:
+        way = b[0] - a[0], b[1] - a[1]
+        size = way[0] ** 2 + way[1] ** 2
+        t = ((p[0] - a[0]) * way[0] + (p[1] - a[1]) * way[1]) / size if size else 0.0
+        at = tuple(v + min(max(t, 0.0), 1.0) * w for v, w in zip(a, way, strict=True))
+        found.append((math.dist(p, at), at))
+    return min(found)
+
+
+def _beside(ring: Ring, edges: list[tuple[Flat, Flat]], near: float) -> dict[int, Flat]:
+    """For each point of `ring` that runs along the edges within `near`, the place beside it."""
+    count, found = len(ring), {}
+    for i, p in enumerate(ring):
+        ways = [
+            (b[0] - a[0], b[1] - a[1]) for a, b in ((ring[i - 1], p), (p, ring[(i + 1) % count]))
+        ]
+        close = [e for e in edges if min(math.dist(p, q) for q in e) <= near + CLOSE_MM]
+        there = [
+            (a, b)
+            for a, b in close
+            if any(_against(way, (b[0] - a[0], b[1] - a[1])) for way in ways)
+        ]
+        away, at = _nearest_on(p, there)
+        if away <= near:
+            found[i] = at
+    # In a rough line single points may turn away; they belong to their neighbours.
+    for i in list(found):
+        gap, long = [], 0.0
+        for k in range(1, count):
+            j = (i + k) % count
+            long += math.dist(ring[j - 1], ring[j])
+            if j in found or long > 2 * CLOSE_MM:
+                break
+            gap.append(j)
+        if j in found and long <= 2 * CLOSE_MM:
+            more = {g: _nearest_on(ring[g], edges) for g in gap}
+            if all(away <= near for away, _ in more.values()):
+                found |= {g: at for g, (_, at) in more.items()}
+    size = math.fsum(math.dist(ring[i], ring[i - 1]) for i in found if (i - 1) % count in found)
+    # Two lines that only cross or meet in a point stay as they are.
+    return found if size > BESIDE_MM else {}
+
+
+def _moved(ring: Ring, to: dict[int, Flat]) -> tuple[Ring, list[tuple[Flat, Flat]]]:
+    """The ring with these points moved, and the edges between moved points.
+
+    A point just past the end of the moved stretch is left out if the end moved over it, or the
+    line would run back on itself.
+    """
+    count, gone = len(ring), set()
+    for i in to:
+        for step in (-1, 1):
+            j = (i + step) % count
+            while j not in to and math.dist(ring[i], ring[j]) <= math.dist(ring[i], to[i]) + 0.5:
+                gone.add(j)
+                j = (j + step) % count
+    edges = [(to[i], to[(i + 1) % count]) for i in to if (i + 1) % count in to]
+    return [to.get(i, p) for i, p in enumerate(ring) if i not in gone], edges
+
+
 def as_one(first: Ring, second: Ring, near: float) -> tuple[Ring, Ring, float]:
-    """Two lines that run side by side within `near`, joined to one line there, and the distance."""
+    """Two lines that run side by side within `near`, joined to one line there, and the distance.
 
-    def nearest(p: Flat, ring: Ring) -> tuple[float, Flat]:
-        found = []
-        for a, b in zip(ring, ring[1:] + ring[:1], strict=True):
-            way = b[0] - a[0], b[1] - a[1]
-            size = way[0] ** 2 + way[1] ** 2
-            t = ((p[0] - a[0]) * way[0] + (p[1] - a[1]) * way[1]) / size if size else 0.0
-            at = tuple(v + min(max(t, 0.0), 1.0) * w for v, w in zip(a, way, strict=True))
-            found.append((math.dist(p, at), at))
-        return min(found)
-
-    def side_by_side(ring: Ring, other: Ring) -> dict[int, Flat]:
-        close = {i: nearest(p, other) for i, p in enumerate(ring)}
-        close = {i: at for i, (away, at) in close.items() if away <= near}
-        # Two lines that only cross or meet in a point stay as they are.
-        size = math.fsum(
-            math.dist(ring[i], ring[i - 1]) for i in close if (i - 1) % len(ring) in close
-        )
-        return close if size > BESIDE_MM else {}
+    The panels may leave room between them or overlap.
+    """
 
     def with_corners(ring: Ring, other: Ring) -> Ring:
         """The line bends exactly where the corners of the other one are, not beside them."""
         found = []
-        for a, b in zip(ring, ring[1:] + ring[:1], strict=True):
-            away = [nearest(p, [a, b]) for p in other]
-            on_it = {
-                at for d, at in away if d <= near and min(math.dist(at, a), math.dist(at, b)) > 1
-            }
+        for a, b in _pairs(ring):
+            on_it = set()
+            for p, q in _pairs(other):
+                if _against((b[0] - a[0], b[1] - a[1]), (q[0] - p[0], q[1] - p[1])):
+                    on_it |= {
+                        at for d, at in (_nearest_on(v, [(a, b)]) for v in (p, q)) if d <= near
+                    }
+            on_it = {at for at in on_it if min(math.dist(at, a), math.dist(at, b)) > 1}
             found += [a, *sorted(on_it, key=lambda at: math.dist(a, at))]
         return _close_set(found)
 
-    first, second = with_corners(first, second), with_corners(second, first)
-    close = side_by_side(first, second)
-    if not close:
+    turned = [area(ring) < 0 for ring in (first, second)]
+    one, two = (r[::-1] if t else list(r) for r, t in zip((first, second), turned, strict=True))
+    one, two = with_corners(one, two), with_corners(two, one)
+    beside = _beside(one, _pairs(two), near)
+    if not beside:
         return first, second, 0.0
-    apart = max(math.dist(first[i], at) for i, at in close.items())
-    middle = [
-        tuple((v + w) / 2 for v, w in zip(p, close[i], strict=True)) if i in close else p
-        for i, p in enumerate(first)
-    ]
-    found = side_by_side(second, first)
-    return middle, [nearest(p, middle)[1] if i in found else p for i, p in enumerate(second)], apart
+    apart = max(math.dist(one[i], at) for i, at in beside.items())
+    middle = {
+        i: tuple((v + w) / 2 for v, w in zip(one[i], at, strict=True)) for i, at in beside.items()
+    }
+    one, shared = _moved(one, middle)
+    two, _ = _moved(two, _beside(two, shared, near))
+    return (*(r[::-1] if t else r for r, t in zip((one, two), turned, strict=True)), apart)
 
 
 def strip(first: Ring, second: Ring, most: float) -> float:
