@@ -108,6 +108,43 @@ def test_a_local_rule_ends_when_the_page_has_it():
     assert rule.rule_id == "L2"  # A number is never used twice.
 
 
+@pytest.mark.parametrize("by", ("ai", "person"))
+def test_a_person_can_withdraw_a_rule(by):
+    book, rule = books.add_rule(Book(), by, **NEW)
+    with pytest.raises(RuleError, match="Only a person"):
+        books.withdraw_rule(book, "ai", "L1")
+    book, gone = books.withdraw_rule(book, "person", "L1")
+    assert (gone.version, gone.state, gone.text) == (2, "withdrawn", rule.text)
+    assert "L1" not in {r.rule_id for r in books.present(book)}
+    for change in (
+        lambda: books.withdraw_rule(book, "person", "L1"),
+        lambda: books.confirm_rule(book, "person", "L1"),
+        lambda: books.change_rule(book, "person", "L1", text="Other."),
+        lambda: books.replace_rule(book, "person", "L1", "S2"),
+    ):
+        with pytest.raises(RuleError, match="L1 was withdrawn"):
+            change()
+    with pytest.raises(RuleError, match="no rule S1 of this data folder"):
+        books.withdraw_rule(book, "person", "S1")
+    assert books.add_rule(book, "person", **NEW)[1].rule_id == "L2"
+
+
+def test_a_rule_keeps_its_kind_of_check():
+    book, _ = books.add_rule(Book(), "person", **NEW)
+    seam_check = {"kind": "seam_width", "gap_mm": 4, "tolerance_mm": 0.5}
+    given = {"unchecked": None, "limits_basis": "decided"}
+    book, _ = books.change_rule(book, "person", "L1", check=seam_check, **given)
+    wider = seam_check | {"gap_mm": 5}
+    book, rule = books.change_rule(book, "person", "L1", check=wider)
+    assert (rule.version, rule.check.gap_mm) == (3, 5)
+    for change in (
+        {"check": {"kind": "valid_solid"}},
+        {"check": None, "limits_basis": None, "unchecked": "A person looks"},
+    ):
+        with pytest.raises(RuleError, match="keeps its kind"):
+            books.change_rule(book, "person", "L1", **change)
+
+
 def test_a_book_keeps_every_version_and_no_public_rule():
     rule = Rule(**NEW, rule_id="L1")
     for rules in (

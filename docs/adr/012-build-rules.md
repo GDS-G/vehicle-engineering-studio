@@ -20,7 +20,7 @@ version.
 | `version` | A change of the rule makes a new version. The old ones are kept |
 | `text`, `check_text` | As on the page |
 | `decided_by` | `owner` or `team`. No names |
-| `state` | `active`, `proposed` or `replaced` with `replaced_by` |
+| `state` | `active`, `proposed`, `withdrawn` or `replaced` with `replaced_by` |
 | `parts` | Roles of the parts it is about, such as `body`, `front-door`, `trunk-lid`. Empty: all |
 | `check` | A kind from the list below with its limits, or null: a person looks |
 | `limits_basis` | `decided` or `proposed`. A proposed limit is shown as such in every result |
@@ -75,13 +75,15 @@ versions like a rule. It can be withdrawn, not deleted. What an AI enters covers
 
 A person's correction becomes a rule in the data folder, never in the repository: the writer refuses a folder inside a Git
 checkout. What an AI adds is `proposed` until a person confirms it. A proposed rule is checked and shown as proposed.
+A person can withdraw a rule of the data folder. It is then no longer checked or shown, and its number is not used again.
+A rule keeps its kind of check; another kind is another rule.
 To publish one, the owner of the page adds it there with a public ID, and the local rule becomes `replaced`.
 
 ## Left to VES_Job_Engine
 
 Storing local rules and deviations in the project store, REST, MCP and the window: list rules, add or confirm a rule, accept a
 deviation, report of a build. This task gives them as values: a `Book` holds the local rules and deviations, and
-`add_rule`, `change_rule`, `confirm_rule`, `replace_rule`, `accept` and `settle` return a new one. Each takes `by`, a person
+`add_rule`, `change_rule`, `confirm_rule`, `replace_rule`, `withdraw_rule`, `accept` and `settle` return a new one. Each takes `by`, a person
 or an AI; whoever offers access has to know which: the window is a person, MCP and the command line are an AI.
 `decided_by` is kept as stated, not as proven. An AI with a shell or the token of the REST interface can get around this.
 The functions never read the clock. `load` and `save` keep a book in a file for use without the store.

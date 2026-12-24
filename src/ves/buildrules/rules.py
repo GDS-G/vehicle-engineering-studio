@@ -111,7 +111,7 @@ class Rule(Contract):
 
     rule_id: RuleId
     version: Version = 1
-    state: Literal["proposed", "active", "replaced"] = "active"
+    state: Literal["proposed", "active", "replaced", "withdrawn"] = "active"
     replaced_by: RuleId | None = None
     decided_by: Decider
     text: Text

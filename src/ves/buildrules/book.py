@@ -71,7 +71,7 @@ class Book(Contract):
 def present(book: Book) -> list[Rule]:
     """Every rule that applies or is proposed, in its last version, the public ones first."""
     last = {r.rule_id: r for r in (*public_rules(), *book.rules)}
-    return sorted((r for r in last.values() if r.state != "replaced"), key=order)
+    return sorted((r for r in last.values() if r.state in ("proposed", "active")), key=order)
 
 
 def accepted(book: Book, vehicle: str) -> list[Deviation]:
@@ -88,9 +88,14 @@ def _with_deviation(book: Book, deviation: Deviation) -> Book:
 
 
 def _local(book: Book, rule_id: str) -> Rule:
+    """The last version of a rule of the data folder that can still change."""
     found = [r for r in book.rules if r.rule_id == rule_id]
     if not found:
         raise RuleError(f"There is no rule {rule_id} of this data folder")
+    if found[-1].state == "replaced":
+        raise RuleError(f"{rule_id} was replaced by {found[-1].replaced_by}")
+    if found[-1].state == "withdrawn":
+        raise RuleError(f"{rule_id} was withdrawn")
     return found[-1]
 
 
@@ -106,15 +111,18 @@ def add_rule(book: Book, by: Who, *, first_free: int = 1, **fields) -> tuple[Boo
 
 
 def change_rule(book: Book, by: Who, rule_id: str, **fields) -> tuple[Book, Rule]:
-    """A new version. An AI can only change what is still proposed."""
+    """A new version. An AI can only change what is still proposed.
+
+    A rule can get a check later, but then keeps its kind. Another kind is another rule.
+    """
     old = _local(book, rule_id)
-    if old.state == "replaced":
-        raise RuleError(f"{rule_id} was replaced by {old.replaced_by}")
     if by == "ai" and old.state != "proposed":
         raise RuleError(f"{rule_id} was confirmed. Only a person can change it")
     if fixed := {"rule_id", "version", "state", "replaced_by"} & set(fields):
         raise RuleError(f"This cannot be changed: {', '.join(sorted(fixed))}")
     rule = Rule(**(old.model_dump() | fields | {"version": old.version + 1}))
+    if old.check and (rule.check is None or rule.check.kind != old.check.kind):
+        raise RuleError(f"{rule_id} keeps its kind of check. Add a new rule instead")
     return _with_rule(book, rule), rule
 
 
@@ -133,12 +141,19 @@ def replace_rule(book: Book, by: Who, rule_id: str, replaced_by: str) -> tuple[B
     old = _local(book, rule_id)
     if by != "person":
         raise RuleError("Only a person can replace a rule")
-    if old.state == "replaced":
-        raise RuleError(f"{rule_id} was replaced by {old.replaced_by}")
     if replaced_by == rule_id or replaced_by not in {r.rule_id for r in present(book)}:
         raise RuleError(f"There is no other rule {replaced_by}")
     change = {"state": "replaced", "replaced_by": replaced_by, "version": old.version + 1}
     rule = Rule(**(old.model_dump() | change))
+    return _with_rule(book, rule), rule
+
+
+def withdraw_rule(book: Book, by: Who, rule_id: str) -> tuple[Book, Rule]:
+    """Ends a local rule without another one, as when an AI has proposed something wrong."""
+    old = _local(book, rule_id)
+    if by != "person":
+        raise RuleError("Only a person can withdraw a rule")
+    rule = old.model_copy(update={"state": "withdrawn", "version": old.version + 1})
     return _with_rule(book, rule), rule
 
 
