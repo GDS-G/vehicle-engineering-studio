@@ -56,7 +56,10 @@ npm run tauri -- build --config src-tauri/tauri.package.conf.json -- --locked
 The installer is then in `src-tauri/target/release/bundle/nsis`.
 
 - An installed window uses the folders `python` and `service` beside itself and ignores `VES_REPO`, `VES_PYTHON` and
-  every other Python. Without these folders it works from the repository, as [desktop.md](desktop.md) describes.
+  every other Python. If they are missing, a program from the installer says so and asks to install again. A program
+  that you built yourself then works from the repository, as [desktop.md](desktop.md) describes.
+- The test in CI uses the installed program like a new user. It also builds the whole sample car, on a computer without
+  Blender.
 - `check_libraries.py` fails if a program file needs a library that neither the package nor Windows has. A build
   machine has far more installed than most computers, so no other test would show that. `msvcp140.dll` is such a
   library: the CAD library needs it, and the package takes it from Microsoft's build tools.
