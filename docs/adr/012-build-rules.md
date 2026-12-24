@@ -47,6 +47,13 @@ Without its place a rule is `not_checked`. Places are never guessed.
 | S5 | `no_shared_volume` | Shared volume of each pair whose boxes meet | Nothing more |
 | S6 | `valid_solid` | One closed, valid solid for each part | Nothing more |
 
+Parts that overlap in several places have a finding for each place, so that an accepted overlap cannot hide a new one.
+Pieces within 50 mm of a larger one count as one place with it, and one accepted deviation covers one finding. The doors
+cannot be named as parts of a pillar.
+
+The digest of a file is compared before the kernel reads the file again. A program that changes the file in between would
+not be noticed; the studio runs on the user's own computer and accepts that.
+
 The kernel runs in a worker process, as for `ves.generators.measure` and `ves.cad.fit`, and their measurements are used
 where they fit. Lines through a part have a stated spacing. A hole smaller than that can be missed, so the spacing is part
 of the result.

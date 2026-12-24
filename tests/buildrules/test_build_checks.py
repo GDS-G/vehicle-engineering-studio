@@ -2,14 +2,16 @@
 
 import hashlib
 import importlib.util
+from datetime import date
+from uuid import uuid4
 
 import pytest
 
 from ves.buildrules import book as books
 from ves.buildrules.book import Book
-from ves.buildrules.check import MOST, check_build, shortened
-from ves.buildrules.kernel import biggest, edge_distance, grid, inside
-from ves.buildrules.report import CheckedPart, Finding, make_report
+from ves.buildrules.check import MOST, check_build, read, shortened
+from ves.buildrules.kernel import biggest, by_place, edge_distance, grid, inside
+from ves.buildrules.report import CheckedPart, Finding, make_report, said
 from ves.buildrules.subject import Opening, Pillar, Subject, SubjectPart
 
 SQUARE = [(0, 0), (100, 0), (100, 100), (0, 100)]
@@ -271,3 +273,88 @@ def test_a_full_report_stays_small_enough_for_the_store():
     filled = {r.rule_id: shortened([one] * 5000) for r in rules}
     size = len(make_report("test-car", parts, rules, filled).model_dump_json().encode())
     assert size < 16 * 2**20
+
+
+@cad
+def test_many_parts_in_an_opening_do_not_lose_the_report(tmp_path):
+    shapes = {
+        f"box-{i:02}": ("panel", box((i * 25, i * 25 + 20), (0, 100), (0, 10 + i)))
+        for i in range(40)
+    }
+    outline = [(0, 0), (1000, 0), (1000, 100), (0, 100)]
+    place = Opening(name="trunk", source="test", outline=outline, free_down_to_mm=0)
+    found = results(tmp_path, shapes, [place])
+    (one,) = found["B6"].findings
+    assert one.status == "not_met" and len(one.parts) == 32
+    assert "box-39" in one.parts and "box-00" not in one.parts and "40 parts" in one.reason
+    assert found["S6"].status == "met"
+
+
+def test_a_result_that_does_not_fit_costs_only_its_own_rule():
+    (one,) = read([{"status": "met"}, {"status": "not_met", "parts": ["a"] * 33}])
+    assert one.status == "not_checked"
+
+
+@cad
+@pytest.mark.parametrize("across", [(700, 740), (600, 800), (600, 700), (740, 800)])
+def test_a_line_that_starts_in_the_metal_does_not_go_through(tmp_path, across):
+    shapes = {"body": ("body", box((0, 100), (680, 760), (0, 100)))}
+    pillar = Pillar(name="b", source="test", outline=SQUARE, across_mm=across, parts=["body"])
+    assert results(tmp_path, shapes, [pillar])["B7"].status == "met"
+    beside = pillar.model_copy(update={"across_mm": (770, 800)})
+    assert results(tmp_path, shapes, [beside])["B7"].findings[0].value == 100
+
+
+@cad
+def test_an_accepted_overlap_does_not_hide_a_new_one(tmp_path):
+    def build(first, second):
+        a = box((0, 1000), (0, 100), (0, 100))
+        b = box((0, 1000), (100, 200), (0, 100)) + box((0, 100), (100 - first, 150), (0, 100))
+        b += box((750, 850), (100 - second, 150), (0, 100))
+        return {"a": ("body", a), "b": ("frame", b)}
+
+    def wrong(shapes, book=None):
+        found = check_build(subject(tmp_path, shapes), tmp_path, book)
+        s5 = next(r for r in found.results if r.rule_id == "S5")
+        return found, [f for f in s5.findings if f.status == "not_met"]
+
+    report, (old,) = wrong(build(10, 0))
+    assert old.value == pytest.approx(100000)
+    book, _ = books.accept(
+        Book(), "person", rule_id="S5", rule_version=1, vehicle="test-car", reason="Known",
+        decided_by="owner", on=date(2026, 12, 24), deviation_id=uuid4(), **said(old, report.parts),
+    )  # fmt: skip
+    _, (smaller, new) = wrong(build(5, 4), book)
+    assert smaller.value == pytest.approx(50000) and smaller.accepted
+    assert new.value == pytest.approx(40000) and new.accepted is None
+    assert new.at_mm == pytest.approx((800, 98, 50), abs=0.01)
+
+
+def test_shared_pieces_are_put_together_by_place():
+    row = [(10.0 + i, (i * 40.0, 0, 0)) for i in range(5)]  # Each lies near the next one only.
+    assert by_place(row) == [(27.0, (160.0, 0, 0)), (23.0, (80.0, 0, 0)), (10.0, (0.0, 0, 0))]
+
+
+@cad
+def test_a_solid_that_is_inside_out_is_named(tmp_path):
+    from build123d import Solid
+
+    turned = Solid(box((0, 100), (0, 100), (0, 100)).solid().wrapped.Reversed())
+    assert turned.volume < 0
+    shapes = {"turned": ("body", turned), "b": ("frame", box((100, 200), (0, 100), (0, 100)))}
+    found = results(tmp_path, shapes)
+    assert [f.reason for f in found["S6"].findings if f.parts == ["turned"]] == [
+        "The solid is inside out"
+    ]
+    assert found["S5"].status == "not_checked"
+
+
+def test_a_door_does_not_close_a_pillar():
+    parts = [
+        SubjectPart(name=n, role=r, file=f"{n}.step", sha256="sha256:" + "0" * 64)
+        for n, r in (("body", "body"), ("front-door-left", "front-door"))
+    ]
+    pillar = Pillar(name="b", source="test", outline=SQUARE, across_mm=(0, 9),
+                    parts=["body", "front-door-left"])  # fmt: skip
+    with pytest.raises(ValueError, match="without its door"):
+        Subject(vehicle="test-car", parts=parts, places=[pillar])

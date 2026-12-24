@@ -6,8 +6,9 @@ import itertools
 import math
 from pathlib import Path
 
-from ves.generators.measure import SLACK_MM, _box, _boxes_apart, _shared_volume, work
+from ves.generators.measure import SLACK_MM, _box, _boxes_apart, work
 
+from .report import MOST_PARTS, NEAR_MM
 from .subject import STEP_FILES
 
 BESIDE = 0.05  # Lines this far beside one that met nothing have to meet nothing either.
@@ -23,6 +24,7 @@ class Parts:
 
         self.shapes, self.wrong, self.roles, self.boxes = {}, {}, {}, {}
         self.finders: dict = {}
+        self.insides: dict = {}
         for entry in entries:
             name = entry["name"]
             self.roles[name] = entry["role"]
@@ -51,6 +53,21 @@ class Parts:
         finder.Perform(gp_Lin(gp_Pnt(*start), gp_Dir(*direction)), 0, FAR)
         return sorted(finder.WParameter(i) for i in range(1, finder.NbPnt() + 1))
 
+    def holds(self, name: str, point) -> bool:
+        """Whether a point lies in the metal of a part."""
+        from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+        from OCP.gp import gp_Pnt
+        from OCP.TopAbs import TopAbs_IN
+
+        if name not in self.insides:
+            solids = self.shapes[name].solids()
+            self.insides[name] = [BRepClass3d_SolidClassifier(s.wrapped) for s in solids]
+        for one in self.insides[name]:
+            one.Perform(gp_Pnt(*point), 1e-6)
+            if one.State() == TopAbs_IN:
+                return True
+        return False
+
 
 def unread(parts: Parts, names) -> list[dict]:
     return [
@@ -75,46 +92,56 @@ def valid_solid(parts: Parts, names: list[str], check: dict, places) -> list[dic
             why = "The kernel calls the solid invalid"
         elif not all(shell.wrapped.Closed() for shell in solids[0].shells()):
             why = "The solid is not closed"
+        elif solids[0].volume <= 0:
+            why = "The solid is inside out"
         found.append({"status": "not_met" if why else "met", "parts": [name], "reason": why})
     return found
 
 
 def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> list[dict]:
+    """One finding for each place where two parts share more than the limit."""
     found, most = unread(parts, names), 0.0
     limit, compared = check["noise_mm3"], 0
-    known = [n for n in names if n in parts.shapes]
     solids = {}
-    for name in known:
-        solids[name] = parts.shapes[name].solids()
-        if not solids[name]:
-            reason = "It has no solid"
-            found.append({"status": "not_checked", "parts": [name], "reason": reason})
-    for a, b in itertools.combinations(known, 2):
+    for name in (n for n in names if n in parts.shapes):
+        own = parts.shapes[name].solids()
+        if own and all(s.volume > 0 for s in own):
+            solids[name] = own
+            continue
+        reason = "Its solid is inside out" if own else "It has no solid"
+        found.append({"status": "not_checked", "parts": [name], "reason": reason})
+    for a, b in itertools.combinations(solids, 2):
         if _boxes_apart(parts.boxes[a], parts.boxes[b]) > 0:
             continue
         try:
-            shared = [(_shared_volume(x, y), x, y) for x in solids[a] for y in solids[b]]
-            volume = sum(s[0] for s in shared)
-            middle = None if volume <= limit else middle_of_shared(*max(shared, key=first)[1:])
+            shared = [p for x in solids[a] for y in solids[b] for p in shared_pieces(x, y)]
         except Exception:
             reason = "The kernel could not intersect them"
             found.append({"status": "not_checked", "parts": [a, b], "reason": reason})
             continue
         compared += 1
+        volume = sum(p[0] for p in shared)
         if volume <= limit:
             most = max(most, volume)
             continue
-        found.append(
+        groups = by_place(shared)
+        large = [(value, at, None) for value, at in groups if value > limit]
+        small = [g for g in groups if g[0] <= limit]
+        if (rest := sum(g[0] for g in small)) > limit:
+            large.append((rest, small[0][1], f"{len(small)} small places together"))
+        found += [
             {
                 "status": "not_met",
                 "parts": [a, b],
-                "value": volume,
+                "value": value,
                 "unit": "mm3",
                 "limit": limit,
-                "at_mm": middle,
-            }  # fmt: skip
-        )
-    if len(known) > 1 or not found:
+                "at_mm": at,
+                "reason": reason,
+            }
+            for value, at, reason in large
+        ]
+    if len(solids) > 1 or not found:
         reason = f"{compared} pairs lie close enough to share volume; none of the others can"
         found.append(
             {"status": "met", "reason": reason, "value": most, "unit": "mm3", "limit": limit}
@@ -122,17 +149,14 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
     return found
 
 
-def first(items):
-    return items[0]
-
-
-def middle_of_shared(a, b) -> tuple[float, float, float] | None:
-    """The middle of the largest piece that two solids share."""
+def shared_pieces(a, b) -> list[tuple[float, tuple[float, float, float]]]:
+    """Volume and middle of each piece that lies in both solids."""
     from build123d import Shape
     from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
     from OCP.collections import List_TopoDS_Shape
 
-    for slack in (0.0, SLACK_MM):  # As `_shared_volume` does.
+    # The kernel at times finds nothing where solids overlap. With a small tolerance it does.
+    for slack in (0.0, SLACK_MM):
         call = BRepAlgoAPI_Common()
         for shape, use in ((a, call.SetArguments), (b, call.SetTools)):
             shapes = List_TopoDS_Shape()
@@ -141,10 +165,24 @@ def middle_of_shared(a, b) -> tuple[float, float, float] | None:
         call.SetFuzzyValue(slack)
         call.SetNonDestructive(True)
         call.Build()
-        pieces = Shape.cast(call.Shape()).solids() if call.IsDone() else []
-        if pieces:
-            return tuple(max(pieces, key=lambda p: p.volume).center())
-    return None
+        if not call.IsDone():
+            raise RuntimeError("The kernel could not intersect the parts")
+        shared = Shape.cast(call.Shape())
+        pieces = [(abs(p.volume), tuple(p.center())) for p in (shared.solids() if shared else [])]
+        if pieces := [p for p in pieces if p[0] > 0]:
+            return pieces
+    return []
+
+
+def by_place(pieces: list) -> list:
+    """Pieces near a larger one count as one place with it. The largest place comes first."""
+    left, groups = sorted(pieces, reverse=True), []
+    while left:
+        at = left[0][1]
+        near = [p for p in left if math.dist(p[1], at) <= NEAR_MM]
+        left = [p for p in left if math.dist(p[1], at) > NEAR_MM]
+        groups.append((sum(p[0] for p in near), at))
+    return sorted(groups, reverse=True)
 
 
 def grid(outline: list, spacing: float, margin: float) -> tuple[list[tuple[float, float]], float]:
@@ -198,7 +236,7 @@ def free_opening(parts: Parts, names: list[str], check: dict, places: list[dict]
             reason = "The opening is smaller than the margin beside its edge"
             found.append(common | {"status": "not_checked", "reason": reason})
             continue
-        floor, highest, blocked, by = place["free_down_to_mm"], None, 0, set()
+        floor, highest, blocked, by = place["free_down_to_mm"], None, 0, {}
         for x, y in spots:
             first = None
             for name in known:
@@ -211,19 +249,23 @@ def free_opening(parts: Parts, names: list[str], check: dict, places: list[dict]
                     met = name
             if first:
                 blocked += 1
-                by.add(met)
+                by[met] = max(by.get(met, first[2]), first[2])
                 if highest is None or first[2] > highest[2]:
                     highest = first
+        reason = f"{blocked} of {len(spots)} lines meet a part" if blocked else None
+        if len(by) > MOST_PARTS:
+            reason += f"; {len(by)} parts, the highest {MOST_PARTS} are named"
+        named = sorted(by, key=by.get, reverse=True)[:MOST_PARTS]
         found.append(
             common
             | {
                 "status": "not_met" if blocked else "met",
-                "parts": sorted(by),
+                "parts": sorted(named),
                 "value": 100 * blocked / len(spots),
                 "unit": "percent",
                 "limit": 0,
                 "at_mm": highest,
-                "reason": f"{blocked} of {len(spots)} lines meet a part" if blocked else None,
+                "reason": reason,
             }
         )
     return found
@@ -241,7 +283,8 @@ def no_way_through(parts: Parts, names: list[str], check: dict, places: list[dic
         def closed(x, z, place=place, low=low, high=high) -> bool:
             for name in place["parts"]:
                 hits = parts.hits(name, (x, low, z), (0, 1, 0))
-                if any(h <= high - low for h in hits):
+                # Without a surface on the way, the line lies all in the metal or all outside.
+                if any(h <= high - low for h in hits) or parts.holds(name, (x, low, z)):
                     return True
             return False
 

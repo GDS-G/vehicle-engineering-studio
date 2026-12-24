@@ -77,7 +77,10 @@ class Subject(Contract):
             if len(set(names)) != len(names):
                 raise ValueError("Each part and each place needs its own name")
         known = {part.name for part in self.parts}
+        doors = {p.name for p in self.parts if p.role == "door" or p.role.endswith("-door")}
         for place in self.places:
+            if place.kind == "pillar" and (wrong := doors & set(place.parts)):
+                raise ValueError(f"{place.name} is closed without its door: {sorted(wrong)[0]}")
             if missing := set(getattr(place, "parts", ())) - known:
                 raise ValueError(f"{place.name} names an unknown part: {sorted(missing)[0]}")
         return self

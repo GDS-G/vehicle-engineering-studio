@@ -12,6 +12,8 @@ import tempfile
 from collections import Counter
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from ves.generators.measure import run_worker
 
 from .book import Book, accepted, present
@@ -75,9 +77,18 @@ def check_build(
         with tempfile.TemporaryDirectory(prefix="ves-rules-", ignore_cleanup_errors=True) as name:
             made = run_worker("ves.buildrules.kernel", "rules", request, Path(name), timeout_s)
         for rule_id, found in made["findings"].items():
-            findings[rule_id] = shortened([Finding.model_validate(f) for f in found])
+            findings[rule_id] = shortened(read(found))
     parts = [CheckedPart(name=p.name, role=p.role, sha256=p.sha256) for p in subject.parts]
     return make_report(subject.vehicle, parts, rules, findings, accepted(book, subject.vehicle))
+
+
+def read(found: list[dict]) -> list[Finding]:
+    """What cannot be read costs its own rule only, not the report."""
+    try:
+        return [Finding.model_validate(f) for f in found]
+    except ValidationError:
+        reason = "The result of the check does not fit a report"
+        return [Finding(status="not_checked", reason=reason)]
 
 
 def shortened(findings: list[Finding]) -> list[Finding]:
