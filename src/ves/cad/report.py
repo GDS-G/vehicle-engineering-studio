@@ -22,6 +22,7 @@ TOLERANCES = {
 }
 
 Positive = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+NonNegative = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 Count = Annotated[int, Field(ge=1, strict=True)]
 
 
@@ -101,12 +102,14 @@ class CreaseLineShape(Contract):
     """deepest_mm is the most that the hollow takes away, measured straight in.
 
     follows_skin is false where the hollow crosses a line at which the skin bends. Its walls are
-    straight there, so it can be up to a quarter deeper than depth_mm.
+    straight there, and beside its bottom it can be several mm deeper or shallower than stated.
+    largest_error_mm is the most by which it is, at the places measured.
     """
 
     step: str
     depth_mm: Positive
     deepest_mm: Positive
+    largest_error_mm: NonNegative
     length_mm: Positive
     follows_skin: bool
 

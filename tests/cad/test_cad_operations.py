@@ -2850,13 +2850,26 @@ def test_crease_line_crosses_a_line_where_the_skin_bends_a_little(bend):
     line["line"]["start"] = (-140, -10)
     (part,), notes = evaluate_with_notes(skin, line)
     assert part.is_valid
-    assert 4.8 < notes["crease_lines"][0]["deepest_mm"] < 6.45
+    (crease,) = notes["crease_lines"]
+    assert 4.8 < crease["deepest_mm"] < 6.45
+    # Where the walls are straight the hollow is wrong beside its bottom, and the report says so.
+    from build123d import Vector
+
+    way, errors = Vector(140, 10).normalized(), []
+    for along in range(-75, 76, 15):
+        for across in range(1, 55, 3):
+            x, z = along * way.X - across * way.Y, along * way.Y + across * way.X
+            stated = 5 * (across / 15 if across < 15 else (55 - across) / 40)
+            skin_at = 50 - abs(z) * lean / 100
+            errors.append(abs(depth_at(part, x, z, skin_at) - stated))
+    assert max(errors) == pytest.approx(crease["largest_error_mm"], abs=0.25)
+    assert crease["follows_skin"] == (crease["largest_error_mm"] < 0.25)
 
 
 def test_crease_line_that_does_not_fit_names_the_cause():
     block = box("skin", (400, 100, 200), (0, 0, -100))
     for text, changes in {
-        "reaches past the edge of the part": {"run_out_width": 200},
+        "reaches past the edge of the part or into an opening": {"run_out_width": 200},
         "fade_length must be at most 140.0 mm": {"fade_length": 150},
         "goes through the part": {"depth": 101},
         "bottom radius must be below": {"bottom_radius": 500},

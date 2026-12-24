@@ -256,9 +256,11 @@ stiffening ridges of pillars, firewalls, frames and floors.
   both widths shrink **together**, to 1 to 3% at the tip. A hollow that only gets shallower would meet the skin at almost no angle, and the kernel then made invalid solids.
 - **Checks:** the tool must follow the stated shape within 0.2 mm, measured at 25 places across, between every two of its 17 or more sections. The cut is then checked like every other. If a check
   fails, the step builds the tool up to seven slightly different ways.
-- **Across a line where the skin bends:** a smooth hollow cannot follow that. The last tries therefore have straight walls. `report.json` then says `"follows_skin": false`, and `deepest_mm` can be up to a
-  quarter more than `depth`; beyond that the step refuses. Bends of 6 and 11 degrees worked, 23 degrees and more were refused. A crease along such a line, without crossing it, is no problem.
-- **`invalid_crease` names the cause:** the part ends or is too thin there, the line bends too tightly towards the hollow, or the hollow cannot follow the skin.
+- **Across a line where the skin bends:** a smooth hollow cannot follow that. The last tries therefore have straight walls, and `report.json` says `"follows_skin": false`. **Look at `largest_error_mm` then:** it is the
+  most by which the hollow is deeper or shallower anywhere than stated. The error lies beside the bottom, where `deepest_mm` does not show it: with a bend of 23 degrees and a depth of 11.8 mm the hollow was
+  9.1 mm deep at a place where 4.7 mm were stated. The step does not refuse this; it refuses only a hollow more than a quarter deeper than `depth`. That is often so from 23 degrees on, but not always. A
+  crease along such a line, without crossing it, is no problem. If the error is too large, round the line in the skin first, or move the crease.
+- **`invalid_crease` names the cause:** the part ends, has an opening or is too thin there, the line bends too tightly towards the hollow, or the hollow cannot follow the skin.
 - **Tried on invented skins:** 240 of 240 random creases, 5 to 12 mm deep, passed all checks; the skins turn by up to 40 degrees
   within 150 mm or are 5 mm hollow beside the line. 63 of 63 creases across or along
   seams at 0 to 10 degrees passed, where the skin bends by at most 1 degree.
