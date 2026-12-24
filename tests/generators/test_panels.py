@@ -3,6 +3,7 @@
 import copy
 import importlib.util
 import math
+import random
 
 import pytest
 
@@ -163,6 +164,73 @@ def test_shared_line_keeps_both_panels_apart_and_whole(room):
         for z in (240.1234 + 15 * k for k in range(70)):
             left, right = max(crossings(second, z)), min(crossings(first, z))
             assert abs(left - right) < 1.5
+
+
+def can_be_built(made):
+    """Every step up to the kernel, without building."""
+    for seam in made.body.seams:
+        assert panels.looked_at(made.body, seam)
+    for recipe in made.recipes.values():
+        build.load_recipe(recipe)
+
+
+@pytest.mark.parametrize("seed", range(24))
+def test_no_drawn_door_edge_stops_the_car(seed, car_with_doors):
+    chance = random.Random(seed)
+    room, count = chance.uniform(-8, 8), chance.randint(1, 5)
+    edge = [
+        [
+            round(-1360 - room - 30 * k / count + chance.uniform(-3, 3)),
+            round(1310 - 1080 * k / count + chance.uniform(-3, 3)),
+        ]
+        for k in range(count + 1)
+    ]
+    rest = [[-2330, 230], [-2330, 400], [-2240, 600], [-2120, 950], [-2020, 1290]]
+    car_with_doors["outlines"]["rear-door"]["points"] = edge + rest
+    made = planned(with_panels(car_with_doors, "front-door", "rear-door"))
+    can_be_built(made)
+    front, rear = (s.ring for s in made.body.seams)
+    for z in (251.1234 + 20 * k for k in range(51)):
+        assert abs(min(crossings(front, z)) - max(crossings(rear, z))) < 1.5
+
+
+@pytest.mark.parametrize("step", [6, 40, 300])
+def test_roughly_traced_panels_do_not_stop_the_car(step, car_with_trunk_open):
+    chance = random.Random(step)
+    data = with_panels(car_with_trunk_open)
+    for line in data["outlines"].values():
+        if line["use"] == "panel":
+            rough = []
+            for a, b in zip(line["points"], line["points"][1:] + line["points"][:1], strict=True):
+                count = max(1, int(math.dist(a, b) / step))
+                rough += [
+                    [
+                        round(u + (v - u) * k / count + chance.uniform(-2, 2), 1)
+                        for u, v in zip(a, b, strict=True)
+                    ]
+                    for k in range(count)
+                ]
+            line["points"] = rough
+    made = planned(data)
+    can_be_built(made)
+    assert len(made.body.seams) == 4
+    # The inner edge of a half hood wavers round the centre plane, and is still one whole hood.
+    [hood] = [s for s in made.body.seams if s.kind == "hood"]
+    assert hood.sides == (0,)
+    assert min(y for _, y in hood.ring) == pytest.approx(-max(y for _, y in hood.ring), abs=6)
+
+
+def test_panel_with_an_unusable_line_is_left_out_and_listed(car_with_doors):
+    data = with_panels(car_with_doors, "front-door", "rear-door")
+    speck = [[-700, 700], [-706, 700], [-706, 706], [-700, 706]]
+    data["outlines"]["front-door"]["points"] = speck
+    made = planned(data)
+    can_be_built(made)
+    assert [s.name for s in made.body.seams] == ["rear-door"]
+    assert "front-door-left" not in made.recipes and "body" in made.recipes
+    [listed] = [c for c in concerns(made) if c["code"] == "panel_unusable"]
+    VehicleConcern.model_validate(listed)
+    assert "front-door" in listed["title"]
 
 
 @pytest.mark.parametrize("distance", [14, 20, 40])

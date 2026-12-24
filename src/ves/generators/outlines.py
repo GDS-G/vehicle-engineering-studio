@@ -1339,8 +1339,7 @@ def panel_seams(inputs: Inputs, body: BodyShape) -> list:
             continue
         ring, sides = opening_line(line), (1, -1)
         if line.view == "plan":
-            if max(p[1] for p in ring) <= 0:
-                ring = [(x, -y) for x, y in reversed(ring)]
+            ring = _to_the_middle(inputs, name, ring)
             whole = _both_halves([(y, x) for x, y in ring])
             if whole is None and min(p[1] for p in ring) < 0:
                 whole = _evened(inputs, body, f"opening-{name}", [(y, x) for x, y in ring])
@@ -1353,7 +1352,45 @@ def panel_seams(inputs: Inputs, body: BodyShape) -> list:
         if panels.area(ring) < 0:
             ring = ring[::-1]
         found.append(panels.Seam(name, line.panel, line.view, ring, sides))
-    return _one_line(inputs, body, _one_each(inputs, body, found))
+    found = _one_line(inputs, body, _one_each(inputs, body, found))
+    return [seam for seam in found if _can_be_set_back(inputs, body, seam)]
+
+
+def _to_the_middle(inputs: Inputs, name: str, ring: list[Flat]) -> list[Flat]:
+    """A half seen from above, on the left side, with its inner edge on the centre plane.
+
+    A traced inner edge wavers to both sides, and would otherwise count as a whole panel.
+    """
+    if max(y for _, y in ring) < MIDDLE_EDGE_MM:
+        ring = [(x, -y) for x, y in reversed(ring)]
+    low, high = min(y for _, y in ring), max(y for _, y in ring)
+    if low <= -MIDDLE_EDGE_MM or low >= MIDDLE_EDGE_MM or high < 10 * MIDDLE_EDGE_MM:
+        return ring
+    inner = [abs(y) for _, y in ring if y < MIDDLE_EDGE_MM]
+    if max(inner) > ACROSS_MM:
+        inputs.assume(
+            f"{name}_to_the_middle",
+            round(max(inner), 1),
+            "The inner edge was drawn up to this far from the centre plane and is moved onto it",
+        )
+    return [(x, 0.0 if y < MIDDLE_EDGE_MM else y) for x, y in ring]
+
+
+def _can_be_set_back(inputs: Inputs, body: BodyShape, seam) -> bool:
+    """One line that cannot be used leaves out its panel, never the whole car."""
+    seam.ring = panels.thinned(seam.ring)
+    for distance in (PANEL_GAP_MM / 2, -PANEL_GAP_MM / 2):
+        ring = panels.set_back(body, seam.view, seam.ring, distance)
+        if (
+            len(ring) < 3
+            or crossing([*ring, ring[0]], True) is not None
+            or not 0.8 < panels.area(ring) / panels.area(seam.ring) < 1.25
+        ):
+            missing = "a line with room for the gap on both sides, that does not cross itself"
+            inputs.skip(f"panel-{seam.name}", [missing], False)
+            body.unusable.append(seam)
+            return False
+    return True
 
 
 def _one_line(inputs: Inputs, body: BodyShape, seams: list) -> list:
@@ -1365,6 +1402,13 @@ def _one_line(inputs: Inputs, body: BodyShape, seams: list) -> list:
             one, other, apart = panels.as_one(first.ring, second.ring, ONE_LINE_MM)
             if wide := panels.strip(one, other, NARROW_MM):
                 body.narrow[first.name, second.name] = wide - PANEL_GAP_MM
+            if apart < 0:
+                inputs.assume(
+                    f"{first.name}_{second.name}_as_drawn",
+                    round(-apart, 1),
+                    "The two panels were drawn up to this far apart. One line for both would cross "
+                    "itself there, so each keeps its own",
+                )
             if apart < 0.01:
                 continue
             first.ring, second.ring = one, other
@@ -1765,6 +1809,7 @@ def _trunk_to_the_sill(inputs: Inputs, body: BodyShape) -> list[dict]:
 
 HOME_VIEW = {"front_door": "side", "rear_door": "side", "hood": "plan", "trunk": "plan"}
 ONE_LINE_MM = 12.0  # Between two panels. With 3 mm for the gap, less than 9 mm of skin is left.
+MIDDLE_EDGE_MM = 12.0  # Closer to the centre plane, a point seen from above lies on it.
 NARROW_MM = 23.0  # With 3 mm for the gap, less than 20 mm of skin is left, which is listed.
 REAR_BAR_MM = 120.0  # Along the car, below the rear window.
 LEAST_BAR_MM = 40.0

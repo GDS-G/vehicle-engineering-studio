@@ -229,6 +229,11 @@ or the hood. `panel` names it: `hood`, `trunk`, `front_door`, `rear_door`, `fron
 - **Two panels drawn up to 12 mm apart, or overlapping by as much, share one line,** the one in the
   middle, because no useful skin fits between them. The report says how far apart they were. A strip of body less than 20 mm
   wide that still stays between two panels is listed as `panel_narrow`.
+- **A line that cannot be used never stops the car.** If a panel line still crosses itself after it
+  is moved by half a gap, or leaves hardly any panel, that panel is left out, the body stays closed
+  there, and `panel_unusable` names it. Edges under 5 mm are left out of a line beforehand.
+- **Half a hood or lid seen from above:** an inner edge drawn up to 12 mm from the centre plane is
+  moved onto it.
 - **Names:** the part is called like its outline. If another part has that name, for example a hood
   outline called `body`, the part gets `panel-` in front and the report says so.
 - **Two lines for one panel, or a panel inside another:** one is built. A door counts first from the

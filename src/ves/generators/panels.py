@@ -20,6 +20,8 @@ Ring = list[Flat]
 CORNER = 0.8  # Cosine of the turn from which a line has a corner.
 CORNER_MM = 5.0  # From a corner to the places where its gap is measured.
 BESIDE_MM = 100.0  # Lines closer together over less than this only meet.
+MOST_POINTS = 240  # In one line; the kernel takes 256.
+LEAST_EDGE_MM = 5.0  # Of a panel line. Half a gap is set back from it on either side.
 SHEET_MM = 1.0
 STEEPEST = 3.0  # Steeper skin than this is not measured by its slope; the drawing hardly shows it.
 CLOSE_MM = 40.0  # Pieces of a panel line in which the slope of the skin is looked at.
@@ -123,7 +125,7 @@ def _beside(ring: Ring, edges: list[tuple[Flat, Flat]], near: float) -> dict[int
             gap.append(j)
         if j in found and long <= 2 * CLOSE_MM:
             more = {g: _nearest_on(ring[g], edges) for g in gap}
-            if all(away <= near for away, _ in more.values()):
+            if all(away <= 2 * near for away, _ in more.values()):
                 found |= {g: at for g, (_, at) in more.items()}
     size = math.fsum(math.dist(ring[i], ring[i - 1]) for i in found if (i - 1) % count in found)
     # Two lines that only cross or meet in a point stay as they are.
@@ -147,10 +149,34 @@ def _moved(ring: Ring, to: dict[int, Flat]) -> tuple[Ring, list[tuple[Flat, Flat
     return [to.get(i, p) for i, p in enumerate(ring) if i not in gone], edges
 
 
+def _missed(ring: Ring, i: int) -> float:
+    """How far the line misses a point that is left out."""
+    a, p, b = ring[i - 1], ring[i], ring[(i + 1) % len(ring)]
+    size = math.dist(a, b)
+    if size < 1e-6:
+        return math.dist(a, p)
+    return abs((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / size
+
+
+def thinned(ring: Ring) -> Ring:
+    """The line without edges shorter than the gap can follow.
+
+    Of the two ends of such an edge, the one goes that the line misses least, so corners stay.
+    """
+    ring = list(ring)
+    while len(ring) > 3:
+        long, i = min((math.dist(ring[i - 1], p), i) for i, p in enumerate(ring))
+        if long >= LEAST_EDGE_MM:
+            break
+        del ring[min(((i - 1) % len(ring), i), key=lambda k: _missed(ring, k))]
+    return ring
+
+
 def as_one(first: Ring, second: Ring, near: float) -> tuple[Ring, Ring, float]:
     """Two lines that run side by side within `near`, joined to one line there, and the distance.
 
-    The panels may leave room between them or overlap.
+    The panels may leave room between them or overlap. If the joined line would cross itself, both
+    stay as they are, and the distance comes back below zero.
     """
 
     def with_corners(ring: Ring, other: Ring) -> Ring:
@@ -179,6 +205,9 @@ def as_one(first: Ring, second: Ring, near: float) -> tuple[Ring, Ring, float]:
     }
     one, shared = _moved(one, middle)
     two, _ = _moved(two, _beside(two, shared, near))
+    one, two = thinned(one), thinned(two)
+    if len(unfolded(one)) != len(one) or len(unfolded(two)) != len(two):
+        return first, second, -apart
     return (*(r[::-1] if t else r for r, t in zip((one, two), turned, strict=True)), apart)
 
 
@@ -237,7 +266,7 @@ def on_skin(body: BodyShape, seam: Seam, p: Flat, side: int) -> tuple[float, flo
 def _lean(body: BodyShape, view: str, p: Flat, way: Flat) -> float:
     """Share of a way along the skin that a view shows, in one direction."""
     _, along, up = _skin(body, view, p)
-    slope = (along * way[0] + up * way[1]) / math.hypot(*way)
+    slope = (along * way[0] + up * way[1]) / (math.hypot(*way) or 1.0)
     return 1 / math.hypot(1, min(abs(slope), STEEPEST))
 
 
@@ -250,6 +279,35 @@ def _close_set(ring: Ring) -> Ring:
             tuple(p + (q - p) * k / count for p, q in zip(a, b, strict=True)) for k in range(count)
         ]
     return found
+
+
+def _meet(a: Flat, b: Flat, c: Flat, d: Flat) -> Flat | None:
+    """Where two straight pieces cross."""
+    u, v, w = ((q[0] - p[0], q[1] - p[1]) for p, q in ((a, b), (c, d), (a, c)))
+    turn = u[0] * v[1] - u[1] * v[0]
+    if abs(turn) < 1e-9:
+        return None
+    s, t = (w[0] * v[1] - w[1] * v[0]) / turn, (w[0] * u[1] - w[1] * u[0]) / turn
+    return (a[0] + s * u[0], a[1] + s * u[1]) if 0 <= s <= 1 and 0 <= t <= 1 else None
+
+
+def unfolded(ring: Ring) -> Ring:
+    """A closed line without the small loops that a tight corner leaves when it is moved inward."""
+    ring = list(ring)
+    i = 0
+    while i < (count := len(ring)):
+        for k in range(count - 2, 1, -1):  # The largest loop first.
+            j = (i + k) % count
+            at = _meet(ring[i], ring[(i + 1) % count], ring[j], ring[(j + 1) % count])
+            if at is None:
+                continue
+            inside = [ring[(i + 1 + n) % count] for n in range(k)]
+            outside = [ring[(j + 1 + n) % count] for n in range(count - k)]
+            ring = max(([at, *inside], [at, *outside]), key=lambda r: abs(area(r)))
+            i = -1
+            break
+        i += 1
+    return [p for n, p in enumerate(ring) if math.dist(p, ring[n - 1]) > 0.01]
 
 
 def set_back(body: BodyShape, view: str, ring: Ring, distance: float) -> Ring:
@@ -273,7 +331,10 @@ def set_back(body: BodyShape, view: str, ring: Ring, distance: float) -> Ring:
         off = abs((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / size
         if ring[i] in corners or off > UNEVEN_MM:
             kept.append(p)
-    return kept
+    ring = unfolded(kept)
+    while len(ring) > MOST_POINTS:
+        del ring[min(range(len(ring)), key=lambda k: _missed(ring, k))]
+    return ring
 
 
 def normal(body: BodyShape, seam: Seam, p: Flat, side: int) -> tuple[float, float, float]:

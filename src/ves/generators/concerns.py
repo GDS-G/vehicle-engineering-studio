@@ -630,6 +630,28 @@ def _twice(made) -> list[dict]:
     return found
 
 
+def _unusable(made) -> list[dict]:
+    """Panels that were left out because of their line."""
+    found = []
+    for seam in made.body.unusable if made.body else ():
+        at = [on_skin(made.body, seam, p, side) for p in seam.ring for side in (1, -1)]
+        found.append(
+            _concern(
+                f"panel-unusable-{seam.name}",
+                "unclear",
+                "panel_unusable",
+                f"The panel {seam.name} could not be cut out",
+                part="body",
+                unclear="Moved by half a gap, its line crosses itself or leaves hardly any panel",
+                assumed="The body stays closed there, and the rest of the car is built",
+                settle="A line without loops, and with more room between its edges",
+                view=seam.view,
+                box_mm=_around(at),
+            )
+        )
+    return found
+
+
 def _narrow(made) -> list[dict]:
     """Skin between two panels that is too narrow to be made."""
     found = []
@@ -735,6 +757,7 @@ def concerns(made, checks: list[dict] = (), compared: list[dict] = ()) -> list[d
         *_touching(made, checks),
         *_twice(made),
         *_narrow(made),
+        *_unusable(made),
         *_thin(made),
         *_tilted(made, whole),
         *_ends(made, whole),
