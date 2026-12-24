@@ -135,7 +135,12 @@ class Plan:
             "not_imported": self.blueprint.not_imported,
             "moved_to_written_sizes": [asdict(m) for m in self.moved],
             "panels": {
-                part: {"title": seam.title(side), "outline": seam.name, "view": seam.view}
+                part: {
+                    "title": seam.title(side),
+                    "outline": seam.name,
+                    "view": seam.view,
+                    "kind": seam.kind,
+                }
                 for part, (seam, side) in self.panels.items()
             },
             "side_view_tilt": self.tilt and asdict(self.tilt),
