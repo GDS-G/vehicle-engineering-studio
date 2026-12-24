@@ -1,0 +1,48 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 211 merged. PR 210 at 8237c58 and PR 212 at 4b42e1a pass once CI is green; PR 213 at 9a8a645 passes once its Windows run is green."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr210-review.md",
+    "docs/reviews/VES-0023-pr212-review.md",
+    "docs/reviews/VES-0023-pr213-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/buildrules (83) at 8237c58",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/cad/test_cad_fit.py (57) at 4b42e1a",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "S1 and S2 on a door of the generated sample car and on doors cut out of a sphere, with and without dents, at 8237c58, also with fit_kernel of 4b42e1a",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Look at the Windows picture and installer of PR 213",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "3d7c86e6-bf7d-44d0-8471-ae4315d489e9",
+  "timestamp_utc": "2026-12-24T20:12:05.596679+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "0dffea4c3ac57ac57eab17a0ac476e18a2c84427",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
