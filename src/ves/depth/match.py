@@ -155,11 +155,14 @@ class Fitted:
     def share(self, which: int, slope: float = 1.0) -> float:
         """By which share one axis was stretched to the written size, with a further local stretch.
 
-        A wrong `mm_per_pixel` changes both axes alike and does no harm, so the true scale is the
-        stated one or that of the other axis, whichever is closer.
+        A wrong `mm_per_pixel` changes both axes alike and does no harm. So in the top picture the
+        true scale is the stated one or that of the other axis, whichever is closer. The other
+        pictures also show the height, which a tilt changes by itself, so it excuses nothing.
         """
-        own = self.axes[which].scale
-        true = min((1.0, self.axes[1 - which].scale), key=lambda scale: abs(own / scale - 1))
+        own, scales = self.axes[which].scale, [1.0]
+        if self.view.name == "top":
+            scales.append(self.axes[1 - which].scale)
+        true = min(scales, key=lambda scale: abs(own / scale - 1))
         return abs(own * slope / true - 1)
 
     def stretch(self, which: int, place: float) -> float:

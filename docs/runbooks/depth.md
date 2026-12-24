@@ -257,14 +257,19 @@ drawn 10 % too narrow by 50 mm at 0.5 m. The tool cannot tell which of the two i
 - More than 10 mm is in `concerns` with the reason `stretched`, once for each direction (`stretch_along`).
 - **Take widths from the front view wherever it shows the detail.** Give a step a line there in `depths`, also
   if the top view has one. If both are clear, `second_to` of the other surface names the view that counts:
-  `front`, or else the one with the smallest error. If they differ by more than their errors, the step
+  `front`, or else the one with the smallest error. If that view covers only a part of the outline, the other
+  one still gives the rest: `alone` is that share, and the concern stays. If they differ by more than their errors, the step
   is a `conflict`.
 - The line of a mark in `front` does not measure a width: its ends are those of the rough mark. So the place
   of a mark comes from its outline in the top view, if there is one.
 - `stations` keep the places near them safe. Without any, the middle of the vehicle counts as safe.
 - Stations also show that a drawing is uneven, such as a nose drawn longer than the space between the axles.
   Then places halfway between an axle and the end are the least certain. The ends are safe if the whole length fits.
-- A wrong `mm_per_pixel` changes both axes alike and is no stretch. Heights are not covered here, see tilt.
+- A wrong `mm_per_pixel` of the top view changes both axes alike and is no stretch. In the other views it
+  counts as one, because a tilt changes the height by itself. So give their true scale.
+- If the two axes of the top view do not fit each other, only one of them gets most of the error: the one that is
+  farther from the stated `mm_per_pixel`. If that was taken from the wrong axis, the error is at the wrong one.
+- Heights are not covered here, see tilt.
 
 ### Ridges and pressed beads
 

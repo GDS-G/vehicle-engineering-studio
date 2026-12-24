@@ -282,13 +282,14 @@ Where a surface changes its depth by more than twice the change of height, as at
 
 ### Stretched pictures
 
-On real art the top view was narrower than the written width, while the front view agreed with it.
-The written width stays. But either the drawing is too narrow everywhere, and stretching it is right, or
-only its ends were read wrongly, and then stretching moves everything between. So the difference of the
-two, which grows with the distance from the middle, counts as an error of places along and across the
-vehicle. Between a station and an end the nearer of the two counts; the end itself is as safe as the whole
-length fits the written one. Only what differs between the two axes of a picture counts, since a wrong scale harms nothing.
-Where the front view shows the same depth of a step, it counts; the other is kept and marked.
+On real art the top view was narrower than the written width, while the front view agreed with it. The
+written width stays. But either the drawing is too narrow everywhere, and stretching it is right, or only
+its ends were read wrongly, and then stretching moves everything between. So the difference of the two,
+which grows with the distance from the middle, counts as an error of places along and across the vehicle.
+Between a station and an end the nearer of the two counts; the end itself is as safe as the whole length
+fits the written one. In the top view only what differs between the two axes counts, since a wrong scale
+harms nothing. In the other views the height excuses nothing, because a tilt changes it. Where the front
+view shows the same depth of a step, it counts; the other is kept and marked.
 
 ## Limits
 

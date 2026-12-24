@@ -360,6 +360,29 @@ def test_the_front_view_counts_before_a_top_view_that_was_stretched():
     assert "stretched" not in {c.reason for c in points.concerns}
 
 
+def test_a_front_view_of_a_part_of_the_outline_leaves_the_rest_to_the_stretched_view():
+    for high, known in ((300, False), (670, True)):
+        step = frame(OUTER, "outer")
+        above = from_above().model_copy(update={"side": "outside"})
+        step = step.model_copy(update={"depths": [above, side("outside", 230, high)]})
+        points, _, _ = find_all(narrow(), [], [step], sizes())
+        seen, ahead = points.steps[0].surfaces
+        assert (seen.second_to, seen.covers) == ("front", 1)
+        assert seen.alone == pytest.approx(1 - ahead.covers, abs=0.01)
+        assert ("stretched" not in {c.reason for c in points.concerns}) == known
+
+
+def test_a_taller_side_view_does_not_excuse_that_it_is_too_long():
+    """A tilt makes it taller by itself."""
+    top, *others = pictures()
+    left = next(v for v in others if v.name == "left")
+    for taller in (1, 1.04, 1.08):
+        picture = ndimage.zoom(left.picture, (taller, 1.08), order=1)
+        views = [top, replace(left, picture=picture)]
+        fitted = fit_marked(views, sizes(), 0.0, [])[1]["left"]
+        assert fitted.stretch(0, 500) == pytest.approx(37, abs=3)
+
+
 def test_a_depth_that_only_a_stretched_view_shows_is_reported():
     points, _, _ = find_all(narrow(), [], [rocker(from_above())], sizes())
     (found,) = [c for c in points.concerns if c.reason == "stretched"]

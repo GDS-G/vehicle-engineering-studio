@@ -226,6 +226,8 @@ class StepSurface(Contract):
     # Another view shows the depth of this side too, and that one counts: the front view, or else
     # the one with the smallest error.
     second_to: Name | None = None
+    # Share of the outline for which this view gives the depth and no better one does.
+    alone: Unit | None = None
     support: Unit
     beside_paper: bool
     others_mm: list[Coordinate]  # Mean depth of the other edges within reach.
