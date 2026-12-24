@@ -7,7 +7,7 @@ import { BUILD } from './useBuild';
 import { OFFERED } from './useJobs';
 
 const JOBS: Record<string, string> = { ...OFFERED, [BUILD]: 'Build vehicle' };
-const ENDED: Record<Kept['status'], string> = { failed: 'Failed', cancelled: 'Cancelled', succeeded: 'Succeeded' };
+const ENDED: Record<NonNullable<Kept['status']>, string> = { failed: 'Failed', cancelled: 'Cancelled', succeeded: 'Succeeded' };
 const size = (bytes: number) => {
   const [unit, per] = bytes >= 1e9 ? ['GB', 1e9] : bytes >= 1e6 ? ['MB', 1e6] : ['kB', 1e3];
   return bytes > 0 && bytes < 100 ? 'less than 1 kB' : `${number(bytes / per, 1)} ${unit}`;
@@ -101,14 +101,17 @@ export function KeptFiles() {
       {asked && asked.length > 1 && question(asked, `the files of ${jobs(asked.length)}`)}
       <ul>
         {list.jobs.map((each) => {
-          const name = JOBS[each.job_type] ?? each.job_type;
+          // The record of a job can be damaged. Its files still take space and can go.
+          const name = each.job_type ? (JOBS[each.job_type] ?? each.job_type) : 'A job whose record cannot be read';
+          const owner = each.project_name ?? (each.project_id ? 'A project whose name cannot be read' : 'Project not known');
           return (
             <li key={each.job_id}>
               <div>
-                <b>{each.project_name ?? 'A project whose name cannot be read'}</b>
+                <b>{owner}</b>
                 <span>
-                  {name}, revision {each.base_revision}. {ENDED[each.status]}
-                  {each.finished_at && ` ${when(each.finished_at)}`}.
+                  {name}
+                  {each.base_revision !== null && `, revision ${each.base_revision}`}.
+                  {each.status && ` ${ENDED[each.status]}${each.finished_at ? ` ${when(each.finished_at)}` : ''}.`}
                 </span>
                 {each.error && <span className="muted">{each.error.message}</span>}
               </div>
@@ -117,7 +120,7 @@ export function KeptFiles() {
                 <span className="warn">In use. Deleted when the studio starts again.</span>
               ) : (
                 <button disabled={asked !== null} onClick={() => setAsked([each])}>
-                  Delete<span className="sr"> the files of {name}, {each.project_name ?? each.project_id}</span>
+                  Delete<span className="sr"> the files of {name}, {each.project_name ?? each.project_id ?? each.job_id}</span>
                 </button>
               )}
               {asked?.length === 1 && asked[0].job_id === each.job_id && question(asked, 'the files of this job')}

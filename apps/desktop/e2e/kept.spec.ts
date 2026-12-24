@@ -119,6 +119,23 @@ test('a delete that fails says why, and nothing left shows nothing', async ({ pa
   await expect(kept(page)).toHaveCount(0);
 });
 
+test('files of a job with a damaged record can go, and one that is held open does not stop the others', async ({ page }) => {
+  const damaged = { project_id: null, project_name: null, job_type: null, status: null, base_revision: null, finished_at: null, error: null };
+  const service = await fake(page, [entry(1), entry(2, damaged)]);
+  await page.route(`**/v1/jobs/${entry(1).job_id}/kept-files`, (route) =>
+    route.fulfill({ status: 503, json: { error: { code: 'files_in_use', message: 'Another program holds a file open. Try again.' } } }),
+  );
+  await page.goto('/');
+  await kept(page).locator('summary').click();
+  const rows = kept(page).getByRole('listitem');
+  await expect(rows.nth(1)).toContainText('Project not knownA job whose record cannot be read.4 MB');
+  await kept(page).getByRole('button', { name: 'Delete all 2 shown' }).click();
+  await kept(page).getByRole('button', { name: 'Delete 6 MB' }).click();
+  await expect(kept(page).getByRole('alert')).toHaveText('Something was not deleted. Another program holds a file open. Try again.');
+  await expect(rows).toHaveCount(1);
+  expect(service.deleted).toEqual([entry(2).job_id]);
+});
+
 test('an older service without the list shows nothing about it', async ({ page }) => {
   await page.route('**/v1/kept-files', (route) => route.fulfill({ status: 404, json: { detail: 'Not Found' } }));
   const asked = page.waitForResponse('**/v1/kept-files');
