@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -16,6 +17,7 @@ from uuid import uuid4
 import pytest
 
 from ves.capabilities import capabilities
+from ves.cli import delete_all_kept_files
 from ves.contracts import Command, CreateProject, JobRequest
 from ves.jobs import (
     JOB_TYPES,
@@ -345,6 +347,190 @@ def test_a_start_deletes_what_a_dead_service_left_without_a_note(bench):
     bench.runner.start()
     bench.runner.stop()
     assert files(bench) == kept
+
+
+def test_kept_files_are_listed_and_deleted_by_job(bench, monkeypatch):
+    failed = bench.submit("failed", fail=True)
+    crashed = bench.submit("crashed", crash_attempts=2)
+    bench.runner.run_until_idle()
+    running = bench.submit("running", seconds=60)
+    claimed = bench.runner._claim_next()
+    active = bench.runner.work / claimed.job_id / claimed.lease
+    active.mkdir(parents=True)
+    (active / "request.json").write_text("{}")
+
+    listed = bench.jobs.kept_files()
+    assert [(j.job_id, j.attempts, j.status) for j in listed.jobs] == [
+        (crashed.job_id, 2, "succeeded"),
+        (failed.job_id, 1, "failed"),
+    ]
+    entry = listed.jobs[1]
+    assert (entry.project_name, entry.base_revision, entry.delete_pending) == ("Jobs", 0, False)
+    assert entry.error.code == "mock_failure" and listed.jobs[0].error is None
+    sizes = [p.stat().st_size for p in files(bench) if p.parent != active]
+    assert (listed.total_jobs, listed.total_bytes) == (2, sum(sizes))
+    first = bench.jobs.kept_files(limit=1)
+    assert len(first.jobs) == 1 and first.total_jobs == 2 and first.total_bytes == sum(sizes)
+    with bench.service._connect() as db:
+        db.execute("UPDATE projects SET create_request='damaged'")
+    assert bench.jobs.kept_files().jobs[0].project_name is None
+
+    before = bench.jobs.get(failed.job_id)
+    for _ in range(2):
+        gone = bench.jobs.delete_kept_files(failed.job_id)
+        assert (gone.left_bytes, gone.delete_pending) == (0, False)
+    assert bench.jobs.get(failed.job_id) == before
+    assert [j.job_id for j in bench.jobs.kept_files().jobs] == [crashed.job_id]
+    with pytest.raises(DomainError) as error:
+        bench.jobs.delete_kept_files(running.job_id)
+    assert error.value.code == "job_active" and (active / "request.json").exists()
+    with pytest.raises(DomainError) as error:
+        bench.jobs.delete_kept_files(uuid4())
+    assert error.value.code == "not_found"
+
+
+def test_kept_files_that_are_held_open_stay_listed_until_a_start(bench, monkeypatch):
+    job = bench.submit(fail=True)
+    bench.runner.run_until_idle()
+    size = bench.jobs.kept_files().total_bytes
+    free = hold(monkeypatch)
+    gone = bench.jobs.delete_kept_files(job.job_id)
+    assert gone.delete_pending and gone.left_bytes == size > 0
+    (entry,) = bench.jobs.kept_files().jobs
+    assert entry.delete_pending and entry.size_bytes == size
+    free.set()
+    bench.runner.start()
+    bench.runner.stop()
+    assert bench.jobs.kept_files().jobs == [] and files(bench) == []
+
+
+@pytest.mark.parametrize(
+    ("column", "value", "field"),
+    [
+        ("error", "damaged", "error"),
+        ("error", "{}", "error"),
+        ("error", b"\xff", "error"),
+        ("finished_at", b"\xff", "finished_at"),
+        ("finished_at", "damaged", "finished_at"),
+        ("job_type", "Not a slug", "job_type"),
+        ("status", "damaged", "status"),
+        ("status", b"\xff", "status"),
+        ("project_id", "damaged", "project_id"),
+        ("base_revision", "damaged", "base_revision"),
+        ("params", "damaged", None),
+        ("request", "damaged", None),
+    ],
+)
+def test_a_damaged_job_hides_no_kept_files_and_can_be_deleted(bench, column, value, field):
+    good, bad = bench.submit("good", fail=True), bench.submit("bad", fail=True)
+    bench.runner.run_until_idle()
+    raw = sqlite3.connect(bench.service.root / "projects.sqlite")
+    with raw:  # Text that is not UTF-8 is what a damaged file gives.
+        new = "CAST(? AS TEXT)" if isinstance(value, bytes) else "?"
+        raw.execute("PRAGMA ignore_check_constraints=1")
+        raw.execute(f"UPDATE jobs SET {column}={new} WHERE id=?", (value, str(bad.job_id)))
+    raw.close()
+    listed = {job.job_id: job for job in bench.jobs.kept_files().jobs}
+    assert set(listed) == {good.job_id, bad.job_id}
+    assert listed[good.job_id].error.code == "mock_failure"
+    if field:
+        assert getattr(listed[bad.job_id], field) is None
+    bench.runner._remove_left()
+    assert bench.jobs.kept_files().total_jobs == 2
+    for job in (bad, good):
+        assert bench.jobs.delete_kept_files(job.job_id).left_bytes == 0
+    assert files(bench) == []
+
+
+def test_two_deletes_at_the_same_time_are_no_error(bench, monkeypatch):
+    job = bench.submit(fail=True)
+    bench.runner.run_until_idle()
+    look = JobService.delete_kept_files.__globals__["attempt_folders"]
+    (folder,) = look(bench.runner.work, str(job.job_id))
+    # The other request deletes the folder just after this one has looked for what is left.
+    monkeypatch.setattr("ves.jobs.attempt_folders", lambda *_: [folder])
+    gone = bench.jobs.delete_kept_files(job.job_id)
+    assert (gone.left_bytes, gone.delete_pending, folder.exists()) == (0, False, False)
+
+
+def test_files_that_cannot_be_noted_for_deletion_are_an_error(bench, monkeypatch):
+    job = bench.submit(fail=True)
+    bench.runner.run_until_idle()
+    free, touch = hold(monkeypatch), Path.touch
+
+    def full(path, *args, **kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(Path, "touch", full)
+    with pytest.raises(DomainError) as error:
+        bench.jobs.delete_kept_files(job.job_id)
+    assert error.value.code == "files_in_use"
+    assert not bench.jobs.kept_files().jobs[0].delete_pending
+    result = delete_all_kept_files(bench.jobs, True)
+    assert result["deleted_jobs"] == 0 and result["failed"][0]["code"] == "files_in_use"
+
+    with bench.service._connect() as db:
+        db.execute("UPDATE jobs SET status='cancelled'")
+    assert bench.jobs.delete_kept_files(job.job_id).delete_pending
+    assert bench.jobs.kept_files().jobs[0].delete_pending
+    monkeypatch.setattr(Path, "touch", touch)
+    free.set()
+    bench.runner.start()
+    bench.runner.stop()
+    assert files(bench) == []
+
+
+def link(path, target):
+    """A link to a folder. Windows allows junctions without extra rights."""
+    if os.name == "nt":
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(path))
+    else:
+        path.symlink_to(target, target_is_directory=True)
+
+
+@pytest.mark.parametrize("place", ["inside", "attempt", "job", "work"])
+@pytest.mark.parametrize("way", ["delete", "cancel", "start"])
+def test_a_link_never_leads_the_delete_to_another_place(bench, tmp_path, place, way):
+    job = bench.submit(fail=True)
+    bench.runner.run_until_idle()
+    work = bench.runner.work
+    (attempt,) = (work / str(job.job_id)).iterdir()
+    elsewhere = tmp_path / "elsewhere"
+    spot = {"attempt": attempt, "job": attempt.parent, "work": work}.get(place)
+    if spot:
+        spot.rename(elsewhere)
+        link(spot, elsewhere)
+    else:
+        elsewhere.mkdir()
+        link(attempt / "link", elsewhere)
+    (elsewhere / "private.txt").write_text("not of this job")
+    before = sorted(p.relative_to(elsewhere) for p in elsewhere.rglob("*"))
+    if way == "delete":
+        assert bench.jobs.kept_files().total_jobs == (place == "inside")
+        bench.jobs.delete_kept_files(job.job_id)
+    else:
+        with bench.service._connect() as db:
+            db.execute("UPDATE jobs SET status='cancelled'")
+        if way == "cancel":
+            bench.jobs.cancel(job.job_id)
+        else:
+            bench.runner.start()
+            bench.runner.stop()
+    assert sorted(p.relative_to(elsewhere) for p in elsewhere.rglob("*")) == before
+    assert attempt.exists() == (place != "inside")
+
+
+def test_a_damaged_job_id_names_no_other_folder(bench):
+    bench.submit(fail=True)
+    bench.runner.run_until_idle()
+    with bench.service._connect() as db:
+        db.execute("UPDATE jobs SET id='..',status='cancelled'")
+    before = sorted(bench.service.root.rglob("*"))
+    assert bench.jobs.kept_files().jobs == []
+    bench.runner._remove_left()
+    assert [p for p in before if not p.exists() and "sqlite" not in p.name] == []
 
 
 def test_cancel_wins_over_the_time_limit(bench, monkeypatch):
