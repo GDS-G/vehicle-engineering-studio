@@ -38,8 +38,9 @@ def steady_ring(edges: Edges, place: Place, marked: np.ndarray) -> Place:
     `marked` is the line that a person drew.
     """
     ring = resample(place.points, True, STEP)
-    if len(ring) < 2 * LEAST:
-        return place
+    if len(ring) < 2 * LEAST:  # Too short for a smooth course, but it may lie on a seal as well.
+        ring, swerves = off_seals(edges, ring, marked) if len(ring) >= LEAST else (ring, [])
+        return replace(place, points=ring, swerves=tuple(swerves)) if swerves else place
     # A long outline was fitted with points far apart, which cut corners and short steps.
     ring = resample(closely(edges, smooth_ring(ring)), True, STEP)
     ring, swerves = off_seals(edges, ring, marked)

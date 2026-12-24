@@ -139,6 +139,18 @@ def test_a_plain_line_drawing_needs_no_word(half):
     assert place.swerves == ()
 
 
+@pytest.mark.parametrize("seed", [0, 1])
+def test_a_small_opening_with_a_line_within_is_named_or_right(seed):
+    beyond = np.stack([abs(COLUMNS - 350), abs(ROWS - 250)], -1) - (8, 4)
+    distance = 4 - np.hypot(*np.maximum(beyond, 0).transpose(2, 0, 1))
+    distance = distance - np.minimum(beyond.max(axis=-1), 0)  # 24 by 16 pixels.
+    shade = np.where(distance > 0, 0.5, 0.6)
+    shade[(distance > 5) & (distance < 8)] = 0.15
+    points = np.array([(339, 243), (361, 243), (361, 257), (339, 257)], float)
+    place = fitted(shade, points, seed)
+    assert np.percentile(off(place, distance), 90) < 3 or place.swerves
+
+
 def test_a_coarse_picture_names_every_dent_of_10_mm():
     assert [Edges(ROWS, mm).reported * mm for mm in (2, 4.5, 5.2)] == pytest.approx([5, 9, 9])
 

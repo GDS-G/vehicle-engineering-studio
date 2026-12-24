@@ -277,3 +277,12 @@ def test_a_label_moves_off_the_lines():
     assert not covered[95 + down : 108 + down, 50 + along : 111 + along].any()
     assert abs(along) + abs(down) <= 12
     assert free_box(covered, (50, 20, 110, 32)) == (0, 0)
+
+
+@pytest.mark.parametrize("letters", [118, 119, 120, 121, 400])
+def test_a_label_wider_than_the_picture_does_no_harm(letters):
+    pictures = views(BOX)
+    near = mark(BOX, pictures, means="m" * letters)
+    draw_checks(pictures[0], [near], {})
+    covered = np.zeros((200, 300), np.uint8)
+    assert free_box(covered, (10, 20, 10 + 6 * letters, 32)) == (0, 0)

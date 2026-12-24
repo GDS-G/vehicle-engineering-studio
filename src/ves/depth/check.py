@@ -79,9 +79,9 @@ def free_box(covered: np.ndarray, box) -> tuple[int, int]:
     """By how much to move a label so that it hides nothing: the least way, or the least hidden."""
     left, top, right, bottom = (int(v) for v in (*np.floor(box[:2]), *np.ceil(box[2:])))
     height, width = covered.shape
-    found = []
+    found, farthest = [], (AWAY + right - left) // 4 * 4
     for down in range(-AWAY, AWAY + 1, 4):
-        for along in range(-AWAY - (right - left), AWAY + 1, 4):
+        for along in range(-farthest, AWAY + 1, 4):  # Both ranges hold 0, where it is now.
             x, y = left + along, top + down
             inside = x >= 0 and y >= 0 and x + right - left < width and y + bottom - top < height
             if inside or not (along or down):

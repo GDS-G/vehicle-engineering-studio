@@ -261,6 +261,7 @@ up to 3 pixels without a word there.
 edge that lies nearer to the mark on average, and one entry in `swerves` covers the whole outline. So draw the mark
 on the edge that you mean: a mark 3 pixels too far out may pick the seal, which was up to 8 pixels off in the tests.
 `straightened` says that the outline went over to the other edge. Always compare such an outline with the picture.
+A thick line 3 to 4 pixels outside a very faint edge may still pull a small opening out without a word.
 
 #### Nose and tail
 
