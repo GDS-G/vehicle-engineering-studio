@@ -10,7 +10,15 @@ import pytest
 
 from ves.buildrules.book import Book, accept
 from ves.buildrules.check import check_build
-from ves.buildrules.kernel import _smooth, along, bends, stretches
+from ves.buildrules.kernel import (
+    _smooth,
+    along,
+    bends,
+    gaps_along,
+    least_dent,
+    seam_width,
+    stretches,
+)
 from ves.buildrules.report import Finding, covers, said
 from ves.buildrules.rules import public_rules
 from ves.buildrules.subject import Edge, Ledge, Seam, Slope, Subject, SubjectPart
@@ -212,7 +220,7 @@ def test_the_width_of_the_ledge(tmp_path, monkeypatch):
 
 
 def curve(change=lambda y: 0.0):
-    return [(-40 * (y / 600) ** 2 + change(y), y) for y in range(-600, 601, 2)]
+    return [(-40 * (y / 600) ** 2 + change(y), y) for y in (i / 2 for i in range(-1200, 1201))]
 
 
 def test_bends_and_kinks_of_a_line():
@@ -284,6 +292,18 @@ def test_a_longer_fault_is_not_the_accepted_one():
     assert not covers(known, rule, Finding(**fault), [])
 
 
+def test_an_accepted_stretch_stays_accepted_when_its_worst_place_jumps():
+    fault = {"status": "not_met", "value": 3.8, "unit": "mm", "limit": 3.5, "length_mm": 900}
+    rule = next(r for r in public_rules() if r.rule_id == "S1")
+    old = Finding(**fault, at_mm=(0, 0, 0), middle_mm=(400, 0, 0))
+    _, known = accept(
+        Book(), "person", rule_id="S1", rule_version=1, vehicle="test-car", reason="Known",
+        decided_by="owner", on=date(2026, 12, 24), deviation_id=uuid4(), **said(old, []),
+    )  # fmt: skip
+    assert covers(known, rule, Finding(**fault, at_mm=(800, 0, 0), middle_mm=(410, 0, 0)), [])
+    assert not covers(known, rule, Finding(**fault, at_mm=(0, 0, 0), middle_mm=(500, 0, 0)), [])
+
+
 def test_stretches_of_a_closed_line():
     assert stretches([True, False, True, True, False, True]) == [[2, 3], [5, 0]]
     assert stretches([True, True]) == [[0, 1]]
@@ -299,3 +319,100 @@ def test_every_place_with_a_dent_is_named():
         ("not_met", 0.1),
         ("met", 0.1),
     ]
+
+
+class Line:
+    """Stands in for a measured edge of 100 mm. One stretch runs across its start."""
+
+    lengths = (100.0,)
+
+    def measure(self, index, share):
+        at = 100 * share
+        wide = at < 10 or at > 90 or 40 < at < 60
+        return {"at": (at, 0, 0), "gap": 4.0 if wide else 3.0}
+
+
+def test_the_worst_place_belongs_to_its_own_stretch():
+    class Stand:
+        wrong: dict = {}  # noqa: RUF012
+
+    known = {"value": 3.0, "at_mm": (30, 0, 0)}, {"value": 4.0, "at_mm": (1.5, 0, 0)}
+    parts = Stand()
+    parts.seams = {
+        "s": {"line": Line(), "spacing_mm": 2.0, "faults": [], "points": 50}
+        | {"gap_smallest": known[0], "gap_largest": known[1]}
+    }
+    check = {"gap_mm": 3.0, "tolerance_mm": 0.5}
+    found = seam_width(parts, ["a"], check, [{"name": "s", "parts": ["a", "b"]}])
+    across, middle = sorted(
+        (f for f in found if f["status"] == "not_met"), key=lambda f: f["at_mm"]
+    )
+    assert across["at_mm"] == (1.5, 0, 0) and across["length_mm"] == pytest.approx(20)
+    assert middle["length_mm"] == pytest.approx(20) and 48 < middle["middle_mm"][0] < 52
+    assert not 10 < across["middle_mm"][0] < 90
+    assert len(gaps_along(Line(), 2.0)) == 50
+
+
+@pytest.mark.cad
+@kernel
+def test_a_straight_edge_on_a_curved_skin_has_no_dent(tmp_path):
+    from build123d import Axis, Plane, Pos, Rectangle, Sphere, extrude
+
+    def cut(more):
+        flat = Plane.XZ * Pos(525, 425) * Rectangle(250 + more, 250 + more)
+        return extrude(flat, -2000)
+
+    shell = Sphere(1500) - Sphere(1480)
+    door = (shell & cut(0)).solids().sort_by(Axis.Y)[-1]
+    body = ((shell & cut(300)) - cut(6)).solids().sort_by(Axis.Y)[-1]
+    skin = {
+        "minimum_mm": (390, 1200, 290), "maximum_mm": (660, 1500, 560), "facing": (0, 1, 0),
+        "expected_count": 1,
+    }  # fmt: skip
+    seam = Seam(
+        name="door", source="test", parts=["door", "body"], skin=skin, depth_mm=5, corners=4
+    )
+    found = check(tmp_path, {"door": door, "body": body}, seam)["S2"]
+    assert found.status == "not_checked", found.findings
+    unclear = [f for f in found.findings if f.status == "not_checked"]
+    assert unclear and all("from another side it is straight" in f.reason for f in unclear)
+    assert max(f.value for f in unclear) > 0.05
+
+
+def test_a_dent_is_deep_from_every_side_and_a_straight_cut_is_not():
+    import numpy
+
+    def on_skin(shift):
+        """A line on a skin that bends across it, seen from the side it was cut from."""
+        x = numpy.linspace(-100, 100, 101)
+        up = x**2 / 2000
+        points = numpy.stack([x, shift(x) + 0.5 * up, up], 1)
+        return points, numpy.tile([0.0, 0.0, 1.0], (101, 1))
+
+    points, ups = on_skin(lambda x: 0 * x)
+    assert least_dent(points, ups, 2.5, points[50], 200.0) < 0.05
+    points, ups = on_skin(lambda x: numpy.cos(x / 100 * 3 * numpy.pi))
+    assert least_dent(points, ups, 2.5, points[50], 200.0) > 0.5
+    flat = points * [1, 1, 0]
+    flat[:, 1] = 0.06 * (1 - (flat[:, 0] / 100) ** 2)
+    assert least_dent(flat, ups, 0.06, flat[50], 200.0) == pytest.approx(0.06)
+
+
+@pytest.mark.parametrize("facet", [4, 6, 8, 10])
+def test_an_edge_of_short_straight_pieces_has_kinks(facet):
+    size = facet / 300
+    corners = [(300 * math.cos(i * size), 300 * math.sin(i * size)) for i in range(40)]
+    _, kinks = bends(along(corners, 0.5))
+    assert max(kinks)[0] == pytest.approx(math.degrees(size), rel=0.1)
+    smooth = [(300 * math.cos(i / 600), 300 * math.sin(i / 600)) for i in range(600)]
+    assert max(bends(smooth)[1])[0] < 0.01
+
+
+@pytest.mark.cad
+@kernel
+def test_a_lower_panel_is_not_the_ledge(tmp_path):
+    shape = panel([(0, 800), (25, 800), (25.5, 808), (200, 808)])
+    shape["lower"] = panel([(-10, 740), (200, 740)])["panel"]
+    ledge = Ledge(name="glass", source="test", parts=["panel", "lower"], down=(0, 0, -1),
+                  cuts=[((-20, 0, 805), (1, 0, 0))])  # fmt: skip
+    assert check(tmp_path, shape, ledge)["B4"].findings[0].value == pytest.approx(25, abs=0.6)

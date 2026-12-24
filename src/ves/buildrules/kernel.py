@@ -404,14 +404,16 @@ def seam_width(parts: Parts, check: dict, place: dict) -> list[dict]:
             continue
         gaps = gaps or gaps_along(line["line"], line["spacing_mm"])
         wrong = stretches([g[0] is not None and way * (g[0] - limit) > 0 for g in gaps])
-        faults = []
-        for run in wrong:
-            value, at, _ = max((gaps[i] for i in run), key=lambda g: way * g[0])
-            length = sum(gaps[i][2] for i in run)
-            faults.append({"value": value, "at_mm": at, "length_mm": length})
-        # The worst place was also searched between the measured ones.
+        faults = [stretch(gaps, run, way) for run in wrong]
+        # The worst place was also searched between the measured ones. It belongs to its stretch.
+        near = sorted(range(len(gaps)), key=lambda i: math.dist(gaps[i][1], worst["at_mm"]))[:2]
+        own = next((n for i in near for n, run in enumerate(wrong) if i in run), None)
+        if own is None:
+            at = worst["at_mm"]
+            faults.append(worst | {"middle_mm": at, "length_mm": line["spacing_mm"]})
+        else:
+            faults[own] |= worst
         faults.sort(key=lambda f: -way * f["value"])
-        faults[:1] = [(faults[0] if faults else {"length_mm": line["spacing_mm"]}) | worst]
         found += [common | f | {"status": "not_met"} for f in faults]
     why = {
         "no_wall": "the edge has no wall at this depth",
@@ -446,6 +448,17 @@ def stretches(wrong: list[bool]) -> list[list[int]]:
     return [list(g) for bad, g in itertools.groupby(order, key=lambda i: wrong[i]) if bad]
 
 
+def stretch(gaps: list[tuple], run: list[int], way: int) -> dict:
+    """The worst gap of a run of pieces, its middle and its length."""
+    value, at, _ = max((gaps[i] for i in run), key=lambda g: way * g[0])
+    length, before = sum(gaps[i][2] for i in run), 0.0
+    for i in run:
+        before += gaps[i][2]
+        if before >= length / 2:
+            break
+    return {"value": value, "at_mm": at, "middle_mm": gaps[i][1], "length_mm": length}
+
+
 def worst_by_place(faults: list) -> list:
     """The worst of each place. Those within 50 mm of a worse one belong to it."""
     left, worst = sorted(faults, key=first, reverse=True), []
@@ -463,7 +476,7 @@ def _smooth(dents: list, kinks: list, check: dict, spacing: float) -> list[dict]
         (kinks, check["kink_degrees"], "degrees"),
     ):
         wrong = worst_by_place([f for f in faults if f[0] > limit])
-        for value, at in wrong or [max(faults, key=first, default=(0.0, None))]:
+        for value, at, *_ in wrong or [max(faults, key=first, default=(0.0, None))]:
             found.append(
                 {
                     "status": "not_met" if value > limit else "met",
@@ -477,6 +490,53 @@ def _smooth(dents: list, kinks: list, check: dict, spacing: float) -> list[dict]
     return found
 
 
+def _along_seam(line, step: float):
+    """Points on a whole edge and the way out of the skin there, as `ves.cad` measures bends."""
+    import numpy
+
+    found = []
+    for index, length in enumerate(line.lengths):
+        count = max(2, round(length / step))
+        for i in range(count):
+            at, up, _ = line.frame(index, i / count)
+            found.append((tuple(at), tuple(up)))
+    return numpy.array(found).transpose(1, 0, 2)
+
+
+VIEWS = range(-450, 451)  # Tenths of a degree from straight onto the skin, to both sides.
+
+
+def least_dent(points, ups, depth: float, at, length: float) -> float:
+    """How deep a dent is from where it looks shallowest.
+
+    An edge on a skin that curves bends in space even if it was cut straight. It then looks
+    straight from the side it was cut from. A true dent shows from every side.
+    """
+    import numpy
+
+    count = len(points)
+    middle = int(numpy.linalg.norm(points - numpy.array(at), axis=1).argmin())
+    for size in range(2, count):  # The stretch around the place whose ends are this far apart.
+        starts = numpy.arange(middle - size, middle + 1)
+        apart = numpy.linalg.norm(
+            points[(starts + size) % count] - points[starts % count], axis=1
+        )  # fmt: skip
+        if abs(apart - length).min() < 1e-6:
+            start = starts[abs(apart - length).argmin()]
+            break
+    else:
+        return depth
+    chosen = points[numpy.arange(start, start + size + 1) % count]
+    chord = (chosen[-1] - chosen[0]) / length
+    up = ups[(start + size // 2) % count]
+    side = numpy.cross(chord, up)
+    side /= numpy.linalg.norm(side)
+    up = numpy.cross(side, chord)
+    # Measured in the plane of the skin along each view, so a dent there keeps its whole depth.
+    views = side + numpy.outer(numpy.tan(numpy.radians(VIEWS) / 10), up)
+    return float(abs((chosen - chosen[0]) @ views.T).max(0).min())
+
+
 @_of_places
 def smooth_edge(parts: Parts, check: dict, place: dict) -> list[dict]:
     line = seam_line(parts, place)
@@ -486,11 +546,30 @@ def smooth_edge(parts: Parts, check: dict, place: dict) -> list[dict]:
     edge = fit._smoothness(line["line"])  # Sorted as `measure_line` does.
     kinks = [(k[0], tuple(k[1])) for k in edge["kinks"] if k[0] < fit.CORNER_DEGREES]
     dents = [
-        (depth, tuple(at))
+        (depth, tuple(at), length)
         for depth, length, turn, at in edge["dents"]
         if turn < fit.CORNER_DEGREES and length < fit.DENT_LENGTH_MM
     ]
-    found = _smooth(dents, kinks, check, fit.SMOOTH_STEP_MM)
+    points, ups = _along_seam(line["line"], fit.SMOOTH_STEP_MM)
+    unclear = [
+        fault
+        for fault in dents
+        if fault[0] > check["dent_mm"] and least_dent(points, ups, *fault) <= check["dent_mm"]
+    ]
+    found = _smooth([d for d in dents if d not in unclear], kinks, check, fit.SMOOTH_STEP_MM)
+    for value, at, _ in worst_by_place(unclear):
+        reason = "The edge bends here, but seen from another side it is straight. The curve of the "
+        reason += "skin alone can do that"
+        found.append(
+            {
+                "status": "not_checked",
+                "value": value,
+                "unit": "mm",
+                "limit": check["dent_mm"],
+                "at_mm": at,
+                "reason": reason,
+            }  # fmt: skip
+        )
     for fault in line["faults"]:
         if fault["kind"] in ("corners", "inward_bends"):
             what = "sharp corners" if fault["kind"] == "corners" else "bends to the inside"
@@ -500,6 +579,8 @@ def smooth_edge(parts: Parts, check: dict, place: dict) -> list[dict]:
 
 
 STEP = 2.0  # Between two places along an edge.
+FINER = 4  # Places in each step where kinks are measured, so that short facets show too.
+AROUND = 10  # Places to each side that show how much the edge turns without a kink.
 
 
 def along(points: list, step: float) -> list[tuple[float, float]]:
@@ -519,18 +600,22 @@ def along(points: list, step: float) -> list[tuple[float, float]]:
 
 
 def bends(points: list) -> tuple[list, list]:
-    """Stretches that bend against the rest, and kinks: how much, and where."""
+    """Stretches that bend against the rest, and kinks: how much, and where.
+
+    The points stand STEP / FINER apart.
+    """
     import numpy
 
-    p = numpy.array(points)
+    fine = numpy.array(points)
 
-    def turns(span: int):
+    def turns(p, span: int):
         """How far the line turns at each place, in radians, over chords of this many steps."""
         before, after = p[span:-span] - p[: -2 * span], p[2 * span :] - p[span:-span]
         cross = before[:, 0] * after[:, 1] - before[:, 1] * after[:, 0]
         return numpy.arctan2(cross, (before * after).sum(1))
 
-    slow, dents = turns(2), []
+    p = fine[::FINER]
+    slow, dents = turns(p, 2), []
     main = 1 if slow.sum() >= 0 else -1
     for wrong, group in itertools.groupby(range(len(slow)), key=lambda i: slow[i] * main < 0):
         group = list(group)
@@ -543,11 +628,13 @@ def bends(points: list) -> tuple[list, list]:
             continue
         off = numpy.abs((run - run[0]) @ numpy.array([-chord[1], chord[0]]) / length)
         dents.append((float(off.max()), tuple(run[int(off.argmax())].tolist())))
-    quick, kinks = turns(1), []
-    for i in range(2, len(quick) - 3):
-        # A kink between two places is shared by both. What the line turns beside it is taken off.
-        own = quick[i] + quick[i + 1] - quick[i - 2] - quick[i + 3]
-        kinks.append((abs(math.degrees(own)), tuple(p[i + 1].tolist())))
+    quick = numpy.degrees(turns(fine, 1))
+    both = quick[:-1] + quick[1:]  # A kink between two places is shared by both.
+    kinks = []
+    for i in range(len(both)):
+        # The middle value of those around it is what the edge turns there anyway.
+        own = both[i] - numpy.median(both[max(0, i - AROUND) : i + AROUND + 1])
+        kinks.append((float(abs(own)), tuple(fine[i + 1].tolist())))
     return dents, kinks
 
 
@@ -562,28 +649,33 @@ def bends_one_way(parts: Parts, check: dict, place: dict) -> list[dict]:
         hits = [h for n in place["parts"] for h in parts.hits(n, start, (0, 0, -1))[:1]]
         return top - min(hits) if hits else None
 
-    points, heights, wrong = [], [], []
-    for at in along(place["guide"], STEP):
-        steps = [-reach + i * reach / math.ceil(reach) for i in range(2 * math.ceil(reach) + 1)]
-        start = next((i for i, far in enumerate(steps) if height(at, far) is not None), None)
-        if not start:  # Nothing there, or no free side.
-            wrong.append(at)
-            continue
-        low, high = steps[start - 1], steps[start]
+    points, heights, wrong, last = [], [], [], None
+    steps = [-reach + i * reach / math.ceil(reach) for i in range(2 * math.ceil(reach) + 1)]
+    for number, at in enumerate(along(place["guide"], STEP / FINER)):
+        low, high = (last - 0.5, last + 0.5) if last is not None and number % FINER else (0, 0)
+        # Between the steps the edge lies near the place before. If not, or at a step, look anew.
+        if low == high or height(at, low) is not None or height(at, high) is None:
+            start = next((i for i, far in enumerate(steps) if height(at, far) is not None), None)
+            if not start:  # Nothing there, or no free side.
+                wrong.append(at)
+                last = None
+                continue
+            low, high = steps[start - 1], steps[start]
         while high - low > 1e-5:
             middle = (low + high) / 2
             low, high = (low, middle) if height(at, middle) is not None else (middle, high)
+        last = high
         points.append((at[0] + high * way[0], at[1] + high * way[1]))
         heights.append(height(at, high))
     if wrong:
         reason = f"No edge within {reach:g} mm of the line at {len(wrong)} places"
         at = (*wrong[0], top - 1)
         return [{"status": "not_checked", "reason": reason, "at_mm": at}]
-    if len(points) < 12:
+    if len(points) < 12 * FINER:
         return [{"status": "not_checked", "reason": "The line is too short"}]
     level = dict(zip(points, heights, strict=True))
     dents, kinks = ([(v, (*at, level[at])) for v, at in found] for found in bends(points))
-    return _smooth(dents, kinks, check, STEP)
+    return _smooth(dents, kinks, check, STEP / FINER)
 
 
 def _no_limit(value: float, unit: str, what: str, **more) -> dict:
@@ -666,6 +758,7 @@ def ledge_width(parts: Parts, check: dict, place: dict) -> list[dict]:
     size = math.hypot(*place["down"])
     down = [v / size for v in place["down"]]
     widest, missing = (0.0, None), 0
+    deepest = LEDGE_REACH + place["within_mm"]
     for start, way in place["cuts"]:
         size = math.hypot(*way)
         way = [v / size for v in way]
@@ -675,7 +768,7 @@ def ledge_width(parts: Parts, check: dict, place: dict) -> list[dict]:
             # From above the cut, so that skin that stands higher is met too.
             at = [s + far * w - LEDGE_REACH * d for s, w, d in zip(start, way, down, strict=True)]
             hits = [h for n in place["parts"] for h in parts.hits(n, at, down)[:1]]
-            if not hits or min(hits) > 2 * LEDGE_REACH:
+            if not hits or min(hits) > deepest:
                 if profile:
                     break
                 continue

@@ -111,7 +111,10 @@ class Slope(Contract):
 
 
 class Ledge(Contract):
-    """The ledge around the windshield: cuts from inside the opening out across it."""
+    """The ledge around the windshield: cuts from inside the opening out across it, just above it.
+
+    Metal that lies further below a cut than `within_mm` belongs to other panels.
+    """
 
     kind: Literal["ledge"] = "ledge"
     name: Slug
@@ -119,6 +122,7 @@ class Ledge(Contract):
     parts: Annotated[list[Slug], Field(min_length=1, max_length=32)]
     cuts: Annotated[list[tuple[Vec3, Vec3]], Field(min_length=1, max_length=500)]  # Start, way.
     down: Vec3  # From the glass onto the ledge.
+    within_mm: Annotated[float, Field(ge=1, le=100, allow_inf_nan=False)] = 15
 
     @model_validator(mode="after")
     def check_directions(self):

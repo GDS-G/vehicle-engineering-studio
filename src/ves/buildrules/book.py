@@ -46,7 +46,8 @@ class Deviation(Contract):
     parts: Annotated[list[Slug], Field(max_length=32)] = []
     value: Finite | None = None  # The worst value that was accepted.
     at_mm: Vec3 | None = None
-    length_mm: Finite | None = None  # How far along an edge it reached.
+    middle_mm: Vec3 | None = None  # The middle of a stretch along an edge, and its length.
+    length_mm: Finite | None = None
     words: Text | None = None  # What was wrong, if there is no value.
     sha256: Annotated[list[Digest], Field(max_length=500)] = []  # If nothing says where it is.
     reason: Reason
