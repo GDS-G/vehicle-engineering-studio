@@ -278,8 +278,11 @@ Each file is read back and must keep the same solid and face counts, within thes
 **Measurements:** volume, area and centroid are integrated adaptively, on copies of the faces that are cut at every knot of their
 splines. Without the cuts the kernel takes too few points there: the volume was 2.6% off for an invented plate inside one closed
 spline, 14% for a plate cut by a box, and 62% for a closed spline with strong waves. With them it is within 1e-6 relative of the area found
-by following the outline. As a guard, the area of every cut face is compared with that of the uncut one, and if these disagree with that of
-a mesh. If more than 1% of the whole area differs from all of them, the run ends with a `kernel_error` instead of a wrong number; a smaller error would not be seen.
+by following the outline. The kernel can lose a piece of a face while it cuts: on an invented car body 5% of one small face, and 0.1% of the volume with it. So the
+pieces must have the same area as the face in the two parameters of its surface, apart from what a border moved by 0.0001 mm would
+change, and at most 1e-4 of the face (rounding was like 0.000012 mm at most on five invented bodies and on beads). If not, the face is cut in
+another way, up to six; if none is right, the run ends with a `kernel_error`. As a second guard, the area of every cut face is compared
+with that of the uncut one, and if these disagree with that of a mesh. More than 1% of the whole area is a `kernel_error` too.
 On an invented car body with 122 faces one measurement takes about 8 s.
 The area of an elliptical side was up to 0.8% off in invented parts and is now within 1e-9 relative.
 **Reports made before this change can have wrong volumes, areas and centroids for parts with spline outlines. Make them again before

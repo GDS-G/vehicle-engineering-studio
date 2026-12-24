@@ -59,8 +59,8 @@ from OCP.BRepGProp import BRepGProp
 from OCP.BRepLib import BRepLib
 from OCP.BRepLProp import BRepLProp_SLProps
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
-from OCP.BRepTools import BRepTools
-from OCP.collections import List_TopoDS_Shape
+from OCP.BRepTools import BRepTools, BRepTools_WireExplorer
+from OCP.collections import Array1_double, List_TopoDS_Shape
 from OCP.GCPnts import GCPnts_QuasiUniformDeflection
 from OCP.GeomAbs import (
     GeomAbs_BezierCurve,
@@ -81,7 +81,7 @@ from OCP.GeomAbs import (
     GeomAbs_Torus,
 )
 from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
-from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d, gp_Quaternion, gp_Trsf, gp_Vec
+from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d, gp_Quaternion, gp_Trsf, gp_Vec, gp_Vec2d
 from OCP.GProp import GProp_GProps
 from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
 from OCP.IntTools import IntTools_FClass2d
@@ -93,9 +93,17 @@ from OCP.ShapeUpgrade import (
     ShapeUpgrade_UnifySameDomain,
 )
 from OCP.Standard import Standard_NullObject
-from OCP.TopAbs import TopAbs_FACE, TopAbs_IN, TopAbs_OUT, TopAbs_REVERSED
+from OCP.TopAbs import (
+    TopAbs_EDGE,
+    TopAbs_FACE,
+    TopAbs_FORWARD,
+    TopAbs_IN,
+    TopAbs_OUT,
+    TopAbs_REVERSED,
+)
+from OCP.TopExp import TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
-from OCP.TopoDS import TopoDS_Compound
+from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Wire
 from scipy.interpolate import PchipInterpolator
 
 from ves.cad.recipe import Recipe, has_corner, recipe_digest
@@ -109,6 +117,13 @@ STEP_TIMESTAMP = "1970-01-01T00:00:00"  # Fixed so that it never adds digest noi
 INTEGRATION_PRECISION = 1e-12  # 1e-7 was 2e-5 off for an ellipse
 DIVIDE_MM = 1e-7
 SWEPT_PARTS = 8
+# Cutting at the knots moves the border of a face by rounding: 1.2e-5 mm at most on five invented
+# bodies and on beads. A lost piece that changed the volume of a car by 0.1% was like 0.5 mm.
+CUT_BORDER_MM = 1e-4
+CUT_RELATIVE = 1e-4  # for small faces, whose border is long for their area
+CUT_STARTS = 4
+CUT_MORE_PARTS = 2
+GAUSS = tuple(map(tuple, np.polynomial.legendre.leggauss(12)))
 # Deviation as a share of the size of the part, and angle; the first that fits.
 MESH_CHECKS = ((1e-3, 0.3), (1e-4, 0.1), (1e-5, 0.05))
 AREA_RELATIVE = 0.01
@@ -582,15 +597,36 @@ def _mesh_areas(deviation: float, angle: float, solid: Solid) -> list[float]:
 
 
 def _cut_at_knots(face: Face):
-    shape = face.wrapped
-    if BRepAdaptor_Surface(shape).GetType() in (
+    """Cut a face at its knots, in the first way that loses none of it.
+
+    The kernel can drop pieces without an error, depending on the edge at which a border starts.
+    """
+    whole = _parameter_area(face.wrapped)
+    border = sum(edge.length for edge in face.edges())
+    limit = min(CUT_BORDER_MM * border / face.area, CUT_RELATIVE) * whole
+    # A swept face has no knots, but the side of a flat ellipse was 0.8% off in one piece.
+    swept = BRepAdaptor_Surface(face.wrapped).GetType() in (
         GeomAbs_SurfaceOfExtrusion,
         GeomAbs_SurfaceOfRevolution,
-    ):
-        # No knots, but the area of the side of a flat ellipse was 0.8% off in one piece.
+    )
+    parts = SWEPT_PARTS if swept else 1
+    ways = [(start, parts) for start in range(CUT_STARTS)]
+    ways += [(0, parts + more) for more in range(1, CUT_MORE_PARTS + 1)]
+    for start, count in ways:
+        divided = _divide(_started_at(face, start), count)
+        pieces = sum(_parameter_area(piece.wrapped) for piece in Shape.cast(divided).faces())
+        if abs(pieces - whole) <= limit:
+            return divided
+    raise CadError(
+        "kernel_error", f"The kernel lost {1 - pieces / whole:.2g} of a face when it was measured"
+    )
+
+
+def _divide(shape, count: int):
+    if count > 1:
         parts = ShapeUpgrade_ShapeDivideArea(shape)
         parts.SetSplittingByNumber(True)
-        parts.NbParts = SWEPT_PARTS
+        parts.NbParts = count
         if parts.Perform():
             shape = parts.Result()
     divide = ShapeUpgrade_ShapeDivideContinuity(shape)
@@ -603,6 +639,52 @@ def _cut_at_knots(face: Face):
     if divide.Status(ShapeExtend_FAIL):
         raise CadError("kernel_error", "The kernel could not divide a face to measure it")
     return divide.Result()
+
+
+def _started_at(face: Face, index: int):
+    """The same face, with borders that start at another edge."""
+    if not index:
+        return face.wrapped
+    builder, source = BRep_Builder(), TopoDS.Face(face.wrapped.Oriented(TopAbs_FORWARD))
+    copy = source.EmptyCopied()
+    for wire in Shape.cast(source).wires():
+        walk, edges, border = BRepTools_WireExplorer(wire.wrapped, source), [], TopoDS_Wire()
+        while walk.More():
+            edges.append(walk.Current())
+            walk.Next()
+        start = index % len(edges)
+        builder.MakeWire(border)
+        for edge in edges[start:] + edges[:start]:
+            builder.Add(border, edge)
+        border.Closed(True)
+        builder.Add(copy, border.Oriented(wire.wrapped.Orientation()))
+    return copy.Oriented(face.wrapped.Orientation())
+
+
+def _parameter_area(shape) -> float:
+    """The area of a face in its own two parameters, from its border alone.
+
+    A cut keeps the parameters, so the pieces of a face have the same sum but for rounding.
+    """
+    face, total = TopoDS.Face(shape.Oriented(TopAbs_FORWARD)), 0.0
+    surface = BRepAdaptor_Surface(face)
+    middle = (surface.FirstUParameter() + surface.LastUParameter()) / 2
+    walk = TopExp_Explorer(face, TopAbs_EDGE)
+    while walk.More():
+        edge = TopoDS.Edge(walk.Current())
+        curve = BRepAdaptor_Curve2d(edge, face)
+        knots = Array1_double(1, curve.NbIntervals(GeomAbs_CN) + 1)
+        curve.Intervals(knots, GeomAbs_CN)
+        side = 0.0
+        for i in range(1, knots.Length()):
+            half = (knots.Value(i + 1) - knots.Value(i)) / 2
+            for at, weight in zip(*GAUSS, strict=True):
+                point, along = gp_Pnt2d(), gp_Vec2d()
+                curve.D1(knots.Value(i) + half * (1 + at), point, along)
+                side += half * weight * (point.X() - middle) * along.Y()
+        total += -side if edge.Orientation() == TopAbs_REVERSED else side
+        walk.Next()
+    return abs(total)
 
 
 def _volume_properties(solid: Solid) -> GProp_GProps:
