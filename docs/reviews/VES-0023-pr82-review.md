@@ -56,3 +56,8 @@ line does not. At x 1406 the silhouette is 15 mm narrower than the plan line, wh
 
 **G82-7, low.** A bump of about 25 mm on the right side only is not reported. Outlines are compared on the left, and the mirror check
 has 200 points. It matters only when a part is no longer built alike on both sides.
+
+## Closed with PR 109 at `53e650f`
+
+G82-5 (the repository's traced car passes, and a test builds it), G82-6 (the check line counts `places_beside_openings`) and G82-7 (a large
+part on one side is found) are closed. What remains of G82-7 for small parts is G109-2.
