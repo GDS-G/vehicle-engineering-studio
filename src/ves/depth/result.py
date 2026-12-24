@@ -230,6 +230,8 @@ class StepSurface(Contract):
     alone: Unit | None = None
     support: Unit
     beside_paper: bool
+    # Nothing but paper lies farther out, so it is how far the vehicle reaches there at most.
+    outermost: bool = False
     others_mm: list[Coordinate]  # Mean depth of the other edges within reach.
     swerves: list[Swerve]
     # Ranges at the outline where the surface runs nearly along the direction of view. A small error
@@ -355,9 +357,12 @@ class Concern(Contract):
         # A place along or across the vehicle that rests on a picture whose drawn size differs from
         # the written one, so that it may be more than 10 mm off.
         "stretched",
-        # The depth is that of the outermost place at each height, or at each place across, because
+        # The depth is that of the outermost place at each height, or at each place across, since
         # only one view shows it. The line itself may lie farther in.
         "outermost",
+        # One view shows the outer edge of the vehicle, but the line in this one lies within it, as
+        # the back edge of a white lamp does. So the two do not give the place together.
+        "inner",
         # The surface falls back both ways there, so the depth may be more than 10 mm off.
         "corner",
     ]  # fmt: skip

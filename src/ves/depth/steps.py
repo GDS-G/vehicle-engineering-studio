@@ -30,6 +30,7 @@ from .guided import (
     inside_picture,
 )
 from .match import SAME, DepthError
+from .regions import outermost
 from .result import Name, Range, StepSide
 from .snap import APART, Edges, Place, Snap, pick, snap_curve, snap_level, snap_outline, steady
 from .tilt import paper_beyond, toward
@@ -309,6 +310,13 @@ def surface(step, line, snap, fitted, ring, agreement_mm) -> tuple:
         error_mm=float(np.linalg.norm([exact, agreement_mm, stretched])),
         stretch_mm=stretched,
         beside_paper=snap.best.beside_paper,
+        outermost=outermost(
+            picture.view.picture,
+            snap.best.points,
+            across == 0,
+            # Rows run down, so what lies higher has a lower row.
+            FRAMES[step.view][2][1] * FRAMES[line.view][across][1] * (1 if across == 0 else -1),
+        ),
         swerves=swerves(snap.best, picture.to_mm, scale),
         open=None,
     )
@@ -478,7 +486,7 @@ def both_hold(one: result.StepSurface, two: result.StepSurface) -> bool:
 
 def complete(one: result.StepSurface, two: result.StepSurface) -> bool:
     """Whether both show only the outermost places, which differ on a curved surface."""
-    return one.along != two.along and one.beside_paper and two.beside_paper
+    return one.along != two.along and one.outermost and two.outermost
 
 
 def ranked(surfaces: list[result.StepSurface], clear: list) -> list[result.StepSurface]:

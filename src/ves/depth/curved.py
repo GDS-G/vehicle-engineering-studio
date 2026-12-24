@@ -29,7 +29,7 @@ def join(view: str, closed: bool, outline, surfaces, fitted, slack: dict) -> lis
         edges = [
             s
             for s in surfaces
-            if s.side == side and s.open is None and s.beside_paper and s.between is None
+            if s.side == side and s.open is None and s.outermost and s.between is None
         ]
         pairs = [(a, b) for a in edges for b in edges if a.along == "z" and b.along != "z"]
         if not pairs:

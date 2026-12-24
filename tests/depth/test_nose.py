@@ -94,6 +94,27 @@ def test_one_view_alone_shows_only_the_outermost_place():
         assert (found.name, found.view, found.side) == ("lamp", "front", "outside")
 
 
+@pytest.mark.parametrize("tone", [1.0, 0.75])
+def test_the_back_edge_of_a_lamp_is_not_the_outer_edge(tone):
+    """Also not if its glass is as white as the paper."""
+    nose, views = rounded(plan=120, rise=40, glass=(80, tone))
+    good = lamp(nose, views)
+    left = next(v for v in views if v.name == "left")
+    wrong = [pixels(left, float(nose(0, z)) - 80, z) for z in np.linspace(290, 390, 6)]
+    side, top = good.depths
+    bad = good.model_copy(update={"depths": [side.model_copy(update={"points": wrong}), top]})
+    points, _, _ = find_all(views, [], [bad], SIZES)
+    seen, above = points.steps[0].surfaces
+    assert (seen.outermost, above.outermost) == (False, True)
+    assert seen.beside_paper == (tone == 1.0)
+    assert points.steps[0].lines == []
+    (found,) = [c for c in points.concerns if c.reason == "inner"]
+    assert (found.name, found.view, found.side) == ("lamp", "left", "outside")
+    points, _, _ = find_all(views, [], [good], SIZES)
+    assert len(points.steps[0].lines) == 1
+    assert "inner" not in reasons(points)
+
+
 @pytest.mark.parametrize("corner", [2, 9])
 def test_the_error_covers_a_nose_like_a_box_too(corner):
     """Two pictures do not show how the surface runs between them at a corner."""

@@ -258,8 +258,12 @@ line on the nose or tail in `front` or `rear` and give **both** depths for the s
             {"side": "outside", "view": "top", "points": [[1130, 260], [1118, 215], [1096, 180]]}]}
 ```
 
-- Both lines follow the outer edge of the vehicle beside white paper, over the same heights and the same
-  places across as the line itself.
+- Both lines follow the outer edge of the vehicle, over the same heights and the same places across as the line
+  itself. Nothing but paper may lie farther out (`outermost`). The back edge of a lamp is not the outer
+  edge, even if its glass is white: then there are no `lines`, and the view is in `concerns` as `inner`.
+- The place is that on the outer skin. A lamp or a grille that lies deeper looks the same in both views, so its
+  depth needs a cut or a written value.
+- A top view of another design cannot be told from a stronger curve. Use pictures of one design only.
 - `lines` of the step then holds its points in three directions, with the error of each depth. Use them before
   `profile`. What the top view falls back from the tip is taken off what the side view shows.
 - Two views do not show how a surface runs at a corner: like a box, or round. `corner_mm` is the part of the
@@ -337,6 +341,7 @@ which it can lie at all. Do not put it on the nearest surface.
 | `unchecked` | The height rests on a rear view, or on a side view whose tilt nothing checks: add marks that another view shows too. Or the mark does not fit the other details in the rear view |
 | `stretched` | The place may be off by `stretch_mm`: mark the edge in the front view, or give a station |
 | `outermost` | Give the depth from the second view too, see nose and tail |
+| `inner` | The line lies within the vehicle in this view: mark the outer edge beside the paper |
 | `corner` | Look at how round the corner is, or take the depth from a cut or a written value |
 | `conflict` | `shown_mm` is what this view gives, `preferred_mm` what the front view gives |
 | `unknown_direction`, `unknown_height` | A person decides whether a ridge is raised, and how high |

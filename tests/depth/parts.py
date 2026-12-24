@@ -342,11 +342,12 @@ def scene(boxes, tilt=None, size=2.0, seed=0, names=("top", "left", "front")):
     return views
 
 
-def rounded(plan, rise, size=2.0, seed=0, corner=2.0):
+def rounded(plan, rise, size=2.0, seed=0, corner=2.0, glass=None):
     """Top, left and front pictures of a block whose nose curves both ways, with a lamp on it.
 
     The block is 1200 long, 800 wide and 500 high. The nose falls back by `plan` at the sides and by
     `rise` at the bottom and the top. `corner` 2 gives a sum of both, a large one that of a box.
+    `glass` draws a lamp in the side view that ends so far behind the nose, and its brightness.
     Returns also the exact X of the nose at places Y and Z.
     """
 
@@ -361,6 +362,11 @@ def rounded(plan, rise, size=2.0, seed=0, corner=2.0):
         shade = np.where(solid, 0.55, 1.0)
         inside = ndimage.distance_transform_edt(solid) * size
         shade[solid & (inside < 5)] = 0.2
+        if glass and name == "left":
+            behind = -c > nose(0, r + 250) - glass[0]
+            lamp_ = solid & behind & (abs(r - 90) < 70)
+            shade[lamp_ & (inside >= 5)] = glass[1]
+            shade[lamp_ & (ndimage.distance_transform_edt(lamp_) * size < 5)] = 0.2
         for low, high in lines:
             box = (c > low[0]) & (c < high[0]) & (r > low[1]) & (r < high[1])
             shade[box ^ ndimage.binary_erosion(box, iterations=2)] = 0.2

@@ -170,13 +170,20 @@ def find_concerns(points: DepthPoints, marks, steps, ridges, fitted) -> list[Con
                 )  # fmt: skip
         for side in () if result.open else dict.fromkeys(s.side for s in result.surfaces):
             known = [s for s in result.surfaces if s.side == side and s.open is None]
+            end = step.view in ("front", "rear")
+            for drawn, surface in zip(step.depths, result.surfaces, strict=True):
+                if surface not in known or surface.outermost:
+                    continue
+                mixed = any(s.outermost and s.along != surface.along for s in known)
+                if mixed or (end and surface.beside_paper):
+                    add(step.name, "step", drawn.view, drawn.points, "inner", side)
             line = next((found for found in result.lines if found.side == side), None)
             if line and (off := line.corner_mm) > STRETCHED:
                 add(step.name, "step", step.view, step.outline, "corner", side, off=off)
             if (
                 not (line and line.covers > 1 - LITTLE)
                 and known
-                and all(s.beside_paper for s in known)
+                and all(s.outermost for s in known)
             ):
                 if step.view in ("front", "rear"):  # The sides of a vehicle are far flatter.
                     add(step.name, "step", step.view, step.outline, "outermost", side)
