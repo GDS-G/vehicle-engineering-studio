@@ -23,6 +23,8 @@ export type BuiltPart = {
   step: string | null;
   depth: string | null;
   checks: Check[];
+  /** How many of its checks a shortened report leaves out. */
+  more: number;
 };
 export type ViewMatch = {
   view: string;
@@ -130,22 +132,27 @@ export function readReport(value: unknown): Report {
   const all = checksOf(report.checks);
   // A part gives its checks, or only how many there are. Then they stand in the list of the whole report.
   const counted = new Set(rows(report.parts).map(record).flatMap((p) => (count(p.checks) !== null && text(p.name) ? [text(p.name)] : [])));
+  const shortened: Record<string, number> = Object.fromEntries(
+    Object.entries(record(report.shortened)).flatMap(([name, n]) => ((count(n) ?? 0) > 0 ? [[name, n as number]] : [])),
+  );
   return {
     result: known(report.result),
     parts: rows(report.parts).map((each, i) => {
       const part = record(each);
       const name = text(part.name) ?? `Part ${i + 1}, without a name`;
       const step = text(record(part.files).step);
+      const own = count(part.checks) === null ? checksOf(part.checks) : all.filter((c) => c.part !== null && c.part === part.name);
       return {
         // A report that does not say it still shows it by the part's file.
         ...{ name, title: text(part.title) ?? name, built: typeof part.built === 'boolean' ? part.built : step ? true : null },
         ...{ result: known(part.result), message: text(part.message), step, depth: text(part.depth_source) },
-        checks: count(part.checks) === null ? checksOf(part.checks) : all.filter((c) => c.part !== null && c.part === part.name),
+        checks: own,
+        more: shortened.checks ? Math.max((count(part.checks) ?? 0) - own.length, 0) : 0,
       };
     }),
     checks: all.filter((c) => !counted.has(c.part)),
     lists: readLists(report),
-    shortened: Object.fromEntries(Object.entries(record(report.shortened)).flatMap(([name, n]) => ((count(n) ?? 0) > 0 ? [[name, n as number]] : []))),
+    shortened,
     concerns: rows(report.concerns).map(readConcern),
     views: list(report.views).flatMap((each) => {
       const { view, outline, average_mm, largest_mm, overlap, places, not_measured } = record(each);

@@ -141,7 +141,7 @@ test('a report in the form of the generator is read part by part', async ({ page
       result: 'incomplete',
       parts: [
         { ...part, name: 'frame', title: 'Frame', result: 'incomplete', message: `${tunnel}.`, checks: 1 },
-        { ...part, name: 'body', title: 'Body', result: 'pass', message: null, checks: 1 },
+        { ...part, name: 'body', title: 'Body', result: 'pass', message: null, checks: 416 },
       ],
       checks: [
         { sentence: tunnel, part: 'frame', result: 'not_measured' },
@@ -150,13 +150,13 @@ test('a report in the form of the generator is read part by part', async ({ page
       ],
       left_out: [{ sentence: tunnel, part: 'frame', field: null }],
       assumptions: [{ sentence: 'Roof width 1300 mm', part: 'frame' }, { sentence: 'Roof width 1300 mm', part: 'body' }],
-      shortened: { assumptions: 12 },
+      shortened: { assumptions: 12, checks: 418 },
     },
   });
   const rows = panel.getByRole('table', { name: 'Built parts' }).getByRole('row');
   await expect(rows.nth(1)).toHaveText(`FrameNot completeNot measured: ${tunnel}Not known`);
-  await expect(rows.nth(2)).toHaveText(/^BodyChecks passed1 passed/);
-  await expect(panel.getByRole('region', { name: 'Checks of the whole vehicle' })).toContainText('1 passed');
+  await expect(rows.nth(2)).toHaveText(/^BodyChecks passed1 passed.*415 more checks in the full report/);
+  await expect(panel.getByRole('region', { name: 'Checks of the whole vehicle' })).toContainText(/1 passed.*3 more checks in the full report/);
   const assumed = panel.getByRole('region', { name: 'Assumed' });
   await expect(assumed.getByRole('listitem')).toHaveText(['frame, body: Roof width 1300 mm']);
   await expect(assumed).toContainText('12 more in the full report, which is among the files.');

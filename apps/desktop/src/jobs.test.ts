@@ -99,6 +99,9 @@ describe('the report of a build', () => {
       [['No tunnel'], 'incomplete'],
     ]);
     expect(report.checks.map((c) => c.sentence)).toEqual(['No overlap', 'Of another part']);
+    const cut = readReport({ parts: [{ ...part, checks: 5 }, { ...part, name: 'b', checks: 1 }], checks, shortened: { checks: 6 } });
+    expect(cut.parts.map((p) => p.more)).toEqual([4, 0]);
+    expect(report.parts.map((p) => p.more)).toEqual([0, 0]);
     const failed = readReport({ ...good, parts: [{ ...part, checks: 1 }], checks: [{ sentence: 'x', part: 'a', result: 'fail' }] });
     expect(verdict(job('pass'), failed).words).toBe('Built, 1 check failed.');
   });

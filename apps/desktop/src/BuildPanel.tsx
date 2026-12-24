@@ -173,6 +173,8 @@ export function BuildPanel({ compare, state, build, selectedId, onSelect, unsave
 function BuildResult({ outlines, compare, job, build, selectedId, onSelect, onField }: Pick<Props, 'compare' | 'build' | 'selectedId' | 'onSelect' | 'onField'> & { job: JobData; outlines: Outline[] }) {
   const report = readReport(job.report);
   const { result, words } = verdict(job, report);
+  /** Left out checks that belong to no part, or that no part counts. */
+  const others = (report.shortened.checks ?? 0) - report.parts.reduce((sum, p) => sum + p.more, 0);
   const files = filesOf(job, report);
   const shown = build.opened?.jobId === job.job_id;
   const hasShapes = files.some((f) => f.name === (report.files.glb ?? 'vehicle.glb'));
@@ -228,7 +230,8 @@ function BuildResult({ outlines, compare, job, build, selectedId, onSelect, onFi
                 <td className="severity">{part.built === false ? <Mark kind="error">Not built</Mark> : <PartResult result={resultOf(part)} />}</td>
                 <td>
                   {part.message && !saidIn(part.message, part.checks) && <p>{part.message}</p>}
-                  {(part.checks.length > 0 || !part.message) && <Checks checks={part.checks} />}
+                  {(part.checks.length > 0 || !(part.message || part.more)) && <Checks checks={part.checks} />}
+                  <Shortened by={part.more} what="checks" />
                 </td>
                 <td>{part.depth ?? <span className="muted">Not known</span>}</td>
               </tr>
@@ -236,11 +239,11 @@ function BuildResult({ outlines, compare, job, build, selectedId, onSelect, onFi
           </tbody>
         </table>
       )}
-      {report.checks.length > 0 && (
+      {(report.checks.length > 0 || others > 0) && (
         <section aria-label="Checks of the whole vehicle" className="build-more">
           <h4>Whole vehicle</h4>
-          <Checks checks={report.checks} />
-          <Shortened by={report.shortened.checks} />
+          {report.checks.length > 0 && <Checks checks={report.checks} />}
+          <Shortened by={others} what="checks" />
         </section>
       )}
       {report.views.length > 0 && (
