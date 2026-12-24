@@ -1,0 +1,61 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "New step crease_line: a hollow along a line on the skin, steep beside the line, flat beyond, whose depth and widths shrink together towards both ends. Pushed for a trial by the lead, without a pull request. contracts/foundation-v1.json is not regenerated yet, by agreement: it waits for PR 166 of VES-0036, so tools/check_contracts.py reports drift.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad/test_cad_operations.py -k crease_line (Linux)",
+      "evidence": "6 passed"
+    },
+    {
+      "result": "fail",
+      "exit_code": 1,
+      "command": "uv run python tools/check_contracts.py",
+      "evidence": "Contract drift, expected until the snapshot is regenerated."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "uv run pytest tests (Linux, whole suite)",
+      "evidence": "Running when this was recorded; no result yet."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local: random creases on three invented skins",
+      "evidence": "239 of 240 passed all checks, 1 refused. 63 of 63 across or along seams at 0 to 10 degrees passed."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "Windows",
+      "evidence": "Not run; no pull request yet."
+    }
+  ],
+  "risks": [
+    "Where the skin bends by 11 degrees across the crease the hollow was up to 1.8 mm deeper than stated; the report gives the depth.",
+    "Lines where the skin bends by 23 degrees or more are refused.",
+    "Rounding the edge at the line afterwards has not been tried.",
+    "All skins tried are invented."
+  ],
+  "next_action": "The lead tries the step; after PR 166 merges, take the parent in, regenerate the contract snapshot, run the whole suite and open the pull request.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "4201c00b-9644-4c3f-8008-d36445aada94",
+  "timestamp_utc": "2026-12-24T09:09:25.458327+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "9957401798b3754e4f2b275ff28bcc6a88171545",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
