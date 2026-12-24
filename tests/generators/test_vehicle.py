@@ -401,7 +401,7 @@ def test_car_from_outlines_clicked_by_hand_is_built(outside):
     # In the project's coordinates, whose origin lies midway between the axles.
     nose = used["side", "nose"] + 2790 / 2
     [said] = [c["sentence"] for c in report["changed"] if c["sentence"].startswith("side, nose")]
-    assert f"moved to {nose:.1f} mm" in said
+    assert f"moved to {vehicle._number(nose)} mm" in said
     assert len({s[2] for s in steps}) == 1
     # The clicked nose lies 91 mm behind the one in the plan, and nobody measured the tunnel.
     shown = {c["id"] for c in report["concerns"]}
