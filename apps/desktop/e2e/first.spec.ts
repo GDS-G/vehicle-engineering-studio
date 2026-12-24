@@ -71,6 +71,11 @@ test('the steps stay open while the sample car is not complete, and it then cann
   expect(unfinished).toHaveLength(1);
   const project = await (await page.request.get(`/v1/projects/${unfinished[0]}/snapshot`)).json();
   expect(project.vehicle_spec ?? null).toBeNull();
+  await page.getByLabel('Search projects').fill(unfinished[0]);
+  await page.getByRole('row').getByRole('button', { name: 'Sample car' }).click();
+  await expect(page.getByRole('heading', { name: 'Next: set the sizes' })).toBeVisible();
+  await page.locator('.start').getByRole('button', { name: 'Set sizes' }).click();
+  await expect(page.getByLabel('Length in millimetres', { exact: true })).toBeFocused();
 });
 
 test('sizes alone lead to the side view', async ({ page }) => {

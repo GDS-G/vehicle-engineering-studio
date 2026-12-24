@@ -27,6 +27,11 @@ import { drawn as drawnLine, extrasOf, sameStored, undoKey, useExtras, useOutlin
 import { draftValue, useProject } from './useProject';
 import { Viewport } from './Viewport';
 
+const NEXT = {
+  sizes: 'Next: set the sizes',
+  side: 'Next: trace the side view',
+  nothing: 'Next: build the vehicle',
+};
 const VIEWS: [View, string, string][] = [
   ['iso', 'Iso', '0'],
   ['front', 'Front', '1'],
@@ -82,8 +87,12 @@ export function Studio({ projectId, hold, onClose }: Props) {
   const spec = useSpec(latest?.project, saver);
   /** Sizes or outlines are saved, so a build is the next step. */
   const begun = !!latest && (!!latest.project.vehicle_spec || !!latest.project.outlines?.length);
-  /** Every body needs a side outline. */
-  const sideTraced = !!latest?.project.outlines?.some((o) => o.view === 'side' && o.use === 'silhouette');
+  /** What a build needs first. */
+  const missing = !latest?.project.vehicle_spec
+    ? 'sizes'
+    : latest.project.outlines?.some((o) => o.view === 'side' && o.use === 'silhouette')
+      ? null
+      : 'side';
   /** Why the last try to save an outline failed. It counts only for the line that was sent, over the same saved one. */
   const [refused, setRefused] = useState<{ line: Outline; over: OutlineEditor['saved']; why: string } | null>(null);
   const extras = useExtras(latest?.project);
@@ -692,7 +701,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
         {instances.length === 0 && !past && !drawn && !tracedLine && !built && (
           <div className="start">
             <h2>
-              {state.loading ? 'Loading the synthetic sample' : begun ? (sideTraced ? 'Next: build the vehicle' : 'Next: trace the side view') : 'This project has no parts yet'}
+              {state.loading ? 'Loading the synthetic sample' : begun ? NEXT[missing ?? 'nothing'] : 'This project has no parts yet'}
             </h2>
             {state.loading && state.busy ? (
               <>
@@ -701,14 +710,15 @@ export function Studio({ projectId, hold, onClose }: Props) {
                   {state.loading.done} of {state.loading.total} commands sent
                 </p>
               </>
-            ) : begun && !sideTraced && !state.loading ? (
+            ) : begun && missing && !state.loading ? (
               <>
                 <p>
-                  A body needs the outline of the side view. Load a drawing of the side, place it, and mark the outline
-                  on it.
+                  {missing === 'sizes'
+                    ? 'A build fits the outlines to the sizes of the vehicle. Type the ones you know.'
+                    : 'A body needs the outline of the side view. Load a drawing of the side, place it, and mark the outline on it.'}
                 </p>
-                <button className="primary" onClick={() => goTo('outline:side')}>
-                  Open the side view
+                <button className="primary" onClick={() => goTo(missing === 'sizes' ? 'length_mm' : 'outline:side')}>
+                  {missing === 'sizes' ? 'Set sizes' : 'Open the side view'}
                 </button>
               </>
             ) : begun && !state.loading ? (

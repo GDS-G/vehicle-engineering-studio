@@ -49,8 +49,8 @@ at once. If an answer is lost, pressing it again goes on where it stopped and ma
 
 The sizes of the sample are sent last. A sample that was not finished has none, so it cannot be built.
 
-A project without parts points to its next step: the side view if it has sizes but no side outline, and the **Build**
-tab after that.
+A project without parts points to its next step: the sizes if it has only outlines, the side view if it has only
+sizes, and the **Build** tab after that.
 
 ## Keys
 
