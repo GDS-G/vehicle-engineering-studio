@@ -30,11 +30,16 @@ ENVIRONMENT = {
 
 def measure(request: dict, folder: Path, timeout_s: float) -> dict:
     """folder must exist. The request names BREP files, cylinders, points and pairs."""
-    (folder / "measure-request.json").write_text(json.dumps(request, indent=1), "utf-8")
-    log_path = folder / "measure.log"
+    return run_worker("ves.generators.measure", "measure", request, folder, timeout_s)
+
+
+def run_worker(module: str, name: str, request: dict, folder: Path, timeout_s: float) -> dict:
+    """Runs a module on `{name}-request.json` and returns its `{name}-result.json`."""
+    (folder / f"{name}-request.json").write_text(json.dumps(request, indent=1), "utf-8")
+    log_path = folder / f"{name}.log"
     with log_path.open("wb") as log:
         worker = Worker(
-            [sys.executable, "-I", "-m", "ves.generators.measure"],
+            [sys.executable, "-I", "-m", module],
             cwd=folder,
             env={k: v for k, v in os.environ.items() if k.upper() in ENVIRONMENT},
             log=log,
@@ -44,18 +49,27 @@ def measure(request: dict, folder: Path, timeout_s: float) -> dict:
             try:
                 code = worker.wait(timeout_s)
             except subprocess.TimeoutExpired:
-                raise CadError("timeout", f"Measuring took over {timeout_s:g} seconds") from None
+                raise CadError("timeout", f"The {name} step took over {timeout_s:g} s") from None
     if code != 0:
         tail = log_path.read_text("utf-8", "replace").strip().splitlines()[-1:]
-        raise CadError("worker_crashed", f"Measuring failed: {tail[0] if tail else 'no output'}")
-    result = json.loads((folder / "measure-result.json").read_text("utf-8"))
+        why = tail[0] if tail else "no output"
+        raise CadError("worker_crashed", f"The {name} step failed: {why}")
+    result = json.loads((folder / f"{name}-result.json").read_text("utf-8"))
     if result.get("program") != _program():
         raise CadError(
             "wrong_program",
-            "The measuring process ran another copy of this program. It starts without PYTHONPATH, "
+            "The working process ran another copy of this program. It starts without PYTHONPATH, "
             "so install this copy in the Python environment that you use",
         )
     return result
+
+
+def work(name: str, run) -> int:
+    """The other side of `run_worker`, inside the process."""
+    request = json.loads(Path(f"{name}-request.json").read_text("utf-8"))
+    result = run(request) | {"program": _program()}
+    Path(f"{name}-result.json").write_text(json.dumps(result, indent=1), "utf-8")
+    return 0
 
 
 def _program() -> str:
@@ -247,14 +261,5 @@ def run(request: dict) -> dict:
     return result
 
 
-def main() -> int:
-    folder = Path.cwd()
-    request = json.loads((folder / "measure-request.json").read_text("utf-8"))
-    (folder / "measure-result.json").write_text(
-        json.dumps(run(request) | {"program": _program()}, indent=1), "utf-8"
-    )
-    return 0
-
-
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(work("measure", run))

@@ -7,13 +7,15 @@ import numpy as np
 from .views import View
 
 ROUGH, FOUND, UNCLEAR, OTHER = (255, 150, 0), (0, 190, 60), (225, 0, 60), (0, 110, 255)
+PROPOSED = (190, 0, 220)
 LARGER = 2
 PART, MAGNIFIED = 300, 4  # Size of an enlarged part in pixels of the file, and how much larger.
 
 
-def draw_checks(view: View, marks, snaps: dict, steps=()):
+def draw_checks(view: View, marks, snaps: dict, steps=(), suggestions=()):
     """Orange: the mark. Green: the edge that was found. Red: edges that fit about equally.
     Blue: other edges within reach of the mark, which may be the one that is meant.
+    Violet: suggestions, edges that may show a mark of another picture. They were not used.
 
     "beside white" warns that the edge may be another one, seen through an opening.
     """
@@ -59,6 +61,15 @@ def draw_checks(view: View, marks, snaps: dict, steps=()):
             stroke_width=2,
             stroke_fill=(255, 255, 255),
         )
+    counts: dict[str, int] = {}
+    for one in (s for s in suggestions if s.view == view.name):
+        counts[one.name] = counts.get(one.name, 0) + 1
+        line(one.points, PROPOSED, False, 2)
+        column, row = one.points[1]
+        pen.text(
+            (column * LARGER + 6, row * LARGER - 5), f"{one.name} {counts[one.name]}?",
+            fill=PROPOSED, stroke_width=2, stroke_fill=(255, 255, 255),
+        )  # fmt: skip
     return image
 
 

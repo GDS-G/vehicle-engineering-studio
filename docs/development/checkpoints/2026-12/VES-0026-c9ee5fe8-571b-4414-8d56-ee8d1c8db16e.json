@@ -1,0 +1,58 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Functions for the vehicle-build job: ves.generators.vehicle turns the specification and outlines of a project into a blueprint, says at once what is missing or assumed, builds frame and body, and writes one STEP file per part, an assembly, a GLB with one named node per part, and a report. Contradictions and missing details never stop a build; only input from which nothing can be built is refused. Length and wheelbase stay where the overhangs disagree. Windshield, rear window and ground clearance are measured on the side outline; tyre sizes are never assumed. Openings are cut along the smooth line of the drawing window. PR 109 is merged.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests -m \"not cad\" --ignore=tests/generators/test_build.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "717 passed, 6 skipped on Linux"
+    },
+    {
+      "command": "pytest tests/generators tests/test_outline.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "197 passed on Linux before the parent was merged, all real CAD builds included"
+    },
+    {
+      "command": "pytest tests/generators/test_vehicle.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "19 passed on Linux, two complete builds included"
+    },
+    {
+      "command": "main merged locally with this change: pytest tests/test_vehicle_job.py tests/test_jobs.py, and one vehicle-build job",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "59 passed on Linux; the job of an invented project succeeded in 256 s"
+    }
+  ],
+  "risks": [
+    "A studio project has no field for the floor tunnel and the ladder rail, so such vehicles stay incomplete",
+    "Outlines are not yet fitted to the written sizes; that step is ready locally",
+    "Doors, hood and other panels are not separate parts yet",
+    "Not run on Windows before CI"
+  ],
+  "next_action": "CI, review by VES_Foundation_Review, merge by the lead. Then written sizes within 1 mm, the silhouette from the front as a check, concerns, and the B-pillar.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "c9ee5fe8-571b-4414-8d56-ee8d1c8db16e",
+  "timestamp_utc": "2026-12-23T19:48:18.749803+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "7c72c5d9fab7cdff70daf6051b078093cb23f108",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

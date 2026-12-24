@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "An outline that was moved to a written size by more than 100 mm was a failed check in the last head. It is now only listed, as decided by the lead: the written size counts. Nothing else changed since checkpoint fb1b5392.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/generators -m \"not cad\"",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "167 passed on Linux; the shape of the body is not affected, so CAD builds were not repeated"
+    }
+  ],
+  "risks": [
+    "A studio project has no field for the floor tunnel and the ladder rail; assumed values are ready locally for the next pull request",
+    "Doors, hood and other panels are not separate parts yet",
+    "Not run on Windows before CI"
+  ],
+  "next_action": "CI, second review by VES_Foundation_Review, merge by the lead. Then the front view as a rule, concerns, assumed tunnel, trunk opening, and the B-pillar.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "84b955cf-2def-4faa-b0d7-d0a20f4d6cd8",
+  "timestamp_utc": "2026-12-23T22:29:14.917259+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "5a7ca2473b6471b0207fddf05685288ea330f2c6",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/generators.md",
+    "src/ves/generators/build.py",
+    "tests/generators/test_fit.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

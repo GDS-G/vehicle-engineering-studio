@@ -16,6 +16,7 @@ import json
 import math
 from pathlib import Path
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import Field, ValidationError, model_validator
 
@@ -64,6 +65,7 @@ POINTS = {
     "a_pillar_base": "Outer foot of the A-pillar",
     "a_pillar_top": "A-pillar at the roof",
     "roof_peak": "Highest point of the roof",
+    "backlight_base": "Lower edge of the rear window on the centre plane",
     "rear_closure_hinge": "Hinge of the trunk lid, hatch or tailgate",
     "front_door_front": "Front edge of the front door",
     "front_door_rear": "Rear edge of the front door",
@@ -202,6 +204,8 @@ class Outline(Sourced, Tracing):
     )
     # Points where the drawing has a sharp corner. None: corners are found from the bend angle.
     corners: Annotated[list[Annotated[int, Field(ge=0)]], Field(max_length=200)] | None = None
+    # The project's outline that this one was taken from.
+    outline_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     points: Annotated[list[tuple[Coordinate, Coordinate]], Field(min_length=2, max_length=5000)]
 
     @model_validator(mode="after")
@@ -437,7 +441,10 @@ def find_conflicts(blueprint: Blueprint) -> list[Conflict]:
             )
     # Views that disagree are reported and never averaged.
     drawn = drawn_sizes(blueprint)
+    known = {c.subject for c in blueprint.conflicts}
     for name, dimension in (("length", "length"), ("width", "body_width"), ("height", "height")):
+        if name in known:
+            continue  # Already named, with both sizes.
         given = {k: getattr(d, name) for k, d in blueprint.drawings.items() if getattr(d, name)}
         if size(dimension):
             given["the blueprint"] = size(dimension)

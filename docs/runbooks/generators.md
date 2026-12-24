@@ -102,7 +102,7 @@ See `fixtures/generators/invented-traced-sedan.json`.
 | --- | --- | --- |
 | `silhouette` | side, plan | The whole side outline, closed; or half the width along the car |
 | `section` | front, rear | Half width from bottom to top at the station `x` |
-| `opening` | any | A closed line that cuts through the body, with straight pieces |
+| `opening` | any | A closed line that cuts through the body, smooth between its corners |
 | `panel` | any | An edge between panels; kept, not used yet |
 | `reference` | any | Kept only |
 
@@ -166,10 +166,56 @@ ladder vehicles it carries its own floor. In unibody vehicles the floor is part 
 
 `src/ves/outline.py` defines the outline that a person traces in the studio: 2 to 500 points, marked
 corners, and `curve`, the smooth line between them. It uses the project frame, whose origin lies
-midway between the axles (ADR-002). A step that turns project outlines into a blueprint does not
-exist yet. `half_widths` cuts the smooth line of a plan silhouette, because a round nose bulges a
+midway between the axles (ADR-002). `project_blueprint` below turns project outlines into
+a blueprint. `half_widths` cuts the smooth line of a plan silhouette, because a round nose bulges a
 little past its first point. Programs in other languages check their copy of `curve` against
 `fixtures/generators/invented-curves.json`.
+
+### Written sizes
+
+Written sizes stand above drawings. Before anything is planned, `fit.py` moves the outlines so that
+the vehicle meets its length, overhangs, width, height and ground clearance. The wheels stay where
+the wheelbase puts them: only what lies ahead of the front axle and behind the rear axle is stretched
+or shortened. Openings move with their view. If the length is written and the views disagree about
+nose or tail, both use the places that the side view gives. The report lists every movement with its
+scale under `moved_to_written_sizes`. However large, it is no failed check: the written size counts,
+and the drawing is what is off. A size whose basis is `derived` or `traced` was read from a drawing
+itself and moves nothing.
+
+A built body must meet written sizes within 1 mm. Where openings take away its ends, 3 mm count.
+
+## From a studio project to a vehicle
+
+`ves.generators.vehicle` is used by the vehicle-build job. It starts from the vehicle specification
+and the outlines of a project.
+
+| Function | What it does |
+| --- | --- |
+| `project_blueprint(spec, outlines, slug)` | Makes the blueprint. Its purpose is always `preliminary_test` |
+| `quick_check(blueprint, plan=False)` | Says what is missing, assumed, contradictory or left out. With `plan=True` it lists every assumption |
+| `unsuitable_folder(purpose, folder)` | The reason why results must not go into a folder, or nothing |
+| `build_vehicle(blueprint, output, timeout_s, progress)` | Builds and measures the parts, then writes the files |
+| `summary(report)` | A short form of the report for the studio, at most 200 KB |
+
+Only `GeneratorError` leaves these functions, and only when nothing can be built. Contradictions and
+missing details are reported, and the build goes on.
+
+- Written sizes stand above outlines. If the length differs from wheelbase plus overhangs, the
+  overhangs give way, and a conflict names both lengths.
+- One written overhang gives the other. An outline that shows an overhang more than 10 mm longer or
+  shorter is a conflict, and the written size is used.
+- A side outline must reach past both axles. Otherwise its scale or origin is wrong, and the check
+  says so. An opening whose middle does not lie on the body is left out.
+- An overhang, width or height that is not written is measured on the outlines and listed as measured.
+- Ground clearance, windshield, rear window and roof length are found on the side outline. Without a
+  side outline nothing can be built.
+- Tyre sizes are never assumed. Without them the frame, wheel openings and housings are left out.
+- Of two outlines for the same view or station the first is used. The other one is a conflict.
+- Whatever is left out makes the result `incomplete`, never `pass`.
+
+The output folder must not exist yet. It holds one STEP file for each part that was built,
+`assembly.step`, `vehicle.glb`, `report.json` and `blueprint.json`. In the GLB each part is a node
+with its name in `extras.ves_part`.
 
 ## Checks
 
@@ -179,7 +225,7 @@ beside each size.
 | Check | Limit |
 | --- | --- |
 | Each part is one valid solid, also when read back from its files | CAD kernel |
-| Length, width, height, ground clearance and front overhang of the body | 3 mm |
+| Length, width, height, ground clearance and front overhang of the body | 3 mm; 1 mm for written sizes of a body from outlines |
 | Frame: both ends, rails or sills along their length, every crossmember and mount, firewall, floor, its rear edges and tunnel are in place, and tubes are hollow | 3 mm |
 | Blueprint values are used as given, or changed only a little | 100 mm |
 | Left and right mirror each other, at about 200 points spread over each part and 200 where a mirrored point is furthest from any other | 0.05 mm |
