@@ -1,0 +1,41 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 170 at ca939e0 passes without findings."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr170-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/cad at ca939e0",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "probe: four invented cars and 64 forced second tries at ca939e0",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Retest PR 164, confirm the final head of PR 166",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "95a4ae76-9b91-4c8f-a28a-2e60a4a2e85b",
+  "timestamp_utc": "2026-12-24T08:03:19.556323+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "ce1e3e06c7b15524629d40b0fa27bd086b5b1842",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
