@@ -29,6 +29,11 @@ OPEN_CASCADE = (
     "Open CASCADE Technology, inside cadquery-ocp-novtk: LGPL-2.1 with the Open CASCADE exception. "
     "Source: https://github.com/Open-Cascade-SAS/OCCT"
 )
+VISUAL_C = (
+    "Microsoft Visual C++ runtime (msvcp140, vcruntime140, vcomp140): Microsoft software licence. "
+    "Unchanged files from the redistributable folder of Visual Studio, which its licence allows to "
+    "ship with a program. Python, NumPy and cadquery-ocp-novtk bring copies of their own."
+)
 # Makes this Python ignore PYTHONPATH, PYTHONHOME, the registry, and packages that the person
 # installed for another Python 3.12. Every process that the service starts follows it as well.
 ONLY_OWN_FILES = "DLLs\nLib\n.\nimport site\n"
@@ -114,7 +119,7 @@ def write_licences(python: Path, folder: Path) -> list[str]:
     own = next((p for p in (python / "LICENSE.txt", python / "LICENSE") if p.is_file()), None)
     if own:
         shutil.copyfile(own, folder / f"Python-{PYTHON}.txt")
-    head = f"Python {PYTHON}: PSF-2.0\n{OPEN_CASCADE}\n"
+    head = f"Python {PYTHON}: PSF-2.0\n{OPEN_CASCADE}\n{VISUAL_C}\n"
     (folder / "PYTHON.txt").write_text(head + "\n".join(lines) + "\n", encoding="utf-8")
     return without
 
