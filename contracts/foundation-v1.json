@@ -63,6 +63,103 @@
       "title": "AcceptDeviation",
       "type": "object"
     },
+    "ActivityList": {
+      "$defs": {
+        "Activity": {
+          "additionalProperties": false,
+          "description": "One picture that an AI client read, or one deletion. It never holds the picture.",
+          "properties": {
+            "action": {
+              "enum": [
+                "drawing_read",
+                "drawing_deleted",
+                "job_files_deleted"
+              ],
+              "title": "Action",
+              "type": "string"
+            },
+            "at": {
+              "title": "At",
+              "type": "string"
+            },
+            "by": {
+              "enum": [
+                "person",
+                "ai",
+                "command_line"
+              ],
+              "title": "By",
+              "type": "string"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Name"
+            },
+            "project_id": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            },
+            "size_bytes": {
+              "title": "Size Bytes",
+              "type": "integer"
+            },
+            "subject": {
+              "title": "Subject",
+              "type": "string"
+            }
+          },
+          "required": [
+            "at",
+            "action",
+            "by",
+            "project_id",
+            "subject",
+            "size_bytes",
+            "name"
+          ],
+          "title": "Activity",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Newest first. Only the last 10,000 are kept.",
+      "properties": {
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/Activity"
+          },
+          "title": "Entries",
+          "type": "array"
+        },
+        "unreadable": {
+          "title": "Unreadable",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "entries",
+        "unreadable"
+      ],
+      "title": "ActivityList",
+      "type": "object"
+    },
     "Artifact": {
       "additionalProperties": false,
       "properties": {

@@ -27,6 +27,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from ves.contracts import (
     Amount,
+    Asker,
     Drawing,
     DrawingDeleted,
     DrawingList,
@@ -53,6 +54,7 @@ from ves.service import (
     now,
     older_than_a_day,
     read_revision,
+    record_activity,
     stored_name,
 )
 
@@ -358,9 +360,12 @@ class DrawingService:
             if file.size_bytes > MAX_SHOWN_BYTES:
                 limit = MAX_SHOWN_BYTES // 1024**2
                 raise DomainError("drawing_limit", f"The picture is larger than {limit} MiB", 413)
-            return b"".join(file), drawing.media_type
+            data = b"".join(file)
         finally:
             file.close()
+        with self.projects._connect() as db:  # Without a record there is no picture.
+            record_activity(db, "drawing_read", "ai", str(project_id), digest, len(data))
+        return data, drawing.media_type
 
     # --- Places ----------------------------------------------------------------------------------
 
@@ -498,7 +503,9 @@ class DrawingService:
 
     # --- Deleting --------------------------------------------------------------------------------
 
-    def delete(self, project_id: UUID, digest: str, in_use: bool = False) -> DrawingDeleted:
+    def delete(
+        self, project_id: UUID, digest: str, in_use: bool = False, by: Asker = "person"
+    ) -> DrawingDeleted:
         """Delete one drawing for a person. One in use needs their explicit word."""
         project = str(project_id)
         with self.projects._connect() as db:
@@ -508,10 +515,12 @@ class DrawingService:
             if self._uses(db, project).state(row) in ("in_use", "placed") and not in_use:
                 message = "A view or a saved outline uses this drawing. Confirm to delete it"
                 raise DomainError("drawing_in_use", message, 409)
-            self._mark(db, project, row)
+            self._mark(db, project, row, by)
         return self._finish(project, row)
 
-    def delete_unused(self, project_id: UUID | None = None) -> DrawingsDeleted:
+    def delete_unused(
+        self, project_id: UUID | None = None, by: Asker = "person"
+    ) -> DrawingsDeleted:
         """Delete only unused drawings, of one project or of all."""
         with self.projects._connect() as db:
             if project_id:
@@ -528,7 +537,7 @@ class DrawingService:
                 uses = self._uses(db, project)
                 rows = [r for r in self._rows(db, project)[0] if uses.state(r) == "unused"]
                 for row in rows:
-                    self._mark(db, project, row)
+                    self._mark(db, project, row, by)
             done += [self._finish(project, row) for row in rows]
         freed = sum(d.size_bytes for d in done if not d.delete_pending)
         return DrawingsDeleted(drawings=done, freed_bytes=freed)
@@ -540,8 +549,9 @@ class DrawingService:
         return sorted(filter(is_project_id, (as_text(name) for (name,) in db.execute(query))))
 
     @staticmethod
-    def _mark(db, project: str, row: Row):
+    def _mark(db, project: str, row: Row, by: Asker):
         key = (project, row.sha256)
+        record_activity(db, "drawing_deleted", by, *key, row.size_bytes)
         db.execute("UPDATE drawings SET state='deleting' WHERE project_id=? AND sha256=?", key)
         db.execute(
             """UPDATE drawing_views SET sha256=NULL,place=NULL,version=version+1

@@ -520,6 +520,28 @@ class DrawingsDeleted(Contract):
     freed_bytes: int
 
 
+Asker = Literal["person", "ai", "command_line"]
+
+
+class Activity(Contract):
+    """One picture that an AI client read, or one deletion. It never holds the picture."""
+
+    at: str
+    action: Literal["drawing_read", "drawing_deleted", "job_files_deleted"]
+    by: Asker  # The way in that was used. Whoever holds the REST token counts as a person.
+    project_id: UUID | None
+    subject: str  # The digest of the drawing, or the job ID.
+    size_bytes: int  # Of the picture, or the space that a deletion frees.
+    name: FileName | None  # Only while the project still keeps the drawing.
+
+
+class ActivityList(Contract):
+    """Newest first. Only the last 10,000 are kept."""
+
+    entries: list[Activity]
+    unreadable: int
+
+
 class Amount(Contract):
     count: int
     size_bytes: int
@@ -851,6 +873,7 @@ def contract_schema() -> dict:
                 SharedDrawings,
                 DrawingDeleted,
                 DrawingsDeleted,
+                ActivityList,
                 Storage,
                 Rule,
                 ProposeRule,

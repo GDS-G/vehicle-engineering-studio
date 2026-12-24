@@ -96,6 +96,10 @@ drawings of one project. `ves delete-unused-drawings` deletes those that no view
 uses and that were not used in the last 24 hours. `ves delete-drawing <project id> <digest>` deletes one;
 add `--in-use` if a view or outline still names it. Deleting is final.
 
+`ves activity` lists the last 10,000 events at most: each picture that an AI client read, and each deletion
+of a drawing or of leftover job files, with the time, the way in and the size. The name of a drawing is
+shown only while it is kept.
+
 `ves settings --keep-drawings on_request` keeps a drawing only when a person asks for it. The default,
 `on_load`, keeps it as soon as it is loaded. See ADR-011.
 

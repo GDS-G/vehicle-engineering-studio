@@ -24,6 +24,7 @@ from ves.capabilities import capabilities
 from ves.contracts import (
     MAX_REQUEST_BYTES,
     AcceptDeviation,
+    ActivityList,
     BuildRules,
     BuildRulesReport,
     ChangeRule,
@@ -272,6 +273,11 @@ def create_app(
     def get_storage():
         """Disk space by use, for all projects."""
         return drawings.storage(jobs)
+
+    @app.get("/v1/activity", response_model=ActivityList)
+    def get_activity(project_id: UUID | None = None, limit: PageSize = 100):
+        """Pictures that AI clients read, and what was deleted by whom, newest first."""
+        return store.activity(project_id, limit)
 
     @app.get("/v1/projects/{project_id}/drawings", response_model=DrawingList)
     def list_drawings(project_id: UUID):

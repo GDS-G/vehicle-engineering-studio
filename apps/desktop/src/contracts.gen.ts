@@ -4,6 +4,8 @@
 export interface Contracts {
   AcceptDeviation: AcceptDeviation;
   Accepted: Accepted;
+  Activity: Activity;
+  ActivityList: ActivityList;
   Amount: Amount;
   Artifact: Artifact;
   Assembly: Assembly;
@@ -111,6 +113,25 @@ export interface Accepted {
   deviation_id: string;
   reason: string;
   version: number;
+}
+/**
+ * One picture that an AI client read, or one deletion. It never holds the picture.
+ */
+export interface Activity {
+  action: "drawing_read" | "drawing_deleted" | "job_files_deleted";
+  at: string;
+  by: "person" | "ai" | "command_line";
+  name: string | null;
+  project_id: string | null;
+  size_bytes: number;
+  subject: string;
+}
+/**
+ * Newest first. Only the last 10,000 are kept.
+ */
+export interface ActivityList {
+  entries: Activity[];
+  unreadable: number;
 }
 export interface Amount {
   count: number;

@@ -52,7 +52,7 @@ def delete_all_kept_files(jobs: JobService, confirmed: bool) -> dict:
     result = {"deleted_jobs": 0, "delete_pending": [], "failed": []}
     for job in kept:
         try:
-            if jobs.delete_kept_files(job.job_id).delete_pending:
+            if jobs.delete_kept_files(job.job_id, "command_line").delete_pending:
                 result["delete_pending"].append(str(job.job_id))
             else:
                 result["deleted_jobs"] += 1
@@ -118,6 +118,9 @@ def main() -> int:
     found.add_argument("--rule", help="list the findings of this rule")
     listing = sub.add_parser("deviations", help="what was accepted although it breaks a rule")
     listing.add_argument("project_id", type=UUID)
+    done = sub.add_parser("activity", help="pictures that an AI client read, and deletions")
+    done.add_argument("--project-id", type=UUID)
+    done.add_argument("--limit", type=int, default=100)
     sub.add_parser("storage", help="disk space by use, for all projects")
     settings = sub.add_parser("settings", help="show the settings, or change one")
     settings.add_argument(
@@ -255,7 +258,7 @@ def main() -> int:
             elif args.verb == "kept-files":
                 model = jobs.kept_files()
             elif args.verb == "delete-kept-files" and args.job_id:
-                model = jobs.delete_kept_files(args.job_id)
+                model = jobs.delete_kept_files(args.job_id, "command_line")
             elif args.verb == "delete-kept-files":
                 model, result = None, delete_all_kept_files(jobs, args.yes)
             elif args.verb == "build-rules":
@@ -266,6 +269,8 @@ def main() -> int:
                 model = rule_job.overview(jobs, args.job_id)
             elif args.verb == "deviations":
                 model = rules.deviations(args.project_id)
+            elif args.verb == "activity":
+                model = service.activity(args.project_id, args.limit)
             elif args.verb == "storage":
                 model = drawings.storage(jobs)
             elif args.verb == "settings":
@@ -277,9 +282,9 @@ def main() -> int:
             elif args.verb == "drawings":
                 model = drawings.shared(args.project_id)
             elif args.verb == "delete-drawing":
-                model = drawings.delete(args.project_id, args.sha256, args.in_use)
+                model = drawings.delete(args.project_id, args.sha256, args.in_use, "command_line")
             elif args.verb == "delete-unused-drawings":
-                model = drawings.delete_unused(args.project_id)
+                model = drawings.delete_unused(args.project_id, "command_line")
             elif args.verb == "run-jobs":
                 JobRunner(service).run_until_idle()
                 model, result = None, {"status": "idle"}

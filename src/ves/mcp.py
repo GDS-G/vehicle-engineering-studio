@@ -210,7 +210,10 @@ def create_server(root: Path | None = None) -> FastMCP:
 
     @server.tool(structured_output=False)
     def get_drawing(project_id: str, sha256: str) -> Image:
-        """Show one kept drawing, if the person shares the drawings of this project."""
+        """Show one kept drawing, if the person shares the drawings of this project.
+
+        The studio records for the person that you read it.
+        """
         data, kind = drawings.show(UUID(project_id), sha256)
         return Image(data=data, format=kind.removeprefix("image/"))
 
@@ -221,7 +224,7 @@ def create_server(root: Path | None = None) -> FastMCP:
         It takes only drawings that lie in no view, that no outline of any saved revision names
         and that were not used in the last 24 hours. Tell the person what was deleted.
         """
-        return drawings.delete_unused(UUID(project_id) if project_id else None)
+        return drawings.delete_unused(UUID(project_id) if project_id else None, "ai")
 
     @server.tool()
     def delete_old_kept_files() -> KeptFilesCleared:
@@ -230,7 +233,7 @@ def create_server(root: Path | None = None) -> FastMCP:
         This is final. The jobs stay in the history, and results of jobs that succeeded are never
         touched. Tell the person what was deleted.
         """
-        return jobs.clear_old_kept_files()
+        return jobs.clear_old_kept_files("ai")
 
     @server.tool()
     def list_build_rules() -> BuildRules:

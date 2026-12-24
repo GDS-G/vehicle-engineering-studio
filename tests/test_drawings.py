@@ -19,6 +19,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 import ves.drawings
+import ves.service
 from ves.api import create_app
 from ves.contracts import Command, CreateProject, PlaceDrawing, SetSettings
 from ves.drawings import DrawingService
@@ -382,7 +383,7 @@ def test_a_drawing_kept_again_during_its_deletion_stays(service):
     keep(service, pid)
     with service.projects._connect() as db:
         row = service._row(db, str(pid), digest(PNG))
-        service._mark(db, str(pid), row)
+        service._mark(db, str(pid), row, "person")
     keep(service, pid)
     service._finish(str(pid), row)
     service.clear_left()
@@ -585,6 +586,63 @@ def test_an_ai_client_sees_a_picture_only_when_it_is_shared(service, folder):
 
     asyncio.run(run())
     assert files(service) == [digest(PNG)[7:]]
+    # The refused attempt is no reading.
+    deleted, read = service.projects.activity().entries
+    assert (deleted.action, deleted.by, deleted.name) == ("drawing_deleted", "ai", None)
+    assert (deleted.subject, deleted.size_bytes) == (digest(JPEG), len(JPEG))
+    assert (read.action, read.by, read.name) == ("drawing_read", "ai", "secret car.png")
+    assert (read.project_id, read.subject, read.size_bytes) == (pid, digest(PNG), len(PNG))
+
+
+def test_a_person_sees_what_was_deleted_and_by_which_way(client, folder):
+    pid = new_project(client)
+    service = DrawingService(ProjectService(folder))
+    other = project(service, "Other")
+    for data in (PNG, JPEG):
+        keep(service, pid, data)
+    keep(service, other)
+    line = [sys.executable, "-m", "ves.cli", "--data-dir", str(folder)]
+    subprocess.run([*line, "delete-drawing", pid, digest(JPEG)], check=True, capture_output=True)
+    client.delete(f"/v1/projects/{pid}/drawings/{digest(PNG)}")
+    service.delete(other, digest(PNG))
+    seen = client.get("/v1/activity").json()
+    assert [e["project_id"] for e in seen["entries"]] == [str(other), pid, pid]
+    of_one = client.get("/v1/activity", params={"project_id": pid}).json()
+    assert [(e["by"], e["subject"]) for e in of_one["entries"]] == [
+        ("person", digest(PNG)),
+        ("command_line", digest(JPEG)),
+    ]
+    assert client.get("/v1/activity?limit=1").json()["entries"] == seen["entries"][:1]
+    done = subprocess.run([*line, "activity", "--project-id", pid], capture_output=True, text=True)
+    assert json.loads(done.stdout) == of_one
+
+
+def test_no_picture_is_shown_without_a_record(service, monkeypatch):
+    pid = project(service)
+    keep(service, pid)
+    service.share(pid, True)
+
+    def full(*_):
+        raise sqlite3.OperationalError("database or disk is full")
+
+    monkeypatch.setattr(ves.drawings, "record_activity", full)
+    with pytest.raises((sqlite3.Error, DomainError)):
+        service.show(pid, digest(PNG))
+
+
+def test_the_record_is_short_and_survives_damage(service, monkeypatch):
+    monkeypatch.setattr(ves.service, "ACTIVITIES", 3)
+    pid = project(service)
+    keep(service, pid)
+    service.share(pid, True)
+    for _ in range(5):
+        service.show(pid, digest(PNG))
+    assert len(service.projects.activity().entries) == 3
+    with service.projects._connect() as db:
+        db.execute("UPDATE activity SET by=CAST(X'ff' AS TEXT) WHERE id=4")
+        db.execute("UPDATE activity SET project_id='broken' WHERE id=5")
+    found = service.projects.activity()
+    assert (len(found.entries), found.unreadable) == (1, 2)
 
 
 def test_a_picture_too_large_for_an_ai_client_is_refused(service, monkeypatch):

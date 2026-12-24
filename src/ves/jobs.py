@@ -33,6 +33,7 @@ from ves import rule_job, vehicle_job
 from ves.assembly import Assembly, Contract
 from ves.cad import CadReport, Recipe, part_definition, part_provenance
 from ves.contracts import (
+    Asker,
     Command,
     GraphNode,
     Job,
@@ -59,6 +60,7 @@ from ves.service import (
     now,
     older_than_a_day,
     page_size,
+    record_activity,
     stored_name,
     validation_reasons,
 )
@@ -610,7 +612,7 @@ class JobService:
             total_bytes=sum(job.size_bytes for job in found),
         )
 
-    def clear_old_kept_files(self) -> KeptFilesCleared:
+    def clear_old_kept_files(self, by: Asker = "person") -> KeptFilesCleared:
         """What an AI client may delete: files of jobs that failed or were cancelled, once they
         ended more than a day ago. Files of a job that succeeded stay."""
         done, failed, freed = [], [], 0
@@ -618,17 +620,17 @@ class JobService:
             if job.status not in ("failed", "cancelled") or not older_than_a_day(job.finished_at):
                 continue
             try:
-                done.append(self.delete_kept_files(job.job_id))
+                done.append(self.delete_kept_files(job.job_id, by))
                 freed += max(0, job.size_bytes - done[-1].left_bytes)
             except DomainError:  # The other jobs must still get their turn.
                 failed.append(job.job_id)
         return KeptFilesCleared(jobs=done, freed_bytes=freed, failed_jobs=failed)
 
-    def delete_kept_files(self, job_id: UUID) -> KeptFilesDeleted:
+    def delete_kept_files(self, job_id: UUID, by: Asker = "person") -> KeptFilesDeleted:
         """Delete what the attempts of one ended job left. The job itself stays in the history."""
         with self.projects._connect() as db:  # Only the status: the rest may be damaged.
             row = db.execute(
-                "SELECT CAST(status AS BLOB) FROM jobs WHERE id=?", (str(job_id),)
+                "SELECT CAST(status AS BLOB),project_id FROM jobs WHERE id=?", (str(job_id),)
             ).fetchone()
         if not row:
             raise DomainError("not_found", "Job does not exist", 404)
@@ -637,18 +639,22 @@ class JobService:
             message = "The job has not ended. Cancel it first, or wait"
             raise DomainError("job_active", message, 409)
         work = self.projects.root / "jobs"
+        before = sum(map(folder_size, attempt_folders(work, str(job_id))))
         for directory in attempt_folders(work, str(job_id)):
             remove_folder(directory, pauses=(0.1, 0.5))
         kept = attempt_folders(work, str(job_id))
         pending = [goes_at_start(status, path) for path in kept]
         # Another request may have deleted a folder a moment ago.
         left = [path for path in kept if path.exists()]
+        left_bytes = sum(map(folder_size, left))
+        if before > left_bytes:
+            freed = before - left_bytes
+            with self.projects._connect() as db:
+                record_activity(db, "job_files_deleted", by, row[1], str(job_id), freed)
         if not all(goes or path not in left for goes, path in zip(pending, kept, strict=True)):
             message = "Another program uses files of this job, and the disk may be full. Try again"
             raise DomainError("files_in_use", message, 503)
-        return KeptFilesDeleted(
-            job_id=job_id, left_bytes=sum(map(folder_size, left)), delete_pending=bool(left)
-        )
+        return KeptFilesDeleted(job_id=job_id, left_bytes=left_bytes, delete_pending=bool(left))
 
 
 # --- Work folders --------------------------------------------------------------------------------
