@@ -1,0 +1,46 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "Vehicle build rules written down with IDs and checks, and VES-0038 registered to make the studio store and check them.",
+    "The Foundation tests run in parallel: one full run had grown to about 70 minutes.",
+    "The roadmap shows the present state, and the files for kept drawings are registered."
+  ],
+  "design_refs": [
+    "docs/vehicle-build-rules.md",
+    "docs/roadmap.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest -n 3 --dist worksteal -m 'not cad' --basetemp=Build/xt",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "python tools/coordination.py check --base bda5c15993eaad68c2da3c37e0fa80815cbc2988",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "CAD tests in parallel are first tried in CI; if they fail for lack of memory, fewer workers are needed."
+  ],
+  "next_action": "Review and CI, then merge into main and update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "c27ed2ca-c9ee-4ea3-93dd-62df0a3aaf1e",
+  "timestamp_utc": "2026-12-24T15:18:30.577859+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "3a69eb613fa75fc99c6b8b71b6f64a15ed478c2a",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
