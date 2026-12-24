@@ -12,9 +12,11 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+from fnmatch import fnmatch
 from importlib import metadata
 from pathlib import Path
 
@@ -24,16 +26,6 @@ PYTHON = "3.12.13"
 RUNTIME = "msvcp140.dll"
 # Not used by the service: Tcl/Tk windows, headers, and Python's own tests.
 UNUSED = ("include", "libs", "tcl", "Lib/tkinter", "Lib/idlelib", "Lib/test", "Lib/turtledemo")
-# The kernel inside cadquery-ocp-novtk has another licence than the package that wraps it.
-OPEN_CASCADE = (
-    "Open CASCADE Technology, inside cadquery-ocp-novtk: LGPL-2.1 with the Open CASCADE exception. "
-    "Source: https://github.com/Open-Cascade-SAS/OCCT"
-)
-VISUAL_C = (
-    "Microsoft Visual C++ runtime (msvcp140, vcruntime140, vcomp140): Microsoft software licence. "
-    "Unchanged files from the redistributable folder of Visual Studio, which its licence allows to "
-    "ship with a program. Python, NumPy and cadquery-ocp-novtk bring copies of their own."
-)
 # Makes this Python ignore PYTHONPATH, PYTHONHOME, the registry, and packages that the person
 # installed for another Python 3.12. Every process that the service starts follows it as well.
 ONLY_OWN_FILES = "DLLs\nLib\n.\nimport site\n"
@@ -81,6 +73,8 @@ def visual_c_runtime() -> Path:
 def finish_for_windows(python: Path) -> None:
     for name in UNUSED:
         shutil.rmtree(python / name, ignore_errors=True)
+    for name in ("tcl86t.dll", "tk86t.dll", "_tkinter.pyd"):
+        (python / "DLLs" / name).unlink(missing_ok=True)
     # lib3mf, which the CAD library loads, needs this file and brings none. Windows has it only if
     # another program installed it.
     shutil.copy2(visual_c_runtime(), python / RUNTIME)
@@ -119,9 +113,47 @@ def write_licences(python: Path, folder: Path) -> list[str]:
     own = next((p for p in (python / "LICENSE.txt", python / "LICENSE") if p.is_file()), None)
     if own:
         shutil.copyfile(own, folder / f"Python-{PYTHON}.txt")
-    head = f"Python {PYTHON}: PSF-2.0\n{OPEN_CASCADE}\n{VISUAL_C}\n"
+    head = f"Python {PYTHON}: PSF-2.0\n"
     (folder / "PYTHON.txt").write_text(head + "\n".join(lines) + "\n", encoding="utf-8")
     return without
+
+
+def write_library_licences(python: Path, folder: Path) -> None:
+    """The compiled libraries inside Python and inside packages that bring no licence text.
+
+    Stops at a library that libraries.json does not name, so that the list stays complete."""
+    here = Path(__file__).parent
+    known = json.loads((here / "libraries.json").read_text(encoding="utf-8"))
+    site = site_packages(python)
+    files = [f for f in python.rglob("*.dll") if not f.is_relative_to(site)]
+    for package in metadata.distributions(path=[str(site)]):
+        inside = [Path(package.locate_file(f)) for f in package.files or []]
+        if not any(is_licence(f) for f in inside):
+            files += [f for f in inside if f.suffix.lower() in (".dll", ".pyd")]
+    unknown, used = [], set()
+    for file in files:
+        # Wheels add a hash: jpeg8-c8ae4649b8bcf41ec8bfd359bd6239ff.dll
+        name = re.sub(r"-[0-9a-f]{32}$", "", file.stem.lower())
+        name = name.split(".cp")[0]
+        found = [
+            n for n, entry in enumerate(known) if any(fnmatch(name, p) for p in entry["files"])
+        ]
+        used.update(found)
+        if not found and name not in ("python3", "python312"):
+            unknown.append(file.name)
+    if unknown:
+        raise SystemExit(f"Add these libraries to tools/package/libraries.json: {sorted(unknown)}")
+    lines = []
+    for n, entry in enumerate(known):
+        if entry["files"] and n not in used:
+            continue
+        version = f" {entry['version']}" if entry["version"] else ""
+        lines.append(f"{entry['name']}{version}: {entry['licence']}.")
+        lines.append(f"    Source: {entry['source']}")
+        if entry["texts"]:
+            lines.append(f"    Text: {', '.join(f'libraries/{t}.txt' for t in entry['texts'])}")
+    (folder / "LIBRARIES.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    shutil.copytree(here / "licences", folder / "libraries")
 
 
 def is_licence(file: Path) -> bool:
@@ -176,6 +208,8 @@ def assemble(output: Path) -> None:
     (output / "service").mkdir()
     shutil.copy2(ROOT / "apps/desktop/sidecar/serve.py", output / "service")
     without = write_licences(python, output / "licences")
+    if WINDOWS:
+        write_library_licences(python, output / "licences")
     without += write_window_licences(output / "licences")
     # Compiled here once, so the first start is not slower than the later ones.
     checked = ("--invalidation-mode", "unchecked-hash")

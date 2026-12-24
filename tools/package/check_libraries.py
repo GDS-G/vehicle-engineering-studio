@@ -15,9 +15,9 @@ import pefile
 
 # Part of every supported Windows. Do not add msvcp140, vcruntime140 or mfc140u: they are not.
 WINDOWS = set(
-    """aclui activeds advapi32 bcrypt bcryptprimitives cabinet cfgmgr32 comctl32 comdlg32 credui
-    crypt32 dbghelp dsound dwmapi dxgi gdi32 gdiplus imm32 iphlpapi kernel32 ktmw32 loadperf lz32
-    mpr msi msimg32 msvcrt mswsock ncrypt netapi32 normaliz ntdll ntdsapi odbc32 ole32 oleacc
+    """aclui activeds advapi32 bcrypt bcryptprimitives cabinet cfgmgr32 combase comctl32 comdlg32
+    credui crypt32 dbghelp dsound dwmapi dxgi gdi32 gdiplus imm32 iphlpapi kernel32 ktmw32 loadperf
+    lz32 mpr msi msimg32 msvcrt mswsock ncrypt netapi32 normaliz ntdll ntdsapi odbc32 ole32 oleacc
     oleaut32 opengl32 pdh powrprof propsys psapi query rasapi32 rpcrt4 secur32 setupapi sfc
     shell32 shlwapi ucrtbase urlmon user32 userenv uxtheme version wevtapi winhttp wininet
     winmm winspool ws2_32 wsock32 wtsapi32""".split()

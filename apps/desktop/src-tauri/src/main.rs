@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
+use tauri::utils::{config::BundleType, platform::bundle_type};
 use tauri::{Manager, RunEvent};
 
 struct Sidecar {
@@ -45,6 +46,15 @@ fn checkout() -> Service {
     Service { python, script: repo.join("apps/desktop/sidecar/serve.py") }
 }
 
+/// The installer marks its program. One with missing files must not look for a repository.
+fn service(beside: Option<Service>, by_installer: bool) -> Result<Service, String> {
+    match beside {
+        Some(own) => Ok(own),
+        None if by_installer => Err("Files of the program are missing. Install it again. Your projects are not affected.".into()),
+        None => Ok(checkout()),
+    }
+}
+
 /// Finds the API address in one line of its log. On Windows the line can contain colour codes around
 /// the address, because Python treats the null device used for stdout as a terminal.
 fn api_url(line: &str) -> Option<String> {
@@ -61,7 +71,8 @@ fn run_sidecar(data: PathBuf) -> Result<(), String> {
     getrandom::fill(&mut secret).map_err(|e| format!("No secure random source: {e}"))?;
     let token: String = secret.iter().map(|b| format!("{b:02x}")).collect();
     let beside = std::env::current_exe().ok().and_then(|app| installed(app.parent()?));
-    let Service { python: program, script } = beside.unwrap_or_else(checkout);
+    let by_installer = matches!(bundle_type(), Some(BundleType::Nsis));
+    let Service { python: program, script } = service(beside, by_installer)?;
     let mut command = Command::new(&program);
     command
         .arg(script)
@@ -314,7 +325,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{api_url, deletable, file_name, installed, job_file_path, recorded_hash, sha256, write_new};
+    use super::{api_url, deletable, file_name, installed, job_file_path, recorded_hash, service, sha256, write_new};
     use std::fs;
 
     #[test]
@@ -345,7 +356,10 @@ mod tests {
         assert!(installed(&folder).is_none(), "half a package is not used");
         fs::create_dir_all(folder.join("service")).unwrap();
         fs::write(folder.join("service/serve.py"), "").unwrap();
-        assert_eq!(installed(&folder).unwrap().python, python);
+        let own = installed(&folder);
+        assert_eq!(service(own, true).unwrap().python, python);
+        assert!(service(None, true).is_err(), "a damaged installation uses nothing else");
+        assert!(service(None, false).is_ok(), "a developer uses the repository");
         fs::remove_dir_all(folder).unwrap();
     }
     #[test]

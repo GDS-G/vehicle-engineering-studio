@@ -60,15 +60,57 @@ jobs:
       - name: Use the installed program
         working-directory: apps/desktop
         run: node scripts/package-smoke.mjs $env:INSTALLED ves-desktop.exe
+      - name: Check the libraries of the installed program
+        run: uv run --no-project --with pefile==2024.8.26 python tools/package/check_libraries.py $env:INSTALLED
       - name: Install again over it, as with a new version
         run: |
+          function Install($folder) {
+            $began = Get-Date
+            $run = Start-Process $env:SETUP -ArgumentList "/S /D=$folder" -Wait -PassThru
+            Write-Host "Ended with $($run.ExitCode) after $([int]((Get-Date) - $began).TotalSeconds) s"
+            $run.ExitCode
+          }
+          $python = "$env:INSTALLED\python\python.exe"
           $old = "$env:INSTALLED\python\of-an-older-version.txt"
+          function Work($seconds) {
+            $code = "import build123d, time; time.sleep($seconds)"
+            Start-Process $python -ArgumentList '-c', "`"$code`"" -PassThru -NoNewWindow
+          }
+
+          # A job that does not end: nothing may change.
           Set-Content $old 'old'
-          $done = Start-Process $env:SETUP -ArgumentList "/S /D=$env:INSTALLED" -Wait -PassThru
-          if ($done.ExitCode) { throw "The installer ended with $($done.ExitCode)" }
+          $work = Work 600
+          Start-Sleep 10
+          if ($work.HasExited) { throw 'The invented job ended too early' }
+          $files = (Get-ChildItem $env:INSTALLED -Recurse -File).Count
+          $code = Install $env:INSTALLED
+          if (-not $code) { throw 'It installed over files in use' }
+          if ((Get-ChildItem $env:INSTALLED -Recurse -File).Count -ne $files) { throw 'Files changed' }
+          "In use: refused with code $code, all $files files are still there."
+          Stop-Process $work
+          $work.WaitForExit()
+
+          # A job that ends soon, as after closing the window: the installer waits.
+          $work = Work 20
+          Start-Sleep 10
+          if ($work.HasExited) { throw 'The invented job ended too early' }
+          $code = Install $env:INSTALLED
+          if ($code) { throw "The installer ended with $code" }
           if (Test-Path $old) { throw 'Files of the older version are still there' }
-          & "$env:INSTALLED\python\python.exe" -c 'import build123d, ves'
+          if (Test-Path "$env:INSTALLED\ves-old") { throw 'The old folder is still there' }
+          & $python -c 'import build123d, ves'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          'Ended soon: installed, without files of the older version.'
+
+          # A folder of the person with a python folder in it: hands off.
+          $tools = "$env:RUNNER_TEMP\My tools"
+          New-Item "$tools\python" -ItemType Directory -Force | Out-Null
+          Set-Content "$tools\python\mine.txt" 'mine'
+          $code = Install $tools
+          if (-not $code) { throw 'It installed into a folder with a foreign python folder' }
+          $left = @(Get-ChildItem $tools -Recurse -File)
+          if ($left.Count -ne 1 -or $left[0].Name -ne 'mine.txt') { $left; throw 'The folder changed' }
+          "Foreign folder: refused with code $code, nothing changed."
       - name: Uninstall, and keep the projects
         run: |
           $projects = "$env:APPDATA\studio.ves.desktop\projects"

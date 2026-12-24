@@ -14,6 +14,9 @@ else: no Python, no Git and no command line.
 The installer works for you alone and asks for no administrator. If the computer has no WebView2, it downloads it
 from Microsoft. Most computers have it.
 
+Keep the folder that the installer suggests, or choose an empty one. It stops if the folder already has a folder
+named `python`, `service` or `licences` that is not its own.
+
 There is no published release yet.
 
 ## The Windows warning
@@ -29,7 +32,8 @@ They are in `%APPDATA%\studio.ves.desktop\projects`, apart from the program. A n
 uninstalling leaves them alone, even if you tick **Delete the application data**. [backup.md](backup.md) explains
 backups.
 
-To install a new version, close the studio and run the new installer.
+To install a new version, close the studio and run the new installer. If a job is still ending, it waits up to 30
+seconds. After that it says so and changes nothing.
 
 ## What is not inside
 
@@ -56,4 +60,5 @@ The installer is then in `src-tauri/target/release/bundle/nsis`.
 - `check_libraries.py` fails if a program file needs a library that neither the package nor Windows has. A build
   machine has far more installed than most computers, so no other test would show that. `msvcp140.dll` is such a
   library: the CAD library needs it, and the package takes it from Microsoft's build tools.
-- `licences` in the program folder lists the Python packages and the parts of the window, with their licences and texts.
+- `licences` in the program folder lists the Python packages, the parts of the window and the compiled libraries inside
+  them, with their licences and texts. A library that `tools/package/libraries.json` does not name stops the build.
