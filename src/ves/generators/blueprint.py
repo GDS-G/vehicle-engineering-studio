@@ -283,6 +283,7 @@ class Blueprint(Contract):
     schema_version: Literal["ves.blueprint.v1"] = BLUEPRINT_VERSION
     purpose: Literal["synthetic_test", "preliminary_test"]
     slug: Slug
+    vehicle_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     construction: Literal["ladder", "unibody"] | None
     body_type: Literal["three_box", "two_box", "van", "pickup"] | None
     sources: Annotated[list[Source], Field(min_length=1, max_length=32)]
