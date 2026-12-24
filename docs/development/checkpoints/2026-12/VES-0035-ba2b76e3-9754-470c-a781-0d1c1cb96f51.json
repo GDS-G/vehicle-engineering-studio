@@ -1,0 +1,55 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "Panel lines in the studio window, open or closed, with the part they belong to. An outline traced on a drawing carries the size of its picture. The tilt of the drawing is shown and can be corrected. An edit keeps everything that another tool saved with an outline; only the accuracy goes when the line changes. A concern whose place lies outside the loaded drawing says so.",
+  "design_refs": [
+    "docs/adr/008-outlines.md, schema 1.6",
+    "Order of the lead, 2026-12-24"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "67 unit tests."
+    },
+    {
+      "command": "npx playwright test --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "71 browser tests with the real service and Blender, on Linux."
+    },
+    {
+      "command": "npm run native:build && npm run native:smoke",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "The desktop window on Linux. It does not trace a panel line."
+    },
+    {
+      "command": "Vehicle build of an invented sedan by hand",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "A closed door line and an open hood line typed in the window, and a side outline with picture size and tilt. The build succeeds and does not use the panel lines."
+    }
+  ],
+  "risks": [
+    "A project saved with these fields cannot be opened by older versions; this is intended.",
+    "Points that were all typed belong to no picture, so such an outline has neither size nor tilt.",
+    "Not tried: a real drawing, Windows by hand, macOS."
+  ],
+  "next_action": "Independent review and CI. Then the window part for the files of failed jobs, after PR 177.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "ba2b76e3-9754-470c-a781-0d1c1cb96f51",
+  "timestamp_utc": "2026-12-24T11:38:07.468642+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "dad46e8866316a20771d13634bfeda409e3f5796",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

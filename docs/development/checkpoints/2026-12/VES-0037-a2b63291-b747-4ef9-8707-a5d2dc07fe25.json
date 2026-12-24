@@ -1,0 +1,37 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Closed outlines follow the edge round corners that a mark cuts, the person who marks can choose the edge at the mark, and stretches without an edge are named. PR 173 was merged as 6b97aa2d597e87db132da9e4eed1c5c92e2ca82e.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "303 on Linux in four parts, 11 of them new"
+    }
+  ],
+  "risks": [
+    "With a seal beside the edge and only two mark points per corner many outlines are still wrong, but named.",
+    "With at_mark the mark has to lie within about 2 pixels of the edge that is meant.",
+    "Not tried on real art."
+  ],
+  "next_action": "Independent review; the lead repeats the tail lamp with edge at_mark and the same marks.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a2b63291-b747-4ef9-8707-a5d2dc07fe25",
+  "timestamp_utc": "2026-12-24T11:27:18.261148+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "41a646e2e040cb93d956e444247bbff81066e72b",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

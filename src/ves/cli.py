@@ -108,6 +108,9 @@ def main() -> int:
     sub.add_parser("run-jobs", help="run queued jobs in this process until none are left")
     backup = sub.add_parser("backup", help="save the whole store to one new file while VES runs")
     backup.add_argument("backup", type=Path)
+    backup.add_argument(
+        "--without-drawings", action="store_true", help="leave the kept drawings out"
+    )
     verify = sub.add_parser("verify-backup", help="read a whole backup and check it")
     verify.add_argument("backup", type=Path)
     restore = sub.add_parser("restore", help="check a backup, then restore it to a new folder")
@@ -167,7 +170,9 @@ def main() -> int:
                 raise DomainError("cad_smoke_failed", completed.stderr[-4000:], 503)
             result = json.loads(completed.stdout.strip().splitlines()[-1])
         elif args.verb == "backup":
-            result = create_backup(args.data_dir, args.backup, args.allow_damaged)
+            result = create_backup(
+                args.data_dir, args.backup, args.allow_damaged, args.without_drawings
+            )
         elif args.verb == "verify-backup":
             result = verify_backup(args.backup)
         elif args.verb == "restore":

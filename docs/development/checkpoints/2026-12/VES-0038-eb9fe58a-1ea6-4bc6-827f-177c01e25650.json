@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0038",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Part 1 of the build rules: the 26 rules of docs/vehicle-build-rules.md as data with a test against the page, reports (met, not met, not checked), accepted deviations per vehicle, and own rules of a data folder. No check on parts yet; those follow in small pull requests. The texts are those of PR 192, so PR 192 has to reach the parent first.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md",
+    "docs/vehicle-build-rules.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/buildrules (with the page of PR 192)",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "23 on Linux"
+    },
+    {
+      "command": "uv run pytest tests/buildrules (with the page now in the parent)",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "1 of 23: the test against the page, because T6, S4 and S5 have the texts of PR 192"
+    }
+  ],
+  "risks": [
+    "CI stays red until PR 192 is merged and main is in claude/generators/parent.",
+    "by and decided_by are stated by the caller, not proven.",
+    "Not run on Windows yet."
+  ],
+  "next_action": "PR 192 into main and the parent, CI, independent review, merge by the lead. Then the checks S5, S6, B6 and B7.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "eb9fe58a-1ea6-4bc6-827f-177c01e25650",
+  "timestamp_utc": "2026-12-24T16:01:11.295439+00:00",
+  "branch": "claude/generators/ves-0038-build-rules",
+  "source_sha": "c75ac4a0fbea383471851547b8a69d61567886eb",
+  "base_sha": "6b97aa2d597e87db132da9e4eed1c5c92e2ca82e",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

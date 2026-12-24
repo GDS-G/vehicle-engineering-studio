@@ -389,6 +389,8 @@ def recipe_steps(inputs: Inputs) -> tuple[BodyShape, list[dict]]:
                 )
             )
             kept.append(name)
+            if w.side > 0:
+                body.arches[w.name.removesuffix("-left")] = w.x, w.radius, radius
             arches.append(
                 steps.axle_cylinder(f"arch-{w.name}", w.x, w.radius, radius, w.side * inner, far)
             )

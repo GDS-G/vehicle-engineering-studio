@@ -1,0 +1,67 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 102 (b013d88), 111 (a5e0377) and 112 (a6e0cb8) pass when CI is green. PR 109 (f7e0c3f) has no blocking finding.",
+    "PR 110 (be03b89) needs changes: D110-1 medium, a build can look passed although its report says otherwise.",
+    "PR 111: C111-1 and C111-2 medium, to fix before the generator is connected."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr102-review.md",
+    "docs/reviews/VES-0023-pr109-review.md",
+    "docs/reviews/VES-0023-pr110-review.md",
+    "docs/reviews/VES-0023-pr111-review.md",
+    "docs/reviews/VES-0023-pr112-review.md"
+  ],
+  "tests": [
+    {
+      "command": "own pictures: rows, pick, paper, curves (PR 102)",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "six cars built, rays through five solids (PR 109): 3,677 places right",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "verdict with 12 reports that did not pass (PR 110): all shown as passed",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "npm test and npm run e2e (PR 110): 55 and 59 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest vehicle job, jobs, adapters, core, backup (PR 111): 220 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "GET vehicle-check with a generator error (PR 111): 500",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "CI of PR 102, 109, 110, 111 and 112 had not finished at the review.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Retest PR 110 and check the next head of PR 109",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "25178805-cf34-4b33-8403-09baa6c6d0a7",
+  "timestamp_utc": "2026-12-23T18:06:34.398318+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "8962b8c3536570fe64d03764b679841782db7732",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

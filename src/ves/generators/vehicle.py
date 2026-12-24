@@ -621,11 +621,11 @@ def _number(value: float) -> str:
     return f"{value:.1f}".rstrip("0").rstrip(".") if abs(value) < 1e6 else f"{value:.3g}"
 
 
-def _describe(check: dict, blueprint: Blueprint) -> dict:
+def _describe(check: dict, blueprint: Blueprint, names=PARTS) -> dict:
     """The check of the generator with a part, a code and one sentence."""
     title, result = check["check"], check["result"]
     part, _, text = title.partition(": ")
-    if part not in PARTS:
+    if part not in names:
         part, text = None, title
     word = {"pass": "Good", "fail": "Failed", "not_measured": "Not measured"}[result]
     sentence = f"{word}: {text}"
@@ -685,14 +685,15 @@ def _views(blueprint: Blueprint, record: dict) -> list[dict]:
 
 def _report(blueprint: Blueprint, record: dict) -> dict:
     left_out = _left_out(record["left_out"])
-    checks = [_describe(c, blueprint) for c in record.get("checks", [])]
+    titles = PARTS | {name: panel["title"] for name, panel in record["panels"].items()}
+    checks = [_describe(c, blueprint, titles) for c in record.get("checks", [])]
     if "measuring_failed" in record:
         text = f"The parts could not be measured: {record['measuring_failed']}"
         checks.append(_check_item("measuring", "fail", text))
     # A gap must never read as passed, so each one is also a check without a result.
     checks += [i.model_dump() | {"result": "not_measured"} for i in left_out]
     parts = []
-    for name, title in PARTS.items():
+    for name, title in titles.items():
         built = record["build"].get(name)
         own = [c for c in checks if c["part"] == name]
         good = built is not None and built["result"] == "pass"

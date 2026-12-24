@@ -13,7 +13,7 @@ import time
 import zlib
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import BinaryIO
 from uuid import UUID, uuid4
@@ -82,8 +82,20 @@ TABLES = """
         created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT,
         error TEXT, report TEXT, artifacts TEXT, new_revision INTEGER,
         UNIQUE(project_id, key));
-    CREATE INDEX IF NOT EXISTS jobs_by_status ON jobs(status, next_run)
+    CREATE INDEX IF NOT EXISTS jobs_by_status ON jobs(status, next_run);
+    CREATE TABLE IF NOT EXISTS settings (
+        scope TEXT NOT NULL, name TEXT NOT NULL, value TEXT NOT NULL, version INTEGER NOT NULL,
+        PRIMARY KEY(scope, name)) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS drawings (
+        project_id TEXT NOT NULL REFERENCES projects(id), sha256 TEXT NOT NULL,
+        state TEXT NOT NULL, name TEXT NOT NULL, media_type TEXT, size_bytes INTEGER,
+        added_at TEXT NOT NULL, last_used_at TEXT NOT NULL, PRIMARY KEY(project_id, sha256));
+    CREATE TABLE IF NOT EXISTS drawing_views (
+        project_id TEXT NOT NULL REFERENCES projects(id), view TEXT NOT NULL,
+        sha256 TEXT, place TEXT, version INTEGER NOT NULL, PRIMARY KEY(project_id, view))
 """
+# Added within version 3. Older builds ignore them, and opening a store adds them.
+ADDED_TABLES = {"revision_log", "settings", "drawings", "drawing_views"}
 
 
 # Receipts name the command behind each older revision. Nothing recorded its time. Every lookup uses
@@ -118,6 +130,14 @@ def page_size(limit: int) -> int:
 
 def now() -> str:
     return datetime.now(UTC).isoformat()
+
+
+def older_than_a_day(time: str | None) -> bool:
+    """False for a time that is unknown, unreadable or in the future."""
+    try:
+        return datetime.now(UTC) - datetime.fromisoformat(time or "") > timedelta(days=1)
+    except (ValueError, TypeError):
+        return False
 
 
 def log_revision(db, project_id: str, revision: int, operation: str):
@@ -315,9 +335,8 @@ class ProjectService:
                 self._migrate(db)
 
     def _current(self, db) -> bool:
-        """The first builds of version 3 had no revision log. They ignore it when it is there."""
-        log = db.execute("SELECT 1 FROM sqlite_master WHERE name='revision_log'").fetchone()
-        return self._version(db) == STORE_VERSION and log is not None
+        tables = {name for (name,) in db.execute("SELECT name FROM sqlite_master")}
+        return self._version(db) == STORE_VERSION and tables >= ADDED_TABLES
 
     @staticmethod
     def _version(db) -> int:
@@ -426,6 +445,8 @@ class ProjectService:
             db = sqlite3.connect(self.db_path, timeout=LOCK_TIMEOUT_S)
             try:
                 db.execute("PRAGMA foreign_keys=ON")
+                # Deleted text must not stay in the file or in a backup. Not every SQLite does this.
+                db.execute("PRAGMA secure_delete=ON")
                 yield db
                 db.commit()
             except BaseException:

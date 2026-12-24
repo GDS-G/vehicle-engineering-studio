@@ -1,0 +1,56 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 122 (4322ae3) and PR 125 (e3f7a41) into main are confirmed: only reviewed heads and one checkpoint each.",
+    "PR 123 (18a52d2) does not pass: hand-clicked side outlines with 30 points or fewer are refused (G123-1, high). G123-2 to G123-5 are medium, G123-6 is low.",
+    "PR 119: plates down to 10 x 10 x 0.01 mm are found. PR 117: noise of 0.045 measured."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr117-review.md",
+    "docs/reviews/VES-0023-pr119-review.md",
+    "docs/reviews/VES-0023-pr121-review.md",
+    "docs/reviews/VES-0023-pr123-review.md"
+  ],
+  "tests": [
+    {
+      "command": "vehicle-build as a real job on a trial merge with main ea200d4: full, cancelled, out of time",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "PR 123 with side outlines of 8 to 30 points: 12 of 12 refused (G123-1)",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "pytest -m 'not cad' tests/generators tests/test_vehicle_job.py tests/test_jobs.py on the trial merge: 197 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "git merge-tree for the merges of PR 122 and 125",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "G123-5: sizes are compared with the outline, not with the written size. The lead decides.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Retest the next head of PR 123",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "26bec792-585f-403f-bb5c-89a29735577b",
+  "timestamp_utc": "2026-12-23T20:01:47.151544+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "6cca03051a698919f86259a922d533b4e7329ee2",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

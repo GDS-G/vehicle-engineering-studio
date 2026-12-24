@@ -6,7 +6,7 @@ import json
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import Field, model_validator
+from pydantic import Field, StrictBool, model_validator
 
 from ves.assembly import (
     Assembly,
@@ -26,7 +26,7 @@ from ves.assembly import (
     _unique,
 )
 from ves.graph import GenerationGraph, GraphNode, GraphStatus, NodeRef
-from ves.outline import Outline, View
+from ves.outline import Coordinate, Outline, Pixels, View
 
 # Newest supported version. Requests that omit a version still mean 1.0, so old retries replay.
 SCHEMA_VERSION = "1.6"
@@ -397,6 +397,151 @@ class KeptFilesDeleted(Contract):
     job_id: UUID
     left_bytes: int
     delete_pending: bool
+
+
+class KeptFilesCleared(Contract):
+    """What a clean-up took. A job in failed_jobs still has its files; try again later."""
+
+    jobs: list[KeptFilesDeleted]
+    freed_bytes: int
+    failed_jobs: list[UUID]
+
+
+KeepDrawings = Literal["on_load", "on_request"]
+DrawnView = Literal["front", "rear", "left", "right", "top", "under"]
+FileName = Annotated[str, Field(min_length=1, max_length=255)]
+
+
+class SetSettings(Contract):
+    """on_load keeps a drawing with the project as soon as a person loads it, on_request only
+    when they ask for it. A change deletes nothing."""
+
+    keep_drawings: KeepDrawings
+    expected_version: Annotated[int, Field(ge=0, strict=True)]
+
+
+class Settings(Contract):
+    keep_drawings: KeepDrawings
+    version: int  # Rises with every change.
+
+
+class SetDrawingAccess(Contract):
+    ai_may_see: StrictBool
+
+
+class DrawingPlace(Contract):
+    """Where a drawing lies in a view, with the same meaning as in OutlineDrawing. Without a
+    scale or position, the person has not set it yet."""
+
+    sha256: Digest
+    mm_per_pixel: Annotated[float, Field(gt=0, le=1000, allow_inf_nan=False)] | None = None
+    position_mm: tuple[Coordinate, Coordinate] | None = None
+    quarter_turns: Annotated[int, Field(ge=0, le=3, strict=True)] = 0
+    size_px: tuple[Pixels, Pixels] | None = None
+    tilt_degrees: Annotated[float, Field(ge=-15, le=15, allow_inf_nan=False)] | None = None
+    tilt_error_degrees: Annotated[float, Field(ge=0, le=15, allow_inf_nan=False)] | None = None
+
+
+class PlaceDrawing(DrawingPlace):
+    # The version of the view that the client saw, or null if the view was empty.
+    expected_version: Annotated[int, Field(ge=1, strict=True)] | None
+
+
+class PlacedDrawing(DrawingPlace):
+    view: DrawnView
+    version: int
+
+
+class DrawingSummary(Contract):
+    """What a clean-up needs to know.
+
+    in_use: an outline of any saved revision names it.
+    placed: it lies in a view, but nothing is traced from it yet.
+    recent: neither, but added, or taken out of a view, in the last 24 hours.
+    unused: none of these. Only these can be deleted by an AI client.
+    """
+
+    sha256: Digest
+    size_bytes: int
+    added_at: str
+    last_used_at: str
+    state: Literal["in_use", "placed", "recent", "unused"]
+    file: Literal["ok", "missing", "damaged"]  # By its size. Reading it checks the digest.
+
+
+class DrawingOutline(Contract):
+    slug: Slug
+    latest_revision: int
+    current: bool  # Whether the newest revision still has it.
+
+
+class Drawing(DrawingSummary):
+    name: FileName  # For display only.
+    media_type: Literal["image/png", "image/jpeg", "image/webp"]
+    views: list[DrawnView]
+    outlines: list[DrawingOutline]
+
+
+class DrawingList(Contract):
+    """While a revision cannot be read, no drawing of the project counts as unused."""
+
+    project_id: UUID
+    ai_may_see: bool
+    drawings: list[Drawing]
+    views: list[PlacedDrawing]
+    unreadable_revisions: list[int]
+    unreadable_drawings: int
+
+
+class SharedDrawings(Contract):
+    """For an AI client. details stays null until the person shares the drawings."""
+
+    project_id: UUID
+    ai_may_see: bool
+    drawings: list[DrawingSummary]
+    details: DrawingList | None
+
+
+class DrawingDeleted(Contract):
+    project_id: UUID
+    sha256: Digest
+    size_bytes: int
+    delete_pending: bool  # Another program holds the file. It goes when the service starts again.
+
+
+class DrawingsDeleted(Contract):
+    drawings: list[DrawingDeleted]
+    freed_bytes: int
+
+
+class Amount(Contract):
+    count: int
+    size_bytes: int
+
+
+class ProjectStorage(Contract):
+    project_id: UUID
+    name: Label | None
+    drawings_in_use: Amount
+    drawings_placed: Amount
+    drawings_recent: Amount
+    drawings_unused: Amount
+    kept_files: Amount
+
+
+class Storage(Contract):
+    """Disk space by use. kept_files counts jobs, the others count files."""
+
+    keep_drawings: KeepDrawings
+    drawings_in_use: Amount
+    drawings_placed: Amount
+    drawings_recent: Amount
+    drawings_unused: Amount
+    kept_files: Amount
+    artifacts: Amount
+    database_bytes: int
+    free_bytes: int
+    projects: list[ProjectStorage]
 
 
 class VehicleItem(Contract):

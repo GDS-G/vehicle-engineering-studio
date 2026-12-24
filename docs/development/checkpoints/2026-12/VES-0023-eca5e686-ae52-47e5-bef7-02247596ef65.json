@@ -1,0 +1,65 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 109 (53e650f), 116, 117 (e85ab6a), 118, 119 (b352307), 120 (d07582a), 121 and 122 (c1ff36d) pass, each when its CI is green.",
+    "PR 117 needed a fix first: noise made the outer size of a part too large (G117-1, closed at e85ab6a).",
+    "Closed: G82-5, G82-6, G82-7, G109-1, D110-3, N116-1, P102-4, K119-1, K119-2, K119-3, G117-1. Open and low: G109-2, G117-2, K119-4."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr82-review.md",
+    "docs/reviews/VES-0023-pr109-review.md",
+    "docs/reviews/VES-0023-pr116-review.md",
+    "docs/reviews/VES-0023-pr117-review.md",
+    "docs/reviews/VES-0023-pr118-review.md",
+    "docs/reviews/VES-0023-pr119-review.md",
+    "docs/reviews/VES-0023-pr120-review.md",
+    "docs/reviews/VES-0023-pr121-review.md"
+  ],
+  "tests": [
+    {
+      "command": "four cars rebuilt and measured with own rays (PR 109); the car with an extreme nose reports a failed crease line, with and without opening",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "noise, paper and stray marks on invented drawings, 40 invented cars (PR 117 at e85ab6a)",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "recess rays, 45 random recesses, 36 planted plates, 49 random creases (PR 119)",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "own browser test of quality concerns, 960 points of the drawing picture (PR 120)",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "git merge-tree for the merges of PR 109, 118, 120, 121 and 122",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "PR 122 at c1ff36d has two failed CI jobs. The fix is in PR 120, and a new head is expected.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Check the new head of PR 122",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "eca5e686-ae52-47e5-bef7-02247596ef65",
+  "timestamp_utc": "2026-12-23T19:48:59.474237+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "84b01f2a3b2108795b6d3527814a8fb77863101b",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

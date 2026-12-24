@@ -1,0 +1,459 @@
+"""Doors, hood and other panels as parts of their own, cut from the same skin as the body.
+
+A panel is a closed line in one view: the middle of the gap around it. The panel ends half a gap
+inside that line and the body half a gap outside it, both measured along the skin. So two
+neighbours share one line and can neither overlap nor drift apart. For now a panel is its outer
+sheet alone; folded edges, inner panels and hinges are missing.
+"""
+
+import math
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+
+from ves.generators import accents, outlines, steps
+from ves.generators.body_shape import PANEL_GAP_MM, WALL, BodyShape
+from ves.generators.curves import offset_inward, spread
+from ves.generators.inputs import Inputs
+
+Flat = tuple[float, float]
+Ring = list[Flat]
+CORNER = 0.8  # Cosine of the turn from which a line has a corner.
+CORNER_MM = 5.0  # From a corner to the places where its gap is measured.
+BESIDE_MM = 100.0  # Lines closer together over less than this only meet.
+MOST_POINTS = 240  # In one line; the kernel takes 256.
+LEAST_EDGE_MM = 5.0  # Of a panel line. Half a gap is set back from it on either side.
+SHEET_MM = 1.0
+STEEPEST = 3.0  # Steeper skin than this is not measured by its slope; the drawing hardly shows it.
+CLOSE_MM = 40.0  # Pieces of a panel line in which the slope of the skin is looked at.
+UNEVEN_MM = 0.03
+MIDDLE_MM = 40.0  # A panel of one side ends this far from the centre plane.
+TITLES = {
+    "hood": "Hood",
+    "trunk": "Trunk lid",
+    "front_door": "Front door",
+    "rear_door": "Rear door",
+    "front_bumper": "Front bumper",
+    "rear_bumper": "Rear bumper",
+}
+
+
+@dataclass
+class Seam:
+    """One closed panel line on the skin, and what else opens the panel inside it."""
+
+    name: str  # Of the outline.
+    kind: str | None
+    view: str  # "side" or "plan".
+    ring: Ring  # Middle of the gap, anticlockwise.
+    sides: tuple[int, ...]  # 1 left, -1 right, 0 one part across the centre plane.
+    windows: dict[str, Ring] = field(default_factory=dict)
+    # A part that belongs to the body ends on the line itself and touches the body at these places.
+    touching: list[Flat] = field(default_factory=list)
+    called: str | None = None  # Name of the part, if the name of the outline is taken.
+
+    def part(self, side: int) -> str:
+        return (self.called or self.name) + {1: "-left", -1: "-right", 0: ""}[side]
+
+    def title(self, side: int) -> str:
+        title = TITLES.get(self.kind) or self.name.replace("-", " ").capitalize()
+        return title + {1: ", left", -1: ", right", 0: ""}[side]
+
+
+def named(seams: list[Seam], taken: set[str]) -> dict[str, str]:
+    """Gives every part a name of its own, and returns the outlines whose name was taken.
+
+    A hood drawn as `body` would otherwise take the place of the body, and one drawn as
+    `front-door-left` that of a door.
+    """
+    changed, taken = {}, set(taken)
+    for seam in seams:
+        while taken & {seam.part(side) for side in seam.sides}:
+            seam.called = f"panel-{seam.called or seam.name}"
+            changed[seam.name] = seam.called
+        taken |= {seam.part(side) for side in seam.sides}
+    return changed
+
+
+def _pairs(ring: Ring) -> list[tuple[Flat, Flat]]:
+    return list(zip(ring, ring[1:] + ring[:1], strict=True))
+
+
+def _against(way: Flat, run: Flat) -> bool:
+    """Whether two edges run against each other, as the shared edges of two panels do.
+
+    Both lines go round their panel the same way. The top edges of two doors then run the same
+    way too, so they never count, even where the doors overlap and their tops lie on each other.
+    """
+    return math.sumprod(way, run) < -0.5 * math.hypot(*way) * math.hypot(*run)
+
+
+def _nearest_on(p: Flat, edges: Iterable[tuple[Flat, Flat]]) -> tuple[float, Flat]:
+    found = [(math.inf, p)]
+    for a, b in edges:
+        way = b[0] - a[0], b[1] - a[1]
+        size = way[0] ** 2 + way[1] ** 2
+        t = ((p[0] - a[0]) * way[0] + (p[1] - a[1]) * way[1]) / size if size else 0.0
+        at = tuple(v + min(max(t, 0.0), 1.0) * w for v, w in zip(a, way, strict=True))
+        found.append((math.dist(p, at), at))
+    return min(found)
+
+
+def _beside(ring: Ring, edges: list[tuple[Flat, Flat]], near: float) -> dict[int, Flat]:
+    """For each point of `ring` that runs along the edges within `near`, the place beside it."""
+    count, found = len(ring), {}
+    for i, p in enumerate(ring):
+        ways = [
+            (b[0] - a[0], b[1] - a[1]) for a, b in ((ring[i - 1], p), (p, ring[(i + 1) % count]))
+        ]
+        close = [e for e in edges if min(math.dist(p, q) for q in e) <= near + CLOSE_MM]
+        there = [
+            (a, b)
+            for a, b in close
+            if any(_against(way, (b[0] - a[0], b[1] - a[1])) for way in ways)
+        ]
+        away, at = _nearest_on(p, there)
+        if away <= near:
+            found[i] = at
+    # In a rough line single points may turn away; they belong to their neighbours.
+    for i in list(found):
+        gap, long = [], 0.0
+        for k in range(1, count):
+            j = (i + k) % count
+            long += math.dist(ring[j - 1], ring[j])
+            if j in found or long > 2 * CLOSE_MM:
+                break
+            gap.append(j)
+        if j in found and long <= 2 * CLOSE_MM:
+            more = {g: _nearest_on(ring[g], edges) for g in gap}
+            if all(away <= 2 * near for away, _ in more.values()):
+                found |= {g: at for g, (_, at) in more.items()}
+    size = math.fsum(math.dist(ring[i], ring[i - 1]) for i in found if (i - 1) % count in found)
+    # Two lines that only cross or meet in a point stay as they are.
+    return found if size > BESIDE_MM else {}
+
+
+def _moved(ring: Ring, to: dict[int, Flat]) -> tuple[Ring, list[tuple[Flat, Flat]]]:
+    """The ring with these points moved, and the edges between moved points.
+
+    A point just past the end of the moved stretch is left out if the end moved over it, or the
+    line would run back on itself.
+    """
+    count, gone = len(ring), set()
+    for i in to:
+        for step in (-1, 1):
+            j = (i + step) % count
+            while j not in to and math.dist(ring[i], ring[j]) <= math.dist(ring[i], to[i]) + 0.5:
+                gone.add(j)
+                j = (j + step) % count
+    edges = [(to[i], to[(i + 1) % count]) for i in to if (i + 1) % count in to]
+    return [to.get(i, p) for i, p in enumerate(ring) if i not in gone], edges
+
+
+def _missed(ring: Ring, i: int) -> float:
+    """How far the line misses a point that is left out."""
+    a, p, b = ring[i - 1], ring[i], ring[(i + 1) % len(ring)]
+    size = math.dist(a, b)
+    if size < 1e-6:
+        return math.dist(a, p)
+    return abs((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / size
+
+
+def thinned(ring: Ring) -> Ring:
+    """The line without edges shorter than the gap can follow.
+
+    Of the two ends of such an edge, the one goes that the line misses least, so corners stay.
+    """
+    ring = list(ring)
+    while len(ring) > 3:
+        long, i = min((math.dist(ring[i - 1], p), i) for i, p in enumerate(ring))
+        if long >= LEAST_EDGE_MM:
+            break
+        del ring[min(((i - 1) % len(ring), i), key=lambda k: _missed(ring, k))]
+    return ring
+
+
+def as_one(first: Ring, second: Ring, near: float) -> tuple[Ring, Ring, float]:
+    """Two lines that run side by side within `near`, joined to one line there, and the distance.
+
+    The panels may leave room between them or overlap. If the joined line would cross itself, both
+    stay as they are, and the distance comes back below zero.
+    """
+
+    def with_corners(ring: Ring, other: Ring) -> Ring:
+        """The line bends exactly where the corners of the other one are, not beside them."""
+        found = []
+        for a, b in _pairs(ring):
+            on_it = set()
+            for p, q in _pairs(other):
+                if _against((b[0] - a[0], b[1] - a[1]), (q[0] - p[0], q[1] - p[1])):
+                    on_it |= {
+                        at for d, at in (_nearest_on(v, [(a, b)]) for v in (p, q)) if d <= near
+                    }
+            on_it = {at for at in on_it if min(math.dist(at, a), math.dist(at, b)) > 1}
+            found += [a, *sorted(on_it, key=lambda at: math.dist(a, at))]
+        return _close_set(found)
+
+    turned = [area(ring) < 0 for ring in (first, second)]
+    one, two = (r[::-1] if t else list(r) for r, t in zip((first, second), turned, strict=True))
+    one, two = with_corners(one, two), with_corners(two, one)
+    beside = _beside(one, _pairs(two), near)
+    if not beside:
+        return first, second, 0.0
+    apart = max(math.dist(one[i], at) for i, at in beside.items())
+    middle = {
+        i: tuple((v + w) / 2 for v, w in zip(one[i], at, strict=True)) for i, at in beside.items()
+    }
+    one, shared = _moved(one, middle)
+    two, _ = _moved(two, _beside(two, shared, near))
+    one, two = thinned(one), thinned(two)
+    if len(unfolded(one)) != len(one) or len(unfolded(two)) != len(two):
+        return first, second, -apart
+    return (*(r[::-1] if t else r for r, t in zip((one, two), turned, strict=True)), apart)
+
+
+def strip(first: Ring, second: Ring, most: float) -> float:
+    """Widest place of the skin left between two lines where they run side by side within `most`."""
+    ring, wide, size = _close_set(first), 0.0, 0.0
+    for a, b in zip(ring, ring[1:] + ring[:1], strict=True):
+        middle, way = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), (b[0] - a[0], b[1] - a[1])
+        long = math.hypot(*way)
+        for c, d in zip(second, second[1:] + second[:1], strict=True):
+            run = d[0] - c[0], d[1] - c[1]
+            far = math.hypot(*run)
+            if not long or not far or abs(math.sumprod(way, run)) < 0.95 * long * far:
+                continue  # Round a corner the lines are close, but not beside each other.
+            along = math.sumprod((middle[0] - c[0], middle[1] - c[1]), run) / far**2
+            away = abs((middle[0] - c[0]) * run[1] - (middle[1] - c[1]) * run[0]) / far
+            if 0 <= along <= 1 and 0.05 < away < most:
+                wide, size = max(wide, away), size + long
+                break
+    return wide if size > BESIDE_MM else 0.0
+
+
+def area(ring: Ring) -> float:
+    return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:] + ring[:1], strict=True))
+
+
+def _planned(body: BodyShape, view: str, p: Flat) -> float:
+    """Where the outer skin is planned behind a point of a view: half width, or height."""
+    traced = body.traced
+    x = min(max(p[0], traced.tail + 20), traced.nose - 20)
+    if view == "plan":
+        return traced.upper(x, min(abs(p[1]), traced.plan(x)))
+    found = outlines.side_skin(body, x, p[1])
+    return 0.0 if found is None else found
+
+
+def _name(view: str, p: Flat) -> str:
+    return f"{view} {p[0]:.3f} {p[1]:.3f}"
+
+
+def _skin(body: BodyShape, view: str, p: Flat) -> tuple[float, float, float]:
+    """Place of the skin behind a point of a view and its two slopes, as built if known."""
+    if (found := body.relief.get(_name(view, p))) is not None:
+        return found
+    ahead, behind, up, down = (
+        _planned(body, view, (p[0] + a, p[1] + b)) for a, b in ((3, 0), (-3, 0), (0, 3), (0, -3))
+    )
+    return _planned(body, view, p), (ahead - behind) / 6, (up - down) / 6
+
+
+def on_skin(body: BodyShape, seam: Seam, p: Flat, side: int) -> tuple[float, float, float]:
+    depth = _skin(body, seam.view, p)[0]
+    return (p[0], p[1], depth) if seam.view == "plan" else (p[0], side * depth, p[1])
+
+
+def _lean(body: BodyShape, view: str, p: Flat, way: Flat) -> float:
+    """Share of a way along the skin that a view shows, in one direction."""
+    _, along, up = _skin(body, view, p)
+    slope = (along * way[0] + up * way[1]) / (math.hypot(*way) or 1.0)
+    return 1 / math.hypot(1, min(abs(slope), STEEPEST))
+
+
+def _close_set(ring: Ring) -> Ring:
+    """The same line with points close enough to follow a skin that turns along a straight piece."""
+    found = []
+    for a, b in zip(ring, ring[1:] + ring[:1], strict=True):
+        count = max(1, math.ceil(math.dist(a, b) / CLOSE_MM))
+        found += [
+            tuple(p + (q - p) * k / count for p, q in zip(a, b, strict=True)) for k in range(count)
+        ]
+    return found
+
+
+def _meet(a: Flat, b: Flat, c: Flat, d: Flat) -> Flat | None:
+    """Where two straight pieces cross."""
+    u, v, w = ((q[0] - p[0], q[1] - p[1]) for p, q in ((a, b), (c, d), (a, c)))
+    turn = u[0] * v[1] - u[1] * v[0]
+    if abs(turn) < 1e-9:
+        return None
+    s, t = (w[0] * v[1] - w[1] * v[0]) / turn, (w[0] * u[1] - w[1] * u[0]) / turn
+    return (a[0] + s * u[0], a[1] + s * u[1]) if 0 <= s <= 1 and 0 <= t <= 1 else None
+
+
+def unfolded(ring: Ring) -> Ring:
+    """A closed line without the small loops that a tight corner leaves when it is moved inward."""
+    ring = list(ring)
+    i = 0
+    while i < (count := len(ring)):
+        for k in range(count - 2, 1, -1):  # The largest loop first.
+            j = (i + k) % count
+            at = _meet(ring[i], ring[(i + 1) % count], ring[j], ring[(j + 1) % count])
+            if at is None:
+                continue
+            inside = [ring[(i + 1 + n) % count] for n in range(k)]
+            outside = [ring[(j + 1 + n) % count] for n in range(count - k)]
+            ring = max(([at, *inside], [at, *outside]), key=lambda r: abs(area(r)))
+            i = -1
+            break
+        i += 1
+    return [p for n, p in enumerate(ring) if math.dist(p, ring[n - 1]) > 0.01]
+
+
+def set_back(body: BodyShape, view: str, ring: Ring, distance: float) -> Ring:
+    """The line moved inward (or outward, if negative) by a distance along the skin."""
+    if area(ring) < 0:
+        ring = ring[::-1]
+    corners = set(ring)
+    ring = _close_set(ring)
+    inner = offset_inward(ring, [1.0] * len(ring))
+    ways = [(q[0] - p[0], q[1] - p[1]) for p, q in zip(ring, inner, strict=True)]
+    leans = [_lean(body, view, p, way) for p, way in zip(ring, ways, strict=True)]
+    # A gap in the skin turns gently also where the skin has an edge.
+    count = len(ring)
+    shares = [(leans[i - 1] + 2 * leans[i] + leans[(i + 1) % count]) / 4 for i in range(count)]
+    moved = offset_inward(ring, [distance * s for s in shares])
+    # A point between two others that a straight line gives as well only costs faces.
+    kept = []
+    for i, p in enumerate(moved):
+        a, b = kept[-1] if kept else moved[i - 1], moved[(i + 1) % count]
+        size = math.dist(a, b)
+        off = abs((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / size
+        if ring[i] in corners or off > UNEVEN_MM:
+            kept.append(p)
+    ring = unfolded(kept)
+    while len(ring) > MOST_POINTS:
+        del ring[min(range(len(ring)), key=lambda k: _missed(ring, k))]
+    return ring
+
+
+def normal(body: BodyShape, seam: Seam, p: Flat, side: int) -> tuple[float, float, float]:
+    """Outward from the skin at one place."""
+    _, *along = _skin(body, seam.view, p)
+    # Square to the skin, so a slope counts against the way it rises.
+    a, b = (-min(max(v, -STEEPEST), STEEPEST) for v in along)
+    size = math.hypot(a, b, 1)
+    if seam.view == "plan":
+        return a / size, b / size, 1 / size
+    return a / size, side / size, b / size
+
+
+def inward(body: BodyShape, seam: Seam, side: int) -> list[float]:
+    """The way from the skin into the vehicle, as the mean over the panel."""
+    middle = [math.fsum(p[i] for p in seam.ring) / len(seam.ring) for i in (0, 1)]
+    spots = [
+        tuple(m + (v - m) * share for v, m in zip(p, middle, strict=True))
+        for p in seam.ring
+        for share in (0.3, 0.6, 0.9)
+    ]
+    found = [normal(body, seam, p, side) for p in spots]
+    mean = [math.fsum(n[i] for n in found) for i in range(3)]
+    if len(seam.sides) == 1:
+        mean[1] = 0.0
+    size = math.hypot(*mean)
+    return [-v / size for v in mean]
+
+
+def thinnest(body: BodyShape, seam: Seam, side: int) -> float:
+    """Share of the sheet that is left where the skin leans most against the way it was moved."""
+    way = inward(body, seam, side)
+    ring = [tuple(m) for m in seam.ring]
+    return min(
+        -sum(a * b for a, b in zip(way, normal(body, seam, p, side), strict=True)) for p in ring
+    )
+
+
+def skin_steps(inputs: Inputs, body: BodyShape) -> tuple[list[dict], str]:
+    """The outer skin with its pressed lines, and the ID of its last step."""
+    extra, last = accents.recipe_steps(inputs, body, "skin")
+    return [*outlines.volumes(body.traced, "skin"), *extra], last
+
+
+def recipe_steps(inputs: Inputs, body: BodyShape, seam: Seam, side: int) -> list[dict]:
+    """One panel: the skin inside its line, less everything deeper than the sheet."""
+    traced = body.traced
+    if seam.touching:
+        gap = 0.0
+        sheet = inputs.assume("wall_thickness", WALL, "The same wall as the body beside it")
+    else:
+        gap = inputs.assume("panel_gap", PANEL_GAP_MM, "Between two parts, measured along the skin")
+        sheet = inputs.assume(
+            "sheet_thickness", SHEET_MM, "Outer sheet of a panel, without its edges"
+        )
+    made, skin = skin_steps(inputs, body)
+    # A copy of the skin moved inward has every line of it and can never stand out through it,
+    # which a second loft with other sections does.
+    way = inward(body, seam, side)
+    made += [steps.moved("deeper", skin, [sheet * v for v in way])]
+    ring = set_back(body, seam.view, seam.ring, gap / 2)
+    far = traced.half + 100
+    # From above only the upper skin belongs to the panel, not the underside of the vehicle.
+    low = min(_skin(body, seam.view, p)[0] for p in ring) - 2 * WALL if seam.view == "plan" else 0.0
+
+    def tool(name: str, line: Ring) -> dict:
+        if seam.view == "plan":
+            return steps.along_z(name, steps.polygon(line), low, traced.high + 100)
+        return steps.along_y(name, line, *sorted((side * MIDDLE_MM, side * far)))
+
+    made += [
+        tool("seam", ring),
+        steps.combine("intersect", "field", skin, ["seam"]),
+        steps.combine("cut", "sheet", "field", ["deeper"]),
+    ]
+    holes = [tool(name, line) for name, line in seam.windows.items()]
+    if seam.view == "side":
+        for name, (x, z, radius) in body.arches.items():
+            if outlines.clearance((x, z), ring) < radius:
+                holes.append(
+                    steps.axle_cylinder(
+                        f"arch-{name}", x, z, radius, *sorted((side * MIDDLE_MM, side * far))
+                    )
+                )
+    if holes:
+        made += [*holes, steps.combine("cut", "panel", "sheet", [h["id"] for h in holes])]
+    return made
+
+
+def places(body: BodyShape, seam: Seam, side: int) -> dict[str, tuple]:
+    """Points on the skin along the line of a panel, where nothing else cuts its edge away."""
+    if seam.touching:
+        return {f"{i}": (on_skin(body, seam, p, side), p) for i, p in enumerate(seam.touching)}
+    spots, ring = {}, seam.ring
+    size = sum(math.dist(a, b) for a, b in zip(ring, ring[1:] + ring[:1], strict=True))
+    for i, (a, b) in enumerate(zip(ring, ring[1:] + ring[:1], strict=True)):
+        count = max(1, round(24 * math.dist(a, b) / size))
+        for t in spread(0, 1, 1, count + 2, count + 2)[1:-1]:
+            spots[f"{i}-{t:.2f}"] = a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
+    for i, p in enumerate(ring):
+        before, after = ring[i - 1], ring[(i + 1) % len(ring)]
+        ways = [(q[0] - p[0], q[1] - p[1]) for q in (before, after)]
+        sizes = [math.hypot(*w) for w in ways]
+        if -math.sumprod(*ways) / math.prod(sizes) < CORNER:
+            for name, way, long in zip("ab", ways, sizes, strict=True):
+                near = min(CORNER_MM, long / 2) / long
+                spots[f"corner-{i}{name}"] = p[0] + way[0] * near, p[1] + way[1] * near
+    arches = body.arches.values() if seam.view == "side" else ()
+    found = {}
+    for name, p in spots.items():
+        if any(math.dist(p, (x, z)) < r + 2 * PANEL_GAP_MM for x, z, r in arches):
+            continue
+        if any(outlines.clearance(p, w) < 2 * PANEL_GAP_MM for w in seam.windows.values()):
+            continue
+        found[name] = on_skin(body, seam, p, side), p
+    return found
+
+
+def looked_at(body: BodyShape, seam: Seam) -> dict[str, list]:
+    """Places where the built skin must be known: along the line, and where gaps are measured."""
+    spots = [*_close_set(seam.ring), *(flat for _, flat in places(body, seam, 1).values())]
+    return {_name(seam.view, p): [seam.view, list(p)] for p in spots}

@@ -1,0 +1,42 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "The contract file moves from VES-0022 to VES-0036, the rules page from VES-0014 to VES-0038.",
+    "VES-0041 registered: several reviewed parents go into main with one CI run."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 2bc5c9b75e1e78038cf967be3f79410b0c631c12",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "VES-0022 regenerates the contract file only after VES-0036 has given it back."
+  ],
+  "next_action": "Goes into main with the first integration run.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a61e1e5b-25d0-46e6-8666-26b6df5630c2",
+  "timestamp_utc": "2026-12-24T17:47:33.562033+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "2bc5c9b75e1e78038cf967be3f79410b0c631c12",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/development/register.json",
+    "docs/runbooks/development-coordination.md"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
