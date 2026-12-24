@@ -1005,6 +1005,8 @@ def test_hood_and_trunk_without_an_opening_are_named(car_with_doors):
         ([[-640, 700], [640, 700], [640, 740], [-640, 740]], False),
         # Wide below, narrow above: the skin beside its upper edge stays, and so does the bar.
         ([[-600, 420], [600, 420], [300, 820], [-300, 820]], False),
+        # An edge that falls towards the sides, with more than 250 mm of skin above it there.
+        ([[-300, 420], [300, 420], [600, 600], [300, 820], [-300, 820], [-600, 600]], False),
     ],
 )
 def test_trunk_is_open_down_to_the_rear_sill(points, joined, car_with_trunk_open):
@@ -1019,6 +1021,11 @@ def test_trunk_is_open_down_to_the_rear_sill(points, joined, car_with_trunk_open
     checks = {c["check"]: c for c in build._strip_checks(made)}
     assert {c["result"] for c in checks.values()} == {"pass"}, checks
     listed = [c for c in concerns(made) if c["id"] == "bar-opening-rear-panel"]
+    # The rear edge of the trunk is bowed; nothing of the bar stays beside the middle either.
+    for y in range(0, 550, 25) if joined else ():
+        for x in range(int(traced.tail + traced.setbacks[1](y)) + 5, int(traced.tail) + 400, 5):
+            place = (x, y, traced.upper(x, y) - 3)
+            assert place[2] < 815 or any(c.near(place, 0) for c in made.body.cuts), place
     assert len(listed) == joined
     for c in listed:
         assert "was left out" in c["title"] and 50 < c["value"]["amount"] < 250

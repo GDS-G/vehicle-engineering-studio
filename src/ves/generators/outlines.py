@@ -1427,6 +1427,7 @@ def _trunk_to_the_sill(inputs: Inputs, body: BodyShape) -> list[dict]:
     """
     traced, made = body.traced, []
     cuts = {(c.name, c.view): c for c in body.cuts if not c.glass}
+    lengths = _strip_lengths(body)
     for (bay_name, tail_name), (left, _) in sorted(strips(body).items()):
         bay, tail = cuts.get((bay_name, "plan")), cuts.get((tail_name, "front"))
         if bay is None or tail is None or tail.front > 0 or not 1 <= left < BAR_MM:
@@ -1436,21 +1437,26 @@ def _trunk_to_the_sill(inputs: Inputs, body: BodyShape) -> list[dict]:
         edge = _upper_edge(tail.ring)
         (wide, level), tall = edge[-1], edge[0][1] - min(z for _, z in tail.ring)
         above = max(abs(y) for x, y in bay.ring if x < bay.rear + BAR_MM)
-        if wide < 0.6 * above or tall < left:
-            continue  # A lock or a number plate, or a strip of lamps.
+        # Towards the sides both edges can bend away from the bar, which is highest there.
+        left = max((v for v, y in lengths[bay_name, tail_name] if y <= wide), default=left)
+        if wide < 0.6 * above or tall < left or left >= BAR_MM:
+            continue  # A lock or a number plate, a strip of lamps, or much skin at the sides.
+        # The trunk's rear edge is bowed. The cut runs to its foremost place, so that nothing stays.
+        rears = [_upper_edge([(side * y, -x) for x, y in bay.ring]) for side in (1, -1)]
+        start = max(-x for edge_of in rears for y, x in edge_of if y <= wide + 5)
         # A little lower than the edge, so that both cuts are one.
         low = [(y, z - 5) for y, z in edge]
         low = [(-y, z) for y, z in reversed(low[1:])] + low
         high = traced.high + 100
         ring = [*low, (wide, high), (-wide, high)]
-        step, ends = f"{tail_name}-up", (traced.tail - 100, bay.rear + 60)
+        step, ends = f"{tail_name}-up", (traced.tail - 100, start + 20)
         made.append(steps.along_x(step, ring, *ends))
         body.cuts.append(Cut("front", ring, *ends, tail_name))
         body.bars[tail_name] = (bay_name, left, wide - above, (bay.rear, 0.0, level))
         inputs.assume(
             f"{tail_name}_joined",
             round(left, 1),
-            f"Only a bar of this width would stay between it and {bay_name}. A trunk is one "
+            f"At most this much skin would stay between it and {bay_name}. A trunk is one "
             "opening down to the rear sill, so the bar is left out",
         )
     return made
@@ -1514,8 +1520,21 @@ def _close_set(traced: Traced, step: float) -> list[Flat]:
 def strips(body: BodyShape) -> dict[tuple[str, str], tuple[float, float]]:
     """Least skin between an opening from above and the next one in nose, tail or glass.
 
-    The upper outline is followed at several distances from the centre plane. Found for each pair:
-    the length of skin that stays, and that distance. 0 means that the two openings are one.
+    Found for each pair: the length of skin that stays, and at which distance from the centre
+    plane. 0 means that the two openings are one.
+    """
+    found = {}
+    for pair, places in _strip_lengths(body).items():
+        least = min(places)
+        if least[0] < NEIGHBOURS:
+            found[pair] = least
+    return found
+
+
+def _strip_lengths(body: BodyShape) -> dict[tuple[str, str], list[tuple[float, float]]]:
+    """The skin between two openings, followed along the upper outline at several distances.
+
+    For each pair: the least length of skin at each distance from the centre plane, and that.
     """
     traced, found = body.traced, {}
     if not any(c.view == "plan" for c in body.cuts):
@@ -1533,13 +1552,12 @@ def strips(body: BodyShape) -> dict[tuple[str, str], tuple[float, float]]:
             before = (x, z)
             for c in here:
                 if last is not None and c is not last and "plan" in (c.view, last.view):
-                    if c.view != last.view and length < NEIGHBOURS:
+                    if c.view != last.view:
                         pair = (c, last) if c.view == "plan" else (last, c)
-                        key = pair[0].name, pair[1].name
-                        if length < found.get(key, (math.inf, 0.0))[0]:
-                            found[key] = (length, y)
+                        here_least = found.setdefault((pair[0].name, pair[1].name), {})
+                        here_least[y] = min(length, here_least.get(y, math.inf))
                 last, length = c, 0.0
-    return found
+    return {pair: [(v, y) for y, v in least.items()] for pair, least in found.items()}
 
 
 def rims(body: BodyShape) -> dict[str, tuple[float, Flat]]:

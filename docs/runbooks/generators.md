@@ -170,7 +170,7 @@ have no panel between them. It takes the place of a rear window traced in the re
 report has a line saying that the two are one opening, with the largest sideways distance between
 their edges.
 
-A trunk open from above and an opening in the tail with less than 250 mm of skin between them are one
+A trunk open from above and an opening in the tail with nowhere 250 mm of skin or more between them are one
 opening down to the rear sill: the skin straight above the upper edge of the opening in the tail is left
 out. It is listed as `..._joined` and in `concerns`. It stays when that upper edge has less than
 60% of the width of the trunk, or when the opening is less high than the skin above it, like a strip of lamps.

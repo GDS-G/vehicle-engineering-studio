@@ -296,8 +296,8 @@ def _bars(made, whole: Box | None) -> list[dict]:
                 "bar_left_out",
                 f"The skin between {trunk} and {tail} was left out",
                 part="body",
-                unclear=f"The drawings show {left:.0f} mm of skin between the openings {trunk} and "
-                f"{tail}.{differ and differ + ' than the one above.'}",
+                unclear=f"The drawings show up to {left:.0f} mm of skin between the openings "
+                f"{trunk} and {tail}.{differ and differ + ' than the one above.'}",
                 assumed="Both are one trunk opening down to the rear sill, without a bar across",
                 settle=f"One outline for the whole trunk, or {tail} drawn as a panel line if the "
                 "skin above it stays",
