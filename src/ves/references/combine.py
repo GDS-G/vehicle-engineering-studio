@@ -11,13 +11,18 @@ from ves.references.sheet import VIEWS
 from ves.references.trace import Traced
 
 
-def coordinates(view: str, line: Traced) -> dict[str, np.ndarray]:
-    """The two vehicle coordinates that the view shows, for every traced point."""
+def to_vehicle(view: str, mm: np.ndarray) -> dict[str, np.ndarray]:
+    """Vehicle coordinates of points given in mm right of and below the origin in a view."""
     return {
-        axis: line.mm[:, 0] * r + line.mm[:, 1] * d
+        axis: mm[:, 0] * r + mm[:, 1] * d
         for axis, r, d in zip("xyz", *VIEWS[view], strict=True)
         if r or d
     }
+
+
+def coordinates(view: str, line: Traced) -> dict[str, np.ndarray]:
+    """The two vehicle coordinates that the view shows, for every traced point."""
+    return to_vehicle(view, line.mm)
 
 
 def by_station(view: str, line: Traced, stations) -> dict[str, list[float | None]]:
@@ -42,26 +47,33 @@ def by_station(view: str, line: Traced, stations) -> dict[str, list[float | None
     }
 
 
+def _ends(axis: str, values: np.ndarray) -> tuple[float, float]:
+    low, high = float(values.min()), float(values.max())
+    # A line may be drawn on the left half in one view and on the right half in the other.
+    return (-high, -low) if axis == "y" and low + high < 0 else (low, high)
+
+
 def conflicts(views: dict[str, list[Traced]], governs: dict[str, str]) -> list[dict]:
-    """Extents of the same line in two views that differ by more than their accuracies."""
-    extents = defaultdict(list)
+    """Lines whose ends lie at different places in two views, by more than their accuracies."""
+    ends = defaultdict(list)
     for view, lines in views.items():
         for line in lines:
             for axis, values in coordinates(view, line).items():
-                span = float(np.ptp(values))
-                extents[line.name, axis].append((view, span, line.accuracy_mm * math.sqrt(2)))
+                ends[line.name, axis].append((view, _ends(axis, values), line.accuracy_mm))
     found = []
-    for (name, axis), entries in sorted(extents.items()):
-        for i, (view, span, error) in enumerate(entries):
-            for other, size, slack in entries[i + 1 :]:
+    for (name, axis), entries in sorted(ends.items()):
+        for i, (view, here, error) in enumerate(entries):
+            for other, there, slack in entries[i + 1 :]:
                 allowed = math.hypot(error, slack)
-                if abs(span - size) > allowed:
+                off = [b - a for a, b in zip(here, there, strict=True)]
+                if max(map(abs, off)) > allowed:
                     found.append(
                         {
                             "line": name,
-                            "extent": axis,
-                            view: round(span, 1),
-                            other: round(size, 1),
+                            "axis": axis,
+                            view: [round(v, 1) for v in here],
+                            other: [round(v, 1) for v in there],
+                            "off_mm": [round(v, 1) for v in off],
                             "allowed_mm": round(allowed, 1),
                             "governing": governs.get(axis),
                         }

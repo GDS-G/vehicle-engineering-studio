@@ -50,6 +50,27 @@ def _line_record(view: DrawnView, line: Traced) -> dict:
     }
 
 
+def _unproven(record: dict, renders: list[compare.Render]) -> list[str]:
+    """Why the run proves less than a pass would say, although nothing failed."""
+    found = []
+    if not renders:
+        found.append("No render was compared")
+    compared = {c["view"] for c in record["comparison"]}
+    for render in renders:
+        if render.view not in compared:
+            found.append(f"{render.view}: no line was compared with the render")
+    for view, lines in record["views"].items():
+        for line in lines:
+            if line["state"] != "confirmed":
+                found.append(f"{view}: nobody has confirmed the line {line['line']}")
+            if line["accuracy_mm"] > compare.FAR_MM:
+                found.append(
+                    f"{view}: the line {line['line']} is only known to {line['accuracy_mm']} mm, "
+                    f"which cannot show {compare.FAR_MM:.0f} mm"
+                )
+    return found
+
+
 def run(sheet_path: Path, output: Path, renders: list[Path]) -> dict:
     """output must not exist. Lines that cannot be traced are reported, not left out silently."""
     for folder in (sheet_path.parent, output.parent):
@@ -72,6 +93,8 @@ def run(sheet_path: Path, output: Path, renders: list[Path]) -> dict:
         overlay(grey, lines, output / f"{view.view}.overlay.png")
         record["views"][view.view] = [_line_record(view, line) for line in lines]
     record["stretched"] = [note for v in sheet.views for note in v.stretch()]
+    checks = [v.second_length_check() for v in sheet.views]
+    record["second_lengths"] = [c for c in checks if c is not None]
     record["scale_conflicts"] = [c for v in sheet.views for c in v.scale_conflicts()]
     record["view_conflicts"] = combine.conflicts(traced, sheet.governs)
     record["comparison"], record["controls"] = [], []
@@ -96,6 +119,7 @@ def run(sheet_path: Path, output: Path, renders: list[Path]) -> dict:
     good = all(c["result"] == "pass" for c in checks) and not (
         record["refused"] or record["scale_conflicts"] or open_conflicts
     )
-    record["result"] = "pass" if good else "fail"
+    record["incomplete"] = _unproven(record, shown)
+    record["result"] = "fail" if not good else "incomplete" if record["incomplete"] else "pass"
     (output / "traced.json").write_text(json.dumps(record, indent=1) + "\n", "utf-8")
     return record

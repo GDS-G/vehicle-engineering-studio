@@ -169,8 +169,8 @@ def follow(grey: np.ndarray, mark: Mark) -> tuple[np.ndarray, float, float, floa
 def trace(grey: np.ndarray, view: DrawnView, mark: Mark) -> Traced:
     pixels, scatter, half_width, faint = follow(grey, mark)
     mm = np.array([view.to_mm(p) for p in pixels])
-    farthest = float(np.linalg.norm(mm, axis=1).max())
-    scale_error = math.sqrt(2) * MARK_ERROR_PX / view.scale.pixels * farthest
+    across, down = view.scale_errors(MARK_ERROR_PX)
+    scale_error = float(np.hypot(mm[:, 0] * across, mm[:, 1] * down).max())
     position = max(view.mm_per_pixel) * math.hypot(MARK_ERROR_PX, half_width, scatter)
     return Traced(
         name=mark.name,

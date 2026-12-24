@@ -134,14 +134,17 @@ def test_scale_turn_and_views():
         Sheet(schema_version="ves.tracing.v1", views=[sheet, sheet])
 
 
-def render(tmp_path, shift=0.0, bump=0.0, name="left"):
+def render(tmp_path, shift=0.0, bump=0.0, name="left", bumped=slice(150, 250), step=None):
     """A ves.view.v1 render of the invented shape at 1 mm per pixel, moved up by shift."""
     origin, size = (1050.0, 1500.0), (5000, 1700)
     edges = Image.new("L", size, 0)
-    line = to_px(CREASE + [0, shift], 1.0, origin)
+    line = CREASE + [0, shift]
+    if step is not None:  # A short stretch of the crease lies this much higher.
+        line[100:106, 1] += step
+    line = to_px(line, 1.0, origin)
     ImageDraw.Draw(edges).line([tuple(p - 0.5) for p in line], fill=85)
     shape = body_outline()
-    shape[150:250, 1] += bump
+    shape[bumped, 1] += bump
     shape = [tuple(p - 0.5) for p in to_px(shape, 1.0, origin)]
     mask = Image.new("L", size, 0)
     ImageDraw.Draw(mask).polygon(shape, fill=255)
@@ -180,10 +183,14 @@ def test_comparison_measures_the_distance_and_its_control_fails(tmp_path):
     assert off["result"] == "fail" and abs(off["median_mm"] - 25) < 1
     far = compare.measure(line, compare.load_render(render(tmp_path, shift=90)))
     assert far["result"] == "fail" and far["missing"] == 1 and far["median_mm"] is None
+    assert result["far"] == [] and len(far["far"]) == 1 and far["far"][0]["off_mm"] is None
     # A render without the line cannot satisfy the control either.
     assert (
         compare.control(line, compare.load_render(render(tmp_path, shift=90)))["result"] == "fail"
     )
+
+
+WAYS = ("drawing_to_render", "render_to_drawing")
 
 
 def test_outline_is_compared_both_ways(tmp_path):
@@ -195,6 +202,25 @@ def test_outline_is_compared_both_ways(tmp_path):
     assert good["result"] == "pass" and good["render_to_drawing"]["median_mm"] < 2
     bad = compare.outline(line, compare.load_render(render(tmp_path, bump=40)))
     assert bad["result"] == "fail" and bad["render_to_drawing"]["largest_mm"] > 30
+    assert good["drawing_to_render"]["far"] == good["render_to_drawing"]["far"] == []
+    # Too short to move the 95 % value, and still 80 mm off.
+    short = compare.load_render(render(tmp_path, bump=80, bumped=slice(170, 200)))
+    result = compare.outline(line, short)
+    assert max(result[k]["p95_mm"] for k in WAYS) <= result["limit_mm"]
+    assert result["result"] == "fail"
+    station = body_outline()[185, 0]
+    for way in WAYS:
+        (place,) = result[way]["far"]
+        assert abs(place["at"]["x"] - station) < 200 and 60 < place["off_mm"] < 85
+
+
+def test_short_stretch_of_a_line_that_is_far_off_fails_and_is_listed(tmp_path):
+    line = traced_crease()
+    for step in (25, 90):  # Measured there, and too far away to be measured.
+        result = compare.measure(line, compare.load_render(render(tmp_path, step=step)))
+        assert result["p95_mm"] <= result["limit_mm"] and result["missing"] <= 0.05
+        assert result["result"] == "fail" and result["far"]
+        assert all(abs(p["at"]["x"] - CREASE[103, 0]) < 60 for p in result["far"])
 
 
 def test_changed_or_mislabelled_render_is_refused(tmp_path):
@@ -220,7 +246,15 @@ def test_views_are_joined_by_station_and_conflicts_reported():
     assert combine.conflicts({"left": [line], "top": [line]}, {}) == []
     (conflict,) = combine.conflicts({"left": [line], "top": [short]}, {"x": "left"})
     assert conflict["governing"] == "left"
-    assert conflict["extent"] == "x" and conflict["left"] - conflict["top"] > 50
+    assert conflict["axis"] == "x" and max(map(abs, conflict["off_mm"])) > 50
+    # As long as before, but drawn from a wrong origin.
+    beside = type(line)(**(vars(line) | {"mm": line.mm + [120, 0]}))
+    (conflict,) = combine.conflicts({"left": [line], "top": [beside]}, {})
+    assert conflict["off_mm"] == pytest.approx([-120, -120], abs=0.2)
+    # The left half in one view and the right half in the other are the same line.
+    other = type(line)(**(vars(line) | {"mm": line.mm * [1, -1]}))
+    assert combine.conflicts({"top": [line], "underside": [line]}, {}) == []
+    assert combine.conflicts({"top": [line], "underside": [other]}, {}) == []
 
 
 def test_whole_sheet_with_overlay_and_comparison(tmp_path, monkeypatch):
@@ -247,6 +281,14 @@ def test_whole_sheet_with_overlay_and_comparison(tmp_path, monkeypatch):
     assert line["state"] == "confirmed" and set(line) >= {"x", "z", "accuracy_mm"}
     with Image.open(tmp_path / "one/left.overlay.png") as picture:
         assert picture.size == (SIZE[0] * 2, SIZE[1] * 2)
+    assert first["incomplete"] == []
+    # Nothing failed in these, but they prove nothing.
+    empty = report.run(sheet(), tmp_path / "empty", [render(tmp_path)])
+    assert empty["result"] == "incomplete" and "no line was compared" in empty["incomplete"][0]
+    alone = report.run(sheet(good), tmp_path / "alone", [])
+    assert alone["result"] == "incomplete" and alone["incomplete"] == ["No render was compared"]
+    unread = report.run(sheet(good | {"confirmed_by": None}), tmp_path / "p", [render(tmp_path)])
+    assert unread["result"] == "incomplete" and "nobody has confirmed" in unread["incomplete"][0]
     second = report.run(sheet(good, lost), tmp_path / "two", [])
     assert second["result"] == "fail" and "lost: nothing is drawn" in second["refused"][0]["reason"]
 
@@ -291,3 +333,39 @@ def test_governing_view_must_show_the_axis():
         sheet(y="left")
     with pytest.raises(ValueError, match="not in the sheet"):
         sheet(x="top")
+
+
+def test_lengths_down_the_drawing_need_points_and_not_arches():
+    for name in ("vertical_scale", "second_length"):
+        down = {"a": arch(ORIGIN), "b": (ORIGIN[0], ORIGIN[1] - 500), "length_mm": 1000}
+        with pytest.raises(ValueError, match="between wheel arches must run across"):
+            view(**{name: down})
+
+
+def test_accuracy_knows_the_error_of_both_scales_and_of_the_second_length():
+    grey = drawing([to_px(CREASE)])
+
+    def accuracy(**extra):
+        sheet = view(marks=[marked(to_px(CREASE)[::60])], **extra)
+        return trace(grey, sheet, sheet.marks[0]).accuracy_mm
+
+    plain = accuracy()
+    # Each end 0.7 pixels wrong, over 60 pixels: heights near 760 mm are then 18 mm off.
+    short = {"a": (0, 0), "b": (0, 60), "length_mm": 120}
+    assert accuracy(vertical_scale=short) > 760 * 1.4 / 60 > plain
+    # 0.9 % is no conflict yet, but it is known, so it must be stated: 22 mm at 2500 mm.
+    second = {"a": (0, 700), "b": (2300, 700), "length_mm": 4600 * 1.009}
+    assert accuracy(second_length=second) > 0.0088 * 2500
+    check = view(second_length=second).second_length_check()
+    assert check["off_mm"] == pytest.approx(-41.4, abs=0.1)
+    assert view(second_length=second).scale_conflicts() == []
+
+
+def test_drawing_with_16_bits_is_read_like_one_with_8(tmp_path):
+    grey = drawing([to_px(CREASE)])
+    path = tmp_path / "deep.png"
+    Image.fromarray(grey.astype(np.uint16) * 257).save(path)
+    with Image.open(path) as image:
+        assert image.mode.startswith("I")
+    read = compare.load_grey(path, hashlib.sha256(path.read_bytes()).hexdigest())
+    assert (read == grey).all()

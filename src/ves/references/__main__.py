@@ -32,7 +32,7 @@ def main() -> int:
         for view, lines in record["views"].items()
     }
     print(json.dumps(short, indent=1))
-    return 0 if record["result"] == "pass" else 1
+    return {"pass": 0, "fail": 1, "incomplete": 3}[record["result"]]
 
 
 if __name__ == "__main__":

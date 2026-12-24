@@ -116,10 +116,14 @@ class DrawnView(Contract):
         names = [m.name for m in self.marks]
         if len(names) != len(set(names)):
             raise ValueError("Line names must be unique within a view")
+        for length in (self.scale, self.vertical_scale, self.second_length):
+            # Marks along the top of an arch place its centre well across, but not down.
+            if length and any(isinstance(p, Circle) for p in (length.a, length.b)):
+                if self._share(length, 0) < 0.98:
+                    raise ValueError("A length between wheel arches must run across the drawing")
         if self.vertical_scale is not None:
             for length, axis, word in ((self.scale, 0, "across"), (self.vertical_scale, 1, "down")):
-                a, b = (self._level(p) for p in length.ends)
-                if abs(a[axis] - b[axis]) < 0.98 * length.pixels:
+                if self._share(length, axis) < 0.98:
                     raise ValueError(f"With two scales, one length must run {word} the drawing")
         return self
 
@@ -129,6 +133,36 @@ class DrawnView(Contract):
         across = self.scale.length_mm / self.scale.pixels
         down = self.vertical_scale
         return across, across if down is None else down.length_mm / down.pixels
+
+    def _share(self, length: KnownLength, axis: int) -> float:
+        """How much of a length runs across (0) or down (1) the drawing."""
+        a, b = (self._level(p) for p in length.ends)
+        return abs(a[axis] - b[axis]) / length.pixels
+
+    def scale_errors(self, mark_error_px: float) -> tuple[float, float]:
+        """Share by which lengths across and down may be wrong."""
+        errors = [
+            math.sqrt(2) * mark_error_px / length.pixels
+            for length in (self.scale, self.vertical_scale or self.scale)
+        ]
+        if (check := self.second_length_check()) is not None:
+            off = abs(check["measured_mm"] / check["stated_mm"] - 1)
+            for axis in (0, 1):
+                if self._share(self.second_length, axis) > 0.2:
+                    errors[axis] = max(errors[axis], off)
+        return errors[0], errors[1]
+
+    def second_length_check(self) -> dict | None:
+        if self.second_length is None:
+            return None
+        measured = math.dist(*(self.to_mm(p) for p in self.second_length.ends))
+        stated = self.second_length.length_mm
+        return {
+            "view": self.view,
+            "measured_mm": round(measured, 1),
+            "stated_mm": round(stated, 1),
+            "off_mm": round(measured - stated, 1),
+        }
 
     def _level(self, pixel) -> tuple[float, float]:
         turn = math.radians(self.turn_deg)
@@ -163,18 +197,13 @@ class DrawnView(Contract):
         ]
 
     def scale_conflicts(self) -> list[str]:
-        found = []
-        if self.second_length is not None:
-            length, stated = (
-                math.dist(*(self.to_mm(p) for p in self.second_length.ends)),
-                self.second_length.length_mm,
-            )
-            if abs(length / stated - 1) > SCALE_LIMIT:
-                found.append(
-                    f"{self.view}: the second known length measures {length:.1f} mm instead of "
-                    f"{stated:.1f} mm; the drawing may be in perspective or stretched"
-                )
-        return found
+        check = self.second_length_check()
+        if check is None or abs(check["off_mm"]) <= SCALE_LIMIT * check["stated_mm"]:
+            return []
+        return [
+            f"{self.view}: the second known length measures {check['measured_mm']:.1f} mm instead "
+            f"of {check['stated_mm']:.1f} mm; the drawing may be in perspective or stretched"
+        ]
 
 
 class Sheet(Contract):
