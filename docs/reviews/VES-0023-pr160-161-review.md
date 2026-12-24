@@ -18,3 +18,6 @@ Task VES-0023, independent Claude review. The reviewer shares a model with the a
   build reports the last two as conflicts. **C136-1 is closed.**
 - `outline.py` and its test now belong to VES-0036 only. PR 157 and PR 159 change none of the moved paths.
 - **Remark:** a graph node that depends on a tyre size needs version 1.5 too. The guide says so only for 1.4.
+
+**At `b24b2d200bebd059aae1fb754c035a9ba99e69c2`: PASS** once CI is green. This head only adds the merge of `main`, exactly as git makes it, and one
+checkpoint.

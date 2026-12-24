@@ -3,7 +3,7 @@
 Task VES-0023, independent Claude review. PR 157 (VES-0026), head `9350e0cc7933f0a5497a9c710a76f8c13d29b6bf`, base `claude/generators/parent`
 at `742be10`. The reviewer shares a model with the author. Owner acceptance is open. The car is invented.
 
-**Verdict at the first head: not passed** because of G157-1. **At `2edcd76`: not passed** because of G157-5.
+**Verdict at the first head: not passed** because of G157-1. **At `2edcd76`: not passed** because of G157-5. **At `bb62946`: PASS** once CI is green.
 
 **Findings**
 
@@ -40,3 +40,14 @@ give the right cut. A sensor hole or an outline off the body no longer takes the
 directions: 20 mm further back is named as 26 mm, and the same line gives no concern. Two cars were built.
 
 **Not covered:** the generator tests had not finished here; CI runs them.
+
+## Retest at `bb62946f4aebdd3780991ec3de58dc1ab2a1bfcf`
+
+**PASS** once CI is green. G157-5 and G157-6 are closed.
+
+- The car with the joined trunk was built again. No skin stays above the tail opening on the finished body, in the places from 100 to 555 mm beside the
+  centre, and the skin beside the opening is still there.
+- With the rear edge of the trunk bowed by up to 120 mm, to both sides or to one, the cut ends in front of the edge. With 200 mm the bar stays,
+  because it is longer than 250 mm there.
+- The hexagon and the openings with a notch, a hump or a deep slope keep the bar. The concern names the greatest length, 176 mm in the fixture.
+- 141 tests of the plan and the concerns pass here. The full set of 245 generator tests passed here at `2edcd76`.
