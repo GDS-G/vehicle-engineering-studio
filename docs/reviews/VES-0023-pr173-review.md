@@ -44,8 +44,8 @@ G173-1 to G173-3 are closed.
   wrong without a word, by 2.0 pixels sideways. X crossings: 6 of 180, worst 3.2. Where the other seam only begins there: 4 of 160, worst 2.6.
 - **G173-2:** at 6 pixels from paper the line is 0.2 pixels off. With 4 pixels clear it is still 1.7 off; the runbook names that zone.
 - **G173-3:** the runbook states a limit of about 12 pixels.
-- **New in this head:** closed outlines go to a faint edge at the mark. 900 older cases with seals only improve, but for one that is now named instead of
-  right. In 360 rough outlines with a faint edge or line beside them no right one became wrong without a word.
+- **New in this head:** closed outlines go to a faint edge at the mark. Of 600 older cases with seals 253 are right, 212 before, and none is wrong without
+  a word. In 360 rough outlines with a faint edge or line beside them no right one became wrong without a word.
 - 288 depth tests pass here.
 
 **New findings, not blocking**
@@ -53,3 +53,4 @@ G173-1 to G173-3 are closed.
 - **G173-4, medium, there before this pull request:** if the mark of a closed outline cuts a round corner far beyond `reach_px`, the outline follows the
   mark without a word. With two points for each corner of radius 53 to 106 it is up to 34 pixels off. The runbook asks for a point at every bend.
 - **G173-5, low:** at an X crossing a seam may end up to 10 pixels early without `short_ends`.
+- **G173-6, low:** with a seal all around and a mark shifted by 4 pixels, 8 of 48 outlines that were right before are now wrong, but named.
