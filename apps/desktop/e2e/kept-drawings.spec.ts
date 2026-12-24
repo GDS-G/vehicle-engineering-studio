@@ -201,3 +201,128 @@ test('a drawing whose file is gone is named, and can be loaded again', async ({ 
   const panel = await leftView(page);
   await expect(panel.getByRole('alert')).toContainText('The kept file of mine.png is gone or damaged. Load the drawing again.');
 });
+
+test('switching the AI off does not wait for an upload, and other windows say so', async ({ page, context }) => {
+  await project(page, 'Shut out');
+  await page.request.put(`${HOME}/v1/settings`, {
+    data: { keep_drawings: 'on_load', expected_version: (await (await page.request.get(`${HOME}/v1/settings`)).json()).version },
+  });
+  const panel = await leftView(page);
+  await panel.locator('input[type=file]').setInputFiles({ name: 'small.png', ...(await picture(page, '#102030')) });
+  await expect(panel).toContainText(KEPT);
+  const other = await context.newPage();
+  await other.goto(page.url());
+  const there = await leftView(other);
+  await expect(there).toContainText('Drawings stay on this computer.');
+  const choice = panel.getByRole('checkbox', { name: 'AI may see the drawings of this project' });
+  await choice.click();
+  await expect(choice).toBeChecked();
+  await expect(there).toContainText('Drawings leave this computer only when an AI reads them.');
+
+  // An upload that does not end.
+  let started = false;
+  let go = () => {};
+  const held = new Promise<void>((resolve) => (go = resolve));
+  await page.route('**/drawings/sha256:*', async (route) => {
+    started = true;
+    await held;
+    await route.continue();
+  });
+  await panel.locator('input[type=file]').setInputFiles({ name: 'large.png', ...(await picture(page, '#302010')) });
+  await expect.poll(() => started).toBe(true);
+  await choice.click();
+  await expect(choice).not.toBeChecked();
+  const id = page.url().split('/').pop();
+  expect((await (await page.request.get(`${HOME}/v1/projects/${id}/drawings`)).json()).ai_may_see).toBe(false);
+  await expect(panel.getByText('Keeping it with the project…')).toBeVisible();
+  await expect(there).toContainText('Drawings stay on this computer.');
+  go();
+  await expect(panel).toContainText(KEPT);
+  await expect(choice).not.toBeChecked();
+
+  // Without an answer the panel promises nothing.
+  await other.route('**/drawings', (route) => route.abort());
+  await expect(there).toContainText('Whether an AI may see the drawings could not be read just now.');
+  await expect(there).not.toContainText('Drawings stay on this computer.');
+});
+
+test('a lost first list can be read again, and a new file replaces nothing unasked', async ({ page }) => {
+  await project(page, 'Lost list');
+  const panel = await leftView(page);
+  await panel.locator('input[type=file]').setInputFiles({ name: 'one.png', ...(await picture(page, '#405060')) });
+  await expect(panel).toContainText(KEPT);
+  await page.route('**/drawings', (route) => route.abort());
+  await page.reload();
+  await leftView(page);
+  await expect(panel.getByRole('alert')).toContainText('The drawings that the project keeps could not be read.');
+  await page.unroute('**/drawings');
+  await panel.getByRole('button', { name: 'Try again' }).click();
+  await expect(panel.locator('.file')).toHaveText('one.png');
+  await expect(panel).toContainText(KEPT);
+
+  // The same, but a file is loaded first. No other window was here, so none is named.
+  await page.route('**/drawings', (route) => route.abort());
+  await page.reload();
+  await leftView(page);
+  await expect(panel.getByRole('alert')).toBeVisible();
+  await page.unroute('**/drawings');
+  await panel.locator('input[type=file]').setInputFiles({ name: 'two.png', ...(await picture(page, '#605040')) });
+  await expect(panel).toContainText(KEPT);
+  await expect(panel.getByRole('alert')).toHaveCount(0);
+  await expect(panel.getByRole('region', { name: 'Kept drawings' }).getByRole('listitem')).toHaveText(/one\.png/);
+});
+
+test('a drawing that another window deleted can be kept again', async ({ page }) => {
+  await project(page, 'Deleted there');
+  const panel = await leftView(page);
+  await panel.locator('input[type=file]').setInputFiles({ name: 'again.png', ...(await picture(page, '#708090')) });
+  await expect(panel).toContainText(KEPT);
+  await page.reload();
+  await leftView(page);
+  await expect(panel.locator('.file')).toHaveText('again.png');
+  const list = `${HOME}/v1/projects/${page.url().split('/').pop()}/drawings`;
+  const { drawings } = await (await page.request.get(list)).json();
+  expect((await page.request.delete(`${list}/${drawings[0].sha256}?in_use=true`)).ok()).toBe(true);
+  // The panel notices it, and does not say that it is kept.
+  await expect(panel).toContainText('Only in this window.');
+  await panel.getByRole('button', { name: 'Turn 90° left' }).click();
+  await expect(panel.getByRole('alert')).toContainText('was not kept');
+  await panel.getByRole('button', { name: 'Try again' }).click();
+  await expect(panel.getByRole('alert')).toContainText('Another window changed the drawing of this view');
+  await panel.getByRole('button', { name: 'Keep this one' }).click();
+  await expect(panel).toContainText(KEPT);
+  expect((await (await page.request.get(list)).json()).views[0]).toMatchObject({ view: 'left', sha256: drawings[0].sha256 });
+});
+
+test('the clean-up leaves a drawing that was used after the list was shown', async ({ page }) => {
+  await project(page, 'Clean-up');
+  const panel = await leftView(page);
+  await panel.locator('input[type=file]').setInputFiles({ name: 'old.png', ...(await picture(page, '#112233')) });
+  await expect(panel).toContainText(KEPT);
+  const id = page.url().split('/').pop();
+  // Only the service knows when a day has passed, so the answers say it here.
+  let state = 'unused';
+  await page.route(`**/projects/${id}/drawings`, async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    for (const d of json.drawings) d.state = state;
+    await route.fulfill({ response, json });
+  });
+  await page.route('**/v1/storage', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.projects.find((p: { project_id: string }) => p.project_id === id).drawings_unused = { count: 1, size_bytes: 700 };
+    json.drawings_unused = { count: 1, size_bytes: 700 };
+    await route.fulfill({ response, json });
+  });
+  let deletes = 0;
+  page.on('request', (r) => void (r.method() === 'DELETE' && deletes++));
+  await page.goto(`${HOME}/#/`);
+  await page.getByText('Settings and disk space').click();
+  await expect(page.getByRole('list', { name: 'Unused drawings' }).getByRole('listitem')).toHaveText(/old\.png/);
+  state = 'recent';
+  await page.getByRole('button', { name: 'Delete 1 drawing' }).click();
+  await page.getByRole('group', { name: 'Delete unused drawings' }).getByRole('button', { name: /^Delete/ }).click();
+  await expect(page.getByRole('list', { name: 'Unused drawings' })).toHaveCount(0);
+  expect(deletes).toBe(0);
+});

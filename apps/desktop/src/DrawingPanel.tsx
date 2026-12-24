@@ -88,8 +88,32 @@ export function NumberField({
   );
 }
 
+const READ_MS = 3000;
+
 export function DrawingPanel({ view, drawings, reading, task, onTask, onLoad, onChange, onRemove, kept, children }: Props) {
   const drawing = view && drawings[view];
+  // Another window may let an AI in, so what the panel says about it is read again while it is open.
+  const { reload, list } = kept;
+  const known = list !== null;
+  useEffect(() => {
+    if (!known) return;
+    let live = true;
+    let timer = 0;
+    const read = async () => {
+      window.clearTimeout(timer);
+      await reload().catch(() => {}); // The panel says it.
+      window.clearTimeout(timer); // Of another read that ended meanwhile.
+      if (live) timer = window.setTimeout(read, READ_MS);
+    };
+    const now = () => void read();
+    now();
+    window.addEventListener('focus', now);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', now);
+    };
+  }, [known, reload]);
   return (
     <aside className="drawing panel" aria-label="Drawing">
       <header>
@@ -125,10 +149,12 @@ export function DrawingPanel({ view, drawings, reading, task, onTask, onLoad, on
         </fieldset>
         {kept.list && task !== 'outline' && <KeptDrawings view={view} kept={kept} busy={reading} />}
         <p className="hint">
-          {kept.list?.ai_may_see
-            ? 'Drawings leave this computer only when an AI reads them.'
-            : 'Drawings stay on this computer.'}
-          {(!kept.list || kept.unsuitable) && ' This project does not keep them, so load them again each time you open it.'}
+          {kept.lost
+            ? 'Whether an AI may see the drawings could not be read just now.'
+            : kept.list?.ai_may_see
+              ? 'Drawings leave this computer only when an AI reads them.'
+              : (kept.list || kept.none) && 'Drawings stay on this computer.'}
+          {(kept.none || kept.unsuitable) && ' This project does not keep them, so load them again each time you open it.'}
         </p>
       </div>
     </aside>
@@ -138,7 +164,7 @@ export function DrawingPanel({ view, drawings, reading, task, onTask, onLoad, on
 /** Whether the project keeps the drawing in this view, and what to do if not. */
 function KeepLine({ view, drawing, kept }: { view: FixedView; drawing?: Drawing; kept: Kept }) {
   const state = kept.states[view];
-  if (!kept.list) return null;
+  if (!kept.list && !kept.lost) return null;
   if (state?.step === 'busy') return <p className="hint" role="status">Keeping it with the project…</p>;
   if (state?.step === 'changed') {
     return (
@@ -156,6 +182,14 @@ function KeepLine({ view, drawing, kept }: { view: FixedView; drawing?: Drawing;
         {!state.final && (
           <button onClick={() => void (drawing ? kept.keep(view, drawing) : kept.takeSaved(view))}>Try again</button>
         )}
+      </div>
+    );
+  }
+  if (!kept.list) {
+    return (
+      <div role="alert">
+        <p className="form-error">The drawings that the project keeps could not be read. {kept.lost}</p>
+        <button onClick={() => void kept.start()}>Try again</button>
       </div>
     );
   }

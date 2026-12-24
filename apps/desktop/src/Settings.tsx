@@ -65,6 +65,9 @@ export function Settings() {
     let wrong = '';
     for (const { projectId, sha256 } of unused) {
       try {
+        // Somebody may have used it since the list was shown.
+        const now = (await api.drawings(projectId)).drawings.find((d) => d.sha256 === sha256);
+        if (now?.state !== 'unused') continue;
         await api.deleteDrawing(projectId, sha256);
       } catch (e) {
         const { status, code, message } = e as ApiError;
