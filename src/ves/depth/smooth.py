@@ -29,6 +29,9 @@ THICK = 3.0  # Pixels; what lies nearer is the other side of a drawn line.
 SURE = 1.0  # Pixels that a second edge lies nearer to the mark on average, to count instead.
 WHOLE = 0.8  # Share of the course that must lie on an edge to lay a swerve back.
 SHARE = 0.25  # Of the whole change of brightness, that lies at the smooth course itself.
+REACH = 10.0  # Pixels from the line within which an edge at the mark is looked for.
+CLOSE = 0.25  # What each pixel from the mark costs, against an edge of 1.
+STEADY = 0.6  # What a move of one pixel from one point to the next costs there.
 LEAST = 24  # Points; a shorter piece cannot tell a swerve from its shape.
 
 
@@ -51,7 +54,79 @@ def steady_ring(edges: Edges, place: Place, marked: np.ndarray) -> Place:
         for first, swerve in found:
             if not lap or lap <= first < len(piece) - lap:
                 swerves.append(swerve)
-    return replace(place, points=np.vstack(lines), swerves=tuple(swerves))
+    place = replace(place, points=np.vstack(lines), swerves=tuple(swerves))
+    moved = to_mark(edges, place, marked, THICK)
+    if moved is place:
+        return place
+    # The ends of a stretch once more, now that the directions across the line are right.
+    return replace(to_mark(edges, moved, marked, THICK / 3), swerves=moved.swerves)
+
+
+def to_mark(edges: Edges, place: Place, marked: np.ndarray, least: float) -> Place:
+    """The outline with stretches moved to an edge that runs along the mark, however faint it is.
+
+    A far stronger edge beside a faint one draws the line over to it, and back again where it ends.
+    A stretch moves only if it then turns to and fro less: a rough mark that cuts a curve may
+    come near to another edge as well.
+    """
+    ring = resample(place.points, True, STEP)
+    out, size = outward(ring), len(ring)
+    line = resample(marked, True, STEP / 3)
+    near = line[spatial.cKDTree(line).query(ring)[1]]
+    mark = ndimage.gaussian_filter1d(((near - ring) * out).sum(axis=1), 2, mode="wrap")
+    offsets = np.arange(-REACH, REACH + 0.1, 0.25)
+    grid = ring + offsets[:, None, None] * out
+    where = [grid[..., 1], grid[..., 0]]
+    seen = ndimage.map_coordinates(edges.picture, where, order=1, mode="nearest")
+    seen = ndimage.gaussian_filter(seen, (2, 3), mode=("nearest", "wrap"))
+    slope = abs(np.gradient(seen, 0.25, axis=0))
+    top = (slope >= ndimage.maximum_filter1d(slope, 5, axis=0)) & (slope > edges.unlike / 4)
+    top = ndimage.maximum_filter1d(top.astype(float), 5, axis=0)  # Half a pixel beside it too.
+    cost = CLOSE * np.minimum(abs(offsets[:, None] - mark), 6) - top
+    chosen = cheapest(cost, STEADY * (offsets[:, None] - offsets) ** 2)
+    off, edge = offsets[chosen], top[chosen, np.arange(size)]
+    soft = ndimage.gaussian_filter1d(off, 1.5, mode="wrap")[:, None] * out
+    runs, count = ndimage.label(np.tile(abs(off) >= 0.5, 3))
+    points, found, gone = ring.copy(), [], np.zeros(size, bool)
+    for (run,) in ndimage.find_objects(runs, count):
+        if not size <= run.start < 2 * size or run.stop - run.start < 8:
+            continue
+        at = np.arange(run.start, run.stop) % size
+        far = at[abs(off[at]) >= 0.75 * least]
+        if abs(off[at]).max() < least or edge[at].mean() < WHOLE:
+            continue
+        if abs(off[far] - mark[far]).mean() + SURE > abs(mark[far]).mean():
+            continue
+        wide = np.arange(run.start - 4, run.stop + 4) % size
+        around = np.arange(run.start - 12, run.start - 12 + min(len(at) + 24, size)) % size
+        trial = ring.copy()
+        trial[wide] += soft[wide]
+        if to_and_fro(trial[around]) >= to_and_fro(ring[around]):
+            continue
+        points[wide], gone[at] = trial[wide], True
+        k = at[abs(off[at]).argmax()]
+        found.append(Swerve(trial[at[[0, -1]]], float(abs(off[k])), True, ring[k]))
+    if not found:
+        return place
+    # What was said about the line where it no longer runs is void.
+    void = spatial.cKDTree(ring[gone])
+    kept = [s for s in place.swerves if s.straightened or void.query(s.farthest)[0] > THICK]
+    return replace(place, points=resample(points, True, STEP), swerves=(*kept, *found))
+
+
+def cheapest(cost: np.ndarray, jump: np.ndarray) -> np.ndarray:
+    """The row chosen for each column on the way round a ring that costs least."""
+    count = cost.shape[1]
+    cost = np.concatenate([cost, cost], axis=1)  # Twice round, so that the ends meet.
+    total, back = cost[:, 0], []
+    for column in cost.T[1:]:
+        ways = total + jump
+        back.append(ways.argmin(axis=1))
+        total = ways.min(axis=1) + column
+    path = [int(total.argmin())]
+    for step in reversed(back):
+        path.append(int(step[path[-1]]))
+    return np.roll(np.array(path[::-1])[count // 2 : count // 2 + count], count // 2)
 
 
 def pieces(ring: np.ndarray) -> list[tuple[np.ndarray, int]]:
@@ -94,19 +169,8 @@ def closely(edges: Edges, ring: np.ndarray) -> np.ndarray:
     strength = edges.strength(grid, wide)
     peak = strength / np.maximum(ndimage.maximum_filter1d(strength, 5, axis=0), 1e-9)
     cost = PULL * (offsets[:, None] / DENSE) ** 2 - edges.at(grid, wide) * peak**2
-    jump = JUMP * (offsets[:, None] - offsets) ** 2
-    count = len(ring)
-    cost = np.concatenate([cost, cost], axis=1)  # Twice round, so that the ends meet.
-    total, back = cost[:, 0], []
-    for column in cost.T[1:]:
-        ways = total + jump
-        back.append(ways.argmin(axis=1))
-        total = ways.min(axis=1) + column
-    path = [int(total.argmin())]
-    for step in reversed(back):
-        path.append(int(step[path[-1]]))
-    chosen = np.array(path[::-1])[count // 2 : count // 2 + count]
-    return ring + offsets[np.roll(chosen, count // 2)][:, None] * across
+    chosen = cheapest(cost, JUMP * (offsets[:, None] - offsets) ** 2)
+    return ring + offsets[chosen][:, None] * across
 
 
 def off_seals(
@@ -130,7 +194,9 @@ def off_seals(
         other = ring + way * away * beside[:, None] * out
         # Marks that lie beside the outline here and there do so on both sides of it.
         nearer = abs(aside(other, marked)) + SURE < abs(aside(ring, marked))
-        return (other if nearer else ring), [Swerve(ring[[0, size // 2]], away, nearer)]
+        return (other if nearer else ring), [
+            Swerve(ring[[0, size // 2]], away, nearer, ring[np.argmax(far * beside)])
+        ]
     beside, far = second_edge(edges, ring, out)
     beyond = (ring + 10 * out).T[::-1]
     paper = ndimage.map_coordinates(edges.picture, beyond, order=1, mode="nearest")
@@ -147,7 +213,7 @@ def off_seals(
         new[at] = ring[at] + ndimage.median_filter(far[at], 9)[:, None] * out[at]
         around = np.arange(run.start - 12, run.stop + 12) % size
         better = to_and_fro(new[around]) < to_and_fro(ring[around])
-        swerve = Swerve(new[at][[0, -1]], away, better)
+        swerve = Swerve(new[at][[0, -1]], away, better, ring[at[far[at].argmax()]])
         if better:
             moved[at] = new[at]
             found.append(swerve)
@@ -234,8 +300,8 @@ def steady_piece(edges: Edges, line: np.ndarray) -> tuple[np.ndarray, list[tuple
                 or shade_ends(edges, course[run], line[run])
             )
             if away > edges.reported or not there:
-                ends = course[[run.start, run.stop - 1]]
-                found.append((run.start, Swerve(ends, away, there)))
+                ends, k = course[[run.start, run.stop - 1]], run.start + int(off[run].argmax())
+                found.append((run.start, Swerve(ends, away, there, line[k])))
             if there:
                 flat[run] = course[run]
         same = off <= 0.75  # No more than the wobble of an edge.

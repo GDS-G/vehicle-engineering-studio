@@ -147,7 +147,9 @@ def snap_open(edges: Edges, points: np.ndarray, reach: float, upright: bool, wan
             line = np.column_stack([whole, rise(whole)])
         if not upright:
             return replace(place, points=line)
-        swerves = tuple(replace(s, ends=s.ends[:, ::-1]) for s in place.swerves)
+        swerves = tuple(
+            replace(s, ends=s.ends[:, ::-1], farthest=s.farthest[::-1]) for s in place.swerves
+        )
         return replace(place, points=line[:, ::-1], swerves=swerves)
 
     return Snap(
@@ -474,6 +476,7 @@ def swerves(found: Place | None, place, scale: float) -> list[result.Swerve]:
             ends=[tuple(p) for p in place(s.ends).tolist()],
             away_mm=s.away * scale,
             straightened=s.straightened,
+            farthest=None if s.farthest is None else place(s.farthest[None])[0].tolist(),
         )
         for s in (found.swerves if found else ())
     ]

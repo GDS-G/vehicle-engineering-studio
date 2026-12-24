@@ -200,6 +200,14 @@ class Swerve(Contract):
     # True: another edge lies on the smooth course, so the line was laid there. False: it was left
     # as found, because only the edge aside is there. Look at the picture either way.
     straightened: bool
+    farthest: tuple[Coordinate, Coordinate] | None = None  # Where it is `away_mm` away.
+
+
+class ShortEnd(Contract):
+    """An end of a seam that is seen less far than it was marked."""
+
+    at: tuple[Coordinate, Coordinate]
+    missing_mm: Size  # From there to the marked end, along the line.
 
 
 class StepSurface(Contract):
@@ -360,6 +368,7 @@ class Seam(Contract):
     hidden: list[Annotated[list[tuple[Coordinate, Coordinate]], Field(min_length=2, max_length=2)]]
     others_mm: list[Size]  # How far away other lines within reach lie.
     swerves: list[Swerve]
+    short_ends: list[ShortEnd] = []
 
 
 class Concern(Contract):
@@ -396,6 +405,8 @@ class Concern(Contract):
         "corner",
         # A stretch of a seam is not seen, as behind a handle. The line was drawn on smoothly.
         "hidden",
+        # A seam is not seen up to its marked end.
+        "short_end",
     ]  # fmt: skip
     # For an unknown depth or distance: between which project coordinates it can lie at all.
     possible_mm: Range | None = None
