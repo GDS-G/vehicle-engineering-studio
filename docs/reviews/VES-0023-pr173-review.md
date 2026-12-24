@@ -3,7 +3,8 @@
 Task VES-0023, independent Claude review. PR 173, head `c83575b6eb1b539740372c1b1056f70e9c330551`, base `claude/generators/parent`.
 The reviewer shares a model with the author. Owner acceptance is open. All shapes are invented.
 
-**Verdict at the first head: not passed** because of G173-1. **At `bd7f116`: PASS** once CI is green.
+**Verdict: not passed.** At the first head because of G173-1. At `bd7f116` G173-1 to G173-3 are closed, but G173-6 blocks it. A pass that this report gave
+for a short time is withdrawn.
 
 The reviewer drew its own seams (panel 0.6, seam 0.2, blur 0.7 pixels, noise 0.01) and marked them roughly, with `reach_px` 6.
 
@@ -48,9 +49,14 @@ G173-1 to G173-3 are closed.
   a word. In 360 rough outlines with a faint edge or line beside them no right one became wrong without a word.
 - 288 depth tests pass here.
 
-**New findings, not blocking**
+**New findings**
 
-- **G173-4, medium, there before this pull request:** if the mark of a closed outline cuts a round corner far beyond `reach_px`, the outline follows the
-  mark without a word. With two points for each corner of radius 53 to 106 it is up to 34 pixels off. The runbook asks for a point at every bend.
+- **G173-6, medium, blocks this head:** the new step `to_mark` draws closed outlines away from a right edge. With a dark seal all around and a mark shifted
+  by 4 pixels, 8 of 48 outlines that were right before are now wrong. Each is named as a swerve, so none is silent. In a trial of the lead a rough mark
+  with a fainter line running beside the outline had the same effect, and the result left the 10 mm goal. The reviewer first rated this low and passed the
+  head; that was wrong, because it makes right results worse. A fainter line 3 to 5 pixels outside with a mark that is rough by 3 pixels alone does not
+  show it: 450 invented outlines, all within 1.7 pixels, before and after the change.
+- **G173-4, medium, there before this pull request, not blocking:** if the mark of a closed outline cuts a round corner far beyond `reach_px`, the outline
+  follows the mark without a word. With two points for each corner of radius 53 to 106 it is up to 34 pixels off. The runbook asks for a point at every
+  bend.
 - **G173-5, low:** at an X crossing a seam may end up to 10 pixels early without `short_ends`.
-- **G173-6, low:** with a seal all around and a mark shifted by 4 pixels, 8 of 48 outlines that were right before are now wrong, but named.
