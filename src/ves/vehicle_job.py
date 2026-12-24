@@ -71,7 +71,7 @@ def check(project: Snapshot, folder: Path, plan: bool = False) -> VehicleCheck:
     return VehicleCheck(
         revision=project.revision,
         buildable=found.buildable,
-        complete=plan,
+        complete=found.assumptions_complete,
         unsuitable_folder=unsuitable,
         **{name: [item.model_dump() for item in getattr(found, name)] for name in lists},
     )
