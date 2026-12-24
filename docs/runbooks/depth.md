@@ -112,7 +112,7 @@ the pictures may disagree.
 
 The grids and check pictures contain the art, so they are as private as the art.
 
-### Steps in side and end views
+### Steps in side, end and top views
 
 `steps` measure lines where the surface steps in or out, such as door frames, sills and rockers. They
 may stand beside `marks` or alone. The rules for marks above hold here too.
@@ -152,6 +152,38 @@ may stand beside `marks` or alone. The rules for marks above hold here too.
 unevenly lit, as in a scan or a strongly compressed file. `border` means that the vehicle reaches the edge of its picture or
 box. In both cases the size of the vehicle may be wrong in that picture, and with it every distance: do
 not use the numbers before the picture is cleaned or the box is made larger.
+
+#### Outlines in the top view: hood, trunk lid, roof opening
+
+A step with `"view": "top"` is a closed outline seen from above. The top view is only a guide. Where the
+front view shows how far the outline reaches to the sides, or a side view how far forward and back, those places count.
+
+```json
+{"name": "hood", "view": "top", "means": "gap around the hood", "source": "Marked by an AI",
+ "outline": [[437, 112], [612, 112], [612, 408], [437, 408]],
+ "ends": [{"side": "left", "view": "front", "points": [[411, 300], [411, 345]]},
+          {"side": "right", "view": "front", "points": [[111, 300], [111, 345]]},
+          {"side": "ahead", "view": "left", "points": [[112, 310], [112, 355]]},
+          {"side": "behind", "view": "left", "points": [[287, 270], [287, 315]]}],
+ "depths": [{"side": "inside", "view": "left", "points": [[108, 316], [170, 300], [292, 285]]},
+            {"side": "inside", "view": "front", "points": [[113, 300], [260, 286], [409, 300]]}]}
+```
+
+- `ends` are lines that run up: `left` and `right` of the vehicle in `front` or `rear`, `ahead` and `behind` in `left` or
+  `right`. Mark the piece where the outline reaches farthest, because the outermost point of the line counts.
+- The outline is stretched evenly between its two ends. An end without a line stays where the top view has it, and is
+  in `concerns` as `unchecked`.
+- In the result `place_mm` is what counts and `shown_mm` what the top view says. `conflict` says that they differ by more
+  than their errors. The place of the other view was used all the same.
+- `depths` are heights here. Give **both**: the upper edge of the panel in a side view, and in the front or rear view a
+  line on the panel from side to side, such as its rear edge. `lines` then holds the outline in three directions.
+- The height comes from the side view, the end view only says how much lower the panel is at its sides. The tool takes
+  that crown to be the same along the whole panel; `errors_mm` allows for some difference.
+- With one of the two alone the height is that of one place only: `outermost`.
+- In a side view that looks down, give `depth_mm` with a depth line only if you are sure where that edge lies across the
+  vehicle. A nearly flat panel shows its far side there, not its middle.
+- `outside` stays in `concerns` as `unknown_depth` until something shows the height around the panel.
+- An open line in the top view is a seam or a ridge.
 
 #### Side views that look slightly down
 

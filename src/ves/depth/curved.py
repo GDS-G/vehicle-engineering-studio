@@ -23,24 +23,33 @@ def join(view: str, closed: bool, outline, surfaces, fitted, slack: dict) -> lis
     if not outline:
         return []
     axis, sign = FRAMES[view][2]
-    flat, _ = FRAMES[view][0]
+    flat, up = (number for number, _ in FRAMES[view][:2])
+    level = view == "top"
     spots, found = spread(np.array(outline, float), closed), []
     for side in dict.fromkeys(s.side for s in surfaces):
         edges = [
             s
             for s in surfaces
-            if s.side == side and s.open is None and s.outermost and s.between is None
+            if s.side == side
+            and s.open is None
+            and s.between is None
+            # An end view shows the roof above a hood, so there the line lies within the vehicle.
+            and (s.outermost or (level and s.along == "y"))
         ]
-        pairs = [(a, b) for a in edges for b in edges if a.along == "z" and b.along != "z"]
+        rises = "xyz"[up]
+        pairs = [(a, b) for a in edges for b in edges if a.along == rises and b.along != rises]
         if not pairs:
             continue
         first, second = min(pairs, key=lambda pair: sum(s.error_mm for s in pair))
         falls, errors, tips = [], [], []
         for edge, places in ((first, spots[:, 1]), (second, spots[:, 0])):
-            fitting = fitted[edge.view].fitted
-            which = next(i for i, a in enumerate(fitting.axes) if a.number == axis)
-            tip = max(sign * v for v in fitting.axes[which].move(fitting.size[which]))
             along, depth = np.array(edge.profile).T
+            if level:  # The panel is not the highest place of the vehicle, so only its own counts.
+                tip = depth.max()
+            else:
+                fitting = fitted[edge.view].fitted
+                which = next(i for i, a in enumerate(fitting.axes) if a.number == axis)
+                tip = max(sign * v for v in fitting.axes[which].move(fitting.size[which]))
             fall = tip - sign * np.interp(places, along, depth)
             room = slack[edge.view]
             missing = (places < along[0] - room) | (places > along[-1] + room)
@@ -52,12 +61,13 @@ def join(view: str, closed: bool, outline, surfaces, fitted, slack: dict) -> lis
         known = np.isfinite(falls[0] + falls[1])
         if not known.any():
             continue
-        depth = sign * (tips[0] - falls[0] - falls[1])
+        # Of a panel seen from above the side view gives the height, the end view only the crown.
+        depth = sign * (tips[int(level)] - falls[0] - falls[1])
         # A corner like that of a box lies farther out by the smaller fall, a round one farther in.
         doubt = np.minimum(*falls) / 2
         error = np.sqrt(np.square(errors).sum() + doubt**2)
         points = np.empty((len(spots), 3))
-        points[:, axis], points[:, flat], points[:, 2] = depth, spots[:, 0], spots[:, 1]
+        points[:, axis], points[:, flat], points[:, up] = depth, spots[:, 0], spots[:, 1]
         found.append(
             result.StepLine(
                 side=side,

@@ -319,6 +319,15 @@ on both sides, and the average distance to the mark decides between the two. The
 is rough, but errs to both sides. The outline is named in any case. Of 144 invented cases none is wrong without
 a word; with the mark on the edge none is wrong, with a mark 3 pixels too far out about half still are.
 
+### Outlines in the top view
+
+A hood or a trunk lid shows its shape only from above, but the top view of generated art is the least exact one. So the
+outline takes its shape from there and its ends from the front and the side view, evenly stretched between them, and every
+difference beyond the errors is named. The height is the upper edge in the side view minus the crown that a line across the
+panel shows in an end view. Taking the higher of the two views instead would lift the edges of the panel.
+Of 199 invented hoods, drawn up to several centimetres off in the top view, half of them with a side view that looks
+3.5 degrees down, all ends were within 6 mm. Heights were within 8 mm in straight views with an even crown, and otherwise at least 97 % of the points were within twice their stated error. In 3 cases the line across the panel was not clear, which was named.
+
 ### Cut corners, and which edge is meant
 
 No rule for a faint edge served both a lamp and a door on real art: what the lamp needs took the door off its

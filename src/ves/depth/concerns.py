@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from .plan import ENDS
 from .result import Concern, DepthPoints
 from .views import FRAMES
 
@@ -18,6 +19,8 @@ def find_concerns(points: DepthPoints, marks, steps, ridges, fitted, seams=()) -
 
     def possible(axis):
         """Within the vehicle, along an axis that no picture settles."""
+        if axis == 2:
+            return points.sizes.z
         written = (points.sizes.x, points.sizes.y)[axis]
         top = fitted["top"].fitted
         return written or tuple(sorted(float(v) for v in top.axes[axis].move(top.size[axis])))
@@ -159,6 +162,26 @@ def find_concerns(points: DepthPoints, marks, steps, ridges, fitted, seams=()) -
     for step, result in zip(steps, points.steps, strict=True):
         if result.outline and (reason := suspected(step.view)):
             add(step.name, "step", step.view, step.outline, reason)
+        if step.view != "top":
+            continue
+        for line, end in zip(step.ends, result.ends, strict=True):
+            if not end.open:
+                continue
+            reason = end.status if end.open == "unmeasured" else end.open
+            counts = (end.view, end.place_mm) if end.open == "conflict" else None
+            add(
+                step.name, "step", line.view, line.points, reason, line.side, counts,
+                shown=end.shown_mm if counts else None,
+            )  # fmt: skip
+        if result.outline and not step.ends:  # The top view is only a guide.
+            add(step.name, "step", "top", step.outline, "unchecked")
+        elif result.outline:
+            for side in ENDS:
+                if side not in {end.side for end in step.ends}:
+                    add(step.name, "step", "top", step.outline, "unchecked", side)
+        for line, surface in zip(step.depths, result.surfaces, strict=True):
+            if surface.open is None and not surface.second_to and (why := suspected(line.view)):
+                add(step.name, "step", line.view, line.points, why, line.side)
     for kind, mark, result in single:
         if result.line and (reason := suspected(mark.view)):
             add(mark.name, kind, mark.view, mark.points, reason)
@@ -170,9 +193,14 @@ def find_concerns(points: DepthPoints, marks, steps, ridges, fitted, seams=()) -
             if off > STRETCHED:
                 add(mark.name, "mark", view, spots[view], "stretched", off=off, way=way)
     for step, result in zip(steps, points.steps, strict=True):
-        if (off := result.stretch_mm or 0) > STRETCHED:
-            way = result.plane[0]
-            add(step.name, "step", step.view, step.outline, "stretched", off=off, way=way)
+        for i, way in enumerate(result.plane):
+            settled = {end.side for end in result.ends if end.open in (None, "conflict")}
+            if {side for side, (axis, _) in ENDS.items() if "xyz"[axis] == way} <= settled:
+                continue
+            places = [p[i] for p in result.outline]
+            off = fitted[step.view].stretch("xyz".index(way), places) if places else 0
+            if off > STRETCHED:
+                add(step.name, "step", step.view, step.outline, "stretched", off=off, way=way)
         for line, surface in zip(step.depths, result.surfaces, strict=True):
             off, way = surface.stretch_mm or 0, result.depth_axis
             alone = surface.second_to is None or surface.alone is None or surface.alone > LITTLE
@@ -187,7 +215,11 @@ def find_concerns(points: DepthPoints, marks, steps, ridges, fitted, seams=()) -
             for drawn, surface in zip(step.depths, result.surfaces, strict=True):
                 if surface not in known or surface.outermost:
                     continue
-                mixed = any(s.outermost and s.along != surface.along for s in known)
+                if step.view == "top" and surface.along == "y":
+                    continue  # An end view may show the roof above it.
+                mixed = step.view == "top" or any(
+                    s.outermost and s.along != surface.along for s in known
+                )
                 if mixed or (end and surface.beside_paper):
                     add(step.name, "step", drawn.view, drawn.points, "inner", side)
             line = next((found for found in result.lines if found.side == side), None)
@@ -196,9 +228,9 @@ def find_concerns(points: DepthPoints, marks, steps, ridges, fitted, seams=()) -
             if (
                 not (line and line.covers > 1 - LITTLE)
                 and known
-                and all(s.outermost for s in known)
+                and (step.view == "top" or all(s.outermost for s in known))
             ):
-                if step.view in ("front", "rear"):  # The sides of a vehicle are far flatter.
+                if step.view in ("front", "rear", "top"):  # The sides of a vehicle are far flatter.
                     add(step.name, "step", step.view, step.outline, "outermost", side)
     for kind, mark, result in single:
         for i, way in enumerate(result.plane):
