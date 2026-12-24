@@ -3,7 +3,7 @@
 Task VES-0023, independent Claude review. PR 139 (VES-0037), head `a49856dda189c97cb9d8e108f8218e6dc4dcfb90`, compared with `dfe24b5`.
 The reviewer shares a model with the author. Owner acceptance is open.
 
-**Verdict: not passed.** D139-1 and D139-2 should be fixed first. All pictures here are invented.
+**Verdict at the first head: not passed.** The retest below passes. All pictures here are invented.
 
 **Findings**
 
@@ -27,3 +27,13 @@ The reviewer shares a model with the author. Owner acceptance is open.
 - The three changed ridge tests are right. All 139 depth tests pass here.
 
 **Not covered:** real drawings.
+
+## Retest at `718847477e7a8d6b78fa047cc0f9cdc7daeee930`
+
+**Verdict: PASS** once CI is green. D139-1 to D139-3 are closed.
+
+- D139-1: the same request peaks at 3.1 GB instead of 9.8 GB, in 74 s. Two pictures of 5000 x 2500 pixels that ended with a `MemoryError` take 7 to
+  9 s and no memory beyond the step before.
+- D139-2: a stated 0 ± 2, 0 ± 5 and 0 ± 15 degrees lists all five settled heights as unchecked and suggests nothing.
+- D139-3: both side views are joined before the best five are taken. The new test covers it.
+- The 60 marks list the same edges as before. The five scenes give the same result with and without suggestions. 142 depth tests pass here.
