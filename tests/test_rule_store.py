@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
+import ves.rule_store
 from ves.api import create_app
 from ves.backup import create_backup, restore_backup
 from ves.buildrules.book import accepted
@@ -249,6 +250,102 @@ def test_a_row_with_the_data_of_another_is_unreadable(store):
     first = "(SELECT data FROM build_rules WHERE version=1)"
     run_sql(store, f"UPDATE build_rules SET data={first} WHERE version=2")
     assert own(store) == [] and store.rules().unreadable == ["rule L1"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "version=0",
+        "version=-1",
+        "version=7",
+        "version='x'",
+        "kind='rulf'",
+        "kind=CAST(X'ff' AS TEXT)",
+        "id='M1'",
+        "id='l1'",
+        "id='L2'",
+        "id='M1',data='{'",
+        "kind='deviation',data='{'",
+    ],
+)
+def test_a_damaged_key_never_brings_back_what_was_withdrawn(store, change):
+    pid = vehicle(store)
+    propose(store, "a", by="person")
+    store.withdraw("L1", seen(1, "no"))
+    done = accept(store, pid)
+    store.settle(pid, done.deviation_id, seen(1, "off", SettleDeviation, state="withdrawn"))
+    run_sql(store, f"UPDATE build_rules SET {change} WHERE kind='rule' AND version=2")
+    assert own(store) == [] and "rule L1" in store.rules().unreadable
+    if "kind" not in change:
+        kind = change.replace("'M1'", "'L1'").replace("'l1'", "'L9'")
+        run_sql(store, f"UPDATE build_rules SET {kind} WHERE kind='deviation' AND version=2")
+        assert accepted(store.book(), done.vehicle) == []
+        assert f"deviation {done.deviation_id}" in store.deviations(pid).unreadable
+
+
+def test_a_row_that_took_the_place_of_another_is_noticed(store):
+    for key in "ab":
+        rule = propose(store, key, by="person")
+        store.withdraw(rule.rule_id, seen(1, f"no {key}"))
+    run_sql(store, "UPDATE build_rules SET id='L9' WHERE id='L2' AND version=1")
+    run_sql(store, "UPDATE build_rules SET id='L2',version=1 WHERE id='L1' AND version=2")
+    assert own(store) == [] and "rule L1" in store.rules().unreadable
+
+
+def test_damage_of_an_unknown_kind_is_named_in_both_lists(store):
+    pid = vehicle(store)
+    propose(store)
+    run_sql(store, "UPDATE build_rules SET kind='rulf',data='{',request='{'")
+    assert store.rules().unreadable == store.deviations(pid).unreadable == ["rulf L1"]
+
+
+def test_a_number_that_only_the_data_names_is_not_used_again(store):
+    propose(store, "a")
+    run_sql(store, "UPDATE build_rules SET id='M1'")
+    assert propose(store, "b").rule_id == "L2"
+
+
+def test_a_damaged_deviation_cannot_be_accepted_again(store):
+    pid = vehicle(store)
+    done = accept(store, pid)
+    run_sql(store, "UPDATE build_rules SET id='other'")
+    assert refused(accept, store, pid, "again", deviation_id=done.deviation_id) == "rule_refused"
+
+
+def test_an_ai_client_cannot_fill_the_list(store, monkeypatch):
+    monkeypatch.setattr(ves.rule_store, "MOST_PROPOSED", 2)
+    for key in "ab":
+        propose(store, key)
+    assert refused(propose, store, "c") == "rules_full"
+    assert propose(store, "a").rule_id == "L1"  # A repeated request still gets its answer.
+    assert propose(store, "d", by="person").state == "active"
+    store.withdraw("L1", seen(1, "no"))
+    assert propose(store, "e").state == "proposed"
+
+
+def test_a_full_list_can_still_be_confirmed_and_withdrawn(store, monkeypatch):
+    pid = vehicle(store)
+    propose(store, "a")
+    done = accept(store, pid)
+    monkeypatch.setattr(ves.rule_store, "MOST_BEFORE_NEW", 1)
+    assert refused(propose, store, "b", by="person") == "rules_full"
+    assert refused(accept, store, pid, "again") == "rules_full"
+    assert store.confirm("L1", seen(1, "yes")).state == "active"
+    assert store.withdraw("L1", seen(2, "no")).state == "withdrawn"
+    off = seen(1, "off", SettleDeviation, state="withdrawn")
+    assert store.settle(pid, done.deviation_id, off).state == "withdrawn"
+
+
+def test_rules_are_not_restored_into_a_git_checkout(store, folder):
+    checkout = folder.parent / "checkout"
+    (checkout / ".git").mkdir(parents=True)
+    create_backup(folder, folder.parent / "empty.zip")
+    restore_backup(folder.parent / "empty.zip", checkout / "empty")
+    propose(store)
+    create_backup(folder, folder.parent / "a.zip")
+    target = checkout / "projects"
+    assert refused(restore_backup, folder.parent / "a.zip", target) == "unsuitable_folder"
+    assert sorted(p.name for p in checkout.iterdir()) == [".git", "empty"]
 
 
 def test_a_number_is_never_used_twice(store):

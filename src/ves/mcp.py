@@ -218,7 +218,7 @@ def create_server(root: Path | None = None) -> FastMCP:
         It takes only drawings that lie in no view, that no outline of any saved revision names
         and that were not used in the last 24 hours. Tell the person what was deleted.
         """
-        return drawings.delete_unused(UUID(project_id) if project_id else None)
+        return drawings.delete_unused(UUID(project_id) if project_id is not None else None)
 
     @server.tool()
     def delete_old_kept_files() -> KeptFilesCleared:
