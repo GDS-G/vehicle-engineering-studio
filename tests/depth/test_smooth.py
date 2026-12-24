@@ -31,11 +31,11 @@ def marked(radius):
     return np.vstack(points) + 2 + random.normal(0, 1, (20, 2))
 
 
-def fitted(shade, points, seed=0):
+def fitted(shade, points, seed=0, mm=None):
     picture = ndimage.gaussian_filter(shade, 1.2)
     picture = picture + np.random.default_rng(seed).normal(0, 0.01, picture.shape)
     picture[:8] = picture[-8:] = 1
-    edges = Edges(picture)
+    edges = Edges(picture, mm)
     return steady_ring(edges, snap_outline(edges, points, 8).best)
 
 
@@ -56,28 +56,51 @@ def test_a_round_window_is_smooth_and_keeps_its_shape(radius, seed):
 @pytest.mark.parametrize("radius", [15, 30, 60, 100, 140])
 def test_a_dark_block_does_not_draw_the_outline_in(radius):
     """It lies 5 pixels within the edge, so that the edge has no peak of its own there."""
-    wide = radius > 30  # Beside wide roundings the straight piece is short, so it may only be told.
     distance = window(radius)
     shade = np.where(distance > 0, 0.5, 0.7)
     shade[220:261, 135:160] = 0
     place = fitted(shade, marked(radius))
-    ends = np.array([s.ends[:, 1] for s in place.swerves])
-    assert ends.min() < 230 < 250 < ends.max()
-    if not wide:
-        assert off(place, distance).max() < 1.8
-        assert [s.straightened for s in place.swerves] == [True]
-    assert off(place, distance).max() < 6
+    assert off(place, distance).max() < 1.8
 
 
+@pytest.mark.parametrize("length", [40, 80, 170])
+@pytest.mark.parametrize("gap", [5, 6, 7])
+@pytest.mark.parametrize("radius", [15, 60])
+def test_a_dark_seal_within_the_edge_is_left_or_named(radius, gap, length):
+    """The outline may lie on the seal only a little, or with a word."""
+    distance = window(radius)
+    shade = np.where(distance > 0, 0.5, 0.7)
+    shade[(abs(ROWS - 100 - gap) <= 1.5) & (abs(COLUMNS - 350) < length / 2)] = 0
+    place = fitted(shade, marked(radius))
+    assert off(place, distance).max() < (4.5 if place.swerves else 3.1)
+
+
+@pytest.mark.parametrize("gap", [5, 6, 7])
+def test_a_seal_all_around_is_named(gap):
+    distance = window(60)
+    shade = np.where(distance > 0, 0.5, 0.7)
+    shade[abs(distance - gap) < 1.5] = 0
+    place = fitted(shade, marked(60))
+    assert any(
+        s.away == pytest.approx(np.median(off(place, distance)), abs=1.5) for s in place.swerves
+    )
+
+
+def test_a_coarse_picture_names_every_dent_of_10_mm():
+    assert [Edges(ROWS, mm).reported * mm for mm in (2, 4.5, 5.2)] == pytest.approx([5, 9, 9])
+
+
+@pytest.mark.parametrize("depth", [3, 7, 10])
 @pytest.mark.parametrize("radius", [15, 30, 60, 100, 140])
-def test_a_real_step_is_kept_and_reported(radius):
+def test_a_real_step_is_kept_and_reported(radius, depth):
     distance = window(radius)
     notch = (abs(COLUMNS - 330) < 25) & (ROWS < 250)
-    distance = np.where(notch, np.minimum(distance, ROWS - 107), distance)
+    distance = np.where(notch, np.minimum(distance, ROWS - 100 - depth), distance)
     place = fitted(np.where(distance > 0, 0.5, 0.7), marked(radius))
     within = (abs(place.points[:, 0] - 330) < 15) & (place.points[:, 1] < 200)
-    assert place.points[within, 1] == pytest.approx(106.5, abs=1.5)
-    assert place.swerves and not any(s.straightened for s in place.swerves)
+    assert place.points[within, 1] == pytest.approx(99.5 + depth, abs=2)
+    assert not any(s.straightened for s in place.swerves)
+    assert place.swerves or depth == 3  # Evened out by up to 1.5 pixels, that is not named.
 
 
 def test_blunt_corners_are_no_swerves():

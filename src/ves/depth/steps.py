@@ -193,7 +193,8 @@ def find_steps(
                     snap = replace(snap, best=steady_ring(edges[view], snap.best))
                 return snap
             if upright and view not in lying:
-                lying[view] = Edges(fitted[view].view.picture.T)
+                seen = fitted[view].view
+                lying[view] = Edges(seen.picture.T, seen.mm_per_pixel)
             source = lying[view] if upright else edges[view]
             return snap_open(source, points, step.reach_px, upright, wanted)
 

@@ -298,7 +298,13 @@ pixels apart, which cut off corners and short steps. It is now followed again po
 between two corners is compared with a stiff curve that dents hardly pull. A dent goes back to that curve
 only if the brightness changes at the curve itself. So a dark block beside the edge does not dent the outline, while
 a real notch stays and is reported. On invented windows with round corners the largest error went from 2.5 to
-less than 1.8 pixels, and a notch of 7 pixels, which was cut by up to 4 before, was kept.
+less than 1.8 pixels, and notches of 3 to 10 pixels, of which many were cut or lost before, were kept.
+
+A first version followed the strongest edge nearby and so was drawn onto a dark seal within the outline (finding
+D159-1). Now a strong edge counts no more than a faint one, the search starts from the smooth course, and a second
+change of brightness farther out is taken as a sign of a seal. A finer edge filter made it worse, because the faint
+edge of a window then drowned in the noise. Of 72 seals none was off by more than 3 pixels without a word, and the
+largest error went from 7.2 to 4.3 pixels. A seal all around cannot be told from a frame, so it is only named.
 
 ### Surfaces that curve both ways
 

@@ -248,7 +248,13 @@ laid there. Otherwise it was left as found. Compare both kinds with the picture.
 A closed outline gets the same check between its corners. A piece between two corners is compared with a
 stiff curve, wobble up to 1.5 pixels is evened out, and a dent goes back to the curve only if the picture
 changes there too. Everything else that leaves the curve is kept and reported, such as a real step or notch.
-On a wide rounding a dark block close to the edge may still draw the line in; it is then in `swerves`.
+A dent that went back is reported from 2.5 pixels, or from 9 mm in a coarse picture.
+
+**A dark seal just within the edge looks like the edge itself.** If the brightness changes once more farther out,
+the outline may lie on the seal. It moves out if it then runs on smoothly, and is in `swerves` either way.
+`away_mm` tells how far out the other edge lies. A seal all around is one entry with the whole outline, and
+the line stays where it is: a person decides which of the two edges counts. In the tests the line was off by up
+to 3 pixels without a word, and by up to 7 with one.
 
 #### Nose and tail
 

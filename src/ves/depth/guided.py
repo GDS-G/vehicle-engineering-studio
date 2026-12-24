@@ -160,7 +160,11 @@ def fit_marked(views, sizes: Sizes | None, agreement_mm: float, stations: Sequen
         pictures=[p.data() for p in fitted.values()],
         features=[],
     )
-    edges = {name: Edges(p.view.picture) for name, p in fitted.items() if p.fitted.used}
+    edges = {
+        name: Edges(p.view.picture, p.view.mm_per_pixel)
+        for name, p in fitted.items()
+        if p.fitted.used
+    }
     return known, fitted, edges
 
 
