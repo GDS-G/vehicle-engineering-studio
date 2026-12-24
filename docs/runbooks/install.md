@@ -1,0 +1,59 @@
+# Install the studio on Windows
+
+This is for people who want to use the studio, not change it. You need Windows 10 or 11 with 64 bit, and nothing
+else: no Python, no Git and no command line.
+
+## Get it
+
+1. Sign in to GitHub and open **Actions**, then **Windows package** in this repository.
+2. Open the newest run with a green mark. Under **Artifacts**, choose **Vehicle-Engineering-Studio-Windows**.
+   GitHub keeps it for 30 days.
+3. Unpack the ZIP file and double-click the file that ends in `setup.exe`.
+4. Open **Vehicle Engineering Studio** from the Start menu.
+
+The installer works for you alone and asks for no administrator. If the computer has no WebView2, it downloads it
+from Microsoft. Most computers have it.
+
+There is no published release yet.
+
+## The Windows warning
+
+Windows says **Windows protected your PC**, because the program has no paid signature that names its publisher. That
+does not mean that something was found. **More info** and then **Run anyway** starts it. Do that only with a file from
+this repository. To check it, open PowerShell in the unpacked folder, enter `Get-FileHash *setup.exe`, and compare the
+number with `SHA256.txt`.
+
+## Your projects
+
+They are in `%APPDATA%\studio.ves.desktop\projects`, apart from the program. A new version uses them again, and
+uninstalling leaves them alone, even if you tick **Delete the application data**. [backup.md](backup.md) explains
+backups.
+
+To install a new version, close the studio and run the new installer.
+
+## What is not inside
+
+Blender. Everything works without it except the export of a project to a GLB file.
+
+## For developers
+
+The workflow `.github/workflows/windows-package.yml` makes the installer and tries it: install into a path with
+spaces, create a project, build a CAD part, close, open again, uninstall. The steps by hand, on Windows with Visual
+Studio's C++ build tools, from the repository root:
+
+```
+npm ci --prefix apps/desktop
+python tools/package/assemble.py --output Build/package
+uv run --no-project --with pefile==2024.8.26 python tools/package/check_libraries.py Build/package
+cd apps/desktop
+npm run tauri -- build --config src-tauri/tauri.package.conf.json -- --locked
+```
+
+The installer is then in `src-tauri/target/release/bundle/nsis`.
+
+- An installed window uses the folders `python` and `service` beside itself and ignores `VES_REPO`, `VES_PYTHON` and
+  every other Python. Without these folders it works from the repository, as [desktop.md](desktop.md) describes.
+- `check_libraries.py` fails if a program file needs a library that neither the package nor Windows has. A build
+  machine has far more installed than most computers, so no other test would show that. `msvcp140.dll` is such a
+  library: the CAD library needs it, and the package takes it from Microsoft's build tools.
+- `licences` in the program folder lists the Python packages and the parts of the window, with their licences and texts.
