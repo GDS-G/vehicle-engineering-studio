@@ -1,0 +1,50 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "The contract describes one entry of the list concerns in the report of a vehicle build (VehicleConcern, ConcernValue, ConcernPicture), for the quality concerns that a person should look at. The job does not check the entries and they never change its result.",
+  "design_refs": [
+    "docs/adr/009-vehicle-build.md"
+  ],
+  "changed_interfaces": [
+    "contracts/foundation-v1.json: VehicleConcern added, schema version stays 1.5"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests without tests/cad, tests/generators and tests named blender",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "565 passed, 9 skipped on Linux without Blender"
+    },
+    {
+      "command": "desktop types check, build, unit tests and browser tests",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "58 unit tests, 61 browser tests and 1 skipped for lack of Blender, Linux"
+    },
+    {
+      "command": "ruff, format, contract check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    }
+  ],
+  "risks": [
+    "CAD, generator and Blender tests not repeated; CI runs them where its tools allow",
+    "No generator in the repository fills the list yet; it follows after PR 123"
+  ],
+  "next_action": "Read CI, then review. After PR 123 is merged, confirm the job with the real generator.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "b1aaf8ca-7f13-48f9-ac13-c9268859cfa7",
+  "timestamp_utc": "2026-12-24T00:27:25.088090+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "2eb873d435ecbfcd4051639ae119360df3aa02e0",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
