@@ -55,6 +55,10 @@ export function useKept({ projectId, drawings, put, bring, fitted, untouched, on
 }) {
   const [list, setList] = useState<DrawingList | null>(null);
   const [states, setStates] = useState<Views<KeepState>>({});
+  /** Why the list could not be read just now. What it said before may no longer be true. */
+  const [lost, setLost] = useState('');
+  /** An older service keeps no drawings. */
+  const [none, setNone] = useState(false);
   /** Why this project folder cannot keep drawings at all. */
   const [unsuitable, setUnsuitable] = useState('');
   /** What lies in each view of the project as this window knows it. Only its own steps change it. */
@@ -75,21 +79,48 @@ export function useKept({ projectId, drawings, put, bring, fitted, untouched, on
     redraw((n) => n + 1);
   };
   const say = (view: FixedView, state?: KeepState) => setStates((old) => ({ ...old, [view]: state }));
-  const reload = useCallback(async () => {
-    const next = await api.drawings(projectId);
-    if (live.current) setList(next);
-    return next;
-  }, [projectId]);
+  /** Whether this window has read what lies in the views. Before that it must not save into one. */
+  const known = useRef(false);
+  /** Lists are read by several steps at once. One that was asked for earlier never replaces a later one. */
+  const reads = useRef({ asked: 0, shown: 0, shared: 0 });
+  const take = useCallback(
+    async (ask: () => Promise<DrawingList>) => {
+      const r = reads.current;
+      let [request, shared] = [++r.asked, r.shared];
+      try {
+        let next = await ask();
+        // It may have been written before the person let the AI in or shut it out.
+        while (shared !== r.shared) {
+          [request, shared] = [++r.asked, r.shared];
+          next = await api.drawings(projectId);
+        }
+        if (live.current && request > r.shown) {
+          r.shown = request;
+          setList(next);
+          setLost('');
+        }
+        return next;
+      } catch (e) {
+        if (live.current && request > r.shown) {
+          if ((e as ApiError).status === 404 && !known.current) setNone(true);
+          else setLost(why(e));
+        }
+        throw e;
+      }
+    },
+    [projectId],
+  );
+  const reload = useCallback(() => take(() => api.drawings(projectId)), [take, projectId]);
 
   /** Reads a drawing that the project keeps into a view. */
   const show = async (view: FixedView, { sha256, name, media_type }: KeptDrawing, place?: PlacedDrawing) => {
     say(view);
     try {
-      return await bring(view, async () => ({
-        file: new Blob([await api.drawingFile(projectId, sha256)], { type: media_type }),
-        name,
-        sheet: (d) => (place ? laid(d, place) : fitted(view, d)),
-      }));
+      return await bring(view, async () => {
+        // The drawing holds its file, so it can be kept again if another window deletes it.
+        const file = new Blob([await api.drawingFile(projectId, sha256)], { type: media_type });
+        return { file, name, sheet: (d) => ({ ...(place ? laid(d, place) : fitted(view, d)), file }) };
+      });
     } catch (e) {
       const { code } = e as ApiError;
       const gone = code === 'drawing_missing' || code === 'drawing_damaged';
@@ -98,26 +129,29 @@ export function useKept({ projectId, drawings, put, bring, fitted, untouched, on
     }
   };
 
-  useEffect(() => {
-    live.current = true;
+  /** Reads what lies in the views, once, and shows it. A step that runs in turn. */
+  async function open() {
+    if (known.current) return;
+    const found = await reload();
+    known.current = true;
+    for (const place of found.views) setPlace(place.view, place);
     void (async () => {
-      let found!: DrawingList;
-      try {
-        // In turn, so that a drawing that is loaded meanwhile replaces what the view had.
-        await inTurn(async () => {
-          found = await reload();
-          for (const place of found.views) setPlace(place.view, place);
-        });
-      } catch (e) {
-        // An older service keeps no drawings.
-        if (live.current && (e as ApiError).status !== 404) onNotice({ text: `Kept drawings could not be listed. ${why(e)}`, bad: true });
-        return;
-      }
       for (const place of found.views) {
         const drawing = found.drawings.find((d) => d.sha256 === place.sha256);
         if (live.current && drawing && untouched(place.view)) await show(place.view, drawing, place);
       }
     })();
+  }
+  /** Again after a failure. The panel says that it failed. */
+  const start = () =>
+    inTurn(open).catch((e) => {
+      if (live.current && (e as ApiError).status !== 404) onNotice({ text: `Kept drawings could not be listed. ${why(e)}`, bad: true });
+    });
+  useEffect(() => {
+    live.current = true;
+    known.current = false;
+    // In turn, so that a drawing that is loaded meanwhile replaces what the view had.
+    void start();
     return () => {
       live.current = false;
     };
@@ -148,18 +182,20 @@ export function useKept({ projectId, drawings, put, bring, fitted, untouched, on
     say(view);
     setUnsuitable(why(e));
   }
-  /** Gives the drawing in a view to the project, with its place. */
-  const keep = (view: FixedView, d: Drawing) => {
+  /** Gives the drawing in a view to the project, with its place. there: the project has its file already. */
+  const keep = (view: FixedView, d: Drawing, there = false) => {
     now.current = { ...now.current, [view]: d }; // The window may not have drawn it yet.
     return inTurn(async () => {
       say(view, { step: 'busy' });
       try {
-        if (d.file) await api.keepDrawing(projectId, d.sha256, d.name, d.file);
+        await open();
+        if (d.file && !there) await api.keepDrawing(projectId, d.sha256, d.name, d.file);
         // It may have moved meanwhile, or left the view.
         const shown = now.current[view];
-        say(view);
         if (shown?.sha256 === d.sha256) await save(view, shown);
         await reload();
+        // Not over a question about another window.
+        setStates((old) => (old[view]?.step === 'busy' ? { ...old, [view]: undefined } : old));
       } catch (e) {
         failed(view, e);
       }
@@ -217,8 +253,9 @@ export function useKept({ projectId, drawings, put, bring, fitted, untouched, on
       const version = places.current[view]?.version;
       if (version === undefined) return;
       try {
-        setList(await api.clearDrawingView(projectId, view, version));
+        await api.clearDrawingView(projectId, view, version);
         setPlace(view);
+        await reload().catch(() => {});
       } catch (e) {
         await compare(view, null, e).catch((again) => say(view, { step: 'failed', why: `The project still has the drawing in this view. ${why(again)}` }));
       }
@@ -235,7 +272,7 @@ export function useKept({ projectId, drawings, put, bring, fitted, untouched, on
   /** Lays a drawing that the project keeps into a view. */
   async function use(view: FixedView, drawing: KeptDrawing) {
     const d = await show(view, drawing);
-    if (d) await keep(view, d);
+    if (d) await keep(view, d, true);
   }
   async function discard({ sha256, name }: KeptDrawing, sure: boolean) {
     await inTurn(async () => {
@@ -248,15 +285,21 @@ export function useKept({ projectId, drawings, put, bring, fitted, untouched, on
       await reload().catch(() => {});
     });
   }
+  const lastShare = useRef<Promise<unknown>>(Promise.resolve());
+  /** At once, and not behind an upload: an AI that is shut out must not read on for minutes. */
   async function share(aiMaySee: boolean) {
-    await inTurn(async () => {
+    const next = lastShare.current.then(async () => {
       try {
-        setList(await api.shareDrawings(projectId, aiMaySee));
+        const list = await api.shareDrawings(projectId, aiMaySee);
+        reads.current.shared++;
+        await take(async () => list);
       } catch (e) {
         onNotice({ text: `The choice was not saved. ${why(e)}`, bad: true });
         await reload().catch(() => {});
       }
     });
+    lastShare.current = next;
+    await next;
   }
   /** Where the project has this picture in this view. */
   const placeIn = (view: FixedView, sha256: string) => {
@@ -265,8 +308,9 @@ export function useKept({ projectId, drawings, put, bring, fitted, untouched, on
   };
   const isKept = (view: FixedView) => {
     const d = drawings[view];
-    return d !== undefined && places.current[view]?.sha256 === d.sha256;
+    // Another window may have deleted it.
+    return d !== undefined && places.current[view]?.sha256 === d.sha256 && !!list?.drawings.some((k) => k.sha256 === d.sha256);
   };
-  return { list, states, unsuitable, isKept, placeIn, keep, loaded, remove, takeSaved, use, discard, share };
+  return { list, lost, none, states, unsuitable, reload, start, isKept, placeIn, keep, loaded, remove, takeSaved, use, discard, share };
 }
 export type Kept = ReturnType<typeof useKept>;
