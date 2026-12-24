@@ -319,6 +319,16 @@ on both sides, and the average distance to the mark decides between the two. The
 is rough, but errs to both sides. The outline is named in any case. Of 144 invented cases none is wrong without
 a word; with the mark on the edge none is wrong, with a mark 3 pixels too far out about half still are.
 
+### Cut corners, and which edge is meant
+
+No rule for a faint edge served both a lamp and a door on real art: what the lamp needs took the door off its
+white border. So the person who marks may say it (`edge`: `at_mark`), and the automatic rule stays careful.
+
+A point of an outline moves at most 8 pixels, so a mark that cut a round corner deeper led the outline along the mark
+without a word (finding G173-4). Moving again and again helped little, because no edge is in reach. Now the edge
+is followed from where the outline still lies on it. Of 206 invented windows with two points in each corner none
+is wrong without a word; in a first sample of 72 it was 47 before.
+
 ### Seams
 
 The owner wants one line for a seam, in the middle of what is drawn, and the drawn width apart from it. The edge search

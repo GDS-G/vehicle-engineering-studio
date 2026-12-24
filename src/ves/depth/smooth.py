@@ -15,6 +15,10 @@ from .snap import SMOOTH, SWERVE, Edges, Place, Swerve, normals, resample
 
 STEP = 1.5  # Pixels between the points of the outline.
 DENSE = 8.0  # Pixels that a point may still move.
+SEEN = 0.5  # From what share of a clear edge a line counts as lying on it.
+CLOSER_BY = 0.01  # Share of the ring that must then lie on the edge in addition.
+GAP = 5  # Points in a row without an edge that make a gap.
+DETOUR = 3.0  # Times as long as the gap the edge may be that goes round it.
 PULL = 0.3  # What the farthest of them costs, against an edge of 1.
 JUMP = 0.1  # What a move of one pixel from one point to the next costs.
 ARM = 20  # Points on both sides that tell the direction at a corner.
@@ -37,10 +41,10 @@ STEADY = 0.6  # What a move of one pixel from one point to the next costs there.
 LEAST = 24  # Points; a shorter piece cannot tell a swerve from its shape.
 
 
-def steady_ring(edges: Edges, place: Place, marked: np.ndarray) -> Place:
+def steady_ring(edges: Edges, place: Place, marked: np.ndarray, at_mark: bool = False) -> Place:
     """The outline with its swerves laid back where an edge lies on the smooth course too.
 
-    `marked` is the line that a person drew.
+    `marked` is the line that a person drew. With `at_mark` the edge nearest to it counts.
     """
     ring = resample(place.points, True, STEP)
     if len(ring) < 2 * LEAST:  # Too short for a smooth course, but it may lie on a seal as well.
@@ -48,6 +52,11 @@ def steady_ring(edges: Edges, place: Place, marked: np.ndarray) -> Place:
         return replace(place, points=ring, swerves=tuple(swerves)) if swerves else place
     # A long outline was fitted with points far apart, which cut corners and short steps.
     ring = resample(closely(edges, smooth_ring(ring)), True, STEP)
+    rounded = round_corners(edges, ring)
+    again = resample(closely(edges, smooth_ring(rounded)), True, STEP)
+    # Once more only where that brings it closer to the edge: it may go over to a seal as well.
+    if rounded is not ring or lying(edges, again) > lying(edges, ring) + CLOSER_BY:
+        ring = again
     ring, swerves = off_seals(edges, ring, marked)
     lines = []
     for piece, lap in pieces(ring):
@@ -57,19 +66,23 @@ def steady_ring(edges: Edges, place: Place, marked: np.ndarray) -> Place:
             if not lap or lap <= first < len(piece) - lap:
                 swerves.append(swerve)
     place = replace(place, points=np.vstack(lines), swerves=tuple(swerves))
-    moved = to_mark(edges, place, marked, THICK)
-    if moved is place:
-        return place
-    # The ends of a stretch once more, now that the directions across the line are right.
-    return replace(to_mark(edges, moved, marked, THICK / 3), swerves=moved.swerves)
+    moved = to_mark(edges, place, marked, THICK, at_mark)
+    if moved is not place:
+        # The ends of a stretch once more, now that the directions across the line are right.
+        moved = replace(to_mark(edges, moved, marked, THICK / 3, at_mark), swerves=moved.swerves)
+    ring = moved.points
+    return replace(moved, hidden=tuple(ring[gap[[0, -1]]] for gap in unseen(edges, ring)))
 
 
-def to_mark(edges: Edges, place: Place, marked: np.ndarray, least: float) -> Place:
+def to_mark(
+    edges: Edges, place: Place, marked: np.ndarray, least: float, trusted: bool = False
+) -> Place:
     """The outline with stretches moved to an edge that runs along the mark, however faint it is.
 
     A far stronger edge beside a faint one draws the line over to it, and back again where it ends.
     A stretch moves only if it then turns to and fro less: a rough mark that cuts a curve may
-    come near to another edge as well.
+    come near to another edge as well. If the mark is `trusted`, it is enough that the stretch
+    keeps close to it all along.
     """
     ring = resample(place.points, True, STEP)
     out, size = outward(ring), len(ring)
@@ -91,26 +104,30 @@ def to_mark(edges: Edges, place: Place, marked: np.ndarray, least: float) -> Pla
     # The border of white paper is the edge itself, whatever runs beside it.
     sides = (seen[abs(offsets - 5 * way).argmin()] for way in (1, -1))
     paper = np.maximum(*sides) > edges.paper - edges.unlike
-    runs, count = ndimage.label(np.tile(abs(off) >= 0.5, 3))
+    moves = abs(off) >= 0.5
+    runs, count = ndimage.label(np.tile(moves, 3))
     points, found, gone = ring.copy(), [], np.zeros(size, bool)
-    for (run,) in ndimage.find_objects(runs, count):
+    around_all = [(slice(size, 2 * size),)] if moves.all() else ndimage.find_objects(runs, count)
+    for (run,) in around_all:
         if not size <= run.start < 2 * size or run.stop - run.start < 8:
             continue
         at = np.arange(run.start, run.stop) % size
         far = at[abs(off[at]) >= 0.75 * least]
         if abs(off[at]).max() < least or edge[at].mean() < WHOLE:
             continue
-        if paper[at].mean() > 0.5:
+        if paper[at].mean() > 0.5 and not trusted:
             continue
         # A rough mark between two edges chooses neither, so the line stays on the stronger one.
         share, left = least / THICK, abs(off[far] - mark[far]).mean()
-        if abs(mark[far]).mean() < max(BESIDE_MARK * share, left + SURE) or left > AT_MARK:
+        beside = left + SURE if trusted else max(BESIDE_MARK * share, left + SURE)
+        if abs(mark[far]).mean() < beside or (left > AT_MARK and not trusted):
             continue
         wide = np.arange(run.start - 4, run.stop + 4) % size
         around = np.arange(run.start - 12, run.start - 12 + min(len(at) + 24, size)) % size
         trial = ring.copy()
         trial[wide] += soft[wide]
-        if to_and_fro(trial[around]) >= to_and_fro(ring[around]):
+        close = trusted and np.percentile(abs(off[at] - mark[at]), 90) <= THICK
+        if not close and to_and_fro(trial[around]) >= to_and_fro(ring[around]):
             continue
         points[wide], gone[at] = trial[wide], True
         k = at[abs(off[at]).argmax()]
@@ -182,6 +199,90 @@ def closely(edges: Edges, ring: np.ndarray) -> np.ndarray:
     return ring + offsets[chosen][:, None] * across
 
 
+def lying(edges: Edges, ring: np.ndarray) -> float:
+    """The share of a ring that lies in the middle of an edge, and not beside it."""
+    across = normals(ring)
+    offsets = np.arange(-4, 4.1, 0.5)
+    grid = ring + offsets[:, None, None] * across
+    strength = edges.strength(grid, np.broadcast_to(across, grid.shape))
+    return float((abs(offsets[strength.argmax(axis=0)]) <= 1.5).mean())
+
+
+def unseen(edges: Edges, ring: np.ndarray) -> list[np.ndarray]:
+    """The stretches of a ring, as numbers of its points, under which there is no edge."""
+    size = len(ring)
+    seen = edges.at(ring, normals(ring))
+    seen = ndimage.uniform_filter1d(seen, 5, mode="wrap") > SEEN
+    if not seen.any():
+        return []
+    runs, count = ndimage.label(np.tile(~seen, 3))
+    return [
+        np.arange(run.start, run.stop) % size
+        for (run,) in ndimage.find_objects(runs, count)
+        if size <= run.start < 2 * size and run.stop - run.start >= GAP
+    ]
+
+
+def round_corners(edges: Edges, ring: np.ndarray) -> np.ndarray:
+    """The ring along its edge where a mark cut a corner by more than a point may move.
+
+    From where the ring still lies on the edge, that is followed until it comes back to the ring.
+    """
+    gaps = unseen(edges, ring)
+    if not gaps:
+        return ring
+    size, lines, last = len(ring), [], 0
+    # From the middle of the longest stretch between two gaps, so that none runs over the start.
+    free = [(b[0] - a[-1]) % size or size for a, b in zip(gaps, gaps[1:] + gaps[:1], strict=True)]
+    longest = int(np.argmax(free))
+    start = (gaps[longest][-1] + free[longest] // 2) % size
+    gaps = sorted(gaps, key=lambda gap: (gap[0] - start) % size)
+    ring = np.roll(ring, -start, axis=0)
+    for gap in gaps:
+        first, end = (gap[0] - start) % size, (gap[-1] - start) % size
+        most = round(DETOUR * (end - first) + 2 * GAP)
+        way = followed(edges, ring[max(first - 16, 0) : max(first - 3, 1)], ring[end + 1 :], most)
+        if way is None:
+            back = ring[end + 4 : end + 17][::-1]
+            way = followed(edges, back, ring[:first][::-1], most)
+            if way is not None:
+                line, met = way
+                way = line[::-1], first - 1 - met
+                lines += [ring[last : max(way[1], last)], way[0]]
+                last = end + 5
+            continue
+        lines += [ring[last : max(first - 3, last)], way[0]]
+        last = end + 1 + way[1]
+    return resample(np.vstack([*lines, ring[last:]]), True, STEP)
+
+
+def followed(edges: Edges, line: np.ndarray, goal: np.ndarray, most: int):
+    """An edge followed on from a line until it meets another, and at which point of that."""
+    if len(line) < 8 or len(goal) < 2:
+        return None
+    tree, points = spatial.cKDTree(goal), list(line)
+    offsets = np.arange(-2, 2.1, 0.25)
+    for _ in range(most):
+        near = np.array(points[-8:])
+        early, late = near[3] - near[0], near[-1] - near[-4]
+        turn = np.arctan2(early[0] * late[1] - early[1] * late[0], early @ late) / 2
+        way = late / np.hypot(*late)  # It goes on turning as before.
+        way = np.array([way[0] - way[1] * np.sin(turn / 2), way[1] + way[0] * np.sin(turn / 2)])
+        way = way / np.hypot(*way)
+        across = np.array([-way[1], way[0]])
+        grid = points[-1] + STEP * way + offsets[:, None] * across
+        seen = edges.at(grid, np.broadcast_to(across, grid.shape))
+        strength = edges.strength(grid, np.broadcast_to(across, grid.shape))
+        if seen.max() < SEEN:
+            return None
+        strength = strength * (1 - 0.1 * abs(offsets))
+        points.append(points[-1] + STEP * way + offsets[strength.argmax()] * across)
+        away, at = tree.query(points[-1])
+        if away < STEP and (len(points) > len(line) + 4):
+            return np.array(points[len(line) :]), int(at)
+    return None
+
+
 def off_seals(
     edges: Edges, ring: np.ndarray, marked: np.ndarray
 ) -> tuple[np.ndarray, list[Swerve]]:
@@ -203,9 +304,15 @@ def off_seals(
         other = ring + way * away * beside[:, None] * out
         # Marks that lie beside the outline here and there do so on both sides of it.
         nearer = abs(aside(other, marked)) + SURE < abs(aside(ring, marked))
-        return (other if nearer else ring), [
-            Swerve(ring[[0, size // 2]], away, nearer, ring[np.argmax(far * beside)])
-        ]
+        runs, count = ndimage.label(np.tile(beside, 3))
+        found = []
+        for (run,) in ndimage.find_objects(runs, count):
+            if beside.all() or size <= run.start < 2 * size:
+                at = np.arange(run.start, run.stop)[:size] % size
+                ends = at[[0, len(at) // 2 if beside.all() else -1]]
+                k = at[far[at].argmax()]
+                found.append(Swerve(ring[ends], float(np.median(far[at])), nearer, ring[k]))
+        return (other if nearer else ring), found
     beside, far = second_edge(edges, ring, out)
     beyond = (ring + 10 * out).T[::-1]
     paper = ndimage.map_coordinates(edges.picture, beyond, order=1, mode="nearest")

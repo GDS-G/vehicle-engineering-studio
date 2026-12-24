@@ -240,3 +240,62 @@ def test_a_flange_at_a_rough_mark_does_not_win_over_a_white_opening(gap, flange)
     found = fitted(shade, points)
     there = (abs(found.points[:, 1] - 250) < 100) & (found.points[:, 0] > 400)
     assert off(found, away)[there].max() < 2.6
+
+
+def rounded(radius, inside=1.0):
+    """A window with round corners and a mark of only two points in each of them."""
+    x, y = abs(COLUMNS - 350) - 220 + radius, abs(ROWS - 250) - 150 + radius
+    outside = np.hypot(np.maximum(x, 0), np.maximum(y, 0))
+    distance = radius - outside - np.minimum(np.maximum(x, y), 0)
+    along, up = 220 - radius, 150 - radius
+    points = [(along, 150), (220, up), (220, -up), (along, -150)]
+    points += [(-x, y) for x, y in points[::-1]]
+    points = np.array(points, float) + (350, 250) + np.array([[1, -1], [-1, 1]] * 4)
+    return np.where(distance > 0, inside, 0.6), distance, points
+
+
+@pytest.mark.parametrize("radius", [40, 70, 106])
+@pytest.mark.parametrize("inside", [1.0, 0.3])
+def test_a_mark_that_cuts_round_corners_still_gives_the_whole_outline(radius, inside):
+    shade, distance, points = rounded(radius, inside)
+    place = fitted(shade, points)
+    assert off(place, distance).max() < 2.5
+    assert place.hidden == ()
+
+
+def test_a_corner_without_an_edge_is_named():
+    shade, distance, points = rounded(80, 0.3)
+    fade = np.clip(np.hypot(COLUMNS - 545, ROWS - 125) / 35 - 1, 0, 1)
+    place = fitted(0.6 + (shade - 0.6) * fade, points)
+    assert place.hidden
+    for ends in place.hidden:
+        assert np.hypot(*(ends.mean(axis=0) - (535, 135))) < 60
+
+
+@pytest.mark.parametrize("white", [1.0, 0.3])
+def test_a_person_can_say_that_the_faint_edge_at_the_mark_is_meant(white):
+    distance = window(60)
+    shade = np.where(distance > 0, white, 0.6)
+    shade[(distance <= 0) & (distance > -5)] = 0.5  # A flange all around.
+    middle = np.array((350, 250))
+    points = marked(60) - 2  # Without the shift of these marks.
+    points = middle + (points - middle) * (HALF + 5) / HALF
+    picture = ndimage.gaussian_filter(shade, 1.0)
+    picture += np.random.default_rng(0).normal(0, 0.008, picture.shape)
+    picture[:8] = picture[-8:] = 1
+    edges = Edges(picture)
+    best = snap_outline(edges, points, 8)
+    best = best.best or best.others[0]
+    found = steady_ring(edges, best, points, at_mark=True)
+    assert np.percentile(off(found, distance + 5), 95) < 2
+
+
+def test_every_stretch_beside_a_second_edge_has_its_own_entry():
+    distance = window(60)
+    shade = np.where(distance > 0, 0.5, 0.7)
+    beside = abs(ROWS - 250) > 60  # Above and below, but not at the middle of both sides.
+    shade[(abs(distance - 6) < 1.5) & beside] = 0
+    place = fitted(shade, marked(60))
+    assert len(place.swerves) >= 2
+    for swerve in place.swerves:
+        assert swerve.farthest is not None

@@ -259,7 +259,7 @@ itself, so a frame beside it is not listed.
 up to 3 pixels without a word there.
 
 **A second edge all around, such as a dark seal outside a window, is decided by the mark.** The outline takes the
-edge that lies nearer to the mark on average, and one entry in `swerves` covers the whole outline. So draw the mark
+edge that lies nearer to the mark on average, and `swerves` has an entry for each stretch where the second one is seen. So draw the mark
 on the edge that you mean: a mark 3 pixels too far out may pick the seal, which was up to 8 pixels off in the tests.
 `straightened` says that the outline went over to the other edge. Always compare such an outline with the picture.
 
@@ -268,6 +268,14 @@ to the edge at the mark if the outline then turns to and fro less, and is in `sw
 3.5 pixels or more from the mark, and the faint one within 1.5 pixels. An edge against white paper never gives way. An edge that differs by less
 than about 5 % of the full brightness, or lies within 4 pixels of a strong one, may still lose. So keep the mark within
 2 pixels of such an edge, with a point at every bend.
+
+If the tool still takes the wrong one, say it yourself: `"edge": "at_mark"` on a closed step keeps the outline on the edge
+nearest to the mark, however faint it is and also against white paper. The mark must then lie within about 2 pixels
+of that edge. Without the field, `"strongest"`, the strong edge wins when a rough mark lies between two.
+
+**Round corners.** If a mark cuts one, the outline follows the edge round it, from where the line still lies on the edge. One point
+in the middle of each corner is still safer. `hidden` lists stretches where the picture shows no edge
+under the outline. There it only follows the mark.
 
 A thick line 3 to 4 pixels outside a very faint edge may still pull a small opening out without a word.
 
@@ -378,6 +386,7 @@ between two colours is no seam (`faint`); mark it as a step.
   `reach_px`. If one is clearly nearer it counts, and `others_mm` lists the other.
 - One picture does not show how far away a seam lies. Give `depth_mm` if it is known.
 - Where the seam runs into another seam, the line ends on the middle of that one, also if the mark goes on a little.
+  If the mark goes on by more than 6 pixels, `short_ends` says so.
   Where the other seam only begins there, it could be a bend, so a line that turns away from the mark is in `swerves`.
 - Seams up to about 12 pixels wide can be measured. Mark a wider one as two edges with steps. At 16 pixels the width
   came out too small, and a still wider one may be missed or measured wrongly.
@@ -407,7 +416,7 @@ which it can lie at all. Do not put it on the nearest surface.
 | `outermost` | Give the depth from the second view too, see nose and tail |
 | `inner` | The line lies within the vehicle in this view: mark the outer edge beside the paper |
 | `short_end` | A seam is not seen up to its marked end: move the mark, or say how it ends |
-| `hidden` | A stretch of a seam is covered: look whether the smooth line is right there |
+| `hidden` | A stretch of a seam or outline is not seen: look whether the smooth line is right there |
 | `corner` | Look at how round the corner is, or take the depth from a cut or a written value |
 | `conflict` | `shown_mm` is what this view gives, `preferred_mm` what the front view gives |
 | `unknown_direction`, `unknown_height` | A person decides whether a ridge is raised, and how high |
