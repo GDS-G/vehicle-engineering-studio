@@ -168,7 +168,19 @@ front and rear view below the hood and trunk, such as grille and lamps.
 One opening may run from the rear edge of the roof to the tail when the rear window and the trunk
 have no panel between them. It takes the place of a rear window traced in the rear view, and the
 report has a line saying that the two are one opening, with the largest sideways distance between
-their edges. `closed_over` in the report names hood or trunk when no opening shows at least a
+their edges.
+
+A trunk open from above and an opening in the tail with nowhere 250 mm of skin or more between them are one
+opening down to the rear sill: the skin straight above the upper edge of the opening in the tail is left
+out. It is listed as `..._joined` and in `concerns`. It stays when that upper edge has less than
+60% of the width of the trunk, or when the opening is less high than the skin above it, like a strip of lamps.
+
+A window drawn both from above and from the front or rear is cut once, as seen from the front or rear.
+Both count as the same window if they cover the same part of the glass and the narrower one has more than 60% of
+the width of the other. `concerns` names edges that differ by more than 10 mm, seen from above. In all
+three views, an outline that ends on the centre plane is a left half.
+
+`closed_over` in the report names hood or trunk when no opening shows at least a
 quarter of it.
 
 The body is one closed solid with a 30 mm wall, wheel arches, housings and window openings. In
@@ -221,7 +233,8 @@ result and never stops a build.
 | `value` | The difference or assumed size as `amount` and `unit`, or null |
 | `field`, `view` | Where to change it, and the view that shows it best |
 | `box_mm` | The place in the project frame, as x0, y0, z0, x1, y1, z1, or null |
-| `picture`, `camera` | Null for now |
+| `picture` | The picture that the outline was traced on, as `sha256`. `box_px` is null, because a project does not store the size of the picture |
+| `camera` | Null for now |
 
 Listed are outlines more than 10 mm away from a written size, front and rear drawings that differ by
 more than 10 mm, places where the body leaves a drawn line by more than 10 mm, a track wider than the
@@ -257,6 +270,8 @@ missing details are reported, and the build goes on.
 - Ground clearance, windshield, rear window and roof length are found on the side outline. Without a
   side outline nothing can be built.
 - Tyre sizes are never assumed. Without them the frame, wheel openings and housings are left out.
+  A size that cannot be on the vehicle, such as a tyre wider than the track, is a conflict and is
+  treated as not given.
 - Of two outlines for the same view or station the first is used. The other one is a conflict.
 - Whatever is left out makes the result `incomplete`, never `pass`.
 

@@ -12,7 +12,7 @@ from project import project_outlines, specification
 from ves.generators import build as builder
 from ves.generators import vehicle
 from ves.generators.build import GeneratorError
-from ves.outline import curve
+from ves.outline import Outline, curve
 
 TYRES = {"tyre_diameter_mm": 670.0, "tyre_width_mm": 225.0}
 
@@ -40,6 +40,34 @@ def test_project_gives_sizes_and_lines_in_the_frame_of_a_blueprint():
     moved = builder.placed(found).outlines["side"]
     assert moved.outline_id == side.outline_id
     assert max(abs(a[0] - b[0]) for a, b in zip(moved.points, side.points, strict=True)) < 1e-6
+
+
+@pytest.mark.parametrize(
+    "size, words",
+    [
+        ({"tyre_diameter_mm": 3000.0}, "front and rear tyre would meet"),
+        ({"tyre_diameter_mm": 1500.0}, "not below the height"),
+        ({"tyre_width_mm": 1700.0}, "left and right tyre would meet"),
+    ],
+)
+def test_impossible_tyres_are_a_conflict_and_the_vehicle_is_still_planned(size, words):
+    check = vehicle.quick_check(blueprint(**(TYRES | size)), plan=True)
+    [said] = [i for i in check.conflicts if words in i.sentence]
+    assert said.field == next(iter(size))
+    assert not any("could not be made into a body" in i.sentence for i in check.missing)
+    made = builder.plan(blueprint(**(TYRES | size)))
+    assert made.body is not None and "body" not in made.failed
+
+
+def test_picture_of_an_outline_is_kept_for_the_places_to_look_at():
+    lines = project_outlines()
+    drawing = {"sha256": "sha256:" + "7" * 64, "view": "left", "mm_per_pixel": 2.0}
+    side = next(o for o in lines if o.slug == "side").model_dump(mode="json")
+    side["drawing"] = drawing | {"position_mm": [0, 700]}
+    lines = [Outline.model_validate(side) if o.slug == "side" else o for o in lines]
+    found = vehicle.project_blueprint(specification(**TYRES), lines, "car").outlines
+    assert found["side"].picture_sha256 == drawing["sha256"]
+    assert found["plan"].picture_sha256 is None
 
 
 def test_glass_and_ground_clearance_are_measured_on_the_side_outline():

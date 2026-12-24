@@ -201,6 +201,30 @@ def _overhangs(spec: VehicleSpec, ends: Flat | None) -> tuple[dict[str, float], 
     return {"front_overhang": front, "rear_overhang": rear}, found
 
 
+def _impossible_tyres(sizes: dict, dimensions: dict) -> list[tuple[str, str]]:
+    """Tyre sizes that cannot be on this vehicle. It is then built as if they were not known."""
+    diameter, width, wheelbase = (sizes[n] for n in ("tyre_diameter", "tyre_width", "wheelbase"))
+    found, height = [], dimensions.get("height", {}).get("value")
+    if diameter is not None:
+        for name, limit in (("wheelbase", wheelbase), ("height", height)):
+            if limit is not None and diameter >= limit:
+                why = (
+                    "so front and rear tyre would meet"
+                    if name == "wheelbase"
+                    else "so it cannot fit"
+                )
+                text = (
+                    f"The tyre diameter of {diameter:g} mm is not below the {name} of {limit:g} mm"
+                )
+                found.append(("tyre_diameter", f"{text}, {why}. It is not used"))
+                break
+    tracks = [t for t in (sizes["front_track"], sizes["rear_track"]) if t is not None]
+    if width is not None and tracks and width >= min(tracks):
+        text = f"The tyre width of {width:g} mm is not below the track of {min(tracks):g} mm"
+        found.append(("tyre_width", f"{text}, so left and right tyre would meet. It is not used"))
+    return found
+
+
 def project_blueprint(spec: VehicleSpec, outlines: list[Outline], slug: str) -> Blueprint:
     """The project's sizes and outlines. What neither gives stays unknown, with the reason."""
     used, conflicts = _one_each([(n, o) for n, o in _names(outlines) if o.use != "reference"])
@@ -240,6 +264,9 @@ def project_blueprint(spec: VehicleSpec, outlines: list[Outline], slug: str) -> 
             dimensions[name] = {"value": value, "source": source, "basis": basis}
         elif name in measured:
             dimensions[name] = {"value": measured[name], "source": OUTLINES, "basis": "derived"}
+    for name, detail in _impossible_tyres(sizes, dimensions):
+        dimensions.pop(name, None)
+        conflicts.append({"subject": name.replace("_", "-"), "detail": detail})
     width = spec.width_mm
     for end in ("front", "rear"):
         track = sizes[f"{end}_track"]
@@ -295,6 +322,7 @@ def project_blueprint(spec: VehicleSpec, outlines: list[Outline], slug: str) -> 
             "accuracy_mm": o.accuracy_mm,
             "points": [(a - half, b) if along else (a, b) for a, b in o.points],
             "outline_id": o.outline_id,
+            "picture_sha256": o.drawing.sha256 if o.drawing else None,
         }
     data = {
         "purpose": "preliminary_test",
@@ -374,6 +402,8 @@ def _conflict_item(conflict: Conflict) -> Item:
         ("rear-overhang", "rear_overhang_mm"),
         ("front-track", "front_track_mm"),
         ("rear-track", "rear_track_mm"),
+        ("tyre-diameter", "tyre_diameter_mm"),
+        ("tyre-width", "tyre_width_mm"),
     ):
         if subject == name or subject.endswith(f"-{name}"):
             field = target
