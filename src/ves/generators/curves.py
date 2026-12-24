@@ -212,3 +212,53 @@ def corners(
         if all(math.dist(ring[i], ring[j]) >= reach for j in found):
             found.append(i)
     return sorted(found)
+
+
+def _end_slope(at: Sequence[float], v: Sequence[float]) -> float:
+    """Slope at the first of three or four places, of the polynomial through all of them."""
+    table, slope, factor = list(v), 0.0, 1.0
+    for order in range(1, len(at)):
+        table = [(table[i + 1] - table[i]) / (at[i + order] - at[i]) for i in range(len(table) - 1)]
+        slope += factor * table[0]
+        factor *= at[0] - at[order]
+    return slope
+
+
+def built_line(points: Sequence[tuple[float, float]], parts: int = 8) -> list[tuple[float, float]]:
+    """Close-set points on the spline that the CAD kernel makes through these points.
+
+    `ves.outline.chords` is the line of the drawing window. Through few points far apart the two
+    differ by up to a few millimetres, so sizes of the finished body are predicted with this one.
+    """
+    count = len(points)
+    if count < 3:
+        return list(points)
+    at = [0.0]
+    for a, b in zip(points, points[1:], strict=False):
+        at.append(at[-1] + math.dist(a, b))
+    h = [b - a for a, b in zip(at, at[1:], strict=False)]
+    near = min(count, 4)
+    columns = []
+    for axis in (0, 1):
+        v = [p[axis] for p in points]
+        first = _end_slope(at[:near], v[:near])
+        last = _end_slope(at[: -near - 1 : -1], v[: -near - 1 : -1])
+        # Equal second derivatives on both sides of each inner point, solved from front to back.
+        slopes, share = [first], [0.0]
+        for i in range(1, count - 1):
+            right = 3 * (h[i] * (v[i] - v[i - 1]) / h[i - 1] + h[i - 1] * (v[i + 1] - v[i]) / h[i])
+            whole = 2 * (h[i - 1] + h[i]) - h[i] * share[-1]
+            share.append(h[i - 1] / whole)
+            slopes.append((right - h[i] * slopes[-1]) / whole)
+        slopes.append(last)
+        for i in range(count - 2, 0, -1):
+            slopes[i] -= share[i] * slopes[i + 1]
+        column = [
+            hermite(
+                at[i] + h[i] * part / parts, at[i], at[i + 1], v[i], v[i + 1], *slopes[i : i + 2]
+            )[0]
+            for i in range(count - 1)
+            for part in range(parts)
+        ]
+        columns.append([*column, v[-1]])
+    return list(zip(*columns, strict=True))

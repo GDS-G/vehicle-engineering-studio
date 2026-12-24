@@ -1,0 +1,45 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Parent 63898dbd merged into the branch: it brings main with the corrected studio test (PR 132), the newer CAD kernel and depth from pictures. No generator code changed since e4309d2, which passed the second review.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest -m \"not cad\"",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "854 passed, 6 skipped on Linux after the merge"
+    },
+    {
+      "command": "pytest tests/generators/test_vehicle.py -k project_becomes",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "One complete vehicle built with the merged CAD kernel; the other CAD builds were not repeated"
+    }
+  ],
+  "risks": [
+    "A studio project has no field for the floor tunnel and the ladder rail; assumed values are ready locally for the next pull request",
+    "Doors, hood and other panels are not separate parts yet",
+    "Not run on Windows before CI"
+  ],
+  "next_action": "CI, merge by the lead. Then the next pull request: front view as a rule, concerns, assumed tunnel and ladder frame, clicked outlines.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "24d89949-82eb-4216-abdf-1b0a51df9f3e",
+  "timestamp_utc": "2026-12-24T00:29:08.605633+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "778841f5be541a7c41d8deec047f88f029167c5f",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
