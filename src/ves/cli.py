@@ -10,6 +10,7 @@ from uuid import UUID
 
 from pydantic import ValidationError
 
+from ves import rule_job
 from ves.backup import create_backup, restore_backup, verify_backup
 from ves.capabilities import capabilities, installed_version
 from ves.contracts import (
@@ -112,6 +113,9 @@ def main() -> int:
     sub.add_parser("build-rules", help="how vehicles are built: public and own rules")
     propose = sub.add_parser("propose-build-rule", help="from a JSON file; a person confirms it")
     propose.add_argument("file", type=Path)
+    found = sub.add_parser("rule-report", help="what a build-rules-check job found")
+    found.add_argument("job_id", type=UUID)
+    found.add_argument("--rule", help="list the findings of this rule")
     listing = sub.add_parser("deviations", help="what was accepted although it breaks a rule")
     listing.add_argument("project_id", type=UUID)
     sub.add_parser("storage", help="disk space by use, for all projects")
@@ -256,6 +260,10 @@ def main() -> int:
                 model, result = None, delete_all_kept_files(jobs, args.yes)
             elif args.verb == "build-rules":
                 model = rules.rules()
+            elif args.verb == "rule-report" and args.rule:
+                model = rule_job.findings(jobs, args.job_id, args.rule, 1000)
+            elif args.verb == "rule-report":
+                model = rule_job.overview(jobs, args.job_id)
             elif args.verb == "deviations":
                 model = rules.deviations(args.project_id)
             elif args.verb == "storage":

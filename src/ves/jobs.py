@@ -29,7 +29,7 @@ from uuid import UUID, uuid4
 
 from pydantic import Field, StrictBool, ValidationError
 
-from ves import vehicle_job
+from ves import rule_job, vehicle_job
 from ves.assembly import Assembly, Contract
 from ves.cad import CadReport, Recipe, part_definition, part_provenance
 from ves.contracts import (
@@ -93,6 +93,7 @@ class JobContext:
     base_revision: int | None = None
     project: Snapshot | None = None
     timeout_s: int | None = None
+    frozen: dict = field(default_factory=dict)
 
     def artifact(self, artifact_id: str) -> bytes:
         return ArtifactStore(self.artifact_root).get(artifact_id)
@@ -125,6 +126,7 @@ class JobType:
     may refuse it at submission. check_ready names what this computer lacks, beyond requires.
     With uses_project the worker gets the whole project at that revision, and check_project gets it
     with the store folder. reports_checks takes Job.checks from "result" in the report.
+    freeze gives the worker more input from the store, as it is at submission.
     timeout_s applies when the request names none. artifact_bytes limits each output file.
     """
 
@@ -145,6 +147,7 @@ class JobType:
     uses_project: bool = False
     check_project: Callable[[Snapshot, Path], None] | None = None
     reports_checks: bool = False
+    freeze: Callable[[Any, Any, str], dict] | None = None
 
     def missing(self) -> str | None:
         if self.requires is not None:
@@ -303,6 +306,19 @@ register(
         uses_project=True,
         check_project=vehicle_job.check_project,
         reports_checks=True,
+    )
+)
+register(
+    JobType(
+        rule_job.JOB_TYPE,
+        "1",
+        rule_job.BuildRulesParams,
+        "ves.rule_job:check",
+        "Check the parts of a finished vehicle build against the build rules",
+        requires="build123d",
+        memory_bytes=5 * GIB,
+        timeout_s=1800,
+        freeze=rule_job.freeze,
     )
 )
 
@@ -470,7 +486,7 @@ class JobService:
         kind = JOB_TYPES.get(job_type)
         if kind is None:
             raise DomainError("unsupported_job", f"{job_type} is not an allowed job type")
-        if request.node_id is not None and (kind.uses_assembly or kind.uses_project):
+        if request.node_id is not None and (kind.uses_assembly or kind.uses_project or kind.freeze):
             # A node's fingerprint does not cover the project, so it would stay clean too long.
             raise DomainError("unsupported_job", f"{job_type} cannot build a graph node")
         if request.node_id is not None and node.generator_version != kind.version:
@@ -487,6 +503,8 @@ class JobService:
         missing = kind.missing()
         if missing:
             raise DomainError("adapter_unavailable", missing, 503)
+        if kind.freeze:
+            inputs = {**inputs, "frozen": kind.freeze(typed, db, project_id)}
         return None, (current, kind, job_type, params, fingerprint, inputs)
 
     def _node_inputs(self, db, snapshot, node_id: str) -> tuple[GraphNode, str, dict]:
@@ -1137,6 +1155,7 @@ def work(directory: Path) -> dict:
             assembly=(a := request.get("assembly")) and Assembly.model_validate(a),
             project=(p := request.get("project")) and Snapshot.model_validate(p),
             timeout_s=request.get("timeout_s"),
+            frozen=request.get("frozen", {}),
         )
         return {"report": getattr(importlib.import_module(module), function)(context)}
     except JobFailure as error:

@@ -2,12 +2,15 @@
 // Run `npm run types` after a contract change.
 
 export interface Contracts {
+  AcceptDeviation: AcceptDeviation;
+  Accepted: Accepted;
   Amount: Amount;
   Artifact: Artifact;
   Assembly: Assembly;
   BendsOneWay: BendsOneWay;
   Bounds: Bounds;
   BuildRules: BuildRules;
+  BuildRulesReport: BuildRulesReport;
   ChangeRule: ChangeRule;
   Checkpoint: Checkpoint;
   CheckpointArgs: CheckpointArgs;
@@ -52,6 +55,7 @@ export interface Contracts {
   NoSharedVolume: NoSharedVolume;
   NoWayThrough: NoWayThrough;
   NodeRef: NodeRef;
+  NumberedFinding: NumberedFinding;
   Outline: Outline;
   OutlineDrawing: OutlineDrawing;
   OutlineRef: OutlineRef;
@@ -67,6 +71,9 @@ export interface Contracts {
   RollbackArgs: RollbackArgs;
   Rule: Rule;
   RuleEntry: RuleEntry;
+  RuleFinding: RuleFinding;
+  RuleFindings: RuleFindings;
+  RuleSummary: RuleSummary;
   SeamWidth: SeamWidth;
   SetDrawingAccess: SetDrawingAccess;
   SetSettings: SetSettings;
@@ -86,6 +93,24 @@ export interface Contracts {
   VehicleConcerns: VehicleConcerns;
   VehicleItem: VehicleItem;
   VehicleSpec: VehicleSpec;
+}
+/**
+ * One finding of a report. What it says is taken from the report and never from the client.
+ */
+export interface AcceptDeviation {
+  decided_by: "owner" | "team";
+  deviation_id: string;
+  finding: number;
+  idempotency_key: string;
+  job_id: string;
+  reason: string;
+  rule_id: string;
+  rule_version: number;
+}
+export interface Accepted {
+  deviation_id: string;
+  reason: string;
+  version: number;
 }
 export interface Amount {
   count: number;
@@ -375,6 +400,37 @@ export interface NoSharedVolume {
 }
 export interface ValidSolid {
   kind?: "valid_solid";
+}
+/**
+ * What a build does about each rule. It judges no build: that is Job.checks of the build.
+ *
+ * unreadable names rules and deviations of this data folder that could not be used.
+ */
+export interface BuildRulesReport {
+  build_job_id: string;
+  build_revision: number;
+  counts: {
+    [k: string]: number;
+  };
+  job_id: string;
+  rules: RuleSummary[];
+  unreadable: string[];
+  vehicle: string;
+}
+/**
+ * One rule in a report, with the number of findings of each kind.
+ */
+export interface RuleSummary {
+  accepted: number;
+  limits_basis: ("decided" | "proposed") | null;
+  met: number;
+  not_checked: number;
+  not_met: number;
+  proposed: boolean;
+  rule_id: string;
+  status: "met" | "not_met" | "not_checked";
+  text: string;
+  version: number;
 }
 /**
  * All fields, as they should be afterwards.
@@ -876,6 +932,29 @@ export interface KeptFilesList {
   total_bytes: number;
   total_jobs: number;
 }
+export interface NumberedFinding {
+  finding: RuleFinding;
+  number: number;
+}
+/**
+ * Its own name, because the check of an assembly has a Finding too.
+ */
+export interface RuleFinding {
+  accepted?: Accepted | null;
+  at_mm?: [number, number, number] | null;
+  limit?: number | null;
+  /**
+   * @maxItems 32
+   */
+  parts?: string[];
+  place?: string | null;
+  reason?: string | null;
+  spacing_mm?: number | null;
+  status: "met" | "not_met" | "not_checked";
+  unit?: ("mm" | "mm3" | "degrees" | "percent") | null;
+  value?: number | null;
+  worse?: "higher" | "lower";
+}
 export interface PlaceDrawing {
   expected_version: number | null;
   mm_per_pixel?: number | null;
@@ -945,6 +1024,11 @@ export interface RevisionSummary {
   created_at: string | null;
   operation: string | null;
   revision: number;
+}
+export interface RuleFindings {
+  findings: NumberedFinding[];
+  not_listed: number;
+  rule: RuleSummary;
 }
 export interface SetDrawingAccess {
   ai_may_see: boolean;

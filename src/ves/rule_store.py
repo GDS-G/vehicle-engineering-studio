@@ -226,7 +226,7 @@ class RuleStore:
         if finding.status != "not_met":
             message = "Only a finding that does not meet its rule can be accepted"
             raise DomainError("rule_refused", message, 409)
-        fields = request.model_dump(exclude={"idempotency_key", "finding"})
+        fields = request.model_dump(exclude={"idempotency_key", "finding", "job_id"})
         fields |= said(finding, report.parts)
         today = datetime.now(UTC).date()
 

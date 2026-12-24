@@ -80,6 +80,15 @@ the same `idempotency_key` again only for the same request. See ADR 012. Example
 }
 ```
 
+### Check a finished build
+
+A `build-rules-check` job measures the parts of a vehicle build that succeeded. Its only parameter is
+`build_job_id`. It uses the rules as they are when it is submitted. A rule that is not met does not fail
+the job and does not change the result of the build. `ves rule-report <job id>` shows the rules,
+`--rule S5` the findings of one. `not_checked` means that nobody looked, not that all is well. A build
+that does not list its parts in `subject.json` is refused with `no_part_list`: build the vehicle again.
+A person can accept a finding for one vehicle. It stays `not_met` and is shown as accepted.
+
 ## Drawings and disk space
 
 `ves storage` shows the disk space by use for all projects. `ves drawings <project id>` lists the kept

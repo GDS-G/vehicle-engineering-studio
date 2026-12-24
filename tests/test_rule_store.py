@@ -7,7 +7,7 @@ import sys
 import tempfile
 import threading
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -90,6 +90,7 @@ def report_of(store, pid, vehicle=None, **changes):
 def accept(store, pid, key="accept", report=None, **changes):
     rule = public_rules()[0]
     fields = {
+        "job_id": UUID(int=1),
         "deviation_id": uuid4(),
         "rule_id": rule.rule_id,
         "rule_version": rule.version,
@@ -327,6 +328,8 @@ def test_an_ai_client_can_only_propose(store, folder):
                 "list_build_rules",
                 "propose_build_rule",
                 "list_deviations",
+                "get_rule_report",
+                "get_rule_findings",
             }
             assert "before you build" in tools["list_build_rules"].description
             request = {**FIELDS, "idempotency_key": "ai"}

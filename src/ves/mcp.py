@@ -7,11 +7,13 @@ from uuid import UUID
 
 from mcp.server.fastmcp import FastMCP, Image
 
+from ves import rule_job
 from ves.assembly import Finding
 from ves.buildrules.rules import Rule
 from ves.capabilities import capabilities
 from ves.contracts import (
     BuildRules,
+    BuildRulesReport,
     Command,
     CommandResult,
     CreateProject,
@@ -26,6 +28,7 @@ from ves.contracts import (
     ProjectSummary,
     ProposeRule,
     RevisionSummary,
+    RuleFindings,
     SetSettings,
     Settings,
     SharedDrawings,
@@ -248,6 +251,22 @@ def create_server(root: Path | None = None) -> FastMCP:
         proposed until the person confirms it in the studio window; tell them.
         """
         return rules.propose("ai", request)
+
+    @server.tool()
+    def get_rule_report(job_id: str) -> BuildRulesReport:
+        """Read what a build does about each build rule.
+
+        After every vehicle-build job that succeeded, submit a build-rules-check job with
+        {"build_job_id": ...} and read this. Tell the person which rules are not met, which could
+        not be checked and which are only proposed. Do not call a vehicle right because nothing
+        was found: not_checked means that nobody looked.
+        """
+        return rule_job.overview(jobs, UUID(job_id))
+
+    @server.tool()
+    def get_rule_findings(job_id: str, rule_id: str, limit: int = 50) -> RuleFindings:
+        """List the places where a build does or does not meet one rule, open ones first."""
+        return rule_job.findings(jobs, UUID(job_id), rule_id, min(max(limit, 1), 500))
 
     @server.tool()
     def list_deviations(project_id: str) -> Deviations:

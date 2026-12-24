@@ -16,13 +16,16 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from ves import rule_job
 from ves.assembly import Digest, Finding
 from ves.buildrules.book import Deviation
 from ves.buildrules.rules import Rule, RuleId
 from ves.capabilities import capabilities
 from ves.contracts import (
     MAX_REQUEST_BYTES,
+    AcceptDeviation,
     BuildRules,
+    BuildRulesReport,
     ChangeRule,
     Command,
     CommandResult,
@@ -46,6 +49,7 @@ from ves.contracts import (
     ProposeRule,
     ReplaceRule,
     RevisionSummary,
+    RuleFindings,
     SetDrawingAccess,
     SetSettings,
     Settings,
@@ -354,6 +358,22 @@ def create_app(
     def list_deviations(project_id: UUID):
         """What was accepted for the vehicle of this project, although it breaks a build rule."""
         return rules.deviations(project_id)
+
+    @app.post("/v1/projects/{project_id}/deviations", response_model=Deviation)
+    def accept_deviation(project_id: UUID, request: AcceptDeviation):
+        """Accept one finding of a report for the vehicle of this project. For a person only."""
+        return rule_job.accept(jobs, rules, project_id, request)
+
+    @app.get("/v1/jobs/{job_id}/build-rules", response_model=BuildRulesReport)
+    def get_rule_report(job_id: UUID):
+        """What a build-rules-check job found, rule by rule."""
+        return rule_job.overview(jobs, job_id)
+
+    @app.get("/v1/jobs/{job_id}/build-rules/{rule_id}", response_model=RuleFindings)
+    def get_rule_findings(
+        job_id: UUID, rule_id: RuleId, limit: Annotated[int, Query(ge=1, le=6000)] = 1000
+    ):
+        return rule_job.findings(jobs, job_id, rule_id, limit)
 
     @app.post(
         "/v1/projects/{project_id}/deviations/{deviation_id}/settle", response_model=Deviation
