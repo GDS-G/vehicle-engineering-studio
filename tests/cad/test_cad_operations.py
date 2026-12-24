@@ -2517,6 +2517,32 @@ def test_piece_of_a_face_lost_while_measuring_is_noticed_and_the_face_cut_again(
             assert sum(p.area for p in pieces) == pytest.approx(face.area, rel=1e-6)
             assert len(asked) == good_from + 1
     monkeypatch.setattr(kernel, "_divide", forgetful(math.inf))
-    with pytest.raises(CadError, match="lost") as refused:
+    with pytest.raises(CadError, match="changed") as refused:
         kernel._solid_volume(solid)
     assert refused.value.code == "kernel_error"
+
+
+def test_face_with_a_loose_border_is_cut_in_the_best_way(monkeypatch):
+    """An edge up to 0.6 mm off its face, made by the kernel, changes every cut of that face."""
+    from build123d import Box
+
+    from ves.cad import kernel
+
+    face, cuts = Box(100, 80, 5).faces()[0], []
+    whole = kernel._parameter_area(face.wrapped)
+
+    def one_piece(shape, count):
+        cuts.append(kernel._started_at(face, 1))
+        return cuts[-1]
+
+    def loose(misses):
+        cuts.clear()
+        found = iter([0.0, *misses])
+        monkeypatch.setattr(kernel, "_parameter_area", lambda _: whole * (1 + next(found)))
+
+    monkeypatch.setattr(kernel, "_divide", one_piece)
+    loose([8e-5, 8e-5, -7e-5, 8e-5, 2e-5, 9e-5])
+    assert kernel._cut_at_knots(face) is cuts[4]
+    loose([2e-4] * 6)
+    with pytest.raises(CadError, match="changed 0.0002 of a face"):
+        kernel._cut_at_knots(face)

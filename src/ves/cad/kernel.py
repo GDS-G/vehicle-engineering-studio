@@ -145,7 +145,10 @@ CHECK_EDGE_POINTS = 2
 CHECK_OFFSET_MM = 0.0137
 CHECK_RAY_START_MM = 1.0
 CHECK_CONFIRM_RAYS = 5  # that show no error of the kernel
-CHECK_CLEAR_TRIES = 300
+# At 60 bad points clear rays never disagreed, and the others were up to 99% wrong. Clear rays were
+# at least 2.2% of all, or at most 0.15% where the extension of a face runs through the point. This
+# number of tries tells the two apart: only in the second case do the others decide.
+CHECK_CLEAR_TRIES = 800
 CHECK_PLAIN_RAYS = 15
 CHECK_PAST_FACE_MM = 1e-4
 BEAD_POINTS = (33, 65, 129, 257)  # along each side; the first that is close enough
@@ -603,7 +606,7 @@ def _cut_at_knots(face: Face):
     """
     whole = _parameter_area(face.wrapped)
     border = sum(edge.length for edge in face.edges())
-    limit = min(CUT_BORDER_MM * border / face.area, CUT_RELATIVE) * whole
+    limit = min(CUT_BORDER_MM * border / face.area, CUT_RELATIVE)
     # A swept face has no knots, but the side of a flat ellipse was 0.8% off in one piece.
     swept = BRepAdaptor_Surface(face.wrapped).GetType() in (
         GeomAbs_SurfaceOfExtrusion,
@@ -612,13 +615,20 @@ def _cut_at_knots(face: Face):
     parts = SWEPT_PARTS if swept else 1
     ways = [(start, parts) for start in range(CUT_STARTS)]
     ways += [(0, parts + more) for more in range(1, CUT_MORE_PARTS + 1)]
+    best, nearest = math.inf, None
     for start, count in ways:
         divided = _divide(_started_at(face, start), count)
         pieces = sum(_parameter_area(piece.wrapped) for piece in Shape.cast(divided).faces())
-        if abs(pieces - whole) <= limit:
+        miss = abs(pieces / whole - 1)
+        if miss <= limit:
             return divided
+        if miss < best:
+            best, nearest = miss, divided
+    # The kernel can make an edge that lies up to 0.6 mm off its face; no cut fits that exactly.
+    if best <= CUT_RELATIVE:
+        return nearest
     raise CadError(
-        "kernel_error", f"The kernel lost {1 - pieces / whole:.2g} of a face when it was measured"
+        "kernel_error", f"The kernel changed {best:.2g} of a face when it was cut to measure it"
     )
 
 
@@ -833,16 +843,14 @@ class _Probe:
     def _holds(self, rays, point, rng: random.Random, count: int) -> bool:
         if count == 1:
             return self._odd(rays, point, rng)
-        votes = []
+        clear, repaired = [], []
         for _ in range(CHECK_CLEAR_TRIES):
-            odd = self._clearly_odd(rays, point, rng)
+            odd, is_clear = self._checked_odd(rays, point, rng)
             if odd is not None:
-                votes.append(odd)
-                if len(votes) == count:
-                    break
-        else:
-            if not votes:  # no better answer than that of most rays
-                votes = [self._odd(rays, point, rng) for _ in range(CHECK_PLAIN_RAYS)]
+                (clear if is_clear else repaired).append(odd)
+            if len(clear) == count:
+                return 2 * sum(clear) > count
+        votes = repaired or [self._odd(rays, point, rng) for _ in range(CHECK_PLAIN_RAYS)]
         return 2 * sum(votes) > len(votes)
 
     @staticmethod
@@ -858,32 +866,34 @@ class _Probe:
                     raise
 
     @staticmethod
-    def _crossings(rays, start: float) -> int:
-        """How often the ray crosses the skin after the start. Two faces can share a crossing."""
-        hits = sorted(w for i in range(rays.NbPnt()) if (w := rays.WParameter(i + 1)) > start)
+    def _crossings(hits, start: float) -> int:
+        """How often a ray crosses the skin after the start. Two faces can share a crossing."""
+        hits = sorted(hit for hit in hits if hit > start)
         return sum(b - a > 1e-7 for a, b in zip([start - 1.0, *hits], hits, strict=False))
 
     @classmethod
     def _odd(cls, rays, point, rng: random.Random) -> bool:
         # The kernel can miss a crossing at the very start of a ray, so start behind it.
         cls._shoot(rays, point, rng, -CHECK_RAY_START_MM)
-        return cls._crossings(rays, 0.0) % 2 == 1
+        hits = [rays.WParameter(i + 1) for i in range(rays.NbPnt())]
+        return cls._crossings(hits, 0.0) % 2 == 1
 
     @classmethod
-    def _clearly_odd(cls, rays, point, rng: random.Random) -> bool | None:
-        """The same, but None for a ray that shows an error of the kernel.
+    def _checked_odd(cls, rays, point, rng: random.Random) -> tuple[bool | None, bool]:
+        """The same, or None for a ray that misses a face, and whether the ray had no error.
 
-        Beside an edge of curved faces the kernel lets a face reach up to 0.02 mm too far, or misses
+        Beside an edge of curved faces the kernel lets a face reach up to 0.05 mm too far, or misses
         one or both faces there. Most rays from a point close to such an edge can then count wrong.
-        A whole line crosses a closed skin an even number of times, so an odd count shows a miss.
+        Hits past a face are left out. A whole line crosses a closed skin an even number of times,
+        so an odd count shows a miss; two misses can stay hidden behind a hit that was left out.
         """
         cls._shoot(rays, point, rng, -1e7)
-        if cls._crossings(rays, -math.inf) % 2 == 1:
-            return None
-        near = [i for i in range(1, rays.NbPnt() + 1) if rays.WParameter(i) > -CHECK_RAY_START_MM]
-        if any(_is_past_face(rays, i) for i in near):
-            return None
-        return cls._crossings(rays, 0.0) % 2 == 1
+        found = range(1, rays.NbPnt() + 1)
+        past = {i for i in found if _is_past_face(rays, i)}
+        hits = [rays.WParameter(i) for i in found if i not in past]
+        if cls._crossings(hits, -math.inf) % 2 == 1:
+            return None, False
+        return cls._crossings(hits, 0.0) % 2 == 1, not past
 
 
 def _is_past_face(rays, i: int) -> bool:
