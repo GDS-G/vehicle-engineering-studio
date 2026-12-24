@@ -536,7 +536,7 @@ class Activity(Contract):
 
 
 class ActivityList(Contract):
-    """Newest first. Only the last 10,000 are kept."""
+    """Newest first. Only the last 10,000 reads and the last 10,000 deletions are kept."""
 
     entries: list[Activity]
     unreadable: int

@@ -16,6 +16,7 @@ from uuid import uuid4
 
 import pytest
 
+import ves.jobs
 from ves.capabilities import capabilities
 from ves.cli import delete_all_kept_files
 from ves.contracts import Command, CreateProject, JobRequest
@@ -411,6 +412,20 @@ def test_only_old_files_of_failed_and_cancelled_jobs_are_cleared(bench, monkeypa
     assert bench.jobs.get(old.job_id).status == "failed"
 
 
+def test_no_job_files_are_deleted_without_a_record(bench, monkeypatch):
+    job = bench.submit(fail=True)
+    bench.runner.run_until_idle()
+    before = bench.jobs.kept_files()
+
+    def full(*_):
+        raise sqlite3.OperationalError("database or disk is full")
+
+    monkeypatch.setattr(ves.jobs, "record_activity", full)
+    with pytest.raises((sqlite3.Error, DomainError)):
+        bench.jobs.delete_kept_files(job.job_id)
+    assert bench.jobs.kept_files() == before and before.total_bytes > 0
+
+
 def test_kept_files_that_are_held_open_stay_listed_until_a_start(bench, monkeypatch):
     job = bench.submit(fail=True)
     bench.runner.run_until_idle()
@@ -418,6 +433,9 @@ def test_kept_files_that_are_held_open_stay_listed_until_a_start(bench, monkeypa
     free = hold(monkeypatch)
     gone = bench.jobs.delete_kept_files(job.job_id)
     assert gone.delete_pending and gone.left_bytes == size > 0
+    bench.jobs.delete_kept_files(job.job_id)
+    (entry,) = bench.service.activity().entries  # Once, though asked twice.
+    assert entry.size_bytes == size
     (entry,) = bench.jobs.kept_files().jobs
     assert entry.delete_pending and entry.size_bytes == size
     free.set()
@@ -488,6 +506,7 @@ def test_files_that_cannot_be_noted_for_deletion_are_an_error(bench, monkeypatch
         bench.jobs.delete_kept_files(job.job_id)
     assert error.value.code == "files_in_use"
     assert not bench.jobs.kept_files().jobs[0].delete_pending
+    assert bench.service.activity().entries == []
     result = delete_all_kept_files(bench.jobs, True)
     assert result["deleted_jobs"] == 0 and result["failed"][0]["code"] == "files_in_use"
 
