@@ -19,15 +19,13 @@
     Push $1
     StrCpy $0 0
     ${Do}
+      ; Asking ${Errors} also clears it, so each answer is used once.
       ClearErrors
-      ${If} ${FileExists} "$INSTDIR\python\python.exe"
-        FileOpen $1 "$INSTDIR\python\python.exe" a
-        ${IfNot} ${Errors}
-          FileClose $1
-        ${EndIf}
-      ${EndIf}
+      FileOpen $1 "$INSTDIR\python\python.exe" a
       ${IfNot} ${Errors}
+        FileClose $1
         ; Renamed first, so that files which cannot be deleted never mix with the new ones.
+        ClearErrors
         Rename "$INSTDIR\python" "${VES_OLD}"
         ${IfNot} ${Errors}
           ${ExitDo}

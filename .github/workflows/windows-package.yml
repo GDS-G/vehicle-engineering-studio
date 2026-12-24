@@ -65,7 +65,9 @@ jobs:
       - name: Install again over it, as with a new version
         run: |
           function Install($folder) {
+            $began = Get-Date
             $run = Start-Process $env:SETUP -ArgumentList "/S /D=$folder" -Wait -PassThru
+            Write-Host "Ended with $($run.ExitCode) after $([int]((Get-Date) - $began).TotalSeconds) s"
             $run.ExitCode
           }
           $python = "$env:INSTALLED\python\python.exe"
