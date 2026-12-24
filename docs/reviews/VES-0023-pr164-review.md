@@ -3,7 +3,7 @@
 Task VES-0023, independent Claude review. PR 164, head `3c5b4189d1cbfca2d138e0e68affa243fc463158`, base `claude/generators/parent`.
 The reviewer shares a model with the author. Owner acceptance is open. All shapes are invented.
 
-**Verdict: not passed** because of G164-1 and G164-2.
+**Verdict at the first head: not passed** because of G164-1 and G164-2. **At `ac36ff1`: PASS** once CI is green.
 
 The reviewer made tilted drawings with a projection of its own (60 lines across, 60 levels) and measured the shortest distance between the corrected
 and the true line.
@@ -27,3 +27,17 @@ and the true line.
 - 256 generator tests pass here, CAD builds included.
 
 **Not covered:** real drawings, and the effect of the smoothing on narrow details.
+
+## Retest at `ac36ff1bdf6c64fff4a799c72b869169f5c2cda5`
+
+G164-1 to G164-4 are closed.
+
+- **G164-1:** the test car at 2 to 15 degrees (both ways at 3.5 and 12) and seven other undersides at 3.5 and 5 degrees. Every place more than 10 mm off
+  lies in a listed stretch or, from 12 degrees on, under `tilt-unfinished`. The amounts given are larger than the errors measured.
+- **G164-2:** all these cars can be planned, and the tilt is always named.
+- **G164-3:** where the steps do not settle, `tilt-unfinished` says how far heights can still be off.
+- **G164-4:** `tilt-alone` names the side lines without a tilt in all three mixes tried.
+- A stated angle that is 0.3 or 0.6 degrees wrong leaves nothing above 10 mm.
+- With the CAD kernel of PR 170 the car at 10 degrees is built as one body. All of 2,000 points around its openings are on the right side.
+  Per the author, the kernel before it refuses the body from 7 degrees on.
+- 263 generator tests pass here. Planning takes 6 s of processor time at 3.5 degrees, 22 s at 10 and 71 s at 15.
