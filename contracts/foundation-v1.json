@@ -1,5 +1,165 @@
 {
   "contracts": {
+    "AcceptDeviation": {
+      "additionalProperties": false,
+      "description": "One finding of a report. What it says is taken from the report and never from the client.",
+      "properties": {
+        "decided_by": {
+          "enum": [
+            "owner",
+            "team"
+          ],
+          "title": "Decided By",
+          "type": "string"
+        },
+        "deviation_id": {
+          "format": "uuid",
+          "title": "Deviation Id",
+          "type": "string"
+        },
+        "finding": {
+          "minimum": 0,
+          "title": "Finding",
+          "type": "integer"
+        },
+        "idempotency_key": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Idempotency Key",
+          "type": "string"
+        },
+        "job_id": {
+          "format": "uuid",
+          "title": "Job Id",
+          "type": "string"
+        },
+        "reason": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        },
+        "rule_id": {
+          "pattern": "^[A-Z][1-9][0-9]{0,3}$",
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "rule_version": {
+          "minimum": 1,
+          "title": "Rule Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "job_id",
+        "deviation_id",
+        "rule_id",
+        "rule_version",
+        "finding",
+        "reason",
+        "decided_by",
+        "idempotency_key"
+      ],
+      "title": "AcceptDeviation",
+      "type": "object"
+    },
+    "ActivityList": {
+      "$defs": {
+        "Activity": {
+          "additionalProperties": false,
+          "description": "One picture that an AI client read, or one deletion. It never holds the picture.",
+          "properties": {
+            "action": {
+              "enum": [
+                "drawing_read",
+                "drawing_deleted",
+                "job_files_deleted"
+              ],
+              "title": "Action",
+              "type": "string"
+            },
+            "at": {
+              "title": "At",
+              "type": "string"
+            },
+            "by": {
+              "enum": [
+                "person",
+                "ai",
+                "command_line"
+              ],
+              "title": "By",
+              "type": "string"
+            },
+            "name": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Name"
+            },
+            "project_id": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Project Id"
+            },
+            "size_bytes": {
+              "title": "Size Bytes",
+              "type": "integer"
+            },
+            "subject": {
+              "title": "Subject",
+              "type": "string"
+            }
+          },
+          "required": [
+            "at",
+            "action",
+            "by",
+            "project_id",
+            "subject",
+            "size_bytes",
+            "name"
+          ],
+          "title": "Activity",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "Newest first. Only the last 10,000 are kept.",
+      "properties": {
+        "entries": {
+          "items": {
+            "$ref": "#/$defs/Activity"
+          },
+          "title": "Entries",
+          "type": "array"
+        },
+        "unreadable": {
+          "title": "Unreadable",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "entries",
+        "unreadable"
+      ],
+      "title": "ActivityList",
+      "type": "object"
+    },
     "Artifact": {
       "additionalProperties": false,
       "properties": {
@@ -538,6 +698,141 @@
         "unreadable"
       ],
       "title": "BuildRules",
+      "type": "object"
+    },
+    "BuildRulesReport": {
+      "$defs": {
+        "RuleSummary": {
+          "additionalProperties": false,
+          "description": "One rule in a report, with the number of findings of each kind.",
+          "properties": {
+            "accepted": {
+              "title": "Accepted",
+              "type": "integer"
+            },
+            "limits_basis": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "decided",
+                    "proposed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limits Basis"
+            },
+            "met": {
+              "title": "Met",
+              "type": "integer"
+            },
+            "not_checked": {
+              "title": "Not Checked",
+              "type": "integer"
+            },
+            "not_met": {
+              "title": "Not Met",
+              "type": "integer"
+            },
+            "proposed": {
+              "title": "Proposed",
+              "type": "boolean"
+            },
+            "rule_id": {
+              "pattern": "^[A-Z][1-9][0-9]{0,3}$",
+              "title": "Rule Id",
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "met",
+                "not_met",
+                "not_checked"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "text": {
+              "title": "Text",
+              "type": "string"
+            },
+            "version": {
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "rule_id",
+            "version",
+            "text",
+            "proposed",
+            "limits_basis",
+            "status",
+            "met",
+            "not_met",
+            "accepted",
+            "not_checked"
+          ],
+          "title": "RuleSummary",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "What a build does about each rule. It judges no build: that is Job.checks of the build.\n\nunreadable names rules and deviations of this data folder that could not be used.",
+      "properties": {
+        "build_job_id": {
+          "format": "uuid",
+          "title": "Build Job Id",
+          "type": "string"
+        },
+        "build_revision": {
+          "title": "Build Revision",
+          "type": "integer"
+        },
+        "counts": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "title": "Counts",
+          "type": "object"
+        },
+        "job_id": {
+          "format": "uuid",
+          "title": "Job Id",
+          "type": "string"
+        },
+        "rules": {
+          "items": {
+            "$ref": "#/$defs/RuleSummary"
+          },
+          "title": "Rules",
+          "type": "array"
+        },
+        "unreadable": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Unreadable",
+          "type": "array"
+        },
+        "vehicle": {
+          "title": "Vehicle",
+          "type": "string"
+        }
+      },
+      "required": [
+        "job_id",
+        "build_job_id",
+        "build_revision",
+        "vehicle",
+        "counts",
+        "unreadable",
+        "rules"
+      ],
+      "title": "BuildRulesReport",
       "type": "object"
     },
     "ChangeRule": {
@@ -7115,6 +7410,321 @@
       "title": "Rule",
       "type": "object"
     },
+    "RuleFindings": {
+      "$defs": {
+        "Accepted": {
+          "additionalProperties": false,
+          "properties": {
+            "deviation_id": {
+              "format": "uuid",
+              "title": "Deviation Id",
+              "type": "string"
+            },
+            "reason": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Reason",
+              "type": "string"
+            },
+            "version": {
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "deviation_id",
+            "version",
+            "reason"
+          ],
+          "title": "Accepted",
+          "type": "object"
+        },
+        "NumberedFinding": {
+          "additionalProperties": false,
+          "properties": {
+            "finding": {
+              "$ref": "#/$defs/RuleFinding"
+            },
+            "number": {
+              "title": "Number",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "number",
+            "finding"
+          ],
+          "title": "NumberedFinding",
+          "type": "object"
+        },
+        "RuleFinding": {
+          "additionalProperties": false,
+          "description": "Its own name, because the check of an assembly has a Finding too.",
+          "properties": {
+            "accepted": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Accepted"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
+            "at_mm": {
+              "anyOf": [
+                {
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "prefixItems": [
+                    {
+                      "maximum": 1000000,
+                      "minimum": -1000000,
+                      "type": "number"
+                    },
+                    {
+                      "maximum": 1000000,
+                      "minimum": -1000000,
+                      "type": "number"
+                    },
+                    {
+                      "maximum": 1000000,
+                      "minimum": -1000000,
+                      "type": "number"
+                    }
+                  ],
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "At Mm"
+            },
+            "limit": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Limit"
+            },
+            "parts": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "Parts",
+              "type": "array"
+            },
+            "place": {
+              "anyOf": [
+                {
+                  "maxLength": 96,
+                  "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Place"
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Reason"
+            },
+            "spacing_mm": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Spacing Mm"
+            },
+            "status": {
+              "enum": [
+                "met",
+                "not_met",
+                "not_checked"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "unit": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "mm",
+                    "mm3",
+                    "degrees",
+                    "percent"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Unit"
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Value"
+            },
+            "worse": {
+              "default": "higher",
+              "enum": [
+                "higher",
+                "lower"
+              ],
+              "title": "Worse",
+              "type": "string"
+            }
+          },
+          "required": [
+            "status"
+          ],
+          "title": "RuleFinding",
+          "type": "object"
+        },
+        "RuleSummary": {
+          "additionalProperties": false,
+          "description": "One rule in a report, with the number of findings of each kind.",
+          "properties": {
+            "accepted": {
+              "title": "Accepted",
+              "type": "integer"
+            },
+            "limits_basis": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "decided",
+                    "proposed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limits Basis"
+            },
+            "met": {
+              "title": "Met",
+              "type": "integer"
+            },
+            "not_checked": {
+              "title": "Not Checked",
+              "type": "integer"
+            },
+            "not_met": {
+              "title": "Not Met",
+              "type": "integer"
+            },
+            "proposed": {
+              "title": "Proposed",
+              "type": "boolean"
+            },
+            "rule_id": {
+              "pattern": "^[A-Z][1-9][0-9]{0,3}$",
+              "title": "Rule Id",
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "met",
+                "not_met",
+                "not_checked"
+              ],
+              "title": "Status",
+              "type": "string"
+            },
+            "text": {
+              "title": "Text",
+              "type": "string"
+            },
+            "version": {
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "rule_id",
+            "version",
+            "text",
+            "proposed",
+            "limits_basis",
+            "status",
+            "met",
+            "not_met",
+            "accepted",
+            "not_checked"
+          ],
+          "title": "RuleSummary",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "findings": {
+          "items": {
+            "$ref": "#/$defs/NumberedFinding"
+          },
+          "title": "Findings",
+          "type": "array"
+        },
+        "not_listed": {
+          "title": "Not Listed",
+          "type": "integer"
+        },
+        "rule": {
+          "$ref": "#/$defs/RuleSummary"
+        }
+      },
+      "required": [
+        "rule",
+        "findings",
+        "not_listed"
+      ],
+      "title": "RuleFindings",
+      "type": "object"
+    },
     "SetDrawingAccess": {
       "additionalProperties": false,
       "properties": {
@@ -10365,6 +10975,25 @@
           }
         },
         "title": "BlenderExportParams",
+        "type": "object"
+      },
+      "version": "1"
+    },
+    "build-rules-check": {
+      "params": {
+        "additionalProperties": false,
+        "description": "A vehicle-build job of the same project that succeeded.",
+        "properties": {
+          "build_job_id": {
+            "format": "uuid",
+            "title": "Build Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "build_job_id"
+        ],
+        "title": "BuildRulesParams",
         "type": "object"
       },
       "version": "1"
