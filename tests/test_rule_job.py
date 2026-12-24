@@ -150,6 +150,17 @@ def test_a_part_that_is_missing_or_changed_is_named(store, boxes):  # noqa: F811
         n.finding.reason for n in built.rule(job, "S6").findings if n.finding.parts == ["left"]
     }
     assert reasons == {"Its file cannot be read"}
+    for change in ("damaged", "gone"):
+        built = Built(store, boxes, name=change)
+        path = built.service.artifacts.root / hashlib.sha256(boxes["left.step"]).hexdigest()
+        path.chmod(0o600)
+        path.write_bytes(b"x") if change == "damaged" else path.unlink()
+        job = built.run()
+        assert job.status == "succeeded", job.error
+        sixth = {tuple(n.finding.parts): n.finding for n in built.rule(job, "S6").findings}
+        assert sixth["left",].reason == "Its file cannot be read"
+        assert sixth["right",].status == sixth["apart",].status == "met"
+        path.unlink(missing_ok=True)
     broken = Built(store, boxes, name="broken", parts=[]).run()
     assert (broken.status, broken.error.code) == ("failed", "invalid_input")
 

@@ -7,6 +7,7 @@ were at submission, and reads the report back. A rule that is not met never fail
 from __future__ import annotations
 
 import json
+import sys
 import tempfile
 from pathlib import Path
 from uuid import UUID
@@ -79,12 +80,14 @@ def check(context) -> dict:
     context.progress("Checking the parts against the build rules", 0, 1)
     with tempfile.TemporaryDirectory(dir=context.output.parent, ignore_cleanup_errors=True) as name:
         for part in subject.parts:
-            # A name that the build does not have stays away, and the report says so.
+            # A file that is missing or damaged stays away, and the report names its part.
             if found := given["files"].get(part.file):
                 try:
-                    (Path(name) / part.file).write_bytes(context.artifact(found))
+                    data = context.artifact(found)
                 except DomainError as error:
-                    raise JobFailure(error.code, f"{part.file}: {error.message}") from error
+                    print(f"{part.file}: {error.message}", file=sys.stderr)  # Goes to worker.log.
+                    continue
+                (Path(name) / part.file).write_bytes(data)
         try:
             report = check_build(subject, Path(name), book, timeout_s=context.timeout_s)
         except CadError as error:

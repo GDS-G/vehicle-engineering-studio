@@ -121,6 +121,7 @@ def main() -> int:
     done = sub.add_parser("activity", help="pictures that an AI client read, and deletions")
     done.add_argument("--project-id", type=UUID)
     done.add_argument("--limit", type=int, default=100)
+    done.add_argument("--deletions", action="store_true", help="leave out what was only read")
     sub.add_parser("storage", help="disk space by use, for all projects")
     settings = sub.add_parser("settings", help="show the settings, or change one")
     settings.add_argument(
@@ -270,7 +271,7 @@ def main() -> int:
             elif args.verb == "deviations":
                 model = rules.deviations(args.project_id)
             elif args.verb == "activity":
-                model = service.activity(args.project_id, args.limit)
+                model = service.activity(args.project_id, args.limit, args.deletions)
             elif args.verb == "storage":
                 model = drawings.storage(jobs)
             elif args.verb == "settings":
