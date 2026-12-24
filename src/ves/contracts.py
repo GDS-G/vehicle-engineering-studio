@@ -28,6 +28,8 @@ from ves.assembly import (
     _unique,
 )
 from ves.buildrules.book import Deviation
+from ves.buildrules.report import Finding as MeasuredFinding
+from ves.buildrules.report import Status
 from ves.buildrules.rules import Check, Decider, Rule, RuleId
 from ves.graph import GenerationGraph, GraphNode, GraphStatus, NodeRef
 from ves.outline import Coordinate, Outline, Pixels, View
@@ -518,6 +520,28 @@ class DrawingsDeleted(Contract):
     freed_bytes: int
 
 
+Asker = Literal["person", "ai", "command_line"]
+
+
+class Activity(Contract):
+    """One picture that an AI client read, or one deletion. It never holds the picture."""
+
+    at: str
+    action: Literal["drawing_read", "drawing_deleted", "job_files_deleted"]
+    by: Asker  # The way in that was used. Whoever holds the REST token counts as a person.
+    project_id: UUID | None
+    subject: str  # The digest of the drawing, or the job ID.
+    size_bytes: int  # Of the picture, or the space that a deletion frees.
+    name: FileName | None  # Only while the project still keeps the drawing.
+
+
+class ActivityList(Contract):
+    """Newest first. Only the last 10,000 are kept."""
+
+    entries: list[Activity]
+    unreadable: int
+
+
 class Amount(Contract):
     count: int
     size_bytes: int
@@ -601,10 +625,11 @@ class BuildRules(Contract):
 class AcceptDeviation(Contract):
     """One finding of a report. What it says is taken from the report and never from the client."""
 
+    job_id: UUID  # The build-rules-check job.
     deviation_id: UUID
     rule_id: RuleId
     rule_version: SeenVersion
-    finding: Annotated[int, Field(ge=0, strict=True)]  # Its place in the list of that rule.
+    finding: Annotated[int, Field(ge=0, strict=True)]  # The number in RuleFindings.
     reason: Reason
     decided_by: Decider
     idempotency_key: RequestKey
@@ -613,6 +638,51 @@ class AcceptDeviation(Contract):
 class SettleDeviation(ConfirmRule):
     state: Literal["active", "withdrawn"]
     reason: Reason | None = None
+
+
+class RuleSummary(Contract):
+    """One rule in a report, with the number of findings of each kind."""
+
+    rule_id: RuleId
+    version: int
+    text: str
+    proposed: bool
+    limits_basis: Literal["decided", "proposed"] | None
+    status: Status
+    met: int
+    not_met: int
+    accepted: int  # Of those that are not met.
+    not_checked: int
+
+
+class BuildRulesReport(Contract):
+    """What a build does about each rule. It judges no build: that is Job.checks of the build.
+
+    unreadable names rules and deviations of this data folder that could not be used.
+    """
+
+    job_id: UUID
+    build_job_id: UUID
+    build_revision: int
+    vehicle: str
+    counts: dict[str, int]
+    unreadable: list[str]
+    rules: list[RuleSummary]
+
+
+class RuleFinding(MeasuredFinding):
+    """Its own name, because the check of an assembly has a Finding too."""
+
+
+class NumberedFinding(Contract):
+    number: int
+    finding: RuleFinding
+
+
+class RuleFindings(Contract):
+    rule: RuleSummary
+    findings: list[NumberedFinding]
+    not_listed: int
 
 
 class Deviations(Contract):
@@ -803,6 +873,7 @@ def contract_schema() -> dict:
                 SharedDrawings,
                 DrawingDeleted,
                 DrawingsDeleted,
+                ActivityList,
                 Storage,
                 Rule,
                 ProposeRule,
@@ -811,8 +882,11 @@ def contract_schema() -> dict:
                 ReplaceRule,
                 BuildRules,
                 Deviation,
+                AcceptDeviation,
                 SettleDeviation,
                 Deviations,
+                BuildRulesReport,
+                RuleFindings,
                 VehicleCheck,
                 VehicleConcern,
                 VehicleConcerns,
