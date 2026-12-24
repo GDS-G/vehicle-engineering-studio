@@ -60,4 +60,4 @@ The reviewer shares a model with the author. Owner acceptance is open. All shape
   - Causes: joined lines can hold the same point twice, and points stay nearer to a moved corner than the 1.5 mm by which the line is set back.
   - Wanted: very near points are dropped after joining. If a line still crosses itself, the drawn lines stay and the report names it.
 - What held: the car with all panels builds, all eight parts pass and no check fails. No line changes its direction.
-- The generator tests were at 96 % without a failure when this was written. They do not cover G175-6.
+- The generator tests were not finished when this was written: less than half had run, without a failure. They do not cover G175-6.
