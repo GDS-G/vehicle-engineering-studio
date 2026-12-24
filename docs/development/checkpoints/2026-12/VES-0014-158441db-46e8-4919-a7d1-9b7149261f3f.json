@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "The kept-files commands are in main, so the contract file moves from the schema task to the CAD task for the crease step."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 1cd3c27faccaf491086a8f4410b4a617221136cb",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "The schema task needs the contract file back after the crease step for the severity fields of concerns."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "158441db-46e8-4919-a7d1-9b7149261f3f",
+  "timestamp_utc": "2026-12-24T13:45:33.345509+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "1cd3c27faccaf491086a8f4410b4a617221136cb",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/development/register.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
