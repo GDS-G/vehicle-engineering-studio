@@ -93,6 +93,7 @@ from OCP.ShapeUpgrade import (
     ShapeUpgrade_UnifySameDomain,
 )
 from OCP.Standard import Standard_NullObject
+from OCP.StdFail import StdFail_NotDone
 from OCP.TopAbs import (
     TopAbs_EDGE,
     TopAbs_FACE,
@@ -192,6 +193,8 @@ SMOOTH_DEG = 0.5
 SLIGHT_DEG = 6
 RECESS_GRID = 12  # rays per direction over the outline
 RECESS_CLEAR_MM = 1.0  # how far the cutter reaches out of the skin
+ISLAND_FLOOR_MM = 2.0  # flat floor that has to stay between two borders of a recess
+ISLAND_SPOTS = 120  # places around an island where that is measured
 DEPTH_SPOTS = 600  # places inside and around a recess where its depth is measured
 DEPTH_BESIDE_MM = 0.05  # and as close as this to its walls, on both sides
 DEPTH_ERROR_MM = 1e-3
@@ -1412,7 +1415,47 @@ def _first_wall(rays, start: Vector, inward: Vector) -> tuple[float, float] | No
     return hits[0], next((h for h in hits if h - hits[0] > ALONG_MM), hits[0])
 
 
-def _recess_tool(step, body: Solid) -> tuple[Solid, list[Face], Vector]:
+def _islands(step, rim: Wire, skin) -> list[Face]:
+    """The outlines of the islands, checked for room between all borders down at the floor.
+
+    skin gives the height of the skin over a place of the outline's plane.
+    """
+    islands = [profile_face(island) for island in step.islands]
+    outline = Face(rim)
+    borders = [rim, *(island.outer_wire() for island in islands)]
+    closer = 2 * math.tan(max(0.0, math.pi / 2 - step.wall_angle_rad))
+    # A round reaches r * tan(half the turn) along the floor.
+    rounds = 2 * (step.foot_radius or 0.0) * math.tan(step.wall_angle_rad / 2)
+    for index, island in enumerate(islands):
+        ring = borders[index + 1]
+        around = [ring.position_at(i / ISLAND_SPOTS) for i in range(ISLAND_SPOTS)]
+        around += [vertex.center() for vertex in ring.vertices()]
+        if not all(outline.is_inside(at) for at in around) or any(
+            other.is_inside(at) for other in islands if other is not island for at in around
+        ):
+            raise CadError(
+                "invalid_recess",
+                f"Island {index} must lie inside the outline and outside the other islands",
+            )
+        needs = [closer * (skin(at) + step.depth) + rounds + ISLAND_FLOOR_MM for at in around]
+        for number, border in enumerate(borders):
+            if number == index + 1:
+                continue
+            room = [(border.distance_to(at), need) for at, need in zip(around, needs, strict=True)]
+            (apart, need), at = min(
+                zip(room, around, strict=True), key=lambda found: found[0][0] - found[0][1]
+            )
+            if apart < need - 1e-6:
+                name = f"island {number - 1}" if number else "the outline"
+                raise CadError(
+                    "invalid_recess",
+                    f"Island {index} is {apart:.2f} mm from {name} at ({at.X:.2f}, {at.Y:.2f}) of "
+                    f"its plane. With these walls and rounds it needs {need:.2f} mm there",
+                )
+    return islands
+
+
+def _recess_tool(step, body: Solid, notes: dict) -> tuple[Solid, list[Face], Vector]:
     """The outline as a solid that starts outside the skin and ends inside the part's floor."""
     plane = Plane(location(step.placement))
     inward, outline = plane.z_dir, profile_face(step.profile)
@@ -1454,21 +1497,46 @@ def _recess_tool(step, body: Solid) -> tuple[Solid, list[Face], Vector]:
         # The outline has its size at the placement's plane, so it is wider where the tool starts.
         try:
             outline = Face(rim.offset_2d(-start * math.tan(lean), kind=Kind.INTERSECTION))
-        except (RuntimeError, ValueError) as error:
+        except (RuntimeError, ValueError, StdFail_NotDone) as error:
             raise CadError(
                 "invalid_recess",
                 f"Leaning walls change the outline by {abs(start * math.tan(lean)):.2f} mm between "
                 "the placement's plane and the skin, which the kernel cannot do here. Put the "
-                "plane at the skin, or use upright walls",
+                "plane at the skin, draw an ellipse as a closed_spline, or use upright walls",
             ) from error
-    base = plane.from_local_coords(outline).moved(Location(inward * start))
-    if lean > 1e-9:
+
+    def reaching(face: Face, lean: float) -> Solid:
+        base = plane.from_local_coords(face).moved(Location(inward * start))
+        if abs(lean) > 1e-9:
+            return Solid.extrude_taper(base, inward * (end - start), math.degrees(lean))
+        return Solid.extrude(base, inward * (end - start))
+
+    try:
+        tool = reaching(outline, lean)
+    except RuntimeError as error:
+        raise CadError("invalid_recess", "The leaning walls meet above the floor") from error
+    if step.islands:
+        islands = _islands(
+            step,
+            rim,
+            lambda at: _first_wall(rays, plane.from_local_coords(at), inward)[0],
+        )
         try:
-            tool = Solid.extrude_taper(base, inward * (end - start), math.degrees(lean))
-        except RuntimeError as error:
-            raise CadError("invalid_recess", "The leaning walls meet above the floor") from error
-    else:
-        tool = Solid.extrude(base, inward * (end - start))
+            if lean > 1e-9:
+                inset = start * math.tan(lean)
+                islands = [
+                    Face(island.outer_wire().offset_2d(inset, kind=Kind.INTERSECTION))
+                    for island in islands
+                ]
+            kept = [reaching(island, -lean) for island in islands]
+        except (RuntimeError, ValueError, StdFail_NotDone) as error:
+            raise CadError(
+                "invalid_recess",
+                "The leaning walls of an island meet above the skin, or the kernel cannot build "
+                "them. Make the island wider, draw an ellipse as a closed_spline, or use upright "
+                "walls",
+            ) from error
+        (tool,), _ = _checked("cut", [tool], kept, step, notes)
     caps = [Plane(plane.origin + inward * at, z_dir=inward) for at in (start, end)]
     sides = [
         face
@@ -1537,9 +1605,10 @@ def _check_depth(
             )
 
 
-def _closed_line(edges: list[Edge]) -> bool:
+def _closed_lines(edges: list[Edge], count: int = 1) -> bool:
+    """Whether the edges form exactly this many closed lines."""
     wires = Wire.combine(edges, ALONG_MM) if edges else []
-    return len(wires) == 1 and wires[0].is_closed
+    return len(wires) == count and all(wire.is_closed for wire in wires)
 
 
 def _open_floor(solid: Solid, walls: Shape, floor: Shape, inward: Vector) -> tuple[list, list]:
@@ -1594,7 +1663,7 @@ def _recess(step, solids: list[Solid], notes: dict) -> list[Solid]:
     if len(solids) != 1:
         raise CadError("invalid_target", "A recess needs a target with exactly one solid")
     body = solids[0]
-    tool, sides, inward = _recess_tool(step, body)
+    tool, sides, inward = _recess_tool(step, body, notes)
     moved = body.moved(Location(inward * step.depth))
     cutter, _ = _checked("cut", [tool], [moved], step, notes)
     result, _ = _checked("cut", [body], cutter, step, notes)
@@ -1602,14 +1671,15 @@ def _recess(step, solids: list[Solid], notes: dict) -> list[Solid]:
         raise CadError("invalid_recess", "The recess would cut the part into pieces")
     _check_depth(Plane(location(step.placement)), body, tool, step.depth, result[0])
     walls, skin, floor = Compound(sides), _skin([body]), _skin([moved])
+    borders = 1 + len(step.islands)
 
     def lines(solid, other):
         return [e for e in solid.edges() if _runs_along(e, walls) and _runs_along(e, other)]
 
     foot = lines(result[0], floor)
     if not (
-        _closed_line(lines(result[0], skin))
-        and _closed_line(foot)
+        _closed_lines(lines(result[0], skin), borders)
+        and _closed_lines(foot, borders)
         and _is_walled(result[0], foot, sides, inward)
     ):
         raise CadError(
@@ -1652,7 +1722,8 @@ def _recess(step, solids: list[Solid], notes: dict) -> list[Solid]:
                     f"The {name} radius of {radius:g} mm does not fit the recess. If the outline "
                     "crosses a line where the skin bends, first round that line with a fillet of "
                     f"at least {2 * radius:g} mm. Corners of the outline need a radius of more "
-                    f"than {radius:g} mm",
+                    f"than {radius:g} mm"
+                    + (". Or leave more room around the islands" if step.islands else ""),
                 ) from error
             corners.append((radius, sharpest))
             if not _keeps_walls(solid, walls, sides):
@@ -1905,7 +1976,7 @@ def _bead(step, solids: list[Solid], notes: dict) -> list[Solid]:
     def lines(solid, other):
         return [e for e in solid.edges() if _runs_along(e, sides) and _runs_along(e, other)]
 
-    if not (_closed_line(lines(result[0], ground)) and _closed_line(lines(result[0], top[0]))):
+    if not (_closed_lines(lines(result[0], ground)) and _closed_lines(lines(result[0], top[0]))):
         raise CadError("invalid_bead", "The bead has no closed line at the skin and at its top")
     slant = _slant([top[0]], plane.z_dir)
     notes["beads"].append(

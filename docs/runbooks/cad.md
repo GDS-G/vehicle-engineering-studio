@@ -205,6 +205,12 @@ region and the count still apply. A step named only here does not count as used.
   fit after the rim, the step tries the foot first. Moving the outline by up to 1 mm did not help.
 - **Depth:** beside a skin that slants by an angle `s` a round of radius `r` takes `r * tan(45 + s/2)` of the wall, so rim and foot of 5 mm need more than 10 mm, and 14.3 mm at
   20 degrees. A refusal gives the depth for the steepest place.
+- **`islands`** are up to 16 outlines inside the recess, in the same plane, where the skin stays as it is. Their walls and rounds are like those of the recess; leaning walls make an island wider
+  further in. Between two borders 2 mm of flat floor must stay after walls and rounds. Otherwise the message gives the room there is at the tightest place, and the room it needs. An island
+  cannot lie inside another one. Of 79 random recesses with one or two islands on two invented
+  skins 65 were built. The others were refused, mostly because an island came too close to the border.
+- **An oval (`ellipse`) with leaning walls** is often refused, as an island always: the kernel cannot shrink an ellipse. Draw it as a `closed_spline`;
+  one of 24 points took 20 s, and 60 s with an island.
 - **Corners of the outline** need a radius larger than rim and foot once the skin slants: with 5 mm rounds, corners of 6 and 8 mm worked at 5, 10 and 20 degrees, corners of 0 to 5 mm did not.
 - **Also refused, although possible in principle:** 6 mm rounds on a 20 mm deep recess across two creases of 20 and 30 mm radius, and
   a second recess that shares a wall with the first.

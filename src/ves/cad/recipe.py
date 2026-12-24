@@ -335,12 +335,16 @@ class Recess(Contract):
 
     The placement's local +Z points into the part. The outline has its stated size in the
     placement's plane; walls that lean make the recess narrower further in.
+
+    Islands are outlines inside it, in the same plane, where the skin stays as it is. Their walls
+    and rounds are like those of the recess, so an island gets wider further in.
     """
 
     op: Literal["recess"]
     id: StepId
     target: StepId
     profile: Profile
+    islands: list[Profile] = Field(default_factory=list, max_length=16)
     placement: Transform = Transform()
     depth: Length
     wall_angle_rad: Annotated[float, Field(ge=0.35, le=math.pi / 2, allow_inf_nan=False)] = (
@@ -511,9 +515,12 @@ class Recipe(Contract):
             if step.op == "loft":
                 points += sum(_points(s.profile) for s in step.sections)
             elif hasattr(step, "profile"):
-                if has_corner(step.profile):
-                    raise ValueError(f"Step {step.id}: a corner can only be used in a loft section")
-                points += _points(step.profile)
+                for profile in (step.profile, *getattr(step, "islands", ())):
+                    if has_corner(profile):
+                        raise ValueError(
+                            f"Step {step.id}: a corner can only be used in a loft section"
+                        )
+                    points += _points(profile)
                 points += len(step.path.points) if step.op == "sweep" else 0
         unused = [s.id for s in self.steps[:-1] if s.id not in used]
         if unused:

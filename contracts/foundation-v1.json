@@ -12227,7 +12227,7 @@
           },
           "Recess": {
             "additionalProperties": false,
-            "description": "Press an outline into the skin. The floor is the skin itself, moved straight in by depth.\n\nThe placement's local +Z points into the part. The outline has its stated size in the\nplacement's plane; walls that lean make the recess narrower further in.",
+            "description": "Press an outline into the skin. The floor is the skin itself, moved straight in by depth.\n\nThe placement's local +Z points into the part. The outline has its stated size in the\nplacement's plane; walls that lean make the recess narrower further in.\n\nIslands are outlines inside it, in the same plane, where the skin stays as it is. Their walls\nand rounds are like those of the recess, so an island gets wider further in.",
             "properties": {
               "depth": {
                 "maximum": 50000.0,
@@ -12254,6 +12254,44 @@
                 "pattern": "^[a-z0-9]+(?:[-_][a-z0-9]+)*$",
                 "title": "Id",
                 "type": "string"
+              },
+              "islands": {
+                "items": {
+                  "discriminator": {
+                    "mapping": {
+                      "circle": "#/$defs/Circle",
+                      "closed_spline": "#/$defs/ClosedSpline",
+                      "curve": "#/$defs/CurveProfile",
+                      "ellipse": "#/$defs/Ellipse",
+                      "polygon": "#/$defs/Polygon",
+                      "rectangle": "#/$defs/Rectangle"
+                    },
+                    "propertyName": "kind"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/Rectangle"
+                    },
+                    {
+                      "$ref": "#/$defs/Circle"
+                    },
+                    {
+                      "$ref": "#/$defs/Ellipse"
+                    },
+                    {
+                      "$ref": "#/$defs/Polygon"
+                    },
+                    {
+                      "$ref": "#/$defs/ClosedSpline"
+                    },
+                    {
+                      "$ref": "#/$defs/CurveProfile"
+                    }
+                  ]
+                },
+                "maxItems": 16,
+                "title": "Islands",
+                "type": "array"
               },
               "op": {
                 "const": "recess",

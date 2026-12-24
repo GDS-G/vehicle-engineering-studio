@@ -2900,3 +2900,102 @@ def test_crease_line_is_built_another_way_if_a_result_fails(monkeypatch):
     monkeypatch.setattr(kernel, "CREASE_TRIES", kernel.CREASE_TRIES[:2])
     tried.clear()
     assert "number 1" in fails("invalid_crease", block, crease_line(**FLAT))
+
+
+def polygon(x, y, half) -> dict:
+    return {
+        "kind": "polygon",
+        "points": [(x + a * half, y + b * half) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))],
+    }
+
+
+ISLAND_BLOCK = {"size": (80, 60, 10)}
+
+
+def test_recess_leaves_its_islands_standing():
+    block, islands = box(**ISLAND_BLOCK), [polygon(-15, 0, 6), polygon(12, 3, 5)]
+    upright = recess(size=(60, 40), islands=islands)
+    assert volume(block, upright) == pytest.approx(48000 - 3 * (2400 - 144 - 100), rel=1e-9)
+
+    def area(z):
+        inset = 2 * z / math.tan(PI / 3)  # the recess gets narrower further in, an island wider
+        return (60 - inset) * (40 - inset) - (12 + inset) ** 2 - (10 + inset) ** 2
+
+    leaning = recess(size=(60, 40), islands=islands, wall_angle_rad=PI / 3)
+    assert volume(block, leaning) == pytest.approx(48000 - simpson(area, 0, 3), rel=1e-6)
+
+
+def test_recess_rounds_the_borders_of_its_islands():
+    block, islands = box(**ISLAND_BLOCK), [polygon(0, 0, 8)]
+    shape = {"size": (60, 40), "islands": islands}
+    sharp = volume(block, recess(**shape))
+    rim, foot = (volume(block, recess(**shape, **{f"{n}_radius": 1})) for n in ("rim", "foot"))
+    # A square round along a straight border takes or leaves r * r * (1 - pi / 4). The borders are
+    # 200 and 64 mm long; the corners change that by a few mm.
+    along = 264 * (1 - PI / 4)
+    assert sharp - rim == pytest.approx(along, rel=0.03)
+    assert foot - sharp == pytest.approx(along, rel=0.03)
+
+
+def test_recess_island_keeps_the_skin_of_a_curved_side():
+    ring = {"kind": "circle", "radius": 60}
+    island = {"kind": "circle", "radius": 25}
+    roll = {
+        "op": "extrude",
+        "id": "roll",
+        "profile": {"kind": "circle", "radius": 300},
+        "distance": 400,
+        "placement": {"translation_mm": (-200, 0, 0), "rotation_xyzw": (0.5, 0.5, 0.5, 0.5)},
+    }
+    press = {
+        **recess(target="roll", depth=8, islands=[island], wall_angle_rad=math.radians(75)),
+        "profile": ring,
+        "placement": {"translation_mm": (0, 300, 0), "rotation_xyzw": (H, 0, 0, H)},
+        "rim_radius": 1,
+        "foot_radius": 2,
+    }
+    (part,) = solids(roll, press)
+    assert part.is_valid
+    for x, z, depth in ((0, 0, 0), (15, 10, 0), (42, 0, 8), (0, 42, 8), (0, 63, 0)):
+        skin = math.sqrt(300**2 - z**2)
+        assert depth_at(part, x, z, skin) == pytest.approx(depth, abs=0.01)
+
+
+def test_recess_refuses_islands_without_room():
+    block = box(**ISLAND_BLOCK)
+
+    def refused(*islands, **changes):
+        shape = {"size": (60, 40), "islands": list(islands), **changes}
+        return fails("invalid_recess", block, recess(**shape))
+
+    assert "Island 0 is 1.00 mm from the outline" in refused(polygon(0, 0, 19))
+    assert "Island 0 is 1.50 mm from island 1" in refused(polygon(-9, 0, 5), polygon(2.5, 0, 5))
+    # The same islands with leaning walls or a round need more room at the floor.
+    leaning = refused(polygon(0, 0, 16), wall_angle_rad=PI / 4)
+    assert "4.00 mm from the outline" in leaning and "needs 8.00 mm" in leaning
+    assert "needs 5.00 mm" in refused(polygon(0, 0, 16), foot_radius=1.5)
+    for islands in ([polygon(35, 0, 3)], [polygon(0, 0, 9), polygon(0, 0, 3)]):
+        assert "must lie inside the outline and outside the other" in refused(*islands)
+    oval = {"kind": "ellipse", "x_radius": 12, "y_radius": 6}
+    assert "draw an ellipse as a closed_spline" in refused(oval, wall_angle_rad=PI / 3)
+
+
+def test_recess_islands_count_as_points_and_take_no_corner():
+    circle = [(9 * math.cos(PI * i / 100), 9 * math.sin(PI * i / 100)) for i in range(200)]
+    many = recess(size=(60, 40), islands=[{"kind": "polygon", "points": circle}] * 16)
+    more = [
+        {**many, "id": f"press-{i}", "target": f"press-{i - 1}" if i else "box"} for i in (0, 1)
+    ]
+    assert "the limit is 4096" in fails("invalid_recipe", box(**ISLAND_BLOCK), *more)
+    bent = {
+        "kind": "curve",
+        "start": (0, 0),
+        "segments": [
+            {"kind": "line", "to": (9, 0)},
+            {"kind": "corner", "radius": 1},
+            {"kind": "line", "to": (9, 9)},
+            {"kind": "line", "to": (0, 0)},
+        ],
+    }
+    text = fails("invalid_recipe", box(**ISLAND_BLOCK), recess(size=(60, 40), islands=[bent]))
+    assert "a corner can only be used in a loft section" in text
