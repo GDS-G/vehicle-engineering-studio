@@ -87,3 +87,9 @@ def car_with_doors():
 @pytest.fixture
 def open_car(car_with_doors):
     return with_open_bays(car_with_doors, merged=True)
+
+
+@pytest.fixture
+def car_with_trunk_open(car_with_doors):
+    """The rear window and the trunk are two openings."""
+    return with_open_bays(car_with_doors, merged=False)

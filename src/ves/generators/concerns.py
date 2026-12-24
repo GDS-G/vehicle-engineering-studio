@@ -7,8 +7,9 @@ that the drawing and the model can be shown there side by side.
 import math
 from collections.abc import Iterable
 
-from .blueprint import PlacedBlueprint
+from .fit import FRONT
 from .outlines import OUTLINE_CLOSE_MM, PLANNED, _nearest, section_line, wall
+from .tilt import UNSURE_MM
 
 Box = list[float]
 AROUND_MM = 150.0  # Shown to each side of a single place.
@@ -55,7 +56,7 @@ ASSUMED = {
 
 def _concern(ident: str, kind: str, code: str, title: str, **values) -> dict:
     empty = dict.fromkeys(
-        ("part", "unclear", "assumed", "settle", "value", "field", "view", "box_mm")
+        ("part", "unclear", "assumed", "settle", "value", "field", "view", "box_mm", "picture")
     )
     found = {"id": ident, "kind": kind, "code": code, "title": title} | empty | values
     # A number that is none would end the job that writes this list. The place is still shown.
@@ -64,7 +65,17 @@ def _concern(ident: str, kind: str, code: str, title: str, **values) -> dict:
     box = found["box_mm"]
     if box is not None:
         found["box_mm"] = [round(v, 1) for v in box] if all(map(math.isfinite, box)) else None
-    return found | {"picture": None, "camera": None}
+    return found | {"camera": None}
+
+
+def _picture(made, outline: str) -> dict | None:
+    """The picture that an outline was traced on. Its size is not known, so no place in it."""
+    line = made.placed.outlines.get(outline)
+    if line is None and (found := made.placed.traced("silhouette", outline)):
+        line = next(iter(found.values()))
+    if line is None or line.picture_sha256 is None:
+        return None
+    return {"sha256": line.picture_sha256, "box_px": None}
 
 
 def _mm(amount: float) -> dict:
@@ -92,6 +103,24 @@ def _near(whole: Box, at: Iterable[float | None]) -> Box:
     return [*low, *high]
 
 
+def _where(made, name: str, whole: Box | None) -> Box | None:
+    """The place that an assumption shapes, for a person to look at."""
+    if made.frame is not None and name in made.frame.boxes:
+        return made.frame.boxes[name]
+    if whole is None or made.body is None:
+        return whole
+    x0, y0, z0, x1, y1, z1 = whole
+    if name in ("section", "roof_section") and made.body.windshield:
+        foot, level = made.body.windshield[0]
+        rear = made.body.backlight[0][0] if made.body.backlight else made.body.cab_end
+        return [max(rear, x0), y0, min(level, z1 - 1), min(foot, x1), y1, z1]
+    if name == "end_bow":
+        return [x1 - 2 * AROUND_MM, y0, z0, x1, y1, z1]  # The nose; the tail is built alike.
+    if name == "underside_straight":
+        return [x0, y0, z0, x1, y1, z0 + AROUND_MM]
+    return whole
+
+
 def _assumed(made, whole: Box | None) -> list[dict]:
     found = []
     for part, inputs in made.inputs.items():
@@ -112,7 +141,8 @@ def _assumed(made, whole: Box | None) -> list[dict]:
                     settle=settle,
                     value=_mm(a.value) if number else None,
                     view="side" if a.name == "underside_straight" else "front",
-                    box_mm=whole,
+                    box_mm=_where(made, a.name, whole),
+                    picture=_picture(made, "side") if a.name == "underside_straight" else None,
                 )
             )
     return found
@@ -134,23 +164,184 @@ def _moved(made, whole: Box | None) -> list[dict]:
             "underside": [x0, y0, z0, x1, y1, (z0 + z1) / 2],
         }.get(m.place, whole)
         size = m.size.replace("_", " ")
+        written = m.size != FRONT
         found.append(
             _concern(
                 f"moved-{m.outline}-{m.place.replace(' ', '-')}",
                 "unclear",
                 "drawing_against_size",
-                f"The {m.view} drawing and the written {size} disagree",
+                f"The {m.view} drawing and the {'written ' if written else ''}{size} disagree",
                 part="body",
-                unclear=f"The {m.place} is drawn {abs(off):.0f} mm away from the written size",
-                assumed="The written size counts, and the drawn line was moved to it",
+                unclear=f"The {m.place} is drawn {abs(off):.0f} mm away from the "
+                f"{'written size' if written else 'height in the front view'}",
+                assumed=f"The {'written size' if written else size} counts, and the drawn line was "
+                "moved to it",
                 settle=f"A {m.view} drawing at the written size, or another {size}",
                 value=_mm(off),
                 field=f"outline:{m.view}",
                 view=m.view,
                 box_mm=box,
+                picture=_picture(made, m.outline),
             )
         )
     return found
+
+
+def _heights(made, whole: Box | None) -> list[dict]:
+    """The height of the vehicle in the side drawing against the front one, both as drawn."""
+    views = [list(made.straight.traced("silhouette", v).items()) for v in ("side", "front")]
+    if not all(views) or whole is None:
+        return []
+    (name, side), (_, front) = (lines[0] for lines in views)
+    ranges = [[p[1] for p in side.points], [p[1] for p in section_line(front)]]
+    (low, high), (front_low, front_high) = ((min(r), max(r)) for r in ranges)
+    if front_low < low / 2:  # Drawn down to the ground, so only the roof can be compared.
+        low = front_low = 0.0
+    off = (high - low) - (front_high - front_low)
+    if abs(off) <= OUTLINE_CLOSE_MM:
+        return []
+    corrected = made.tilt is not None and made.tilt.corrected
+    after = " after the correction of its tilt" if corrected else ""
+    return [
+        _concern(
+            "side-against-front",
+            "unclear",
+            "heights_disagree",
+            "The side and the front drawing show different heights",
+            part="body",
+            unclear=f"From the lowest place to the roof the side drawing shows {high - low:.0f} mm"
+            f"{after}, the front drawing {front_high - front_low:.0f} mm"
+            + ("" if corrected else ". If the side drawing looks down or up, part of it is depth"),
+            assumed="Written heights count, then the front drawing",
+            settle="Another angle of the side drawing"
+            if corrected
+            else "The angle of the side drawing",
+            value=_mm(off),
+            field="outline:side",
+            view="side",
+            box_mm=whole,
+            picture=_picture(made, name),
+        )
+    ]
+
+
+def _tilted(made, whole: Box | None) -> list[dict]:
+    """A side drawing that looks down or up, by an angle that is not known well enough."""
+    seen, found = made.tilt, []
+    for view in ("plan", "front", "rear"):
+        for name, line in made.placed.traced("silhouette", view).items():
+            if line.tilt is None or whole is None:
+                continue
+            # What the drawing cannot show: height from above, length from the front or rear.
+            axis = 2 if view == "plan" else 0
+            reach = (whole[axis + 3] - whole[axis]) / 2
+            off = reach * math.tan(math.radians(abs(line.tilt.degrees) + line.tilt.error_degrees))
+            if off > UNSURE_MM:
+                found.append(
+                    _concern(
+                        f"tilt-{name}",
+                        "unclear",
+                        "view_tilted",
+                        f"The {view} drawing is tilted",
+                        part="body",
+                        unclear=f"It is tilted by {line.tilt.degrees:.1f} degrees, which can move "
+                        f"what lies far from the middle by {off:.0f} mm",
+                        assumed="It is used as drawn; only side drawings are corrected so far",
+                        settle=f"A {view} drawing without tilt",
+                        value=_mm(off),
+                        view=view,
+                        box_mm=whole,
+                        picture=_picture(made, name),
+                    )
+                )
+    found += _heights(made, whole)
+    if seen is None:
+        return found
+    for i, (rear, front, off) in enumerate(seen.stretches if whole else ()):
+        bottom = [made.body.traced.bottom(x) for x in (rear, front)] if made.body else [whole[2]]
+        found.append(
+            _concern(
+                f"tilt-underside-{i + 1}",
+                "unclear",
+                "height_uncertain",
+                "The underside is uncertain where it turns up",
+                part="body",
+                unclear="The side drawing is tilted, and it does not show where the flat underside "
+                f"ends. Heights there can still be up to {off:.0f} mm off",
+                assumed="The flat underside runs on as far as the drawing allows",
+                settle="The height of the lower edge in the front or rear drawing, or a side "
+                "drawing without tilt",
+                value=_mm(off),
+                field="outline:side",
+                view="side",
+                box_mm=[rear, whole[1], min(bottom) - AROUND_MM, front, whole[4]]
+                + [max(bottom) + AROUND_MM],
+                picture=_picture(made, seen.outline),
+            )
+        )
+    if seen.alone and seen.alone_mm > UNSURE_MM:
+        names = ", ".join(seen.alone)
+        found.append(
+            _concern(
+                "tilt-alone",
+                "unclear",
+                "view_tilted",
+                "Only some lines of the side drawing have a tilt",
+                part="body",
+                unclear=f"No tilt is given for {names}, while other side lines are corrected by "
+                f"theirs. The two can be up to {seen.alone_mm:.0f} mm apart in height",
+                assumed="Lines without a tilt are used as drawn",
+                settle="The tilt of the drawing for each of its lines",
+                value=_mm(seen.alone_mm),
+                field="outline:side",
+                view="side",
+                box_mm=whole,
+            )
+        )
+    if seen.stopped or seen.unsettled_mm > UNSURE_MM / 2:
+        reason = (
+            "With all of it the outline gives no body"
+            if seen.stopped
+            else "Its steps do not come to rest"
+        )
+        found.append(
+            _concern(
+                "tilt-unfinished",
+                "unclear",
+                "side_view_tilted",
+                "The tilt of the side drawing is not fully corrected",
+                part="body",
+                unclear=f"{reason}, so heights can be another {seen.unsettled_mm:.0f} mm off",
+                assumed="The last correction that gives a body is used",
+                settle="A side drawing without tilt",
+                value=_mm(seen.unsettled_mm),
+                field="outline:side",
+                view="side",
+                box_mm=whole,
+                picture=_picture(made, seen.outline),
+            )
+        )
+    if seen.unsure_mm <= UNSURE_MM:
+        return found
+    known = "Heights were corrected by it" if seen.corrected else "Heights are used as drawn"
+    return found + [
+        _concern(
+            "tilt-side",
+            "unclear",
+            "side_view_tilted",
+            "The side drawing looks down or up by an uncertain angle",
+            part="body",
+            unclear=f"It is {seen.degrees:.1f} degrees, give or take {seen.error_degrees:.1f}. "
+            f"Heights at the side of the body can be {seen.unsure_mm:.0f} mm off",
+            assumed=known,
+            settle="More edges marked in both the side and the front drawing",
+            value=_mm(seen.unsure_mm),
+            field="outline:side",
+            view="side",
+            box_mm=whole,
+            picture=_picture(made, seen.outline),
+        )
+    ]
 
 
 def _guessed(made, whole: Box | None, compared: list[dict]) -> list[dict]:
@@ -175,14 +366,15 @@ def _guessed(made, whole: Box | None, compared: list[dict]) -> list[dict]:
                 value=_mm(far["measured"]) if far else None,
                 view=line.view,
                 box_mm=box,
+                picture=_picture(made, name),
             )
         )
     return found
 
 
-def _ends(placed: PlacedBlueprint, whole: Box | None) -> list[dict]:
+def _ends(made, whole: Box | None) -> list[dict]:
     """Front and rear drawing against each other. The front one counts."""
-    views = [list(placed.traced("silhouette", v).values()) for v in ("front", "rear")]
+    views = [list(made.placed.traced("silhouette", v).values()) for v in ("front", "rear")]
     if not all(views) or whole is None:
         return []
     front, rear = (lines[0] for lines in views)
@@ -219,8 +411,65 @@ def _ends(placed: PlacedBlueprint, whole: Box | None) -> list[dict]:
             value=_mm(off),
             view="front",
             box_mm=_near(whole, (None, None, level)),
+            picture=_picture(made, "front"),
         )
     ]
+
+
+def _windows(made, whole: Box | None) -> list[dict]:
+    """Openings drawn from above and from the front or rear, where the two edges differ."""
+    found = []
+    for name, (off, at) in (made.body.apart if made.body else {}).items():
+        if off <= OUTLINE_CLOSE_MM or whole is None:
+            continue
+        found.append(
+            _concern(
+                f"views-{name}",
+                "unclear",
+                "views_disagree",
+                f"Two views show the opening {name.removeprefix('opening-')} differently",
+                part="body",
+                unclear=f"Seen from above its edge lies {off:.0f} mm away from the one seen from "
+                "the front or rear",
+                assumed="It is cut once, as one opening",
+                settle="The outline of this opening in both views",
+                value=_mm(off),
+                view="plan",
+                box_mm=_near(whole, at),
+                picture=_picture(made, name.removeprefix("opening-")),
+            )
+        )
+    return found
+
+
+def _bars(made, whole: Box | None) -> list[dict]:
+    """Skin between trunk and tail opening that was left out, because it would be a narrow bar."""
+    found = []
+    for name, (above, left, wider, at) in (made.body.bars if made.body else {}).items():
+        if whole is None:
+            continue
+        tail, trunk = (n.removeprefix("opening-") for n in (name, above))
+        word = "wider" if wider > 0 else "narrower"
+        differ = f" It is {abs(wider):.0f} mm {word} on each side" if abs(wider) > 1 else ""
+        found.append(
+            _concern(
+                f"bar-{name}",
+                "unclear",
+                "bar_left_out",
+                f"The skin between {trunk} and {tail} was left out",
+                part="body",
+                unclear=f"The drawings show up to {left:.0f} mm of skin between the openings "
+                f"{trunk} and {tail}.{differ and differ + ' than the one above.'}",
+                assumed="Both are one trunk opening down to the rear sill, without a bar across",
+                settle=f"One outline for the whole trunk, or {tail} drawn as a panel line if the "
+                "skin above it stays",
+                value=_mm(left),
+                view="rear",
+                box_mm=_near(whole, (at[0], None, at[2])),
+                picture=_picture(made, tail),
+            )
+        )
+    return found
 
 
 def _off(made, whole: Box | None, checks: list[dict]) -> list[dict]:
@@ -253,6 +502,7 @@ def _off(made, whole: Box | None, checks: list[dict]) -> list[dict]:
                 field=f"outline:{view}" if view in ("side", "plan") else None,
                 view=view,
                 box_mm=_near(whole, at),
+                picture=_picture(made, line),
             )
         )
     return found
@@ -262,23 +512,36 @@ def _wheels(made, whole: Box | None) -> list[dict]:
     size, found = made.placed.size, []
     for end, sign in (("front", 1), ("rear", -1)):
         track, width = size(f"{end}_track"), size("body_width")
-        if track is None or width is None or track <= width:
+        if track is None or width is None:
             continue
         x, radius = sign * (size("wheelbase") or 0.0) / 2, (size("tyre_diameter") or 700.0) / 2
-        found.append(
-            _concern(
-                f"track-{end}",
-                "design",
-                "track_wider_than_body",
-                f"The {end} wheels stand outside the body",
-                unclear=f"The {end} track is {track - width:.0f} mm wider than the vehicle",
-                settle=f"A smaller {end} track or a wider body",
-                value=_mm(track - width),
-                field=f"{end}_track_mm",
-                view="front",
-                box_mm=[x - radius, -track / 2 - 150, 0, x + radius, track / 2 + 150, 2 * radius],
+        values = {
+            "part": None,
+            "settle": f"A smaller {end} track or a wider body",
+            "field": f"{end}_track_mm",
+            "view": "front",
+            "box_mm": [x - radius, -track / 2 - 150, 0, x + radius, track / 2 + 150, 2 * radius],
+        }
+        tyre = size("tyre_width") or 0.0
+        out = (track + tyre - width) / 2
+        if track > width:
+            values |= {
+                "unclear": f"The {end} track is {track - width:.0f} mm wider than the vehicle",
+                "value": _mm(track - width),
+            }
+            title = f"The {end} wheels stand outside the body"
+            found.append(
+                _concern(f"track-{end}", "design", "track_wider_than_body", title, **values)
             )
-        )
+        elif out > OUTLINE_CLOSE_MM:
+            values |= {
+                "unclear": f"The {end} tyres reach {out:.0f} mm past the widest place of the body, "
+                "on each side",
+                "settle": f"A smaller {end} track, narrower tyres or wider fenders",
+                "value": _mm(out),
+            }
+            title = f"The {end} tyres stand out of the body"
+            found.append(_concern(f"tyres-{end}", "design", "tyres_outside_body", title, **values))
     return found
 
 
@@ -292,7 +555,10 @@ def concerns(made, checks: list[dict] = (), compared: list[dict] = ()) -> list[d
         *_wheels(made, whole),
         *_off(made, whole, checks),
         *_moved(made, whole),
-        *_ends(made.placed, whole),
+        *_tilted(made, whole),
+        *_ends(made, whole),
+        *_windows(made, whole),
+        *_bars(made, whole),
         *_guessed(made, whole, compared),
         *_assumed(made, whole),
     ]

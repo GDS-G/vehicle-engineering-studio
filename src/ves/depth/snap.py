@@ -23,6 +23,7 @@ SMOOTH = 0.6  # Share of an open line that must lie on one smooth course to look
 SWERVE = 1.5  # Pixels off that course.
 BEND = 0.005  # What each pixel of bend of the course costs, against an edge strength of 1.
 REPORTED = 2.5  # Pixels; a smaller swerve that was laid back is within the stated error.
+REPORTED_MM = 9.0  # The same for coarse pictures: 10 mm, less what the fit to the sizes may add.
 GRAINY = 0.0045  # Spread of the paper, of 1, from which a part may be measured wrongly.
 BESIDE = 12  # Pixels of the frame of a picture in which the paper is judged.
 BORDER = 3.0  # Pixels; a part that comes nearer to the edge of its picture may be cut off.
@@ -36,6 +37,7 @@ class Swerve:
     ends: np.ndarray  # Two points, (column, row).
     away: float  # Pixels.
     straightened: bool  # Laid back on the smooth course, because there is an edge there too.
+    farthest: np.ndarray | None = None  # The point (column, row) where `away` was measured.
 
 
 @dataclass(frozen=True)
@@ -66,8 +68,9 @@ class Snap:
 class Edges:
     """Edge strength of a picture at any place and across any direction."""
 
-    def __init__(self, picture: np.ndarray):
+    def __init__(self, picture: np.ndarray, mm_per_pixel: float | None = None):
         self.shape = picture.shape
+        self.reported = min(REPORTED, REPORTED_MM / mm_per_pixel) if mm_per_pixel else REPORTED
         # A strip and a step both peak in the middle: the slope sees the step, the bend the strip.
         orders = {"r": (1, 0), "c": (0, 1), "rr": (2, 0), "rc": (1, 1), "cc": (0, 2)}
         self.parts = {
@@ -478,8 +481,9 @@ def steady(edges: Edges, place: Place) -> Place:
         k = int(strength.argmax())
         there = 0 < k < len(moves) - 1 and edges.at(grid[k], across).mean() >= LEAST_SUPPORT
         ends = np.column_stack([x, course(x)])[[run.start, run.stop - 1]]
-        if away > REPORTED or not there:
-            swerves.append(Swerve(ends, away, bool(there)))
+        if away > edges.reported or not there:
+            k = run.start + int(off[run].argmax())
+            swerves.append(Swerve(ends, away, bool(there), np.array([x[k], course(x[k])])))
         if there:
             y[run] = course(x[run])
     points = np.empty_like(place.points)

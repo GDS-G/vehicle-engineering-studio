@@ -1,0 +1,38 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Next generator change on the merged parent 742be10: half windows in the front and rear views, a window in two views cut once, trunk open to the sill, exact place and picture for each place to look at, impossible tyre sizes as a conflict, tyres outside the body as a flaw of the design. Complete test suite and CAD builds were running when this was written.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "ruff check, ruff format --check, tools/check_contracts.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "no findings"
+    }
+  ],
+  "risks": [
+    "Complete test suite and CAD builds not finished yet",
+    "Known: some outlines clicked by hand meet the kernel fault K127-6 until its fix is in the parent"
+  ],
+  "next_action": "Read the test results, then open the pull request into claude/generators/parent and ask VES_Foundation_Review for review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "9725628c-45d5-4cc0-ab10-c952b56bae47",
+  "timestamp_utc": "2026-12-24T03:26:26.366147+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "b72339c771907a898c4bf1cdfa6e031690f3b1ed",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
