@@ -820,7 +820,6 @@
         ".github/workflows/foundation.yml",
         ".github/workflows/toolchain.yml",
         ".github/workflows/desktop.yml",
-        ".github/workflows/blender.yml",
         "codex.md",
         "CLAUDE.md",
         "pyproject.toml",
