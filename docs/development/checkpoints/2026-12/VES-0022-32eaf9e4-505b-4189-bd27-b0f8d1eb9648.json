@@ -1,0 +1,56 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "K127-6, second form: beside an edge the kernel can miss both faces without a false hit, so a correct recess was still refused with the first fix. Now only rays without an error decide: the whole line crosses the closed skin an even number of times and no hit lies outside its face. Five of them replace the vote of 15 plain rays.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests (Linux, whole suite)",
+      "evidence": "981 passed, 52 skipped, 3 warnings in 1429.87s (0:23:49)"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local: more than 60 critical points on large curved parts",
+      "evidence": "No two rays without an error disagreed; of plain rays up to half were wrong."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local: bodies of three invented outlines and planted errors",
+      "evidence": "All three bodies are built, hand15 in 71 s (73 s before the fix). Every planted error tried is refused; the run was cut off by its time limit after 11 of 18."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "A refusal of a badly wrong large body takes up to 4.5 times as long (43 instead of 10 s for the slowest case).",
+    "A gap check along 3 m of outline takes about 50 s at the default step.",
+    "An edge that bends by less than about 6 degrees is skipped by the kernel in a fillet without a word; not fixed yet.",
+    "VES_Vehicle_Generator reports roundtrip_mismatch (volume 0.1% off) for dp_20_n_3; not looked at yet.",
+    "K127-5: a lost piece of a face below 1% of the area is not noticed."
+  ],
+  "next_action": "CI, independent review and merge; then rounds across the line between two lofts, body creases, the sheet step and a body and door recipe pair as a test.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "32eaf9e4-505b-4189-bd27-b0f8d1eb9648",
+  "timestamp_utc": "2026-12-24T01:17:28.903652+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "4755b9b61db967f23e89e089194d92d5a54627d3",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

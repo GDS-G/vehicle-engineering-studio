@@ -10,21 +10,22 @@ import math
 from pathlib import Path
 
 import numpy as np
-from build123d import Compound, Shape, Solid, Vector, import_brep
+from build123d import Compound, Face, Shape, Solid, Vector, import_brep
 from OCP.BRep import BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy, BRepBuilderAPI_MakeVertex
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.BRepTools import BRepTools
-from OCP.gp import gp_Pnt, gp_Pnt2d
+from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d
+from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
 from OCP.IntTools import IntTools_FClass2d
 from OCP.TopAbs import TopAbs_OUT
 from OCP.TopLoc import TopLoc_Location
 from scipy.spatial import cKDTree
 
 from ves.cad import kernel
-from ves.cad.fit import TOUCH_MM
+from ves.cad.fit import CORNER_DEGREES, DENT_LENGTH_MM, DENT_MM, KINK_DEGREES, TOUCH_MM
 from ves.cad.report import CadError
 
 STARTS = 12
@@ -36,6 +37,14 @@ SEAM_DEVIATION = 1e-3  # of the largest chosen face; the points lie on the exact
 SEAM_POINTS = 1000  # at most; each one costs a search over the whole other part
 SEAM_REACH = 0.25  # of the largest chosen face; sparser points say too little
 SEAM_TRIANGLES = 200_000
+LINE_POINTS = 5000
+LINE_JOIN_MM = 1e-3  # between the ends of two edges of an outline
+LINE_BACK_MM = 6.0  # how far inside B the search for its wall starts
+LINE_REACH_MM = 60.0  # how far a neighbour is looked for
+LINE_FACING = 0.1  # a wall of B looks outward; a floor does not
+LINE_REFINE = 6
+LINE_DEEPER_MM, LINE_TURN_DEGREES = 0.25, 1.0
+SMOOTH_STEP_MM, SMOOTH_SPAN = 2.0, 2  # bends are measured over twice 4 mm
 
 
 class _MeshFace:
@@ -436,19 +445,293 @@ def measure_seam(faces: list, others: list[Solid], limit: float | None, overlap:
     }
 
 
-def _load(path: Path, part, rule=None) -> tuple[list[Solid], list]:
+class _Rays:
+    """Straight lines through a shape, with the outward normal at every hit."""
+
+    def __init__(self, faces: list):
+        self.rays = IntCurvesFace_ShapeIntersector()
+        self.rays.Load(Compound(faces).wrapped, 1e-7)
+
+    def hits(self, start: Vector, way: Vector, reach: float) -> list[tuple[float, Vector]]:
+        self.rays.Perform(gp_Lin(gp_Pnt(*start), gp_Dir(*way)), 0.0, reach)
+        found = []
+        for i in range(1, self.rays.NbPnt() + 1):
+            at = Vector(*kernel._xyz(self.rays.Pnt(i)))
+            found.append((self.rays.WParameter(i), Face(self.rays.Face(i)).normal_at(at)))
+        return sorted(found, key=lambda hit: hit[0])
+
+
+def _outline(faces: list) -> list[tuple]:
+    """The longest closed line around the faces: each edge with its face and its direction."""
+    edges = [(edge, face) for face in faces for edge in face.edges()]
+    alone = [
+        (edge, face) for edge, face in edges if sum(edge.is_same(other) for other, _ in edges) == 1
+    ]
+    loops = []
+    while alone:
+        edge, face = alone.pop()
+        loop, start, end = [(edge, face, True)], edge.position_at(0), edge.position_at(1)
+        while (end - start).length > LINE_JOIN_MM or not loop:
+            ways = [
+                ((other.position_at(0 if forward else 1) - end).length, i, forward)
+                for i, (other, _) in enumerate(alone)
+                for forward in (True, False)
+            ]
+            if not ways or min(ways)[0] > LINE_JOIN_MM:
+                loop = []
+                break
+            _, i, forward = min(ways)
+            edge, face = alone.pop(i)
+            loop.append((edge, face, forward))
+            end = edge.position_at(1 if forward else 0)
+        if loop:
+            loops.append(loop)
+    if not loops:
+        raise CadError("face_selection", "The chosen faces have no closed outline")
+    return max(loops, key=lambda loop: sum(edge.length for edge, *_ in loop))
+
+
+class _Line:
+    """The outline of B, and what is found at a place on it."""
+
+    def __init__(self, faces: list, first: list[Solid], second: list[Solid], depth: float):
+        self.edges, self.depth = _outline(faces), depth
+        self.lengths = [edge.length for edge, *_ in self.edges]
+        self.skin = _Rays(faces)
+        self.a, self.b = (_Rays([f for s in own for f in s.faces()]) for own in (first, second))
+        # Outward is to the same side of the line all the way round.
+        votes = 0
+        for index in range(len(self.edges)):
+            for share in (0.25, 0.5, 0.75):
+                at, up, out = self.frame(index, share, 1)
+                votes += -1 if self.skin.hits(at + out * 0.2 + up, up * -1, 2) else 1
+        self.side = 1 if votes > 0 else -1
+
+    def frame(self, index: int, share: float, side: int = 0) -> tuple[Vector, Vector, Vector]:
+        edge, face, forward = self.edges[index]
+        share = share if forward else 1 - share
+        at = edge.position_at(share)
+        along = edge.tangent_at(share) * (1 if forward else -1)
+        up = face.normal_at(at)
+        return at, up, along.cross(up).normalized() * (side or self.side)
+
+    def measure(self, index: int, share: float) -> dict:
+        at, up, out = self.frame(index, share)
+        found = {"at": at}
+        wall = self.walls(at - up * self.depth, out)
+        if isinstance(wall, str):
+            return {**found, "fault": wall}
+        reach, normal, apart, other = wall
+        # A little deeper both walls must lean the same way, or this is still inside a round.
+        deeper = self.walls(at - up * (self.depth + LINE_DEEPER_MM), out)
+        if not isinstance(deeper, str) and any(
+            abs(before.get_angle(up) - after.get_angle(up)) > LINE_TURN_DEGREES
+            for before, after in ((normal, deeper[1]), (other, deeper[3]))
+        ):
+            return {**found, "fault": "in_round"}
+        found["gap"] = apart * -out.dot(other)
+        # Past the edge of A, which a leaning wall moves on, by more than its round.
+        far = reach + apart + (1.2 + abs(other.dot(up) / other.dot(out))) * self.depth
+        near = [self.height(self.skin, at, up, out * -part) for part in (far / 2, far)]
+        there = self.height(self.a, at, up, out * far)
+        if None in near or there is None:
+            return {**found, "fault": "no_skin"}
+        # The parabola through the edge and two places on B, carried on to the skin of A.
+        half, full = near
+        bend, slope = 2 * (full - 2 * half) / far**2, (full - 4 * half) / far
+        found["flush"] = there - (bend * far**2 + slope * far)
+        return found
+
+    def walls(self, at: Vector, out: Vector) -> tuple | str:
+        """Way to B's wall and its normal, way from there to A's and its normal, or what is missing.
+
+        The line runs along the skin, so it also meets the edge of a thin sheet on a leaning skin.
+        """
+        back = LINE_BACK_MM + 2 * self.depth  # a wall can lean far under the skin
+        hits = self.b.hits(at - out * back, out, back + LINE_REACH_MM)
+        walls = [(way - back, normal) for way, normal in hits if normal.dot(out) > LINE_FACING]
+        if not walls:
+            return "no_wall"
+        reach, wall = min(walls, key=lambda hit: abs(hit[0]))  # not a rib further inside
+        hits = self.a.hits(at + out * reach, out, LINE_REACH_MM)
+        others = [hit for hit in hits if hit[1].dot(out) < -LINE_FACING]
+        if not others:
+            return "no_neighbour"
+        return reach, wall, *others[0]
+
+    def height(self, rays: _Rays, at: Vector, up: Vector, aside: Vector) -> float | None:
+        """How far the skin lies above the plane that touches B at this place."""
+        start = at + aside + up * LINE_REACH_MM
+        hits = [hit for hit in rays.hits(start, up * -1, 2 * LINE_REACH_MM) if hit[1].dot(up) > 0]
+        return min((LINE_REACH_MM - hit[0] for hit in hits), key=abs, default=None)
+
+
+def _smoothness(line: _Line) -> dict:
+    """Kinks between the edges, and stretches of the outline that bend against its direction."""
+    kinks, points, ups = [], [], []
+    for index in range(len(line.edges)):
+        ends = [line.edges[i][0] for i in (index - 1, index)]
+        ways = [line.edges[i][2] for i in (index - 1, index)]
+        before = ends[0].tangent_at(1 if ways[0] else 0) * (1 if ways[0] else -1)
+        after = ends[1].tangent_at(0 if ways[1] else 1) * (1 if ways[1] else -1)
+        kinks.append((before.get_angle(after), line.frame(index, 0)[0]))
+        count = max(2, round(line.lengths[index] / SMOOTH_STEP_MM))
+        for i in range(count):
+            at, up, _ = line.frame(index, i / count)
+            points.append(tuple(at))
+            ups.append(tuple(up))
+    points, ups, count = np.array(points), np.array(ups), len(points)
+    chords = np.roll(points, -SMOOTH_SPAN, 0) - points
+    lengths = np.linalg.norm(chords, axis=1)
+    ways = chords / lengths[:, None]
+    turns = np.einsum("ij,ij->i", np.cross(np.roll(ways, SMOOTH_SPAN, 0), ways), ups)
+    turns = np.arcsin(turns.clip(-1, 1)) / SMOOTH_SPAN  # for each step along the line
+    main = 1 if turns.sum() > 0 else -1
+    against = turns * main < 0
+    dents = []
+    starts = [i for i in range(count) if against[i] and not against[i - 1]]
+    for start in starts:
+        size = next(n for n in range(1, count + 1) if not against[(start + n) % count])
+        chosen = points[np.arange(start - 1, start + size + 1) % count]
+        chord = chosen[-1] - chosen[0]
+        length = float(np.linalg.norm(chord))
+        if length < 1e-9:
+            continue
+        offsets = chosen - chosen[0]
+        offsets -= np.outer(offsets @ chord / length**2, chord)
+        up = ups[(start + size // 2) % count]
+        side = np.cross(chord / length, up)
+        depth = np.abs(offsets @ side)
+        turn = math.degrees(abs(turns[np.arange(start, start + size) % count].sum()))
+        dents.append((float(depth.max()), length, turn, Vector(*chosen[int(depth.argmax())])))
+    return {"kinks": kinks, "dents": dents}
+
+
+def measure_line(faces: list, first: list[Solid], second: list[Solid], rule, overlap: dict) -> dict:
+    line = _Line(faces, first, second, rule.depth_mm)
+    places, spacing = [], 0.0
+    for index, length in enumerate(line.lengths):
+        count = max(1, math.ceil(length / rule.step_mm))
+        spacing = max(spacing, length / count)
+        places += [(index, (i + 0.5) / count, 0.5 / count) for i in range(count)]
+    if len(places) > LINE_POINTS:
+        raise CadError(
+            "too_complex",
+            f"The outline needs {len(places)} places; the limit is {LINE_POINTS}. "
+            "Make step_mm larger",
+        )
+    found = [line.measure(index, share) for index, share, _ in places]
+    asked = {"gap": rule.gap_mm, "flush": 0.0}
+
+    def worst(name: str, way: int):
+        """The place with the largest value in this direction, searched also between the places."""
+        known = [i for i, one in enumerate(found) if name in one]
+        if not known:
+            return None
+        best = max(known, key=lambda i: way * found[i][name])
+        result, (index, share, step) = found[best], places[best]
+        for _ in range(LINE_REFINE):
+            for other in (share - step, share + step):
+                one = line.measure(index, other) if 0 < other < 1 else {}
+                if name in one and way * one[name] > way * result[name]:
+                    result, share = one, other
+            step /= 2
+        return {"value": result[name], "at_mm": tuple(result["at"])}
+
+    gap, flush = ([worst(name, way) for way in (-1, 1)] for name in asked)
+    smooth = _smoothness(line)
+    corners = [kink for kink in smooth["kinks"] if kink[0] >= CORNER_DEGREES]
+    kinks = [kink for kink in smooth["kinks"] if kink[0] < CORNER_DEGREES]
+    bends = [dent for dent in smooth["dents"] if dent[2] >= CORNER_DEGREES]
+    dents = [
+        dent for dent in smooth["dents"] if dent[2] < CORNER_DEGREES and dent[1] < DENT_LENGTH_MM
+    ]
+    deepest = max(dents, key=lambda dent: dent[0], default=None)
+    sharpest = max(kinks, key=lambda kink: kink[0], default=None)
+    faults = []
+
+    def fault(kind, count, value, limit, at):
+        if count:
+            faults.append(
+                {
+                    "kind": kind,
+                    "count": count,
+                    "value": value,
+                    "limit": limit,
+                    "at_mm": tuple(at),
+                }
+            )
+
+    if overlap["overlap_mm3"] > 0:
+        box = overlap["overlap_bounds"]
+        middle = [(a + b) / 2 for a, b in zip(box["minimum_mm"], box["maximum_mm"], strict=True)]
+        fault("overlap", 1, overlap["overlap_mm3"], 0, middle)
+    for kind in ("no_wall", "no_neighbour", "in_round", "no_skin"):
+        missing = [one for one in found if one.get("fault") == kind]
+        if missing:
+            fault(kind, len(missing), len(missing), 0, missing[0]["at"])
+    gaps = [one["gap"] for one in found if "gap" in one]
+    if gaps and rule.gap_mm is not None:
+        low, high = (rule.gap_mm + way * rule.gap_tolerance_mm for way in (-1, 1))
+        if gap[0]["value"] < low:
+            count = max(1, sum(value < low for value in gaps))
+            fault("gap_too_small", count, gap[0]["value"], low, gap[0]["at_mm"])
+        if gap[1]["value"] > high:
+            count = max(1, sum(value > high for value in gaps))
+            fault("gap_too_large", count, gap[1]["value"], high, gap[1]["at_mm"])
+    if flush[0] and rule.flush_tolerance_mm is not None:
+        limit = rule.flush_tolerance_mm
+        most = max(flush, key=lambda place: abs(place["value"]))
+        if abs(most["value"]) > limit:
+            count = max(1, sum(abs(one.get("flush", 0)) > limit for one in found))
+            fault("not_flush", count, most["value"], limit, most["at_mm"])
+    if deepest and deepest[0] > DENT_MM:
+        fault("dent", sum(d[0] > DENT_MM for d in dents), deepest[0], DENT_MM, deepest[3])
+    if sharpest and sharpest[0] > KINK_DEGREES:
+        count = sum(kink[0] > KINK_DEGREES for kink in kinks)
+        fault("kink", count, sharpest[0], KINK_DEGREES, sharpest[1])
+    for kind, seen, wanted in (
+        ("corners", corners, rule.corners),
+        ("inward_bends", bends, rule.inward_bends),
+    ):
+        if len(seen) != wanted:
+            at = seen[0][-1] if seen else line.frame(0, 0)[0]
+            fault(kind, abs(len(seen) - wanted), len(seen), wanted, at)
+    return {
+        "length_mm": sum(line.lengths),
+        "points": len(places),
+        "spacing_mm": spacing,
+        "gap_smallest": gap[0],
+        "gap_largest": gap[1],
+        "gap_mean_mm": sum(gaps) / len(gaps) if gaps else None,
+        "flush_lowest": flush[0],
+        "flush_highest": flush[1],
+        "deepest_dent": deepest and {"value": deepest[0], "at_mm": tuple(deepest[3])},
+        "sharpest_kink": sharpest and {"value": sharpest[0], "at_mm": tuple(sharpest[1])},
+        "corners": len(corners),
+        "inward_bends": len(bends),
+        "faults": faults,
+    }
+
+
+def _load(path: Path, part, rules=()) -> tuple[list[Solid], list[list]]:
     shape = import_brep(path)
     kernel.compare(part.measured.model_dump(), kernel.measure(shape))
     place = kernel.location(part.placement)
-    chosen = _chosen_faces(shape.solids(), rule) if rule else []
-    return list(shape.moved(place).solids()), [face.moved(place) for face in chosen]
+    chosen = [_chosen_faces(shape.solids(), rule.faces_b) if rule else [] for rule in rules]
+    return (
+        list(shape.moved(place).solids()),
+        [[face.moved(place) for face in faces] for faces in chosen],
+    )
 
 
 def measure(request, path_a: Path, path_b: Path) -> dict:
     seam = request.seam
     first, _ = _load(path_a, request.a)
-    second, faces = _load(path_b, request.b, seam and seam.faces_b)
+    second, (faces, skin) = _load(path_b, request.b, (seam, request.line))
     result = measure_solids(first, second)
     if seam:
         result["seam"] = measure_seam(faces, first, seam.limit_mm, result["overlap_mm3"] > 0)
+    if request.line:
+        result["line"] = measure_line(skin, first, second, request.line, result)
     return {"kernel": kernel._kernel_version(), "result": result}
