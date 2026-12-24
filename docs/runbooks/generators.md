@@ -253,6 +253,24 @@ A pillar between two doors so has a step to each. Where both doors end at one li
 are the pillar. The three sizes are assumptions in the report. All doors of one side are set back in
 the same direction, so both steps of a pillar are level.
 
+### Smooth lines
+
+A hand sets points a little to either side of the line it means, and a curve through all of them dips
+in and out. `fair.py` makes panel lines, openings and sections smooth between their corners:
+
+- Waves shorter than 50 mm are taken out. Around a dip that is left, the line is made stiffer step by
+  step until the dip is gone, so a line moves only as far as it has to, and never more than 10 mm.
+- A bend the other way that is 3 mm deep or more was meant and stays. So do corners: those marked in
+  the drawing that turn by 10 degrees or more, and every point where the line turns by 25 degrees.
+- Two panels that run on one line keep one line. The longer piece is made smooth and the other laid on
+  it. If each goes on alone at one end, that piece stays as drawn.
+- A line that moved by 0.5 mm or more is listed under `assumptions` as `<name>_smoothed`, and dips that
+  could not be taken out as `<name>_dips`.
+
+Panels, door steps and openings are cut along one curve from each corner to the next, not along short
+straight pieces, so their edges have no kinks. Where the skin itself has a crease, an edge that runs
+across it still bends there.
+
 ### Bar below the rear window
 
 Where one opening from above takes the rear window and the trunk together, no skin is left between

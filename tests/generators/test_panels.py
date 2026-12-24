@@ -2,6 +2,7 @@
 
 import copy
 import importlib.util
+import itertools
 import math
 import random
 
@@ -184,13 +185,14 @@ def test_doors_drawn_a_little_apart_share_one_line(distance, car_with_doors):
     shared = [p for p in outlines._dense(front.ring) if p[0] < 0 and 260 < p[1] < 1260]
     assert len(shared) > 40
     for p in shared:
-        assert abs(outlines.clearance(p, rear.ring)) < 0.05
-        assert abs(p[0] + 1430 + distance / 2 - 1395) < 0.05  # In the middle of both.
+        assert abs(outlines.clearance(p, rear.ring)) < 0.25  # Between two points of a curve.
+        # In the middle of both, but bent gently to the upper corner of the front door instead of
+        # with a jog where the lower door ends.
+        assert abs(p[0] + 1430 + distance / 2 - 1395) < (0.05 if distance < 2 else distance / 2)
     # The corner of the lower door stays a corner: neither line cuts it off.
     [corner] = [p for p in rear.ring if 1280 < p[1] < 1300 and p[0] > -60]
-    assert corner[0] == pytest.approx(-1430 - distance / 2 + 1395, abs=0.05)
-    assert abs(outlines.clearance(corner, front.ring)) < 0.05
-    assert any(math.dist(corner, p) < 0.1 for p in front.ring) or not distance
+    assert corner[0] == pytest.approx(-1430 - distance / 2 + 1395, abs=0.05 + distance / 2)
+    assert abs(outlines.clearance(corner, front.ring)) < 0.25
     assert not made.body.narrow
     said = [a for a in made.inputs["body"].assumptions if a.name.endswith("_one_line")]
     assert [a.value for a in said] == ([pytest.approx(distance, abs=0.1)] if distance else [])
@@ -526,6 +528,36 @@ def test_doors_on_one_line_are_built_with_a_pillar(car_with_doors, tmp_path):
         else:
             assert check["measured"] > 7
     assert [c for c in made["checks"] if c["result"] != "pass"] == []
+
+
+def test_tools_from_above_end_at_different_heights(car_with_trunk_open):
+    """Two tops in one plane become one face, and with curves the kernel hangs on that face."""
+    made = planned(with_panels(car_with_trunk_open, "engine-bay", "trunk-bay"))
+    tops = [
+        s["placement"]["translation_mm"][2] + s["distance"]
+        for s in made.recipes["body"]["steps"]
+        if s["id"].startswith("opening-") and s["placement"]["rotation_xyzw"][3] == 1
+    ]
+    assert len(tops) > 1
+    assert min(b - a for a, b in itertools.pairwise(sorted(tops))) > 5
+
+
+def test_bar_and_opening_end_in_the_same_curve(open_car):
+    made = planned(open_car)
+    bar = next(s for s in made.recipes["rear-window-bar"]["steps"] if s["id"] == "seam")
+    bay = next(s for s in made.recipes["body"]["steps"] if s["id"] == "opening-rear-bay")
+
+    def curves(step):
+        at, found = step["profile"]["start"], []
+        for piece in step["profile"]["segments"]:
+            if piece["kind"] == "spline":
+                found.append([at, *piece["through"], piece["to"]])
+            at = piece["to"]
+        return found
+
+    assert len(curves(bar)) == 2
+    for curve in curves(bar):
+        assert curve in curves(bay) or curve[::-1] in curves(bay)
 
 
 @pytest.mark.cad

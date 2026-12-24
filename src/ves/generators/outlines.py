@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 
-from ves.generators import panels, steps
+from ves.generators import fair, panels, steps
 from ves.generators.blueprint import FEATURE_LINES, Blueprint, Outline
 from ves.generators.body_shape import PANEL_GAP_MM, SHAPE, WALL, BodyShape, Line, section_curve
 from ves.generators.curves import (
@@ -716,11 +716,15 @@ def plan_line(plan: Outline) -> list[Flat]:
 
 
 def section_line(section: Outline) -> list[Flat]:
-    """A section or front view as it is built, from bottom to top, like `plan_line`."""
+    """A section or front view as it is built, from bottom to top: smooth between its corners."""
     points = [tuple(p) for p in section.points]
-    if not _clicked(points):
-        return points
-    return [(max(y, 0.0), z) for y, z in curve(points, False, section.corners or ())]
+    marks = section.corners
+    if marks is None:
+        marks = corners(points, closed=False) if len(points) > 2 else []
+    line, each = points, 1
+    if _clicked(points):  # Through a few clicked points as the drawing window shows.
+        line, each = curve(points, False, marks), PARTS
+    return [(max(y, 0.0), z) for y, z in fair.open_line(line, [i * each for i in marks])]
 
 
 def side_runs(side: Outline) -> SideLine:
@@ -1183,8 +1187,7 @@ def _from_above(inputs: Inputs, body: BodyShape, step: str, line, points: list[F
         reason = "Deeper down it would cut through nose, tail or sides, which draw in there"
         inputs.fit(f"{step}_depth", depth, reason, "generator_limit")
     for outline, suffix in zip(rings, ("", "-right"), strict=False):
-        profile = steps.polygon(outline)
-        made.append(steps.along_z(step + suffix, profile, low, traced.high + 100))
+        made.append(steps.along_z(step + suffix, steps.smooth(outline), low, traced.high + 100))
         xs = [p[0] for p in outline]
         body.cuts.append(Cut("plan", outline, min(xs), max(xs), step, low))
     x = (min(p[0] for p in ring) + max(p[0] for p in ring)) / 2
@@ -1323,7 +1326,7 @@ def _thinned(line: list[Flat], tolerance: float) -> list[Flat]:
 
 
 def opening_line(line) -> list[Flat]:
-    """A traced opening as it is cut: smooth between its corners, in short straight pieces."""
+    """A traced opening as it is cut: smooth between its corners, as points close together."""
     points = [tuple(p) for p in line.points]
     marks = corners(points, closed=True) if line.corners is None else list(line.corners)
     if points[0] == points[-1]:
@@ -1340,6 +1343,9 @@ def opening_line(line) -> list[Flat]:
     smooth = curve(points, True, marks)[:-1]
     if crossing(smooth, True) is not None:
         return points
+    [(finished, _, _)] = fair.together([(smooth, [i * PARTS for i in marks])])
+    if len(finished) <= MOST_OPENING_POINTS and crossing([*finished, finished[0]], True) is None:
+        return finished
     # Thinned in two halves, because a closed line has no two ends.
     middle = max(range(len(smooth)), key=lambda i: math.dist(smooth[i], smooth[0]))
     for tolerance in (0.2, 0.5, 1.0, 2.0, 5.0):
@@ -1375,6 +1381,7 @@ def panel_seams(inputs: Inputs, body: BodyShape) -> list:
             ring = ring[::-1]
         found.append(panels.Seam(name, line.panel, line.view, ring, sides))
     found = _one_line(inputs, body, _one_each(inputs, body, found))
+    _made_smooth(inputs, body, found)
     return [seam for seam in found if _can_be_set_back(inputs, body, seam)]
 
 
@@ -1396,6 +1403,43 @@ def _to_the_middle(inputs: Inputs, name: str, ring: list[Flat]) -> list[Flat]:
             "The inner edge was drawn up to this far from the centre plane and is moved onto it",
         )
     return [(x, 0.0 if y < MIDDLE_EDGE_MM else y) for x, y in ring]
+
+
+def _made_smooth(inputs: Inputs, body: BodyShape, seams: list) -> None:
+    """Takes small dips out of the panel lines. What stays, and how far a line moved, is said."""
+    for view in ("side", "plan"):
+        there = [s for s in seams if s.view == view]
+        rings = []
+        for seam in there:
+            drawn = inputs.blueprint.outlines[seam.name]
+            points = [tuple(p) for p in drawn.points]
+            marks = drawn.corners
+            if marks is None:
+                marks = corners(points, closed=True)
+            marks = [points[i] for i in marks]
+            if view == "plan":
+                marks += [(x, -y) for x, y in marks]
+            ring = panels.thinned(seam.ring)
+            rings.append((ring, fair.corners(ring, marks, ONE_LINE_MM)))
+        for seam, (ring, off, dips) in zip(there, fair.together(rings), strict=True):
+            smooth = [*ring, ring[0]]
+            if len(ring) < 3 or crossing(smooth, True) is not None:
+                continue  # A very small or tangled line stays as drawn.
+            seam.ring = ring
+            if off >= 0.5:
+                inputs.assume(
+                    f"{seam.name}_smoothed",
+                    round(off, 1),
+                    "Largest distance from the drawn line. It is one smooth curve from corner to "
+                    "corner, without the small dips of the drawing",
+                )
+            if dips:
+                inputs.assume(
+                    f"{seam.name}_dips",
+                    dips,
+                    "Small dips left in the line, because it would have to move too far to lose "
+                    "them, or another panel shares only part of it",
+                )
 
 
 def _can_be_set_back(inputs: Inputs, body: BodyShape, seam) -> bool:
@@ -1589,7 +1633,7 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
             inputs.skip(step, [OUTSIDE])
             continue
         if line.view == "side":
-            made.append(steps.along_y(step, points, -wide, wide))
+            made.append(steps.smooth_y(step, points, -wide, wide))
             body.cuts.append(Cut("side", points, traced.tail, traced.nose, step))
             at = (a, traced.width(a, b), b)
         elif line.view == "plan":
@@ -1657,7 +1701,7 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
                 points, a = _evened(inputs, body, step, points), 0.0
                 sides = [points]
             for ring, suffix in zip(sides, ("", "-right"), strict=False):
-                made.append(steps.along_x(step + suffix, ring, end, stop))
+                made.append(steps.smooth_x(step + suffix, ring, end, stop))
                 ends = sorted((end, stop))
                 body.cuts.append(Cut("front", ring, *ends, step, glass=bool(window)))
                 if not window:
@@ -1669,6 +1713,7 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
             views.add(line.view)
     if whole_rear is not None:
         _rear_bar(inputs, body, whole_rear, rear_lid)
+        _shared_with_the_bar(body, whole_rear, made)
     for cutter in _trunk_to_the_sill(inputs, body):
         made.append(cutter)
         alone.add(cutter["id"])
@@ -1796,6 +1841,32 @@ def _rear_bar(inputs: Inputs, body: BodyShape, bay: Cut, lid) -> None:
     if panels.area(ring) < 0:
         ring = ring[::-1]
     body.added.append(panels.Seam(step, None, "plan", ring, (0,), touching=touching))
+
+
+def _shared_with_the_bar(body: BodyShape, bay: Cut, made: list[dict]) -> None:
+    """Lets the curves of the opening end where the bar ends, so that both have the same edge."""
+    if not body.added:
+        return
+    bar, ring = body.added[-1].ring, list(bay.ring)
+    ends = []
+    for side in (1, -1):
+        there = [p for p in bar if side * p[1] > 0 and _on_line(p, ring) < 0.001]
+        for p in (min(there), max(there)):
+            near = [i for i, q in enumerate(ring) if math.dist(p, q) < 0.2]
+            if near:
+                ring[near[0]] = p
+            else:
+                count = len(ring)
+                i = min(range(count), key=lambda k: _on_line(p, [ring[k], ring[(k + 1) % count]]))
+                ring.insert(i + 1, p)
+            ends.append(p)
+    bay.ring[:] = ring
+    step = next(s for s in made if s["id"] == bay.name)
+    step["profile"] = steps.smooth(ring, ends)
+
+
+def _on_line(p: Flat, ring: list[Flat]) -> float:
+    return fair.nearest(p, [*ring, ring[0]])[0]
 
 
 def _trunk_to_the_sill(inputs: Inputs, body: BodyShape) -> list[dict]:
