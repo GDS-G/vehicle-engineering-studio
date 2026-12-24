@@ -112,8 +112,7 @@ the project again, each view has its drawing. The two marked points are not kept
 **Only when I press "Keep with project"**. With the second one, a drawing stays in the window until you press the button.
 Below it stands how much space everything takes. The clean-up lists the drawings that nothing uses: no view, no outline
 of any revision, and not in the last 24 hours. It deletes only what the list shows and nothing has used since. Deleted
-drawings cannot be brought
-back, but an earlier backup still has them. See [ADR-011](../adr/011-kept-drawings.md).
+drawings cannot be brought back, but an earlier backup still has them. See [ADR-011](../adr/011-kept-drawings.md).
 
 ## Trace the side outline
 
