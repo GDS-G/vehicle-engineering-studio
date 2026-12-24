@@ -1,0 +1,48 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "On a wavy skin the kernel missed where two faces cross and left two wheel openings of an invented car uncut; the check refused the body. A union, cut or intersection that the check refuses is now tried once more with a tolerance of 0.01 mm. The second result has to pass the same check, and report.json lists the step under retries.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests (Linux, whole suite, same files as parent 9b6bae7 plus this change)",
+      "evidence": "1115 passed, 52 skipped"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local: body of an invented car with a wavy side outline, 241 points",
+      "evidence": "Built in 213 s, body only; refused before after 140 s (206 of 6319 points wrong). The whole vehicle was not checked."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "The second try takes extra time, and a hopeless step is refused later than before.",
+    "The point check does not see a face that is out of place by less than about 0.014 mm; the second try may move faces by up to 0.01 mm.",
+    "Seen to help on one car body and a few shallow contacts, not on a large sample."
+  ],
+  "next_action": "CI, independent review and merge; then body creases, the sheet step and a body and door recipe pair as a test.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "369eed47-2843-4164-b4c0-fcc4faac4fba",
+  "timestamp_utc": "2026-12-24T07:36:35.027500+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "0a87e58475b97ca51c9b7ca31b3031bf2bdaa336",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
