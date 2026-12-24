@@ -3,7 +3,7 @@
 Task VES-0023, independent Claude review. PR 210, head `0debf052b6e2be76e6cbe06add4627666e9d8595`, base `78b2f2e`.
 The reviewer shares a model with the author. Owner acceptance is open. All shapes are invented.
 
-**Verdict: not passed yet** because of R210-1.
+**Verdict at `0debf05`: not passed yet** because of R210-1. **At `8237c58`: PASS** once CI is green, see the retest below.
 
 **Findings**, all reproduced
 
@@ -26,3 +26,13 @@ The reviewer shares a model with the author. Owner acceptance is open. All shape
 **Not covered**
 
 - Windows was left to CI. The hood, the trunk, a real roof edge and a real ledge: the generator does not state these places yet.
+
+## Retest at `8237c58e554543ec4cbd136446209660c2837a6d`
+
+**PASS** once CI is green. R210-1 to R210-5 are closed. 83 tests pass.
+
+- The two straight edges of the sample car's door are now "not checked", with value, place and reason. S1 is unchanged.
+- A door cut straight out of a sphere of 1500 mm is "not checked". With a true dent of 0.3, 1 or 3 mm S2 is "not met" in all 12 cases.
+- An accepted wide seam stays accepted when only its worst place jumps. Any rise of the value makes it new; that is the rule of the author.
+- **R210-6, low, open:** with PR 212 the extra look from both sides (`least_dent`) is not needed any more, and it hides one of the 12 true dents. Until
+  PR 212 is in, the depth it names contains the bow of the skin.
