@@ -4,6 +4,7 @@ Task VES-0023, independent Claude review. PR 175, head `c6748ad0a3d736c5a1ae2e76
 The reviewer shares a model with the author. Owner acceptance is open. All shapes are invented.
 
 **Verdict: not passed** at `c6748ad` (G175-1 to G175-3), at `822d946` (G175-5) and at `1e7bbef` (G175-6).
+**At `267f5e4`: PASS** once CI is green.
 
 **Findings**
 
@@ -61,3 +62,15 @@ The reviewer shares a model with the author. Owner acceptance is open. All shape
   - Wanted: very near points are dropped after joining. If a line still crosses itself, the drawn lines stay and the report names it.
 - What held: the car with all panels builds, all eight parts pass and no check fails. No line changes its direction.
 - The generator tests were not finished when this was written: less than half had run, without a failure. They do not cover G175-6.
+
+## Retest at `267f5e4ec4fc5860c2d0fe5b7e1569e761761bd2`
+
+**PASS** once CI is green. G175-6 is closed.
+
+- The 60 door pairs of which 38 stopped the build before: none stops. The two cars that were built before without a result now pass with every part.
+  On the finished parts of one the gap at the edges is 2.1 to 3.6 mm, and no parts share volume.
+- 80 cars with all four panels traced roughly (a point every 15 to 400 mm, 0.5 to 3 mm noise, doors up to 11 mm apart or overlapping): none stops.
+- **G175-7, low: joined lines that still overlap are not named by the plan.** In 6 of 45 rough cars the shared line is 14 to 20 mm apart in places. Five are
+  named as a narrow strip. The sixth overlaps by 14 mm, and the plan says that the doors share the line. Its build names the overlap and the uneven gaps.
+- **G175-8, low: leaving out short edges adds up.** A densely traced corner with a radius of 19 mm moved by up to 2.5 mm.
+- The generator tests had run to 42 % without a failure when this was written.
