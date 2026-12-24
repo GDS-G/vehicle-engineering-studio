@@ -254,9 +254,14 @@ A dent that went back is reported from 2.5 pixels, or from 9 mm in a coarse pict
 the outline may lie on the seal. It moves out if it then runs on smoothly, and is in `swerves`. If places stay
 where they are, only the longest of them is. The border of an opening that shows the white paper is the opening
 itself, so a frame beside it is not listed.
-`away_mm` tells how far out the other edge lies. A seal all around is one entry with the whole outline, and
-the line stays where it is: a person decides which of the two edges counts. In the tests the line was off by up
-to 3 pixels without a word, and by up to 7 with one.
+`away_mm` tells how far out the other edge lies. In the tests the line was off by
+up to 3 pixels without a word there.
+
+**A second edge all around, such as a dark seal outside a window, is decided by the mark.** The outline takes the
+edge that lies nearer to the mark on average, and one entry in `swerves` covers the whole outline. So draw the mark
+on the edge that you mean: a mark 3 pixels too far out may pick the seal, which was up to 8 pixels off in the tests.
+`straightened` says that the outline went over to the other edge. Always compare such an outline with the picture.
+A thick line 3 to 4 pixels outside a very faint edge may still pull a small opening out without a word.
 
 #### Nose and tail
 

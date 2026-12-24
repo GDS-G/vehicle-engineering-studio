@@ -190,7 +190,7 @@ def find_steps(
             if snap_closed:
                 snap = snap_outline(edges[view], points, step.reach_px)
                 if snap.best:
-                    snap = replace(snap, best=steady_ring(edges[view], snap.best))
+                    snap = replace(snap, best=steady_ring(edges[view], snap.best, points))
                 return snap
             if upright and view not in lying:
                 seen = fitted[view].view

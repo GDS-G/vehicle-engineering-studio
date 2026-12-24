@@ -36,7 +36,7 @@ def fitted(shade, points, seed=0, mm=None):
     picture = picture + np.random.default_rng(seed).normal(0, 0.01, picture.shape)
     picture[:8] = picture[-8:] = 1
     edges = Edges(picture, mm)
-    return steady_ring(edges, snap_outline(edges, points, 8).best)
+    return steady_ring(edges, snap_outline(edges, points, 8).best, points)
 
 
 def off(place, distance):
@@ -76,14 +76,14 @@ def test_a_dark_seal_within_the_edge_is_left_or_named(radius, gap, length):
 
 
 @pytest.mark.parametrize("gap", [5, 6, 7])
-def test_a_seal_all_around_is_named(gap):
+def test_a_seal_all_around_is_left_and_named(gap):
+    """The mark lies on the edge farther out, so that one counts."""
     distance = window(60)
     shade = np.where(distance > 0, 0.5, 0.7)
     shade[abs(distance - gap) < 1.5] = 0
     place = fitted(shade, marked(60))
-    assert any(
-        s.away == pytest.approx(np.median(off(place, distance)), abs=1.5) for s in place.swerves
-    )
+    assert np.percentile(off(place, distance), 90) < 3.1  # At 5 pixels the two edges blur together.
+    assert [s.away for s in place.swerves] == [pytest.approx(gap, abs=1.6)]
 
 
 @pytest.mark.parametrize("gap", [7, 9])
@@ -104,6 +104,51 @@ def test_seals_that_stay_are_named_once():
     place = fitted(shade, marked(30))
     assert len([s for s in place.swerves if not s.straightened]) <= 1
     assert off(place, distance).max() < 3.1 or place.swerves
+
+
+def ringed(radius, gap, width, inside=0.5, outside=0.7):
+    """A window with a dark line all around, some pixels outside its edge."""
+    distance = window(radius)
+    shade = np.where(distance > 0, inside, outside)
+    shade[(-distance > gap) & (-distance < gap + width)] = 0.15
+    return shade, distance
+
+
+@pytest.mark.parametrize("radius", [30, 60, 100])
+@pytest.mark.parametrize("gap", [4, 5])
+def test_a_dark_line_all_around_outside_does_not_draw_the_outline_out(radius, gap):
+    shade, distance = ringed(radius, gap, 2.5)
+    place = fitted(shade, marked(radius))
+    assert np.percentile(off(place, distance), 90) < 2
+    assert len(place.swerves) == 1  # Two edges: a person has to look.
+
+
+def test_a_mark_nearer_to_the_line_outside_says_so():
+    shade, distance = ringed(60, 5, 2.5)
+    middle = np.array([350, 250])
+    ray = marked(60) - middle
+    place = fitted(shade, middle + ray + 4 * ray / np.hypot(*ray.T)[:, None])
+    assert np.percentile(off(place, distance), 90) < 2 or place.swerves
+
+
+@pytest.mark.parametrize("half", [1.2, 2])
+def test_a_plain_line_drawing_needs_no_word(half):
+    distance = window(60)
+    place = fitted(np.where(abs(distance) < half, 0.15, 1.0), marked(60))
+    assert off(place, distance).max() < 3
+    assert place.swerves == ()
+
+
+@pytest.mark.parametrize("seed", [0, 1])
+def test_a_small_opening_with_a_line_within_is_named_or_right(seed):
+    beyond = np.stack([abs(COLUMNS - 350), abs(ROWS - 250)], -1) - (8, 4)
+    distance = 4 - np.hypot(*np.maximum(beyond, 0).transpose(2, 0, 1))
+    distance = distance - np.minimum(beyond.max(axis=-1), 0)  # 24 by 16 pixels.
+    shade = np.where(distance > 0, 0.5, 0.6)
+    shade[(distance > 5) & (distance < 8)] = 0.15
+    points = np.array([(339, 243), (361, 243), (361, 257), (339, 257)], float)
+    place = fitted(shade, points, seed)
+    assert np.percentile(off(place, distance), 90) < 3 or place.swerves
 
 
 def test_a_coarse_picture_names_every_dent_of_10_mm():

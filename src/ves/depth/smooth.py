@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import replace
 
 import numpy as np
-from scipy import linalg, ndimage
+from scipy import linalg, ndimage, spatial
 
 from .snap import SMOOTH, SWERVE, Edges, Place, Swerve, normals, resample
 
@@ -25,19 +25,25 @@ SOFT = 30.0  # Evens out only the wobble from point to point.
 BACK = 30.0  # Degrees that a swerve turns back at least.
 AGAIN = 0.1  # Share of the change at the line that a second change farther out has at least.
 LAST = 0.3  # Share of the steepest change out there that the farthest one has at least.
+THICK = 3.0  # Pixels; what lies nearer is the other side of a drawn line.
+SURE = 1.0  # Pixels that a second edge lies nearer to the mark on average, to count instead.
 WHOLE = 0.8  # Share of the course that must lie on an edge to lay a swerve back.
 SHARE = 0.25  # Of the whole change of brightness, that lies at the smooth course itself.
 LEAST = 24  # Points; a shorter piece cannot tell a swerve from its shape.
 
 
-def steady_ring(edges: Edges, place: Place) -> Place:
-    """The outline with its swerves laid back where an edge lies on the smooth course too."""
+def steady_ring(edges: Edges, place: Place, marked: np.ndarray) -> Place:
+    """The outline with its swerves laid back where an edge lies on the smooth course too.
+
+    `marked` is the line that a person drew.
+    """
     ring = resample(place.points, True, STEP)
-    if len(ring) < 2 * LEAST:
-        return place
+    if len(ring) < 2 * LEAST:  # Too short for a smooth course, but it may lie on a seal as well.
+        ring, swerves = off_seals(edges, ring, marked) if len(ring) >= LEAST else (ring, [])
+        return replace(place, points=ring, swerves=tuple(swerves)) if swerves else place
     # A long outline was fitted with points far apart, which cut corners and short steps.
     ring = resample(closely(edges, smooth_ring(ring)), True, STEP)
-    ring, swerves = off_seals(edges, ring)
+    ring, swerves = off_seals(edges, ring, marked)
     lines = []
     for piece, lap in pieces(ring):
         line, found = steady_piece(edges, piece)
@@ -103,54 +109,91 @@ def closely(edges: Edges, ring: np.ndarray) -> np.ndarray:
     return ring + offsets[np.roll(chosen, count // 2)][:, None] * across
 
 
-def off_seals(edges: Edges, ring: np.ndarray) -> tuple[np.ndarray, list[Swerve]]:
+def off_seals(
+    edges: Edges, ring: np.ndarray, marked: np.ndarray
+) -> tuple[np.ndarray, list[Swerve]]:
     """The ring without the stretches that lie on a dark line within the outline, such as a seal.
 
     There the brightness changes once more, a few pixels farther out. A stretch moves out if it
     then runs on from both its sides, and is named. Of those that stay only the longest is named.
+    If a second edge runs all around, within the ring or outside it, the mark chooses.
     """
-    x, y = ring.T
-    turn = np.sign(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y))
-    out = normals(ring) * turn
-    offsets = np.arange(0, 10.25, 0.25)
-    grid = ring + offsets[:, None, None] * out
-    shade = ndimage.map_coordinates(
-        edges.picture, [grid[..., 1], grid[..., 0]], order=1, mode="nearest"
-    )
-    shade = ndimage.gaussian_filter1d(shade, 3, axis=1, mode="wrap")
-    shade = ndimage.gaussian_filter1d(shade, 2, axis=0)
-    beyond = abs(shade[-1] - shade[14])  # From 3.5 to 10 pixels.
-    beside = beyond > np.maximum(edges.unlike, AGAIN * abs(shade[-1] - shade[0]))
-    beside = ndimage.binary_closing(np.tile(beside, 3), np.ones(5))
-    runs, count = ndimage.label(ndimage.binary_opening(beside, np.ones(16)))
-    slope = abs(np.gradient(shade, axis=0))[10:37]  # From 2.5 to 9 pixels.
-    top = (slope[1:-1] >= slope[:-2]) & (slope[1:-1] > slope[2:])
-    top &= slope[1:-1] > slope.max(axis=0) * LAST
-    last = len(top) - 1 - top[::-1].argmax(axis=0)  # The farthest one, not the seal's own edge.
-    far, size = offsets[11 + np.where(top.any(axis=0), last, slope[1:-1].argmax(axis=0))], len(ring)
-    # The border of an opening that shows the paper is the opening itself, whatever runs beside it.
-    within = (ring - 3 * out).T[::-1]
-    white = ndimage.map_coordinates(edges.picture, within, order=1) > edges.paper - edges.unlike
+    out, size = outward(ring), len(ring)
+    for way in (1, -1):
+        beside, far = second_edge(edges, ring, way * out)
+        if beside.mean() <= 0.5:
+            continue
+        away = float(np.median(far[beside]))
+        if away < THICK:
+            continue
+        # Where there is no second edge, the ring lies on the one in question already.
+        other = ring + way * away * beside[:, None] * out
+        # Marks that lie beside the outline here and there do so on both sides of it.
+        nearer = abs(aside(other, marked)) + SURE < abs(aside(ring, marked))
+        return (other if nearer else ring), [Swerve(ring[[0, size // 2]], away, nearer)]
+    beside, far = second_edge(edges, ring, out)
+    beyond = (ring + 10 * out).T[::-1]
+    paper = ndimage.map_coordinates(edges.picture, beyond, order=1, mode="nearest")
+    paper = paper > edges.paper - edges.unlike
+    runs, count = ndimage.label(np.tile(beside, 3))
     moved, found, stay = ring.copy(), [], []
     for (run,) in ndimage.find_objects(runs, count):
-        long = min(run.stop - run.start, size)
-        at = np.arange(run.start, run.start + long) % size
         # The ring is there three times, so that a stretch over its start is whole in the middle.
-        if white[at].mean() > 0.5 or (long < size and not size <= run.start < 2 * size):
+        if not size <= run.start < 2 * size:
             continue
+        at = np.arange(run.start, run.stop) % size
         away = float(np.median(far[at]))
         new = ring.copy()
         new[at] = ring[at] + ndimage.median_filter(far[at], 9)[:, None] * out[at]
-        around = np.arange(run.start - 12, run.start + long + 12) % size
-        if long < size / 2 and to_and_fro(new[around]) < to_and_fro(ring[around]):
+        around = np.arange(run.start - 12, run.stop + 12) % size
+        better = to_and_fro(new[around]) < to_and_fro(ring[around])
+        swerve = Swerve(new[at][[0, -1]], away, better)
+        if better:
             moved[at] = new[at]
-            found.append(Swerve(new[at][[0, -1]], away, True))
-        else:
-            ends = new[at][[0, -1]] if long < size else ring[[0, size // 2]]
-            stay.append((long, Swerve(ends, away, False)))
+            found.append(swerve)
+        elif away >= THICK or not paper[at].mean() > 0.5:  # Else a line drawn on white paper.
+            stay.append((len(at), swerve))
     if stay:  # One word is enough that a second edge runs beside the outline.
         found.append(max(stay, key=lambda pair: pair[0])[1])
     return moved, found
+
+
+def outward(ring: np.ndarray) -> np.ndarray:
+    """Unit directions across a ring, away from what it surrounds."""
+    x, y = ring.T
+    return normals(ring) * np.sign(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y))
+
+
+def aside(ring: np.ndarray, marked: np.ndarray) -> float:
+    """How far a ring lies outside the marked line in the middle of all places, below 0 within."""
+    line = resample(marked, True, STEP)
+    near = line[spatial.cKDTree(line).query(ring)[1]]
+    return float(((ring - near) * outward(ring)).sum(axis=1).mean())
+
+
+def second_edge(edges: Edges, ring: np.ndarray, way: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """At which points the brightness changes once more in a direction, and how far away."""
+    offsets, size = np.arange(0, 10.25, 0.25), len(ring)
+    grid = ring + offsets[:, None, None] * way
+
+    def shade(points):
+        return ndimage.map_coordinates(
+            edges.picture, [points[..., 1], points[..., 0]], order=1, mode="nearest"
+        )
+
+    seen = ndimage.gaussian_filter1d(shade(grid), 3, axis=1, mode="wrap")
+    seen = ndimage.gaussian_filter1d(seen, 2, axis=0)
+    beyond = abs(seen[-1] - seen[14])  # From 3.5 to 10 pixels.
+    beside = beyond > np.maximum(edges.unlike, AGAIN * abs(seen[-1] - seen[0]))
+    # The border of white paper is the edge itself, whatever runs beside it on the other side.
+    beside &= shade(ring - 5 * way) < edges.paper - edges.unlike
+    beside = ndimage.binary_closing(np.tile(beside, 3), np.ones(5))
+    beside = ndimage.binary_opening(beside, np.ones(16))[size : 2 * size]
+    slope = abs(np.gradient(seen, axis=0))[10:37]  # From 2.5 to 9 pixels.
+    top = (slope[1:-1] >= slope[:-2]) & (slope[1:-1] > slope[2:])
+    top &= slope[1:-1] > slope.max(axis=0) * LAST
+    last = len(top) - 1 - top[::-1].argmax(axis=0)  # The farthest one, not the seal's own edge.
+    return beside, offsets[11 + np.where(top.any(axis=0), last, slope[1:-1].argmax(axis=0))]
 
 
 def smooth_course(line: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
