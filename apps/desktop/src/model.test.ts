@@ -15,6 +15,7 @@ import {
   specForm,
   specProblems,
   specVersion,
+  specWarnings,
   subtree,
   toSpec,
   worldMatrices,
@@ -147,15 +148,48 @@ describe('the vehicle sizes', () => {
 
   it('names what the service would refuse at its field', () => {
     expect(specProblems(fill(lengths))).toEqual({});
-    expect(specProblems(fill({ ...lengths, length_mm: '4203.5' }))).toEqual({
-      length_mm: '3.5 mm more than wheelbase plus overhangs.',
-    });
     expect(specProblems(fill({ length_mm: '2500', wheelbase_mm: '2500' }))).toHaveProperty('wheelbase_mm');
-    expect(specProblems(fill({ length_mm: '4000', wheelbase_mm: '3000', front_overhang_mm: '1200' }))).toHaveProperty('length_mm');
-    expect(specProblems(fill({ width_mm: '1700', rear_track_mm: '1701' }))).toHaveProperty('rear_track_mm');
+    for (const tyre of ['508', '400']) {
+      expect(specProblems(fill({ rim_diameter_in: '20', tyre_diameter_mm: tyre }))).toEqual({
+        tyre_diameter_mm: 'The tyre must be larger than the rim, which is 508 mm.',
+      });
+    }
+    expect(specProblems(fill({ rim_diameter_in: '20', tyre_diameter_mm: '508.1' }))).toEqual({});
+    expect(specProblems(fill({ tyre_width_mm: '0' }))).toHaveProperty('tyre_width_mm');
     for (const text of ['0', '-5', '1,5', '100001']) expect(specProblems(fill({ height_mm: text }))).toHaveProperty('height_mm');
     expect(specProblems(fill({ rim_diameter_in: '41' }))).toHaveProperty('rim_diameter_in');
     expect(Object.keys(specProblems(specForm(null)))).toEqual(['name', 'provenance']);
+  });
+
+  it('warns of sizes that do not fit together, with both numbers, and lets them be saved', () => {
+    const odd: [Partial<SpecForm['text']>, object, string][] = [
+      [{ ...lengths, length_mm: '4203.5' }, { length_mm: 'The length is 4203.5 mm, but wheelbase plus overhangs are 4200 mm: 3.5 mm less.' }, '1.5'],
+      [{ ...lengths, length_mm: '4190' }, { length_mm: 'The length is 4190 mm, but wheelbase plus overhangs are 4200 mm: 10 mm more.' }, '1.5'],
+      [{ width_mm: '1700', rear_track_mm: '1701' }, { rear_track_mm: 'The track is 1701 mm, wider than the vehicle with 1700 mm.' }, '1.5'],
+      // The service does not check a length with an unknown part.
+      [{ length_mm: '4000', wheelbase_mm: '3000', front_overhang_mm: '1200' }, { length_mm: 'The length is 4000 mm, and its known parts are already 4200 mm.' }, '1.1'],
+    ];
+    for (const [text, words, version] of odd) {
+      expect(specWarnings(fill(text))).toEqual(words);
+      expect(specVersion(toSpec(fill(text), null, 'id')!)).toBe(version);
+    }
+    expect(specWarnings(fill({ ...lengths, width_mm: '1700', front_track_mm: '1700' }))).toEqual({});
+    const single = { ...toSpec(fill({ width_mm: '1700' }), null, 'id')!, track_mm: 1800 };
+    expect(Object.keys(specWarnings(specForm(single)))).toEqual(['front_track_mm', 'rear_track_mm']);
+    expect(specVersion(single)).toBe('1.5');
+  });
+
+  it('needs no reason for an empty tyre size', () => {
+    const none = toSpec(fill({}), null, 'id')!;
+    expect(none).toMatchObject({ tyre_diameter_mm: null, tyre_width_mm: null });
+    expect(Object.keys(none.unknown_reasons).filter((key) => key.startsWith('tyre'))).toEqual([]);
+    expect(specVersion(none)).toBe('1.1');
+    const given = toSpec(fill({ tyre_width_mm: '205' }), none, 'id')!;
+    expect([given.tyre_width_mm, specVersion(given), sameSpec(given, none)]).toEqual([205, '1.5', false]);
+    // A reason that somebody else wrote stays while the size is empty.
+    const why = { ...none, unknown_reasons: { ...none.unknown_reasons, tyre_width_mm: 'No sheet' } };
+    expect(toSpec(specForm(why), why, 'id')).toEqual(why);
+    expect(toSpec(fill({ tyre_width_mm: '205' }), why, 'id')!.unknown_reasons).not.toHaveProperty('tyre_width_mm');
   });
 
   it('offers the fourth length only when three are known', () => {
@@ -222,7 +256,8 @@ describe('the vehicle sizes', () => {
     const form = fill({ ...lengths, length_mm: '4201' });
     expect(specProblems(form)).toEqual({});
     expect(specVersion(toSpec(form, null, 'id')!)).toBe('1.4');
-    expect(specProblems(fill({ ...lengths, length_mm: '4201.001' }))).toHaveProperty('length_mm');
+    expect(specWarnings(form)).toEqual({});
+    expect(specWarnings(fill({ ...lengths, length_mm: '4201.001' }))).toHaveProperty('length_mm');
     const plain = toSpec(fill(lengths), null, 'id')!;
     expect(specVersion(plain)).toBe('1.1');
     const van = toSpec({ ...fill(lengths), choice: { body_type: 'van', construction: '' } }, null, 'id')!;
