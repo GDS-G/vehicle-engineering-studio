@@ -278,8 +278,12 @@ Each file is read back and must keep the same solid and face counts, within thes
 **Measurements:** volume, area and centroid are integrated adaptively, on copies of the faces that are cut at every knot of their
 splines. Without the cuts the kernel takes too few points there: the volume was 2.6% off for an invented plate inside one closed
 spline, 14% for a plate cut by a box, and 62% for a closed spline with strong waves. With them it is within 1e-6 relative of the area found
-by following the outline. As a guard, the area of every cut face is compared with that of the uncut one, and if these disagree with that of
-a mesh. If more than 1% of the whole area differs from all of them, the run ends with a `kernel_error` instead of a wrong number; a smaller error would not be seen.
+by following the outline. The kernel can lose a piece of a face while it cuts: on an invented car body 5% of one small face, and 0.1% of the volume with it. So the
+pieces must have the same area as the face in the two parameters of its surface, apart from what a border moved by 0.0001 mm would
+change, and at most 1e-4 of the face (rounding was like 0.000012 mm at most on five invented bodies and on beads). If not, the face is cut in
+another way, up to six. An edge that the kernel made with a loose tolerance (0.65 mm was seen) changes every cut a little; then the best way is taken if it is
+within 1e-4 of the face, else the run ends with a `kernel_error`. As a second guard, the area of every cut face is compared
+with that of the uncut one, and if these disagree with that of a mesh. More than 1% of the whole area is a `kernel_error` too.
 On an invented car body with 122 faces one measurement takes about 8 s.
 The area of an elliptical side was up to 0.8% off in invented parts and is now within 1e-9 relative.
 **Reports made before this change can have wrong volumes, areas and centroids for parts with spline outlines. Make them again before
@@ -337,9 +341,10 @@ each of these steps VES compares the result with the inputs, without using anoth
   other input can hold are left out.
 - Each point is inside or outside by counting surface crossings along a ray. The ray starts 1 mm behind the
   point, because the kernel can miss a crossing at the very start. A difference counts only if a vote of 5 new rays repeats it.
-  Beside an edge of large curved faces the kernel lets a face reach up to 0.02 mm too far, or misses one or both faces, and most rays
-  can count wrong. So only rays without such an error vote: a whole line must cross the skin an even number of times, and no hit may
-  lie outside its face.
+  Beside an edge of large curved faces the kernel lets a face reach up to 0.05 mm too far, or misses one or both faces, and most rays
+  can count wrong. So only clear rays vote: a whole line must cross the skin an even number of times, and no hit may lie outside its face.
+  At 60 bad points clear rays never disagreed. Where the extension of a face runs through the point there are almost none; then the rays vote whose
+  count is even once the hits outside their face are left out.
   The kernel's own solid classifier is no substitute: it cleared 318 of 319 wrong points on a known wrong ring cut. Points inside two result solids at once also count.
 - Any difference refuses the step with `boolean_mismatch`. Change the shapes slightly or build the
   part another way; the check makes a hard case safe, it does not solve it.
