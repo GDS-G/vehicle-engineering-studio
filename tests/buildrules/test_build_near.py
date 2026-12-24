@@ -254,3 +254,32 @@ def test_a_surface_of_an_unknown_kind_gives_no_quick_answer(monkeypatch):
     monkeypatch.setattr("ves.buildrules.near._spans", lambda *_: None)
     assert triangles(Sphere(20)) is None
     assert not parts(a=Sphere(20), b=Pos(100, 0, 0) * Sphere(20)).apart("a", "b")
+
+
+def test_the_log_of_a_check_can_be_kept(tmp_path, monkeypatch):
+    import hashlib
+
+    from build123d import Box, Pos, export_brep
+
+    from ves.buildrules import check as checks
+    from ves.buildrules.subject import Subject, SubjectPart
+    from ves.cad.report import CadError
+
+    own = []
+    for name, x in (("a", 0), ("b", 9.5)):
+        file = tmp_path / f"{name}.brep"
+        export_brep(Pos(x, 0, 0) * Box(10, 10, 10), file)
+        digest = "sha256:" + hashlib.sha256(file.read_bytes()).hexdigest()
+        own.append(SubjectPart(name=name, role="body", file=file.name, sha256=digest))
+    subject = Subject(vehicle="test-car", parts=own)
+    checks.check_build(subject, tmp_path, log=tmp_path / "kept.log")
+    assert "a / b: 50 mm3, " in (tmp_path / "kept.log").read_text("utf-8")
+
+    def failing(module, name, request, folder, timeout_s):
+        (folder / f"{name}.log").write_text("what happened", "utf-8")
+        raise CadError("worker_crashed", "invented")
+
+    monkeypatch.setattr(checks, "run_worker", failing)
+    with pytest.raises(CadError):
+        checks.check_build(subject, tmp_path, log=tmp_path / "failed.log")
+    assert (tmp_path / "failed.log").read_text("utf-8") == "what happened"

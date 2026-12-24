@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import shutil
 import tempfile
 from collections import Counter
 from collections.abc import Callable
@@ -46,8 +47,13 @@ def check_build(
     book: Book | None = None,
     timeout_s: float = TIMEOUT_S,
     progress: Callable[[str, int, int], None] = _silent,
+    log: Path | None = None,
 ) -> RuleReport:
-    """`folder` holds the files of the parts. Raises CadError if the kernel process fails."""
+    """`folder` holds the files of the parts. Raises CadError if the kernel process fails.
+
+    `log` is a file that keeps what the process wrote, such as the time for each pair of parts. It
+    is written even if the process fails.
+    """
     book, folder = book or Book(), Path(folder)
     rules = present(book)
     progress("Reading the parts", 0, 2)
@@ -93,7 +99,11 @@ def check_build(
     if asked:
         progress("Measuring the parts", 1, 2)
         with tempfile.TemporaryDirectory(prefix="ves-rules-", ignore_cleanup_errors=True) as name:
-            made = run_worker("ves.buildrules.kernel", "rules", request, Path(name), timeout_s)
+            try:
+                made = run_worker("ves.buildrules.kernel", "rules", request, Path(name), timeout_s)
+            finally:
+                if log is not None and (written := Path(name) / "rules.log").exists():
+                    shutil.copyfile(written, log)
         for rule_id, found in made["findings"].items():
             findings[rule_id] = shortened(read(found))
     progress("Done", 2, 2)

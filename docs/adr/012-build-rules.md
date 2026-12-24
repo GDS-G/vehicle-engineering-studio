@@ -58,9 +58,8 @@ on each face, in every piece between its knots, because the mesher can miss a na
 be read gives no quick answer. The proof can fail for parts that are apart; then
 the kernel looks as before. The time for each pair is in the log of the check.
 
-An edge on a skin that curves bends in space even if it was cut straight. S2 therefore looks at each dent from up to 45
-degrees to both sides. If the edge is straight within the limit from one of them, the dent is `not_checked` with its value
-and its place. A dent that shows from every side is `not_met`. The limit stays as it is.
+S1 and S2 read the edge with `read_line` of `ves.cad`. It sees a bend along the wall of the part, so an edge that was cut
+straight through a curved skin has no dent. A dent at a place without a wall is `not_checked`.
 Pieces within 50 mm of a larger one count as one place with it, and one accepted deviation covers one finding. The doors
 cannot be named as parts of a pillar.
 
