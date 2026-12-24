@@ -1,31 +1,10 @@
-import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
+import { ownStudio } from './own';
 import { expect, test, type Page } from './test';
 
-// The service keeps no drawings below a Git checkout, where the other tests have their data.
-// The settings hold for the whole studio, so these tests have a service of their own and run in turn.
-const PORT = 4181;
-const HOME = `http://127.0.0.1:${PORT}`;
-let data = '';
-let studio: ChildProcess;
-
-test.describe.configure({ mode: 'serial' });
-test.beforeAll(async () => {
-  data = mkdtempSync(path.join(tmpdir(), 'ves-kept-'));
-  studio = spawn(process.execPath, ['scripts/studio.mjs', '--preview', '--port', `${PORT}`, '--data-dir', data], {
-    cwd: path.resolve(import.meta.dirname, '..'),
-    stdio: 'ignore',
-  });
-  await expect(async () => expect((await fetch(`${HOME}/v1/settings`)).ok).toBe(true)).toPass({ timeout: 45_000 });
-});
-test.afterAll(async () => {
-  const ended = new Promise((resolve) => studio.once('exit', resolve));
-  studio.kill();
-  await ended;
-  rmSync(data, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
-});
+// The settings hold for the whole studio, so these tests run in turn.
+const { HOME, data } = ownStudio(4181);
 
 /** An invented picture: a white sheet with one coloured bar. */
 async function picture(page: Page, colour: string) {
@@ -53,7 +32,7 @@ async function leftView(page: Page) {
   await page.getByRole('button', { name: 'Drawing', exact: true }).click();
   return panelOf(page);
 }
-const files = () => readdirSync(path.join(data, 'drawings'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile());
+const files = () => readdirSync(path.join(data(), 'drawings'), { recursive: true, withFileTypes: true }).filter((e) => e.isFile());
 const KEPT = 'Kept with the project, with its scale and position.';
 
 test('a loaded drawing is there again with its scale and position', async ({ page }) => {
@@ -196,7 +175,7 @@ test('a drawing whose file is gone is named, and can be loaded again', async ({ 
   await page.goto(HOME);
   await page.getByRole('button', { name: 'On request' }).click();
   const id = page.url().split('/').pop()!;
-  rmSync(path.join(data, 'drawings', id), { recursive: true });
+  rmSync(path.join(data(), 'drawings', id), { recursive: true });
   await page.reload();
   const panel = await leftView(page);
   await expect(panel.getByRole('alert')).toContainText('The kept file of mine.png is gone or damaged. Load the drawing again.');

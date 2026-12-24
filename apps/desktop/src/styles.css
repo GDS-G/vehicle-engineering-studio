@@ -79,15 +79,25 @@ input::placeholder { color: #6a7579; }
 .first p, .first ol { margin: 10px 0; }
 .first ol { padding-left: 20px; }
 .first li { margin: 6px 0; }
-:is(.kept, .settings) { margin-top: 28px; }
-:is(.kept, .settings) summary { cursor: pointer; font-weight: 600; }
-:is(.kept, .settings) .notice p { margin-bottom: 8px; }
-:is(.kept, .settings) > p, :is(.kept, .settings) > button, :is(.kept, .settings) > .notice { margin: 10px 0; }
-:is(.kept, .settings) ul { margin: 0; padding: 0; list-style: none; }
-:is(.kept, .settings) li { display: grid; grid-template-columns: 1fr auto auto; gap: 6px 14px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
-:is(.kept, .settings) li > div:first-child { display: grid; min-width: 0; overflow-wrap: anywhere; }
-:is(.kept, .settings) li .notice { grid-column: 1 / -1; }
-:is(.kept, .settings) .notice button + button { margin-left: 8px; }
+:is(.kept, .settings, .rules) { margin-top: 28px; }
+:is(.kept, .settings, .rules) summary { cursor: pointer; font-weight: 600; }
+:is(.kept, .settings, .rules) .notice p { margin-bottom: 8px; }
+:is(.kept, .settings, .rules) > p, :is(.kept, .settings, .rules) > button, :is(.kept, .settings, .rules) > .notice { margin: 10px 0; }
+:is(.kept, .settings, .rules) ul { margin: 0; padding: 0; list-style: none; }
+:is(.kept, .settings, .rules) li { display: grid; grid-template-columns: 1fr auto auto; gap: 6px 14px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+:is(.kept, .settings, .rules) li > div:first-child { display: grid; min-width: 0; overflow-wrap: anywhere; }
+:is(.kept, .settings, .rules) li .notice { grid-column: 1 / -1; }
+:is(.kept, .settings, .rules) .notice button + button { margin-left: 8px; }
+.rules li { grid-template-columns: 40px minmax(0, 1fr) auto; align-items: start; }
+.rules li > b { font-variant-numeric: tabular-nums; }
+.rules li > div { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.rules li > form { grid-column: 2 / -1; }
+.rules .proposed { padding-left: 8px; border-left: 3px solid var(--select); }
+.rules h3 { margin: 18px 0 6px; }
+.browser .rules form { display: grid; gap: 8px; max-width: 620px; margin: 10px 0; }
+.browser .rules form label { margin: 0; }
+.rules textarea, .rules form input, .rules form select { display: block; width: 100%; margin-top: 4px; padding: 4px 8px; color: var(--ink); font: inherit; font-weight: 400; }
+.rules textarea { resize: vertical; }
 .settings fieldset { margin: 10px 0; padding: 0; border: 0; }
 .settings legend { padding: 0; font-weight: 600; }
 .settings .check { align-items: flex-start; margin-top: 8px; }
@@ -164,9 +174,8 @@ table.grid { width: 100%; border-collapse: collapse; }
 .hover { position: absolute; top: 8px; left: 10px; padding: 1px 7px; background: #fffffff0; border-radius: 3px; pointer-events: none; }
 .legend { position: absolute; right: 10px; bottom: 8px; padding: 2px 8px; background: #ffffffe0; border-radius: 3px; pointer-events: none; }
 .measure { position: absolute; top: 10px; right: 10px; display: grid; gap: 4px; justify-items: start; padding: 10px 12px; background: #fff; border: 1px solid var(--line); border-radius: 4px; font-variant-numeric: tabular-nums; }
-.export { position: absolute; top: 34px; left: 10px; display: grid; gap: 4px; justify-items: start; max-width: 270px; padding: 8px 10px; background: #fff; border: 1px solid var(--line); border-radius: 4px; }
+.export { position: absolute; top: 34px; left: 10px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; max-width: calc(100% - 42px); padding: 6px 10px; background: #fff; border: 1px solid var(--line); border-radius: 4px; }
 .export b { padding: 1px 8px; font-size: 15px; background: var(--alert-wash); border: 1px solid #dcb873; border-radius: 3px; }
-.export button { margin-top: 4px; }
 .measure b { font-size: 18px; color: #a3123f; }
 .measure button { margin-top: 4px; }
 .drawing { width: 252px; flex: none; border-left: 1px solid var(--line); }

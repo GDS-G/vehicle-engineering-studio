@@ -4,6 +4,8 @@ import { specVersion } from './model';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import type {
   Assembly,
+  BuildRules,
+  ChangeRule,
   Command,
   CommandResult,
   DrawingDeleted,
@@ -29,7 +31,9 @@ import type {
   PlaceDrawing,
   PlacedDrawing,
   ProjectSummary,
+  ProposeRule,
   RevisionSummary,
+  Rule,
   SetSettings,
   Settings,
   Snapshot,
@@ -260,6 +264,12 @@ export const api = {
     request<DrawingList>('DELETE', `/v1/projects/${id}/drawing-views/${view}?expected_version=${version}`),
   shareDrawings: (id: string, aiMaySee: boolean) =>
     request<DrawingList>('PUT', `/v1/projects/${id}/drawing-access`, { ai_may_see: aiMaySee }),
+  buildRules: () => request<BuildRules>('GET', '/v1/build-rules'),
+  addRule: (rule: ProposeRule) => request<Rule>('POST', '/v1/build-rules', rule),
+  changeRule: (id: string, rule: ChangeRule) => request<Rule>('PUT', `/v1/build-rules/${id}`, rule),
+  /** version is the one that the person has read. */
+  settleRule: (id: string, how: 'confirm' | 'withdraw', version: number, key: string) =>
+    request<Rule>('POST', `/v1/build-rules/${id}/${how}`, { expected_version: version, idempotency_key: key }),
   cancelJob: (jobId: string) => request<JobData>('POST', `/v1/jobs/${jobId}/cancel`),
   submit: (command: Command) =>
     request<{ new_revision: CommandResult['new_revision'] }>('POST', `/v1/projects/${command.project_id}/commands`, command),
