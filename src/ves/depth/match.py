@@ -38,6 +38,7 @@ class Axis:
     scale: float = 1.0
     offset: float = 0.0
     difference: float | None = None
+    longer: float | None = None  # The measured length without the reference length.
 
     def move(self, range_):
         low, high = sorted(self.scale * v + self.offset for v in range_)
@@ -76,7 +77,8 @@ def fit(number: int, ours, reference, against: str) -> Axis:
         return Axis(number, "nothing")
     scale = (reference[1] - reference[0]) / (ours[1] - ours[0])
     worst = max(abs(a - b) for a, b in zip(ours, reference, strict=True))
-    return Axis(number, against, scale, reference[0] - scale * ours[0], worst)
+    longer = (ours[1] - ours[0]) - (reference[1] - reference[0])
+    return Axis(number, against, scale, reference[0] - scale * ours[0], worst, longer)
 
 
 def usable(axes: Sequence[Axis]) -> bool:
@@ -149,6 +151,28 @@ class Fitted:
     axes: list[Axis]
     used: bool
     reason: str
+
+    def share(self, which: int, slope: float = 1.0) -> float:
+        """By which share one axis was stretched to the written size, with a further local stretch.
+
+        A wrong `mm_per_pixel` changes both axes alike and does no harm. So in the top picture the
+        true scale is the stated one or that of the other axis, whichever is closer. The other
+        pictures also show the height, which a tilt changes by itself, so it excuses nothing.
+        """
+        own, scales = self.axes[which].scale, [1.0]
+        if self.view.name == "top":
+            scales.append(self.axes[1 - which].scale)
+        true = min(scales, key=lambda scale: abs(own / scale - 1))
+        return abs(own * slope / true - 1)
+
+    def stretch(self, which: int, place: float) -> float:
+        """How far a place may be off because its picture was stretched to the written size.
+
+        The size may be drawn wrong, or its ends may be read at the wrong edges; then the stretch
+        moves every other place. Safe either way is only the middle of the part.
+        """
+        low, high = self.axes[which].move(self.size[which])
+        return self.share(which) * abs(place - (low + high) / 2)
 
     def data(self) -> result.Picture:
         return picture(self.view, self.axes, self.used, self.reason)
@@ -340,7 +364,16 @@ def find_points(
             kind="hole" if contour.hole else "outline",
             x=contour.x,
             y=contour.y,
-            error_mm=max(top_error),
+            error_mm=float(
+                np.hypot(
+                    max(top_error),
+                    max(
+                        first.stretch(axis, value)
+                        for axis, ends in enumerate((contour.x, contour.y))
+                        for value in ends
+                    ),
+                )
+            ),
             outline=polygon(contour),
             level_line=not contour.partial,
             levels=levels,
@@ -444,6 +477,7 @@ def picture(view: View, axes: Sequence[Axis], used: bool, reason: str) -> result
                 scale=a.scale,
                 offset_mm=a.offset,
                 difference_mm=a.difference,
+                size_difference_mm=a.longer,
             )
             for a in axes
         ],

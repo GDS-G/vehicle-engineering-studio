@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "One browser test read the real service and expected that its vehicle generator is missing, so it would fail with PR 123, which adds the generator. It now asks the service whether it can build, and expects the matching reason. The sentence about the missing generator stays covered by an invented answer. Test file only.",
+  "design_refs": [
+    "Lead, 2026-12-23: a small pull request ahead of other work, because it holds up PR 123"
+  ],
+  "tests": [
+    {
+      "command": "npm run build && npx playwright test --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "62 browser tests on Linux with the service of claude/desktop/parent, one with a real Blender export."
+    },
+    {
+      "command": "npx playwright test e2e/build.spec.ts with the service of PR 123 at e4309d2",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "7 tests. The previous test fails there."
+    }
+  ],
+  "risks": [
+    "No real build was started."
+  ],
+  "next_action": "Independent review and CI. Then the tyre fields of schema 1.5, once it is in claude/core/parent.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "f4a8b096-e42f-49ca-ae68-61d0e73c09ac",
+  "timestamp_utc": "2026-12-23T22:42:05.688413+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "76668adcf03a86df3cac5c015f7d58997bbb5502",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

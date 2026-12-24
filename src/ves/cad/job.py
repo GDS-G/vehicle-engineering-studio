@@ -17,6 +17,8 @@ RETRYABLE = {
     "internal_error": False,
     "invalid_axis": False,
     "invalid_profile": False,
+    "invalid_recess": False,
+    "invalid_bead": False,
     "invalid_recipe": False,
     "invalid_report": False,
     "invalid_request": False,
@@ -32,6 +34,7 @@ RETRYABLE = {
     "solid_count": False,
     "timeout": False,
     "too_complex": False,
+    "wrong_round": False,
     "worker_crashed": True,  # Same rule as for a job worker that crashes.
 }
 

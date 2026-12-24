@@ -27,9 +27,19 @@ from uuid import UUID, uuid4
 
 from pydantic import Field, StrictBool, ValidationError
 
+from ves import vehicle_job
 from ves.assembly import Assembly, Contract
 from ves.cad import CadReport, Recipe, part_definition, part_provenance
-from ves.contracts import Command, GraphNode, Job, JobArtifact, JobRequest, Label, Snapshot
+from ves.contracts import (
+    Command,
+    GraphNode,
+    Job,
+    JobArtifact,
+    JobProgress,
+    JobRequest,
+    Label,
+    Snapshot,
+)
 from ves.mesh import job_type as blender
 from ves.process import Worker
 from ves.service import (
@@ -47,6 +57,7 @@ from ves.service import (
 MAX_OUTPUT_FILES = 64
 MAX_REPORT_BYTES = 256 * 1024
 GIB = 1024**3
+PROGRESS = "progress.json"  # In the work folder of the attempt, so it goes with the attempt.
 
 
 class JobFailure(Exception):
@@ -70,9 +81,25 @@ class JobContext:
     artifact_root: Path | None = None
     assembly: Assembly | None = None
     base_revision: int | None = None
+    project: Snapshot | None = None
+    timeout_s: int | None = None
 
     def artifact(self, artifact_id: str) -> bytes:
         return ArtifactStore(self.artifact_root).get(artifact_id)
+
+    def progress(self, step: str, done: int, total: int):
+        """Say what the job does now. Never worth a failed job, so a bad or lost update is fine."""
+        try:
+            shown = JobProgress(step=step[:200], done=done, total=total)
+        except (TypeError, ValidationError) as error:
+            print(f"progress ignored: {error}", file=sys.stderr)  # Goes to worker.log.
+            return
+        staging = self.output.with_name("progress.staging")
+        try:
+            staging.write_text(shown.model_dump_json(), encoding="utf-8")
+            os.replace(staging, self.output.with_name(PROGRESS))
+        except OSError:  # Windows refuses the change while the service reads the file.
+            pass
 
 
 @dataclass(frozen=True)
@@ -86,6 +113,9 @@ class JobType:
     the project already holds the result, and raises DomainError when the job can never commit.
     With uses_assembly the worker gets the assembly of the job's base revision, and check_assembly
     may refuse it at submission. check_ready names what this computer lacks, beyond requires.
+    With uses_project the worker gets the whole project at that revision, and check_project gets it
+    with the store folder. reports_checks takes Job.checks from "result" in the report.
+    timeout_s applies when the request names none. artifact_bytes limits each output file.
     """
 
     name: str
@@ -95,11 +125,16 @@ class JobType:
     summary: str
     requires: str | None = None
     memory_bytes: int = 4 * GIB
+    timeout_s: int = 120
+    artifact_bytes: int = ArtifactStore.LIMIT
     commit: Callable[[Any, dict, list[JobArtifact]], tuple[str, dict] | None] | None = None
     needs_commit: Callable[[Any, Any, Snapshot], bool] | None = None
     uses_assembly: bool = False
     check_assembly: Callable[[Assembly | None], None] | None = None
     check_ready: Callable[[], str | None] | None = None
+    uses_project: bool = False
+    check_project: Callable[[Snapshot, Path], None] | None = None
+    reports_checks: bool = False
 
     def missing(self) -> str | None:
         if self.requires is not None:
@@ -108,9 +143,6 @@ class JobType:
             except PackageNotFoundError:
                 return f"Install {self.requires}"
         return self.check_ready() if self.check_ready else None
-
-    def available(self) -> bool:
-        return self.missing() is None
 
 
 JOB_TYPES: dict[str, JobType] = {}
@@ -246,6 +278,24 @@ register(
     )
 )
 
+register(
+    JobType(
+        "vehicle-build",
+        "1",
+        NoParams,
+        "ves.vehicle_job:build",
+        "Build and check the vehicle of one project revision from its sizes and outlines",
+        requires="build123d",
+        memory_bytes=5 * GIB,  # The parts are built one after the other, each with up to 4 GiB.
+        timeout_s=1800,
+        artifact_bytes=ArtifactStore.MAX,
+        check_ready=vehicle_job.check_ready,
+        uses_project=True,
+        check_project=vehicle_job.check_project,
+        reports_checks=True,
+    )
+)
+
 
 # --- Requests ------------------------------------------------------------------------------------
 
@@ -267,6 +317,7 @@ class JobService:
         def load(value):
             return None if value is None else json.loads(value)
 
+        report, kind = load(row[16]), JOB_TYPES.get(row[3])
         return Job(
             job_id=row[0],
             project_id=row[1],
@@ -284,10 +335,11 @@ class JobService:
             started_at=row[13],
             finished_at=row[14],
             error=load(row[15]),
-            report=load(row[16]),
+            report=report,
             artifacts=load(row[17]) or [],
             new_revision=row[18],
             replayed=replayed,
+            checks=report.get("result") if report and kind and kind.reports_checks else None,
         )
 
     def _get(self, db, job_id: UUID, replayed=False) -> Job:
@@ -298,7 +350,18 @@ class JobService:
 
     def get(self, job_id: UUID) -> Job:
         with self.projects._connect() as db:
-            return self._get(db, job_id)
+            return self._progress(db, self._get(db, job_id))
+
+    def _progress(self, db, job: Job) -> Job:
+        if job.status != "running":
+            return job
+        row = db.execute("SELECT lease FROM jobs WHERE id=?", (str(job.job_id),)).fetchone()
+        path = self.projects.root / "jobs" / str(job.job_id) / str(row[0]) / PROGRESS
+        try:
+            shown = JobProgress.model_validate_json(path.read_bytes())
+        except (OSError, ValidationError):  # Nothing said yet, or the attempt has just ended.
+            return job
+        return job.model_copy(update={"progress": shown})
 
     def artifact(self, job_id: UUID, name: str) -> CheckedFile:
         """One checked output file of a job, to be closed by the caller.
@@ -329,50 +392,29 @@ class JobService:
                 "ORDER BY created_at DESC,id LIMIT ?",
                 (str(project_id), page_size(limit)),
             ).fetchall()
-        return [self._view(row) for row in rows]
+            return [self._progress(db, self._view(row)) for row in rows]
 
     def submit(self, request: JobRequest) -> Job:
         encoded = canonical(request.model_dump(mode="json"))
         project_id = str(request.project_id)
+        early = JOB_TYPES.get(request.job_type)
+        if early and early.check_project:
+            # This check can take a while, so it runs before the lock that keeps others from saving.
+            # A revision never changes. The lock below still finds a newer one.
+            with self.projects._connect() as db:
+                db.execute("BEGIN")
+                prior, found = self._admit(db, request, encoded)
+            if prior:
+                return prior
+            early.check_project(found[0], self.projects.root)
         with self.projects._connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            prior = db.execute(
-                "SELECT id,request FROM jobs WHERE project_id=? AND key=?",
-                (project_id, request.idempotency_key),
-            ).fetchone()
+            prior, found = self._admit(db, request, encoded)
             if prior:
-                if prior[1] != encoded:
-                    raise DomainError("idempotency_conflict", "Key reused with different job", 409)
-                return self._get(db, prior[0], replayed=True)
-            current = self.projects._snapshot(db, project_id)
-            if current.revision != request.base_revision:
-                raise DomainError("stale_revision", f"Current revision is {current.revision}", 409)
-            job_type, params, fingerprint, inputs = request.job_type, request.params, None, {}
-            if request.node_id is not None:
-                node, fingerprint, inputs = self._node_inputs(db, current, request.node_id)
-                job_type, params = node.generator, node.parameters
-            kind = JOB_TYPES.get(job_type)
-            if kind is None:
-                raise DomainError("unsupported_job", f"{job_type} is not an allowed job type")
-            if request.node_id is not None and kind.uses_assembly:
-                # A node's fingerprint does not cover the assembly, so it would stay clean too long.
-                raise DomainError("unsupported_job", f"{job_type} cannot build a graph node")
-            if request.node_id is not None and node.generator_version != kind.version:
-                raise DomainError(
-                    "generator_version", f"{job_type} is at version {kind.version}", 409
-                )
-            try:
-                typed = kind.params.model_validate(params)
-            except ValidationError as error:
-                raise DomainError("invalid_params", validation_reasons(error)) from error
-            params = typed.model_dump(mode="json")
-            if kind.needs_commit:
-                kind.needs_commit(typed, db, current)
-            if kind.check_assembly:
-                kind.check_assembly(current.assembly)
-            missing = kind.missing()
-            if missing:
-                raise DomainError("adapter_unavailable", missing, 503)
+                return prior
+            _current, kind, job_type, params, fingerprint, inputs = found
+            chosen = "timeout_s" in request.model_fields_set
+            timeout_s = request.timeout_s if chosen else kind.timeout_s
             job_id = str(uuid4())
             db.execute(
                 """INSERT INTO jobs (id,project_id,key,request,job_type,params,inputs,node_id,
@@ -390,12 +432,52 @@ class JobService:
                     fingerprint,
                     request.base_revision,
                     request.max_attempts,
-                    request.timeout_s,
+                    timeout_s,
                     time.time(),
                     now(),
                 ),
             )
             return self._get(db, job_id)
+
+    def _admit(self, db, request: JobRequest, encoded: str) -> tuple[Job | None, tuple | None]:
+        """The job that this request already has, or what a new one needs. Refuses bad requests."""
+        project_id = str(request.project_id)
+        prior = db.execute(
+            "SELECT id,request FROM jobs WHERE project_id=? AND key=?",
+            (project_id, request.idempotency_key),
+        ).fetchone()
+        if prior:
+            if prior[1] != encoded:
+                raise DomainError("idempotency_conflict", "Key reused with different job", 409)
+            return self._get(db, prior[0], replayed=True), None
+        current = self.projects._snapshot(db, project_id)
+        if current.revision != request.base_revision:
+            raise DomainError("stale_revision", f"Current revision is {current.revision}", 409)
+        job_type, params, fingerprint, inputs = request.job_type, request.params, None, {}
+        if request.node_id is not None:
+            node, fingerprint, inputs = self._node_inputs(db, current, request.node_id)
+            job_type, params = node.generator, node.parameters
+        kind = JOB_TYPES.get(job_type)
+        if kind is None:
+            raise DomainError("unsupported_job", f"{job_type} is not an allowed job type")
+        if request.node_id is not None and (kind.uses_assembly or kind.uses_project):
+            # A node's fingerprint does not cover the project, so it would stay clean too long.
+            raise DomainError("unsupported_job", f"{job_type} cannot build a graph node")
+        if request.node_id is not None and node.generator_version != kind.version:
+            raise DomainError("generator_version", f"{job_type} is at version {kind.version}", 409)
+        try:
+            typed = kind.params.model_validate(params)
+        except ValidationError as error:
+            raise DomainError("invalid_params", validation_reasons(error)) from error
+        params = typed.model_dump(mode="json")
+        if kind.needs_commit:
+            kind.needs_commit(typed, db, current)
+        if kind.check_assembly:
+            kind.check_assembly(current.assembly)
+        missing = kind.missing()
+        if missing:
+            raise DomainError("adapter_unavailable", missing, 503)
+        return None, (current, kind, job_type, params, fingerprint, inputs)
 
     def _node_inputs(self, db, snapshot, node_id: str) -> tuple[GraphNode, str, dict]:
         """Freeze everything the node reads, so later edits cannot change a queued job."""
@@ -609,12 +691,17 @@ class JobRunner:
             "params": json.loads(job.params),
             "attempt": job.attempts,
             "base_revision": job.base_revision,
+            "timeout_s": job.timeout_s,
             "artifact_root": str(self.projects.artifacts.root),
             **inputs,
         }
-        if kind.uses_assembly:  # Revisions never change, so this is what the job was queued for.
+        if kind.uses_assembly or kind.uses_project:
+            # Revisions never change, so this is what the job was queued for.
             source = self.projects.get_project(UUID(job.project_id), job.base_revision)
-            request["assembly"] = source.assembly and source.assembly.model_dump(mode="json")
+            if kind.uses_project:
+                request["project"] = source.model_dump(mode="json")
+            else:
+                request["assembly"] = source.assembly and source.assembly.model_dump(mode="json")
         (directory / "request.json").write_text(canonical(request), encoding="utf-8")
         try:
             with (directory / "worker.log").open("wb") as log:
@@ -686,7 +773,7 @@ class JobRunner:
         """Record the end of an attempt. Success and any project change commit together."""
         try:
             report = self._read_result(directory, returncode)
-            artifacts = self._collect(directory / "output")
+            artifacts = self._collect(directory / "output", JOB_TYPES[job.job_type].artifact_bytes)
             self._succeed(job, report, artifacts)
         except JobFailure as error:
             self._fail(job, error)
@@ -717,7 +804,7 @@ class JobRunner:
             raise JobFailure("invalid_report", "The worker report must be a JSON object")
         return result["report"]
 
-    def _collect(self, output: Path) -> list[JobArtifact]:
+    def _collect(self, output: Path, limit: int) -> list[JobArtifact]:
         files = sorted(output.iterdir()) if output.is_dir() else []
         if len(files) > MAX_OUTPUT_FILES:
             raise JobFailure("output_limit", f"More than {MAX_OUTPUT_FILES} output files")
@@ -725,10 +812,10 @@ class JobRunner:
         for path in files:
             if path.is_symlink() or not path.is_file():
                 raise JobFailure("invalid_output", f"{path.name} is not a regular file")
-            if path.stat().st_size > ArtifactStore.LIMIT:
+            if path.stat().st_size > limit:
                 raise JobFailure("artifact_limit", f"{path.name} is over the artifact size limit")
             try:
-                stored = self.projects.artifacts.put(path.read_bytes())
+                stored = self.projects.artifacts.put(path.read_bytes(), limit)
             except DomainError as error:
                 raise JobFailure(error.code, error.message) from error
             artifacts.append(
@@ -813,6 +900,8 @@ def work(directory: Path) -> dict:
             artifact_root=Path(request["artifact_root"]),
             base_revision=request.get("base_revision"),
             assembly=(a := request.get("assembly")) and Assembly.model_validate(a),
+            project=(p := request.get("project")) and Snapshot.model_validate(p),
+            timeout_s=request.get("timeout_s"),
         )
         return {"report": getattr(importlib.import_module(module), function)(context)}
     except JobFailure as error:

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import math
+import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import get_args
 from uuid import UUID, uuid5
@@ -25,6 +27,7 @@ from ves.generators.blueprint import (
     find_conflicts,
     placed,
 )
+from ves.generators.fit import WRITTEN, Moved, fitted
 from ves.generators.inputs import Inputs, MissingInput
 from ves.generators.measure import LOOK_MM, MESH_MM, measure
 
@@ -33,6 +36,7 @@ GENERATOR_VERSION = "1"
 NAMESPACE = UUID("5a3f3f0e-0f0b-5b0c-9a53-6f6d1c0a7e26")
 DEFAULT_TIMEOUT_S = 600.0
 SIZE_TOLERANCE_MM = 3.0
+WRITTEN_TOLERANCE_MM = 1.0  # Of a traced body against a written size.
 SURFACE_TOLERANCE_MM = 5.0  # Between sections, a loft may leave the feature lines this far.
 WAVE_MM = 3.0  # Highest wave between stations that the blueprint does not have.
 MIRROR_MM = 0.05
@@ -60,7 +64,8 @@ class Plan:
     """What one blueprint gives, before any geometry is built."""
 
     blueprint: Blueprint  # As given, with its own origin.
-    placed: PlacedBlueprint  # In the project frame, like everything below.
+    placed: PlacedBlueprint  # Fitted to the written sizes, in the project frame like all below.
+    moved: list[Moved] = field(default_factory=list)  # What the written sizes changed.
     recipes: dict[str, dict] = field(default_factory=dict)
     inputs: dict[str, Inputs] = field(default_factory=dict)
     failed: dict[str, list[str]] = field(default_factory=dict)  # Part to its missing inputs.
@@ -103,6 +108,7 @@ class Plan:
                     "traced": [list(p) for p in traced.marked],
                     "derived": [list(p) for p in traced.derived],
                 }
+            parts["body"]["closed_over"] = outlines.closed_over(self.body, self.blueprint.body_type)
             parts["body"]["regions"] = {k: list(v) for k, v in body_shape.REGIONS.items()}
         return {
             "schema_version": REPORT_VERSION,
@@ -112,6 +118,7 @@ class Plan:
             "frame": "X forward, Y left, Z up, mm; origin on the ground midway between the axles",
             "conflicts": [c.model_dump() for c in find_conflicts(self.blueprint)],
             "not_imported": self.blueprint.not_imported,
+            "moved_to_written_sizes": [asdict(m) for m in self.moved],
             "left_out": self.left_out(),
             "parts": parts,
         }
@@ -140,7 +147,11 @@ def _recipe(blueprint: Blueprint, part: str, inputs: Inputs, steps: list[dict]) 
 
 def plan(blueprint: Blueprint) -> Plan:
     """Pure Python. A part whose inputs are missing is left out and says what it needs."""
-    result = Plan(blueprint, placed(blueprint))
+    try:
+        fit, moved = fitted(blueprint)
+    except ValueError:
+        fit, moved = blueprint, []  # The outline cannot be read; planning the body says why.
+    result = Plan(blueprint, placed(fit), moved)
     for part in ("frame", "body"):
         inputs = result.inputs[part] = Inputs(result.placed)
         try:
@@ -170,16 +181,20 @@ def check_output(blueprint: Blueprint, output: Path):
     """Drawings and sizes of real vehicles must never reach a repository by accident."""
     if output.exists():
         raise GeneratorError("output_exists", f"{output.name} already exists; use a new path")
-    if blueprint.purpose == "synthetic_test":
-        return
-    for folder in output.resolve().parents:
-        if (folder / ".git").exists():
-            raise GeneratorError(
-                "private_output", "Output from a real blueprint must stay outside any Git checkout"
-            )
+    if reason := private_output(blueprint.purpose, output):
+        raise GeneratorError("private_output", reason)
 
 
-def _write(path: Path, data) -> None:
+def private_output(purpose: str, output: Path) -> str | None:
+    """Why this place is refused for what is built from such a blueprint, or None."""
+    if purpose == "synthetic_test":
+        return None
+    if any((folder / ".git").exists() for folder in output.resolve().parents):
+        return "Output from a real blueprint must stay outside any Git checkout"
+    return None
+
+
+def write_json(path: Path, data) -> None:
     path.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", "utf-8", newline="\n")
 
 
@@ -188,9 +203,9 @@ def write_plan(made: Plan, output: Path) -> dict:
     output.mkdir(parents=True)
     (output / "blueprint.json").write_text(blueprint_text(made.blueprint), "utf-8", newline="\n")
     for name, recipe in made.recipes.items():
-        _write(output / f"{name}-recipe.json", recipe)
+        write_json(output / f"{name}-recipe.json", recipe)
     record = made.record()
-    _write(output / "plan.json", record)
+    write_json(output / "plan.json", record)
     return record
 
 
@@ -267,6 +282,12 @@ def _unmeasured(made: Plan) -> dict[str, dict]:
     return {name: c for name, c in counts.items() if c["not_measured"]}
 
 
+def _cut_away(made: Plan, name: str) -> bool:
+    """Whether a line on the skin lies in an opening with all its places."""
+    line = made.body.panels.get(name) or made.body.accents.get(name)
+    return bool(line) and all(outlines.in_opening(made.body, at) for at in line)
+
+
 def _outline_spots(made: Plan) -> dict[str, outlines.Spot]:
     """Every place of a traced outline, also those that cannot be measured."""
     if made.body.traced is None:
@@ -325,6 +346,7 @@ def _line_points(made: Plan) -> dict[str, list[float] | None]:
         # The ends sink into the skin, so only the middle of an extra line is a fixed place.
         for i in (8, 12, 16):
             inside = body.tail + END_MM < crests[i][0] < body.nose - END_MM
+            inside = inside and not outlines.in_opening(body, crests[i])
             points[f"{name}@{i}"] = list(crests[i]) if inside else None
     return points
 
@@ -401,21 +423,34 @@ def _near(name: str, measured: float, expected: float, limit: float) -> dict:
 
 
 def _change_checks(made: Plan) -> list[dict]:
-    """Whether the vehicle still has the values of its blueprint, apart from small corrections."""
+    """Whether the vehicle still has the values of its blueprint, apart from small corrections.
+
+    An outline that was moved to a written size is listed and never a fault: the size counts.
+    """
     changed = {c.name: c for inputs in made.inputs.values() for c in inputs.changed}
     return [
         _near(f"blueprint: {name} used as given", c.used, c.given, CHANGE_LIMIT_MM)
         | {"cause": c.cause}
         for name, c in sorted(changed.items())
+        # How far down an opening is cut is no measure of the vehicle; it is listed as changed.
+        if not (name.startswith("opening-") and name.endswith("_depth"))
     ]
 
 
-def _size_checks(blueprint: Blueprint, parts: dict[str, dict]) -> list[dict]:
-    """parts holds what was measured on the mesh of each part that was built."""
+def _size_checks(
+    blueprint: Blueprint, parts: dict[str, dict], taken: tuple[float, float] = (0.0, 0.0)
+) -> list[dict]:
+    """parts holds what was measured on the mesh of each part that was built.
+
+    taken is what openings in nose and tail take off its length, because the foremost place of a
+    rounded nose may lie in the middle of the grille.
+    """
     size, checks = blueprint.size, []
-    # A traced body must have the size of its outlines. Where the stated size is another one, the
-    # report lists a conflict; the body is not wrong for that.
+    less = {"length": taken[0] + taken[1], "front_overhang": taken[0]}
+    # Outlines are moved to the written sizes, so those are what the body must have. Where nothing
+    # is written it must have the size of its outlines.
     drawn = drawn_sizes(blueprint)
+    written = {n for n, d in blueprint.dimensions.items() if d.basis in WRITTEN and d.value}
     bounds = {n: (p["minimum_mm"], p["maximum_mm"]) for n, p in parts.items()}
     if "body" in bounds:
         low, high = bounds["body"]
@@ -428,8 +463,14 @@ def _size_checks(blueprint: Blueprint, parts: dict[str, dict]) -> list[dict]:
         ):
             if name == "front_overhang" and drawn:
                 continue  # The nose of the outline is where it is; its length is checked.
-            if (expected := drawn.get(name, size(name))) is not None:
-                found = _near(f"body: {name}", measured, expected, SIZE_TOLERANCE_MM)
+            expected = size(name) if name in written else drawn.get(name, size(name))
+            if expected is not None:
+                gone = less.get(name, 0.0)
+                exact = drawn and name in written and not gone
+                limit = WRITTEN_TOLERANCE_MM if exact else SIZE_TOLERANCE_MM
+                found = _near(f"body: {name}", measured, expected - gone, limit)
+                if gone:
+                    found["taken_by_openings"] = round(gone, 1)
                 checks.append({**found, "mesh_tolerance": MESH_MM})
     if "frame" in bounds and size("ground_clearance") is not None:
         low = bounds["frame"][0][2]
@@ -516,10 +557,29 @@ def _strip_checks(made: Plan) -> list[dict]:
             continue
         checks.append(_check(name, good, measured=round(left, 1), at_least=LEAST_WALL_MM))
     lines = sorted(made.placed.traced("opening").items())
+    glazed = {c.name for c in made.body.cuts if c.glass}
+    for (bay, other), (left, y) in sorted(outlines.strips(made.body).items()):
+        # An opening may run on from the top into the nose or tail, but never into the glass.
+        joined = left < 1 and other not in glazed
+        name = f"body: material between {bay} and {other}, least at y = {y:.0f}"
+        values = {"measured": round(left, 1), "at_least": LEAST_WALL_MM, "joined": joined}
+        checks.append(_check(name, joined or left >= LEAST_WALL_MM, **values))
+    for c in made.inputs["body"].changed:
+        if c.name.startswith("opening-") and c.name.endswith("_depth"):
+            name = f"body: {c.name.removesuffix('_depth')} is cut less deep than the drawing asks"
+            checks.append(_check(name, True, asked=c.given, used=c.used, reason=c.reason))
+    for (bay, window), apart in sorted(made.body.joined.items()):
+        # The window is not cut on its own, so no skin is left between the two to be measured.
+        name = f"body: {bay} and {window} are one opening"
+        checks.append(_check(name, True, joined=True, largest_sideways_distance=round(apart, 1)))
+    for bay, (left, (x, y)) in sorted(outlines.rims(made.body).items()):
+        name = f"body: rim around {bay}, least at {x:.0f}, {y:.0f}"
+        good = left >= LEAST_WALL_MM
+        checks.append(_check(name, good, measured=round(left, 1), at_least=LEAST_WALL_MM))
     for i, (first, a) in enumerate(lines):
         for second, b in lines[i + 1 :]:
             if a.view == b.view:
-                left = outlines.apart(a.points, b.points)
+                left = outlines.apart(outlines.opening_line(a), outlines.opening_line(b))
                 name = f"body: material between {first} and {second}"
                 good = left >= LEAST_WALL_MM
                 checks.append(_check(name, good, measured=round(left, 3), at_least=LEAST_WALL_MM))
@@ -551,6 +611,11 @@ def _fit_checks(made: Plan, found: dict, request: dict, controls: dict[str, str]
         worst = max(surface, key=lambda k: abs(surface[k]))
         name = f"body: feature lines, worst at {worst}"
         checks.append(_near(name, surface[worst], 0.0, SURFACE_TOLERANCE_MM))
+    behind = {k: v for k, v in points.items() if k.startswith("inside ")}
+    if behind:
+        worst = max(behind, key=behind.get)
+        name = f"body: floor and housings below the openings are whole, worst at {worst[7:]}"
+        checks.append(_near(name, behind[worst], 0.0, SIZE_TOLERANCE_MM))
     followed: dict[str, dict[str, float]] = {}
     spots = _outline_spots(made) if made.body else {}
     for name in spots:
@@ -563,6 +628,9 @@ def _fit_checks(made: Plan, found: dict, request: dict, controls: dict[str, str]
         name = f"body: distance to the {outline} outline"
         _, total, enough = _measured_share(counts, outline)
         share = {"places": total or len(values), "places_measured": len(values)}
+        if reduced := sum(spots[name].reduced for name in values):
+            # Compared with the skin that stays beside an opening, not with the outline itself.
+            share["places_beside_openings"] = reduced
         if not enough or not values:
             checks.append({"check": name, "result": "not_measured", **share})
             continue
@@ -612,6 +680,10 @@ def _request(made: Plan, output: Path) -> tuple[dict, dict[str, str]]:
             for name, spot in _outline_spots(made).items()
             if not spot.why
         }
+        points |= {
+            f"inside {name}": {"part": "body", "at": list(at)}
+            for name, at in made.body.inside.items()
+        }
     if "frame" in parts:
         points |= {
             f"frame {name}": {"part": "frame", "at": list(at)}
@@ -629,8 +701,24 @@ def _request(made: Plan, output: Path) -> tuple[dict, dict[str, str]]:
     return request, controls
 
 
-def build(blueprint: Blueprint, output: Path, timeout_s: float = DEFAULT_TIMEOUT_S) -> dict:
-    """Build every part that has its inputs, then measure them together."""
+def _silent(step: str, done: int, total: int) -> None:
+    pass
+
+
+def build(
+    blueprint: Blueprint,
+    output: Path,
+    timeout_s: float = DEFAULT_TIMEOUT_S,
+    *,
+    one_by_one: bool = False,
+    deadline: float = math.inf,
+    progress: Callable[[str, int, int], None] = _silent,
+) -> dict:
+    """Build every part that has its inputs, then measure them together.
+
+    timeout_s limits each part and the measuring, deadline (time.monotonic) all of it together.
+    `one_by_one` keeps the memory of a small computer free.
+    """
     check_purpose(blueprint)
     made = plan(blueprint)
     recipes = {name: load_recipe(data) for name, data in made.recipes.items()}
@@ -638,13 +726,21 @@ def build(blueprint: Blueprint, output: Path, timeout_s: float = DEFAULT_TIMEOUT
     if not recipes:
         raise GeneratorError("nothing_to_build", "No part has the inputs it needs; see plan.json")
 
+    def left() -> float:
+        seconds = min(timeout_s, deadline - time.monotonic())
+        if seconds < 1:
+            raise CadError("timeout", "The time for the whole build is used up")
+        return seconds
+
     def run(name: str):
         try:
-            return run_recipe(recipes[name], output / name, timeout_s=timeout_s)
+            if one_by_one:
+                progress(f"Building the {name}", list(recipes).index(name) + 1, len(recipes) + 3)
+            return run_recipe(recipes[name], output / name, timeout_s=left())
         except CadError as error:
             return error
 
-    with ThreadPoolExecutor(len(recipes)) as pool:
+    with ThreadPoolExecutor(1 if one_by_one else len(recipes)) as pool:
         results = dict(zip(recipes, pool.map(run, recipes), strict=True))
     record["build"] = {
         name: (
@@ -660,16 +756,21 @@ def build(blueprint: Blueprint, output: Path, timeout_s: float = DEFAULT_TIMEOUT
     if "body" in built:
         # A check without anything to measure must not read as passed.
         record["not_measured"] = _unmeasured(made)
-        record["left_out"] |= _missing_checks(record["not_measured"])
+        counts = {n: c for n, c in record["not_measured"].items() if not _cut_away(made, n)}
+        record["left_out"] |= _missing_checks(counts)
     if built:
         request, controls = _request(made, output)
+        progress("Measuring the parts", len(recipes) + 1, len(recipes) + 3)
         try:
-            found = measure(request, output, timeout_s)
+            found = measure(request, output, left())
         except CadError as error:
             record["measuring_failed"] = error.message
         else:
             record["measured"] = found
-            record["checks"] += _size_checks(blueprint, found["parts"])
+            taken = (0.0, 0.0)
+            if "body" in built and any(c.view == "front" and not c.glass for c in made.body.cuts):
+                taken = outlines.ends_left(made.body)
+            record["checks"] += _size_checks(made.placed, found["parts"], taken)
             if "frame" in built:
                 record["checks"] += _frame_checks(made, found)
             record["checks"] += _fit_checks(made, found, request, controls)
@@ -685,5 +786,5 @@ def build(blueprint: Blueprint, output: Path, timeout_s: float = DEFAULT_TIMEOUT
     )
     # Every check can pass on what was built while something is still missing from the vehicle.
     record["result"] = ("incomplete" if record["left_out"] else "pass") if good else "fail"
-    _write(output / "report.json", record)
+    write_json(output / "report.json", record)
     return record

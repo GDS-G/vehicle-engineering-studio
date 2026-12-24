@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import type { Drawing, Point } from './drawing';
 import {
+  basisFrom,
   basisOf,
   bulges,
   chords,
@@ -17,8 +19,10 @@ import {
   planProblem,
   problem,
   removePoint,
+  storedOutlines,
   toggleCorner,
   toFlat,
+  toStored,
   type Outline,
 } from './outline';
 
@@ -41,20 +45,33 @@ const same = (a: Point[], b: Point[]) => {
 };
 
 it('draws the same curve as the generator', () => {
-  // Written by chords(points, 4) in src/ves/generators/curves.py, open and wrapped.
-  same(chords(shape, 4), [
-    [0, 0], [24.43537758, 13.52012299], [49.247170106, 24.69349732], [74.43537758, 33.52012299], [100, 40],
-    [141.888382061, 46.799815448], [186.703593106, 49.400983627], [228.167007597, 44.801659993], [260, 30],
-    [281.709140492, 0.411035585], [297.087808065, -41.161608483], [303.922571606, -84.65344831], [300, -120],
-    [279.196528711, -151.568663153], [242.262038282, -175.424884205], [189.196528711, -191.568663153], [120, -200],
-  ]);
-  same(curve(outline(shape), 4), [
-    [0, 0], [17.954874983, 13.20580978], [43.486723354, 24.4141078], [72.275210048, 33.41535192], [100, 40],
-    [141.888382061, 46.799815448], [186.703593106, 49.400983627], [228.167007597, 44.801659993], [260, 30],
-    [281.709140492, 0.411035585], [297.087808065, -41.161608483], [303.922571606, -84.65344831], [300, -120],
-    [271.459274995, -154.018543447], [221.629361706, -181.957898322], [165.984767564, -198.918304035], [120, -200],
-    [72.107035597, -168.833936573], [24.908632613, -110.277809297], [-4.744086678, -46.582777372], [0, 0],
-  ]);
+  const file = new URL('../../../fixtures/generators/invented-curves.json', import.meta.url);
+  type Case = Outline & { name: string; parts: number; curve: Point[] };
+  const { cases } = JSON.parse(readFileSync(file, 'utf8')) as { cases: Case[] };
+  expect(cases.length).toBeGreaterThan(5);
+  for (const each of cases) same(curve(each, each.parts), each.curve);
+  same(chords(shape, 4), curve(outline(shape, [], false), 4));
+});
+
+it('is stored as the contract wants it', () => {
+  const sheet = { sha256: `sha256:${'a'.repeat(64)}`, turns: 1, scale: 4, at: [10, 20] } as Drawing;
+  const on = plan.map(() => basisOf('top', sheet));
+  const back = { points: [...plan].reverse(), corners: [5], on };
+  const saved = toStored('plan', back, null, [{ slug: 'plan-outline' } as never], 'new-id');
+  expect(saved).toMatchObject({ outline_id: 'new-id', slug: 'plan-outline-2', view: 'plan', use: 'silhouette', closed: false });
+  expect(saved.points).toEqual(plan); // Turned round, with its corner on the same point.
+  expect(saved.corners).toEqual([1]);
+  expect(saved.drawing).toMatchObject({ view: 'top', mm_per_pixel: 4, position_mm: [10, 20], quarter_turns: 1 });
+  expect(basisFrom(saved.drawing)).toEqual(on[0]);
+  // Typed points do not matter, but two places of the drawing leave nothing to name.
+  expect(toStored('plan', { ...back, on: [null, ...on.slice(1)] }, saved, [], 'x')).toMatchObject({
+    outline_id: 'new-id',
+    drawing: saved.drawing,
+  });
+  const moved = [basisOf('top', { ...sheet, scale: 5 }), ...on.slice(1)];
+  expect(toStored('plan', { ...back, on: moved }, saved, [], 'x').drawing).toBeNull();
+  expect(storedOutlines([{ ...saved, use: 'reference' }, saved], 'plan')).toEqual([saved]);
+  expect(storedOutlines([saved], 'side')).toEqual([]);
 });
 
 it('stays close to known shapes, and a wrong point shows', () => {

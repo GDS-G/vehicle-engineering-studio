@@ -1,6 +1,7 @@
 # ADR-010: Depth from pictures
 
-Status: points, features and the guided mode implemented for VES-0037; independent review pending. Shading, height
+Status: points, features and the guided mode accepted with PR 102 for VES-0037. Steps in side and end
+views implemented; independent review pending. Shading, height
 patches and the comparison of a CAD render with the picture are not implemented yet.
 
 ## Decisions
@@ -115,10 +116,10 @@ marks up to 4 pixels. The first twelve layouts were used to improve the method, 
 
 | Marks | Features | Height found | More than 10 mm off | Open | Median error | Largest error |
 |---|---|---|---|---|---|---|
-| Rough, first twelve | 77 | 70 | 2 | 7 | 0.3 mm | 20.1 mm |
-| Corrected, first twelve | 77 | 77 | 0 | 0 | 0.2 mm | 1.2 mm |
-| Rough, other twelve | 66 | 59 | 0 | 7 | 0.3 mm | 1.5 mm |
-| Corrected, other twelve | 66 | 66 | 0 | 0 | 0.3 mm | 2.6 mm |
+| Rough, first twelve | 77 | 70 | 2 | 7 | 0.4 mm | 20.3 mm |
+| Corrected, first twelve | 77 | 77 | 0 | 0 | 0.4 mm | 1.7 mm |
+| Rough, other twelve | 66 | 59 | 0 | 7 | 0.5 mm | 1.5 mm |
+| Corrected, other twelve | 66 | 66 | 0 | 0 | 0.4 mm | 2.6 mm |
 
 What counts for other art is the error in pixels: at most 2.2 here with corrected marks.
 
@@ -135,7 +136,168 @@ corrected outlines were found, 113 of them within 2 pixels, none more than 6 pix
 marks only 64 of 181 were found. Ten of these lay on a neighbouring line, and seven of the ten came
 with the warning. So the check picture is needed in every case.
 
+## Steps in side and end views
+
+Door frames, sills and rockers are steps that a side picture shows as lines. The CAD generator needs
+the outline of each step and where the surface lies on both sides of it.
+
+- The outline is marked in the side or end picture and moved to its edge like other outlines.
+- **A side picture does not show how deep a step is.** The depth is read only where another picture
+  shows that surface as an edge, such as the skin of the side at the outer edge of the front view.
+  Everything else is listed in `unknown`. No usual value is filled in.
+- The depth is given at the outline itself, along the outline if the surface leans or curves, and with
+  the share of the outline that it covers. A depth read at another height does not count.
+- A long open line beside a hole is easily drawn aside. It is compared with the smooth course that has
+  the most edge under it. Where an edge lies on that course too, the line goes back to it. Otherwise it
+  stays as found, because the part may really bend there. Every swerve above 2.5 pixels, and every
+  one that was left, is reported.
+- A real bend of less than 2.5 pixels, such as a kink of a few degrees, is smoothed with the rest and not
+  reported (finding G117-2). It cannot be told from the wobble of a painted rim, and the owner wants edges
+  that do not dip in and out.
+- The error of the edge is given apart from the disagreement of the pictures.
+- Two pictures that give one side different depths are a conflict, and both depths are listed.
+- An outline may lie within another one, such as the inner edge of a frame. If it does not, or if both
+  were found at the same edge, that is reported.
+- A slanted line that runs from one edge to the next is no longer taken for an edge (finding P102-4).
+
+The written size of a part goes to its outermost point. The fit of a painted picture took a typical
+place of each end instead. If the widest place of a view was curved or pointed, all its distances were
+too small: by 14 mm of 272 mm in the worst of 25 invented bodies. Now the outermost place counts, and
+the largest error of a width or height is 2.4 mm. A first form of this took coarse grain in the paper
+for the part and made it up to 28 pixels too large (finding G117-1). What counts now has to be darker
+than any spot in the paper beside it, and be joined to the part. If the grain is too strong for that,
+the typical place counts as before. With coarse grain a pale part with curved ends is measured about 2
+pixels too short, and sharp points still 3 to 12 pixels. On paper that is not white, coarse grain can make
+the whole picture count as the part. So a picture carries the warning `grain` or `border`. In 1152
+drawings with and without grain no size was more than 2.8 pixels wrong without a warning.
+
+Results on 25 invented bodies, painted as above at 1.2 mm for each pixel, ten of them used for tuning.
+Each has two door frames with two outlines each and a rocker. Corrected marks were up to 3 pixels off,
+rough ones up to 8.
+
+| Marks | Lines | Found | Largest error | Depths | Found | Median error | Largest error |
+|---|---|---|---|---|---|---|---|
+| Corrected | 125 | 113 | 4.8 mm | 100 | 100 | 1.1 mm | 2.9 mm |
+| Rough | 125 | 102 | 19.1 mm | 100 | 94 | 1.1 mm | 3.0 mm |
+
+Edges of a pillar with a pressed square beside them, on 18 invented bodies with nine kinds of square
+each, eight bodies used for tuning, marks up to 2 pixels off: the largest error outside the reported stretches fell from 7.0 to 3.2
+pixels. Within a reported stretch that was left as found it can still be 7 pixels.
+
+The error of a line is the one that 95% of its points stay below. One rough outline lay on the other
+edge of its frame, 19 mm away, without a warning. The rest that was not found stayed open. A
+first trial on real art found the outline of a door opening and the edges of a pillar; the pillar edges
+swerved beside a pressed square, which led to the check for swerves.
+
+## Side views that look slightly down
+
+The lead found on real art that the side drawing looks about 3.5 degrees down. Decisions:
+
+- The front view is true, as the owner decided. The side view is compared with it, never with the rear view.
+- Shown height = true height, plus a shift at the bottom and one at the top of the vehicle, minus the
+  slope times the place toward the viewer. The two shifts are needed because the picture was stretched
+  to the written height, although it also shows a part of the far side. A slope of the end view is fitted
+  too, so that it does not pass for one of the side view.
+- Twins compare the two sides of the vehicle directly and need no other view.
+- Nothing is corrected unless at least five comparisons agree and the slope is three standard deviations
+  from zero. The error grows if leaving out one mark moves the slope, so one wrong mark makes no tilt.
+- A place across the vehicle that is not known stays a part of the error. It is not guessed.
+- An edge on the upper outline of a view that looks down is not taken for the near side.
+
+Results on invented boxes, 2400 x 1500 x 800 mm at 2 mm per pixel, marks 2 pixels off, 10 to 22 pictures for
+each angle:
+
+| Looks down by | Tilt found within | Largest error of a height before | After |
+|---|---|---|---|
+| 0 | 0.01 degrees | 1.8 mm | not changed |
+| 1 to 2 degrees | 0.08 | 39 mm | 4.0 mm |
+| 3.5 degrees | 0.34 | 66 mm | 11 mm |
+| 5 to 6 degrees | 0.39 | 107 mm | 12 mm |
+
+Edges of steps were up to 13 mm off. A height without a place across the vehicle stayed up to 49 mm off
+and said so. In 24 pictures that look up, four comparisons were left, so there was a warning and no
+correction. In a calculation with one mark 60 mm wrong a straight view was never corrected; at 3.5
+degrees single heights were still up to 62 mm off with six marks, and 28 mm with eleven.
+
+## Ridges and pressed beads
+
+A ridge is marked by its middle line and its rough width. Both sides are found as edges, and the pair
+whose distance fits the marked width is taken. If two pairs fit about equally, the ridge stays open.
+
+- **Direction.** A raised ridge is brighter on the side toward the light, a pressed one on the other
+  side. The request has to say where the light comes from in that picture. The ridge is judged in up to
+  twelve pieces after even shading of the surface around it is taken off. At least 80% of the pieces must
+  agree and the mean must be clear of their spread. Otherwise the direction stays open, because a wrong
+  one is worse. A ridge that runs along the light has no direction either.
+- **Height.** It is always open. The same shading fits a low ridge in strong light and a high one in weak
+  light, and nothing in the picture tells how strong the light is.
+
+Results on 32 invented bodies, twelve of them used while the method was built, with six ridges each that
+are 18 to 45 mm wide and 5 to 12 mm high or deep, marks up to 2 pixels off: 183 of 192 were found. Their
+middle lines were at most 5.6 mm off, their widths at most 6.8 mm. The direction was given for 178, all
+of them right. Of 160 painted beads without any shading, none got a direction. All these pictures have
+one even light; a painter may shade one part differently, so the stated light has to fit the place.
+
+## Unclear places
+
+Whatever is not settled is also listed in `concerns`, with the picture, a box in the pixels of its file,
+the place in millimetres and the reason. It does not stop the part: the generator may go on with a value
+that it marks as assumed, and a person looks at the place. Where pictures disagree, both values stay in
+the result and the front view is named as the preferred one, as the owner decided.
+
+The surface around a ridge is taken from strips beside it. If only the flat top was marked, those strips
+are the flanks, and subtracting them turned the direction round with full support. So the strips are held
+against the surface further out. If they are shaded more than half as much as the inside, or if both ways
+to take the background disagree, the direction stays open.
+
+A tilt that is likely but rests on too few marks corrects nothing. What it may do to a height is part of
+the stated error, and a height that no other view confirms is listed.
+
+### Suggested edges
+
+The lead found only two edges on real art that both the side and the front view show for certain. So the
+tool searches the other view for level edges at the height that a mark demands there under the known tilt.
+These are only listed and drawn, never used: every one of them fits by selection, so using them would
+confirm whatever tilt was stated. Without a known tilt nothing is suggested.
+
+### Rear views
+
+On real art the rear view read the tail far too low. Its lowest line belonged to a part farther ahead, so
+the written height was laid over the wrong lines, and it looks slightly down as well. So its heights get
+a shift at the bottom, a shift at the top and a slope along the vehicle, from details that the corrected
+side view or the front view shows too. The three start from what is thinkable (200 mm, 100 mm, 3.4 degrees),
+so what the details do not settle stays in the error. Details that lie close together do not tell the tilt.
+
+At least three details must agree and leave something over to show a wrong one. If leaving out one of four
+or more makes the rest agree, and only that one, it is left out. The stated error includes how far the
+result moves without each detail, because among four or five a wrong one can hide. A side view counts only
+if its own tilt was checked: otherwise a straight rear view would be bent to a crooked side view.
+
+A place in three directions needs two views. In a pilot model a bar that only the rear view showed was
+built at the tail, although it lies far ahead of it. So the distance of a mark, step or ridge that one
+direction shows is null, with the range in which it can lie, and never that of the nearest surface.
+
+Where a surface changes its depth by more than twice the change of height, as at a roof rail, an error of
+5 mm in height is one of 10 mm in depth. Such places count as unknown.
+
+### Stretched pictures
+
+On real art the top view was narrower than the written width, while the front view agreed with it. The
+written width stays. But either the drawing is too narrow everywhere, and stretching it is right, or only
+its ends were read wrongly, and then stretching moves everything between. So the difference of the two,
+which grows with the distance from the middle, counts as an error of places along and across the vehicle.
+Between a station and an end the nearer of the two counts; the end itself is as safe as the whole length
+fits the written one. In the top view only what differs between the two axes counts, since a wrong scale
+harms nothing. In the other views the height excuses nothing, because a tilt changes it. Where the front
+view shows the same depth of a step, it counts; the other is kept and marked.
+
 ## Limits
+
+- The tilt was not tried on real art yet. It is taken to be the same everywhere, without perspective.
+- With fewer than five comparisons a tilt is only warned of. Below about one degree it may stay unseen.
+
+- Nobody can read the depth of a door frame from a straight side view. It needs a cut, another view, a
+  written value or a decision by a person. Shading is not used yet.
 
 - Pictures without perspective only. The view from below is not supported.
 - A side face lower than 8 pixels gives no height.

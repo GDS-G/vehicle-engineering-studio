@@ -1,0 +1,54 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "Every round along an edge is measured after a fillet and refused beyond 5% of the radius (wrong_round). Corner patches where rounds meet are not refused; the report lists their sharpest radius, because no limit separates good from crumpled patches (K22-F1).",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad (Linux)",
+      "evidence": "225 passed."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests --ignore=tests/cad (Linux)",
+      "evidence": "488 passed, 51 skipped (no Blender)."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local: 107 rounded parts, random and chosen",
+      "evidence": "None refused, at most 0.7 s more per step."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "Chamfers are not checked in this way.",
+    "A crumpled corner is only reported, not refused.",
+    "A first version accepted wrong radii near the start of a round; a new test found it before commit."
+  ],
+  "next_action": "CI, independent review and merge; then choosing edges by named steps, and the proposal for flanges, pressed panels and crease lines.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "86e330d0-25de-43ee-8611-26ac515931af",
+  "timestamp_utc": "2026-12-23T16:17:14.085959+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "59960120a6802c0a3da6dfb215a3c39d84dd1b20",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

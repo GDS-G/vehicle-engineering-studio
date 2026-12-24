@@ -1,0 +1,50 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "A side view that looks slightly down or up is recognised from marks that the front view shows too and from mirrored marks. Heights of marks and steps are corrected with their place across the vehicle, and the error that remains is stated. The upper outline of such a view is not taken for the near side. A person can also state the tilt.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md",
+    "Message from the lead, 2026-12-23 19:38 UTC"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "93 passed, run in three parts"
+    },
+    {
+      "command": "110 pictures of invented boxes that look 5 degrees up to 6 degrees down",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Tilt found within 0.39 degrees looking down; heights of marks at most 12 mm off instead of 107 mm; straight views unchanged"
+    },
+    {
+      "command": "First form with four comparisons, or without leaving out each mark in turn",
+      "result": "fail",
+      "exit_code": 0,
+      "evidence": "One wrong mark made a tilt in up to 28 percent of the calculated cases, so both were tightened"
+    }
+  ],
+  "risks": [
+    "Not tried on real art.",
+    "Views that look up gave only four comparisons in the test, so they were warned of but not corrected.",
+    "Few marks with one wrong one can still give single heights that are far off."
+  ],
+  "next_action": "Independent review; the lead repeats the real side view; then ridges and the list of unclear places.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "5421b08b-9237-4fbf-bb6c-92c244a1bced",
+  "timestamp_utc": "2026-12-23T20:26:30.508828+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "d8e570203bcd19c7955d2e4e0539b205d84291ed",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

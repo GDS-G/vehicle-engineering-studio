@@ -44,7 +44,7 @@ WALL = 30.0  # The floor structure must fit inside it, so both generators use th
 SPACING = 300.0
 LONGEST = 2400.0  # Nine sections cannot hold the lines of a longer loft closely enough.
 OVERRUN = 25.0  # The lofts reach past the ends, so that the rounded end surface cuts them whole.
-SHAPE = "No drawing has been traced yet; a plain proportion is used"
+SHAPE = "No drawing shows it; a plain proportion is used"
 DESIGN = "Generator design value; no blueprint field covers it"
 
 
@@ -74,8 +74,13 @@ class BodyShape:
     )  # On the skin.
     accents: dict[str, list[tuple[float, float, float]]] = field(default_factory=dict)  # Crests.
     cuts: list[Cut] = field(default_factory=list)  # Traced openings.
+    joined: dict[tuple[str, str], float] = field(default_factory=dict)
     room: dict[str, float] = field(default_factory=dict)  # From their middle to their edge.
     uneven: dict[str, float] = field(default_factory=dict)  # Openings traced across the centre.
+    inside: dict[str, tuple[float, float, float]] = field(
+        default_factory=dict
+    )  # Places on floor and wheel housings that an opening from above must leave alone.
+    floors: list[Curve] = field(default_factory=list)  # Upper side of the body's own floor.
     traced: Traced | None = None  # Set when a side outline shapes the body.
 
     def at(self, name: str, x: float) -> tuple[float, float]:
@@ -166,8 +171,8 @@ def shape(inputs: Inputs) -> BodyShape:
             foot = (end_x - inputs.assume("cab_back_slope", 130.0, SHAPE), hinge_z)
         else:
             foot = (
-                inputs.assume("backlight_foot_x", end_x + 0.5 * (hinge_x - end_x), SHAPE),
-                inputs.assume("backlight_foot_z", hinge_z + 25, SHAPE),
+                inputs.get("backlight_base.x", end_x + 0.5 * (hinge_x - end_x), SHAPE),
+                inputs.get("backlight_base.z", hinge_z + 25, SHAPE),
             )
         top += [(end_x, end_z, True), (*foot, True), (hinge_x, hinge_z, False)]
         tail_z = hinge_z if bp.body_type == "pickup" else hinge_z - 25

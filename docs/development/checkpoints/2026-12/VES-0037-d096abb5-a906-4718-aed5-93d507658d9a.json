@@ -1,0 +1,65 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Steps in side and end views: outlines of door frames, sills and rockers, nested outlines, and the depth of the surface beside a line where another picture shows it as an edge. Every other depth is listed as unknown. Fault fixed in merged code: a view whose widest place is curved or pointed was measured too small, up to 14 mm of 272 mm, so all its distances were scaled wrongly. P102-4 fixed: a slanted line between two edges is no edge.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md",
+    "Message from the lead, 2026-12-23 18:19 UTC",
+    "Message from VES_Vehicle_Generator, 2026-12-23 18:01 UTC",
+    "Finding P102-4 of VES_Foundation_Review"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "76 passed, run in three parts. The tests of the two faults fail with the merged code."
+    },
+    {
+      "command": "25 invented bodies, corrected marks up to 3 pixels off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "113 of 125 lines found, at most 4.8 mm off, 12 open; 100 of 100 depths, at most 2.9 mm off"
+    },
+    {
+      "command": "The same with rough marks up to 8 pixels off",
+      "result": "fail",
+      "exit_code": 0,
+      "evidence": "One frame outline lay on the other edge of its frame, 19 mm off, without a warning. 23 lines and 6 depths stayed open."
+    },
+    {
+      "command": "Depths before the scale was fixed",
+      "result": "fail",
+      "exit_code": 0,
+      "evidence": "All depths of one of the 25 bodies 7 to 8 mm off; the cause was the scale of the front view"
+    },
+    {
+      "command": "Guided marks on 24 invented layouts",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Same number found; median errors 0.1 to 0.2 mm larger, largest error with corrected marks 2.6 mm"
+    }
+  ],
+  "risks": [
+    "Not tried on real art.",
+    "The new scale can move all heights read from real art, most where an end of a view is curved.",
+    "The depth of a door frame cannot be read from a straight side view; it stays unknown.",
+    "The front view shows the widest place at each height, which is wrong for a step where the vehicle is narrower."
+  ],
+  "next_action": "The lead tries steps and repeats the marks on real art; VES_Foundation_Review reviews the pull request.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "d096abb5-a906-4718-aed5-93d507658d9a",
+  "timestamp_utc": "2026-12-23T18:37:13.113473+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "3f441d8b493d37491737bdc10bc2ab8b063a7c0d",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

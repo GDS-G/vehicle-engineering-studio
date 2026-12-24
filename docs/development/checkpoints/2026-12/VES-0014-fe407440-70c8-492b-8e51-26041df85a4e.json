@@ -1,0 +1,42 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "The workflow that stores the tools tries the download four times, as the test jobs do.",
+    "contracts/foundation-v1.json moves from VES-0036 to VES-0022, because the new CAD operations recess and on change it."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base aad4ac56c7cacccffa880d6dc9b175e692a19c03",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "VES-0036 cannot change the generated contract file until the claim moves back."
+  ],
+  "next_action": "Merge after PR 112, then merge main into claude/cad/parent.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "fe407440-70c8-492b-8e51-26041df85a4e",
+  "timestamp_utc": "2026-12-23T18:12:29.613919+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "b8fbef5be504a1a497b943cd85b64c8b0c831f2b",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    ".github/workflows/toolchain.yml",
+    "docs/development/register.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

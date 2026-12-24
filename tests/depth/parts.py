@@ -260,3 +260,83 @@ def truth_at(z, x, y):
     column = np.clip(np.floor(np.asarray(x) + LENGTH / 2 + MARGIN).astype(int), 0, z.shape[1] - 1)
     row = np.clip(np.floor(np.asarray(y) + WIDTH / 2 + MARGIN).astype(int), 0, z.shape[0] - 1)
     return z[row, column]
+
+
+def body(shapes, crown=0.0, pixels=985, seed=0):
+    """Top, left and front pictures of an invented vehicle body with steps in both its sides.
+
+    The left side is a plate that stands upright: its length runs along X, its width up from Z = 0,
+    and its height is the distance from the middle plane. The right side is its mirror image.
+    """
+    shape = part(shapes=shapes, crown=crown)
+    size = LENGTH / pixels
+
+    def picture(name):
+        return draw(shape, name, pixels=pixels, painted=True, seed=seed).picture
+
+    margin = MARGIN / size
+    end = picture("front").T[::-1, ::-1]  # Up is Z, to the right is the distance from the middle.
+    top = picture("left")[:, ::-1]
+    half = end[:, int(round(margin)) :]
+    over = top[: top.shape[0] - int(round(margin))]
+    return shape, [
+        View("top", np.vstack([over, over[::-1]]), size, (0.0, 0.0)),
+        View("left", picture("top")[:, ::-1], size, (0.0, WIDTH / 2)),
+        View("front", np.hstack([half[:, ::-1], half]), size, (0.0, WIDTH / 2)),
+    ]
+
+
+def scene(boxes, tilt=None, size=2.0, seed=0, names=("top", "left", "front")):
+    """Painted pictures of upright boxes (x, y and z ranges, brightness), without perspective.
+
+    `tilt` gives for a view how many degrees it looks down, as art that is not quite straight does.
+    Each box shows the face toward the viewer and its top or underside.
+    """
+    low, high = (np.array([[r[i] for r in b[:3]] for b in boxes]) for i in (0, 1))
+    views = []
+    for name in names:
+        (across, sign), (up, _), (depth, toward) = FRAMES[name]
+        angle = np.radians((tilt or {}).get(name, 0.0))
+        cos, sin = np.cos(angle), np.sin(angle)
+        near = np.maximum(toward * low[:, depth], toward * high[:, depth])
+        far = np.minimum(toward * low[:, depth], toward * high[:, depth])
+        middle = float(low[:, up].min() + high[:, up].max()) / 2
+        width = int(np.ptp([low[:, across].min(), high[:, across].max()])) + 4 * MARGIN
+        height = int(np.ptp([low[:, up].min(), high[:, up].max()])) + 6 * MARGIN
+        shade, edge = np.ones((height, width)), np.zeros((height, width), bool)
+        solid = np.zeros((height, width), bool)
+
+        def paint(columns, levels, tone, shade=shade, edge=edge, solid=solid, middle=middle):
+            columns = sorted(round(sign * c + shade.shape[1] / 2) for c in columns)  # noqa: B023
+            rows = sorted(round(shade.shape[0] / 2 - (v - middle)) for v in levels)
+            place = slice(*rows), slice(*columns)
+            if rows[0] == rows[1]:
+                return
+            shade[place], solid[place], edge[place] = tone, True, False
+            edge[rows[0] : rows[1], [columns[0], columns[1] - 1]] = True
+            edge[[rows[0], rows[1] - 1], columns[0] : columns[1]] = True
+
+        for i in np.argsort(near):
+            columns = low[i, across], high[i, across]
+            ends = low[i, up] * cos, high[i, up] * cos
+            shown = ends[1] if sin > 0 else ends[0]
+            tone = boxes[i][3]
+            paint(columns, (shown - near[i] * sin, shown - far[i] * sin), min(1.25 * tone, 0.85))
+            paint(columns, [v - near[i] * sin for v in ends], tone)
+        random = np.random.default_rng(seed + 1000 * list(FRAMES).index(name))
+        shade = np.where(
+            solid, np.clip(shade * (1 + 0.08 * cloud(random, shade.shape, 150)), 0, 0.9), 1.0
+        )
+        strip = np.clip(1.75 * size + 0.5 - ndimage.distance_transform_edt(~edge), 0, 1)
+        strip = strip * np.clip(0.5 + 0.25 * cloud(random, shade.shape, 60), 0.15, 0.9)
+        shade = np.where(solid, shade * (1 - strip) + 0.95 * strip, 1.0)
+        shade = ndimage.gaussian_filter(shade, 1.1 * size)
+        out = [int(n / size) for n in shade.shape]
+        grid = [
+            (np.arange(n) - (n - 1) / 2) * size + (m - 1) / 2
+            for n, m in zip(out, shade.shape, strict=True)
+        ]
+        picture = ndimage.map_coordinates(shade, np.meshgrid(*grid, indexing="ij"), order=1)
+        picture = jpeg(np.clip(picture + random.normal(0, 0.01, picture.shape), 0, 1))
+        views.append(View(name, picture, size, (0.0, middle)))
+    return views

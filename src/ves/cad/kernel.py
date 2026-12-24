@@ -5,22 +5,27 @@ from __future__ import annotations
 import hashlib
 import math
 import random
+from collections import deque
+from functools import partial
 from importlib.metadata import PackageNotFoundError, version
 from itertools import chain
 from pathlib import Path
 
+import numpy as np
 from build123d import (
     Axis,
     Compound,
     Edge,
     Face,
     GeomType,
+    Kind,
     Location,
     Plane,
     Shape,
     Solid,
     Transition,
     Vector,
+    Vertex,
     Wire,
     export_brep,
     export_step,
@@ -29,7 +34,7 @@ from build123d import (
 )
 from OCP.Bnd import Bnd_Box
 from OCP.BOPAlgo import BOPAlgo_ArgumentAnalyzer
-from OCP.BRep import BRep_Tool
+from OCP.BRep import BRep_Builder, BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Curve2d, BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import (
     BRepAlgoAPI_Check,
@@ -38,9 +43,19 @@ from OCP.BRepAlgoAPI import (
     BRepAlgoAPI_Fuse,
 )
 from OCP.BRepBndLib import BRepBndLib
-from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
+from OCP.BRepBuilderAPI import (
+    BRepBuilderAPI_Copy,
+    BRepBuilderAPI_MakeFace,
+    BRepBuilderAPI_MakeSolid,
+    BRepBuilderAPI_MakeWire,
+    BRepBuilderAPI_Sewing,
+)
 from OCP.BRepClass import BRepClass_FaceClassifier
+from OCP.BRepFill import BRepFill
+from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
 from OCP.BRepGProp import BRepGProp
+from OCP.BRepLib import BRepLib
+from OCP.BRepLProp import BRepLProp_SLProps
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.BRepTools import BRepTools
 from OCP.collections import List_TopoDS_Shape
@@ -50,7 +65,9 @@ from OCP.GeomAbs import (
     GeomAbs_BezierSurface,
     GeomAbs_BSplineCurve,
     GeomAbs_BSplineSurface,
+    GeomAbs_C0,
     GeomAbs_Circle,
+    GeomAbs_CN,
     GeomAbs_Cone,
     GeomAbs_Cylinder,
     GeomAbs_Ellipse,
@@ -58,24 +75,43 @@ from OCP.GeomAbs import (
     GeomAbs_Plane,
     GeomAbs_Sphere,
     GeomAbs_SurfaceOfExtrusion,
+    GeomAbs_SurfaceOfRevolution,
     GeomAbs_Torus,
 )
+from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
 from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d, gp_Quaternion, gp_Trsf, gp_Vec
 from OCP.GProp import GProp_GProps
 from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
 from OCP.IntTools import IntTools_FClass2d
-from OCP.ShapeUpgrade import ShapeUpgrade_UnifySameDomain
+from OCP.ShapeExtend import ShapeExtend_FAIL
+from OCP.ShapeFix import ShapeFix_Face
+from OCP.ShapeUpgrade import (
+    ShapeUpgrade_ShapeDivideArea,
+    ShapeUpgrade_ShapeDivideContinuity,
+    ShapeUpgrade_UnifySameDomain,
+)
 from OCP.Standard import Standard_NullObject
-from OCP.TopAbs import TopAbs_IN, TopAbs_OUT, TopAbs_REVERSED
+from OCP.TopAbs import TopAbs_FACE, TopAbs_IN, TopAbs_OUT, TopAbs_REVERSED
 from OCP.TopLoc import TopLoc_Location
+from OCP.TopoDS import TopoDS_Compound
+from scipy.interpolate import PchipInterpolator
 
-from ves.cad.recipe import Recipe, recipe_digest
+from ves.cad.recipe import Recipe, has_corner, recipe_digest
 from ves.cad.report import TOLERANCES, CadError
 
+ROUND_GRID = 6  # places per direction on each round
+ROUND_TOLERANCE = 0.05  # of the radius
 MAX_FACES = 5000
 MIN_VOLUME_MM3 = 1e-6
 STEP_TIMESTAMP = "1970-01-01T00:00:00"  # Fixed so that it never adds digest noise.
-INTEGRATION_PRECISION = 1e-12
+INTEGRATION_PRECISION = 1e-12  # 1e-7 was 2e-5 off for an ellipse
+DIVIDE_MM = 1e-7
+SWEPT_PARTS = 8
+# Deviation as a share of the size of the part, and angle; the first that fits.
+MESH_CHECKS = ((1e-3, 0.3), (1e-4, 0.1), (1e-5, 0.05))
+AREA_RELATIVE = 0.01
+CROSSING_PIECES = 16  # between two knots
+CLOSED_MM = 1e-6
 BOUNDS_STARTS = 12
 BOUNDS_CHECK_MM = 0.01
 MERGE_VOLUME_RELATIVE = 1e-8
@@ -92,6 +128,30 @@ CHECK_EDGE_POINTS = 2
 CHECK_OFFSET_MM = 0.0137
 CHECK_RAY_START_MM = 1.0
 CHECK_CONFIRM_RAYS = 15
+BEAD_POINTS = (33, 65, 129, 257)  # along each side; the first that is close enough
+BEAD_DEVIATION_MM = 0.0002  # between the skin and the edge of a bead, tried first
+BEAD_LARGEST_DEVIATION_MM = 0.001  # still accepted, on a skin that bends sharply
+BEAD_REACH_MM = 1.0  # how far the tool passes through the skin at most
+BEAD_VOLUME_RELATIVE = 2e-3
+BEAD_MIN_TOP_MM = 0.1
+CREASE_BAND = 1.6  # half width of the dense strip of points, in tangent lengths of the round
+CREASE_POINTS = 41  # across that strip
+CREASE_BASE_POINTS = (25, 49, 97)  # over the whole run; the first that is close enough
+CREASE_GROWTH = 1.35  # between neighbouring gaps outside the strip
+CREASE_DEVIATION_MM = 0.005  # between the drawn section and the curve through the points
+CREASE_TURN = math.radians(2)  # below this the crease has faded out and has no radius to check
+CREASE_TOLERANCE = 0.2  # of the radius, at a section
+CREASE_SHARPEST = 0.5  # of the asked radius, anywhere between two sections
+ALONG_SHARES = tuple((i + 0.5) / 9 for i in range(9))
+ALONG_MM = 0.001
+RECESS_GRID = 12  # rays per direction over the outline
+RECESS_CLEAR_MM = 1.0  # how far the cutter reaches out of the skin
+DEPTH_SPOTS = 600  # places inside and around a recess where its depth is measured
+DEPTH_BESIDE_MM = 0.05  # and as close as this to its walls, on both sides
+DEPTH_ERROR_MM = 1e-3
+
+
+_KNOWN_PROPERTIES: deque = deque(maxlen=32)
 
 
 def location(transform) -> Location:
@@ -113,10 +173,18 @@ def _profile_wire(profile) -> Wire:
     if profile.kind == "ellipse":
         plane = Plane((*profile.center, 0))
         return Wire([Edge.make_ellipse(profile.x_radius, profile.y_radius, plane)])
+    if profile.kind == "closed_spline":
+        return Wire([Edge.make_spline([Vector(*p, 0) for p in profile.points], periodic=True)])
     if profile.kind == "polygon":
         return Wire.make_polygon([Vector(*p, 0) for p in profile.points], close=True)
+    return Wire(_segment_edges(profile))
+
+
+def _segment_edges(profile) -> list[Edge]:
     edges, current = [], profile.start
     for segment in profile.segments:
+        if segment.kind == "corner":
+            continue
         a, b = Vector(*current, 0), Vector(*segment.to, 0)
         if segment.kind == "line":
             edges.append(Edge.make_line(a, b))
@@ -125,19 +193,300 @@ def _profile_wire(profile) -> Wire:
         else:
             edges.append(Edge.make_spline([a, *(Vector(*p, 0) for p in segment.through), b]))
         current = segment.to
-    return Wire(edges)
+    return edges
+
+
+def _crosses_itself(wire: Wire) -> bool:
+    """The kernel does not compare a spline with itself, so follow it in short straight pieces."""
+    spots = []
+    for edge in wire.edges():
+        if edge.geom_type != GeomType.BSPLINE:
+            continue
+        curve = BRepAdaptor_Curve(edge.wrapped)
+        first, last = curve.FirstParameter(), curve.LastParameter()
+        count = CROSSING_PIECES * curve.NbKnots()
+        run = [_xyz(curve.Value(float(u)))[:2] for u in np.linspace(first, last, count + 1)]
+        spots.append(np.array(run))
+    for run in spots:
+        start, step = run[:-1], np.diff(run, axis=0)
+        closed = math.dist(run[0], run[-1]) < CLOSED_MM
+        for i in range(len(step) - 2):
+            # The first and the last piece of a closed line meet in one point.
+            end = len(step) - (closed and i == 0)
+            others, moves = start[i + 2 : end], step[i + 2 : end]
+            side = step[i][0] * (others[:, 1] - start[i][1]) - step[i][1] * (
+                others[:, 0] - start[i][0]
+            )
+            after = side + step[i][0] * moves[:, 1] - step[i][1] * moves[:, 0]
+            own = moves[:, 0] * (start[i][1] - others[:, 1]) - moves[:, 1] * (
+                start[i][0] - others[:, 0]
+            )
+            ahead = own + moves[:, 0] * step[i][1] - moves[:, 1] * step[i][0]
+            if np.any((side * after < 0) & (own * ahead < 0)):
+                return True
+    return False
 
 
 def profile_face(profile) -> Face:
     wire = _profile_wire(profile)
     if not wire.is_closed:
         raise CadError("invalid_profile", "Profile is not closed")
+    if _crosses_itself(wire):  # the kernel can fail on such a wire, or change it
+        raise CadError("invalid_profile", "Profile crosses itself")
     face = Face(wire)
     if not face.is_valid or face.area < MIN_VOLUME_MM3:
         raise CadError("invalid_profile", "Profile crosses itself or encloses no area")
     if not BRepAlgoAPI_Check(face.wrapped, False, True).IsValid():
         raise CadError("invalid_profile", "Profile crosses itself")
     return face
+
+
+class _Run:
+    """Segments joined by corners, as one smooth line of points in the plane of the section.
+
+    Within the tangent length of a corner the two sides are bent onto a circle. A side that is
+    itself curved keeps its own bend on top of that.
+    """
+
+    def __init__(self, edges: list[Edge], radii: list[float]):
+        lengths = [edge.length for edge in edges]
+        self.turns, self.reach, bends = [], [], []
+        for one, other, radius in zip(edges, edges[1:], radii, strict=False):
+            before, after = one.tangent_at(1), other.tangent_at(0)
+            turn = math.acos(max(-1.0, min(1.0, before.dot(after))))
+            if turn > math.radians(150):
+                raise CadError("invalid_profile", "A corner turns back too sharply for a radius")
+            self.turns.append(turn)
+            self.reach.append(radius * math.tan(turn / 2))
+            bends.append((before, after, turn, radius))
+        points, along, passed = [], [], 0.0
+        for index, (edge, length) in enumerate(zip(edges, lengths, strict=True)):
+            ends = [(index - 1, 0.0, 1), (index, length, -1)]
+            ends = [end for end in ends if 0 <= end[0] < len(bends)]
+            if sum(self.reach[k] for k, _, _ in ends) >= length:
+                raise CadError("invalid_profile", "The corner radius is too large for a segment")
+            stops = [np.linspace(0, length, 400)]
+            stops += [at + side * np.linspace(0, 3 * self.reach[k], 120) for k, at, side in ends]
+            for stop in np.unique(np.clip(np.concatenate(stops), 0, length)):
+                point = edge.position_at(stop / length)
+                for k, at, _ in ends:
+                    point += self._bend(*bends[k], self.reach[k], stop - at)
+                points.append((point.X, point.Y))
+                along.append(passed + stop)
+            passed += length
+        points, along = np.array(points), np.array(along)
+        gaps = np.linalg.norm(np.diff(points, axis=0), axis=1)
+        keep = np.concatenate(([True], gaps > 1e-9))
+        self.points = points[keep]
+        self.along = np.concatenate(([0.0], np.cumsum(gaps[gaps > 1e-9])))
+        self.length = self.along[-1]
+        self.corners = np.interp(np.cumsum(lengths)[:-1], along[keep], self.along)
+
+    @staticmethod
+    def _bend(before, after, turn, radius, reach, distance) -> Vector:
+        """From the straight side to the circle, at this distance from the corner."""
+        if abs(distance) >= reach or turn < 1e-9:
+            return Vector()
+        inner, forward = (after - before).normalized(), (after + before).normalized()
+        angle = turn / 2 * distance / reach
+        circle = forward * (radius * math.sin(angle))
+        circle += inner * (radius / math.cos(turn / 2) - radius * math.cos(angle))
+        return circle - (after if distance >= 0 else before) * distance
+
+    def at(self, distances) -> np.ndarray:
+        return np.stack(
+            [np.interp(distances, self.along, self.points[:, axis]) for axis in (0, 1)], axis=1
+        )
+
+
+def _crease_shares(places: list[float], bands: list[float], base: int) -> np.ndarray:
+    """Shares of the run for its points: dense across each crease, then wider and wider."""
+    shares = [0.0, 1.0]
+    for place, band in zip(places, bands, strict=True):
+        shares += [place + band * v for v in np.linspace(-1, 1, CREASE_POINTS)]
+        gap = 2 * band / (CREASE_POINTS - 1) * CREASE_GROWTH
+        reach = band + gap
+        while band > 0 and gap < 1 / (base - 1):
+            shares += [place - reach, place + reach]
+            gap *= CREASE_GROWTH
+            reach += gap
+    for share in np.linspace(0, 1, base):
+        near = zip(places, bands, strict=True)
+        if all(abs(share - place) > 1.2 * band for place, band in near):
+            shares.append(share)
+    shares = np.unique([s for s in shares if 0 <= s <= 1])
+    finest = min([2 * b / (CREASE_POINTS - 1) for b in bands if b > 0], default=1 / base) * 0.7
+    kept = [0.0]
+    for share in shares[1:-1]:
+        if share - kept[-1] > finest and 1 - share > finest:
+            kept.append(share)
+    return np.array([*kept, 1.0])
+
+
+def _run_edges(runs: list[_Run]) -> tuple[list[Edge], np.ndarray, np.ndarray]:
+    """One spline per section, all with the same shares, so that the loft gets one smooth face."""
+    count = len(runs[0].corners)
+    places = [float(np.mean([r.corners[k] / r.length for r in runs])) for k in range(count)]
+    # The strip is equally wide in every section. A width that changes makes the loft overshoot.
+    widths = [CREASE_BAND * max(r.reach[k] for r in runs) for k in range(count)]
+    mean = float(np.mean([r.length for r in runs]))
+    bands = [width / mean for width in widths]
+    for run in runs:
+        stops = [0.0]
+        for corner, width in zip(run.corners, widths, strict=True):
+            stops += [corner - width, corner + width]
+        if any(b < a for a, b in zip(stops, [*stops[1:], run.length], strict=True)):
+            raise CadError("invalid_profile", "The corner radius is too large for a segment")
+    for base in CREASE_BASE_POINTS:
+        shares, edges, worst = _crease_shares(places, bands, base), [], 0.0
+        for run in runs:
+            known, stops = [0.0], [0.0]
+            for place, band, corner, width in zip(places, bands, run.corners, widths, strict=True):
+                known += [place - band, place + band] if band > 0 else [place]
+                stops += [corner - width, corner + width] if band > 0 else [corner]
+            pace = PchipInterpolator([*known, 1.0], [*stops, run.length])
+            points = [Vector(*p, 0) for p in run.at(pace(shares))]
+            edge = Edge.make_spline(points, parameters=[float(s) for s in shares])
+            curve, between = BRepAdaptor_Curve(edge.wrapped), (shares[1:] + shares[:-1]) / 2
+            found = np.array([_xyz(curve.Value(float(s)))[:2] for s in between])
+            line = np.linalg.norm(found[:, None, :] - run.points[None, :, :], axis=2)
+            nearest = np.argmin(line, axis=1)
+            for spot, index in zip(found, nearest, strict=True):
+                worst = max(worst, _line_distance(spot, run.points, index))
+            edges.append(edge)
+        if worst <= CREASE_DEVIATION_MM:
+            break
+    else:
+        raise CadError(
+            "too_complex", f"The section with a corner is only met within {worst:.3f} mm"
+        )
+    return edges, np.array(places), np.array(bands)
+
+
+def _line_distance(spot, line, index: int) -> float:
+    """Distance from a spot to the two pieces of a line of points beside the given point."""
+    best = math.inf
+    for a, b in ((index - 1, index), (index, index + 1)):
+        if a < 0 or b >= len(line):
+            continue
+        piece = line[b] - line[a]
+        share = min(1.0, max(0.0, float((spot - line[a]) @ piece / (piece @ piece))))
+        best = min(best, float(np.linalg.norm(spot - line[a] - share * piece)))
+    return best
+
+
+def _creased_loft(step, notes: dict) -> Solid:
+    """A loft whose corners get a radius inside the skin itself, with no seam along the crease."""
+    layout = step.sections[0].profile.segments
+    drawn = [_segment_edges(s.profile) for s in step.sections]
+    for section in step.sections:
+        profile_face(section.profile)
+    groups, index = [[0]], 0
+    for segment, following in zip(layout, layout[1:], strict=False):
+        if segment.kind == "corner":
+            continue
+        index += 1
+        if following.kind == "corner":
+            groups[-1].append(index)
+        else:
+            groups.append([index])
+    radii = [[s.radius for s in x.profile.segments if s.kind == "corner"] for x in step.sections]
+    wires, checks, crease = [[] for _ in drawn], [], 0
+    for group in groups:
+        if len(group) == 1:
+            for wire, edges in zip(wires, drawn, strict=True):
+                wire.append(edges[group[0]])
+            continue
+        size = len(group) - 1
+        runs = [
+            _Run([edges[i] for i in group], own[crease : crease + size])
+            for edges, own in zip(drawn, radii, strict=True)
+        ]
+        edges, places, bands = _run_edges(runs)
+        for wire, edge in zip(wires, edges, strict=True):
+            wire.append(edge)
+        checks.append((crease, runs, edges, places, bands))
+        crease += size
+    spots = [location(s.placement) for s in step.sections]
+    solid = Solid.loft([Wire(w).moved(at) for w, at in zip(wires, spots, strict=True)])
+    for first, runs, edges, places, bands in checks:
+        for k, (place, band) in enumerate(zip(places, bands, strict=True)):
+            if band > 0:
+                asked = [own[first + k] for own in radii]
+                turns = [run.turns[k] for run in runs]
+                middles = [
+                    Vector(*_xyz(BRepAdaptor_Curve(edge.moved(at).wrapped).Value(float(place))))
+                    for edge, at in zip(edges, spots, strict=True)
+                ]
+                found = _check_crease(solid, middles, asked, turns, place, band)
+                if found:
+                    notes["creases"].append({"step": step.id, "crease": first + k, **found})
+    return solid
+
+
+def _check_crease(solid, middles, asked, turns, place, band) -> dict | None:
+    """Follow a crease along the skin and compare its sharpest radius with the one asked for."""
+    skin = min(solid.faces(), key=lambda f: max(Vertex(*m).distance_to(f) for m in middles))
+    surface = BRepAdaptor_Surface(skin.wrapped)
+    whole = BRep_Tool.Surface_s(skin.wrapped)
+    spots = [
+        GeomAPI_ProjectPointOnSurf(gp_Pnt(*m), whole).LowerDistanceParameters() for m in middles
+    ]
+    # One of the two directions of the face runs along the crease; the other keeps the share.
+    along = 0 if abs(spots[-1][0] - spots[0][0]) > abs(spots[-1][1] - spots[0][1]) else 1
+    across = float(np.mean([s[1 - along] for s in spots]))
+    if max(abs(s[1 - along] - across) for s in spots) > 1e-4:
+        raise CadError("wrong_round", "The crease cannot be followed along the skin")
+    ends = (
+        (surface.FirstVParameter(), surface.LastVParameter())
+        if along == 0
+        else (surface.FirstUParameter(), surface.LastUParameter())
+    )
+    width = band * (ends[1] - ends[0])
+
+    def sharpest(at: float) -> tuple[float, tuple]:
+        best = (math.inf, None)
+        for value in np.linspace(max(ends[0], across - width), min(ends[1], across + width), 161):
+            spot = (at, float(value)) if along == 0 else (float(value), at)
+            local = BRepLProp_SLProps(surface, *spot, 2, 1e-9)
+            if not local.IsCurvatureDefined():
+                return 1e-6, _xyz(local.Value())
+            bend = max(abs(local.MaxCurvature()), abs(local.MinCurvature()))
+            if bend * best[0] > 1:
+                best = 1 / bend, _xyz(local.Value())
+        return best
+
+    seen = []
+    for i, (spot, radius, turn) in enumerate(zip(spots, asked, turns, strict=True)):
+        if turn >= CREASE_TURN:
+            found, at = sharpest(spot[along])
+            seen.append((found, radius, at))
+            if abs(found / radius - 1) > CREASE_TOLERANCE:
+                raise CadError(
+                    "wrong_round",
+                    f"The crease has a radius of {found:.2f} mm at section {i}; "
+                    f"asked for {radius:g} mm",
+                )
+        if i + 1 == len(spots) or max(turn, turns[i + 1]) < CREASE_TURN:
+            continue
+        for share in (0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875):
+            turning = [
+                r for r, t in ((radius, turn), (asked[i + 1], turns[i + 1])) if t >= CREASE_TURN
+            ]
+            wanted = min(turning)
+            found, at = sharpest(spot[along] + share * (spots[i + 1][along] - spot[along]))
+            seen.append((found, wanted, at))
+            if found < CREASE_SHARPEST * wanted:
+                raise CadError(
+                    "wrong_round",
+                    f"The crease narrows to a radius of {found:.2f} mm between sections {i} and "
+                    f"{i + 1}; asked for {wanted:g} mm. Add a section there, or let the "
+                    "radius grow where the crease fades",
+                )
+    if not seen:
+        return None
+    found, wanted, at = min(seen)
+    return {"asked_mm": wanted, "sharpest_mm": found, "sharpest_at_mm": at}
 
 
 def _revolve(step) -> Solid:
@@ -170,11 +519,89 @@ def _sweep(step) -> Solid:
     return Solid.sweep(face, path, transition=Transition.RIGHT)
 
 
+def _properties(solid: Solid) -> tuple[GProp_GProps, float]:
+    """Volume and area. Integrate copies of the faces that are cut at every knot.
+
+    The kernel's integration, the adaptive one too, takes too few points on a curve with many
+    knots: the volume of a plate inside one closed spline was 2.6% off, one with strong waves 62%.
+    Between two knots everything is one polynomial, and the result is exact. Each face is cut on
+    its own: cutting a whole car body at once gave broken faces without any error.
+    """
+    for shape, *known in _KNOWN_PROPERTIES:
+        if shape.IsEqual(solid.wrapped):
+            return tuple(known)
+    builder, pieces, areas = BRep_Builder(), TopoDS_Compound(), []
+    builder.MakeCompound(pieces)
+    for face in solid.faces():
+        divided, area = _cut_at_knots(face), GProp_GProps()
+        builder.Add(pieces, divided)
+        BRepGProp.SurfaceProperties_s(divided, area, False)
+        areas.append(abs(area.Mass()))
+    # Cutting can lose a piece of a face without an error, so compare with the uncut faces. Their
+    # own area can be wrong on a curve with many knots, and then a mesh decides.
+    area = sum(areas)
+    for source in (_uncut_areas, *(partial(_mesh_areas, *check) for check in MESH_CHECKS)):
+        off = sum(abs(a - b) for a, b in zip(areas, source(solid), strict=True))
+        if off <= AREA_RELATIVE * area:
+            break
+    else:
+        raise CadError(
+            "kernel_error",
+            f"The measurement is uncertain: {off:.1f} of {area:.1f} mm2 differ from a mesh",
+        )
+    volume = GProp_GProps()
+    BRepGProp.VolumeProperties_s(pieces, volume, INTEGRATION_PRECISION, False, False)
+    _KNOWN_PROPERTIES.append((solid.wrapped, volume, area))
+    return volume, area
+
+
+def _uncut_areas(solid: Solid) -> list[float]:
+    areas = []
+    for face in solid.faces():
+        area = GProp_GProps()
+        BRepGProp.SurfaceProperties_s(face.wrapped, area, False)
+        areas.append(abs(area.Mass()))
+    return areas
+
+
+def _mesh_areas(deviation: float, angle: float, solid: Solid) -> list[float]:
+    # A mesh stays on its shape, so it needs a copy.
+    copy, size = Shape.cast(BRepBuilderAPI_Copy(solid.wrapped).Shape()), solid.bounding_box()
+    BRepMesh_IncrementalMesh(copy.wrapped, size.diagonal * deviation, False, angle, True)
+    areas = []
+    for face in copy.faces():
+        area = GProp_GProps()
+        BRepGProp.SurfaceProperties_s(face.wrapped, area, False, True)
+        areas.append(abs(area.Mass()))
+    return areas
+
+
+def _cut_at_knots(face: Face):
+    shape = face.wrapped
+    if BRepAdaptor_Surface(shape).GetType() in (
+        GeomAbs_SurfaceOfExtrusion,
+        GeomAbs_SurfaceOfRevolution,
+    ):
+        # No knots, but the area of the side of a flat ellipse was 0.8% off in one piece.
+        parts = ShapeUpgrade_ShapeDivideArea(shape)
+        parts.SetSplittingByNumber(True)
+        parts.NbParts = SWEPT_PARTS
+        if parts.Perform():
+            shape = parts.Result()
+    divide = ShapeUpgrade_ShapeDivideContinuity(shape)
+    divide.SetBoundaryCriterion(GeomAbs_CN)
+    divide.SetSurfaceCriterion(GeomAbs_CN)
+    # Lines in the parameters of a face stay whole: cutting them can fail, and changed nothing.
+    divide.SetPCurveCriterion(GeomAbs_C0)
+    divide.SetTolerance(DIVIDE_MM)
+    divide.Perform()
+    if divide.Status(ShapeExtend_FAIL):
+        raise CadError("kernel_error", "The kernel could not divide a face to measure it")
+    return divide.Result()
+
+
 def _volume_properties(solid: Solid) -> GProp_GProps:
-    """Adaptive integration: the default one is up to 0.05% off on some trimmed curved solids."""
-    props = GProp_GProps()
-    BRepGProp.VolumeProperties_s(solid.wrapped, props, INTEGRATION_PRECISION, False, False)
-    return props
+    return _properties(solid)[0]
 
 
 def _solid_volume(solid: Solid) -> float:
@@ -182,9 +609,7 @@ def _solid_volume(solid: Solid) -> float:
 
 
 def _solid_area(solid: Solid) -> float:
-    props = GProp_GProps()
-    BRepGProp.SurfaceProperties_s(solid.wrapped, props, INTEGRATION_PRECISION, False)
-    return props.Mass()
+    return _properties(solid)[1]
 
 
 def _volume(solids: list[Solid]) -> float:
@@ -204,6 +629,10 @@ def _merge_faces(solid: Solid) -> Solid:
         merged = Compound([Shape.cast(merge.Shape())]).solids()
         if len(merged) != 1 or not merged[0].is_valid:
             return solid
+        if len(merged[0].faces()) == len(solid.faces()) and len(merged[0].edges()) == len(
+            solid.edges()
+        ):
+            return solid  # nothing was joined, and measuring both takes seconds
         old, new = solid.bounding_box(), merged[0].bounding_box()
         shift = max(
             abs(a - b) for a, b in zip((*old.min, *old.max), (*new.min, *new.max), strict=True)
@@ -617,7 +1046,626 @@ def _boolean(step, bodies) -> list[Solid]:
     return result
 
 
-def _treat_edges(step, solids: list[Solid]) -> list[Solid]:
+def _round_places(face) -> list:
+    """Places on a grid inside the face, with the two main curvatures and the normal."""
+    for finer in (1, 4, 16):  # a narrow face can lie between the lines of the first grid
+        places = list(_grid_places(face, finer * ROUND_GRID))
+        if places:
+            break
+    return places
+
+
+def _grid_places(face, count: int):
+    surface, trim = BRepAdaptor_Surface(face.wrapped), IntTools_FClass2d(face.wrapped, 1e-7)
+    u0, u1, v0, v1 = BRepTools.UVBounds_s(face.wrapped)
+    shares = [(i + 0.5) / count for i in range(count)]
+    for u, v in ((u0 + a * (u1 - u0), v0 + b * (v1 - v0)) for a in shares for b in shares):
+        if trim.Perform(gp_Pnt2d(u, v)) != TopAbs_IN:
+            continue
+        local = BRepLProp_SLProps(surface, u, v, 2, 1e-9)
+        if local.IsNormalDefined():
+            bends = (math.inf, math.inf)
+            if local.IsCurvatureDefined():
+                bends = abs(local.MaxCurvature()), abs(local.MinCurvature())
+            yield Vector(*_xyz(local.Value())), bends, Vector(*_xyz(local.Normal()))
+
+
+def _slant(faces: list[Face], direction: Vector) -> float:
+    """The largest angle between the direction and the normals of the faces, edges included."""
+    normals = [normal for face in faces for _, _, normal in _round_places(face)]
+    for face in faces:
+        for edge in face.edges():
+            normals += [face.normal_at(edge.position_at(i / 24)) for i in range(25)]
+    return max(math.acos(min(1.0, abs(normal.dot(direction)))) for normal in normals)
+
+
+def _round_miss(radius: float, place, pairs) -> float:
+    """How far a place is from a true round, as a share of the radius.
+
+    A ball of the radius rolls along both sides of the edge. One main curvature is then 1 / radius,
+    and the centre of the ball is one radius away from both sides. The kernel only approximates
+    some rounds, so their curvature is off by up to 5% although the shape is right; and at a sharp
+    end the ball leaves the sides although the round is right. So one of the two has to hold.
+    Each pair holds the two sides of one edge that the round runs along.
+    """
+    point, bends, normal = place
+    miss = min(abs(bend * radius - 1) for bend in bends)
+    if miss <= ROUND_TOLERANCE:
+        return miss
+    for sign in (1, -1):
+        center = Vertex(*(point + normal * (sign * radius)))
+        for sides in pairs:
+            miss = min(miss, max(abs(center.distance_to(side) / radius - 1) for side in sides))
+    return miss
+
+
+def _round_edges(radius: float, body: Solid, edges: list) -> tuple[list[Solid], float | None]:
+    """Round the edges and check each round. The second value is the sharpest radius in a corner.
+
+    The kernel continues a round along every edge that joins smoothly, and may count the face of
+    one such edge as made by its neighbour. So the whole run of edges is checked together.
+
+    Where rounds meet, the kernel fills the corner with a patch. No limit tells a good patch from
+    a crumpled one: between inner and outer corners nearly sharp patches are common.
+    """
+    builder = BRepFilletAPI_MakeFillet(body.wrapped)
+    for edge in edges:
+        builder.Add(radius, edge.wrapped)
+    builder.Build()
+    if not builder.IsDone():
+        return list(body.fillet(radius, edges).solids()), None  # raises with the kernel's reason
+
+    def made_by(part):
+        return [Face(f) for f in builder.Generated(part.wrapped) if f.ShapeType() == TopAbs_FACE]
+
+    borders = [(face, face.edges()) for face in body.faces()]
+    for index in range(1, builder.NbContours() + 1):
+        run = [Edge(builder.Edge(index, i + 1)) for i in range(builder.NbEdges(index))]
+        pairs = [[f for f, own in borders if any(e.is_same(edge) for e in own)] for edge in run]
+        places = [p for edge in run for face in made_by(edge) for p in _round_places(face)]
+        if not places:
+            raise CadError("wrong_round", "A round has no place where it can be measured")
+        for place in places:
+            miss = _round_miss(radius, place, pairs)
+            if miss > ROUND_TOLERANCE:
+                at = ", ".join(f"{v:.2f}" for v in place[0])
+                raise CadError(
+                    "wrong_round", f"The round is off by {miss:.0%} of its radius at ({at}) mm"
+                )
+    corners = [
+        1 / max(bends)
+        for vertex in body.vertices()
+        for face in made_by(vertex)
+        for _, bends, _ in _round_places(face)
+        if 0 < max(bends) < math.inf
+    ]
+    return list(Shape.cast(builder.Shape()).solids()), min(corners, default=None)
+
+
+def _note_rounds(notes: dict, step, radius: float, sharpest: float | None):
+    if sharpest is not None:
+        note = {"step": step.id, "radius_mm": radius, "sharpest_corner_mm": sharpest}
+        notes["rounds"].append(note)
+
+
+def _runs_along(edge: Edge, skin: Shape) -> bool:
+    """Whether the edge lies on these faces all along."""
+    return all(Vertex(*edge.position_at(s)).distance_to(skin) <= ALONG_MM for s in ALONG_SHARES)
+
+
+def _skin(solids) -> Compound:
+    """Only the faces: a point inside a solid has no distance to it."""
+    return Compound([face for solid in solids for face in solid.faces()])
+
+
+def _first_wall(rays, start: Vector, inward: Vector) -> tuple[float, float] | None:
+    """Where a ray enters the part for the first time, and where it leaves it again."""
+    rays.Perform(gp_Lin(gp_Pnt(*start), gp_Dir(*inward)), -1e7, 1e7)
+    hits = sorted(rays.WParameter(i + 1) for i in range(rays.NbPnt()))
+    if not hits:
+        return None
+    return hits[0], next((h for h in hits if h - hits[0] > ALONG_MM), hits[0])
+
+
+def _recess_tool(step, body: Solid) -> tuple[Solid, list[Face], Vector]:
+    """The outline as a solid that starts outside the skin and ends inside the part's floor."""
+    plane = Plane(location(step.placement))
+    inward, outline = plane.z_dir, profile_face(step.profile)
+    box = outline.bounding_box()
+    shares = [(i + 0.5) / RECESS_GRID for i in range(RECESS_GRID)]
+    spots = [
+        Vector(box.min.X + a * box.size.X, box.min.Y + b * box.size.Y, 0)
+        for a in shares
+        for b in shares
+    ]
+    spots = [spot for spot in spots if outline.is_inside(spot)]
+    rim = outline.outer_wire()
+    # A ray in a wall that is already there would be read as the thickness, so stay just inside.
+    for index in range(8 * RECESS_GRID):
+        share = (index + 0.5) / (8 * RECESS_GRID)
+        at, along = rim.position_at(share), rim.tangent_at(share)
+        beside = Vector(along.Y, -along.X) * DEPTH_BESIDE_MM
+        spots += [spot for spot in (at + beside, at - beside) if outline.is_inside(spot)]
+    rays = IntCurvesFace_ShapeIntersector()
+    rays.Load(body.wrapped, 1e-7)
+    walls = [_first_wall(rays, plane.from_local_coords(spot), inward) for spot in spots]
+    if None in walls:
+        raise CadError("invalid_recess", "The outline reaches past the edge of the part")
+    near, far = [w[0] for w in walls], [w[1] for w in walls]
+    thinnest = min(b - a for a, b in walls)
+    if thinnest <= step.depth:
+        raise CadError(
+            "invalid_recess",
+            f"The recess is {step.depth:g} mm deep, but the part only {thinnest:.2f} mm there",
+        )
+    if max(near) >= min(far):
+        raise CadError("invalid_recess", "The skin falls off too far inside the outline")
+    # Rays can miss the highest and lowest place of the skin, so leave some room at both ends.
+    room = RECESS_CLEAR_MM + 0.1 * (max(near) - min(near))
+    start = min(near) - room
+    end = max(near) + step.depth + min(room, (min(far) - max(near)) / 2)
+    lean = math.pi / 2 - step.wall_angle_rad
+    if lean > 1e-9:
+        # The outline has its size at the placement's plane, so it is wider where the tool starts.
+        try:
+            outline = Face(rim.offset_2d(-start * math.tan(lean), kind=Kind.INTERSECTION))
+        except (RuntimeError, ValueError) as error:
+            raise CadError(
+                "invalid_recess",
+                f"Leaning walls change the outline by {abs(start * math.tan(lean)):.2f} mm between "
+                "the placement's plane and the skin, which the kernel cannot do here. Put the "
+                "plane at the skin, or use upright walls",
+            ) from error
+    base = plane.from_local_coords(outline).moved(Location(inward * start))
+    if lean > 1e-9:
+        try:
+            tool = Solid.extrude_taper(base, inward * (end - start), math.degrees(lean))
+        except RuntimeError as error:
+            raise CadError("invalid_recess", "The leaning walls meet above the floor") from error
+    else:
+        tool = Solid.extrude(base, inward * (end - start))
+    caps = [Plane(plane.origin + inward * at, z_dir=inward) for at in (start, end)]
+    sides = [
+        face
+        for face in tool.faces()
+        if not any(
+            all(abs(cap.to_local_coords(v.center()).Z) < 1e-6 for v in face.vertices())
+            for cap in caps
+        )
+    ]
+    return tool, sides, inward
+
+
+def _check_depth(
+    plane: Plane, body: Solid, tool: Solid, depth: float, result: Solid, name: str = "recess"
+):
+    """Measure along straight lines what a step took away, inside its walls and around them.
+
+    A negative depth is the height of material that was added.
+
+    A volume cannot show this on a vehicle body: its error, some millionths of the whole, is more
+    than a wrong recess would change.
+    """
+    rays = []
+    for solid in (body, tool, result):
+        rays.append(IntCurvesFace_ShapeIntersector())
+        rays[-1].Load(solid.wrapped, 1e-7)
+    local = tool.moved(plane.location.inverse())
+    low, size = local.bounding_box().min, local.bounding_box().size
+    rng = random.Random(CHECK_SEED)
+    spots = [
+        Vector(low.X + rng.uniform(-0.1, 1.1) * size.X, low.Y + rng.uniform(-0.1, 1.1) * size.Y)
+        for _ in range(DEPTH_SPOTS)
+    ]
+    rim = [edge for edge in local.edges() if abs(edge.center().Z - low.Z) < 1e-6]
+    for edge in rim:
+        for index in range(max(3, DEPTH_SPOTS // 4 // len(rim))):
+            share = (index + 0.5) / max(3, DEPTH_SPOTS // 4 // len(rim))
+            at, along = edge.position_at(share), edge.tangent_at(share)
+            beside = Vector(along.Y, -along.X) * DEPTH_BESIDE_MM
+            spots += [Vector(at.X, at.Y) + beside, Vector(at.X, at.Y) - beside]
+    for spot in spots:
+        at = plane.from_local_coords(spot)
+        before, cutter, after = (_first_wall(ray, at, plane.z_dir) for ray in rays)
+        expected = before
+        if before and cutter and cutter[0] < before[0] < cutter[1]:
+            wall = min(before[0] + depth, cutter[1]) if depth > 0 else cutter[0]
+            expected = wall, before[1]
+        if (after is None) != (expected is None) or (
+            after and max(abs(a - b) for a, b in zip(after, expected, strict=True)) > DEPTH_ERROR_MM
+        ):
+            place = f"({spot.X:.2f}, {spot.Y:.2f}) of its plane"
+            if before and not after:
+                code = "invalid_bead" if name == "bead" else "invalid_recess"
+                raise CadError(code, f"The {name} goes through the part at {place}")
+            deep = after[0] - before[0] if before else 0.0
+            wanted = expected[0] - before[0] if before else 0.0
+            if after and expected and abs(after[0] - expected[0]) <= DEPTH_ERROR_MM:
+                raise CadError(
+                    "boolean_mismatch",
+                    f"The {name} moved the far side of the part at {place} by "
+                    f"{after[1] - expected[1]:.3f} mm",
+                )
+            raise CadError(
+                "boolean_mismatch",
+                f"The {name} is {deep:.3f} mm deep at {place}; expected {wanted:.3f} mm",
+            )
+
+
+def _closed_line(edges: list[Edge]) -> bool:
+    wires = Wire.combine(edges, ALONG_MM) if edges else []
+    return len(wires) == 1 and wires[0].is_closed
+
+
+def _open_floor(solid: Solid, walls: Shape, floor: Shape, inward: Vector) -> tuple[list, list]:
+    """The faces of the floor that are seen from outside, and their edges with no wall or floor."""
+    rays, faces = IntCurvesFace_ShapeIntersector(), []
+    rays.Load(solid.wrapped, 1e-7)
+
+    def seen(place) -> bool:
+        wall = _first_wall(rays, Vector(*place), inward)
+        return wall is not None and abs(wall[0]) <= DEPTH_ERROR_MM
+
+    for face in solid.faces():
+        if all(_runs_along(edge, floor) for edge in face.edges()) and any(
+            seen(at) for at, _, _ in _round_places(face)
+        ):
+            faces.append(face)
+    edges = [edge for face in faces for edge in face.edges()]
+    alone = [edge for edge in edges if sum(edge.is_same(other) for other in edges) == 1]
+    return faces, [edge for edge in alone if not _runs_along(edge, walls)]
+
+
+def _is_walled(solid: Solid, foot: list[Edge], sides: list[Face], inward: Vector) -> bool:
+    """Whether material stands beside the floor all along. At the edge of a part it would not."""
+    probe, rng = _Probe([solid]), random.Random(CHECK_SEED)
+    for edge in foot:
+        for share in ALONG_SHARES:
+            at = Vertex(*edge.position_at(share))
+            side = min(sides, key=at.distance_to)
+            beside = Vector(*at) + (side.normal_at(Vector(*at)) - inward) * CHECK_OFFSET_MM
+            if not probe.holders(beside, rng, CHECK_CONFIRM_RAYS):
+                return False
+    return True
+
+
+def _keeps_walls(solid: Solid, walls: Shape, sides: list[Face]) -> bool:
+    """Whether every wall still has a straight strip between the rounds of its rim and foot."""
+    strips = [
+        edge
+        for face in solid.faces()
+        if all(_runs_along(edge, walls) for edge in face.edges())
+        for edge in face.edges()
+    ]
+    middles = [Vertex(*edge.position_at(0.5)) for edge in strips]
+    return all(any(m.distance_to(side) <= ALONG_MM for m in middles) for side in sides)
+
+
+def _recess(step, solids: list[Solid], notes: dict) -> list[Solid]:
+    """Cut away what lies between the skin and a copy of it that is moved straight in.
+
+    A floor set in square to the skin would fold over itself below a crease; a moved copy cannot.
+    """
+    if len(solids) != 1:
+        raise CadError("invalid_target", "A recess needs a target with exactly one solid")
+    body = solids[0]
+    tool, sides, inward = _recess_tool(step, body)
+    moved = body.moved(Location(inward * step.depth))
+    cutter = _combine("cut", [tool], [moved])
+    _check_boolean("cut", [tool], [moved], cutter)
+    result = _combine("cut", [body], cutter)
+    _check_boolean("cut", [body], cutter, result)
+    if len(cutter) != 1 or len(result) != 1:
+        raise CadError("invalid_recess", "The recess would cut the part into pieces")
+    _check_depth(Plane(location(step.placement)), body, tool, step.depth, result[0])
+    walls, skin, floor = Compound(sides), _skin([body]), _skin([moved])
+
+    def lines(solid, other):
+        return [e for e in solid.edges() if _runs_along(e, walls) and _runs_along(e, other)]
+
+    foot = lines(result[0], floor)
+    if not (
+        _closed_line(lines(result[0], skin))
+        and _closed_line(foot)
+        and _is_walled(result[0], foot, sides, inward)
+    ):
+        raise CadError(
+            "invalid_recess",
+            "The recess has no closed rim and floor in the skin. Its outline may touch the edge of "
+            "the part or a wall that is already there",
+        )
+    ground, gaps = _open_floor(result[0], walls, floor, inward)
+    if gaps:
+        at = ", ".join(f"{v:.2f}" for v in gaps[0].position_at(0.5))
+        raise CadError("invalid_recess", f"The floor opens into a hole of the part at ({at}) mm")
+    slant = _slant(ground, inward)
+    notes["recesses"].append(
+        {
+            "step": step.id,
+            "depth_mm": step.depth,
+            "steepest_slant_rad": slant,
+            "square_depth_mm": step.depth * math.cos(slant),
+        }
+    )
+    for name, radius, other in (
+        ("rim", step.rim_radius, skin),
+        ("foot", step.foot_radius, floor),
+    ):
+        if radius is None:
+            continue
+        try:
+            result, sharpest = _round_edges(radius, result[0], lines(result[0], other))
+        except CadError:
+            raise
+        except Exception as error:
+            raise CadError(
+                "invalid_recess", f"The {name} radius of {radius:g} mm does not fit the recess"
+            ) from error
+        _note_rounds(notes, step, radius, sharpest)
+        if not _keeps_walls(result[0], walls, sides):
+            raise CadError("invalid_recess", f"The {name} radius leaves nothing of a wall")
+    return result
+
+
+class _Centre:
+    """The middle line of a bead, with points beside it."""
+
+    def __init__(self, line):
+        self.edges = _segment_edges(line)
+        self.length = sum(edge.length for edge in self.edges)
+        for index, (one, other) in enumerate(zip(self.edges, self.edges[1:], strict=False)):
+            if one.tangent_at(1).dot(other.tangent_at(0)) < math.cos(1e-4):
+                raise CadError(
+                    "invalid_bead",
+                    f"The line has a corner after segment {index}. Put an arc there that leaves "
+                    "both segments without a corner",
+                )
+
+    def check_width(self, width: float):
+        spots = [e.position_at(s) for e in self.edges for s in np.linspace(0, 1, 200)]
+        spots = np.array([(p.X, p.Y) for p in spots])
+        along = np.concatenate(([0], np.cumsum(np.linalg.norm(np.diff(spots, axis=0), axis=1))))
+        apart = np.linalg.norm(spots[:, None] - spots[None], axis=2)
+        # On a bend of radius width / 2, points half a turn apart are exactly one width apart.
+        near = apart[np.abs(along[:, None] - along[None]) >= math.pi / 2 * width]
+        if near.size and near.min() < width:
+            raise CadError(
+                "invalid_bead",
+                f"The line comes within {near.min():.2f} mm of itself, less than the width of "
+                f"{width:g} mm. Make the width smaller or the bend wider",
+            )
+        for edge in self.edges:
+            curve = BRepAdaptor_Curve(edge.wrapped)
+            for at in np.linspace(curve.FirstParameter(), curve.LastParameter(), 200):
+                point, first, second = gp_Pnt(), gp_Vec(), gp_Vec()
+                curve.D2(float(at), point, first, second)
+                bend = first.Crossed(second).Magnitude() / first.Magnitude() ** 3
+                if bend * width / 2 > 0.98:
+                    raise CadError(
+                        "invalid_bead",
+                        f"The line bends with a radius of {1 / bend:.2f} mm; a width of "
+                        f"{width:g} mm needs more than {width / 2 / 0.98:.2f} mm",
+                    )
+
+    def area(self, width: float) -> float:
+        return self.length * width + math.pi / 4 * width * width
+
+    def outline(self, width: float) -> list:
+        """The sides and round ends, in order, each as a function of a share from 0 to 1."""
+        half = width / 2
+
+        def side(edge, way):
+            def at(share):
+                share = share if way > 0 else 1 - share
+                forward = edge.tangent_at(share)
+                return edge.position_at(share) + Vector(forward.Y, -forward.X) * half * way
+
+            return at
+
+        def end(point, forward):
+            right = Vector(forward.Y, -forward.X)
+
+            def at(share):
+                turn = math.pi * share
+                return point + (right * math.cos(turn) + forward * math.sin(turn)) * half
+
+            return at
+
+        first, last = self.edges[0], self.edges[-1]
+        return [
+            *(side(edge, 1) for edge in self.edges),
+            end(last.position_at(1), last.tangent_at(1)),
+            *(side(edge, -1) for edge in reversed(self.edges)),
+            end(first.position_at(0), first.tangent_at(0) * -1),
+        ]
+
+
+def _bead_skin(body: Solid, plane: Plane, spots: list[Vector]) -> tuple[Face, float]:
+    """The one smooth face below all these places, and the part's smallest thickness there."""
+    rays = IntCurvesFace_ShapeIntersector()
+    rays.Load(body.wrapped, 1e-7)
+    skin, thinnest = None, math.inf
+    for spot in spots:
+        wall = _first_wall(rays, plane.from_local_coords(spot), plane.z_dir)
+        if wall is None:
+            raise CadError(
+                "invalid_bead",
+                f"At ({spot.X:.2f}, {spot.Y:.2f}) of the line's plane the bead reaches past the "
+                "edge of the part. Make the line shorter or the width smaller",
+            )
+        thinnest = min(thinnest, wall[1] - wall[0])
+        hits = range(1, rays.NbPnt() + 1)
+        first = min(hits, key=rays.WParameter)
+        face = Face(rays.Face(first))
+        if skin is not None and not face.is_same(skin):
+            raise CadError(
+                "invalid_bead",
+                f"At ({spot.X:.2f}, {spot.Y:.2f}) of the line's plane the bead crosses an edge of "
+                "the skin. Move it, or give a crease a radius with `corner` in the loft",
+            )
+        skin = face
+    return skin, thinnest
+
+
+def _bead_cap(skin: Face, plane: Plane, outline: list, shift: float) -> tuple[Face, list[Edge]]:
+    """The skin moved straight in by shift and trimmed to the outline, and its edges in order."""
+    moved = skin.moved(Location(plane.z_dir * shift))
+    rays, inward = IntCurvesFace_ShapeIntersector(), plane.z_dir
+    rays.Load(moved.wrapped, 1e-9)
+
+    def drop(spot: Vector) -> Vector:
+        wall = _first_wall(rays, plane.from_local_coords(spot), inward)
+        if wall is None:
+            raise CadError("invalid_bead", "The bead reaches past the edge of the skin")
+        return plane.from_local_coords(spot) + inward * wall[0]
+
+    # Neighbouring edges must start and end at the very same points.
+    corners = [drop(at(0)) for at in outline]
+    edges = []
+    for index, at in enumerate(outline):
+        for count in BEAD_POINTS:
+            shares = [i / (count - 1) for i in range(count)]
+            points = [corners[index], *(drop(at(s)) for s in shares[1:-1])]
+            points.append(corners[(index + 1) % len(corners)])
+            edge = Edge.make_spline(points, parameters=shares)
+            curve = BRepAdaptor_Curve(edge.wrapped)
+            middles = [(i + 0.5) / (count - 1) for i in range(count - 1)]
+            worst = max((Vector(*_xyz(curve.Value(s))) - drop(at(s))).length for s in middles)
+            if worst <= BEAD_DEVIATION_MM:
+                break
+        if worst > BEAD_LARGEST_DEVIATION_MM:
+            raise CadError("too_complex", f"An edge of the bead is off the skin by {worst:.4f} mm")
+        edges.append(edge)
+    builder, joined = BRepBuilderAPI_MakeWire(), []
+    for edge in edges:
+        builder.Add(edge.wrapped)
+        joined.append(Edge(builder.Edge()))
+    face = BRepBuilderAPI_MakeFace(BRep_Tool.Surface_s(moved.wrapped), builder.Wire(), True)
+    fix = ShapeFix_Face(face.Face())
+    fix.Perform()
+    fix.FixOrientation()
+    return Face(fix.Face()), joined
+
+
+def _bead_tool(near: tuple, top: tuple) -> tuple[Solid, list[Face]]:
+    """A closed solid from two caps and the straight walls between their edges."""
+    walls = []
+    for one, other in zip(near[1], top[1], strict=True):
+        walls.append(Face(BRepFill.Face_s(one.wrapped, other.wrapped)))
+    sewing = BRepBuilderAPI_Sewing(ALONG_MM)
+    for face in (near[0], top[0], *walls):
+        sewing.Add(face.wrapped)
+    sewing.Perform()
+    shells = Shape.cast(sewing.SewedShape()).shells()
+    if sewing.NbFreeEdges() or len(shells) != 1:
+        raise CadError("invalid_bead", "The walls of the bead do not close")
+    solid = BRepBuilderAPI_MakeSolid(shells[0].wrapped).Solid()
+    BRepLib.OrientClosedSolid_s(solid)
+    return Solid(solid), walls
+
+
+def _bead(step, solids: list[Solid], notes: dict) -> list[Solid]:
+    """Add or take away what lies between the skin and a copy of it, moved straight out or in.
+
+    The tool ends in two copies of the skin, one on each side of it, so its walls follow the skin
+    and no face of the tool lies in the skin.
+    """
+    if len(solids) != 1:
+        raise CadError("invalid_target", "A bead needs a target with exactly one solid")
+    body, plane = solids[0], Plane(location(step.placement))
+    lean = 1 / math.tan(step.wall_angle_rad) if step.wall_angle_rad < math.pi / 2 - 1e-9 else 0.0
+    top_width = step.width - 2 * lean * step.height
+    if top_width < BEAD_MIN_TOP_MM:
+        raise CadError(
+            "invalid_bead",
+            f"The leaning walls meet below the top. With this wall angle, {step.height:g} mm of "
+            f"height needs a width of more than {2 * lean * step.height + BEAD_MIN_TOP_MM:.2f} mm, "
+            f"or this width a height of less than "
+            f"{(step.width - BEAD_MIN_TOP_MM) / 2 / lean if lean else 0:.2f} mm",
+        )
+    centre = _Centre(step.line)
+    reach = min(BEAD_REACH_MM, step.height / 2)
+    centre.check_width(step.width + 2 * lean * reach)
+
+    def spots(width):
+        return [at(i / 24) for at in centre.outline(width) for i in range(24)]
+
+    inside = [edge.position_at(i / 24) for edge in centre.edges for i in range(25)]
+    skin, thinnest = _bead_skin(body, plane, [*inside, *spots(step.width + 2 * lean * reach)])
+    if step.direction == "in" and thinnest <= step.height:
+        raise CadError(
+            "invalid_bead",
+            f"The bead is {step.height:g} mm deep, but the part only {thinnest:.2f} mm there. "
+            "Make the height smaller",
+        )
+    reach = min(reach, thinnest / 2)
+    way = 1 if step.direction == "in" else -1
+    near = _bead_cap(skin, plane, centre.outline(step.width + 2 * lean * reach), -way * reach)
+    top = _bead_cap(skin, plane, centre.outline(top_width), way * step.height)
+    tool, walls = _bead_tool(near, top)
+    if not tool.is_valid:
+        raise CadError("invalid_bead", "The bead's own shape is not valid")
+    # The tool is small, so its volume is exact enough to show a wall in the wrong place.
+    wide, tall = step.width + 2 * lean * reach, step.height + reach
+    middle = centre.area((wide + top_width) / 2)
+    expected = tall / 6 * (centre.area(wide) + 4 * middle + centre.area(top_width))
+    if abs(_volume([tool]) / expected - 1) > BEAD_VOLUME_RELATIVE:
+        raise CadError(
+            "boolean_mismatch",
+            f"The bead's own shape has {_volume([tool]):.3f} mm3; expected {expected:.3f} mm3",
+        )
+    kind = "cut" if way > 0 else "union"
+    result = _combine(kind, [body], [tool])
+    _check_boolean(kind, [body], [tool], result)
+    if len(result) != 1:
+        raise CadError("invalid_bead", "The bead would cut the part into pieces")
+    _check_depth(plane, body, tool, way * step.height, result[0], "bead")
+    sides, ground = Compound(walls), _skin([body])
+
+    def lines(solid, other):
+        return [e for e in solid.edges() if _runs_along(e, sides) and _runs_along(e, other)]
+
+    if not (_closed_line(lines(result[0], ground)) and _closed_line(lines(result[0], top[0]))):
+        raise CadError("invalid_bead", "The bead has no closed line at the skin and at its top")
+    slant = _slant([top[0]], plane.z_dir)
+    notes["beads"].append(
+        {
+            "step": step.id,
+            "direction": step.direction,
+            "height_mm": step.height,
+            "top_width_mm": top_width,
+            "steepest_slant_rad": slant,
+        }
+    )
+    # A round takes radius * tan(angle / 2) of the wall, and as much of the top or the skin.
+    share = math.tan(min(step.wall_angle_rad + slant, 0.9 * math.pi) / 2)
+    wall = step.height / math.sin(step.wall_angle_rad)
+    advice = (
+        f"On this skin both radii together should stay below {wall / share:.2f} mm, "
+        f"and top_radius below {top_width / 2 / share:.2f} mm"
+    )
+    for name, radius, other in (
+        ("top_radius", step.top_radius, top[0]),
+        ("skin_radius", step.skin_radius, ground),
+    ):
+        if radius is None:
+            continue
+        try:
+            result, sharpest = _round_edges(radius, result[0], lines(result[0], other))
+        except CadError as error:
+            raise CadError(error.code, f"{error.message}. {advice}") from error
+        except Exception as error:
+            raise CadError(
+                "invalid_bead", f"A {name} of {radius:g} mm does not fit the bead. {advice}"
+            ) from error
+        _note_rounds(notes, step, radius, sharpest)
+        if not _keeps_walls(result[0], sides, walls):
+            raise CadError("invalid_bead", f"The {name} leaves nothing of a wall. {advice}")
+    return result
+
+
+def _treat_edges(step, bodies, notes: dict) -> list[Solid]:
+    solids = bodies[step.target]
     if len(solids) != 1:
         raise CadError("invalid_target", f"A {step.op} needs a target with exactly one solid")
     rule, chosen, slack = step.edges, [], 1e-4
@@ -631,23 +1679,30 @@ def _treat_edges(step, solids: list[Solid]) -> list[Solid]:
             v <= b + slack for b, v in zip(rule.maximum_mm, high, strict=True)
         ):
             chosen.append(edge)
+    for name in rule.on or ():
+        skin = _skin(bodies[name])
+        chosen = [edge for edge in chosen if _runs_along(edge, skin)]
     if len(chosen) != rule.expected_count:
         raise CadError(
             "edge_selection", f"Selected {len(chosen)} edges; expected {rule.expected_count}"
         )
     body = solids[0]
     if step.op == "fillet":
-        return list(body.fillet(step.size, chosen).solids())
+        result, sharpest = _round_edges(step.size, body, chosen)
+        _note_rounds(notes, step, step.size, sharpest)
+        return result
     return list(body.chamfer(step.size, None, chosen).solids())
 
 
-def _evaluate(step, bodies) -> list[Solid]:
+def _evaluate(step, bodies, notes: dict) -> list[Solid]:
     if step.op == "extrude":
         placed = location(step.placement)
         face = profile_face(step.profile).moved(placed)
         return [Solid.extrude(face, Plane(placed).z_dir * step.distance)]
     if step.op == "revolve":
         return [_revolve(step)]
+    if step.op == "loft" and has_corner(step.sections[0].profile):
+        return [_creased_loft(step, notes)]
     if step.op == "loft":
         wires = [
             profile_face(s.profile).outer_wire().moved(location(s.placement)) for s in step.sections
@@ -658,7 +1713,11 @@ def _evaluate(step, bodies) -> list[Solid]:
     if step.op in ("union", "cut", "intersect"):
         return _boolean(step, bodies)
     if step.op in ("fillet", "chamfer"):
-        return _treat_edges(step, bodies[step.target])
+        return _treat_edges(step, bodies, notes)
+    if step.op == "recess":
+        return _recess(step, bodies[step.target], notes)
+    if step.op == "bead":
+        return _bead(step, bodies[step.target], notes)
     if step.op == "place":
         return [s.moved(location(step.transform)) for s in bodies[step.target]]
     axis = Axis(step.axis.origin, step.axis.direction)
@@ -681,18 +1740,22 @@ def check_solids(solids: list[Solid], checked: list[Solid] = ()):
         raise CadError("too_complex", f"The step has {faces} faces; the limit is {MAX_FACES}")
     if any(not s.is_valid for s in solids):
         raise CadError("invalid_solid", "The kernel reports an invalid solid")
-    if any(_solid_volume(s) < MIN_VOLUME_MM3 for s in solids):
+    # Only the sign matters here, so the quick volume is enough.
+    if any(s.volume < MIN_VOLUME_MM3 for s in solids):
         raise CadError("invalid_solid", "The step has a solid with no positive volume")
     # is_valid accepts some self-intersecting sweeps, so run the Boolean argument checker too.
     if not _is_clean(solids, checked):
         raise CadError("self_intersection", "The solid intersects itself or another solid")
 
 
-def evaluate(recipe: Recipe) -> list[Solid]:
+def evaluate(recipe: Recipe, notes: dict | None = None) -> list[Solid]:
+    """The solids of the last step. notes collects what the report lists for single steps."""
+    notes = {} if notes is None else notes
+    notes.update(rounds=[], recesses=[], creases=[], beads=[])
     bodies: dict[str, list[Solid]] = {}
     for step in recipe.steps:
         try:
-            solids = _evaluate(step, bodies)
+            solids = _evaluate(step, bodies, notes)
             # The last step gets the full check; it is the slow part of a large body.
             last = step is recipe.steps[-1]
             check_solids(solids, () if last else bodies.get(getattr(step, "target", None), ()))
@@ -935,7 +1998,8 @@ def _kernel_version() -> str:
 
 
 def build(recipe: Recipe, output: Path) -> dict:
-    solids = evaluate(recipe)
+    notes: dict = {}
+    solids = evaluate(recipe, notes)
     shape = solids[0] if len(solids) == 1 else Compound(solids)
     shape.label = recipe.slug
     source = measure(shape)
@@ -970,5 +2034,6 @@ def build(recipe: Recipe, output: Path) -> dict:
         "build123d": version("build123d"),
         "kernel": _kernel_version(),
         "measured": source,
+        **notes,
         "artifacts": artifacts,
     }

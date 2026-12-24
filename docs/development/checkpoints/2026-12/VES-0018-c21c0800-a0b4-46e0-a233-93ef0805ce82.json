@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0018",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "PR 127 is merged into claude/cad/parent as 86e896eb3b061ee8179fb90cb501a4119f738c3b.",
+    "Adds raised ridges (bead) and closed smooth outlines, and corrects volumes, areas and centres of mass of parts with spline outlines."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 10b36164fbd31163e631441fc9fca74c58793952",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "A lost piece below 1 percent of the area is not yet noticed by the measuring check (K127-5)."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "c21c0800-a0b4-46e0-a233-93ef0805ce82",
+  "timestamp_utc": "2026-12-23T22:35:55.512791+00:00",
+  "branch": "claude/cad/parent",
+  "source_sha": "86e896eb3b061ee8179fb90cb501a4119f738c3b",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

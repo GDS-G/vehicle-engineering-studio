@@ -16,6 +16,7 @@ import json
 import math
 from pathlib import Path
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import Field, ValidationError, model_validator
 
@@ -64,6 +65,7 @@ POINTS = {
     "a_pillar_base": "Outer foot of the A-pillar",
     "a_pillar_top": "A-pillar at the roof",
     "roof_peak": "Highest point of the roof",
+    "backlight_base": "Lower edge of the rear window on the centre plane",
     "rear_closure_hinge": "Hinge of the trunk lid, hatch or tailgate",
     "front_door_front": "Front edge of the front door",
     "front_door_rear": "Rear edge of the front door",
@@ -187,7 +189,8 @@ class Outline(Sourced, Tracing):
     - silhouette in the side view: closed, on the centre plane;
     - silhouette in the plan view: half width along the vehicle, front to rear, from y = 0 up;
     - section in the front or rear view: half width from bottom to top at station x;
-    - opening: closed, cuts through the body;
+    - opening: closed, cuts through the body; in the plan view it opens the engine bay or trunk
+      from above. It may cross the centre plane, or end on it and stand for both halves;
     - panel: an edge between panels, lies on the body and does not cut it.
     """
 
@@ -196,13 +199,20 @@ class Outline(Sourced, Tracing):
     drawing: Slug | None = None  # One of the blueprint's drawings.
     closed: bool
     x: Coordinate | None = None  # Station of a section.
+    depth: Positive | None = (
+        None  # Of an opening seen from above, below the lowest place of its rim.
+    )
     # Points where the drawing has a sharp corner. None: corners are found from the bend angle.
     corners: Annotated[list[Annotated[int, Field(ge=0)]], Field(max_length=200)] | None = None
+    # The project's outline that this one was taken from.
+    outline_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     points: Annotated[list[tuple[Coordinate, Coordinate]], Field(min_length=2, max_length=5000)]
 
     @model_validator(mode="after")
     def check(self):
         self._check_reason(False)
+        if self.depth is not None and (self.use, self.view) != ("opening", "plan"):
+            raise ValueError("Only an opening in the plan view has a depth")
         if self.corners and max(self.corners) >= len(self.points):
             raise ValueError("A corner names a point that does not exist")
         check_line(self.view, self.use, self.closed, self.x, self.points)
@@ -431,7 +441,10 @@ def find_conflicts(blueprint: Blueprint) -> list[Conflict]:
             )
     # Views that disagree are reported and never averaged.
     drawn = drawn_sizes(blueprint)
+    known = {c.subject for c in blueprint.conflicts}
     for name, dimension in (("length", "length"), ("width", "body_width"), ("height", "height")):
+        if name in known:
+            continue  # Already named, with both sizes.
         given = {k: getattr(d, name) for k, d in blueprint.drawings.items() if getattr(d, name)}
         if size(dimension):
             given["the blueprint"] = size(dimension)

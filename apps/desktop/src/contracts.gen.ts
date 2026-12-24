@@ -1,4 +1,4 @@
-// Generated from contracts/foundation-v1.json, schema 1.4. Do not edit.
+// Generated from contracts/foundation-v1.json, schema 1.5. Do not edit.
 // Run `npm run types` after a contract change.
 
 export interface Contracts {
@@ -9,6 +9,8 @@ export interface Contracts {
   CheckpointArgs: CheckpointArgs;
   Command: Command;
   CommandResult: CommandResult;
+  ConcernPicture: ConcernPicture;
+  ConcernValue: ConcernValue;
   CreateProject: CreateProject;
   Finding: Finding;
   GenerationGraph: GenerationGraph;
@@ -18,6 +20,7 @@ export interface Contracts {
   Job: Job;
   JobArtifact: JobArtifact;
   JobError: JobError;
+  JobProgress: JobProgress;
   JobRequest: JobRequest;
   Joint: Joint;
   JointRef: JointRef;
@@ -39,6 +42,9 @@ export interface Contracts {
   SocketRef: SocketRef;
   SourceArtifact: SourceArtifact;
   Transform: Transform;
+  VehicleCheck: VehicleCheck;
+  VehicleConcern: VehicleConcern;
+  VehicleItem: VehicleItem;
   VehicleSpec: VehicleSpec;
 }
 export interface Artifact {
@@ -257,7 +263,7 @@ export interface Command {
     | "define_outline"
     | "remove_outline";
   project_id: string;
-  schema_version?: "1.0" | "1.1" | "1.2" | "1.3" | "1.4";
+  schema_version?: "1.0" | "1.1" | "1.2" | "1.3" | "1.4" | "1.5";
 }
 export interface VehicleSpec {
   body_type?: ("three_box" | "two_box" | "van" | "pickup") | null;
@@ -272,6 +278,8 @@ export interface VehicleSpec {
   rear_track_mm?: number | null;
   rim_diameter_in?: number | null;
   track_mm?: number | null;
+  tyre_diameter_mm?: number | null;
+  tyre_width_mm?: number | null;
   unknown_reasons: {
     [k: string]: string;
   };
@@ -313,7 +321,7 @@ export interface GraphNode {
     [k: string]: boolean | number | string | null;
   };
   /**
-   * @maxItems 12
+   * @maxItems 14
    */
   spec_fields?: (
     | "length_mm"
@@ -328,6 +336,8 @@ export interface GraphNode {
     | "rear_track_mm"
     | "construction"
     | "body_type"
+    | "tyre_diameter_mm"
+    | "tyre_width_mm"
   )[];
 }
 export interface NodeRef {
@@ -408,7 +418,7 @@ export interface Snapshot {
   outlines?: Outline[] | null;
   project_id: string;
   revision: number;
-  schema_version?: "1.0" | "1.1" | "1.2" | "1.3" | "1.4";
+  schema_version?: "1.0" | "1.1" | "1.2" | "1.3" | "1.4" | "1.5";
   status?: "draft";
   vehicle_spec?: VehicleSpec | null;
 }
@@ -417,6 +427,17 @@ export interface GenerationGraph {
    * @maxItems 4096
    */
   nodes?: GraphNode[];
+}
+/**
+ * The drawing that a concern is about. box_px is left, top, right and bottom in it.
+ */
+export interface ConcernPicture {
+  box_px?: [number, number, number, number] | null;
+  sha256: string;
+}
+export interface ConcernValue {
+  amount: number;
+  unit: string;
 }
 export interface CreateProject {
   creation_key: string;
@@ -448,12 +469,16 @@ export interface GraphStatus {
 }
 /**
  * succeeded, failed and cancelled are final. new_revision is set only if a job committed.
+ *
+ * checks is only there for a finished job that checks what it built. Nothing but pass is passed.
+ * progress is only there while a job runs that reports it.
  */
 export interface Job {
   artifacts?: JobArtifact[];
   attempts: number;
   base_revision: number;
   cancel_requested: boolean;
+  checks?: ("pass" | "incomplete" | "fail") | null;
   created_at: string;
   error?: JobError | null;
   finished_at?: string | null;
@@ -466,6 +491,7 @@ export interface Job {
   params: {
     [k: string]: unknown;
   };
+  progress?: JobProgress | null;
   project_id: string;
   replayed?: boolean;
   report?: {
@@ -483,6 +509,14 @@ export interface JobArtifact {
 export interface JobError {
   code: string;
   message: string;
+}
+/**
+ * What a running job does now. done of total steps are finished; steps differ in length.
+ */
+export interface JobProgress {
+  done: number;
+  step: string;
+  total: number;
 }
 /**
  * Queue one allowlisted job. A retry with the same key and input returns the same job.
@@ -522,4 +556,54 @@ export interface RevisionSummary {
   created_at: string | null;
   operation: string | null;
   revision: number;
+}
+/**
+ * What a vehicle build of one revision would lack or assume, without building anything.
+ *
+ * complete is false for the quick answer: planning can find more, above all assumptions.
+ * missing means not given. Only buildable says whether a build can start.
+ */
+export interface VehicleCheck {
+  assumptions?: VehicleItem[];
+  buildable: boolean;
+  complete: boolean;
+  conflicts?: VehicleItem[];
+  left_out?: VehicleItem[];
+  missing?: VehicleItem[];
+  revision: number;
+  unsuitable_folder?: string | null;
+}
+/**
+ * One thing a vehicle build lacks, assumes or finds. The sentence is ready to show.
+ */
+export interface VehicleItem {
+  code: string;
+  field?: string | null;
+  part?: string | null;
+  sentence: string;
+}
+/**
+ * An entry of "concerns" in the report of a vehicle build, for a person to look at.
+ *
+ * unclear is a place that was built with an assumption, design a flaw of the design itself.
+ * A concern never changes checks. box_mm has the lowest and then the highest x, y and z in the
+ * project frame of ADR-002.
+ */
+export interface VehicleConcern {
+  assumed?: string | null;
+  box_mm?: [number, number, number, number, number, number] | null;
+  camera?: {
+    [k: string]: unknown;
+  } | null;
+  code: string;
+  field?: string | null;
+  id: string;
+  kind: "unclear" | "design";
+  part?: string | null;
+  picture?: ConcernPicture | null;
+  settle?: string | null;
+  title: string;
+  unclear?: string | null;
+  value?: ConcernValue | null;
+  view?: ("side" | "plan" | "front" | "rear") | null;
 }

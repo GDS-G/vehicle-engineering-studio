@@ -5,7 +5,7 @@ import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import type { AssemblyData, Instance } from './api';
-import { PLANES, raise, toPlane, type Drawing, type FixedView, type Point } from './drawing';
+import { PLANES, raise, toPlane, type Drawing, type FixedView, type Frame, type Point } from './drawing';
 import { SHARP, shapeOf, type Shape, type Shapes } from './exported';
 import { localMatrix, partOf, worldMatrices, type Vec3 } from './model';
 
@@ -318,7 +318,15 @@ export class StudioScene {
         box.expandByPoint(new THREE.Vector3(...raise(view, toPlane(sheet, corner as Point))));
       }
     }
-    if (box.isEmpty()) return;
+    if (!box.isEmpty()) this.frame(box);
+  }
+
+  /** Frame a place, given by two corners. */
+  show(corners: number[]) {
+    this.frame(new THREE.Box3().setFromArray(corners).expandByScalar(150));
+  }
+
+  private frame(box: THREE.Box3) {
     const center = box.getCenter(new THREE.Vector3());
     const half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
     const direction = this.camera.position.clone().sub(this.controls.target).normalize();
@@ -796,6 +804,36 @@ export class StudioScene {
     // Remove the explode offset, so distances are always those of the assembled vehicle.
     const assembled = point.clone().sub(offset).toArray() as Vec3;
     return { instanceId: found.id, point: assembled, snapped: nearest < 12 };
+  }
+
+  /** Draw a part of a fixed view into another canvas: all parts as assembled, and nothing else. */
+  picture(view: FixedView, { low, high }: Frame, into: HTMLCanvasElement) {
+    const [wide, tall] = [high[0] - low[0], high[1] - low[1]];
+    const camera = new THREE.OrthographicCamera(-wide / 2, wide / 2, tall / 2, -tall / 2, -50_000, 50_000);
+    camera.up.set(0, 0, 1);
+    camera.position.set(...raise(view, [(low[0] + high[0]) / 2, (low[1] + high[1]) / 2]));
+    camera.lookAt(camera.position.clone().sub(new THREE.Vector3(...DIRECTION[view])));
+    const parts = new Set<THREE.Object3D>([...this.solids.values()].map(({ mesh }) => mesh));
+    const others = this.scene.children.filter((o) => o.visible && !parts.has(o) && !(o as THREE.Light).isLight);
+    for (const other of others) other.visible = false;
+    for (const { mesh, offset } of this.solids.values()) {
+      const at = new THREE.Vector3().setFromMatrixPosition(mesh.matrix).sub(offset);
+      mesh.matrix.setPosition(at);
+      mesh.updateMatrixWorld(true);
+      mesh.visible = true;
+    }
+    // The window's own canvas is borrowed and drawn again before the browser can show it.
+    try {
+      this.renderer.setSize(into.width, into.height, false);
+      this.renderer.clear();
+      this.renderer.render(this.scene, camera);
+      into.getContext('2d')!.drawImage(this.canvas, 0, 0, into.width, into.height);
+    } finally {
+      for (const other of others) other.visible = true;
+      this.place();
+      this.renderer.setSize(this.size.width, this.size.height, false);
+      this.render();
+    }
   }
 
   private render() {

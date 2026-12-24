@@ -19,9 +19,11 @@ from ves.contracts import (
     ProjectSummary,
     RevisionSummary,
     Snapshot,
+    VehicleCheck,
 )
 from ves.jobs import JobRunner, JobService
 from ves.service import ProjectService, default_folder
+from ves.vehicle_job import vehicle_check
 
 
 def create_server(root: Path | None = None) -> FastMCP:
@@ -77,8 +79,9 @@ def create_server(root: Path | None = None) -> FastMCP:
 
         Needs the base revision and a unique replay key. Units are mm, kg and rad. Assembly
         operations need schema_version 1.1; graph and rollback need 1.2; outlines need 1.3;
-        construction, body type, separate tracks and a rounded length need 1.4. Rollback restores
-        an earlier design as a new revision and keeps all history.
+        construction, body type, separate tracks and a rounded length need 1.4; tyre
+        sizes, and sizes that do not fit together, need 1.5. Rollback restores an earlier design
+        as a new revision and keeps all history.
 
         Rejects stale writes. No vehicle generation, source upload, approval or shell access.
         """
@@ -96,6 +99,16 @@ def create_server(root: Path | None = None) -> FastMCP:
     def get_graph_status(project_id: str, revision: int | None = None) -> GraphStatus:
         """List generation graph nodes and which are dirty, both in build order."""
         return service.graph_status(UUID(project_id), revision)
+
+    @server.tool()
+    def check_vehicle(
+        project_id: str, revision: int | None = None, plan: bool = False
+    ) -> VehicleCheck:
+        """What a vehicle build of a saved revision would lack or assume, without building it.
+
+        The quick answer is not complete. plan=true finds more and takes seconds.
+        """
+        return vehicle_check(service, UUID(project_id), revision, plan)
 
     @server.tool()
     def submit_job(request: JobRequest) -> Job:
