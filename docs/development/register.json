@@ -1675,7 +1675,9 @@
         "apps/desktop/src/ProjectBrowser.tsx",
         "apps/desktop/src/kept.ts",
         "apps/desktop/src/kept.test.ts",
-        "apps/desktop/src/Settings.tsx"
+        "apps/desktop/src/Settings.tsx",
+        "apps/desktop/src/BuildRules.tsx",
+        "apps/desktop/src/RulesReport.tsx"
       ],
       "protected_paths": [
         "uv.lock",
