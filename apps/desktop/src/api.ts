@@ -12,6 +12,8 @@ import type {
   InstanceRef,
   Job,
   JobRequest,
+  KeptFilesDeleted,
+  KeptFilesList,
   Joint,
   JointRef,
   Mate,
@@ -73,7 +75,9 @@ export class ApiError extends Error {
   }
 }
 
-async function send(method: 'GET' | 'POST', path: string, body?: unknown) {
+type Method = 'GET' | 'POST' | 'DELETE';
+
+async function send(method: Method, path: string, body?: unknown) {
   // A string is JSON text already.
   const payload = body === undefined || typeof body === 'string' ? body : JSON.stringify(body);
   if (isTauri()) {
@@ -101,7 +105,7 @@ function readable(body: string) {
   }
 }
 
-async function request<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+async function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
   let answer;
   try {
     answer = await send(method, path, body);
@@ -204,6 +208,9 @@ export const api = {
   capabilities: () => request<{ job_types: JobType[] }>('GET', '/v1/capabilities'),
   /** body comes from jobBody. Resend it unchanged if the outcome is unknown. */
   startJob: (id: string, body: string) => request<JobData>('POST', `/v1/projects/${id}/jobs`, body),
+  /** What ended jobs of all projects left on the disk, newest first. */
+  keptFiles: () => request<KeptFilesList>('GET', '/v1/kept-files'),
+  deleteKeptFiles: (jobId: string) => request<KeptFilesDeleted>('DELETE', `/v1/jobs/${jobId}/kept-files`),
   cancelJob: (jobId: string) => request<JobData>('POST', `/v1/jobs/${jobId}/cancel`),
   submit: (command: Command) =>
     request<{ new_revision: CommandResult['new_revision'] }>('POST', `/v1/projects/${command.project_id}/commands`, command),

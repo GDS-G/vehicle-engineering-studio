@@ -344,6 +344,16 @@ Linux also needs `webkit2gtk-driver`, a display or `xvfb-run`, and
 which lets any program on the computer control its window. Use it only for this test.
 It is in `src-tauri/target/window-test`, apart from the normal build.
 
+## Files left by failed jobs
+
+A job that failed keeps its request, its log and what it had made so far, so that the cause can be found. The request
+can hold a copy of the project. The start page shows below the projects how many jobs left files and how much space
+they take, for all projects together. If there are none, it shows nothing.
+
+Open the line to see each job with its revision, its time and the reason. **Delete** and **Delete all shown** ask once
+and name the size. The files cannot be brought back; the job stays in the history. Only entries that you saw are
+deleted. A file that another program still holds open is marked **In use** and goes when the studio starts again.
+
 ## Current limits
 
 - The start page has no project dates, because the API does not return them. Projects cannot be renamed
