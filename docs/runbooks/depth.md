@@ -271,7 +271,7 @@ than about 5 % of the full brightness, or lies within 4 pixels of a strong one, 
 
 If the tool still takes the wrong one, say it yourself: `"edge": "at_mark"` on a closed step keeps the outline on the edge
 nearest to the mark, however faint it is and also against white paper. The mark must then lie within about 2 pixels
-of that edge. Without the field, `"strongest"`, the strong edge wins when a rough mark lies between two.
+of that edge. If the outline still ends more than 3 pixels from a marked point, `swerves` says so. Without the field, `"strongest"`, the strong edge wins when a rough mark lies between two.
 
 **Round corners.** If a mark cuts one, the outline follows the edge round it, from where the line still lies on the edge. One point
 in the middle of each corner is still safer. `hidden` lists stretches where the picture shows no edge

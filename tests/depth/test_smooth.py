@@ -299,3 +299,42 @@ def test_every_stretch_beside_a_second_edge_has_its_own_entry():
     assert len(place.swerves) >= 2
     for swerve in place.swerves:
         assert swerve.farthest is not None
+
+
+@pytest.mark.parametrize("seed", [24, 30, 162, 176, 208, 258, 262])
+def test_following_a_corner_never_loses_the_rest_of_the_outline(seed):
+    """Finding G179-1: it went over to the seal, turned round and met the far end of the outline."""
+    rng = np.random.default_rng(seed)
+    radius = 106 if seed % 6 == 0 else rng.uniform(30, 110)
+    gap = rng.uniform(4, 8)
+    along, up = 220 - radius, 150 - radius
+    x, y = abs(COLUMNS - 280)[:420, :560] - along, abs(ROWS - 210)[:420, :560] - up
+    outside = np.hypot(np.maximum(x, 0), np.maximum(y, 0))
+    distance = radius - outside - np.minimum(np.maximum(x, y), 0)
+    shade = np.where(distance > 0, rng.choice([0.8, 0.25]), rng.uniform(0.4, 0.65))
+    shade[abs(distance + gap) < 1.2] = 0.05
+    picture = ndimage.gaussian_filter(shade, 1.0) + rng.normal(0, 0.008, shade.shape)
+    picture = np.clip(picture, 0, 1)
+    picture[:6] = picture[-6:] = 1
+    points = [(220, up), (along, 150), (-along, 150), (-220, up)]
+    points += [(-220, -up), (-along, -150), (along, -150), (220, -up)]
+    points = np.array(points) + (280, 210) + rng.normal(0, 1, (8, 2))
+    edges = Edges(picture)
+    snap = snap_outline(edges, points, 8)
+    ring = steady_ring(edges, snap.best or snap.others[0], points).points
+    for middle in ((280, 60), (280, 360), (60, 210), (500, 210)):  # All four sides are there.
+        assert np.hypot(*(ring - middle).T).min() < 12
+
+
+def test_an_outline_that_does_not_reach_the_mark_it_was_told_to_follow_is_named():
+    """Finding G179-2."""
+    distance = window(60)
+    points = marked(60) - 2
+    points = (350, 250) + (points - (350, 250)) * (HALF + 5) / HALF  # No edge is out there.
+    edges = Edges(ndimage.gaussian_filter(np.where(distance > 0, 0.3, 0.6), 1.0))
+    best = snap_outline(edges, points, 8).best
+    assert not steady_ring(edges, best, points).swerves
+    (swerve,) = steady_ring(edges, best, points, at_mark=True).swerves
+    farthest = -ndimage.map_coordinates(distance, points.T[::-1], order=1).min()
+    assert swerve.away == pytest.approx(farthest, abs=1)
+    assert not swerve.straightened

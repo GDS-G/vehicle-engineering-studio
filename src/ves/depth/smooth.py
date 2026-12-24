@@ -71,7 +71,22 @@ def steady_ring(edges: Edges, place: Place, marked: np.ndarray, at_mark: bool = 
         # The ends of a stretch once more, now that the directions across the line are right.
         moved = replace(to_mark(edges, moved, marked, THICK / 3, at_mark), swerves=moved.swerves)
     ring = moved.points
+    if at_mark:
+        moved = replace(moved, swerves=(*moved.swerves, *off_mark(ring, marked)))
     return replace(moved, hidden=tuple(ring[gap[[0, -1]]] for gap in unseen(edges, ring)))
+
+
+def off_mark(ring: np.ndarray, marked: np.ndarray) -> list[Swerve]:
+    """Where the outline does not run along the mark, although a person said that it should.
+
+    Only the marked points count: between two of them the mark may cut a corner.
+    """
+    away, at = spatial.cKDTree(ring).query(marked)
+    if away.max() <= THICK:
+        return []
+    k = int(away.argmax())
+    ends = ring[[at[k - 1], at[(k + 1) % len(at)]]]
+    return [Swerve(ends, float(away[k]), False, ring[at[k]])]
 
 
 def to_mark(
@@ -257,8 +272,13 @@ def round_corners(edges: Edges, ring: np.ndarray) -> np.ndarray:
 
 
 def followed(edges: Edges, line: np.ndarray, goal: np.ndarray, most: int):
-    """An edge followed on from a line until it meets another, and at which point of that."""
-    if len(line) < 8 or len(goal) < 2:
+    """An edge followed on from a line until it meets another, and at which point of that.
+
+    It has to meet it soon and in the same direction. Otherwise it went over to another edge and
+    turned round, and the outline would lose what lies between.
+    """
+    goal = goal[:most]
+    if len(line) < 8 or len(goal) < 8:
         return None
     tree, points = spatial.cKDTree(goal), list(line)
     offsets = np.arange(-2, 2.1, 0.25)
@@ -279,7 +299,8 @@ def followed(edges: Edges, line: np.ndarray, goal: np.ndarray, most: int):
         points.append(points[-1] + STEP * way + offsets[strength.argmax()] * across)
         away, at = tree.query(points[-1])
         if away < STEP and (len(points) > len(line) + 4):
-            return np.array(points[len(line) :]), int(at)
+            ahead = goal[min(at + 3, len(goal) - 1)] - goal[max(at - 3, 0)]
+            return (np.array(points[len(line) :]), int(at)) if late @ ahead > 0 else None
     return None
 
 
