@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 144 at a1ff6f9: pass once CI is green; G144-1, G144-2 and G144-3 closed. Its generator code equals e090a75, which was tested here.",
+    "PR 150 at 16cb3e8: pass once CI is green, no finding."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr144-review.md",
+    "docs/reviews/VES-0023-pr150-review.md"
+  ],
+  "tests": [
+    {
+      "command": "five full vehicle builds and loft skin-width against the planned widths at e090a75",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "vitest run and playwright test at f56f134, e2e/build.spec.ts at 16cb3e8",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "The generator test suite with CAD builds at ddde571 had not finished here.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the next pull requests that the lead names",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "9f6266cc-ba5b-4921-8f1e-a6acf909b957",
+  "timestamp_utc": "2026-12-24T02:28:13.773398+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "ff6fe97d25f8fd258b1e194297be34964d83936e",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
