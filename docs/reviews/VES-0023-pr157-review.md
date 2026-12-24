@@ -3,7 +3,7 @@
 Task VES-0023, independent Claude review. PR 157 (VES-0026), head `9350e0cc7933f0a5497a9c710a76f8c13d29b6bf`, base `claude/generators/parent`
 at `742be10`. The reviewer shares a model with the author. Owner acceptance is open. The car is invented.
 
-**Verdict: not passed** because of G157-1.
+**Verdict at the first head: not passed** because of G157-1. **At `2edcd76`: not passed** because of G157-5.
 
 **Findings**
 
@@ -24,3 +24,19 @@ at `742be10`. The reviewer shares a model with the author. Owner acceptance is o
 - 237 generator tests pass here. Two more cars were built.
 
 **Not covered:** real drawings.
+
+## Retest at `2edcd7630fac1bd4cf18dbe9f682d206a285570f`
+
+**Not passed** because of G157-5. G157-1 to G157-4 are closed.
+
+- **G157-5 (medium):** the bar is not left out completely. The cut ends 60 mm in front of the rear edge of the trunk at the centre plane, but that
+  edge is bowed and lies up to 104 mm further forward at the sides. A tongue of skin about 110 mm wide and up to 44 mm long stays on each side, open
+  in front and behind. The result is `pass`. The first head had it too; the first review missed it.
+- **G157-6 (low):** the height of the skin that is left out is measured at the centre. Below a sloping upper edge more is taken away at the sides:
+  more than 300 mm in one case, and 161 mm is named.
+
+**What held:** the opening that is narrow above, and the strip of lamps, keep the bar. Round corners, an arch, a notch and a hump in the upper edge
+give the right cut. A sensor hole or an outline off the body no longer takes the place of the windshield. A window drawn twice is compared in both
+directions: 20 mm further back is named as 26 mm, and the same line gives no concern. Two cars were built.
+
+**Not covered:** the generator tests had not finished here; CI runs them.
