@@ -249,7 +249,7 @@ laid there. Otherwise it was left as found. Compare both kinds with the picture.
 
 Each picture is stretched to the written sizes. If it was drawn too narrow, or its ends were read at the
 wrong edges, places along (X) or across (Y) the vehicle may be off, most of all far from the middle: a top view
-drawn 4 % too narrow by 28 mm at 0.7 m. The tool cannot tell which of the two it is, so it states the error.
+drawn 10 % too narrow by 50 mm at 0.5 m. The tool cannot tell which of the two it is, so it states the error.
 
 - `stretch_mm` of a surface of a step is part of its `error_mm`. For the outline of a step and for a ridge
   it stands apart, because it is no error of heights. A mark has `x_error_mm` and `y_error_mm`, and `x_view`
