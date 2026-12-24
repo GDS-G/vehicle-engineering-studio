@@ -1679,7 +1679,9 @@
         "apps/desktop/src/kept.test.ts",
         "apps/desktop/src/Settings.tsx",
         "apps/desktop/src/BuildRules.tsx",
-        "apps/desktop/src/RulesReport.tsx"
+        "apps/desktop/src/RulesReport.tsx",
+        "apps/desktop/scripts/native-smoke.mjs",
+        "apps/desktop/src-tauri/"
       ],
       "protected_paths": [
         "uv.lock",
@@ -1865,10 +1867,8 @@
         ".github/workflows/windows-package.yml",
         "tools/package/",
         "docs/runbooks/install.md",
-        "apps/desktop/src-tauri/",
         "apps/desktop/sidecar/",
         "apps/desktop/scripts/native-build.mjs",
-        "apps/desktop/scripts/native-smoke.mjs",
         "apps/desktop/scripts/window.mjs",
         "apps/desktop/scripts/package-smoke.mjs"
       ],
