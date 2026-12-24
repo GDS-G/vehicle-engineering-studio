@@ -178,3 +178,65 @@ def test_blunt_corners_are_no_swerves():
     place = fitted(np.where(distance > 0, 0.5, 0.7), corners + 2.0)
     assert np.percentile(off(place, distance), 95) < 1
     assert place.swerves == ()
+
+
+def lamp(faint, rim, gap=6, seed=0):
+    """An opening with a faint sloping edge, and a dark slot with a bright rim beside that edge."""
+    slope = (COLUMNS + ROWS - 510) / np.sqrt(2)  # Below 0 within the opening.
+    inside = np.minimum.reduce([COLUMNS - 80, ROWS - 70, 380 - COLUMNS, 260 - ROWS, -slope])
+    along = abs(COLUMNS - ROWS - 120) / np.sqrt(2) < 65
+    shade = np.where(inside > 0, 0.6 - faint, 0.6)
+    shade[(inside > 0) & (inside < 5) & ((ROWS < 90) | (COLUMNS < 100))] = 0.1  # Strong elsewhere.
+    shade[(slope < -gap) & (slope > -gap - 30) & along] = 0.15
+    if rim:
+        shade[(abs(slope + gap) < 1) & along] = 0.95
+    shade = ndimage.gaussian_filter(shade, 1.1)
+    shade += np.random.default_rng(seed).normal(0, 0.008, shade.shape)
+    points = [(81, 71), (230, 70), (379, 71), (381, 128), (340, 170), (300, 211), (251, 259)]
+    shade[:8] = shade[-8:] = 1  # Paper.
+    return Edges(shade), np.array([*points, (160, 261), (81, 259), (79, 160)], float), slope
+
+
+@pytest.mark.parametrize("faint", [0.08, 0.15, 0.25])
+@pytest.mark.parametrize("rim", [False, True])
+def test_a_faint_edge_at_the_mark_wins_over_a_strong_one_beside_it(faint, rim):
+    edges, points, slope = lamp(faint, rim)
+    found = steady_ring(edges, snap_outline(edges, points, 8).best, points)
+    away = ndimage.map_coordinates(slope, found.points.T[::-1], order=1)
+    there = (found.points.sum(axis=1) > 480) & (abs(found.points[:, 1] - 195) < 50)
+    assert abs(away[there]).max() < 2.5
+
+
+def test_a_note_says_where_the_line_was_farthest_away():
+    edges, points, slope = lamp(0.08, True)
+    found = steady_ring(edges, snap_outline(edges, points, 8).best, points)
+    note = max(found.swerves, key=lambda s: s.away)
+    assert note.straightened
+    away = abs(ndimage.map_coordinates(slope, note.farthest[::-1, None], order=1)[0])
+    assert away == pytest.approx(note.away, abs=1.5)
+
+
+def test_a_rough_mark_does_not_move_a_line_to_another_edge():
+    away = window(60)
+    shade = np.where(away > 0, 0.5, 0.7)
+    shade[abs(away - 6) < 1.5] = 0
+    found = fitted(shade, marked(60))
+    assert off(found, away).max() < 2.5
+
+
+@pytest.mark.parametrize("gap", [3.5, 4.5])
+@pytest.mark.parametrize("flange", [0.35, 0.8])
+def test_a_flange_at_a_rough_mark_does_not_win_over_a_white_opening(gap, flange):
+    # The painted edge wobbles, the flange beside it does not.
+    away = window(100)
+    wobble = 1.5 * np.sin(ROWS / 9) * (abs(ROWS - 250) < 60) * (COLUMNS > 400)
+    shade = np.where(away + wobble > 0, 1.0, 0.6)
+    shade[(abs(away + gap) < 1) & (COLUMNS > 400)] = flange
+    points = marked(100)
+    middle = np.array((350, 250))
+    right = points[:, 0] > 400
+    out = (points - middle) / np.hypot(*(points - middle).T)[:, None]
+    points[right] += (gap - 2) * out[right]
+    found = fitted(shade, points)
+    there = (abs(found.points[:, 1] - 250) < 100) & (found.points[:, 0] > 400)
+    assert off(found, away)[there].max() < 2.6

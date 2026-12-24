@@ -306,11 +306,37 @@ change of brightness farther out is taken as a sign of a seal. A finer edge filt
 edge of a window then drowned in the noise. Of 72 seals none was off by more than 3 pixels without a word, and the
 largest error went from 7.2 to 4.3 pixels. A seal all around cannot be told from a frame by the picture.
 
+A faint edge beside a far stronger one was still lost where a slot runs along the edge of a lamp. So the finished outline is
+compared with the mark once more, and every change of brightness counts the same there, whatever its size. Of 192
+invented lamps 151 are right instead of 31, and 41 are wrong but named.
+Without the condition that the outline turns to and fro less, rough marks that cut a curve drew good outlines
+onto seals. A first version also took a door opening off its white border, to the line of a flange beside it, because
+the mark was rough there. So the border of white paper stays, and a mark that lies between two edges chooses neither.
+
 A dark line all around outside a fainter edge drew the whole outline 6 to 8 pixels out, mostly without a word
 (finding D159-3). The search takes the stronger edge within reach, wherever the mark lies. Now a second edge is looked for
 on both sides, and the average distance to the mark decides between the two. The average is used because a mark
 is rough, but errs to both sides. The outline is named in any case. Of 144 invented cases none is wrong without
 a word; with the mark on the edge none is wrong, with a mark 3 pixels too far out about half still are.
+
+### Seams
+
+The owner wants one line for a seam, in the middle of what is drawn, and the drawn width apart from it. The edge search
+finds the two sides of a line, or its middle if it is thin, so it does not fit. A seam is therefore searched as a
+strip that is darker than both its sides, measured against the side more like it. A plain edge then gives
+nothing. The clearest path that runs on smoothly is taken, with a cost for the distance from the mark, and its middle is
+measured between the two places where half of the depth is gone.
+
+On invented seams 2 to 8 pixels wide the middle is right within 0.2 pixels nearly everywhere. Of 600 random cases with crossing
+lines, neighbours, paint texture and rough marks, 470 were right, 59 wrong but named, 4 wrong without a word, and 67
+were left open.
+
+A first version followed the other seam round where one ran into it at a slant (finding G173-1): 297 of 840 lines
+were more than 2 pixels off without a word. Now a line ends on another one that is seen on both sides of it, and none of them is.
+Where the other seam only begins there, 40 of 840 are still wrong without a word, by up to about 4 pixels. The
+edge of a strip was measured against the brightest place within 8 pixels, so that white paper drew it over (G173-2);
+now the surroundings end where the brightness stops rising. Tried and dropped: the check for dents of the closed outlines, which moved round corners by up to
+1.4 pixels and let shallow dents of 2 pixels pass.
 
 ### Surfaces that curve both ways
 

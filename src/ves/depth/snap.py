@@ -37,6 +37,7 @@ class Swerve:
     ends: np.ndarray  # Two points, (column, row).
     away: float  # Pixels.
     straightened: bool  # Laid back on the smooth course, because there is an edge there too.
+    farthest: np.ndarray | None = None  # The point (column, row) where `away` was measured.
 
 
 @dataclass(frozen=True)
@@ -481,7 +482,8 @@ def steady(edges: Edges, place: Place) -> Place:
         there = 0 < k < len(moves) - 1 and edges.at(grid[k], across).mean() >= LEAST_SUPPORT
         ends = np.column_stack([x, course(x)])[[run.start, run.stop - 1]]
         if away > edges.reported or not there:
-            swerves.append(Swerve(ends, away, bool(there)))
+            k = run.start + int(off[run].argmax())
+            swerves.append(Swerve(ends, away, bool(there), np.array([x[k], course(x[k])])))
         if there:
             y[run] = course(x[run])
     points = np.empty_like(place.points)

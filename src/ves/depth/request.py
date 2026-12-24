@@ -18,6 +18,7 @@ from .marked import find_all
 from .match import DepthError, find_points
 from .result import Concern, Decision, DepthPoints, Name, Size, Sizes, Suggestion
 from .ridges import Light, RidgeMark
+from .seams import SeamMark
 from .steps import StepMark
 from .tilt import StatedTilt
 from .views import FRAMES, View, grey
@@ -51,6 +52,7 @@ class Request(Contract):
     # Ridges and pressed beads, and where the light comes from in the pictures that show them.
     ridges: Annotated[list[RidgeMark], Field(max_length=300)] = []
     lights: Annotated[list[Light], Field(max_length=5)] = []
+    seams: Annotated[list[SeamMark], Field(max_length=300)] = []  # Between panels.
     stations: Annotated[list[Station], Field(max_length=50)] = []  # For all of these.
     # Side views that look slightly down or up. Marks that the front or rear view shows too give the
     # tilt without this; a stated one counts beside them.
@@ -58,7 +60,7 @@ class Request(Contract):
 
     @model_validator(mode="after")
     def check(self):
-        marked = self.marks or self.steps or self.ridges
+        marked = self.marks or self.steps or self.ridges or self.seams
         if self.stations and not marked:
             raise ValueError("Stations are used with marks only")
         if self.tilts and not marked:
@@ -132,10 +134,10 @@ def step_in_view(step: StepMark, pictures: list[PictureFile]) -> StepMark:
     return step.model_copy(update={"outline": shift(step.outline, step.view), "depths": depths})
 
 
-def ridge_in_view(ridge: RidgeMark, pictures: list[PictureFile]) -> RidgeMark:
-    """The same ridge, counted from the corner of its view's box."""
-    _, shift = moved(ridge.name, pictures)
-    return ridge.model_copy(update={"points": shift(ridge.points, ridge.view)})
+def line_in_view(line, pictures: list[PictureFile]):
+    """The same ridge or seam, counted from the corner of its view's box."""
+    _, shift = moved(line.name, pictures)
+    return line.model_copy(update={"points": shift(line.points, line.view)})
 
 
 def in_file(concerns: list[Concern], pictures: list[PictureFile]) -> list[Concern]:
@@ -207,11 +209,11 @@ def run(path: Path, output: Path) -> DepthPoints:
     read = [read_picture(entry, path.parent) for entry in request.pictures]
     views = [view for view, _ in read]
     checks = {}
-    if request.marks or request.steps or request.ridges:
+    if request.marks or request.steps or request.ridges or request.seams:
         marks = [in_view(mark, request.pictures) for mark in request.marks]
         stations = [station_in_view(s, request.pictures) for s in request.stations]
         steps = [step_in_view(step, request.pictures) for step in request.steps]
-        ridges = [ridge_in_view(ridge, request.pictures) for ridge in request.ridges]
+        ridges = [line_in_view(ridge, request.pictures) for ridge in request.ridges]
         found, snaps, shown = find_all(
             views,
             marks,
@@ -222,6 +224,7 @@ def run(path: Path, output: Path) -> DepthPoints:
             request.tilts,
             ridges,
             request.lights,
+            [line_in_view(seam, request.pictures) for seam in request.seams],
         )
         proposed = found.suggestions
         checks = {view.name: draw_checks(view, marks, snaps, shown, proposed) for view in views}

@@ -1,0 +1,37 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Review findings on seams fixed: a line ends on the seam it runs into, and white paper beside it no longer moves it. In closed outlines a faint edge at the mark wins over a stronger one beside it, and notes name the farthest place.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "288 on Linux in four parts, 56 of them new in this pull request"
+    }
+  ],
+  "risks": [
+    "Where another seam only begins at the end of a seam, 40 of 840 lines are up to about 4 pixels off without a word.",
+    "A very faint seam beside or under a far stronger line may be taken for that line: 4 of 600 random cases.",
+    "An edge at the mark that is very faint, or within 4 pixels of a strong one, may still lose; it is named in the tests."
+  ],
+  "next_action": "Second look by the reviewer; the lead repeats the tail lamp opening and the seam at the junction on real art.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "f0d83311-8637-47f9-bd4a-0c0a20d3bc58",
+  "timestamp_utc": "2026-12-24T09:12:27.125983+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "9c768f8df38b0389c65dc69f9376504318571f49",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
