@@ -222,6 +222,10 @@ class StepSurface(Contract):
     # itself. A level line has one place. In between the depth runs straight; beyond the first and
     # last place it is not known.
     profile: list[tuple[Coordinate, Coordinate]]
+    # Of a line of an end view across an outline of the top view: along which edge of it, and where
+    # that is, as X.
+    at: Literal["ahead", "behind"] | None = None
+    at_mm: Range | None = None
     # The depth holds only for outline points in this range of the first axis of the plane. Null:
     # for all outline points between the ends of the profile.
     between: Range | None
@@ -271,7 +275,8 @@ class StepLine(Contract):
 
     From two outer edges: how far the surface reaches at each height, and how far at each place
     along or across the vehicle. Each alone shows only the outermost place. Of an outline in the top
-    view: from the upper edge in a side view and a level line across the panel in an end view.
+    view: from the upper edge in a side view and one or two lines across the panel in an end view.
+    Where such a line lies its height counts, and the side view says how it changes from there.
     """
 
     side: StepSide
@@ -279,7 +284,8 @@ class StepLine(Contract):
     # X, Y and Z along the outline, in its order. Points that one of the views does not show are
     # left out.
     points: Annotated[list[tuple[Coordinate, Coordinate, Coordinate]], Field(min_length=1)]
-    # Of the depth at each point. It grows where the surface falls back both ways, as at a corner.
+    # Of the depth at each point. It grows where the surface falls back both ways, as at a corner,
+    # and on a panel in the top view with the distance from the lines across it.
     errors_mm: list[Size]
     corner_mm: Amount  # The largest part of it that comes from that.
     covers: Unit  # Share of the points that both views show.
@@ -425,7 +431,8 @@ class Concern(Contract):
         # One view shows the outer edge of the vehicle, but the line in this one lies within it, as
         # the back edge of a white lamp does. So the two do not give the place together.
         "inner",
-        # The surface falls back both ways there, so the depth may be more than 10 mm off.
+        # The surface falls back both ways there, so the depth may be more than 10 mm off. Of an
+        # outline in the top view: so far from the line across the panel the crown may differ.
         "corner",
         # A stretch of a seam or an outline is not seen, as behind a handle. The line was drawn
         # on smoothly, or near the mark.

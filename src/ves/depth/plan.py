@@ -22,6 +22,10 @@ from .snap import Snap
 
 # Axis of the plane and direction along it.
 ENDS = {"ahead": (0, 1), "behind": (0, -1), "left": (1, 1), "right": (1, -1)}
+LAST, LEANING = (
+    12,
+    0.15,
+)  # Pixels at the end of a line, and how far it runs outward for each one up.
 
 
 class EndLine(Contract):
@@ -91,7 +95,10 @@ def check_ends(lines, fitted: dict[str, Placed], ring, agreement_mm: float):
             if ring is not None:
                 own = OUTLINE * top.view.mm_per_pixel * top.fitted.axes[axis].scale
                 own = np.linalg.norm([own, agreement_mm, top.stretch(axis, data["shown_mm"])])
-                if abs(place - data["shown_mm"]) > SAME * np.hypot(own, error):
+                beyond = sign * (data["shown_mm"] - place)
+                # A flank that still leans outward where the line ends may not have reached its end.
+                allowed = 1 if leans(picture, snap.best, sign) else SAME
+                if max(beyond / allowed, -beyond / SAME) > np.hypot(own, error):
                     data["open"] = "conflict"
                 places[line.side] = data["shown_mm"], place
         found.append(result.StepEnd(**data))
@@ -120,6 +127,19 @@ def check_ends(lines, fitted: dict[str, Placed], ring, agreement_mm: float):
 def reach(picture: Placed, place, sign: int) -> float:
     """How far a line that runs up reaches along the vehicle or across it."""
     return float(sign * (sign * picture.to_mm(place.points)[:, 0]).max())
+
+
+def leans(picture: Placed, place, sign: int) -> bool:
+    """Whether a line that runs up reaches farthest at one of its ends, and leans outward there."""
+    points = picture.to_mm(place.points)
+    points = points[np.argsort(points[:, 1])]
+    out, up = sign * points[:, 0], points[:, 1]
+    piece = min(LAST * picture.view.mm_per_pixel, np.ptp(up) / 2)
+    for end, inner in ((0, up <= up[0] + piece), (-1, up >= up[-1] - piece)):
+        rise = np.polynomial.Polynomial.fit(up[inner], out[inner], 1).convert().coef[-1]
+        if out[inner].max() >= out.max() and rise * (1 if end else -1) > LEANING:
+            return True
+    return False
 
 
 def ends_of(lines: list, snap: Snap | None, fitted: dict[str, Placed], agreement_mm: float):

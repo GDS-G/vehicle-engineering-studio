@@ -2,6 +2,7 @@
 
 import json
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
@@ -13,7 +14,7 @@ from PIL import Image  # noqa: E402
 from scipy import ndimage  # noqa: E402
 
 from ves.depth.marked import find_all  # noqa: E402
-from ves.depth.plan import EndLine  # noqa: E402
+from ves.depth.plan import EndLine, leans  # noqa: E402
 from ves.depth.request import run  # noqa: E402
 from ves.depth.result import DepthPoints, Sizes  # noqa: E402
 from ves.depth.steps import DepthLine, StepMark  # noqa: E402
@@ -22,7 +23,7 @@ from ves.depth.views import FRAMES, View  # noqa: E402
 
 SIZES = Sizes(x=(-600, 600), y=(-400, 400), z=(0, 500))
 HOOD = ((150, 500), (-300, 300))  # Along X and Y.
-CROWN = 50  # Lower at the side of the vehicle than in the middle.
+CROWN = (50, 50)  # Lower at the side of the vehicle, at the rear and the front edge of the hood.
 PIXEL = 2.0
 
 
@@ -32,7 +33,7 @@ def ridge(x):
 
 
 def surface(x, y):
-    return ridge(x) - CROWN * (np.asarray(y) / 400) ** 2
+    return ridge(x) - np.interp(x, HOOD[0], CROWN) * (np.asarray(y) / 400) ** 2
 
 
 def grid(across, up, middle=0.0):
@@ -50,8 +51,11 @@ def finish(name, solid, lines, middle, tone=0.6):
     return View(name, np.clip(picture, 0, 1), PIXEL, middle)
 
 
-def vehicle(top_hood=HOOD, tilt=0.0):
-    """Top, left and front pictures. `top_hood` is where the top picture draws the hood."""
+def vehicle(top_hood=HOOD, tilt=0.0, fender=0):
+    """Top, left and front pictures. `top_hood` is where the top picture draws the hood.
+
+    `fender` is by how much the side view shows something higher beside the hood.
+    """
     (x0, x1), (y0, y1) = HOOD
     x, y = grid(720, 520)
     (a, b), (c, d) = top_hood
@@ -63,12 +67,14 @@ def vehicle(top_hood=HOOD, tilt=0.0):
     # Seen a little from above, a place shows the lower the nearer it is to the viewer (left, +Y).
     sides = np.linspace(-400, 400, 81)
     upper = np.max([surface(x[0], s) - slope * s for s in sides], axis=0)
+    upper = upper + fender * ((x[0] > 100) & (x[0] < 560))
     solid = (abs(x) < 600) & (z < upper) & (z > -slope * 400)
     edges = [(abs(x - e) < 3) & (abs(z - ridge(e) + 60) < 60) for e in (x0, x1)]
     left = finish("left", solid, edges[0] | edges[1], (0.0, 250.0))
     y, z = grid(520, 380, 250)
     solid = (abs(y) < 400) & (z > 0) & (z < surface(0, y))
-    rear = (abs(z - surface(x0, y)) < 3) & (y > y0) & (y < y1)
+    rear = (abs(z - surface(x0, y)) < 3) | (abs(z - surface(x1, y)) < 3)
+    rear &= (y > y0) & (y < y1)
     low, high = surface(x1, y0), surface(x0, y0)
     flanks = ((abs(y - y0) < 3) | (abs(y - y1) < 3)) & (z > low) & (z < high)
     front = finish("front", solid, rear | flanks, (0.0, 250.0))
@@ -95,16 +101,18 @@ def end(views, side, off=0):
     return EndLine(side=side, view=view, points=[pixels(views, view, *p) for p in points])
 
 
-def along(views, **options):
+def along(views, fender=0, **options):
     """The upper edge of the hood in the side view."""
-    points = [pixels(views, "left", x, ridge(x)) for x in (140, 260, 380, 510)]
+    points = [pixels(views, "left", x, ridge(x) + fender) for x in (140, 260, 380, 510)]
     return DepthLine(side="inside", view="left", points=points, **options)
 
 
-def across(views):
-    """The rear edge of the hood in the front view."""
-    points = [pixels(views, "front", y, surface(150, y)) for y in np.linspace(-295, 295, 9)]
-    return DepthLine(side="inside", view="front", points=points)
+def across(views, at="behind", **options):
+    """The rear or the front edge of the hood in the front view."""
+    x = HOOD[0][at == "ahead"]
+    points = [pixels(views, "front", y, surface(x, y)) for y in np.linspace(-295, 295, 9)]
+    where = options or {"at": at}
+    return DepthLine(side="inside", view="front", points=points, **where)
 
 
 def hood(views, drawn=HOOD, ends=("ahead", "behind", "left", "right"), depths=None, **options):
@@ -214,13 +222,59 @@ def test_one_view_of_the_height_is_not_the_whole_height():
 def test_two_views_that_disagree_about_the_height_are_reported():
     views = vehicle()
     roof = DepthLine(
-        side="inside", view="front",
+        side="inside", view="front", at="behind",
         points=[pixels(views, "front", y, surface(0, y)) for y in np.linspace(-295, 295, 9)],
     )  # fmt: skip
     step, concerns, _ = measure(views, hood(views, depths=[along(views), roof]))
     assert step.open == "conflict"
     (found,) = (c for c in concerns if c.reason == "conflict")
     assert found.preferred_view == "front"
+
+
+def heights(step):
+    x, y, z = np.array(step.lines[0].points).T
+    return z - surface(x, y), np.array(step.lines[0].errors_mm)
+
+
+@pytest.mark.parametrize("fender", (15, 30, 60))
+def test_a_fender_above_the_hood_is_found_with_the_front_view(fender):
+    views = vehicle(fender=fender)
+    step, concerns, _ = measure(views, hood(views, depths=[along(views, fender), across(views)]))
+    away, errors = heights(step)
+    assert abs(away).max() < 8  # The front view counts.
+    assert (abs(away) < 2 * errors).all()
+    assert (step.open == "conflict") == (fender > 15)
+    assert ("conflict" in {c.reason for c in concerns}) == (fender > 15)
+
+
+@pytest.mark.parametrize("crown", ((10, 50), (20, 80), (80, 20)))
+def test_a_crown_that_changes_along_the_hood(monkeypatch, crown):
+    monkeypatch.setitem(globals(), "CROWN", crown)
+    views = vehicle()
+    one, concerns, _ = measure(views, hood(views))
+    away, errors = heights(one)
+    assert (abs(away) < 2 * errors).all()
+    assert one.lines[0].corner_mm > 10
+    assert ("corner", "inside") in reasons(concerns)
+    lines = [along(views), across(views), across(views, "ahead")]
+    both, concerns, _ = measure(views, hood(views, depths=lines))
+    away, errors = heights(both)
+    assert abs(away).max() < 8
+    assert (abs(away) < 2 * errors).all()
+    assert both.open is None
+    assert [s.at for s in both.surfaces] == [None, "behind", "ahead"]
+    assert ("corner", "inside") not in reasons(concerns)
+
+
+def test_a_line_across_the_hood_may_lie_at_a_stated_place():
+    views = vehicle()
+    line = across(views, depth_mm=(145, 155))
+    step, _, _ = measure(views, hood(views, depths=[along(views), line]))
+    assert step.surfaces[1].at_mm == (145, 155)
+    assert abs(heights(step)[0]).max() < 8
+    wrong = across(views, at="behind").model_copy(update={"at": "ahead"})
+    step, _, _ = measure(views, hood(views, depths=[along(views), wrong]))
+    assert step.open == "conflict"  # The rear edge does not lie at the front one.
 
 
 def test_heights_from_a_side_view_that_looks_down_are_corrected():
@@ -276,6 +330,20 @@ def test_a_request_counts_the_ends_from_the_corner_of_each_box(tmp_path):
     assert (tmp_path / "out" / "check-front.png").exists()
 
 
+def test_a_flank_that_still_leans_outward_at_its_end():
+    picture = SimpleNamespace(to_mm=np.asarray, view=SimpleNamespace(mm_per_pixel=2.0))
+    up = np.linspace(0, 90, 40)
+
+    def line(out):
+        return SimpleNamespace(points=np.column_stack([out, up]))
+
+    assert leans(picture, line(200 + up / 3), 1)
+    assert leans(picture, line(-200 - up / 3), -1)
+    assert leans(picture, line(200 - up / 3), 1)  # At its lower end.
+    assert not leans(picture, line(200 + 0 * up), 1)
+    assert not leans(picture, line(200 - ((up - 45) / 10) ** 2), 1)  # Farthest in its middle.
+
+
 def test_wrong_marks_are_refused():
     views = vehicle()
     good = hood(views).model_dump()
@@ -286,6 +354,8 @@ def test_wrong_marks_are_refused():
         ({"ends": [line | {"view": "left"}]}, "does not show"),
         ({"ends": [line | {"points": [(100, 100), (200, 101)]}]}, "runs up"),
         ({"view": "left", "depths": []}, "top view"),
+        ({"depths": [across(views).model_dump() | {"at": None}]}, "where a line across"),
+        ({"depths": [along(views).model_dump() | {"at": "ahead"}]}, "end view"),
     ):
         with pytest.raises(ValueError, match=match):
             StepMark.model_validate(good | change)

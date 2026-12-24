@@ -19,7 +19,7 @@ from ves.assembly import Contract, Slug, Text
 
 from . import result
 from .contours import tidy
-from .curved import join
+from .curved import across_panel, edge_places, join
 from .guided import (
     OUTLINE,
     SHORTEST,
@@ -67,6 +67,9 @@ class DepthLine(Contract):
     # Between which project coordinates this edge lies along the direction of view, if it is known.
     # Only needed in a side or rear view that looks slightly down or up.
     depth_mm: Range | None = None
+    # A line of an end view across an outline of the top view: along its front or its rear edge.
+    # Elsewhere on the panel `depth_mm` says where, as X. One of the two is needed there.
+    at: Literal["ahead", "behind"] | None = None
 
     @model_validator(mode="after")
     def check(self):
@@ -117,6 +120,14 @@ class StepMark(Contract):
             raise ValueError("Each end of an outline is marked once")
         if fault := next((f for end in self.ends if (f := end.fault())), None):
             raise ValueError(fault)
+        for line in self.depths:
+            across = self.view == "top" and line.view in ("front", "rear")
+            if across and (line.at is None) == (line.depth_mm is None):
+                raise ValueError(
+                    "Say where a line across the outline lies: `at` ahead or behind, or `depth_mm`"
+                )
+            if line.at and not across:
+                raise ValueError("`at` is for lines of an end view across a top outline")
         if self.pick and self.closed:
             raise ValueError("Only an open line can pick between edges")
         if self.edge == "at_mark" and not self.closed:
@@ -355,9 +366,15 @@ def surface(step, line, snap, fitted, ring, agreement_mm) -> tuple:
     exact = float(np.hypot(snap.best.error, SOFT) * scale)
     placed = picture.to_mm(snap.best.points)
     lean = 0.0
+    if ring is not None and step.view == "top" and along == 1:
+        data["at"], where = line.at, line.depth_mm
+        if line.at:
+            where = edge_places(ring, placed[:, 0], line.at, placed[:, 0])
+        data["at_mm"] = (float(min(where)), float(max(where)))
     if picture.tilt and ring is not None:
         deep = [axis for axis, _ in FRAMES[step.view][:2]].index(FRAMES[line.view][2][0])
         ends = line.depth_mm or (float(ring[:, deep].min()), float(ring[:, deep].max()))
+        ends = data.get("at_mm") or ends
         place = toward(line.view, *ends)
         if across == 1:  # The depth is a height, so the tilt is an error of it.
             placed[:, 1], errors = picture.tilt.settle(placed[:, 1], *place)
@@ -486,6 +503,10 @@ def measured(step, snap, fitted: dict[str, Placed], surfaces, agreement_mm: floa
         slack[line.view] = step.reach_px * shown.view.mm_per_pixel
     known = {side: [s for s in surfaces if s.side == side and s.open is None] for side in sides}
     toward = FRAMES[step.view][2][1]
+    if step.view == "top":
+        lines, clash = across_panel(outline, surfaces, slack)
+    else:
+        lines, clash = join(step.view, step.closed, outline, surfaces, fitted, slack), False
     return result.Step(
         name=step.name,
         means=step.means,
@@ -520,7 +541,7 @@ def measured(step, snap, fitted: dict[str, Placed], surfaces, agreement_mm: floa
         within=step.within,
         within_gap_mm=None,
         surfaces=surfaces,
-        lines=join(step.view, step.closed, outline, surfaces, fitted, slack),
+        lines=lines,
         unknown=[side for side in sides if not known[side]],
         open=(
             "far_side"
@@ -528,7 +549,7 @@ def measured(step, snap, fitted: dict[str, Placed], surfaces, agreement_mm: floa
             else "unmeasured"
             if not outline
             else "conflict"
-            if disagree(known)
+            if clash or disagree(known)
             else None
         ),
     )
@@ -567,6 +588,13 @@ def crossing(one: result.StepSurface, two: result.StepSurface) -> bool:
     return {one.along, two.along} == {"x", "y"}
 
 
+def apart(one: result.StepSurface, two: result.StepSurface) -> bool:
+    """Whether they are lines across a panel at different places along the vehicle."""
+    if one.at_mm is None or two.at_mm is None:
+        return False
+    return max(one.at_mm[0], two.at_mm[0]) > min(one.at_mm[1], two.at_mm[1])
+
+
 def ranked(surfaces: list[result.StepSurface], clear: list) -> list[result.StepSurface]:
     """The same, and for each one that a better view shows too, which view counts there.
 
@@ -587,7 +615,7 @@ def ranked(surfaces: list[result.StepSurface], clear: list) -> list[result.StepS
             and order(j) < order(i)
             and both_hold(one, two)
             and (two.view == "front" or not complete(one, two))
-            and not crossing(one, two)
+            and not (crossing(one, two) or apart(one, two))
         ]
         change = {}
         if better:
@@ -604,7 +632,8 @@ def disagree(known: dict) -> bool:
     for surfaces in known.values():
         for i, one in enumerate(surfaces):
             for two in surfaces[:i]:
-                if not both_hold(one, two):
+                # Heights along a panel and across it are compared where their lines meet.
+                if not both_hold(one, two) or crossing(one, two) or apart(one, two):
                     continue
                 first, second = (np.array(s.profile).T for s in (one, two))
                 if one.along == two.along:
@@ -612,7 +641,7 @@ def disagree(known: dict) -> bool:
                     places = np.linspace(*ends, SAMPLES)
                     away = abs(np.interp(places, *first) - np.interp(places, *second)).max()
                 else:  # Seen along different axes, only their ranges can be compared.
-                    if complete(one, two) and not crossing(one, two):
+                    if complete(one, two):
                         continue
                     away = max(first[1].min() - second[1].max(), second[1].min() - first[1].max())
                 if away > SAME * np.hypot(one.error_mm, two.error_mm):

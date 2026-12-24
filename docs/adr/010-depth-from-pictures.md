@@ -323,10 +323,14 @@ a word; with the mark on the edge none is wrong, with a mark 3 pixels too far ou
 
 A hood or a trunk lid shows its shape only from above, but the top view of generated art is the least exact one. So the
 outline takes its shape from there and its ends from the front and the side view, evenly stretched between them, and every
-difference beyond the errors is named. The height is the upper edge in the side view minus the crown that a line across the
-panel shows in an end view. Taking the higher of the two views instead would lift the edges of the panel.
-Of 199 invented hoods, drawn up to several centimetres off in the top view, half of them with a side view that looks
-3.5 degrees down, all ends were within 6 mm. Heights were within 8 mm in straight views with an even crown, and otherwise at least 97 % of the points were within twice their stated error. In 3 cases the line across the panel was not clear, which was named.
+difference beyond the errors is named. A side view shows the highest place across at each X. That may be a fender, so it cannot give the height of the
+panel alone. A line across the panel in an end view gives it where the line lies, which the mark has to say. The side view
+gives only the change from there, and two lines also give a crown that changes along the panel. Comparing the ranges of both
+views instead left a fender 60 mm above the hood unnamed, because the hood slopes by more than that.
+Of 198 invented hoods with tapered sides, bowed edges, a changing crown and in part a fender above them, all 100 with two
+lines were within 10 mm. Of the 98 with one line 57 were; in 40 others at least 95 % of the points were within twice their
+stated error, and the last one was named. All 222 side ends marked past the corner were within 8 mm. Of 174 marked short of
+it 20 were not, 7 of them unnamed.
 
 ### Cut corners, and which edge is meant
 

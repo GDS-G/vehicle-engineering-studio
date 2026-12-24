@@ -166,19 +166,26 @@ front view shows how far the outline reaches to the sides, or a side view how fa
           {"side": "ahead", "view": "left", "points": [[112, 310], [112, 355]]},
           {"side": "behind", "view": "left", "points": [[287, 270], [287, 315]]}],
  "depths": [{"side": "inside", "view": "left", "points": [[108, 316], [170, 300], [292, 285]]},
-            {"side": "inside", "view": "front", "points": [[113, 300], [260, 286], [409, 300]]}]}
+            {"side": "inside", "view": "front", "at": "behind", "points": [[113, 300], [260, 286], [409, 300]]},
+            {"side": "inside", "view": "front", "at": "ahead", "points": [[113, 345], [260, 331], [409, 345]]}]}
 ```
 
 - `ends` are lines that run up: `left` and `right` of the vehicle in `front` or `rear`, `ahead` and `behind` in `left` or
   `right`. Mark the piece where the outline reaches farthest, because the outermost point of the line counts.
+  Where a flank runs into a corner, mark **a few pixels past the corner**. A mark that stops short of it can give an end
+  that is more than 10 mm short, and not every such end is named.
 - The outline is stretched evenly between its two ends. An end without a line stays where the top view has it, and is
   in `concerns` as `unchecked`.
 - In the result `place_mm` is what counts and `shown_mm` what the top view says. `conflict` says that they differ by more
   than their errors. The place of the other view was used all the same.
-- `depths` are heights here. Give **both**: the upper edge of the panel in a side view, and in the front or rear view a
-  line on the panel from side to side, such as its rear edge. `lines` then holds the outline in three directions.
-- The height comes from the side view, the end view only says how much lower the panel is at its sides. The tool takes
-  that crown to be the same along the whole panel; `errors_mm` allows for some difference.
+- `depths` are heights here. Give the upper edge of the panel in a side view, and in the front or rear view lines on the
+  panel from side to side. `lines` then holds the outline in three directions.
+- Each line across needs its place: `"at": "behind"` for the rear edge of the outline, `"at": "ahead"` for its front edge,
+  or `depth_mm` with the X between which it lies.
+- **Mark both edges, if they are visible.** Between them the crown changes evenly. With only one, the crown is taken to
+  be the same everywhere; the error grows with the distance from the line, and above 10 mm `corner` is in `concerns`.
+- Where a line across lies, its height counts. The side view only says how the height changes from there, because it shows
+  the highest place across, which may be a fender. If the two differ there by more than their errors, that is a `conflict`.
 - With one of the two alone the height is that of one place only: `outermost`.
 - In a side view that looks down, give `depth_mm` with a depth line only if you are sure where that edge lies across the
   vehicle. A nearly flat panel shows its far side there, not its middle.
