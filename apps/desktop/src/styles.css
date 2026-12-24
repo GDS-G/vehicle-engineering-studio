@@ -172,7 +172,8 @@ input[aria-invalid='true'] { border-color: var(--error); }
 .lines li { display: flex; align-items: center; gap: 8px; }
 .lines button { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
 .named { display: flex; align-items: center; gap: 8px; width: 100%; color: var(--muted); }
-.named input { flex: 1; min-width: 0; color: var(--ink); }
+.named input, .named select { flex: 1; min-width: 0; color: var(--ink); }
+.tilt { display: grid; gap: 6px; }
 .outline h3 .muted { margin-left: 8px; font-weight: 400; }
 .outline .compare { margin: 0; }
 .outline .compare tbody tr:last-child * { font-weight: 400; }

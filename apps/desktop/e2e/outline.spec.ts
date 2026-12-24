@@ -761,11 +761,11 @@ test('an earlier revision shows its own outline and cannot be edited', async ({ 
 });
 
 /** A command of somebody else, on the latest revision. */
-async function command(page: Page, operation: string, args: object) {
+async function command(page: Page, operation: string, args: object, schema_version = '1.3') {
   const { project_id, revision } = await snapshot(page);
   const reply = await page.request.post(`/v1/projects/${project_id}/commands`, {
     headers: { origin: new URL(page.url()).origin },
-    data: { schema_version: '1.3', project_id, base_revision: revision, idempotency_key: crypto.randomUUID(), operation, args },
+    data: { schema_version, project_id, base_revision: revision, idempotency_key: crypto.randomUUID(), operation, args },
   });
   expect(reply.ok(), await reply.text()).toBe(true);
 }
@@ -911,7 +911,7 @@ test('several openings are traced, named, saved, changed and removed beside the 
   await trace(page, WINDOW, at);
   await expect(panel).toContainText('It cuts through both sides of the vehicle.');
   await expect(panel.getByRole('status', { name: 'Outline state' })).toContainText(/^4 points, 0 corners\. \d+ × \d+ mm\.$/);
-  for (const [bad, why] of [['', 'Give the opening a name.'], ['a--b', 'Use small letters and numbers'], ['side-outline', 'Another outline has this name.']]) {
+  for (const [bad, why] of [['', 'Give the line a name.'], ['a--b', 'Use small letters and numbers'], ['side-outline', 'Another outline has this name.']]) {
     await name.fill(bad);
     await expect(panel).toContainText(why);
     await expect(save).toBeDisabled();
@@ -1003,4 +1003,140 @@ test('an opening that somebody else removes or changes is not brought back', asy
   await expect(list).toHaveText('Side outlinetheirsDeleted');
   await list.getByRole('button', { name: 'Side outline' }).click();
   await expect(list).toHaveCount(0);
+});
+
+test('panel lines are traced open and closed, and belong to a part', async ({ page }) => {
+  test.setTimeout(120_000);
+  const panel = await open(page, 'Gaps');
+  const { at } = await calibrate(page, 'Left');
+  const list = panel.getByRole('list');
+  const state = panel.getByRole('status', { name: 'Outline state' });
+  const name = panel.getByRole('textbox', { name: 'Name', exact: true });
+  const part = panel.getByRole('combobox', { name: 'Part' });
+  const save = panel.getByRole('button', { name: 'Save line' });
+
+  await panel.getByRole('button', { name: 'Add panel line' }).click();
+  await expect(name).toHaveValue('panel-line');
+  await part.selectOption('Front door');
+  await expect(name).toHaveValue('front-door-line');
+  await expect(panel).toContainText('each door is a front door');
+  await panel.getByRole('button', { name: 'Trace line' }).click();
+  await expect(panel).toContainText('Trace the middle of the gap.');
+  for (const p of [...DOOR, DOOR[0]]) await click(page, at(p)); // The first point closes it.
+  await expect(state).toContainText(/^4 points, 0 corners\. \d+ × \d+ mm\.$/);
+  await expect(panel).toContainText('A build does not use panel lines yet.');
+  await save.click();
+  await expect(page.getByTestId('notice')).toHaveText('Saved the panel line front-door-line in revision 1.');
+
+  // An open one ends at its last point. A second line for the same part is pointed out, and can still be saved.
+  await panel.getByRole('button', { name: 'Add panel line' }).click();
+  await part.selectOption('Front door');
+  await expect(name).toHaveValue('front-door-line-2');
+  await expect(panel).toContainText('The line front-door-line is for the same part in this view.');
+  await panel.getByRole('button', { name: 'Trace line' }).click();
+  for (const p of WINDOW) await click(page, at(p));
+  await expect(state).toHaveText('The line is not finished yet.');
+  await expect(save).toBeDisabled();
+  await click(page, at(WINDOW[3]));
+  await expect(state).toContainText('4 points');
+  await expect(save).toBeEnabled();
+  await part.selectOption('Hood');
+  await expect(name).toHaveValue('hood-line');
+  await expect(panel).not.toContainText('is for the same part');
+  await panel.getByRole('button', { name: 'Undo' }).click();
+  await expect(name).toHaveValue('front-door-line-2');
+  await panel.getByRole('button', { name: 'Redo' }).click();
+  await save.click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 2');
+  await expect(list).toHaveText('Side outlinefront-door-lineFront doorhood-lineHood');
+
+  const saved = await snapshot(page);
+  expect(saved.schema_version).toBe('1.6');
+  const [door, hood] = saved.outlines;
+  expect(door).toMatchObject({ slug: 'front-door-line', use: 'panel', panel: 'front_door', view: 'side', closed: true, drawing: { size_px: [SHEET.width, SHEET.height] } });
+  expect(hood).toMatchObject({ slug: 'hood-line', use: 'panel', panel: 'hood', closed: false });
+  expect(door.drawing).not.toHaveProperty('tilt_degrees'); // Nobody has said it, so it is not zero.
+
+  // Both are there again after a restart, and a finished open line can go on.
+  await page.reload();
+  await page.getByRole('button', { name: 'Drawing' }).click();
+  await page.getByRole('button', { name: 'Right', exact: true }).click();
+  await list.getByRole('button', { name: 'hood-line' }).click();
+  await expect(panel.getByRole('heading', { name: /^Panel line/ })).toContainText('Saved');
+  await panel.getByRole('button', { name: 'Edit line' }).click();
+  await panel.getByRole('button', { name: 'Continue line' }).click();
+  await expect(state).toHaveText('The line is not finished yet.');
+  await panel.getByRole('button', { name: 'Close line' }).click();
+  await save.click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 3');
+  expect((await snapshot(page)).outlines[1]).toEqual({ ...hood, closed: true });
+});
+
+test('what another tool saved with an outline stays when a person edits it', async ({ page }) => {
+  const panel = await open(page, 'Kept');
+  const drawing = {
+    ...{ sha256: `sha256:${'c'.repeat(64)}`, view: 'left', mm_per_pixel: 4, position_mm: [0, 500], quarter_turns: 0 },
+    ...{ size_px: [1200, 800], tilt_degrees: 1.5, tilt_error_degrees: 0.4 },
+  };
+  const line = {
+    ...{ outline_id: crypto.randomUUID(), slug: 'door', view: 'side', use: 'panel', panel: 'rear_door', closed: true },
+    ...{ points: DOOR, corners: [0, 2], accuracy_mm: 3, provenance: 'Another tool', drawing },
+  };
+  await command(page, 'define_outline', line, '1.6');
+  const side = { ...OTHER, outline_id: crypto.randomUUID(), slug: 'side-outline', accuracy_mm: 5, drawing };
+  await command(page, 'define_outline', side, '1.6');
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await page.getByRole('button', { name: 'Left', exact: true }).click();
+  const read = async () => (await snapshot(page)).outlines;
+  const [first, second] = await read();
+  await expect(panel.getByRole('heading', { name: /^Side outline/ })).toContainText('Saved');
+
+  // One point of the side outline changes, and nothing else but the accuracy of the old line.
+  await panel.getByRole('button', { name: 'Edit outline' }).click();
+  await lift(page, 25);
+  await panel.getByRole('button', { name: 'Save outline' }).click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 3');
+  expect((await read())[1]).toEqual({ ...second, points: [[0, 25], ...second.points.slice(1)], accuracy_mm: null });
+
+  // A new name keeps the line as it was measured.
+  await panel.getByRole('list').getByRole('button', { name: 'door' }).click();
+  await panel.getByRole('textbox', { name: 'Name', exact: true }).fill('rear-door');
+  await panel.getByRole('button', { name: 'Save line' }).click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 4');
+  expect((await read())[0]).toEqual({ ...first, slug: 'rear-door' });
+
+  // The tilt can be seen, corrected and taken away. Empty is not zero.
+  const [tilt, error] = ['Tilt of the drawing in degrees', 'Accuracy of the tilt in degrees'].map((each) => panel.getByLabel(each));
+  await expect(tilt).toHaveValue('1.5');
+  await expect(error).toHaveValue('0.4');
+  await tilt.fill('20');
+  await expect(tilt).toHaveAttribute('aria-invalid', 'true');
+  await expect(panel.getByRole('button', { name: 'Save line' })).toHaveCount(0);
+  await tilt.fill('-2,5');
+  await panel.getByRole('button', { name: 'Save line' }).click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 5');
+  expect((await read())[0].drawing).toEqual({ ...first.drawing, tilt_degrees: -2.5 });
+  await tilt.fill('');
+  await expect(error).toBeDisabled();
+  await expect(error).toHaveValue('');
+  await panel.getByRole('button', { name: 'Save line' }).click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 6');
+  const { tilt_degrees: _, tilt_error_degrees: __, ...rest } = first.drawing;
+  expect((await read())[0].drawing).toEqual(rest);
+});
+
+test('a panel line from the front is the left half', async ({ page }) => {
+  const panel = await open(page, 'Bumper');
+  const gap = { outline_id: crypto.randomUUID(), slug: 'gap', view: 'front', use: 'panel', closed: false, corners: [], provenance: 'Invented', points: [[0, 450], [600, 470], [800, 500]] };
+  await command(page, 'define_outline', gap);
+  await page.getByRole('button', { name: 'Refresh' }).click();
+  await page.getByRole('button', { name: 'Front', exact: true }).click();
+  await panel.getByRole('list').getByRole('button', { name: 'gap' }).click();
+  await expect(panel).toContainText('The right half is its mirror image.');
+  await expect(panel.getByRole('combobox', { name: 'Part' }).getByRole('option')).toHaveText(['Not given', 'Front bumper', 'Another part']);
+  await panel.getByRole('button', { name: 'Edit line' }).click();
+  await panel.getByRole('button', { name: 'Next point' }).click();
+  await panel.getByLabel('Outline point Y in millimetres').fill('-30');
+  await expect(panel.getByRole('status', { name: 'Outline state' })).toHaveText('Point 1 is on the right half. Trace the left half only.');
+  await expect(panel.getByRole('button', { name: 'Save line' })).toBeDisabled();
 });
