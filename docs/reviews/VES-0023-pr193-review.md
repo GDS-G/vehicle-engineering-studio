@@ -3,7 +3,7 @@
 Task VES-0023, independent Claude review. PR 193, head `ccdb0d0ccb1b74f8541a8c51b9ae02aa22c0b24d`, base `claude/generators/parent` at `d16b7d1`.
 The reviewer shares a model with the author. Owner acceptance is open.
 
-**Verdict: not passed yet** because of R193-1 to R193-3.
+**Verdict: not passed** at `ccdb0d0` because of R193-1 to R193-3. **At `cef1dae`: PASS** once CI is green.
 
 **Findings**, all reproduced with calls to the functions
 
@@ -24,3 +24,12 @@ The reviewer shares a model with the author. Owner acceptance is open.
 
 - An AI, named as such, cannot confirm, withdraw, replace or accept. A rule cannot bring code. A new rule version ends its deviations.
 - 26 tests pass with the page of PR 192 in place. No part is measured in this PR.
+
+## Retest at `cef1daee9acd2413a6888275e3c74994214cdaed`
+
+**PASS** once CI is green, which needs the page of PR 192 in the parent.
+
+- R193-1 to R193-6 and R193-9 are closed, checked with separate calls. R193-7 and R193-8 are now stated in the ADR; code does not prevent them.
+- An accepted fault is reported again when it is worse, more than 50 mm away, in other words, or for another car.
+- **R193-10, low:** a finding with a value but without any place is still covered in other part files. The ADR says that the files have to be the same.
+- 30 tests pass with the page of PR 192 in place.
