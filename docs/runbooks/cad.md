@@ -198,7 +198,12 @@ region and the count still apply. A step named only here does not count as used.
   into a hole of the part. Rim and foot must each be one closed line with material beside it. Rounds are measured like those of a `fillet`.
 - **`invalid_recess`** means that the recess does not fit: it goes through the part, the outline reaches the edge of the skin, leaning
   walls meet above the floor, or a radius leaves nothing of a wall. The message says which.
-- **Known limit:** a rim or foot that crosses a **sharp** crease can often not be rounded. Give the crease a radius with a `corner`.
+- **Rim or foot across a line where the skin bends**, such as where two lofts meet: round that line first, with a `fillet` or a `corner` of at least **twice** the radius of
+  the rim and foot. On invented skins, a 5 mm rim and foot worked in all 70 tries across lines that bend by 7 to 20 degrees and have a radius of 6 mm or more; at 39 degrees
+  7.5 mm still failed in 3 of 10, and 10 mm worked in the 5 places tried. Across a line that stays sharp, or has a smaller radius than the rim, it depends on the place. If the foot does not
+  fit after the rim, the step tries the foot first. Moving the outline by up to 1 mm did not help.
+- **Depth:** beside a skin that slants by an angle `s` a round of radius `r` takes `r * tan(45 + s/2)` of the wall, so rim and foot of 5 mm need more than 10 mm, and 14.3 mm at
+  20 degrees. A refusal gives the depth for the steepest place.
 - **Also refused, although possible in principle:** 6 mm rounds on a 20 mm deep recess across two creases of 20 and 30 mm radius, and
   a second recess that shares a wall with the first.
 - Raised shapes other than ridges are not covered yet.
@@ -322,6 +327,8 @@ The kernel carries a round on along every edge that joins smoothly, also past th
   refused. In a sample of 274 such rounds, half were less than 0.03 mm out of place and the worst 0.5 mm. Try another radius.
 - On one more part a patch of 0.5 mm² at the end of a round had a radius of 0.17 instead of 1.5 mm. It had passed every
   other check and is refused now.
+- **Slight edges are refused.** The kernel cannot round or chamfer an edge that bends by less than about 6 degrees and used to skip it without a word. The step now ends with
+  `edge_selection` and gives the place, length and bend of the first one. Such an edge is a soft line, not a hole; leave it out of the selection if it may stay.
 - **Corners are not refused.** Where rounds meet, the kernel fills the corner with a patch. Nearly sharp patches are
   common between inner and outer corners, so no limit separates good from crumpled ones. `report.json` lists
   `sharpest_corner_mm` for each fillet under `rounds`. If it is far below `radius_mm`, look at the corner.

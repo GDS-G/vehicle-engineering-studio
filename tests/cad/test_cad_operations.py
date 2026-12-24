@@ -2437,8 +2437,8 @@ def test_slim_parts_can_be_measured(name):
     assert found["valid"]
 
 
-def test_recess_across_the_sharp_line_between_two_lofts():
-    """The kernel misses both faces beside that line for four of ten rays from one sample point."""
+def recess_across_a_sharp_line(lean, height, **changes):
+    """A field in a side whose upper and lower half are two lofts that meet at 750 mm."""
 
     def skin(name, lean):
         sections = []
@@ -2480,13 +2480,54 @@ def test_recess_across_the_sharp_line_between_two_lofts():
         "rim_radius": 5,
         "profile": {"kind": "curve", "start": points[0], "segments": segments},
         "placement": {
-            "translation_mm": (0, 905, 850),
+            "translation_mm": (0, 905, height),
             "rotation_xyzw": (math.sqrt(0.5), 0, 0, math.sqrt(0.5)),
         },
+        **changes,
     }
     cross = {"op": "intersect", "id": "body", "target": "low", "tools": ["up"]}
-    steps = [skin("low", 0.175), skin("up", -0.175), cross, field]
-    assert len(solids(*steps)) == 1
+    return solids(skin("low", lean), skin("up", -lean), cross, field)
+
+
+def test_recess_across_the_sharp_line_between_two_lofts():
+    """The kernel misses both faces beside that line for four of ten rays from one sample point."""
+    assert len(recess_across_a_sharp_line(0.175, 850)) == 1
+
+
+@pytest.mark.parametrize("lean", [0.1, 0.175])
+def test_foot_is_rounded_before_the_rim_where_only_that_works(lean):
+    (part,) = recess_across_a_sharp_line(lean, 750, depth=25, foot_radius=5)
+    assert part.is_valid
+
+
+def test_recess_too_shallow_for_its_rounds_says_how_deep_it_must_be():
+    """Beside a skin that slants by 10 degrees, 5 mm of radius take 6 mm of the wall."""
+    with pytest.raises(CadError, match=r"nothing of a wall.*depth of more than 1[0-9]\.\d mm"):
+        recess_across_a_sharp_line(0.35, 810, depth=12, foot_radius=5)
+
+
+def test_round_that_does_not_fit_across_a_sharp_line_names_the_way_out():
+    with pytest.raises(CadError, match="first round that line with a fillet of at least 10 mm"):
+        recess_across_a_sharp_line(0.175, 970, depth=25, foot_radius=5)
+
+
+@pytest.mark.parametrize("op", ["fillet", "chamfer"])
+def test_edge_that_bends_too_little_is_refused_and_not_skipped(op):
+    """The kernel rounded the other edge and left this one sharp, without an error."""
+    rise = 50 * math.tan(math.radians(2.5))
+    roof = [(0, 0), (100, 0), (100, 40), (50, 40 + rise), (0, 40)]
+    block = {
+        "op": "extrude",
+        "id": "roof",
+        "profile": {"kind": "polygon", "points": roof},
+        "distance": 30,
+    }
+    edges = {"minimum_mm": (40, 39, -1), "maximum_mm": (101, 50, 31), "expected_count": 4}
+    with pytest.raises(
+        CadError, match=r"\(50\.00, 42\.18, 15\.00\) mm, 30\.0 mm.*only 5\.0 "
+    ) as no:
+        solids(block, {"op": op, "id": "r", "target": "roof", "edges": edges, "size": 2})
+    assert no.value.code == "edge_selection"
 
 
 def test_piece_of_a_face_lost_while_measuring_is_noticed_and_the_face_cut_again(monkeypatch):

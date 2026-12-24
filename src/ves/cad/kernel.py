@@ -54,7 +54,7 @@ from OCP.BRepBuilderAPI import (
 from OCP.BRepClass import BRepClass_FaceClassifier
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepFill import BRepFill
-from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
+from OCP.BRepFilletAPI import BRepFilletAPI_MakeChamfer, BRepFilletAPI_MakeFillet
 from OCP.BRepGProp import BRepGProp
 from OCP.BRepLib import BRepLib
 from OCP.BRepLProp import BRepLProp_SLProps
@@ -1251,6 +1251,7 @@ def _round_edges(radius: float, body: Solid, edges: list) -> tuple[list[Solid], 
     builder = BRepFilletAPI_MakeFillet(body.wrapped)
     for edge in edges:
         builder.Add(radius, edge.wrapped)
+    _refuse_skipped(body, builder, edges)
     builder.Build()
     if not builder.IsDone():
         return list(body.fillet(radius, edges).solids()), None  # raises with the kernel's reason
@@ -1280,6 +1281,24 @@ def _round_edges(radius: float, body: Solid, edges: list) -> tuple[list[Solid], 
         if 0 < max(bends) < math.inf
     ]
     return list(Shape.cast(builder.Shape()).solids()), min(corners, default=None)
+
+
+def _refuse_skipped(body: Solid, builder, edges: list[Edge]):
+    """The kernel leaves out an edge that bends by less than 0.1 rad, without an error."""
+    for edge in edges:
+        if builder.Contour(edge.wrapped):
+            continue
+        middle = edge.position_at(0.5)
+        sides = [f for f in body.faces() if any(e.is_same(edge) for e in f.edges())]
+        bend = sides[0].normal_at(middle).get_angle(sides[-1].normal_at(middle))
+        at = ", ".join(f"{v:.2f}" for v in middle)
+        raise CadError(
+            "edge_selection",
+            f"The edge at ({at}) mm, {edge.length:.1f} mm long, bends by only {bend:.1f} degrees. "
+            "The kernel cannot round or chamfer less than about 6. It is a soft line in the skin, "
+            "not a hole or a fault. Leave it out of this step, or draw the outline with a corner "
+            "of a large radius there to make it smooth",
+        )
 
 
 def _note_rounds(notes: dict, step, radius: float, sharpest: float | None):
@@ -1527,24 +1546,56 @@ def _recess(step, solids: list[Solid], notes: dict) -> list[Solid]:
             "square_depth_mm": step.depth * math.cos(slant),
         }
     )
-    for name, radius, other in (
-        ("rim", step.rim_radius, skin),
-        ("foot", step.foot_radius, floor),
-    ):
-        if radius is None:
-            continue
-        try:
-            result, sharpest = _round_edges(radius, result[0], lines(result[0], other))
-        except CadError:
+    rounds = [
+        (name, radius, other)
+        for name, radius, other in (
+            ("rim", step.rim_radius, skin),
+            ("foot", step.foot_radius, floor),
+        )
+        if radius is not None
+    ]
+
+    def rounded(order) -> tuple[Solid, list]:
+        solid, corners = result[0], []
+        for name, radius, other in order:
+            try:
+                (solid,), sharpest = _round_edges(radius, solid, lines(solid, other))
+            except CadError:
+                raise
+            except Exception as error:
+                raise CadError(
+                    "invalid_recess",
+                    f"The {name} radius of {radius:g} mm does not fit the recess. If the outline "
+                    "crosses a line where the skin bends, first round that line with a fillet of "
+                    f"at least {2 * radius:g} mm",
+                ) from error
+            corners.append((radius, sharpest))
+            if not _keeps_walls(solid, walls, sides):
+                # Beside a skin that slants, a round reaches further down the wall.
+                need = sum(r for _, r, _ in rounds) * math.tan(math.pi / 4 + slant / 2)
+                raise CadError(
+                    "invalid_recess",
+                    f"The {name} radius leaves nothing of a wall. Where the skin slants most, by "
+                    f"{math.degrees(slant):.1f} degrees, the rounds need a depth of more than "
+                    f"{need:.1f} mm",
+                )
+        return solid, corners
+
+    # Across a sharp line of the skin the kernel can often do only one of the two orders.
+    try:
+        solid, corners = rounded(rounds)
+    except CadError:
+        if len(rounds) < 2:
             raise
-        except Exception as error:
-            raise CadError(
-                "invalid_recess", f"The {name} radius of {radius:g} mm does not fit the recess"
-            ) from error
+        try:
+            solid, corners = rounded(rounds[::-1])
+        except CadError:
+            solid = None
+        if solid is None:
+            raise
+    for radius, sharpest in corners:
         _note_rounds(notes, step, radius, sharpest)
-        if not _keeps_walls(result[0], walls, sides):
-            raise CadError("invalid_recess", f"The {name} radius leaves nothing of a wall")
-    return result
+    return [solid]
 
 
 class _Centre:
@@ -1831,6 +1882,10 @@ def _treat_edges(step, bodies, notes: dict) -> list[Solid]:
         result, sharpest = _round_edges(step.size, body, chosen)
         _note_rounds(notes, step, step.size, sharpest)
         return result
+    builder = BRepFilletAPI_MakeChamfer(body.wrapped)
+    for edge in chosen:
+        builder.Add(step.size, edge.wrapped)
+    _refuse_skipped(body, builder, chosen)
     return list(body.chamfer(step.size, None, chosen).solids())
 
 
