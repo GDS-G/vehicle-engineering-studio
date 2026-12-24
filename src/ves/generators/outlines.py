@@ -66,6 +66,8 @@ GAP_MM = 300.0  # Between traced points further apart, the smooth line is compar
 SAG_MM = 20.0  # with the straight one, and a larger difference is named.
 CLICKED_MM = 75.0  # Points further apart than this on average were clicked by a person.
 CLOSE_MM = 20.0  # Between the points that then stand for the line of the drawing window.
+STRAY_MM = 3.0  # Beside the centre plane the side line gets more points until it is this close.
+PAST_MM = 2.0
 DIP_MM = 5.0  # The underside may sink this far below two clicked points between them.
 
 
@@ -247,6 +249,7 @@ class Traced:
     setbacks: tuple[Curve, Curve]  # How far nose and tail fall back at each half width.
     face: Wall | None = None  # Half width of the whole body, as seen from the front.
     scale: float = 1.0  # Of all widths, because a curve through a few heights misses the widest.
+    flat: float = FLAT  # The open underside runs flatter than this slope.
     _levels: dict[float, Curve] = field(default_factory=dict)
 
     @property
@@ -272,7 +275,7 @@ class Traced:
                 (x0, z0), (x, z) = way[i - 1], way[i]
                 if z > limit or z - way[end][1] > UNDERSIDE_STEP:
                     break
-                if abs(z - z0) < FLAT * abs(x - x0):
+                if abs(z - z0) < self.flat * abs(x - x0):
                     end = i
             after = next(p for p in way[end + 1 :] if math.dist(p, way[end]) >= 10)
             rise = after[1] - way[end][1]
@@ -594,6 +597,65 @@ def _setback(end: list[Flat], half: float) -> tuple[Curve, float]:
     return setback, max(traced(turn), 20.0)
 
 
+def _slices(half: float) -> list[float]:
+    """Distances from the centre plane at which the side volume has its sections."""
+    reach = half + BESIDE
+    return [-reach + 2 * reach * i / (SKIN_SLICES - 1) for i in range(SKIN_SLICES)]
+
+
+def _not_past(setback: Curve, half: float) -> Curve:
+    """The same, a little further back where the loft through the sections would swing past the end.
+
+    Where the end begins to fall back, a smooth surface first bulges by some tenths of a mm.
+    """
+    ys = _slices(half)
+    line = spline(ys, [setback(y) for y in ys], flat=True)
+    past = max(0.0, *(-line(half * i / 200) for i in range(101)))
+    return lambda y: setback(y) + min(past, PAST_MM)
+
+
+def _followed(traced: Traced, place: float) -> Traced:
+    """The same outline, with more points where its sections beside the centre plane need them.
+
+    The points were chosen on the centre plane. Towards the sides nose and tail fall back, and a
+    long run then bends in one part only. `place` is how far they fall back in the side volume.
+    """
+    ys = [y for y in _slices(traced.half) if y >= 0 and max(f(y) for f in traced.setbacks) <= place]
+    most = SIDE_POINTS // (SKIN_SLICES + ROOM_SLICES[-1]) - SLICE_ENDS
+    runs, done = [list(r) for r in traced.runs], set()
+
+    def strays(i: int, run: list[Flat]) -> tuple[float, int]:
+        """The largest distance between the wanted line and the one through the points."""
+        if len(run) < 3:
+            return 0.0, 0
+        return max(
+            _far(wanted[i][k], built_line([traced.moved(*p, y) for p in run]))
+            for k, y in enumerate(ys)
+        )
+
+    wanted = [[[traced.moved(*p, y) for p in line] for y in ys] for line in traced.fine]
+    found = {i: strays(i, run) for i, run in enumerate(runs)}
+    while sum(map(len, runs)) < most and len(done) < len(runs):
+        i = max((i for i in found if i not in done), key=lambda i: found[i][0])
+        off, at = found[i]
+        if off <= STRAY_MM:
+            break
+        fine, tries = traced.fine[i], [_even(traced.fine[i], len(runs[i]) + 1)]
+        if all(math.dist(p, fine[at]) >= CLOSE_MM for p in runs[i]):
+            places = [
+                min(range(len(fine)), key=lambda k, p=p, f=fine: math.dist(f[k], p))
+                for p in runs[i]
+            ]
+            j = next(j for j, k in enumerate(places) if k > at)
+            tries.append([*runs[i][:j], fine[at], *runs[i][j:]])
+        less, more = min((strays(i, run), run) for run in tries)
+        if less[0] < 0.9 * off:
+            runs[i], found[i] = more, less
+        else:
+            done.add(i)
+    return replace(traced, runs=runs, fine=[built_line(r) for r in runs], _levels={})
+
+
 @dataclass(frozen=True)
 class SideLine:
     """A side silhouette as it is built."""
@@ -792,9 +854,10 @@ def read(bp: Blueprint, inputs: Inputs, body: BodyShape) -> Traced:
             for w in sorted(walls, key=lambda w: w.x)
         ],
         belt=belt,
-        setbacks=tuple(setbacks),
+        setbacks=tuple(_not_past(f, half) for f in setbacks),
         face=front,
     )
+    traced = _followed(traced, max(nose - ends[0], ends[1] - tail))
     roofs = {w.x for w in traced._kinds[0]}
     traced = replace(
         traced, walls=[replace(w, share=1.0) if w.x in roofs else w for w in traced.walls]

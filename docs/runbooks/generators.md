@@ -137,6 +137,9 @@ assumptions and are listed in the report:
   sections show it, or by 60 mm without one;
 - without a plan outline, nose and tail are rounded by a fixed amount.
 
+Few points stand for a side outline, chosen on the centre plane. Where nose and tail fall back towards the
+sides, a line gets more points until its sections there are within 3 mm, as far as a recipe has room.
+
 With a plan outline, nose and tail follow it round the corners as well. It may stop before the centre
 plane; from its last point to the centre the end is then rounded evenly. Trace it as far in as the
 drawing shows it.
@@ -174,6 +177,23 @@ A trunk open from above and an opening in the tail with nowhere 250 mm of skin o
 opening down to the rear sill: the skin straight above the upper edge of the opening in the tail is left
 out. It is listed as `..._joined` and in `concerns`. It stays when that upper edge has less than
 60% of the width of the trunk, or when the opening is less high than the skin above it, like a strip of lamps.
+
+**Side drawings that look slightly down or up.** Whatever lies nearer to the viewer then shows lower, or
+higher. An outline can have a `tilt`: `degrees` (positive looks down) and `error_degrees`, one standard
+deviation, as `ves.depth` reports them. Without `tilt` nobody has measured the angle; that does not mean
+that the view is straight. A project has no field for it yet, so only a blueprint file can state it.
+
+- If the angle is more than three times its error, the generator plans the body, works out how far out
+  each edge lies, and takes that part of the height back: from the silhouette at top and bottom, from openings
+  and other lines at the skin they lie on. Otherwise the lines stay as drawn.
+- `side_view_tilt` in the report gives the angle, its error, whether it was `corrected`, the largest
+  movements (`top_mm`, `bottom_mm`, `moved`), how far the corrected silhouette moved to become smooth between
+  its corners (`smoothed_mm`, at most 3 mm), and the `stretches` of the bottom line that stay uncertain.
+- `concerns` names heights that can still be more than 10 mm off. That happens where the underside
+  turns up into a bumper, because a tilted drawing does not show where the flat part ends.
+- Written heights count, then those of a front silhouette. `concerns` names a side silhouette that is
+  more than 10 mm higher or lower than the front one. If its tilt is unknown, part of that may be depth.
+- Only side drawings are corrected so far. A tilt of another silhouette is named in `concerns`.
 
 A window drawn both from above and from the front or rear is cut once, as seen from the front or rear.
 Both count as the same window if they cover the same part of the glass and the narrower one has more than 60% of
