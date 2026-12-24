@@ -23,6 +23,7 @@ from ves.generators.body_shape import (
 )
 from ves.generators.curves import Curve, interpolate, offset_inward, spread
 from ves.generators.inputs import Inputs, MissingInput
+from ves.generators.ladder import rail_points, rail_size
 
 
 def _profile(body: BodyShape, points: list[tuple[float, float]]) -> dict:
@@ -152,10 +153,13 @@ def wheels(inputs: Inputs) -> list[Wheel]:
 
 
 def rail_top(inputs: Inputs) -> Curve | None:
-    path, height = inputs.blueprint.rail_path, inputs.find("rail_height")
-    if path is None or height is None:
+    if inputs.blueprint.construction != "ladder" and inputs.blueprint.rail_path is None:
         return None
-    points = path.points[::-1]
+    try:
+        points = rail_points(inputs)
+    except MissingInput:
+        return None  # The frame says what it needs.
+    _, height = rail_size(inputs)
     xs, zs = [p[0] for p in points], [p[2] + height / 2 for p in points]
     return lambda x: interpolate(xs, zs, x)
 

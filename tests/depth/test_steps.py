@@ -1,6 +1,7 @@
 """Steps in the side of an invented vehicle body: door frames, rockers and their depths."""
 
 import json
+from dataclasses import replace
 from functools import cache
 
 import pytest
@@ -13,7 +14,7 @@ from parts import body  # noqa: E402
 from PIL import Image  # noqa: E402
 from scipy import ndimage  # noqa: E402
 
-from ves.depth.guided import Station  # noqa: E402
+from ves.depth.guided import Station, fit_marked  # noqa: E402
 from ves.depth.marked import find_all  # noqa: E402
 from ves.depth.match import DepthError, find_faces  # noqa: E402
 from ves.depth.request import run  # noqa: E402
@@ -328,3 +329,115 @@ def test_a_pointed_end_counts_to_its_outermost_point():
     across, up = soft_extent(views[2], *find_faces(views[2]))
     assert np.ptp(across) == pytest.approx(2 * np.nanmax(shape.z), abs=2.5)
     assert np.ptp(up) == pytest.approx(800, abs=2.5)
+
+
+def narrow(share=0.88, both=False):
+    """The same pictures, but the top one is drawn too narrow, or only its stated scale is wrong."""
+    top, *others = pictures()
+    if both:
+        return [replace(top, mm_per_pixel=top.mm_per_pixel * share), *others]
+    picture = ndimage.zoom(top.picture, (share, 1), order=1)
+    return [replace(top, picture=picture), *others]
+
+
+def from_above(share=0.88, **options):
+    """The outer edge of the side in the narrow top picture."""
+    ((top, *_), size) = narrow(share), pictures()[0].mm_per_pixel
+    middle = [(n - 1) / 2 for n in top.picture.shape]
+    points = [(middle[1] + x / size, middle[0] - share * SKIN / size) for x in (-500, 500)]
+    return DepthLine(side="above", view="top", points=points, **options)
+
+
+def test_the_front_view_counts_before_a_top_view_that_was_stretched():
+    front = side("above", 102, 700)
+    points, _, _ = find_all(narrow(), [], [rocker(from_above(), front)], sizes())
+    above, ahead = points.steps[0].surfaces
+    assert points.steps[0].open is None
+    assert (above.second_to, ahead.second_to) == ("front", None)
+    assert above.outermost and ahead.outermost
+    assert above.stretch_mm == pytest.approx(0.12 / 0.88 * SKIN, abs=2)
+    assert above.error_mm > above.stretch_mm
+    assert ahead.stretch_mm < 1
+    assert "stretched" not in {c.reason for c in points.concerns}
+
+
+def test_a_front_view_of_a_part_of_the_outline_leaves_the_rest_to_the_stretched_view():
+    for high, known in ((300, False), (670, True)):
+        step = frame(OUTER, "outer")
+        above = from_above().model_copy(update={"side": "outside"})
+        step = step.model_copy(update={"depths": [above, side("outside", 230, high)]})
+        points, _, _ = find_all(narrow(), [], [step], sizes())
+        seen, ahead = points.steps[0].surfaces
+        assert (seen.second_to, seen.covers) == ("front", 1)
+        assert seen.alone == pytest.approx(1 - ahead.covers, abs=0.01)
+        assert ("stretched" not in {c.reason for c in points.concerns}) == known
+
+
+def test_a_taller_side_view_does_not_excuse_that_it_is_too_long():
+    """A tilt makes it taller by itself."""
+    top, *others = pictures()
+    left = next(v for v in others if v.name == "left")
+    for taller in (1, 1.04, 1.08):
+        picture = ndimage.zoom(left.picture, (taller, 1.08), order=1)
+        views = [top, replace(left, picture=picture)]
+        fitted = fit_marked(views, sizes(), 0.0, [])[1]["left"]
+        assert fitted.stretch(0, 500) == pytest.approx(37, abs=3)
+
+
+def test_a_depth_that_only_a_stretched_view_shows_is_reported():
+    points, _, _ = find_all(narrow(), [], [rocker(from_above())], sizes())
+    (found,) = [c for c in points.concerns if c.reason == "stretched"]
+    assert (found.name, found.view, found.side) == ("rocker", "top", "above")
+    assert found.stretch_along == "y"
+    assert found.stretch_mm == points.steps[0].surfaces[0].stretch_mm
+    assert DepthPoints.model_validate_json(points.model_dump_json()) == points
+
+
+def test_a_wrong_scale_of_the_whole_picture_is_no_stretch():
+    ((column, row), (last, _)) = from_above(1.0).points
+    line = DepthLine(side="above", view="top", points=[(column, row), (last, row)])
+    points, _, _ = find_all(narrow(0.9, both=True), [], [rocker(line)], sizes())
+    (above,) = points.steps[0].surfaces
+    assert above.open is None
+    assert above.stretch_mm < 1
+
+
+def test_stations_keep_the_places_beside_them_safe():
+    """Along the vehicle the picture is 10 % too short; one written place is known."""
+    top, *others = pictures()
+    left = next(v for v in others if v.name == "left")
+    picture = ndimage.zoom(left.picture, (1, 0.9), order=1)
+    views = [top, replace(left, picture=picture)]
+    fitted = fit_marked(views, sizes(), 0.0, [])[1]["left"]
+    assert fitted.stretch(0, 0) < 2
+    assert fitted.stretch(0, [100, -500]) == pytest.approx(55, abs=3)
+    assert (fitted.stretch(1, 90), fitted.stretch(2, 90)) == (0, 0)
+    column = (picture.shape[1] - 1) / 2 - 0.9 * 400 / left.mm_per_pixel
+    station = Station(axis="x", written_mm=400, pixels={"left": column})
+    fitted = fit_marked(views, sizes(), 0.0, [station])[1]["left"]
+    assert fitted.stretch(0, 400) < 1
+    assert fitted.stretch(0, 300) == pytest.approx(11, abs=2)
+
+
+def test_a_picture_that_is_too_narrow_is_safe_along_the_vehicle():
+    known = [Station(axis="x", written_mm=x, pixels={"top": 0.0}) for x in (-400, 400)]
+    for stations in ([], known):
+        views = narrow(0.9)
+        middle = (views[0].picture.shape[1] - 1) / 2
+        placed = [
+            s.model_copy(update={"pixels": {"top": middle + s.written_mm / views[0].mm_per_pixel}})
+            for s in stations
+        ]
+        fitted = fit_marked(views, sizes(), 0.0, placed)[1]["top"]
+        assert fitted.stretch(0, [-590, -500, 0, 300, 590]) < 3
+        assert fitted.stretch(1, 90) == pytest.approx(10, abs=1)
+
+
+def test_a_nose_drawn_too_long_is_safe_at_its_tip():
+    """The length is right, but the axle is drawn 30 mm too far back."""
+    top = pictures()[0]
+    column = (top.picture.shape[1] - 1) / 2 + 370 / top.mm_per_pixel
+    station = Station(axis="x", written_mm=400, pixels={"top": column})
+    fitted = fit_marked(pictures(), sizes(), 0.0, [station])[1]["top"]
+    assert fitted.stretch(0, [400, 598]) < 3
+    assert fitted.stretch(0, 500) == pytest.approx(13, abs=3)  # In the middle, 100 of 230 mm.

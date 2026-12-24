@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "claude/generators/parent (a902b45, equal to main) merged into the branch of PR 144; no conflicts and no change to the generator code of e090a75.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest -m \"not cad\"",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "920 passed, 6 skipped on Linux with the merged parent; the entries of concerns also validate against ves.contracts.VehicleConcern"
+    }
+  ],
+  "risks": [
+    "Needs PR 140 (K127-6) in the parent before CI can be green",
+    "CAD tests of this head with the kernel fix were still running when this was written",
+    "Not run on Windows before CI"
+  ],
+  "next_action": "Kernel fix by VES_CAD_Kernel, repeat of the CAD builds, review by VES_Foundation_Review. Then tilt of the side view, trunk opening, and parts that must touch.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "28435372-924c-461d-9259-832ce0ad0fc4",
+  "timestamp_utc": "2026-12-24T02:15:31.954742+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "7f53fc4ed5ececdaddaa4f9bfbbf9884e9774dd1",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

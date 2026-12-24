@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+from dataclasses import replace
 from functools import cache
 
 import pytest
@@ -13,9 +14,11 @@ pytest.importorskip("PIL", reason="Depth needs the cad extra")
 
 from parts import draw, part  # noqa: E402
 from PIL import Image  # noqa: E402
+from scipy import ndimage  # noqa: E402
 
 from ves.depth.check import draw_checks  # noqa: E402
 from ves.depth.guided import Mark, MarkLine, Station, find_marked  # noqa: E402
+from ves.depth.marked import find_all  # noqa: E402
 from ves.depth.match import DepthError  # noqa: E402
 from ves.depth.result import Sizes  # noqa: E402
 from ves.depth.views import FRAMES  # noqa: E402
@@ -91,6 +94,30 @@ def test_rough_marks_give_exact_heights():
         assert (*feature.x, *feature.y) == pytest.approx(ends, abs=2 * feature.error_mm)
         assert 3 <= len(feature.outline) <= 200
         assert (feature.kind, feature.levels[0].basis) == ("marked", "marked")
+
+
+def test_a_place_from_a_stretched_top_view_has_a_larger_error():
+    top, *others = views(TOWER)
+    top = replace(top, picture=ndimage.zoom(top.picture, (0.9, 1), order=1))
+    rough = mark(TOWER, [top, *others], name="tower", outline=[])
+    turns = np.arange(10) * np.pi / 5
+    outline = [
+        pixels(top, -300 + 80 * np.cos(t), 0.9 * (-200 + 80 * np.sin(t))) for t in turns
+    ]  # fmt: skip
+    marks = [rough.model_copy(update={"outline": outline}), rough.model_copy(update={"name": "b"})]
+    points, _, _ = find_all([top, *others], marks, sizes=SIZES)
+    seen, lines = points.marks
+    assert (seen.x_view, seen.y_view) == ("top", "top")
+    assert seen.y == pytest.approx((-280, -120), abs=6)  # Ten corners for a circle.
+    assert seen.y_error_mm == pytest.approx(280 / 9, abs=4)
+    assert seen.x_error_mm < 10
+    assert points.features[0].error_mm == seen.y_error_mm
+    (found,) = [c for c in points.concerns if c.reason == "stretched"]
+    assert (found.name, found.view) == ("tower", "top")
+    assert found.stretch_mm == pytest.approx(280 / 9, abs=4)
+    assert found.stretch_along == "y"
+    assert (lines.x_view, lines.y_view) == ("left", "front")  # Their ends are only marked.
+    assert lines.y_error_mm >= lines.edge_error_mm
 
 
 def test_a_mark_without_an_edge_stays_open():
