@@ -1,0 +1,42 @@
+{
+  "task_id": "VES-0041",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "Merged into the integration branch: PR 203 and 204 (window and Windows package test), 206 (parts list of each vehicle), 208 (rules store, quality concerns, access), 205, 209 and 211 (review reports).",
+    "Tooling: newer test runs replace older ones",
+    " files of kept drawings registered.",
+    "PR 208 had two identical Foundation runs on 041c122. One passed on Windows (1688 passed). In the other GitHub lost the Windows machine during the tests",
+    " its repeat was still running at the merge."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 4d8ffa1d74473144185771b7171552da883e8134",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "The new workflow rule runs on GitHub for the first time with this pull request."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "0214494b-9bbf-4c24-8fe5-f2354809986a",
+  "timestamp_utc": "2026-12-24T20:20:15.161838+00:00",
+  "branch": "claude/tooling/integration",
+  "source_sha": "d0cafffd5aea1ffa755a29b97203f9a8bdc2e733",
+  "base_sha": "2bc5c9b75e1e78038cf967be3f79410b0c631c12",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

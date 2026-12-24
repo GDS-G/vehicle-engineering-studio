@@ -181,7 +181,8 @@ out. It is listed as `..._joined` and in `concerns`. It stays when that upper ed
 **Side drawings that look slightly down or up.** Whatever lies nearer to the viewer then shows lower, or
 higher. An outline can have a `tilt`: `degrees` (positive looks down) and `error_degrees`, one standard
 deviation, as `ves.depth` reports them. Without `tilt` nobody has measured the angle; that does not mean
-that the view is straight. A project has no field for it yet, so only a blueprint file can state it.
+that the view is straight. In a project the picture of an outline states it. A tilt without an error
+counts as known to 1 degree.
 
 - If the angle is more than three times its error, the generator plans the body, works out how far out
   each edge lies, and takes that part of the height back: from the silhouette at top and bottom, from openings
@@ -351,12 +352,20 @@ missing details are reported, and the build goes on.
 - Tyre sizes are never assumed. Without them the frame, wheel openings and housings are left out.
   A size that cannot be on the vehicle, such as a tyre wider than the track, is a conflict and is
   treated as not given.
-- Of two outlines for the same view or station the first is used. The other one is a conflict.
+- Of two outlines for the same view or station the first is used. The other one is a conflict. Two
+  closed lines for one named panel in one view are a conflict too; one of them is built.
+- An open line that names a panel makes no part. It is listed under `concerns`.
 - Whatever is left out makes the result `incomplete`, never `pass`.
 
 The output folder must not exist yet. It holds one STEP file for each part that was built,
-`assembly.step`, `vehicle.glb`, `report.json` and `blueprint.json`. In the GLB each part is a node
-with its name in `extras.ves_part`.
+`assembly.step`, `vehicle.glb`, `report.json`, `subject.json` and `blueprint.json`. In the GLB each part
+is a node with its name in `extras.ves_part`.
+
+`subject.json` tells the check against the build rules what was built: name, role, STEP file and SHA-256
+of each part, all in vehicle coordinates. The role of a panel comes from its `panel` field: `hood`,
+`trunk-lid`, `front-door`, `rear-door`, `front-bumper`, `rear-bumper`, and `panel` for any other.
+`vehicle` is the vehicle ID of the project, or the name of a blueprint that belongs to none. `places`
+is empty so far.
 
 ## Checks
 

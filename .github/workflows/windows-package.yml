@@ -6,6 +6,7 @@ on:
       - apps/desktop/src-tauri/**
       - apps/desktop/sidecar/**
       - apps/desktop/scripts/**
+      - apps/desktop/src/sampleCar.json
       - tools/package/**
       - uv.lock
   workflow_dispatch:
@@ -13,11 +14,12 @@ permissions:
   contents: read
 env:
   UV_VERSION: 0.13.10
+  VES_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
 jobs:
   package:
     name: Windows installer
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     defaults:
       run:
         shell: pwsh

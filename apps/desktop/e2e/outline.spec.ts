@@ -985,7 +985,14 @@ test('front and rear hold openings only, in Y and Z', async ({ page }) => {
   await panel.getByRole('button', { name: 'Next point' }).click();
   await panel.getByLabel('Outline point Y in millimetres').fill('-6');
   await panel.getByLabel('Outline point Y in millimetres').press('Enter');
-  await expect(panel).toContainText('Point 1 lies 6 mm past the middle. A build would make the opening too narrow.');
+  await expect(panel).toContainText('so it stands for both halves.');
+  await expect(panel).not.toContainText('past the middle');
+  await panel.getByLabel('Outline point Y in millimetres').fill('-12');
+  await panel.getByLabel('Outline point Y in millimetres').press('Enter');
+  await expect(panel).toContainText(
+    'Point 1 lies 12 mm past the middle, too far for a half. A build would make the opening too narrow.',
+  );
+  await expect(panel).not.toContainText('so it stands for both halves.');
 });
 
 test('an opening that somebody else removes or changes is not brought back', async ({ page }) => {

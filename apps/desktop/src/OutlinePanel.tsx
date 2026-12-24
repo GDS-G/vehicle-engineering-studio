@@ -394,8 +394,8 @@ export function OutlinePanel({ view, drawing: d, spec, editor, editing, onEdit, 
           {twin === 'half' && <p className="hint">It ends at the middle of the vehicle, so it stands for both halves.</p>}
           {past && (
             <p className="warn">
-              Point {past.index + 1} lies {number(past.by, 1)} mm past the middle. A build would make the opening too narrow. Set
-              its Y to 0.
+              Point {past.index + 1} lies {number(past.by, 1)} mm past the middle, too far for a half. A build would make the
+              opening too narrow. Set its Y to 0.
             </p>
           )}
           {editor.bulges.map(({ side, by, after, at: place }) => (

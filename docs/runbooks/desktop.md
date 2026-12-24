@@ -47,7 +47,11 @@ The start page explains the way to a first body in three steps: sizes, drawings,
 project, then closed. **Open a sample car** makes a project with invented sizes and outlines, so a build can start
 at once. If an answer is lost, pressing it again goes on where it stopped and makes nothing twice.
 
-A project with sizes or outlines but without parts points to the **Build** tab.
+The sizes of the sample are sent last. A sample that was not finished has none, so it cannot be built.
+
+A project without parts points to its next step: the sizes if it has only outlines, the side view if it has only
+sizes, and the **Build** tab after that. While the vehicle is built, the view says so. The finished vehicle then appears
+by itself, if the view is still empty. Otherwise press **Show in view** in the Build tab.
 
 ## Keys
 
@@ -167,8 +171,9 @@ openings, and you can start the next one before the last is saved.
 | Top, Under | Cuts only the skin, to show the engine bay or the trunk |
 
 An opening in the front, the rear or the plan may lie across the middle. If it lies on one side only, a build cuts the
-same one on the other side, and the view shows it thin. A half that ends in the middle stands for both halves. If one of
-its points lies past the middle, the panel names it: set its Y to 0, or a build makes the opening too narrow.
+same one on the other side, and the view shows it thin. A half that ends in the middle stands for both halves. Its ends
+may lie up to 10 mm beside the middle. If a point of a half lies further past it, the panel names it: set its Y to 0, or
+a build makes the opening too narrow.
 
 **Delete opening** clears it in the window, and **Remove from project** then removes it there. Until you choose another
 line, **Undo** brings it back.
