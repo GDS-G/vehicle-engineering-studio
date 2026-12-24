@@ -1,0 +1,177 @@
+"""The rules as data. The public ones equal docs/vehicle-build-rules.md; see ADR 012."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from importlib import resources
+from typing import Annotated, Literal
+
+from pydantic import Field, model_validator
+
+from ves.assembly import Contract, Slug, Text
+
+RuleId = Annotated[str, Field(pattern=r"^[A-Z][1-9][0-9]{0,3}$")]
+Version = Annotated[int, Field(ge=1, strict=True)]
+Limit = Annotated[float, Field(gt=0, le=10_000, allow_inf_nan=False)]
+Decider = Literal["owner", "team"]
+LOCAL = "L"  # First letter of the rules that only a data folder holds.
+
+
+class FallsBetween(Contract):
+    """The panel falls all the way from one place to another. Without limits only that counts."""
+
+    kind: Literal["falls_between"] = "falls_between"
+    longest_mm: Limit | None = None
+    flattest_degrees: Limit | None = None
+
+
+class LedgeWidth(Contract):
+    kind: Literal["ledge_width"] = "ledge_width"
+    widest_mm: Limit | None = None
+
+
+class Smooth(Contract):
+    """No deeper dent and no sharper kink. A dent is a stretch that bends the wrong way."""
+
+    dent_mm: Limit = 0.05
+    kink_degrees: Limit = 0.5
+
+
+class BendsOneWay(Smooth):
+    """Here a stretch of any length counts. For `smooth_edge` it is one shorter than 300 mm."""
+
+    kind: Literal["bends_one_way"] = "bends_one_way"
+
+
+class SmoothEdge(Smooth):
+    kind: Literal["smooth_edge"] = "smooth_edge"
+
+
+class FreeOpening(Contract):
+    """Lines straight down through an opening meet no part above a height that the place states.
+
+    Parts with these roles close the opening and do not count.
+    """
+
+    kind: Literal["free_opening"] = "free_opening"
+    closed_by: Annotated[list[Slug], Field(max_length=32)] = []
+    margin_mm: Limit = 5  # Beside the edge of the opening, where its own rim may stand in.
+    spacing_mm: Limit = 20
+
+
+class NoWayThrough(Contract):
+    """Lines from the side always meet metal. A hole smaller than the spacing can be missed."""
+
+    kind: Literal["no_way_through"] = "no_way_through"
+    spacing_mm: Limit = 4
+
+
+class HiddenBy(Contract):
+    """What is pressed in or out by more than this lies where these parts cover it."""
+
+    kind: Literal["hidden_by"] = "hidden_by"
+    covers: Annotated[list[Slug], Field(min_length=1, max_length=32)]
+    pressed_mm: Limit = 1
+
+
+class SeamWidth(Contract):
+    kind: Literal["seam_width"] = "seam_width"
+    gap_mm: Limit
+    tolerance_mm: Limit
+
+
+class NoSharedVolume(Contract):
+    kind: Literal["no_shared_volume"] = "no_shared_volume"
+    noise_mm3: Limit = 10  # What the kernel may find where two parts only touch.
+
+
+class ValidSolid(Contract):
+    kind: Literal["valid_solid"] = "valid_solid"
+
+
+Check = Annotated[
+    FallsBetween
+    | LedgeWidth
+    | BendsOneWay
+    | SmoothEdge
+    | FreeOpening
+    | NoWayThrough
+    | HiddenBy
+    | SeamWidth
+    | NoSharedVolume
+    | ValidSolid,
+    Field(discriminator="kind"),
+]
+
+
+class Rule(Contract):
+    """One version of a rule. A change makes a new version; the old ones are kept."""
+
+    rule_id: RuleId
+    version: Version = 1
+    state: Literal["proposed", "active", "replaced", "withdrawn"] = "active"
+    replaced_by: RuleId | None = None
+    decided_by: Decider
+    text: Text
+    check_text: Text | None = None  # How a person checks it.
+    parts: Annotated[list[Slug], Field(max_length=32)] = []  # Roles. Empty: all parts.
+    check: Check | None = None
+    unchecked: Text | None = None  # Why the studio cannot check it.
+    limits_basis: Literal["decided", "proposed"] | None = None
+
+    @model_validator(mode="after")
+    def check_whole(self):
+        if (self.check is None) != (self.unchecked is not None):
+            raise ValueError("A rule has a check, or says why there is none")
+        if (self.check is None) != (self.limits_basis is None):
+            raise ValueError("limits_basis belongs to a check")
+        if (self.state == "replaced") != (self.replaced_by is not None):
+            raise ValueError("Only a replaced rule names the one that replaced it")
+        if self.replaced_by == self.rule_id:
+            raise ValueError("A rule cannot replace itself")
+        return self
+
+    @property
+    def local(self) -> bool:
+        return self.rule_id.startswith(LOCAL)
+
+    def digest(self) -> str:
+        """Of what the rule says. Its number and its state do not count."""
+        said = self.model_dump(mode="json", exclude={"version", "state", "replaced_by"})
+        return "sha256:" + hashlib.sha256(json.dumps(said, sort_keys=True).encode()).hexdigest()
+
+
+def order(rule: Rule) -> tuple:
+    """Public groups as on the page, then local rules; within a group by number."""
+    groups = "TDBS"
+    group = rule.rule_id[0]
+    return groups.find(group) % 100, group, int(rule.rule_id[1:])
+
+
+def public_rules() -> list[Rule]:
+    """The rules of the repository, each in its present version."""
+    return [Rule.model_validate(entry["rule"]) for entry in _file()["rules"]]
+
+
+def public_history() -> dict[str, list[str]]:
+    """The digest of every version of each public rule, so that no change goes without one."""
+    return {entry["rule"]["rule_id"]: entry["digests"] for entry in _file()["rules"]}
+
+
+def _file() -> dict:
+    return json.loads(resources.files(__package__).joinpath("rules.json").read_text("utf-8"))
+
+
+def page_rules(page: str) -> dict[str, tuple[str, str | None]]:
+    """ID, text and check of every rule in the tables of the page."""
+    found = {}
+    for line in page.splitlines():
+        if not re.match(r"^\| [A-Z][1-9][0-9]* \|", line):
+            continue
+        rule_id, text, *check = (cell.strip() for cell in line.strip().strip("|").split("|"))
+        if rule_id in found or len(check) > 1:
+            raise ValueError(f"The page has {rule_id} twice, or with too many columns")
+        found[rule_id] = text, check[0] if check else None
+    return found
