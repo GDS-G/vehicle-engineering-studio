@@ -150,6 +150,59 @@ def test_a_refused_upload_leaves_nothing(service, monkeypatch):
         assert db.execute("SELECT count(*) FROM drawings").fetchone() == (0,)
 
 
+def test_a_bad_name_digest_or_view_is_refused_before_anything_is_saved(service, folder):
+    pid = project(service)
+    for name in ("", "x" * 256, "\ud800"):
+        assert code(service.receive, pid, digest(PNG), name) == "invalid_drawing"
+    for bad in ("sha256:../../../evil", digest(PNG)[7:], digest(PNG).upper(), digest(PNG) + "\n"):
+        assert code(service.receive, pid, bad, "a.png") == "invalid_drawing"
+    assert not service.root.exists() and list(folder.parent.glob("*evil*")) == []
+    kept = keep(service, pid, name="x" * 255)
+    assert code(place, service, pid, "sideways") == "invalid_drawing"
+    assert code(service.clear_view, pid, "sideways", None) == "invalid_drawing"
+    assert service.list(pid).drawings == [kept] and service.list(pid).unreadable_drawings == 0
+    with service.projects._connect() as db:
+        assert db.execute("SELECT count(*) FROM drawing_views").fetchone() == (0,)
+
+
+def test_a_drawing_deleted_right_after_its_upload_is_named(service, monkeypatch):
+    pid = project(service)
+    publish = service._publish
+
+    def delete_after(*args):
+        publish(*args)
+        service.delete(pid, digest(PNG))
+
+    monkeypatch.setattr(service, "_publish", delete_after)
+    assert code(keep, service, pid) == "not_found"
+
+
+def test_a_damaged_project_id_names_no_other_place(service, folder):
+    pid = project(service)
+    keep(service, pid)
+    age(service)
+    victim = folder.parent / "victim"
+    victim.mkdir()
+    (victim / digest(PNG)[7:]).write_bytes(b"not ours")
+    (folder.parent / "empty").mkdir()
+    db = sqlite3.connect(folder / "projects.sqlite")  # Without the check for foreign keys.
+    for name in ("../../victim", "../../empty", str(victim), str(uuid4()), b"\xff"):
+        for state in ("kept", "saving", "deleting"):
+            sha256 = digest(PNG + state.encode()) if state != "deleting" else digest(PNG)
+            db.execute(
+                "INSERT INTO drawings SELECT CAST(? AS TEXT),?,?,name,media_type,size_bytes,"
+                "added_at,last_used_at FROM drawings WHERE project_id=?",
+                (name, sha256, state, str(pid)),
+            )
+    db.commit()
+    db.close()
+    service.clear_left()
+    assert [p.read_bytes() for p in victim.iterdir()] == [b"not ours"]
+    assert (folder.parent / "empty").is_dir()
+    assert [d.project_id for d in service.delete_unused().drawings] == [pid]
+    assert code(service._folder, "../../victim") == "unsafe_folder"
+
+
 def test_a_failed_second_upload_does_not_harm_the_kept_drawing(service):
     pid = project(service)
     kept = keep(service, pid)

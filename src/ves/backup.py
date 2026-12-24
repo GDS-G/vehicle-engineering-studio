@@ -238,12 +238,18 @@ def examine_drawings(db, found: Contents):
         found.drawings.add(stored.key)
 
 
+def change_copy(path: Path) -> sqlite3.Connection:
+    db = sqlite3.connect(path)
+    db.execute("PRAGMA secure_delete=ON")  # Names that leave the copy must not stay in its bytes.
+    return db
+
+
 def prepare_drawings(path: Path, leave_out: bool) -> int:
     """Take uploads and deletions that did not finish out of the copy, or all drawings.
 
     Returns how many kept drawings it took out.
     """
-    db = sqlite3.connect(path)
+    db = change_copy(path)
     try:
         if not has_drawings(db):
             return 0
@@ -252,8 +258,6 @@ def prepare_drawings(path: Path, leave_out: bool) -> int:
             db.execute("DELETE FROM drawings WHERE ? OR state<>'kept'", (leave_out,))
             if leave_out:
                 db.execute("DELETE FROM drawing_views")
-        if leave_out and count:
-            db.execute("VACUUM")  # Their names must not stay in free pages.
         return count if leave_out else 0
     finally:
         db.close()
@@ -263,21 +267,22 @@ def save_drawings(
     archive: zipfile.ZipFile, data_dir: Path, copy: Path, found: Contents
 ) -> list[StoredDrawing]:
     """Add the pictures. One that a person deleted meanwhile leaves the copy too."""
-    saved, gone = [], []
+    saved, gone, whole = [], [], copy.with_name("drawing")
     for key in sorted(found.drawings):
         try:
             with (data_dir / drawing_file(key)).open("rb") as stream:
                 checked = CheckedFile(stream, key[1], ArtifactStore.MAX)
-                entry = zipfile.ZipInfo(drawing_file(key))  # Not compressed: pictures already are.
-                with archive.open(entry, "w") as out:
-                    for block in checked:
-                        out.write(block)
+                with whole.open("wb") as out:  # A change now must not leave half an entry.
+                    out.writelines(checked)
         except (FileNotFoundError, PermissionError, DomainError):
             if not still_kept(data_dir / DATABASE, key):
                 gone.append(key)
             continue  # Otherwise reported as missing or damaged.
+        entry = zipfile.ZipInfo(drawing_file(key))  # Not compressed: pictures already are.
+        with whole.open("rb") as stream, archive.open(entry, "w") as out:
+            shutil.copyfileobj(stream, out)
         saved.append(StoredDrawing(project_id=key[0], sha256=key[1], size_bytes=checked.size_bytes))
-    db = sqlite3.connect(copy)
+    db = change_copy(copy)
     try:
         with db:
             for project, digest in gone:
@@ -299,13 +304,17 @@ def still_kept(database: Path, key: tuple[str, str]) -> bool:
         live.close()
 
 
-def stop_sharing(path: Path):
-    """On another computer, or later, the person decides again what AI clients may see."""
-    db = sqlite3.connect(path)
+def clean_restored(path: Path):
+    """The person decides again what AI clients may see. Records that VES never saves go, because
+    a start acts on those with the state "deleting"."""
+    db = change_copy(path)
     try:
         if has_drawings(db):
             with db:
                 db.execute("DELETE FROM settings WHERE name='ai_may_see_drawings'")
+                known = "project_id IN (SELECT id FROM projects)"
+                db.execute(f"DELETE FROM drawings WHERE state<>'kept' OR NOT {known}")
+                db.execute(f"DELETE FROM drawing_views WHERE NOT {known}")
     finally:
         db.close()
 
@@ -633,7 +642,7 @@ def restore_backup(source: Path, target: Path, allow_damaged: bool = False) -> d
             read_files(archive, manifest, folder)
             manifest = check_contents(folder, manifest)
             refuse_damage(manifest.damage, allow_damaged, "This backup")
-            stop_sharing(folder / DATABASE)
+            clean_restored(folder / DATABASE)
             for place in (folder / DATABASE, *(p for p in folder.rglob("*") if p.is_dir()), folder):
                 flush(place)
             if os.name == "nt" and target.exists():

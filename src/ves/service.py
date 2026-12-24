@@ -445,6 +445,8 @@ class ProjectService:
             db = sqlite3.connect(self.db_path, timeout=LOCK_TIMEOUT_S)
             try:
                 db.execute("PRAGMA foreign_keys=ON")
+                # Deleted text must not stay in the file or in a backup. Not every SQLite does this.
+                db.execute("PRAGMA secure_delete=ON")
                 yield db
                 db.commit()
             except BaseException:

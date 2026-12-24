@@ -752,6 +752,88 @@ def test_unfinished_uploads_and_deletions_stay_out_of_a_backup(drawn):
     db.close()
 
 
+@pytest.mark.parametrize("leave_out", [False, True])
+def test_names_of_deleted_drawings_are_in_no_backup(monkeypatch, leave_out):
+    """Some SQLite builds leave deleted text in the file unless they are told not to."""
+    connect = sqlite3.connect
+
+    def careless(*args, **kwargs):
+        db = connect(*args, **kwargs)
+        db.execute("PRAGMA secure_delete=OFF")
+        return db
+
+    monkeypatch.setattr(sqlite3, "connect", careless)
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as path:
+        store = Store(Path(path).resolve() / "projects")
+        store.drawings = DrawingService(store.service)
+        pictures = [PICTURES[0] + str(n).encode() for n in range(30)]
+        for data in pictures:
+            keep_drawing(store, store.id, data)
+        kept = pictures if leave_out else []
+        for data in pictures[len(kept) // 2 :]:
+            store.drawings.delete(store.id, picture_id(data))
+        create_backup(store.root, store.root.parent / "a.zip", leave_out_drawings=leave_out)
+        with zipfile.ZipFile(store.root.parent / "a.zip") as archive:
+            assert b"secret name" not in archive.read("projects.sqlite")
+
+
+def test_a_drawing_that_changes_while_it_is_copied_is_only_missing(drawn, monkeypatch):
+    store, folder = drawn
+    path = picture_path(store, PICTURES[1])
+
+    class Changing(module.CheckedFile):
+        def __iter__(self):
+            if self.stream.name == str(path):
+                path.write_bytes(b"x" * path.stat().st_size)
+            return super().__iter__()
+
+    monkeypatch.setattr(module, "CheckedFile", Changing)
+    result = create_backup(store.root, folder / "a.zip", allow_damaged=True)
+    assert result["drawings"] == 3 and picture_id(PICTURES[1]) in result["damage"][0]
+    assert verify_backup(folder / "a.zip")["drawings"] == 3
+    assert [p.name for p in folder.iterdir() if p.name.startswith(".")] == []
+
+
+def test_a_restore_drops_records_that_a_start_would_act_on(drawn):
+    store, folder = drawn
+    create_backup(store.root, folder / "a.zip")
+    (folder / "victim").mkdir()
+    (folder / "victim" / picture_id(PICTURES[2])[7:]).write_bytes(b"not ours")
+
+    def plant(entries):
+        path = folder / "planted.sqlite"
+        path.write_bytes(entries["projects.sqlite"])
+        db = sqlite3.connect(path)
+        for name, state in (
+            ("../../victim", "deleting"),
+            (str(store.other), "deleting"),
+            ("../../kept", "kept"),
+        ):
+            db.execute(
+                "INSERT INTO drawings SELECT ?,sha256,?,name,media_type,size_bytes,added_at,"
+                "last_used_at FROM drawings WHERE project_id=? AND sha256=?",
+                (name, state, str(store.id), picture_id(PICTURES[2])),
+            )
+        db.execute("INSERT INTO drawing_views VALUES ('../../victim','front',NULL,NULL,1)")
+        db.commit()
+        db.close()
+        data = path.read_bytes()
+        entries["projects.sqlite"] = data
+        stored = {"sha256": hashlib.sha256(data).hexdigest(), "size_bytes": len(data)}
+        edit_manifest(entries, database=stored)
+
+    rewrite(folder / "a.zip", folder / "bad.zip", plant)
+    assert verify_backup(folder / "bad.zip")["status"] == "damaged"
+    restore_backup(folder / "bad.zip", folder / "restored", allow_damaged=True)
+    db = sqlite3.connect(folder / "restored" / "projects.sqlite")
+    assert db.execute("SELECT DISTINCT state FROM drawings").fetchall() == [("kept",)]
+    assert db.execute("SELECT count(*) FROM drawings").fetchone() == (4,)
+    assert db.execute("SELECT project_id FROM drawing_views").fetchall() == [(str(store.id),)]
+    db.close()
+    DrawingService(ProjectService(folder / "restored")).clear_left()
+    assert [p.read_bytes() for p in (folder / "victim").iterdir()] == [b"not ours"]
+
+
 def test_a_damaged_drawing_record_is_named_and_never_a_path(drawn):
     store, folder = drawn
     store.run_sql(

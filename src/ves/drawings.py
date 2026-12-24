@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from ves.contracts import (
     Amount,
@@ -34,6 +34,8 @@ from ves.contracts import (
     DrawingPlace,
     DrawingsDeleted,
     DrawingSummary,
+    DrawnView,
+    FileName,
     PlacedDrawing,
     PlaceDrawing,
     ProjectStorage,
@@ -56,6 +58,22 @@ from ves.service import (
 MAX_BYTES = 64 * 1024 * 1024
 MAX_SHOWN_BYTES = 5 * 1024 * 1024  # AI clients refuse larger pictures.
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+NAME, VIEW = TypeAdapter(FileName), TypeAdapter(DrawnView)
+
+
+def check(kind: TypeAdapter, value: str, message: str):
+    try:
+        kind.validate_python(value)
+    except ValidationError as error:
+        raise DomainError("invalid_drawing", message) from error
+
+
+def is_project_id(name: str) -> bool:
+    """A damaged ID must not name another place."""
+    try:
+        return str(UUID(name)) == name
+    except ValueError:
+        return False
 
 
 def media_type(start: bytes) -> str | None:
@@ -233,6 +251,8 @@ class DrawingService:
         raise DomainError("not_found", "The project keeps no such drawing", 404)
 
     def _folder(self, project: str) -> Path:
+        if not is_project_id(project):
+            raise DomainError("unsafe_folder", "This project ID is damaged", 409)
         folder = self.root / project
         if is_link(self.root) or is_link(folder):
             raise DomainError("unsafe_folder", "The folder for drawings must not be a link", 409)
@@ -387,8 +407,13 @@ class DrawingService:
             (now(), project, digest),
         )
 
+    @staticmethod
+    def _check_view(view: str):
+        check(VIEW, view, "A view is front, rear, left, right, top or under")
+
     def place(self, project_id: UUID, view: str, change: PlaceDrawing) -> PlacedDrawing:
         project = str(project_id)
+        self._check_view(view)
         with self.projects._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             self._head(db, project)
@@ -403,6 +428,7 @@ class DrawingService:
     def clear_view(self, project_id: UUID, view: str, expected_version: int) -> DrawingList:
         """Take the drawing out of a view. The project still keeps it."""
         project = str(project_id)
+        self._check_view(view)
         with self.projects._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             self._head(db, project)
@@ -416,6 +442,9 @@ class DrawingService:
     def receive(self, project_id: UUID, digest: str, name: str) -> Incoming:
         """Start to keep a drawing. Its record comes first, so a crash leaves nothing unknown."""
         project = str(project_id)
+        if not DIGEST.fullmatch(digest):
+            raise DomainError("invalid_drawing", "A digest is sha256: and 64 hexadecimal digits")
+        check(NAME, name, "The file name needs 1 to 255 characters")
         if any((folder / ".git").exists() for folder in (self.root / project).parents):
             message = "Drawings are not kept in a project folder inside a Git checkout"
             raise DomainError("unsuitable_folder", message, 409)
@@ -488,8 +517,8 @@ class DrawingService:
                 self._head(db, str(project_id))
                 projects = [str(project_id)]
             else:
-                query = "SELECT DISTINCT project_id FROM drawings ORDER BY project_id"
-                projects = [name for (name,) in db.execute(query)]
+                known = {name for (name,) in db.execute("SELECT id FROM projects")}
+                projects = [name for name in self._projects(db) if name in known]
         done = []
         for project in projects:
             with self.projects._connect() as db:
@@ -502,6 +531,12 @@ class DrawingService:
             done += [self._finish(project, row) for row in rows]
         freed = sum(d.size_bytes for d in done if not d.delete_pending)
         return DrawingsDeleted(drawings=done, freed_bytes=freed)
+
+    @staticmethod
+    def _projects(db) -> list[str]:
+        """The projects that drawing records name, without damaged IDs."""
+        query = "SELECT DISTINCT CAST(project_id AS BLOB) FROM drawings"
+        return sorted(filter(is_project_id, (as_text(name) for (name,) in db.execute(query))))
 
     @staticmethod
     def _mark(db, project: str, row: Row):
@@ -565,7 +600,7 @@ class DrawingService:
         Only files of drawings in the store are touched.
         """
         with self.projects._connect() as db:
-            projects = [n for (n,) in db.execute("SELECT DISTINCT project_id FROM drawings")]
+            projects = self._projects(db)
         for project in projects:
             with self.projects._connect() as db:
                 every = {s: self._rows(db, project, s)[0] for s in ("kept", "saving", "deleting")}
@@ -697,7 +732,9 @@ class Incoming:
             self._stream.close()
         self.service._publish(self, kind)
         kept = self.service.list(self.project_id).drawings
-        return next(d for d in kept if d.sha256 == self.digest)
+        if found := next((d for d in kept if d.sha256 == self.digest), None):
+            return found
+        raise DomainError("not_found", "The drawing was deleted meanwhile", 404)
 
     def close(self):
         if self._stream:

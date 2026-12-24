@@ -61,6 +61,10 @@ that has the token of the REST service, can read the files or set the switch its
 - The token is checked before the first byte of the picture is read.
 - Deleting marks the record, deletes the file, then removes the record. If another program holds the
   file, `delete_pending` is true and the next start tries again.
+- A record whose project ID is not a UUID never leads to a file. A restore drops records of unknown projects
+  and of deletions that did not finish.
+- SQLite overwrites what is deleted (`secure_delete`), so the name of a deleted drawing does not stay in the
+  store or in a backup.
 - A start also removes uploads that stopped more than 24 hours ago. It touches only files of drawings
   that the store knows.
 - Each view has a version that never comes back, so two windows cannot overwrite each other.
