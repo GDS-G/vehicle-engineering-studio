@@ -304,7 +304,13 @@ A first version followed the strongest edge nearby and so was drawn onto a dark 
 D159-1). Now a strong edge counts no more than a faint one, the search starts from the smooth course, and a second
 change of brightness farther out is taken as a sign of a seal. A finer edge filter made it worse, because the faint
 edge of a window then drowned in the noise. Of 72 seals none was off by more than 3 pixels without a word, and the
-largest error went from 7.2 to 4.3 pixels. A seal all around cannot be told from a frame, so it is only named.
+largest error went from 7.2 to 4.3 pixels. A seal all around cannot be told from a frame by the picture.
+
+A dark line all around outside a fainter edge drew the whole outline 6 to 8 pixels out, mostly without a word
+(finding D159-3). The search takes the stronger edge within reach, wherever the mark lies. Now a second edge is looked for
+on both sides, and the average distance to the mark decides between the two. The average is used because a mark
+is rough, but errs to both sides. The outline is named in any case. Of 144 invented cases none is wrong without
+a word; with the mark on the edge none is wrong, with a mark 3 pixels too far out about half still are.
 
 ### Surfaces that curve both ways
 

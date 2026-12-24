@@ -16,7 +16,7 @@ from parts import draw, part  # noqa: E402
 from PIL import Image  # noqa: E402
 from scipy import ndimage  # noqa: E402
 
-from ves.depth.check import draw_checks  # noqa: E402
+from ves.depth.check import draw_checks, free_box  # noqa: E402
 from ves.depth.guided import Mark, MarkLine, Station, find_marked  # noqa: E402
 from ves.depth.marked import find_all  # noqa: E402
 from ves.depth.match import DepthError  # noqa: E402
@@ -268,3 +268,12 @@ def test_command_line_measures_marks_and_draws_them(tmp_path):
             assert image.size == (2 * view.picture.shape[1], 2 * view.picture.shape[0])
             colours = {c for _, c in image.getcolors(1 << 24)}
         assert (255, 150, 0) in colours and (0, 190, 60) in colours
+
+
+def test_a_label_moves_off_the_lines():
+    covered = np.zeros((200, 300), np.uint8)
+    covered[100, 20:280] = 1
+    along, down = free_box(covered, (50, 95, 110, 107))
+    assert not covered[95 + down : 108 + down, 50 + along : 111 + along].any()
+    assert abs(along) + abs(down) <= 12
+    assert free_box(covered, (50, 20, 110, 32)) == (0, 0)
