@@ -262,3 +262,69 @@ def built_line(points: Sequence[tuple[float, float]], parts: int = 8) -> list[tu
         ]
         columns.append([*column, v[-1]])
     return list(zip(*columns, strict=True))
+
+
+def _solved(
+    rows: list[list[float]], values: list[tuple[float, float]]
+) -> list[tuple[float, float]]:
+    """Solves a symmetric band matrix. `rows` holds the diagonal and what follows it in each row."""
+    rows, found = [list(r) for r in rows], [list(v) for v in values]
+    count, band = len(rows), len(rows[0])
+    for i in range(count):
+        for k in range(1, min(band, count - i)):
+            share = rows[i][k] / rows[i][0]
+            for m in range(k, band):
+                rows[i + k][m - k] -= share * rows[i][m]
+            for axis in (0, 1):
+                found[i + k][axis] -= share * found[i][axis]
+    for i in reversed(range(count)):
+        for axis in (0, 1):
+            known = sum(rows[i][k] * found[i + k][axis] for k in range(1, min(band, count - i)))
+            found[i][axis] = (found[i][axis] - known) / rows[i][0]
+    return [tuple(v) for v in found]
+
+
+FAIR_MM = 25.0  # Between the places at which a line is made fair.
+FAIR = 1e3  # Takes away waves shorter than about 400 mm.
+
+
+def fair(points: Sequence[tuple[float, float]], limit: float) -> list[tuple[float, float]]:
+    """An open line without small waves: its bend changes as evenly as it can within `limit` mm.
+
+    Both ends stay, and there are as many points as before. A place that would move further, in a
+    tight bend, is held closer to the line, and the rest still becomes smooth.
+    """
+    along = [0.0]
+    for a, b in zip(points, points[1:], strict=False):
+        along.append(along[-1] + math.dist(a, b))
+    size = along[-1]
+    count = max(round(size / FAIR_MM), len(points) - 1) + 1
+    if len(points) < 4 or count < 5:
+        return list(points)
+    at = [size * i / (count - 1) for i in range(count)]
+    line = [tuple(interpolate(along, [p[axis] for p in points], t) for axis in (0, 1)) for t in at]
+    hold = [1e9 if i in (0, count - 1) else 1.0 for i in range(count)]
+    moves = [(0.0, 0.0)] * count
+    for _ in range(40):
+        rows = [[w, 0.0, 0.0, 0.0] for w in hold]
+        for i in range(count - 3):
+            for j, a in enumerate((-1, 3, -3, 1)):
+                for k, b in enumerate((-1, 3, -3, 1)[j:]):
+                    rows[i + j][k] += FAIR * a * b
+        smooth = _solved(rows, [(w * p[0], w * p[1]) for w, p in zip(hold, line, strict=True)])
+        moves = [(q[0] - p[0], q[1] - p[1]) for p, q in zip(line, smooth, strict=True)]
+        far = [math.hypot(*m) for m in moves]
+        if max(far) <= limit:
+            break
+        hold = [
+            w * 1.5 * (off / limit) ** 2 if off > limit else w
+            for w, off in zip(hold, far, strict=True)
+        ]
+    else:
+        return list(points)
+    moves[0] = moves[-1] = (0.0, 0.0)
+    dx, dy = zip(*moves, strict=True)
+    return [
+        (p[0] + interpolate(at, dx, t), p[1] + interpolate(at, dy, t))
+        for p, t in zip(points, along, strict=True)
+    ]

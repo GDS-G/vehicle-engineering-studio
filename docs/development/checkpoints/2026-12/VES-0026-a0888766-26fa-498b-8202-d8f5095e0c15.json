@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Answers to the review of PR 157 (G157-1 to G157-4), code c5bae3a: only the skin straight above the upper edge of the tail opening is left out; the bar is a concern of its own and a strip of lamps keeps it; two drawings of a window are compared along the vehicle too; the same window needs a similar width and a place on the body.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "ruff check, ruff format --check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "no findings"
+    },
+    {
+      "command": "pytest tests/generators/test_plan.py -k 'window or trunk or bar or hole or open'",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "28 passed"
+    }
+  ],
+  "risks": [
+    "Complete test suite, CAD builds and a car with a tail opening that is narrow above were running when this was written; results go to the task log"
+  ],
+  "next_action": "Second review of PR 157 by VES_Foundation_Review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a0888766-26fa-498b-8202-d8f5095e0c15",
+  "timestamp_utc": "2026-12-24T04:38:05.721291+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "c5bae3a187857367dd83f8c89e3117b3754973e9",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

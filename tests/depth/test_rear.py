@@ -83,6 +83,17 @@ def test_a_rear_view_is_corrected_by_details_that_the_side_view_shows():
     assert DepthPoints.model_validate_json(points.model_dump_json()) == points
 
 
+def test_the_front_view_alone_gives_a_height_that_the_rear_view_shows_too():
+    marks = [mark(n, "left", "front", called=f"{n}-front") for n in ("cabin", "floor", "fender")]
+    marks += [mark(n, "left", "rear") for n in EDGES]
+    points, _, _ = find_all(pictures(), [*marks, mark("cabin", "front", "rear", called="both")],
+                            [], SIZES, 3.0)  # fmt: skip
+    found = next(m for m in points.marks if m.name == "both")
+    ahead, behind = (next(v for v in found.lines if v.view == name) for name in ("front", "rear"))
+    assert behind.z_mm is not None and behind.z_mm != ahead.z_mm
+    assert (found.z_mm, found.error_mm) == pytest.approx((ahead.z_mm, ahead.error_mm))
+
+
 def test_two_details_correct_nothing_but_are_listed():
     points, rear = measure(["cabin", "trunk"])
     (shift,) = points.shifts

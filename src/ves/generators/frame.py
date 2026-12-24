@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from ves.generators import steps
 from ves.generators.body import (
@@ -37,6 +37,8 @@ class FrameShape:
     # Walls are at least 5 mm thick, so a tube that was not hollowed out misses its inner marks by
     # more than the tolerance.
     marks: dict[str, Point]  # Left side and centre; the mirror check covers the right side.
+    # Where an assumption shows: lowest x, y, z and then the highest.
+    boxes: dict[str, list[float]] = field(default_factory=dict)
 
 
 def recipe_steps(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
@@ -181,7 +183,9 @@ def _ladder(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
             marks[f"rail-outside@{x:.0f}"] = (x, y + width / 2, z)
         if all(abs(x - m.x) > (m.width or 0) / 2 + 5 for m in cross):
             marks[f"rail-inside@{x:.0f}"] = (x, y - width / 2, z)
-    return FrameShape(front, rear, marks), made
+    deep, wide = height / 2, max(map(abs, ys)) + width / 2
+    boxes = {"rail_path": [rear, -wide, min(zs) - deep, front, wide, max(zs) + deep]}
+    return FrameShape(front, rear, marks, boxes), made
 
 
 def _bends(line: list[Point], tolerance: float) -> list[float]:
@@ -407,6 +411,7 @@ def _unibody(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
             marks[f"{name}-outside@{x:.0f}"] = (x, centre + rail_w / 2, z)
             marks[f"{name}-hollow@{x:.0f}"] = (x, centre + rail_w / 2 - sheet, z)
 
+    boxes = {}
     if tunnel > inside - 60:
         inputs.skip("tunnel", ["a tunnel_half_width that fits between the wheels"])
     else:
@@ -423,6 +428,8 @@ def _unibody(inputs: Inputs) -> tuple[FrameShape, list[dict]]:
         hollow = [(tunnel, floor - 1), *roof[1:3], (-tunnel, floor - 1)]
         made.append(steps.along_x("tunnel-bore", hollow, kick + sheet, bulkhead + 5))
         bores.append("tunnel-bore")
+        out = tunnel + sheet
+        boxes["tunnel_half_width"] = [kick, -out, floor, bulkhead, out, floor + rise + sheet]
     made += steps.combine_all("union", "solid-floor", joined[0], joined[1:])
     made += steps.combine_all("cut", "frame", "solid-floor", bores)
-    return FrameShape(prow, stern, marks), made
+    return FrameShape(prow, stern, marks, boxes), made

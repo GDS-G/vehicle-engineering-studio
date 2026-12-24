@@ -31,6 +31,7 @@ from ves.generators.concerns import concerns
 from ves.generators.fit import WRITTEN, Moved, fitted
 from ves.generators.inputs import Inputs, MissingInput
 from ves.generators.measure import LOOK_MM, MESH_MM, measure
+from ves.generators.tilt import Straightened, straightened
 
 REPORT_VERSION = "ves.generators.report.v1"
 GENERATOR_VERSION = "1"
@@ -72,6 +73,8 @@ class Plan:
     failed: dict[str, list[str]] = field(default_factory=dict)  # Part to its missing inputs.
     body: body_shape.BodyShape | None = None
     frame: frame_generator.FrameShape | None = None
+    straight: Blueprint | None = None  # As given, with a tilted side view corrected.
+    tilt: Straightened | None = None
 
     def left_out(self) -> dict[str, list[str]]:
         """Parts and steps that a complete vehicle needs, with what is missing for each."""
@@ -117,9 +120,10 @@ class Plan:
             "purpose": self.blueprint.purpose,
             "vehicle": self.blueprint.slug,
             "frame": "X forward, Y left, Z up, mm; origin on the ground midway between the axles",
-            "conflicts": [c.model_dump() for c in find_conflicts(self.blueprint)],
+            "conflicts": [c.model_dump() for c in find_conflicts(self.straight or self.blueprint)],
             "not_imported": self.blueprint.not_imported,
             "moved_to_written_sizes": [asdict(m) for m in self.moved],
+            "side_view_tilt": self.tilt and asdict(self.tilt),
             "left_out": self.left_out(),
             "parts": parts,
         }
@@ -146,13 +150,25 @@ def _recipe(blueprint: Blueprint, part: str, inputs: Inputs, steps: list[dict]) 
     }
 
 
+def _traced(fit: Blueprint):
+    """The body that a fitted blueprint gives, and that blueprint in the project frame."""
+    there = placed(fit)
+    try:
+        body = body_shape.shape(Inputs(there))
+    except MissingInput:
+        return None  # Planning the body says what is missing.
+    return body.traced and (body.traced, there)
+
+
 def plan(blueprint: Blueprint) -> Plan:
     """Pure Python. A part whose inputs are missing is left out and says what it needs."""
+    straight, tilt = blueprint, None
     try:
-        fit, moved = fitted(blueprint)
+        straight, tilt = straightened(blueprint, _traced)
+        fit, moved = fitted(straight)
     except ValueError:
-        fit, moved = blueprint, []  # The outline cannot be read; planning the body says why.
-    result = Plan(blueprint, placed(fit), moved)
+        fit, moved = straight, []  # The outline cannot be read; planning the body says why.
+    result = Plan(blueprint, placed(fit), moved, straight=straight, tilt=tilt)
     for part in ("frame", "body"):
         inputs = result.inputs[part] = Inputs(result.placed)
         try:

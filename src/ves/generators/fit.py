@@ -17,6 +17,7 @@ from .outlines import plan_line, section_line, side_runs
 Flat = tuple[float, float]
 Map = Callable[[float], float]
 WRITTEN = ("stated", "proposed")  # The others were read from a drawing themselves.
+FRONT = "front_view"  # Stands in place of a written size.
 LEAST_MOVE_MM = 0.05
 PASSES = 5
 
@@ -111,6 +112,8 @@ def _once(bp: Blueprint) -> tuple[Blueprint, list[Moved]]:
     def stay(value: float) -> float:
         return value
 
+    # Without written heights the front view gives them. At the side depth can show as height.
+    front = [p[1] for o in bp.traced("silhouette", "front").values() for p in section_line(o)]
     ends = None
     along_written = any(_written(bp, n) for n in ("length", "front_overhang", "rear_overhang"))
     for view in ("side", "plan"):
@@ -133,12 +136,18 @@ def _once(bp: Blueprint) -> tuple[Blueprint, list[Moved]]:
                 note(name, view, size, "nose", nose, ends[0], 0.0)
                 note(name, view, size, "tail", tail, ends[1], -bp.size("wheelbase"))
             if view == "side":
-                floor = _written(bp, "ground_clearance") or low
-                roof = _written(bp, "height") or high
+                floor, roof = _written(bp, "ground_clearance"), _written(bp, "height")
+                sizes = "ground_clearance", "height"
+                if front:
+                    sizes = [n if v else FRONT for n, v in zip(sizes, (floor, roof), strict=True)]
+                    roof = roof or max(front)
+                    if min(front) > low / 2:  # Otherwise it is drawn down to the ground.
+                        floor = floor or min(front)
+                floor, roof = floor or low, roof or high
                 if roof > floor:
                     across = _upward((low, high), (floor, roof))
-                    note(name, view, "ground_clearance", "underside", low, floor, 0.0)
-                    note(name, view, "height", "roof", high, roof, floor)
+                    note(name, view, sizes[0], "underside", low, floor, 0.0)
+                    note(name, view, sizes[1], "roof", high, roof, floor)
             elif width := _written(bp, "body_width"):
                 across = _upward((0.0, high), (0.0, width / 2))
                 note(name, view, "body_width", "widest place", high, width / 2, 0.0)

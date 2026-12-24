@@ -1,0 +1,44 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "A dark seal within the edge no longer draws a closed outline onto itself without a word. Notches down to 10 pixels are followed. Dents that went back are named from 9 mm in coarse pictures.",
+  "design_refs": [
+    "docs/runbooks/depth.md",
+    "docs/adr/010-depth-from-pictures.md",
+    "Review of PR 159, finding D159-1, 2026-12-24 04:33 UTC"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "212 on Linux in four parts"
+    },
+    {
+      "command": "tests/depth/test_smooth.py on the code of f8f8264",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Fails there, as it should"
+    }
+  ],
+  "risks": [
+    "Not tried on real art.",
+    "Beside a seal the outline may be off by up to 3 pixels without a word.",
+    "A seal all around is named, not corrected."
+  ],
+  "next_action": "Second look by the reviewer; trial by the lead; then seams as one middle line with their drawn width.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "6dbcac25-0379-4385-b4c3-39003368346b",
+  "timestamp_utc": "2026-12-24T05:10:29.382709+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "e92f4118b24f9e43fb97264760976af08eb2aedd",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
