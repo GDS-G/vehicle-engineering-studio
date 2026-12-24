@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto';
 import { expect, test, type Page } from './test';
 import { glb } from './glb';
+import { pixels } from './sheet';
 
 // The service cannot build vehicles yet, so these tests answer in its place, as agreed with VES-0036.
 const identity = { translation_mm: [0, 0, 0] as [number, number, number], rotation_xyzw: [0, 0, 0, 1] as [number, number, number, number] };
@@ -130,11 +132,43 @@ test('a build with a failed check is shown part by part, and never as passed', a
   await expect(banner(page)).toHaveCount(0);
 });
 
+test('a report in the form of the generator is read part by part', async ({ page }) => {
+  const service = await fake(page, { checks: 'incomplete' });
+  const panel = await open(page, 'Counted');
+  await panel.getByRole('button', { name: 'Build revision 0' }).click();
+  const tunnel = 'The tunnel width is not known, so the tunnel is left out';
+  const part = { built: true, files: {}, depth_source: null };
+  service.finish({
+    report: {
+      result: 'incomplete',
+      parts: [
+        { ...part, name: 'frame', title: 'Frame', result: 'incomplete', message: `${tunnel}.`, checks: 1 },
+        { ...part, name: 'body', title: 'Body', result: 'pass', message: null, checks: 416 },
+      ],
+      checks: [
+        { sentence: tunnel, part: 'frame', result: 'not_measured' },
+        { sentence: 'Length is 4200 mm', part: 'body', result: 'pass' },
+        { sentence: 'Nothing overlaps', part: null, result: 'pass' },
+      ],
+      left_out: [{ sentence: tunnel, part: 'frame', field: null }],
+      assumptions: [{ sentence: 'Roof width 1300 mm', part: 'frame' }, { sentence: 'Roof width 1300 mm', part: 'body' }],
+      shortened: { assumptions: 12, checks: 418 },
+    },
+  });
+  const rows = panel.getByRole('table', { name: 'Built parts' }).getByRole('row');
+  await expect(rows.nth(1)).toHaveText(`FrameNot completeNot measured: ${tunnel}Not known`);
+  await expect(rows.nth(2)).toHaveText(/^BodyChecks passed1 passed.*415 more checks in the full report/);
+  await expect(panel.getByRole('region', { name: 'Checks of the whole vehicle' })).toContainText(/1 passed.*3 more checks in the full report/);
+  const assumed = panel.getByRole('region', { name: 'Assumed' });
+  await expect(assumed.getByRole('listitem')).toHaveText(['frame, body: Roof width 1300 mm']);
+  await expect(assumed).toContainText('12 more in the full report, which is among the files.');
+});
+
 const near = (canvas: ReturnType<Page['locator']>, x: number, y: number) =>
   canvas.evaluate((c: HTMLCanvasElement, [px, py]) => [...c.getContext('2d')!.getImageData(px * c.width, py * c.height, 1, 1).data.slice(0, 3)], [x, y]);
 
 test('a concern shows the same place in the drawing and in the model', async ({ page }) => {
-  const words = { unclear: 'The edge is blurred.', assumed: 'A flat floor at', settle: 'A sharper drawing.' };
+  const words = { unclear: 'The edge is blurred.', assumed: 'A flat floor.', settle: 'A sharper drawing.' };
   const concerns = [
     // The front lower corner of the body, whose lowest point is 300 mm above the ground.
     { id: '1', kind: 'unclear', title: 'Lower edge', part: 'body', ...words, value: { amount: 300, unit: 'mm' }, field: 'outline:side', view: 'side', box_mm: [2000, -800, 200, 2400, 800, 400], picture: null },
@@ -149,7 +183,8 @@ test('a concern shows the same place in the drawing and in the model', async ({ 
   const unclear = panel.getByRole('region', { name: 'Unclear in the drawing' });
   await expect(unclear).toContainText('Load a side drawing to compare.');
   await expect(unclear).toContainText('Show the build in the view to compare.');
-  await expect(unclear).toContainText('What was assumedA flat floor at 300 mm');
+  await expect(unclear).toContainText('What was assumedA flat floor.Size300 mm');
+  await expect(unclear).toContainText('PlaceX 2000 to 2400, Y −800 to 800, Z 200 to 400 mm');
   await expect(panel.getByRole('region', { name: 'Design notes' })).toContainText('What was foundIt is 200 mm above it.');
 
   await panel.getByRole('button', { name: 'Show in view' }).click();
@@ -170,6 +205,14 @@ test('a concern shows the same place in the drawing and in the model', async ({ 
   await unclear.getByRole('button', { name: 'Show the place of: Lower edge' }).click();
   await expect(page.getByRole('button', { name: 'Left', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('treeitem', { name: /^Body/ })).toHaveAttribute('aria-selected', 'true');
+  // The place is marked in the view until somebody removes the mark.
+  // The notice lies over the view, and the smoothed edges of its brown letters can come close to amber.
+  const alone = { style: '.export { visibility: hidden }' };
+  const marked = async () => (await pixels(page, await page.locator('.canvas-box canvas').first().screenshot(alone), 'amber')).length;
+  await expect.poll(marked).toBeGreaterThan(300);
+  await unclear.getByRole('button', { name: 'Remove the mark of: Lower edge' }).click();
+  await expect.poll(marked).toBe(0);
+  await expect(unclear.getByRole('button', { name: /^Remove the mark/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Drawing', exact: true }).click();
   await page.locator('input[type=file]').setInputFiles({ name: 'invented.png', mimeType: 'image/png', buffer: Buffer.from(data, 'base64') });
   await expect(unclear).toContainText('Set the scale and position of the drawing to compare.');
@@ -266,4 +309,47 @@ test('an older service says that it cannot build yet', async ({ page }) => {
   const panel = await open(page, 'Older');
   await expect(panel).toContainText('This version of the service cannot build vehicles yet.');
   await expect(panel.getByRole('button', { name: 'Build revision 0' })).toBeDisabled();
+});
+
+test('a concern shows the part of a drawing that the report gives, without a scale or a place', async ({ page }) => {
+  const data = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [1200, 400];
+    const ink = canvas.getContext('2d')!;
+    ink.fillStyle = '#fff';
+    ink.fillRect(0, 0, 1200, 400);
+    ink.fillStyle = '#080';
+    ink.fillRect(900, 100, 60, 40);
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  const file = Buffer.from(data, 'base64');
+  const sha256 = `sha256:${createHash('sha256').update(file).digest('hex')}`;
+  const none = { part: null, unclear: null, assumed: null, settle: null, value: null, field: null, view: null, box_mm: null };
+  const concerns = [
+    { ...none, id: '1', kind: 'unclear', title: 'Two lines meet', picture: { sha256, box_px: [900, 100, 960, 140] } },
+    { ...none, id: '1', kind: 'design', title: 'Only a sentence', picture: null },
+  ];
+  const service = await fake(page);
+  const panel = await open(page, 'Pixels');
+  await panel.getByRole('button', { name: 'Build revision 0' }).click();
+  await expect(panel).toContainText('Building');
+  service.finish({ report: { ...REPORT, concerns } });
+  const unclear = panel.getByRole('region', { name: 'Unclear in the drawing' });
+  await expect(unclear).toContainText('The drawing that was used is not in this project. Load it to compare.');
+  await expect(unclear.getByRole('figure')).toHaveCount(1);
+  const notes = panel.getByRole('region', { name: 'Design notes' });
+  await expect(notes).toContainText('Only a sentence');
+  await expect(notes.getByRole('figure')).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Front', exact: true }).click();
+  await page.getByRole('button', { name: 'Drawing', exact: true }).click();
+  await page.locator('input[type=file]').setInputFiles({ name: 'invented.png', mimeType: 'image/png', buffer: file });
+  const drawing = unclear.getByRole('img', { name: 'The place in the drawing' });
+  await expect(drawing).toBeVisible();
+  // The frame is 90 x 60 or a little more of the picture, with the green field in its middle.
+  const green = ([r, g, b]: number[]) => g > 100 && r < 60 && b < 60;
+  await expect.poll(async () => green(await near(drawing, 0.5, 0.5))).toBe(true);
+  for (const [x, y] of [[0.05, 0.5], [0.95, 0.5], [0.5, 0.05], [0.5, 0.95]]) {
+    expect(await near(drawing, x, y), `drawing at ${x}, ${y}`).toEqual([255, 255, 255]);
+  }
 });

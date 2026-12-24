@@ -12,7 +12,10 @@ import {
   fromFlat,
   halfWidths,
   halfway,
+  freeName,
   insertPoint,
+  mirrored,
+  nameProblem,
   nearest,
   outdated,
   pieces,
@@ -227,4 +230,28 @@ it('reads both plan views into one frame', () => {
   expect(toFlat('top', [-800, 1900])).toEqual([1900, 800]); // The left half is on the left, the nose is up.
   expect(toFlat('under', [800, 1900])).toEqual([1900, 800]);
   expect(fromFlat('top', [1900, 800])).toEqual([-800, 1900]);
+});
+
+it('knows which openings stand for their mirror image', () => {
+  const box = (low: number, high: number): Point[] => [[low, 500], [high, 500], [high, 700]];
+  expect(mirrored('front', box(-600, 600))).toBeNull();
+  expect(mirrored('front', box(500, 700))).toBe('apart');
+  expect(mirrored('rear', box(-700, -500))).toBe('apart');
+  expect(mirrored('front', box(0, 600))).toBe('half');
+  expect(mirrored('side', box(500, 700))).toBeNull();
+  expect(mirrored('plan', [[1500, 4], [1500, 600], [700, 600], [700, 0]])).toBe('half');
+});
+
+it('stores an opening in its own plane, with the name it was given', () => {
+  const line = { points: [[-600, 900], [600, 900], [450, 1300]] as Point[], corners: [0], on: [null, null, null] };
+  const saved = toStored('opening', line, null, [], 'new-id', { plane: 'front', name: 'windshield' });
+  expect(saved).toMatchObject({ outline_id: 'new-id', slug: 'windshield', view: 'front', use: 'opening', closed: true, x: null, drawing: null });
+  expect([storedOutlines([saved], 'opening'), storedOutlines([saved], 'side')]).toEqual([[saved], []]);
+  expect(freeName('opening', ['opening', 'opening-2'])).toBe('opening-3');
+  expect(nameProblem('rear-window.2', ['other'])).toBeNull();
+  for (const bad of ['', 'a b', 'Ä', '-a', 'a--b', 'other', 'x'.repeat(97)]) expect(nameProblem(bad, ['other'])).not.toBeNull();
+  for (const view of ['front', 'rear', 'left', 'right', 'top', 'under'] as const) {
+    const back = fromFlat(view, toFlat(view, [12, 34]));
+    expect(back.map((v) => v + 0)).toEqual([12, 34]);
+  }
 });

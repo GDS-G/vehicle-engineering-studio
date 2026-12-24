@@ -78,7 +78,7 @@ async function paint(
 }
 
 /** Pixels of a given colour in a canvas picture, in CSS pixels. */
-export async function pixels(page: Page, shot: Buffer, colour: 'magenta' | 'violet') {
+export async function pixels(page: Page, shot: Buffer, colour: 'magenta' | 'violet' | 'amber') {
   return page.evaluate(
     async ({ data, colour }) => {
       const image = new Image();
@@ -96,7 +96,9 @@ export async function pixels(page: Page, shot: Buffer, colour: 'magenta' | 'viol
         const hit =
           colour === 'magenta'
             ? r > 180 && g < 60 && b > 180
-            : Math.abs(r - 0x6b) < 14 && Math.abs(g - 0x2f) < 14 && Math.abs(b - 0xb3) < 14;
+            : colour === 'amber'
+              ? Math.abs(r - 0xb3) < 14 && Math.abs(g - 0x6b) < 14 && Math.abs(b) < 14
+              : Math.abs(r - 0x6b) < 14 && Math.abs(g - 0x2f) < 14 && Math.abs(b - 0xb3) < 14;
         if (hit) hits.push([(i / 4) % image.width, Math.floor(i / 4 / image.width)]);
       }
       return hits;

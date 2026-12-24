@@ -336,7 +336,10 @@ each of these steps VES compares the result with the inputs, without using anoth
   sideways because a face of another input often runs through an edge. Points that no
   other input can hold are left out.
 - Each point is inside or outside by counting surface crossings along a ray. The ray starts 1 mm behind the
-  point, because the kernel can miss a crossing at the very start. A difference counts only if a vote of 15 new rays repeats it.
+  point, because the kernel can miss a crossing at the very start. A difference counts only if a vote of 5 new rays repeats it.
+  Beside an edge of large curved faces the kernel lets a face reach up to 0.02 mm too far, or misses one or both faces, and most rays
+  can count wrong. So only rays without such an error vote: a whole line must cross the skin an even number of times, and no hit may
+  lie outside its face.
   The kernel's own solid classifier is no substitute: it cleared 318 of 319 wrong points on a known wrong ring cut. Points inside two result solids at once also count.
 - Any difference refuses the step with `boolean_mismatch`. Change the shapes slightly or build the
   part another way; the check makes a hard case safe, it does not solve it.
@@ -452,6 +455,53 @@ within 45 degrees of it; use it for thin sheets. Another number of faces than `e
   leans, the shortest distance at the outer skin is a little larger: 4.00 mm stated gave up to 4.09 mm on a trial door.
 - It measures from B to A only. A face of B that sticks out past A gives a large distance; swap the parts to see where A sticks out.
 - It took 8 to 26 s on a simple shell.
+
+### Is the gap of a door even and smooth all along?
+
+`line` follows the outline of part B, such as a door, and measures the gap to part A every 2 mm (`step_mm`):
+
+```python
+from ves.cad.fit import SeamLine
+
+line = SeamLine(
+    faces_b=faces,
+    depth_mm=4,
+    gap_mm=3,
+    gap_tolerance_mm=0.5,
+    flush_tolerance_mm=0.5,
+    corners=2,
+    inward_bends=1,
+)
+report = measure_fit(body, door, line=line)
+```
+
+`faces_b` are the faces of the door's visible skin, chosen as for `seam`. `depth_mm` is how far below the skin the gap is
+measured: more than the radius of the rounds, less than the depth of both walls; for a sheet of 1 mm, 0.5. `corners`
+counts the sharp corners of the design, and `inward_bends` its rounded bends to the inside, such as at a wheel opening.
+
+| Field of `report.result.line` | Meaning |
+| --- | --- |
+| `gap_smallest`, `gap_largest`, `gap_mean_mm` | Gap square to the wall of A, with the place of the worst |
+| `flush_lowest`, `flush_highest` | How far A's skin stands out over B's, whose curve is carried on across the gap; negative if A is lower |
+| `deepest_dent` | Deepest stretch shorter than 300 mm where the outline bends the wrong way |
+| `sharpest_kink` | Largest change of direction below 10 degrees; from there on it counts as a corner |
+| `corners`, `inward_bends` | Numbers found |
+| `faults` | Everything outside the limits, with count, worst value, limit and place. Empty means nothing was found |
+
+- Gap and flush are faults only against the limits given. A dent deeper than 0.05 mm, a kink over 0.5 degrees, an overlap, a
+  place that could not be measured, and another number of corners or bends than stated are always faults.
+- `in_round` means that a wall is still curved at `depth_mm`: make it larger. `no_wall` means that B has no wall there: make it
+  smaller. `no_neighbour` means that A has no wall within 60 mm, as at the open side of a door over a sill.
+- **Limits:** a wave on a tight curve that only weakens the bend, and never turns it round, is not a dent; if the other side has
+  no such wave, the gap shows it. Only B's outline is checked for smoothness: swap the parts for the other side. A burr
+  narrower than `step_mm` can be missed.
+- At a rounded corner of 1 mm radius the gap reads up to 0.06 mm too large; from 5 mm on, less than 0.004 mm.
+- Under a sharp corner a wall that leans inward by 60 degrees is missing for some mm, which gives `no_wall` there.
+- **Bent skins:** `flush` carries on the curve of the door's skin. If the design bends the skin right at the gap, as on a shoulder
+  line, parts that are flush give `not_flush`: -0.13 mm for a bend of 30 degrees with a radius of 300 mm, -0.40 at 100, -1.02 at 40.
+- Tried on an invented door of 1,000 by 750 mm: a gap of 3 mm was found within 0.001 mm, a wave of 0.2 mm within 0.002 mm,
+  and a door 0.3 mm too far out within 0.03 mm. It took about 50 s. With `step_mm=10` it takes 13 s, but then a burr up to 9 mm wide
+  can be missed.
 
 ### Parts that are welded in reality
 

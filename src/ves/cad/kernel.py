@@ -47,10 +47,12 @@ from OCP.BRepBuilderAPI import (
     BRepBuilderAPI_Copy,
     BRepBuilderAPI_MakeFace,
     BRepBuilderAPI_MakeSolid,
+    BRepBuilderAPI_MakeVertex,
     BRepBuilderAPI_MakeWire,
     BRepBuilderAPI_Sewing,
 )
 from OCP.BRepClass import BRepClass_FaceClassifier
+from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepFill import BRepFill
 from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
 from OCP.BRepGProp import BRepGProp
@@ -127,7 +129,10 @@ CHECK_MIN_FACE_POINTS = 4
 CHECK_EDGE_POINTS = 2
 CHECK_OFFSET_MM = 0.0137
 CHECK_RAY_START_MM = 1.0
-CHECK_CONFIRM_RAYS = 15
+CHECK_CONFIRM_RAYS = 5  # that show no error of the kernel
+CHECK_CLEAR_TRIES = 300
+CHECK_PLAIN_RAYS = 15
+CHECK_PAST_FACE_MM = 1e-4
 BEAD_POINTS = (33, 65, 129, 257)  # along each side; the first that is close enough
 BEAD_DEVIATION_MM = 0.0002  # between the skin and the edge of a bead, tried first
 BEAD_LARGEST_DEVIATION_MM = 0.001  # still accepted, on a skin that bends sharply
@@ -741,24 +746,67 @@ class _Probe:
 
     def holders(self, point, rng: random.Random, count: int) -> int:
         """How many of the solids contain the point."""
-        return sum(
-            2 * sum(self._odd(rays, point, rng) for _ in range(count)) > count
-            for rays in self.parts
-        )
+        return sum(self._holds(rays, point, rng, count) for rays in self.parts)
+
+    def _holds(self, rays, point, rng: random.Random, count: int) -> bool:
+        if count == 1:
+            return self._odd(rays, point, rng)
+        votes = []
+        for _ in range(CHECK_CLEAR_TRIES):
+            odd = self._clearly_odd(rays, point, rng)
+            if odd is not None:
+                votes.append(odd)
+                if len(votes) == count:
+                    break
+        else:
+            if not votes:  # no better answer than that of most rays
+                votes = [self._odd(rays, point, rng) for _ in range(CHECK_PLAIN_RAYS)]
+        return 2 * sum(votes) > len(votes)
 
     @staticmethod
-    def _odd(rays, point, rng: random.Random) -> bool:
+    def _shoot(rays, point, rng: random.Random, start: float):
+        """Send a ray in a random direction."""
         for left in reversed(range(CHECK_RAY_TRIES)):
             direction = gp_Dir(*(rng.gauss(0, 1) for _ in range(3)))
             try:
-                # The kernel can miss a crossing at the very start of a ray, so start behind it.
-                rays.Perform(gp_Lin(gp_Pnt(*point), direction), -CHECK_RAY_START_MM, 1e7)
+                rays.Perform(gp_Lin(gp_Pnt(*point), direction), start, 1e7)
                 break
             except Standard_NullObject:  # rare, and tied to this direction
                 if not left:
                     raise
-        hits = sorted(w for i in range(rays.NbPnt()) if (w := rays.WParameter(i + 1)) > 0)
-        return sum(b - a > 1e-7 for a, b in zip([-1.0, *hits], hits, strict=False)) % 2 == 1
+
+    @staticmethod
+    def _crossings(rays, start: float) -> int:
+        """How often the ray crosses the skin after the start. Two faces can share a crossing."""
+        hits = sorted(w for i in range(rays.NbPnt()) if (w := rays.WParameter(i + 1)) > start)
+        return sum(b - a > 1e-7 for a, b in zip([start - 1.0, *hits], hits, strict=False))
+
+    @classmethod
+    def _odd(cls, rays, point, rng: random.Random) -> bool:
+        # The kernel can miss a crossing at the very start of a ray, so start behind it.
+        cls._shoot(rays, point, rng, -CHECK_RAY_START_MM)
+        return cls._crossings(rays, 0.0) % 2 == 1
+
+    @classmethod
+    def _clearly_odd(cls, rays, point, rng: random.Random) -> bool | None:
+        """The same, but None for a ray that shows an error of the kernel.
+
+        Beside an edge of curved faces the kernel lets a face reach up to 0.02 mm too far, or misses
+        one or both faces there. Most rays from a point close to such an edge can then count wrong.
+        A whole line crosses a closed skin an even number of times, so an odd count shows a miss.
+        """
+        cls._shoot(rays, point, rng, -1e7)
+        if cls._crossings(rays, -math.inf) % 2 == 1:
+            return None
+        near = [i for i in range(1, rays.NbPnt() + 1) if rays.WParameter(i) > -CHECK_RAY_START_MM]
+        if any(_is_past_face(rays, i) for i in near):
+            return None
+        return cls._crossings(rays, 0.0) % 2 == 1
+
+
+def _is_past_face(rays, i: int) -> bool:
+    at = BRepBuilderAPI_MakeVertex(rays.Pnt(i)).Vertex()
+    return BRepExtrema_DistShapeShape(at, rays.Face(i)).Value() > CHECK_PAST_FACE_MM
 
 
 def _bounds_points(solids: list[Solid], rng: random.Random):

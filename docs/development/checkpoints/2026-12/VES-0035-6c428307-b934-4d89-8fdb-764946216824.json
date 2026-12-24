@@ -1,0 +1,55 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "The quality concerns of a build are easier to find. Show the place also marks it with a box in the 3D view, until Remove the mark. If the report names a part of the drawing in pixels, that part is shown as soon as the drawing is loaded, without scale or position. Size and place stand in the list in words; a deviation is no longer shown as part of the assumption. The mark is amber, because a concern is no error. Nothing is refused.",
+  "design_refs": [
+    "Owner, via the lead, 2026-12-23: a Quality concerns list with the drawing beside the model",
+    "VehicleConcern in main, PR 142",
+    "docs/adr/009-vehicle-build.md, Quality concerns"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "65 unit tests."
+    },
+    {
+      "command": "npm run build && npx playwright test --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "68 browser tests on Linux, one with a real Blender export."
+    },
+    {
+      "command": "npm run native:smoke",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "The real window on Linux. It does not open the list."
+    },
+    {
+      "command": "Real build with the generator at ddde571",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "By hand, before the change was moved onto the merged parent: one real concern, the width of the floor tunnel, was listed, shown and marked."
+    }
+  ],
+  "risks": [
+    "The part of a drawing in pixels and design concerns were tried with invented reports only.",
+    "Drawings are not kept, so the person loads them again after a restart."
+  ],
+  "next_action": "Independent review and CI. Then panel lines after schema 1.6; kept drawings wait for two answers of the owner.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "6c428307-b934-4d89-8fdb-764946216824",
+  "timestamp_utc": "2026-12-24T02:19:33.822669+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "b82479dc7e53f05acf972059bc0299a6d93c5b07",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
