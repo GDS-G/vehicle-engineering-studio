@@ -144,6 +144,9 @@ CHECK_MIN_FACE_POINTS = 4
 CHECK_EDGE_POINTS = 2
 CHECK_OFFSET_MM = 0.0137
 CHECK_RAY_START_MM = 1.0
+# On a car body the kernel found a crossing only with 0.01 mm, the tolerance of its own edges there.
+# The check sees anything out of place by more than about 0.014 mm.
+RETRY_MM = 0.01
 CHECK_CONFIRM_RAYS = 5  # that show no error of the kernel
 # At 60 bad points clear rays never disagreed, and the others were up to 99% wrong. Clear rays were
 # at least 2.2% of all, or at most 0.15% where the extension of a face runs through the point. This
@@ -1085,7 +1088,7 @@ def _is_clean(solids: list[Solid], checked: list[Solid] = ()) -> bool:
     return not check.HasFaulty()
 
 
-def _combine(op: str, target: list[Solid], tools: list[Solid]) -> list[Solid]:
+def _combine(op: str, target: list[Solid], tools: list[Solid], fuzzy: float = 0) -> list[Solid]:
     """One Boolean straight from the kernel, without changing the input shapes."""
     call = {"union": BRepAlgoAPI_Fuse, "cut": BRepAlgoAPI_Cut, "intersect": BRepAlgoAPI_Common}[
         op
@@ -1099,6 +1102,8 @@ def _combine(op: str, target: list[Solid], tools: list[Solid]) -> list[Solid]:
     call.SetTools(others)
     call.SetNonDestructive(True)
     call.SetRunParallel(True)
+    if fuzzy:
+        call.SetFuzzyValue(fuzzy)
     call.Build()
     if not call.IsDone():
         raise CadError("kernel_error", f"The kernel could not complete the {op}")
@@ -1108,12 +1113,43 @@ def _combine(op: str, target: list[Solid], tools: list[Solid]) -> list[Solid]:
     return merged if len(merged) < 2 or _is_clean(merged) else plain
 
 
-def _union(solids: list[Solid]) -> list[Solid]:
+def _checked(
+    op: str, target: list[Solid], tools: list[Solid], step=None, notes: dict | None = None
+) -> tuple[list[Solid], bool]:
+    """A Boolean that passed the check, and whether the inputs overlap.
+
+    On a wavy skin the kernel can miss where two faces cross, and so cut nothing. If the check
+    refuses, a second try joins what is closer than RETRY_MM, and has to pass the same check.
+    """
+
+    def attempt(fuzzy: float = 0):
+        if op == "union":
+            result = _combine(op, target, tools, fuzzy)
+        elif op == "cut":
+            result = [part for body in target for part in _combine(op, [body], tools, fuzzy)]
+        else:
+            pairs = [(body, tool) for body in target for tool in tools]
+            result = [part for a, b in pairs for part in _combine(op, [a], [b], fuzzy)]
+        return result, _check_boolean(op, target, tools, result)
+
+    try:
+        return attempt()
+    except CadError as error:
+        if error.code not in ("boolean_mismatch", "kernel_error"):
+            raise
+        try:
+            found = attempt(RETRY_MM)
+        except CadError:
+            raise error from None
+    if notes is not None:
+        notes.setdefault("retries", []).append({"step": step.id, "tolerance_mm": RETRY_MM})
+    return found
+
+
+def _union(solids: list[Solid], step=None, notes: dict | None = None) -> list[Solid]:
     if len(solids) == 1:
         return solids
-    result = _combine("union", solids[:1], solids[1:])
-    _check_boolean("union", solids[:1], solids[1:], result)
-    return result
+    return _checked("union", solids[:1], solids[1:], step, notes)[0]
 
 
 def _shared_point(target: list[Solid], tool: list[Solid], others: list[Solid]):
@@ -1155,31 +1191,22 @@ def _removes_material(
             where = ", ".join(f"{v:.3f}" for v in point)
             raise CadError("boolean_mismatch", f"The cut left material at ({where}) mm")
         return True
-    left = [part for body in target for part in _combine("cut", [body], tool)]
-    overlap = _check_boolean("cut", target, tool, left)
+    left, overlap = _checked("cut", target, tool)
     return overlap or _volume(target) - _volume(left) > MIN_VOLUME_MM3
 
 
-def _boolean(step, bodies) -> list[Solid]:
+def _boolean(step, bodies, notes: dict | None = None) -> list[Solid]:
     target = bodies[step.target]
     if step.op == "union":
-        return _union([*target, *(s for name in step.tools for s in bodies[name])])
-    if step.op == "cut":
         tools = [s for name in step.tools for s in bodies[name]]
-        result = [part for body in target for part in _combine("cut", [body], tools)]
-    else:
+        return _union([*target, *tools], step, notes)
+    if step.op == "intersect":
         result = target
         for name in step.tools:
-            before = result
-            result = [
-                part
-                for body in before
-                for tool in bodies[name]
-                for part in _combine("intersect", [body], [tool])
-            ]
-            _check_boolean("intersect", before, bodies[name], result)
-    if step.op == "cut":
-        _check_boolean("cut", target, tools, result)
+            result, _ = _checked("intersect", result, bodies[name], step, notes)
+    else:
+        tools = [s for name in step.tools for s in bodies[name]]
+        result, _ = _checked("cut", target, tools, step, notes)
         for name in step.tools:
             others = [s for other in step.tools if other != name for s in bodies[other]]
             if not _removes_material(target, bodies[name], others, result):
@@ -1552,10 +1579,8 @@ def _recess(step, solids: list[Solid], notes: dict) -> list[Solid]:
     body = solids[0]
     tool, sides, inward = _recess_tool(step, body)
     moved = body.moved(Location(inward * step.depth))
-    cutter = _combine("cut", [tool], [moved])
-    _check_boolean("cut", [tool], [moved], cutter)
-    result = _combine("cut", [body], cutter)
-    _check_boolean("cut", [body], cutter, result)
+    cutter, _ = _checked("cut", [tool], [moved], step, notes)
+    result, _ = _checked("cut", [body], cutter, step, notes)
     if len(cutter) != 1 or len(result) != 1:
         raise CadError("invalid_recess", "The recess would cut the part into pieces")
     _check_depth(Plane(location(step.placement)), body, tool, step.depth, result[0])
@@ -1854,8 +1879,7 @@ def _bead(step, solids: list[Solid], notes: dict) -> list[Solid]:
             f"The bead's own shape has {_volume([tool]):.3f} mm3; expected {expected:.3f} mm3",
         )
     kind = "cut" if way > 0 else "union"
-    result = _combine(kind, [body], [tool])
-    _check_boolean(kind, [body], [tool], result)
+    result, _ = _checked(kind, [body], [tool], step, notes)
     if len(result) != 1:
         raise CadError("invalid_bead", "The bead would cut the part into pieces")
     _check_depth(plane, body, tool, way * step.height, result[0], "bead")
@@ -1954,7 +1978,7 @@ def _evaluate(step, bodies, notes: dict) -> list[Solid]:
     if step.op == "sweep":
         return [_sweep(step)]
     if step.op in ("union", "cut", "intersect"):
-        return _boolean(step, bodies)
+        return _boolean(step, bodies, notes)
     if step.op in ("fillet", "chamfer"):
         return _treat_edges(step, bodies, notes)
     if step.op == "recess":
@@ -1970,7 +1994,9 @@ def _evaluate(step, bodies, notes: dict) -> list[Solid]:
             s.rotate(axis, turn * i) if i else s
             for i in range(step.count)
             for s in bodies[step.target]
-        ]
+        ],
+        step,
+        notes,
     )
 
 
@@ -1994,7 +2020,7 @@ def check_solids(solids: list[Solid], checked: list[Solid] = ()):
 def evaluate(recipe: Recipe, notes: dict | None = None) -> list[Solid]:
     """The solids of the last step. notes collects what the report lists for single steps."""
     notes = {} if notes is None else notes
-    notes.update(rounds=[], recesses=[], creases=[], beads=[])
+    notes.update(rounds=[], recesses=[], creases=[], beads=[], retries=[])
     bodies: dict[str, list[Solid]] = {}
     for step in recipe.steps:
         try:

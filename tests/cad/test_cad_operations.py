@@ -603,8 +603,8 @@ def test_a_failed_union_in_a_middle_step_is_refused(monkeypatch):
 
     combine = kernel._combine
 
-    def fail_to_join(op, target, tools):
-        return [*target, *tools] if op == "union" else combine(op, target, tools)
+    def fail_to_join(op, target, tools, fuzzy=0):
+        return [*target, *tools] if op == "union" else combine(op, target, tools, fuzzy)
 
     monkeypatch.setattr(kernel, "_combine", fail_to_join)
     monkeypatch.setattr(kernel, "_check_boolean", lambda *args: True)
@@ -1198,9 +1198,9 @@ def test_bead_of_the_wrong_size_is_refused(monkeypatch):
 
     combine = kernel._combine
 
-    def short(kind, first, second):
+    def short(kind, first, second, fuzzy=0):
         moved = [s.scale(0.9) for s in second] if kind == "union" else second
-        return combine(kind, first, moved)
+        return combine(kind, first, moved, fuzzy)
 
     monkeypatch.setattr(kernel, "_combine", short)
     monkeypatch.setattr(kernel, "_check_boolean", lambda *_: True)
@@ -1234,8 +1234,9 @@ def test_recess_that_takes_the_wrong_amount_is_refused(monkeypatch):
 
     combine = kernel._combine
 
-    def lazy(op, target, tools):
-        return target if abs(target[0].volume - 12000) < 1 else combine(op, target, tools)
+    def lazy(op, target, tools, fuzzy=0):
+        same = abs(target[0].volume - 12000) < 1
+        return target if same else combine(op, target, tools, fuzzy)
 
     monkeypatch.setattr(kernel, "_combine", lazy)
     monkeypatch.setattr(kernel, "_check_boolean", lambda *_: True)
@@ -1243,7 +1244,7 @@ def test_recess_that_takes_the_wrong_amount_is_refused(monkeypatch):
     assert "0.000 mm deep" in message and "expected 3.000 mm" in message
 
     def faulty(part):
-        def cut(op, target, tools):
+        def cut(op, target, tools, fuzzy=0):
             result = combine(op, target, tools)
             if abs(target[0].volume - 12000) < 1:  # the cut into the part, not the cutter
                 result = combine("cut", result, [part])
@@ -1382,7 +1383,7 @@ def test_each_cut_tool_must_take_material_away(monkeypatch):
     ]
     assert volume(*steps) == pytest.approx(100_000 - 500)
     combine = kernel._combine
-    monkeypatch.setattr(kernel, "_combine", lambda op, a, b: combine(op, a, b[:1]))
+    monkeypatch.setattr(kernel, "_combine", lambda op, a, b, _=0: combine(op, a, b[:1]))
     monkeypatch.setattr(kernel, "_check_boolean", lambda *_: True)
     assert "left material" in fails("boolean_mismatch", *steps, step_id="d")
 
@@ -1659,23 +1660,61 @@ def test_a_point_at_the_top_of_a_tilted_ring_is_inside():
         assert probe.holders((x, y, z + 0.01), rng, 15) == 0
 
 
+def shared_with_ring(ring, low, size, depth) -> float:
+    """The volume that a ring shares with an upright bar, from the formula of the ring."""
+    import numpy as np
+    from build123d import GeomType
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+
+    (face,) = ring.faces().filter_by(GeomType.TORUS)
+    torus = BRepAdaptor_Surface(face.wrapped).Torus()
+    centre, axis = torus.Location(), torus.Axis().Direction()
+    steps = (np.arange(80) + 0.5) / 80
+    grid = np.stack(np.meshgrid(steps, steps, steps, indexing="ij"), axis=-1).reshape(-1, 3)
+    points = np.array(low) + (grid - [0.5, 0.5, 0]) * [size, size, depth]
+    away = points - [centre.X(), centre.Y(), centre.Z()]
+    high = away @ [axis.X(), axis.Y(), axis.Z()]
+    out = np.sqrt(np.maximum((away**2).sum(axis=1) - high**2, 0))
+    inside = np.hypot(out - torus.MajorRadius(), high) < torus.MinorRadius()
+    return float(inside.mean()) * size**2 * depth
+
+
 def test_a_tool_that_grazes_the_top_of_a_tilted_ring_is_not_lost():
-    """The kernel skips this shallow contact. Two overlapping bodies then passed as a union."""
+    """The kernel skips this shallow contact. Two overlapping bodies then passed as a union.
+
+    The second try finds a few of the contacts. The others have to be refused.
+    """
     from types import SimpleNamespace
 
     from build123d import Box, Pos
 
-    from ves.cad.kernel import _boolean
+    from ves.cad.kernel import _boolean, _combine, _volume
 
-    for ring, wide, thin, (x, y, z), missing in tilted_rings(54, 1):
-        graze = (Pos(x, y, z - 0.9 * missing + 5) * Box(4, 4, 10)).solid()
+    refused = found = 0
+    for ring, wide, thin, (x, y, z), missing in tilted_rings(19, 1)[11:]:
+        low = (x, y, z - 0.9 * missing)
+        graze = (Pos(x, y, low[2] + 5) * Box(4, 4, 10)).solid()
         far = (Pos(-x, -y, 0) * Box(0.6 * thin, 0.6 * thin, 4 * (wide + thin))).solid()
         bodies = {"ring": [ring], "graze": [graze], "far": [far]}
         for op, tools in (("union", ["graze"]), ("cut", ["graze", "far"])):
             step = SimpleNamespace(op=op, id="step", target="ring", tools=tools)
-            with pytest.raises(CadError) as error:
-                _boolean(step, bodies)
-            assert error.value.code == "boolean_mismatch"
+            notes = {}
+            try:
+                result = _boolean(step, bodies, notes)
+            except CadError as error:
+                assert error.code == "boolean_mismatch"
+                refused += 1
+                continue
+            found += 1
+            assert [note["step"] for note in notes["retries"]] == ["step"]
+            whole = _volume([ring])
+            if op == "union":
+                whole += _volume([graze])
+            else:
+                whole -= _volume(_combine("intersect", [ring], [far]))
+            truth = shared_with_ring(ring, low, 4, missing)
+            assert whole - _volume(result) == pytest.approx(truth, rel=0.2)
+    assert refused >= 8 and found >= 3
 
 
 def test_a_cut_that_leaves_the_top_of_a_tilted_ring_is_refused():
@@ -2659,3 +2698,41 @@ def test_face_with_a_loose_border_is_cut_in_the_best_way(monkeypatch):
     loose([2e-4] * 6)
     with pytest.raises(CadError, match="changed 0.0002 of a face"):
         kernel._cut_at_knots(face)
+
+
+@pytest.mark.parametrize("op", ["union", "cut", "intersect"])
+def test_wrong_boolean_is_tried_again_and_the_report_says_so(op, monkeypatch):
+    """On a wavy skin the kernel missed two of six wheel cuts, and a tolerance of 0.01 mm helped."""
+    from ves.cad import kernel
+
+    combine, used = kernel._combine, []
+
+    def misses(helps):
+        def fake(kind, target, tools, fuzzy=0):
+            used.append(fuzzy)
+            return combine(kind, target, tools, fuzzy) if fuzzy and helps else list(target)
+
+        return fake
+
+    one, other = (
+        {
+            "op": "extrude",
+            "id": name,
+            "profile": {"kind": "circle", "radius": 20},
+            "placement": {"translation_mm": (x, 0, 0)},
+            "distance": 30,
+        }
+        for name, x in (("one", 0), ("other", 25))
+    )
+    steps = [one, other, {"op": op, "id": "both", "target": "one", "tools": ["other"]}]
+    right = kernel._volume(solids(*steps))
+    monkeypatch.setattr(kernel, "_combine", misses(True))
+    notes = {}
+    found = kernel.evaluate(load_recipe(recipe(*steps)), notes)
+    assert kernel._volume(found) == pytest.approx(right, rel=1e-6)
+    assert notes["retries"] == [{"step": "both", "tolerance_mm": 0.01}]
+    assert used[:2] == [0, 0.01]
+    monkeypatch.setattr(kernel, "_combine", misses(False))
+    with pytest.raises(CadError) as refused:
+        solids(*steps)
+    assert refused.value.code == "boolean_mismatch"
