@@ -54,7 +54,8 @@ its length, because its worst place can jump to the other end after a tiny chang
 
 S5 asks the kernel only about pairs that may meet. Before that, both surfaces are covered with triangles, and
 `near.py` looks for a proof that no two of them come near each other. How far the triangles lie off the surface is measured
-on each part, because the kernel does not keep to what it is asked for. The proof can fail for parts that are apart; then
+on each face, in every piece between its knots, because the mesher can miss a narrow bump. A surface whose pieces cannot
+be read gives no quick answer. The proof can fail for parts that are apart; then
 the kernel looks as before. The time for each pair is in the log of the check.
 
 An edge on a skin that curves bends in space even if it was cut straight. S2 therefore looks at each dent from up to 45

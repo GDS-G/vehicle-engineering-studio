@@ -163,7 +163,7 @@ def test_the_triangles_say_how_far_they_lie_off_a_free_surface(monkeypatch, aske
         true = numpy.array([true.X(), true.Y(), true.Z()])
         # Many, because the nearest middle can belong to the other side of the thin sheet.
         worst = max(worst, distance(true, tris[tree.query(true, 300)[1]]))
-    assert 0 < worst <= off
+    assert 0 < worst <= off.max()
 
 
 def test_the_measured_distance_counts_and_not_the_one_asked_for(monkeypatch):
@@ -172,7 +172,7 @@ def test_the_measured_distance_counts_and_not_the_one_asked_for(monkeypatch):
     mesher_keeps(monkeypatch, 3.0)
     ball = Sphere(300).solid()
     _, off = triangles(ball)
-    assert 1.5 < off < 9
+    assert 1.5 < off.max() < 9
     hollow = (Sphere(400) - Sphere(302)).solid()  # 2 mm apart, less than the triangles can tell.
     assert not parts(a=ball, b=hollow).apart("a", "b")
     assert parts(a=ball, b=Pos(0, 0, 630) * ball).apart("a", "b")
@@ -183,4 +183,74 @@ def test_the_round_border_of_a_flat_face_counts_too(monkeypatch):
 
     mesher_keeps(monkeypatch, 1.0)
     _, off = triangles(Circle(100).face())
-    assert 0.5 < off < 3
+    assert 0.5 < off.max() < 3
+
+
+def uneven_skin(width, height, degree=3, at=159.0):
+    """A flat skin of 300 x 300 mm with one bump, between narrow pieces that a mesher misses."""
+    from build123d import Face
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+    from OCP.collections import Array1_double, Array1_int, Array2_gp_Pnt
+    from OCP.Geom import Geom_BSplineSurface
+    from OCP.gp import gp_Pnt
+
+    knots = [0, *(at + width * i for i in (-2, -1, 0, 1, 2)), 300]
+    full = [0] * degree + knots + [300] * degree
+    count = len(full) - degree - 1
+    places = [sum(full[i + 1 : i + degree + 1]) / degree for i in range(count)]
+    top = min(range(count), key=lambda i: abs(places[i] - at))
+    ends, times = Array1_double(1, 7), Array1_int(1, 7)
+    for i, knot in enumerate(knots):
+        ends.SetValue(i + 1, knot)
+        times.SetValue(i + 1, degree + 1 if i in (0, 6) else 1)
+    poles = Array2_gp_Pnt(1, count, 1, count)
+    for i in range(count):
+        for j in range(count):
+            z = height if i == j == top else 0
+            poles.SetValue(i + 1, j + 1, gp_Pnt(places[i], places[j], z))
+    surface = Geom_BSplineSurface(poles, ends, ends, times, times, degree, degree)
+    return Face(BRepBuilderAPI_MakeFace(surface, 1e-6).Face())
+
+
+@pytest.mark.parametrize("degree, width", [(3, 10), (3, 20), (3, 40), (5, 10), (5, 20)])
+def test_a_bump_that_the_mesher_does_not_see_is_not_missed(degree, width):
+    import numpy
+    from build123d import Box, Pos, Solid, Vector
+
+    skin = uneven_skin(width, 3, degree)
+    top = skin.bounding_box().max.Z
+    high = max(skin.position_at(i / 100, i / 100).Z for i in range(101))
+    assert 0.5 < high <= top + 1e-6
+    body = Solid.extrude(skin, Vector(0, 0, -20))
+    plate = (Pos(159, 159, 0.55 * high + 5) * Box(4 * width, 4 * width, 10)).solid()
+    assert (body & plate).solids()  # The bump reaches into the plate.
+    both = parts(a=body, b=plate)
+    assert not both.apart("a", "b")
+    assert parts(a=body, b=Pos(0, 0, 12) * plate).apart("a", "b")
+    tris, off = triangles(skin)
+    true = [skin.position_at(i / 60, i / 60) for i in range(61)]
+    assert max(distance(numpy.array(tuple(p)), tris) for p in true) <= off.max()
+
+
+def test_the_pole_of_a_ball_does_not_spoil_the_distance():
+    from build123d import Sphere
+
+    assert triangles(Sphere(300))[1].max() < 0.5
+
+
+def test_a_rough_face_does_not_loosen_the_others(monkeypatch):
+    from build123d import Box, Cylinder, Pos
+
+    mesher_keeps(monkeypatch, 3.0)
+    part = (Box(400, 400, 40) + Pos(0, 0, 60) * Cylinder(150, 80)).solid()
+    off = triangles(part)[1]
+    assert off.min() == 0.001 and off.max() > 1.5
+    assert parts(a=part, b=Pos(0, 0, -41) * Box(400, 400, 40)).apart("a", "b")
+
+
+def test_a_surface_of_an_unknown_kind_gives_no_quick_answer(monkeypatch):
+    from build123d import Pos, Sphere
+
+    monkeypatch.setattr("ves.buildrules.near._spans", lambda *_: None)
+    assert triangles(Sphere(20)) is None
+    assert not parts(a=Sphere(20), b=Pos(100, 0, 0) * Sphere(20)).apart("a", "b")
