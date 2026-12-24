@@ -1,0 +1,167 @@
+// The settings of the studio, and the disk space of all projects.
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api, type ApiError } from './api';
+import type { Drawing, Settings as Choice, Storage } from './contracts.gen';
+import { fileSize } from './model';
+
+type Line = Pick<Drawing, 'sha256' | 'name' | 'size_bytes'> & { projectId: string; project: string };
+const WAYS: [Choice['keep_drawings'], string, string][] = [
+  ['on_load', 'As soon as I load it', 'It is there again when you open the project.'],
+  ['on_request', 'Only when I press “Keep with project”', 'Until then it stays in the window and is gone when you close the project.'],
+];
+const drawings = (n: number) => (n === 1 ? '1 drawing' : `${n} drawings`);
+
+export function Settings() {
+  const [open, setOpen] = useState(false);
+  const [choice, setChoice] = useState<Choice | null>(null);
+  const [storage, setStorage] = useState<Storage | null>(null);
+  /** The unused drawings that the list shows. Only these are deleted. */
+  const [unused, setUnused] = useState<Line[]>([]);
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const latest = useRef(0);
+
+  const load = useCallback(async () => {
+    const request = ++latest.current;
+    try {
+      const [now, used] = await Promise.all([api.settings(), api.storage()]);
+      if (request !== latest.current) return;
+      setChoice(now);
+      setStorage(used);
+      const lines: Line[] = [];
+      for (const { project_id, name, drawings_unused } of used.projects) {
+        if (!drawings_unused.count) continue;
+        for (const d of (await api.drawings(project_id)).drawings) {
+          if (d.state === 'unused') lines.push({ ...d, projectId: project_id, project: name ?? project_id });
+        }
+      }
+      if (request !== latest.current) return;
+      setUnused(lines);
+      setError('');
+    } catch (e) {
+      if (request === latest.current) setError(`The settings could not be loaded. ${(e as ApiError).message}`);
+    }
+  }, []);
+  useEffect(() => {
+    if (open) void load();
+    return () => void latest.current++;
+  }, [open, load]);
+
+  async function change(keep_drawings: Choice['keep_drawings']) {
+    setBusy(true);
+    try {
+      setChoice(await api.changeSettings({ keep_drawings, expected_version: choice!.version }));
+      setError('');
+    } catch (e) {
+      const { code, message } = e as ApiError;
+      await load();
+      setError(code === 'stale_version' ? 'Somebody else changed this setting. Look at it again.' : `The setting was not saved. ${message}`);
+    }
+    setBusy(false);
+  }
+  async function clean() {
+    setBusy(true);
+    let wrong = '';
+    for (const { projectId, sha256 } of unused) {
+      try {
+        // Somebody may have used it since the list was shown.
+        const now = (await api.drawings(projectId)).drawings.find((d) => d.sha256 === sha256);
+        if (now?.state !== 'unused') continue;
+        await api.deleteDrawing(projectId, sha256);
+      } catch (e) {
+        const { status, code, message } = e as ApiError;
+        // Used again or deleted meanwhile. Then there is nothing to do.
+        if (code !== 'drawing_in_use' && status !== 404) wrong ||= message;
+        if (status === 0) break;
+      }
+    }
+    await load();
+    setSure(false);
+    setBusy(false);
+    if (wrong) setError(`Not everything was deleted. ${wrong}`);
+  }
+
+  const kept = storage && [storage.drawings_in_use, storage.drawings_placed, storage.drawings_recent, storage.drawings_unused];
+  const all = kept?.reduce((sum, a) => ({ count: sum.count + a.count, size_bytes: sum.size_bytes + a.size_bytes }));
+  const space = unused.reduce((sum, d) => sum + d.size_bytes, 0);
+  return (
+    <details className="settings" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>Settings and disk space</summary>
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {!choice && !error && <p className="muted">Loading</p>}
+      {choice && (
+        <fieldset disabled={busy}>
+          <legend>When a project keeps a drawing</legend>
+          {WAYS.map(([way, label, hint]) => (
+            <label className="check" key={way}>
+              <input type="radio" name="keep-drawings" checked={choice.keep_drawings === way} onChange={() => void change(way)} />
+              <span>
+                {label}
+                <span className="hint">{hint}</span>
+              </span>
+            </label>
+          ))}
+          <p className="hint">
+            The project keeps the picture file with its name, scale and position. It stays on this computer, unless you let
+            an AI see the drawings of that project. Changing this setting deletes nothing.
+          </p>
+        </fieldset>
+      )}
+      {storage && all && (
+        <section aria-label="Disk space">
+          <h3>Disk space</h3>
+          <dl>
+            <dt>Projects</dt>
+            <dd>{fileSize(storage.database_bytes)}</dd>
+            <dt>Built files</dt>
+            <dd>{fileSize(storage.artifacts.size_bytes)}</dd>
+            <dt>Drawings</dt>
+            <dd>
+              {fileSize(all.size_bytes)}, {drawings(all.count)}
+            </dd>
+            <dt>Files of failed jobs</dt>
+            <dd>{fileSize(storage.kept_files.size_bytes)}</dd>
+            <dt>Free on this disk</dt>
+            <dd>{fileSize(storage.free_bytes)}</dd>
+          </dl>
+          {!storage.drawings_unused.count && (
+            <p className="hint">Nothing to clean up. Only drawings that nothing has used for 24 hours can be deleted here.</p>
+          )}
+          {unused.length > 0 && (
+            <>
+              <p>
+                Nothing uses {unused.length === 1 ? 'this drawing' : `these ${unused.length} drawings`}: no view, no outline of any
+                revision, and not in the last 24 hours. Projects, outlines and built files stay.
+              </p>
+              <ul aria-label="Unused drawings">
+                {unused.map((d) => (
+                  <li key={`${d.projectId} ${d.sha256}`}>
+                    <div>
+                      <b>{d.name}</b>
+                      <span className="muted">{d.project}</span>
+                    </div>
+                    <span className="tab-num">{fileSize(d.size_bytes)}</span>
+                  </li>
+                ))}
+              </ul>
+              {sure ? (
+                <div className="notice" role="group" aria-label="Delete unused drawings">
+                  <p className="warn">Delete {drawings(unused.length)}, {fileSize(space)}? They cannot be brought back.</p>
+                  <button disabled={busy} onClick={() => void clean()}>
+                    {busy ? 'Deleting' : `Delete ${fileSize(space)}`}
+                  </button>
+                  <button autoFocus disabled={busy} onClick={() => setSure(false)}>
+                    Keep
+                  </button>
+                </div>
+              ) : (
+                <button onClick={() => setSure(true)}>Delete {drawings(unused.length)}</button>
+              )}
+            </>
+          )}
+        </section>
+      )}
+    </details>
+  );
+}

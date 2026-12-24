@@ -103,7 +103,6 @@ fn run_sidecar(data: PathBuf) -> Result<(), String> {
                 .http_status_as_error(false)
                 .proxy(None) // The token must never go to a system proxy.
                 .max_redirects(0)
-                .timeout_global(Some(Duration::from_secs(20)))
                 .build()
                 .into();
             let _ = SIDECAR.set(Ok(Sidecar { url, token: token.clone(), agent }));
@@ -119,21 +118,36 @@ struct Answer {
     body: String,
 }
 
-/// Sends one request and returns the status and the bytes of the answer.
-fn call(method: &str, path: &str, body: Option<String>) -> Result<(u16, Vec<u8>), String> {
+/// What a request carries.
+enum Body {
+    Json(String),
+    File(Vec<u8>),
+}
+
+/// Sends one request and returns the status and the bytes of the answer. limit replaces the usual 20 seconds.
+fn call(method: &str, path: &str, body: Option<Body>, limit: Option<Duration>) -> Result<(u16, Vec<u8>), String> {
     let api = SIDECAR.wait().as_ref().map_err(Clone::clone)?;
-    let url = format!("{}{path}", api.url);
-    let bearer = format!("Bearer {}", api.token);
-    let sent = match method {
-        "GET" => api.agent.get(&url).header("authorization", &bearer).call(),
-        "POST" => api
-            .agent
-            .post(&url)
-            .header("authorization", &bearer)
-            .header("content-type", "application/json")
-            .send(body.unwrap_or_default()),
-        "DELETE" => api.agent.delete(&url).header("authorization", &bearer).call(),
-        _ => return Err("This method is not allowed.".into()),
+    if !["GET", "POST", "PUT", "DELETE"].contains(&method) {
+        return Err("This method is not allowed.".into());
+    }
+    let (kind, bytes) = match body {
+        Some(Body::File(bytes)) => ("application/octet-stream", bytes),
+        Some(Body::Json(text)) => ("application/json", text.into_bytes()),
+        None => ("application/json", Vec::new()),
+    };
+    let mut request = ureq::http::Request::builder()
+        .method(method)
+        .uri(format!("{}{path}", api.url))
+        .header("authorization", format!("Bearer {}", api.token));
+    let limit = Some(limit.unwrap_or(Duration::from_secs(20)));
+    let agent = &api.agent;
+    let sent = if method == "POST" || method == "PUT" {
+        request = request.header("content-type", kind);
+        let request = request.body(bytes).map_err(|e| e.to_string())?;
+        agent.run(agent.configure_request(request).timeout_global(limit).build())
+    } else {
+        let request = request.body(()).map_err(|e| e.to_string())?;
+        agent.run(agent.configure_request(request).timeout_global(limit).build())
     };
     let mut answer = sent.map_err(|_| "The VES API did not answer.".to_string())?;
     let status = answer.status().as_u16();
@@ -156,14 +170,28 @@ fn forward(method: &str, path: &str, body: Option<String>) -> Result<Answer, Str
         return Err("Only VES API paths are allowed.".into());
     }
     if method == "DELETE" && !deletable(path) {
-        return Err("Only files that jobs left can be deleted.".into());
+        return Err("The window cannot delete this.".into());
     }
-    call(method, path, body).map(text)
+    call(method, path, body.map(Body::Json), None).map(text)
 }
 
-/// The window may delete what one job left on the disk, and nothing else.
+/// The window may delete what one job left on the disk, and drawings and their places. Nothing else.
 fn deletable(path: &str) -> bool {
-    path.strip_prefix("/v1/jobs/").and_then(|rest| rest.strip_suffix("/kept-files")).is_some_and(is_job_id)
+    if let Some(rest) = path.strip_prefix("/v1/jobs/") {
+        return rest.strip_suffix("/kept-files").is_some_and(is_id);
+    }
+    let Some((project, rest)) = path.strip_prefix("/v1/projects/").and_then(|rest| rest.split_once('/')) else {
+        return false;
+    };
+    let drawing = rest.strip_prefix("drawings/").map(|name| name.strip_suffix("?in_use=true").unwrap_or(name));
+    let place = rest.strip_prefix("drawing-views/").and_then(|rest| rest.split_once("?expected_version="));
+    is_id(project)
+        && (drawing.is_some_and(is_digest)
+            || place.is_some_and(|(view, version)| {
+                ["front", "rear", "left", "right", "top", "under"].contains(&view)
+                    && !version.is_empty()
+                    && version.bytes().all(|b| b.is_ascii_digit())
+            }))
 }
 
 #[tauri::command]
@@ -181,23 +209,37 @@ enum NoFile {
     Failed(String),
 }
 
-fn is_job_id(text: &str) -> bool {
+fn is_id(text: &str) -> bool {
     text.len() == 36 && text.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+}
+
+fn is_digest(text: &str) -> bool {
+    text.strip_prefix("sha256:")
+        .is_some_and(|hex| hex.len() == 64 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+}
+
+/// The path of one kept drawing.
+fn drawing_path(project_id: &str, sha256: &str) -> Option<String> {
+    (is_id(project_id) && is_digest(sha256)).then(|| format!("/v1/projects/{project_id}/drawings/{sha256}"))
+}
+
+/// The path that keeps a drawing. The page has escaped the name, so it cannot add to the address.
+fn keep_path(project_id: &str, sha256: &str, name: &str) -> Option<String> {
+    let escaped = name.bytes().all(|b| b.is_ascii_alphanumeric() || b"%-_.!~*'()".contains(&b));
+    drawing_path(project_id, sha256).filter(|_| escaped && !name.is_empty()).map(|path| format!("{path}?name={name}"))
 }
 
 /// The path of one job file. The names that jobs write need no escaping, so nothing else is accepted.
 fn job_file_path(job_id: &str, name: &str) -> Option<String> {
     let plain = name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b));
-    (is_job_id(job_id) && plain && !name.is_empty() && !name.starts_with('.'))
+    (is_id(job_id) && plain && !name.is_empty() && !name.starts_with('.'))
         .then(|| format!("/v1/jobs/{job_id}/artifacts/{name}"))
 }
 
-/// One output file of a job, as bytes. Text answers would damage it.
-#[tauri::command]
-async fn job_file(job_id: String, name: String) -> Result<tauri::ipc::Response, NoFile> {
-    let path = job_file_path(&job_id, &name)
-        .ok_or_else(|| NoFile::Failed("This is not the name of a job file.".into()))?;
-    let answer = tauri::async_runtime::spawn_blocking(move || call("GET", &path, None))
+/// A file of the API, as bytes. Text answers would damage it.
+async fn file(path: Option<String>, limit: Option<Duration>) -> Result<tauri::ipc::Response, NoFile> {
+    let path = path.ok_or_else(|| NoFile::Failed("This is not the name of a file.".into()))?;
+    let answer = tauri::async_runtime::spawn_blocking(move || call("GET", &path, None, limit))
         .await
         .map_err(|e| NoFile::Failed(e.to_string()))?
         .map_err(NoFile::Failed)?;
@@ -205,6 +247,37 @@ async fn job_file(job_id: String, name: String) -> Result<tauri::ipc::Response, 
         (200, bytes) => Ok(tauri::ipc::Response::new(bytes)),
         refused => Err(NoFile::Refused(text(refused))),
     }
+}
+
+/// One output file of a job.
+#[tauri::command]
+async fn job_file(job_id: String, name: String) -> Result<tauri::ipc::Response, NoFile> {
+    file(job_file_path(&job_id, &name), None).await
+}
+
+/// A drawing can have 64 MiB, and a disk can be slow.
+const DRAWING_TIME: Option<Duration> = Some(Duration::from_secs(300));
+
+/// One drawing that the project keeps.
+#[tauri::command]
+async fn drawing_file(project_id: String, sha256: String) -> Result<tauri::ipc::Response, NoFile> {
+    file(drawing_path(&project_id, &sha256), DRAWING_TIME).await
+}
+
+/// Gives a drawing to the project. The page sends its bytes unchanged, and names it in the headers.
+#[tauri::command]
+async fn keep_drawing(request: tauri::ipc::Request<'_>) -> Result<Answer, String> {
+    let header = |name: &str| request.headers().get(name).and_then(|value| value.to_str().ok()).unwrap_or_default();
+    let path = keep_path(header("x-project"), header("x-digest"), header("x-name"))
+        .ok_or("This is not a drawing of a project.")?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("The drawing did not arrive as a file.".into());
+    };
+    let body = Body::File(bytes.clone());
+    tauri::async_runtime::spawn_blocking(move || call("PUT", &path, Some(body), DRAWING_TIME))
+        .await
+        .map_err(|e| e.to_string())?
+        .map(text)
 }
 
 fn sha256(bytes: &[u8]) -> String {
@@ -262,7 +335,7 @@ fn write_new(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
 fn save(folder: &Path, job_id: &str, name: &str) -> Result<String, NoFile> {
     let failed = |reason: &str| NoFile::Failed(reason.to_string());
     let path = job_file_path(job_id, name).ok_or_else(|| failed("This is not the name of a job file."))?;
-    let get = |path: &str| match call("GET", path, None).map_err(NoFile::Failed)? {
+    let get = |path: &str| match call("GET", path, None, None).map_err(NoFile::Failed)? {
         (200, bytes) => Ok(bytes),
         refused => Err(NoFile::Refused(text(refused))),
     };
@@ -297,7 +370,13 @@ fn main() {
         std::env::remove_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")
     };
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![api_request, job_file, save_job_file])
+        .invoke_handler(tauri::generate_handler![
+            api_request,
+            job_file,
+            save_job_file,
+            drawing_file,
+            keep_drawing
+        ])
         .setup(|app| {
             let data = match std::env::var_os("VES_DATA_DIR") {
                 Some(path) => PathBuf::from(path),
@@ -325,7 +404,10 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{api_url, deletable, file_name, installed, job_file_path, recorded_hash, service, sha256, write_new};
+    use super::{
+        api_url, deletable, drawing_path, file_name, installed, job_file_path, keep_path, recorded_hash, service, sha256,
+        write_new,
+    };
     use std::fs;
 
     #[test]
@@ -374,6 +456,38 @@ mod tests {
             "/v1/jobs//kept-files".into(),
         ] {
             assert!(!deletable(&path), "{path}");
+        }
+    }
+    #[test]
+    fn deletes_and_keeps_only_drawings_of_a_project() {
+        let (id, digest) = ("0f8fad5b-d9cb-469f-a165-70867728950e", format!("sha256:{}", "0a".repeat(32)));
+        let project = format!("/v1/projects/{id}");
+        for path in [
+            format!("{project}/drawings/{digest}"),
+            format!("{project}/drawings/{digest}?in_use=true"),
+            format!("{project}/drawing-views/left?expected_version=12"),
+        ] {
+            assert!(deletable(&path), "{path}");
+        }
+        for path in [
+            format!("{project}/drawings"),
+            format!("{project}/drawings/"),
+            format!("{project}/drawings/{digest}/.."),
+            format!("{project}/drawings/{digest}?in_use=true&x=1"),
+            format!("{project}/drawing-views/left"),
+            format!("{project}/drawing-views/../x?expected_version=1"),
+            format!("{project}/drawing-views/left?expected_version=1&x"),
+            format!("{project}/unused-drawings"),
+            format!("/v1/projects/../drawings/{digest}"),
+        ] {
+            assert!(!deletable(&path), "{path}");
+        }
+        let own = format!("{project}/drawings/{digest}");
+        assert_eq!(drawing_path(id, &digest), Some(own.clone()));
+        assert_eq!(drawing_path(id, &digest.to_uppercase()), None);
+        assert_eq!(keep_path(id, &digest, "side%20view.png"), Some(format!("{own}?name=side%20view.png")));
+        for name in ["", "a&b", "a#b", "a b", "a?b", "a/b"] {
+            assert_eq!(keep_path(id, &digest, name), None, "{name}");
         }
     }
     #[test]

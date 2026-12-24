@@ -162,6 +162,23 @@ test('a finished vehicle appears by itself in an empty view, once', async ({ pag
   await expect(banner(page)).toBeVisible();
 });
 
+test('the end of a build is told while the view shows something else', async ({ page }) => {
+  const service = await fake(page);
+  await page.route('**/v1/projects?limit=*', (route) => route.fulfill({ json: [] }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open a sample car' }).click();
+  await page.getByRole('tab', { name: 'Build' }).click();
+  await page.getByRole('button', { name: 'Build revision 8' }).click();
+  await expect(page.locator('.start').getByRole('heading')).toHaveText('The vehicle is being built');
+  await page.getByRole('tab', { name: 'Findings' }).click();
+  await page.getByRole('button', { name: 'Left', exact: true }).click();
+  await page.getByRole('button', { name: 'Drawing', exact: true }).click();
+  await expect(page.locator('.start')).toHaveCount(0); // The traced line of the sample is in the view.
+  service.finish();
+  await expect(page.getByTestId('notice')).toContainText('The build of revision 8 is finished. The Build tab shows it.');
+  await expect(banner(page)).toHaveCount(0); // It does not push the drawing away.
+});
+
 test('an empty view says how a build ended when there is nothing to show', async ({ page }) => {
   const service = await fake(page);
   await page.route('**/v1/projects?limit=*', (route) => route.fulfill({ json: [] }));

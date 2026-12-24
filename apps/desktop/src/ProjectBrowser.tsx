@@ -4,6 +4,7 @@ import type { ProjectSummary } from './contracts.gen';
 import { FirstSteps } from './FirstSteps';
 import { KeptFiles } from './KeptFiles';
 import { recentIds, remember } from './recent';
+import { Settings } from './Settings';
 
 const PAGE = 100;
 
@@ -163,6 +164,7 @@ export function ProjectBrowser({ onOpen }: { onOpen: (id: string) => void }) {
         </button>
       )}
       <KeptFiles />
+      <Settings />
     </main>
   );
 }

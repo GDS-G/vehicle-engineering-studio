@@ -91,8 +91,28 @@ If you have only one side drawing, use Left when its nose is on the left and Rig
 Use **Turn 90° left** for a top or underside drawing with the nose on a side.
 
 The panel says so until the drawing is to scale and in position. Put the drawing behind or over the model and
-set its opacity. While it is shown, the view cannot rotate and Explode stays at 0. Drawings are read inside
-the window and kept in its memory. They are never uploaded or saved.
+set its opacity. While it is shown, the view cannot rotate and Explode stays at 0.
+
+## Keep drawings with the project
+
+The project keeps a drawing as soon as you load it: the picture file with its name, scale and position. When you open
+the project again, each view has its drawing. The two marked points are not kept, only the scale they gave.
+
+- The line under the file name says whether the drawing is kept. After a move or a turn it is saved by itself.
+- **Remove** takes the drawing out of the view. The project still has it, under **Kept, but in no view**. **Use here**
+  puts it into the view you look at, and **Delete** removes its file after a question. An outline that was traced from it
+  stays.
+- If another window has changed the drawing of the view, the panel asks which one to keep.
+- **AI may see the drawings of this project** is off at first. A picture that an AI reads goes to the company that runs
+  that AI. Without it, an AI can still see the size, the dates and the use of a drawing, and can delete unused ones.
+- Drawings are not kept if the project folder is inside a Git checkout, so that none is published by mistake. The panel
+  says so, and everything else works as before.
+
+**Settings and disk space** on the start page has the choice for all projects: keep a drawing **As soon as I load it**, or
+**Only when I press "Keep with project"**. With the second one, a drawing stays in the window until you press the button.
+Below it stands how much space everything takes. The clean-up lists the drawings that nothing uses: no view, no outline
+of any revision, and not in the last 24 hours. It deletes only what the list shows and nothing has used since. Deleted
+drawings cannot be brought back, but an earlier backup still has them. See [ADR-011](../adr/011-kept-drawings.md).
 
 ## Trace the side outline
 
@@ -214,8 +234,8 @@ the outline keeps its ID. Nothing is saved without that press: **Not saved** sta
 **All projects**, the Back button and a browser that closes the tab ask first. The desktop app's own window does not
 ask.
 
-- The project keeps the points, the corners, and where the drawing lay. It does not keep the picture or its file
-  name, only a digest. Load the same file again, and it goes back to its scale and position by itself.
+- The project keeps the points, the corners, and where the drawing lay. An outline names its picture only by a
+  digest. Load the same file again, and it goes back to its scale and position by itself.
 - If all points come from one place of one drawing, that place is saved. Otherwise the project names no drawing.
 - After a restart, the points you had typed count as placed on the drawing too, so **Move them with the drawing**
   moves them as well.
@@ -266,14 +286,15 @@ Without it, the tab says so.
 1. Open the **Build** tab. It lists what is missing, where views and sizes disagree, and what will be assumed.
    **Go to input** leads to the field or the view. This check is quick and does not find everything.
 2. Save your outlines and sizes. A build uses only what is saved.
-3. Press **Build revision N**. It can take several minutes, and you can go on working.
+3. Press **Build revision N**. It can take several minutes, and you can go on working. A message tells how it ended,
+   whatever the view shows.
 4. The result lists each part with its checks, then the difference from the drawings in each view. A build with a failed
    check still has its files, and is marked. Every build is a PRELIMINARY TEST.
    **Unclear in the drawing** lists what was built with an assumption, and **Design notes** lists flaws in the design,
    such as a tyre that touches the arch. Neither stops a build or changes whether it passed. Each entry says how large it
    is and where, as far as the build knows, and shows the place in your drawing and in the model. For that, show the
-   build in the view and load the drawing with its scale and position. When the build names the part of the drawing
-   itself, loading it is enough. The drawing stays in this window, so load it again after a restart.
+   build in the view, and have the drawing in its view with its scale and position. When the build names the part of the
+   drawing itself, the drawing alone is enough.
    **Show the place** turns the view there and marks it with a box. **Remove the mark** takes the box away.
 5. **Show in view** puts the built parts in the tree and the view in place of the project's. Nothing in the project
    changes. **Show project** goes back.
@@ -372,7 +393,7 @@ deleted. A file that another program still holds open is marked **In use** and g
 - The start page has no project dates, because the API does not return them. Projects cannot be renamed
   or deleted.
 - Of a part, only the position can be edited. Rotation, parameters, sockets and joints are read-only.
-- Drawings must be loaded again each time a project is opened. PDF files, mirroring and an automatic match
+- PDF files, mirroring and an automatic match
   score are not supported. Placeholder solids show only the bounds of a part. Show an export to compare its shape.
 - The side outline, the plan outline, openings and panel lines can be traced, each with at most 500 points. Front
   sections cannot be traced yet, and a build does not use panel lines yet.
