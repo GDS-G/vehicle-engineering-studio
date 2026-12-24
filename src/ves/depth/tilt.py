@@ -128,9 +128,12 @@ class Tilt:
 
     @property
     def checked(self) -> bool:
-        """Whether it is known well enough how far the view is tilted, straight ones included."""
+        """Whether it is known well enough how far the view is tilted, straight ones included.
+
+        A stated tilt counts by its error too: "straight, give or take 5 degrees" tells nothing.
+        """
         reach = np.sqrt(self.spread[2, 2]) * (self.y[1] - self.y[0]) / 2
-        return self.stated or self.corrected or bool(reach <= UNSURE)
+        return self.corrected or bool(reach <= UNSURE)
 
     @property
     def suspected(self) -> bool:
@@ -244,7 +247,6 @@ def paper_beyond(picture: np.ndarray, points: np.ndarray, slope: float) -> bool:
     return bool(above > below if slope > 0 else below > above)
 
 
-def toward(view: str, low: float, high: float) -> tuple[float, float]:
-    """A range of project coordinates, counted toward the viewer of a view."""
-    sign = FRAMES[view][2][1]
-    return tuple(sorted((sign * low, sign * high)))
+def toward(view: str, low, high) -> tuple:
+    """A range of project coordinates, or many, counted toward the viewer of a view."""
+    return (low, high) if FRAMES[view][2][1] > 0 else (-high, -low)

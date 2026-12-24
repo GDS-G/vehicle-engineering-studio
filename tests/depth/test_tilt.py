@@ -1,6 +1,7 @@
 """Side pictures that look slightly down: how far, and what that does to the heights."""
 
 import json
+import tracemalloc
 from functools import cache
 
 import pytest
@@ -11,13 +12,16 @@ pytest.importorskip("PIL", reason="Depth needs the cad extra")
 
 from parts import scene  # noqa: E402
 from PIL import Image  # noqa: E402
+from scipy import ndimage  # noqa: E402
 
 from ves.depth.guided import Mark, MarkLine  # noqa: E402
 from ves.depth.marked import find_all  # noqa: E402
 from ves.depth.match import DepthError, fit  # noqa: E402
 from ves.depth.request import run  # noqa: E402
 from ves.depth.result import DepthPoints, Sizes  # noqa: E402
+from ves.depth.snap import Edges  # noqa: E402
 from ves.depth.steps import DepthLine, StepMark  # noqa: E402
+from ves.depth.suggest import level_pieces  # noqa: E402
 from ves.depth.tilt import Seen, StatedTilt, find_tilt  # noqa: E402
 from ves.depth.views import FRAMES  # noqa: E402
 
@@ -305,3 +309,45 @@ def test_a_suggestion_can_be_given_back_as_a_line(tmp_path):
     }
     assert found.marks[0].z_mm == pytest.approx(640, abs=8)
     assert found.suggestions == []
+
+
+def test_a_rough_painting_does_not_take_all_the_memory():
+    """Its texture has far more edges than any drawing, and all of them are compared."""
+    random = np.random.default_rng(0)
+    rough = ndimage.gaussian_filter(random.normal(0, 1, (1200, 2400)), 1.2)
+    edges = Edges(np.clip(0.5 + 0.12 * rough / rough.std(), 0, 1))
+    tracemalloc.start()
+    pieces = level_pieces(edges)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert 5000 < len(pieces) <= 20_000
+    assert peak < 0.5e9  # Comparing each piece with every other one takes several times that.
+
+
+def test_a_stated_tilt_with_a_large_error_checks_nothing():
+    """The view looks 3.5 degrees down, so heights are up to 66 mm off."""
+    given = alone(3.5, "left")
+    for error, checked in ((0.3, True), (2.0, False), (15.0, False)):
+        stated = StatedTilt(view="left", degrees=0.0, error_degrees=error, source="test")
+        points, _, _ = find_all(pictures(3.5), given, [], SIZES, 3.0, stated=[stated])
+        unsafe = {c.name for c in points.concerns if c.reason in ("unchecked", "tilt")}
+        known = {m.name for m in points.marks if m.z_mm is not None}
+        assert known and unsafe == (set() if checked else known)
+        assert checked or points.suggestions == []
+
+
+def test_a_mark_in_both_side_views_gets_each_suggestion_once():
+    views = scene(BOXES, {}, names=("top", "left", "front", "right"))
+    given = next(m for m in alone(0.0, "left") if m.name == "cabin")
+    columns = views[3].picture.shape[1]
+    across = [(columns - 1 - c, r) for c, r in given.lines[0].points]
+    given = given.model_copy(
+        update={"lines": [*given.lines, MarkLine(view="right", points=across)]}
+    )
+    stated = [
+        StatedTilt(view=v, degrees=0.0, error_degrees=0.3, source="test") for v in ("left", "right")
+    ]
+    points, _, _ = find_all(views, [given], [], SIZES, 3.0, stated=stated)
+    assert [v.z_mm is not None for v in points.marks[0].lines] == [True, True]
+    listed = [tuple(s.points) for s in points.suggestions]
+    assert 1 <= len(listed) == len(set(listed)) <= 5

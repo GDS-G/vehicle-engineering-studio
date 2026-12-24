@@ -175,7 +175,8 @@ may do to them, and those that no other view confirms are in `concerns` with the
 **No warning does not mean that the view is straight.** In a calculation at 3.5 degrees with one of five marks
 wrong by 60 mm there was neither a correction nor a warning in 57 of 100 cases; with eight marks in 10.
 If too few marks tell the tilt within 15 mm at the side of the vehicle, every mark, step and ridge that
-rests on this view alone is in `concerns` with the reason `unchecked`. Its `error_mm` does not know of a tilt.
+rests on this view alone is in `concerns` with the reason `unchecked`. The same holds for a stated tilt
+with a large error, about 1 degree for a width of 1.8 m, unless the tilt itself is far larger. Its `error_mm` does not know of a tilt.
 
 - The correction needs to know where the edge lies across the vehicle. It takes that from the front, rear
   or top line of the same mark, or from the `depths` of a step. Otherwise give `depth_mm`, two project
@@ -204,6 +205,7 @@ the best one first; `more` counts the rest. The check pictures show them in viol
   them fit. If you do not recognise the edge, leave the mark as it is.
 - Do not use suggestions to check the tilt itself. They would agree with any tilt that was stated.
 - Give `depth_mm` with the line if the place is known. Then fewer wrong edges fit.
+- In a very rough painting only the 20 000 clearest pieces of edges are searched, so a faint edge can be missing.
 
 #### Rear views
 
