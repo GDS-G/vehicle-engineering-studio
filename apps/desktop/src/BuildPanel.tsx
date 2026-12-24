@@ -1,7 +1,7 @@
 // Starts a vehicle build and shows what came out of it, part by part.
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { api, type ApiError, type JobData } from './api';
-import type { OutlineDrawing } from './contracts.gen';
+import type { Outline, OutlineDrawing } from './contracts.gen';
 import { cutOut, frameOf, type Drawing, type FixedView, type Frame } from './drawing';
 import { Mark } from './Jobs';
 import { number, when } from './model';
@@ -161,7 +161,7 @@ export function BuildPanel({ compare, state, build, selectedId, onSelect, unsave
             <p className="warn">The project is at revision {project.revision}, so this build does not show its latest state.</p>
           )}
           {job.status === 'succeeded' && (
-            <BuildResult compare={compare} job={job} build={build} selectedId={selectedId} onSelect={onSelect} onField={onField} />
+            <BuildResult outlines={project.outlines ?? []} compare={compare} job={job} build={build} selectedId={selectedId} onSelect={onSelect} onField={onField} />
           )}
         </section>
       )}
@@ -170,7 +170,7 @@ export function BuildPanel({ compare, state, build, selectedId, onSelect, unsave
   );
 }
 
-function BuildResult({ compare, job, build, selectedId, onSelect, onField }: Pick<Props, 'compare' | 'build' | 'selectedId' | 'onSelect' | 'onField'> & { job: JobData }) {
+function BuildResult({ outlines, compare, job, build, selectedId, onSelect, onField }: Pick<Props, 'compare' | 'build' | 'selectedId' | 'onSelect' | 'onField'> & { job: JobData; outlines: Outline[] }) {
   const report = readReport(job.report);
   const { result, words } = verdict(job, report);
   const files = filesOf(job, report);
@@ -189,8 +189,9 @@ function BuildResult({ compare, job, build, selectedId, onSelect, onField }: Pic
           <span className="hint">It has no 3D model.</span>
         )}
       </div>
-      <Items lists={report.lists} names={['missing', 'left_out']} onField={onField} />
+      <Items lists={report.lists} shortened={report.shortened} names={['missing', 'left_out']} onField={onField} />
       <Concerns concerns={report.concerns} build={shown ? build : null} compare={compare} onField={onField} />
+      <Shortened by={report.shortened.concerns} what="quality concerns" />
       {files.length > 0 && (
         <ul className="build-files" aria-label="Files">
           {files.map(({ name, label }) => (
@@ -226,7 +227,7 @@ function BuildResult({ compare, job, build, selectedId, onSelect, onField }: Pic
                 </td>
                 <td className="severity">{part.built === false ? <Mark kind="error">Not built</Mark> : <PartResult result={resultOf(part)} />}</td>
                 <td>
-                  {part.message && <p>{part.message}</p>}
+                  {part.message && !saidIn(part.message, part.checks) && <p>{part.message}</p>}
                   {(part.checks.length > 0 || !part.message) && <Checks checks={part.checks} />}
                 </td>
                 <td>{part.depth ?? <span className="muted">Not known</span>}</td>
@@ -239,6 +240,7 @@ function BuildResult({ compare, job, build, selectedId, onSelect, onField }: Pic
         <section aria-label="Checks of the whole vehicle" className="build-more">
           <h4>Whole vehicle</h4>
           <Checks checks={report.checks} />
+          <Shortened by={report.shortened.checks} />
         </section>
       )}
       {report.views.length > 0 && (
@@ -253,9 +255,9 @@ function BuildResult({ compare, job, build, selectedId, onSelect, onField }: Pic
             </tr>
           </thead>
           <tbody>
-            {report.views.map((v) => (
-              <tr key={v.view}>
-                <td>{VIEW[v.view] ?? v.view}</td>
+            {report.views.map((v, i) => (
+              <tr key={i}>
+                <td>{[VIEW[v.view] ?? v.view, outlines.find((o) => o.outline_id === v.outline && o.slug !== v.view)?.slug].filter(Boolean).join(', ')}</td>
                 <td className="num">{measured(v.average, ' mm')}</td>
                 <td className="num">{measured(v.largest, ' mm')}</td>
                 <td className="num">{measured(v.overlap === null ? null : v.overlap * 100, ' %')}</td>
@@ -268,11 +270,14 @@ function BuildResult({ compare, job, build, selectedId, onSelect, onField }: Pic
           </tbody>
         </table>
       )}
-      <Items lists={report.lists} names={['conflicts', 'assumptions', 'changed']} onField={onField} />
+      <Items lists={report.lists} shortened={report.shortened} names={['conflicts', 'assumptions', 'changed']} onField={onField} />
     </>
   );
 }
 
+/** Whether the checks below already say all of a message. */
+const saidIn = (message: string, checks: Check[]) =>
+  !checks.reduce((rest, c) => rest.replace(c.sentence, ''), message).replace(/[.\s]/g, '');
 const NotMeasured = () => <span className="muted">Not measured</span>;
 const measured = (value: number | null, unit: string) => (value === null ? <NotMeasured /> : `${number(value, 1)}${unit}`);
 
@@ -452,10 +457,10 @@ function Checks({ checks }: { checks: Check[] }) {
   );
 }
 
-type ItemsProps = { lists: Lists; names?: (keyof Lists)[]; onField: (field: string) => void };
-function Items({ lists, names = Object.keys(TITLES) as (keyof Lists)[], onField }: ItemsProps) {
+type ItemsProps = { lists: Lists; shortened?: Record<string, number>; names?: (keyof Lists)[]; onField: (field: string) => void };
+function Items({ lists, shortened = {}, names = Object.keys(TITLES) as (keyof Lists)[], onField }: ItemsProps) {
   return names
-    .filter((name) => lists[name].length > 0)
+    .filter((name) => lists[name].length > 0 || shortened[name])
     .map((name) => (
       <section key={name} aria-label={TITLES[name]} className="build-more">
         <h4>{TITLES[name]}</h4>
@@ -473,7 +478,12 @@ function Items({ lists, names = Object.keys(TITLES) as (keyof Lists)[], onField 
             </li>
           ))}
         </ul>
+        <Shortened by={shortened[name]} />
       </section>
     ));
+}
+/** The job list holds only so much of a report. The whole one is among the files. */
+function Shortened({ by, what = '' }: { by: number | undefined; what?: string }) {
+  return by ? <p className="muted">{by} more {what && `${what} `}in the full report, which is among the files.</p> : null;
 }
 const canGo = (field: string) => /^(outline:(side|plan)|[a-z_]+_(mm|in)|construction|body_type)$/.test(field);

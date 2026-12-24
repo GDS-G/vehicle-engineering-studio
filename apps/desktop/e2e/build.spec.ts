@@ -130,6 +130,38 @@ test('a build with a failed check is shown part by part, and never as passed', a
   await expect(banner(page)).toHaveCount(0);
 });
 
+test('a report in the form of the generator is read part by part', async ({ page }) => {
+  const service = await fake(page, { checks: 'incomplete' });
+  const panel = await open(page, 'Counted');
+  await panel.getByRole('button', { name: 'Build revision 0' }).click();
+  const tunnel = 'The tunnel width is not known, so the tunnel is left out';
+  const part = { built: true, files: {}, depth_source: null };
+  service.finish({
+    report: {
+      result: 'incomplete',
+      parts: [
+        { ...part, name: 'frame', title: 'Frame', result: 'incomplete', message: `${tunnel}.`, checks: 1 },
+        { ...part, name: 'body', title: 'Body', result: 'pass', message: null, checks: 1 },
+      ],
+      checks: [
+        { sentence: tunnel, part: 'frame', result: 'not_measured' },
+        { sentence: 'Length is 4200 mm', part: 'body', result: 'pass' },
+        { sentence: 'Nothing overlaps', part: null, result: 'pass' },
+      ],
+      left_out: [{ sentence: tunnel, part: 'frame', field: null }],
+      assumptions: [{ sentence: 'Roof width 1300 mm', part: 'frame' }, { sentence: 'Roof width 1300 mm', part: 'body' }],
+      shortened: { assumptions: 12 },
+    },
+  });
+  const rows = panel.getByRole('table', { name: 'Built parts' }).getByRole('row');
+  await expect(rows.nth(1)).toHaveText(`FrameNot completeNot measured: ${tunnel}Not known`);
+  await expect(rows.nth(2)).toHaveText(/^BodyChecks passed1 passed/);
+  await expect(panel.getByRole('region', { name: 'Checks of the whole vehicle' })).toContainText('1 passed');
+  const assumed = panel.getByRole('region', { name: 'Assumed' });
+  await expect(assumed.getByRole('listitem')).toHaveText(['frame, body: Roof width 1300 mm']);
+  await expect(assumed).toContainText('12 more in the full report, which is among the files.');
+});
+
 const near = (canvas: ReturnType<Page['locator']>, x: number, y: number) =>
   canvas.evaluate((c: HTMLCanvasElement, [px, py]) => [...c.getContext('2d')!.getImageData(px * c.width, py * c.height, 1, 1).data.slice(0, 3)], [x, y]);
 
