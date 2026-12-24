@@ -206,7 +206,9 @@ test('a concern shows the same place in the drawing and in the model', async ({ 
   await expect(page.getByRole('button', { name: 'Left', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('treeitem', { name: /^Body/ })).toHaveAttribute('aria-selected', 'true');
   // The place is marked in the view until somebody removes the mark.
-  const marked = async () => (await pixels(page, await page.locator('.canvas-box canvas').first().screenshot(), 'amber')).length;
+  // The notice lies over the view, and the smoothed edges of its brown letters can come close to amber.
+  const alone = { style: '.export { visibility: hidden }' };
+  const marked = async () => (await pixels(page, await page.locator('.canvas-box canvas').first().screenshot(alone), 'amber')).length;
   await expect.poll(marked).toBeGreaterThan(300);
   await unclear.getByRole('button', { name: 'Remove the mark of: Lower edge' }).click();
   await expect.poll(marked).toBe(0);
