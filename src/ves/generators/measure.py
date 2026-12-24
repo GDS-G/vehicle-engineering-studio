@@ -17,6 +17,7 @@ from pathlib import Path
 from ves.cad.report import CadError
 from ves.process import Worker
 
+SLACK_MM = 0.001  # Of the second look for an overlap.
 MESH_MM = 0.2  # Largest distance between the measuring mesh and the surface.
 MIRROR_POINTS = 200
 MEMORY_LIMIT_BYTES = 4 * 1024**3
@@ -94,6 +95,42 @@ def _mesh_points(shape) -> list[tuple[float, float, float]]:
             p = mesh.Node(i).Transformed(move)
             points.append((p.X(), p.Y(), p.Z()))
     return points
+
+
+def _seen(shape, places: dict) -> dict:
+    """The largest half width of a part at a height, or its highest place at a half width.
+
+    Taken from the mesh over the whole length, so a bulge is found wherever it is.
+    """
+    import numpy
+    from OCP.BRep import BRep_Tool
+    from OCP.TopLoc import TopLoc_Location
+
+    edges = []
+    for face in shape.faces():
+        where = TopLoc_Location()
+        mesh = BRep_Tool.Triangulation_s(face.wrapped, where)  # Made by _mesh_points.
+        move = where.Transformation()
+        nodes = [mesh.Node(i).Transformed(move) for i in range(1, mesh.NbNodes() + 1)]
+        nodes = numpy.array([(p.Y(), p.Z()) for p in nodes])
+        corners = [mesh.Triangle(i).Get() for i in range(1, mesh.NbTriangles() + 1)]
+        corners = numpy.array(corners) - 1
+        for a, b in ((0, 1), (1, 2), (2, 0)):
+            edges.append(numpy.hstack([nodes[corners[:, a]], nodes[corners[:, b]]]))
+    edges = numpy.vstack(edges)
+    result = {}
+    for name, (up, at) in places.items():
+        # Columns: y and z of both ends of an edge. `first` is the one that is held.
+        first, other = (0, 1) if up else (1, 0)
+        a, b = edges[:, first], edges[:, first + 2]
+        crossing = edges[(numpy.minimum(a, b) <= at) & (numpy.maximum(a, b) >= at) & (a != b)]
+        if not len(crossing):
+            result[name] = None
+            continue
+        a, b = crossing[:, first], crossing[:, first + 2]
+        c, d = crossing[:, other], crossing[:, other + 2]
+        result[name] = float(numpy.max(c + (d - c) * (at - a) / (b - a)))
+    return result
 
 
 def _mirror_error(shape, points) -> float:
@@ -210,15 +247,37 @@ def _gap(a, b) -> float:
 
 
 def _shared_volume(a, b) -> float:
+    """Volume in both of two parts that touch.
+
+    The kernel at times finds nothing where they clearly overlap, and reports success. With a small
+    tolerance it finds it, so nothing is believed only when both say so.
+    """
+    return _common(a, b, 0.0) or _common(a, b, SLACK_MM)
+
+
+def _common(a, b, slack: float) -> float:
     from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+    from OCP.collections import List_TopoDS_Shape
+
+    call = BRepAlgoAPI_Common()
+    for shape, use in ((a, call.SetArguments), (b, call.SetTools)):
+        shapes = List_TopoDS_Shape()
+        shapes.Append(shape.wrapped)
+        use(shapes)
+    call.SetFuzzyValue(slack)
+    call.SetNonDestructive(True)
+    call.Build()
+    if not call.IsDone():
+        raise RuntimeError("The kernel could not intersect the parts")
+    return _volume(call.Shape())
+
+
+def _volume(shape) -> float:
     from OCP.BRepGProp import BRepGProp
     from OCP.GProp import GProp_GProps
 
-    common = BRepAlgoAPI_Common(a.wrapped, b.wrapped)
-    if not common.IsDone():
-        raise RuntimeError("The kernel could not intersect the parts")
     properties = GProp_GProps()
-    BRepGProp.VolumeProperties_s(common.Shape(), properties)
+    BRepGProp.VolumeProperties_s(shape, properties)
     return abs(properties.Mass())
 
 
@@ -227,7 +286,15 @@ def run(request: dict) -> dict:
 
     shapes, result = (
         {},
-        {"points": {}, "pairs": {}, "parts": {}, "heights": {}, "walls": {}, "skin": {}},
+        {
+            "points": {},
+            "pairs": {},
+            "parts": {},
+            "heights": {},
+            "walls": {},
+            "skin": {},
+            "seen": {},
+        },
     )
     for name, file in request["parts"].items():
         solids = import_brep(Path(file)).solids()
@@ -253,6 +320,8 @@ def run(request: dict) -> dict:
         result["walls"] = _walls(shapes["body"], request["walls"])
     if request["skin"]:
         result["skin"] = _skin(shapes["body"], request["skin"])
+    if request.get("seen"):
+        result["seen"] = _seen(shapes["body"], request["seen"])
     for a, b in request["pairs"]:
         gap = _gap(shapes[a], shapes[b])
         # The distance does not depend on the kernel's intersections, which have failed before.

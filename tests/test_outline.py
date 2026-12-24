@@ -127,7 +127,7 @@ SECTION = {"view": "front", "use": "section", "closed": False, "corners": [], "x
         ({"points": SIDE[:2], "corners": []}, "three points"),
         ({"closed": False}, "are closed"),
         ({"x": 10}, "station"),
-        ({"view": "front", "closed": False}, "cannot come from"),
+        ({"use": "section", "x": 10, "closed": False}, "cannot come from"),
         ({"points": [[i * 2, i * i] for i in range(501)]}, "at most 500"),
         ({**PLAN_LINE, "points": [*PLAN[:-1], [-2300, -5]]}, "left half"),
         ({**PLAN_LINE, "points": PLAN[::-1]}, "runs rearward"),

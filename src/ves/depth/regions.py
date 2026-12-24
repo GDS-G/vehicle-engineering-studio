@@ -63,6 +63,26 @@ def outline(picture: np.ndarray, noise: float) -> tuple[np.ndarray, np.ndarray]:
     return band[0], band[1]
 
 
+def outermost(picture: np.ndarray, points: np.ndarray, across: bool, way: int) -> bool:
+    """Whether nothing but paper lies between a line and the border of the picture.
+
+    `across` looks along the rows, otherwise along the columns; `way` is the direction there. A
+    white field within the part has at least its outer line farther out.
+    """
+    soft = ndimage.gaussian_filter(picture, 1.0)
+    paper = np.median(np.concatenate([soft[0], soft[-1], soft[:, 0], soft[:, -1]]))
+    drawn = paper - soft > max(0.12, 6 * noise_level(soft))
+    places = np.round(points).astype(int)
+    if not across:
+        drawn, places = drawn.T, places[:, ::-1]
+    blocked = []
+    for place, row in places:
+        if 0 <= row < len(drawn):
+            beyond = drawn[row, place + 4 :] if way > 0 else drawn[row, : max(place - 3, 0)]
+            blocked.append(beyond.any())
+    return bool(blocked) and float(np.mean(blocked)) < 0.2  # A speck of dust does not count.
+
+
 def crest(profile: np.ndarray) -> float:
     """Place of the darkest point of a short profile, between pixels."""
     i = int(np.argmax(profile))

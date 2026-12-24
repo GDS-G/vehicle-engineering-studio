@@ -27,6 +27,7 @@ from ves.generators.blueprint import (
     find_conflicts,
     placed,
 )
+from ves.generators.concerns import concerns
 from ves.generators.fit import WRITTEN, Moved, fitted
 from ves.generators.inputs import Inputs, MissingInput
 from ves.generators.measure import LOOK_MM, MESH_MM, measure
@@ -42,7 +43,7 @@ WAVE_MM = 3.0  # Highest wave between stations that the blueprint does not have.
 MIRROR_MM = 0.05
 CHANGE_LIMIT_MM = 100.0  # A blueprint value changed by more is no longer that blueprint's vehicle.
 OUTLINE_AVERAGE_MM = 2.0
-OUTLINE_LARGEST_MM = 10.0
+OUTLINE_LARGEST_MM = outlines.OUTLINE_CLOSE_MM
 LEAST_WALL_MM = 20.0  # The body is planned with 30 mm; no cavity or opening may leave less.
 OPENING_MM = 40.0  # The middle of a window must be at least this far from the body,
 OPENING_SHARE = 0.8  # or this share of the way to its own edge.
@@ -302,6 +303,53 @@ def _outline_spots(made: Plan) -> dict[str, outlines.Spot]:
         arches.append((x - room, x + room))
     compared = outlines.comparison(made.placed, made.body, blocked, arches)
     return {f"outline {n}@{i}": spot for n, spots in compared.items() for i, spot in spots.items()}
+
+
+def _proposed(made: Plan) -> set[str]:
+    """Sections that nobody traced. A body that differs from a guess is not wrong for that."""
+    lines = made.placed.traced("section").items()
+    return {name for name, line in lines if line.basis == "proposed"}
+
+
+def _seen_places(made: Plan) -> dict[str, outlines.Seen]:
+    """Places of the front and rear outline, against the body as a whole."""
+    if made.body is None or made.body.traced is None:
+        return {}
+
+    def blocked(at) -> str:
+        return _blocked(made, at, outlines.CUT_EDGE, ARCH_MM + 5)
+
+    found = outlines.seen_from_ends(made.placed, made.body, blocked)
+    return {f"{name}@{i}": s for name, places in found.items() for i, s in places.items()}
+
+
+def _seen_checks(made: Plan, measured: dict[str, float | None]) -> list[dict]:
+    """The body as a whole against the outlines from the front and the rear."""
+    values: dict[str, dict[str, float]] = {}
+    places = _seen_places(made)
+    for name, place in places.items():
+        off = -LOOK_MM if measured.get(name) is None else measured[name] - place.drawn
+        off = max(min(off * place.slant, LOOK_MM), -LOOK_MM)
+        # An opening may take the widest place away. It can never make the body wider.
+        if not place.cut or off > 0:
+            values.setdefault(name.partition("@")[0], {})[name] = off
+    checks = []
+    for outline in sorted({name.partition("@")[0] for name in places}):
+        name, found = f"body: distance to the {outline} outline", values.get(outline, {})
+        total = sum(n.partition("@")[0] == outline for n in places)
+        share = {"places": total, "places_measured": len(found)}
+        if len(found) < LEAST_SECTION * total or not found:
+            checks.append({"check": name, "result": "not_measured", **share})
+            continue
+        average = math.fsum(map(abs, found.values())) / len(found)
+        checks.append({**_near(f"{name}, average", average, 0.0, OUTLINE_AVERAGE_MM), **share})
+        worst = max(found, key=lambda k: abs(found[k]))
+        largest = _near(f"{name}, largest", found[worst], 0.0, OUTLINE_LARGEST_MM)
+        place = places[worst]
+        at = [None, *((place.at, place.drawn) if place.up else (place.drawn, place.at))]
+        at = [v if v is None else round(v, 1) for v in at]
+        checks.append({**largest, "at": at, "body_is": _side(found[worst]), **share})
+    return checks
 
 
 def _measured_share(counts: dict[str, dict], outline: str) -> tuple[int, int, bool]:
@@ -640,6 +688,11 @@ def _fit_checks(made: Plan, found: dict, request: dict, controls: dict[str, str]
         largest = _near(f"{name}, largest", values[worst], 0.0, OUTLINE_LARGEST_MM)
         place = [round(v, 1) for v in spots[worst].at]
         checks.append({**largest, "at": place, "body_is": _side(values[worst]), **share})
+    checks += _seen_checks(made, found.get("seen", {}))
+    guessed = {f"body: distance to the {name} outline" for name in _proposed(made)}
+    for check in checks:
+        if check["check"].partition(",")[0] in guessed:
+            check["only_compared"] = True
     for pair, value in found["pairs"].items():
         gap, overlap = value["gap_mm"], value["overlap_mm3"]
         if pair in controls:
@@ -697,6 +750,7 @@ def _request(made: Plan, output: Path) -> tuple[dict, dict[str, str]]:
         "pairs": pairs,
         "lines": _surface_lines(made) if "body" in parts else {},
         "walls": _wall_rays(made) if "body" in parts else {},
+        "seen": {name: [s.up, s.at] for name, s in _seen_places(made).items()},
     }
     return request, controls
 
@@ -756,7 +810,12 @@ def build(
     if "body" in built:
         # A check without anything to measure must not read as passed.
         record["not_measured"] = _unmeasured(made)
-        counts = {n: c for n, c in record["not_measured"].items() if not _cut_away(made, n)}
+        guessed = {f"outline {name}" for name in _proposed(made)}
+        counts = {
+            n: c
+            for n, c in record["not_measured"].items()
+            if n not in guessed and not _cut_away(made, n)
+        }
         record["left_out"] |= _missing_checks(counts)
     if built:
         request, controls = _request(made, output)
@@ -773,7 +832,9 @@ def build(
             record["checks"] += _size_checks(made.placed, found["parts"], taken)
             if "frame" in built:
                 record["checks"] += _frame_checks(made, found)
-            record["checks"] += _fit_checks(made, found, request, controls)
+            fit = _fit_checks(made, found, request, controls)
+            record["compared"] = [c for c in fit if c.pop("only_compared", False)]
+            record["checks"] += [c for c in fit if c not in record["compared"]]
             for check in record["checks"]:
                 if "pillar" in check["check"] and check["result"] == "not_measured":
                     record["left_out"][f"check: {check['check']}"] = [
@@ -786,5 +847,6 @@ def build(
     )
     # Every check can pass on what was built while something is still missing from the vehicle.
     record["result"] = ("incomplete" if record["left_out"] else "pass") if good else "fail"
+    record["concerns"] = concerns(made, record["checks"], record.get("compared", []))
     write_json(output / "report.json", record)
     return record

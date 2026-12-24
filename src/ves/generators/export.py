@@ -45,10 +45,16 @@ def _name_nodes(data: bytes, parts: list[str]) -> bytes:
 
 def run(request: dict) -> dict:
     from build123d import Compound, Unit, export_gltf, export_step, import_brep
+    from OCP.BRepMesh import BRepMesh_IncrementalMesh
+    from OCP.BRepTools import BRepTools
 
     shapes = []
     for name, file in request["parts"].items():
         solid = import_brep(Path(file)).solids()[0]
+        # export_gltf keeps a mesh that is fine enough. Its own would take the distance as a share
+        # of each edge, and a long roof would get flat places 10 mm below the surface.
+        BRepTools.Clean_s(solid.wrapped)
+        BRepMesh_IncrementalMesh(solid.wrapped, SURFACE_MM, False, ANGLE_RAD, True)
         solid.label = name
         shapes.append(solid)
     whole = Compound(label="vehicle", children=shapes)

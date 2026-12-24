@@ -1229,9 +1229,7 @@
         "src/ves/generators/",
         "tests/generators/",
         "docs/runbooks/generators.md",
-        "fixtures/generators/",
-        "src/ves/outline.py",
-        "tests/test_outline.py"
+        "fixtures/generators/"
       ],
       "protected_paths": [
         "uv.lock",
@@ -1651,7 +1649,6 @@
         "apps/desktop/src/model.ts",
         "apps/desktop/src/model.test.ts",
         "apps/desktop/src/Dock.tsx",
-        "apps/desktop/src/api.ts",
         "apps/desktop/src/styles.css",
         "apps/desktop/e2e/",
         "docs/runbooks/desktop.md",
@@ -1728,7 +1725,12 @@
         "src/ves/graph.py",
         "tests/test_graph.py",
         ".env.example",
-        "contracts/foundation-v1.json"
+        "contracts/foundation-v1.json",
+        "src/ves/outline.py",
+        "tests/test_outline.py",
+        "docs/adr/008-outlines.md",
+        "tests/test_outlines.py",
+        "apps/desktop/src/api.ts"
       ],
       "protected_paths": [
         "uv.lock",
