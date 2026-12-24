@@ -3,7 +3,7 @@
 Task VES-0023, independent Claude review. PR 163 (VES-0022), head `92de8f36dafbe0f4a9341316e52155f37fedc63e`, base `claude/cad/parent` at `d4d3e7f`.
 The reviewer shares a model with the author. Owner acceptance is open. All parts are invented.
 
-**Verdict: not passed** because of K163-1.
+**Verdict at the first head: not passed** because of K163-1. **At `ef820ef`: PASS** once CI is green.
 
 **Findings**
 
@@ -24,3 +24,14 @@ The reviewer shares a model with the author. Owner acceptance is open. All parts
 - The author gave a good reason for the open remark on PR 151 about clear rays. It is settled.
 
 **Not covered:** real drawings. 290 CAD tests pass here.
+
+## Retest at `ef820efc9175a03bfea25452755a19f9a5d55473`
+
+**PASS** once CI is green. K163-1, K163-2 and K163-3 are closed.
+
+- The cylinder with its seam and the box with an earlier round have the same volumes as before the change, for fillet and chamfer.
+- Edges that bend by 0.2 and 0.45 degrees are left alone. From 0.55 to 5.7 degrees they are refused, and at 5.75 degrees they are rounded. A selection of
+  smooth edges only is refused with a clear message.
+- The recess in the skin of 50 degrees is refused as not fitting again. For the outline with sharp corners the message now asks for a radius at the
+  corners, and no longer for more depth.
+- 294 CAD tests pass here.
