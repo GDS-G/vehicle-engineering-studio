@@ -19,7 +19,7 @@ export function KeptFiles() {
   const [list, setList] = useState<KeptFilesList | null>(null);
   const [error, setError] = useState('');
   /** Exactly the entries that the question names. A list that is loaded meanwhile does not add to them. */
-  const [asked, setAsked] = useState<Kept[] | null>(null);
+  const [chosen, setAsked] = useState<Kept[] | null>(null);
   const [done, setDone] = useState<number | null>(null);
   const [failed, setFailed] = useState('');
   const latest = useRef(0);
@@ -69,6 +69,8 @@ export function KeptFiles() {
   if (!list?.total_jobs) return error || failed ? <p className="form-error" role="alert">{failed || `Files left by failed jobs could not be listed. ${error}`}</p> : null;
   const open = list.jobs.filter((each) => !each.delete_pending);
   const busy = done !== null;
+  // The question about one entry stands in its row. If another window deleted that entry, the question is gone too.
+  const asked = chosen && (busy || chosen.length > 1 || open.some((each) => each.job_id === chosen[0].job_id)) ? chosen : null;
   const question = (some: Kept[], what: string) => (
     <div className="notice" role="group" aria-label="Delete files">
       <p className="warn">
