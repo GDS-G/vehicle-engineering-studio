@@ -196,9 +196,12 @@ def test_bar_below_the_rear_window_is_a_part_that_touches_the_body(lid, open_car
         [differ] = [c for c in concerns(made) if c["code"] == "panel_and_opening"]
         VehicleConcern.model_validate(differ)
         assert "lid" in differ["title"] and differ["value"]["amount"] > 100
-        behind = [p for p in bar.ring if p[0] < foot - 100 and abs(p[1]) < 400]
-        for p in behind:  # The lid ends 3 mm behind the bar.
-            assert outlines.clearance(p, seam.ring) == pytest.approx(1.5, abs=0.2)
+        # The lid ends 3 mm behind the bar, also between the corners of the bar.
+        ring = outlines._dense(bar.ring)
+        behind = [p for p in ring if p[0] < foot - 100 and abs(p[1]) < 400]
+        assert len(behind) > 20
+        for p in behind:
+            assert outlines.clearance(p, seam.ring) == pytest.approx(1.5, abs=0.1)
 
 
 def test_no_bar_where_the_body_keeps_its_own(car_with_trunk_open):

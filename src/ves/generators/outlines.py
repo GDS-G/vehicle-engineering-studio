@@ -1575,7 +1575,7 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
     return made, views, alone
 
 
-def _upper_edge(ring: list[Flat]) -> list[Flat]:
+def _upper_edge(ring: list[Flat], tolerance: float = 0.5) -> list[Flat]:
     """The right half of the upper edge of an opening (y, z), from the middle until it falls away.
 
     It ends where the outline turns steeper than 45 degrees, in a rounded corner or at a side.
@@ -1596,7 +1596,7 @@ def _upper_edge(ring: list[Flat]) -> list[Flat]:
         if line[-1][1] - top(y) > y - line[-1][0]:
             break
         line.append((y, top(y)))
-    return _thinned(line, 0.5) if len(line) > 1 else line
+    return _thinned(line, tolerance) if len(line) > 1 else line
 
 
 def _side_at(ring: list[Flat], x: float) -> float:
@@ -1628,7 +1628,8 @@ def _lid_in(body: BodyShape, seam, line) -> bool:
 def _lid_edges(body: BodyShape, seam) -> dict[int, list[Flat]]:
     """The body's edge in front of a trunk lid, (y, x) on each side, from the middle outward."""
     ring = panels.set_back(body, "plan", seam.ring, -PANEL_GAP_MM / 2)
-    return {side: _upper_edge([(side * y, x) for x, y in ring]) for side in (1, -1)}
+    # Finer than elsewhere, because the gap between bar and lid depends on it.
+    return {side: _upper_edge([(side * y, x) for x, y in ring], 0.05) for side in (1, -1)}
 
 
 def _before_the_lid(inputs: Inputs, body: BodyShape, step: str, ring: list[Flat], lid) -> list:
