@@ -8,7 +8,7 @@ import math
 from collections.abc import Iterable
 
 from .fit import FRONT
-from .outlines import OUTLINE_CLOSE_MM, PLANNED, _nearest, section_line, wall
+from .outlines import NARROW_MM, OUTLINE_CLOSE_MM, PLANNED, _nearest, clearance, section_line, wall
 from .panels import SHEET_MM, on_skin, thinnest
 from .tilt import UNSURE_MM
 
@@ -630,6 +630,34 @@ def _twice(made) -> list[dict]:
     return found
 
 
+def _narrow(made) -> list[dict]:
+    """Skin between two panels that is too narrow to be made."""
+    found = []
+    for (first, second), wide in (made.body.narrow if made.body else {}).items():
+        seams = {s.name: s for s in made.body.seams}
+        near = [
+            on_skin(made.body, seams[first], p, 1)
+            for p in seams[first].ring
+            if clearance(p, seams[second].ring) < 2 * NARROW_MM
+        ]
+        found.append(
+            _concern(
+                f"panel-narrow-{first}-{second}",
+                "design",
+                "panel_narrow",
+                f"Narrow strip between {first} and {second}",
+                part="body",
+                unclear=f"Only up to {wide:.0f} mm of skin stay between the two panels",
+                assumed="The strip is built as drawn",
+                settle="One line for both panels, or more room between them",
+                value=_mm(wide),
+                view=seams[first].view,
+                box_mm=_around(near) if near else None,
+            )
+        )
+    return found
+
+
 def _around(places) -> list[float]:
     """The box round some places."""
     return [f(p[i] for p in places) for f in (min, max) for i in range(3)]
@@ -706,6 +734,7 @@ def concerns(made, checks: list[dict] = (), compared: list[dict] = ()) -> list[d
         *_gaps(made, checks),
         *_touching(made, checks),
         *_twice(made),
+        *_narrow(made),
         *_thin(made),
         *_tilted(made, whole),
         *_ends(made, whole),

@@ -90,6 +90,7 @@ class BodyShape:
     seams: list = field(default_factory=list)  # Panels that are parts of their own.
     closed_by: dict[str, str] = field(default_factory=dict)  # Opening to the panel that counts.
     twice: dict[str, tuple] = field(default_factory=dict)  # Unused line to the one used, itself.
+    narrow: dict[tuple[str, str], float] = field(default_factory=dict)  # Skin between two panels.
     added: list = field(default_factory=list)  # Pieces of skin that are welded to the body.
     arches: dict[str, tuple[float, float, float]] = field(default_factory=dict)  # x, z, radius.
     inside: dict[str, tuple[float, float, float]] = field(

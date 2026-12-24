@@ -69,6 +69,81 @@ def test_body_and_panel_end_half_a_gap_beside_the_line(car_with_doors):
         assert max(-outlines.clearance(p, seam.ring) for p in low) == pytest.approx(1.5, abs=0.05)
 
 
+@pytest.mark.parametrize(
+    "name", ["body", "frame", "front-door-left", "tyre-front-left", "assembly"]
+)
+def test_panel_never_takes_the_name_of_another_part(name, car_with_trunk_open):
+    data = with_panels(car_with_trunk_open)
+    before = planned(data)
+    data["outlines"][name] = data["outlines"].pop("engine-bay")
+    made = planned(data)
+    assert len(made.recipes) == len(before.recipes)
+    for part in ("frame", "body", "front-door-left"):
+        assert made.recipes[part]["steps"][-1]["id"] == before.recipes[part]["steps"][-1]["id"]
+        kept, first = (len(m.recipes[part]["steps"]) for m in (made, before))
+        assert kept == first
+    assert made.panels[f"panel-{name}"][0].kind == "hood"
+    [said] = [a for a in made.inputs["body"].assumptions if a.name == f"{name}_part_name"]
+    assert said.value == f"panel-{name}"
+
+
+def doors_apart(data, distance):
+    """Two doors with upright edges that were drawn this far apart."""
+    data = with_panels(data, "front-door", "rear-door")
+    front, rear = (data["outlines"][n] for n in ("front-door", "rear-door"))
+    front["points"] = [p for p in front["points"] if p[0] > -1300] + [[-1430, 1310], [-1430, 230]]
+    x = -1430 - distance
+    rear["points"] = [[x, 230], [x, 1290]] + [p for p in rear["points"] if p[0] < -1500]
+    return data
+
+
+@pytest.mark.parametrize("distance", [0, 2, 4, 8, 11])
+def test_doors_drawn_a_little_apart_share_one_line(distance, car_with_doors):
+    made = planned(doors_apart(car_with_doors, distance))
+    front, rear = made.body.seams
+    shared = [p for p in outlines._dense(front.ring) if p[0] < 0 and 260 < p[1] < 1260]
+    assert len(shared) > 40
+    for p in shared:
+        assert abs(outlines.clearance(p, rear.ring)) < 0.05
+        assert abs(p[0] + 1430 + distance / 2 - 1395) < 0.05  # In the middle of both.
+    # The corner of the lower door stays a corner: neither line cuts it off.
+    [corner] = [p for p in rear.ring if 1280 < p[1] < 1300 and p[0] > -60]
+    assert corner[0] == pytest.approx(-1430 - distance / 2 + 1395, abs=0.05)
+    assert abs(outlines.clearance(corner, front.ring)) < 0.05
+    assert any(math.dist(corner, p) < 0.1 for p in front.ring) or not distance
+    assert not made.body.narrow
+    said = [a for a in made.inputs["body"].assumptions if a.name.endswith("_one_line")]
+    assert [a.value for a in said] == ([pytest.approx(distance, abs=0.1)] if distance else [])
+
+
+@pytest.mark.parametrize("distance", [14, 20, 40])
+def test_narrow_strip_between_doors_is_listed(distance, car_with_doors):
+    made = planned(doors_apart(car_with_doors, distance))
+    listed = [c for c in concerns(made) if c["code"] == "panel_narrow"]
+    assert len(listed) == (distance < 23)
+    for c in listed:
+        VehicleConcern.model_validate(c)
+        assert c["value"]["amount"] == pytest.approx(distance - 3, abs=0.2)
+
+
+def test_widest_place_can_lie_on_a_door(car_with_doors):
+    placed = planned(with_panels(car_with_doors, "front-door", "rear-door")).placed
+    half, long, high = 905.0, 4780.0, 1440.0
+    low = [placed.size("wheelbase") / 2 + 930 - long, -half, 145.0]
+    top = [low[0] + long, half, high]
+    body = {"minimum_mm": [low[0], -902.9, 145.0], "maximum_mm": [top[0], 902.9, high]}
+    door = {"minimum_mm": [-900.0, 700.0, 230.0], "maximum_mm": [-40.0, half, 1300.0]}
+    other = {"minimum_mm": [-900.0, -half, 230.0], "maximum_mm": [-40.0, -700.0, 1300.0]}
+    parts = {n: p | {"mirror_mm": 0.0} for n, p in {"body": body, "l": door, "r": other}.items()}
+
+    def width(outside):
+        checks = build._size_checks(placed, parts, outside=outside)
+        return next(c for c in checks if c["check"] == "body: body_width")
+
+    assert width(())["result"] == "fail"
+    assert width(("l", "r"))["result"] == "pass"
+
+
 def test_open_panel_line_stays_a_line(car_with_doors):
     line = car_with_doors["outlines"]["front-door"]
     open_line = line | {"use": "panel", "closed": False, "points": line["points"][:3]}
@@ -232,7 +307,9 @@ def test_car_with_doors_hood_and_trunk_lid_is_built(car_with_trunk_open, tmp_pat
     names = {p["name"] for p in report["parts"]}
     assert {f"{n}.step" for n in names} <= {p.name for p in (tmp_path / "out").iterdir()}
     gaps = [c for c in report["checks"] if "gap to its neighbours" in c["sentence"]]
-    assert len(gaps) == 12 and math.isfinite(len(gaps))
+    # Least and largest for each of the six panels, along its line and beside its corners.
+    corners = [c for c in gaps if "in a corner" in c["sentence"]]
+    assert len(corners) == 12 and len(gaps) == 24
 
 
 @pytest.mark.cad

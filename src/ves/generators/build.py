@@ -6,7 +6,7 @@ import json
 import math
 import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -44,6 +44,8 @@ SURFACE_TOLERANCE_MM = 5.0  # Between sections, a loft may leave the feature lin
 WAVE_MM = 3.0  # Highest wave between stations that the blueprint does not have.
 MIRROR_MM = 0.05
 GAP_TOLERANCE_MM = 0.5
+CORNER_TOLERANCE_MM = 1.0
+TYRES = tuple(f"tyre-{end}-{side}" for end in ("front", "rear") for side in ("left", "right"))
 TOUCH_MM = 0.05  # Parts that belong together lie no further apart than this,
 TOUCH_MM3 = 10.0  # and share no more than the rounding of the kernel.
 SEEN_FROM_MM = 5.0
@@ -198,7 +200,14 @@ def plan(blueprint: Blueprint, relief: dict | None = None) -> Plan:
             inputs.skip(error.step, error.missing)
             continue
         result.recipes[part] = _recipe(blueprint, part, inputs, steps)
-    for seam in [*result.body.seams, *result.body.added] if "body" in result.recipes else ():
+    seams, added = (result.body.seams, result.body.added) if "body" in result.recipes else ([], [])
+    # The bar comes first, because nobody chose its name.
+    for name, called in panels.named(
+        [*added, *seams], {"frame", "body", "assembly", *TYRES}
+    ).items():
+        why = f"Another part is called {name}, so the part from this outline is called {called}"
+        result.inputs["body"].assume(f"{name}_part_name", called, why, unit="name")
+    for seam in [*seams, *added]:
         for side in seam.sides:
             part = seam.part(side)
             inputs = result.inputs[part] = Inputs(result.placed)
@@ -525,9 +534,12 @@ def _change_checks(made: Plan) -> list[dict]:
 
 
 def _size_checks(
-    blueprint: Blueprint, parts: dict[str, dict], taken: tuple[float, float] = (0.0, 0.0)
+    blueprint: Blueprint,
+    parts: dict[str, dict],
+    taken: tuple[float, float] = (0.0, 0.0),
+    outside: Iterable[str] = (),
 ) -> list[dict]:
-    """parts holds what was measured on the mesh of each part that was built.
+    """parts holds what was measured on the mesh of each part, outside names the outer panels.
 
     taken is what openings in nose and tail take off its length, because the foremost place of a
     rounded nose may lie in the middle of the grille.
@@ -540,7 +552,10 @@ def _size_checks(
     written = {n for n, d in blueprint.dimensions.items() if d.basis in WRITTEN and d.value}
     bounds = {n: (p["minimum_mm"], p["maximum_mm"]) for n, p in parts.items()}
     if "body" in bounds:
-        low, high = bounds["body"]
+        # The widest place of a car often lies on a door, so the panels count with the body.
+        shell = [b for n, b in bounds.items() if n == "body" or n in outside]
+        low = [min(b[0][i] for b in shell) for i in range(3)]
+        high = [max(b[1][i] for b in shell) for i in range(3)]
         for name, measured in (
             ("length", high[0] - low[0]),
             ("body_width", high[1] - low[1]),
@@ -786,18 +801,28 @@ def _seam_checks(made: Plan, found: dict[str, dict]) -> list[dict]:
         touches = bool(made.panels[part][0].touching)
         gap = 0.0 if touches else body_shape.PANEL_GAP_MM
         places = _seam_places(made, {part: "", "body": ""})
-        for seam, word, size, pick, wanted, limit in (
-            ("gap", "least", "gap_mm", min, gap, GAP_TOLERANCE_MM),
-            ("gap", "largest", "gap_mm", max, gap, GAP_TOLERANCE_MM),
-            ("step", "largest", "step_mm", max, 0.0, STEP_TOLERANCE_MM),
+        # In a corner two gaps meet, so the shortest way across it differs a little.
+        corners = {k: values.pop(k) for k in list(values) if "@corner-" in k}
+        share |= {"places": len(looked) - sum("@corner-" in k for k in looked)}
+        share |= {"places_measured": len(values)}
+        for seam, word, size, pick, wanted, limit, those in (
+            ("gap", "least", "gap_mm", min, gap, GAP_TOLERANCE_MM, values),
+            ("gap", "largest", "gap_mm", max, gap, GAP_TOLERANCE_MM, values),
+            ("step", "largest", "step_mm", max, 0.0, STEP_TOLERANCE_MM, values),
+            ("gap", "least in a corner", "gap_mm", min, gap, CORNER_TOLERANCE_MM, corners),
+            ("gap", "largest in a corner", "gap_mm", max, gap, CORNER_TOLERANCE_MM, corners),
         ):
-            size = {k: abs(v[size]) for k, v in values.items()}
+            if not those:
+                continue
+            size = {k: abs(v[size]) for k, v in those.items()}
             worst = pick(size, key=size.get)
             name = f"{part}: {seam} to its neighbours, {word}"
             at = [round(v, 1) for v in places[worst]["at"]]
-            checks.append(
-                {**_near(name, size[worst], wanted, limit), **share, "seam": seam, "seam_at": at}
+            count = (
+                {"places": len(those), "places_measured": len(those)} if those is corners else {}
             )
+            found_here = _near(name, size[worst], wanted, limit)
+            checks.append({**found_here, **share, **count, "seam": seam, "seam_at": at})
     return checks
 
 
@@ -949,7 +974,7 @@ def build(
             taken = (0.0, 0.0)
             if "body" in built and any(c.view == "front" and not c.glass for c in made.body.cuts):
                 taken = outlines.ends_left(made.body)
-            record["checks"] += _size_checks(made.placed, found["parts"], taken)
+            record["checks"] += _size_checks(made.placed, found["parts"], taken, made.panels)
             if "frame" in built:
                 record["checks"] += _frame_checks(made, found)
             fit = _fit_checks(made, found, request, controls)

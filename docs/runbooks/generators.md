@@ -226,6 +226,11 @@ or the hood. `panel` names it: `hood`, `trunk`, `front_door`, `rear_door`, `fron
   fails, the planned skin is used and the gaps are measured all the same.
 - **The same door as a panel and as an opening:** the panel gives the line, the opening is compared.
 - **A window inside a door** opens the door, not the body.
+- **Two panels drawn up to 12 mm apart share one line,** the one in the middle, because no useful
+  skin fits between them. The report says how far apart they were. A strip of body less than 20 mm
+  wide that still stays between two panels is listed as `panel_narrow`.
+- **Names:** the part is called like its outline. If another part has that name, for example a hood
+  outline called `body`, the part gets `panel-` in front and the report says so.
 - **Two lines for one panel, or a panel inside another:** one is built. A door counts first from the
   side, hood and trunk lid from above; otherwise the larger one counts. The other is listed as
   `panel_twice`.
@@ -369,7 +374,9 @@ beside each size.
 | Floor and wheel housings below the openings are whole | 3 mm |
 | Frame, body, panels and tyres do not touch or overlap | gap above 0 |
 | Gap between a panel and its neighbours, smallest and largest | 3 mm, 0.5 mm more or less |
-| Step between a panel and its neighbours, at the same places | 0.5 mm |
+| The same gap 5 mm from each corner of a panel | 3 mm, 1 mm more or less |
+| Step between a panel and its neighbours, along the lines | 0.5 mm |
+| Length, width and height | of the body together with its panels |
 | Parts that belong together touch: the bar below the rear window and the body | gap up to 0.05 mm, shared volume up to 10 mm³ |
 | Control: a tyre moved into the frame, and one moved into the body, is reported | 1000 mm³ |
 

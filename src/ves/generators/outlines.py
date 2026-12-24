@@ -1353,7 +1353,28 @@ def panel_seams(inputs: Inputs, body: BodyShape) -> list:
         if panels.area(ring) < 0:
             ring = ring[::-1]
         found.append(panels.Seam(name, line.panel, line.view, ring, sides))
-    return _one_each(inputs, body, found)
+    return _one_line(inputs, body, _one_each(inputs, body, found))
+
+
+def _one_line(inputs: Inputs, body: BodyShape, seams: list) -> list:
+    """Two panels drawn a few millimetres apart share one line, or a sliver of body would stay."""
+    for i, first in enumerate(seams):
+        for second in seams[i + 1 :]:
+            if first.view != second.view:
+                continue
+            one, other, apart = panels.as_one(first.ring, second.ring, ONE_LINE_MM)
+            if wide := panels.strip(one, other, NARROW_MM):
+                body.narrow[first.name, second.name] = wide - PANEL_GAP_MM
+            if apart < 0.01:
+                continue
+            first.ring, second.ring = one, other
+            inputs.assume(
+                f"{first.name}_{second.name}_one_line",
+                round(apart, 1),
+                "The two panels were drawn this far apart. They share the line in the middle, "
+                "because no useful skin fits between them",
+            )
+    return seams
 
 
 def _one_each(inputs: Inputs, body: BodyShape, seams: list) -> list:
@@ -1743,6 +1764,8 @@ def _trunk_to_the_sill(inputs: Inputs, body: BodyShape) -> list[dict]:
 
 
 HOME_VIEW = {"front_door": "side", "rear_door": "side", "hood": "plan", "trunk": "plan"}
+ONE_LINE_MM = 12.0  # Between two panels. With 3 mm for the gap, less than 9 mm of skin is left.
+NARROW_MM = 23.0  # With 3 mm for the gap, less than 20 mm of skin is left, which is listed.
 REAR_BAR_MM = 120.0  # Along the car, below the rear window.
 LEAST_BAR_MM = 40.0
 BAR_MM = 250.0  # Of skin between trunk and tail opening. A wider one is a panel of its own.
