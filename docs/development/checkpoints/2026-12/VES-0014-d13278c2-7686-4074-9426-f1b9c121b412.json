@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "src/ves/outline.py and its test move from VES-0026 to VES-0036 for the schema 1.6 change, and go back afterwards. For the same change VES-0036 may write ADR 008, tests/test_outlines.py and the types in apps/desktop/src/api.ts.",
+    "The operator guide and the architecture page describe schema 1.5."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base eccf3c43d1a74575f975cb6d49e4d26346139940",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "VES-0026 must not change the two files until they move back."
+  ],
+  "next_action": "Merge into main when CI is green and the review passed, then VES-0036 starts schema 1.6.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "d13278c2-7686-4074-9426-f1b9c121b412",
+  "timestamp_utc": "2026-12-24T04:49:06.468488+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "87ceed401edab3f5576079f89f75279e32787a96",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

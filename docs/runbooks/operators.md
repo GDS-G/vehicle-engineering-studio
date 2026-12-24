@@ -40,6 +40,11 @@ place of `track_mm`. The length may differ from wheelbase plus overhangs by up t
 published sizes are rounded; more than 0.01 mm needs version 1.4.
 A graph node that depends on one of these new fields needs 1.4 too.
 
+Vehicle sizes need `"schema_version": "1.5"` when they hold `tyre_diameter_mm` or `tyre_width_mm`, or
+when they do not fit together: a length more than 1 mm away from wheelbase plus overhangs, or a track
+wider than the vehicle. Such sizes are kept, and the vehicle build reports each one as a conflict.
+Before 1.5 they were refused.
+
 ## Projects and revisions
 
 `ves list-projects` and `ves list-revisions <project id>` show 100 entries by default and up to 500 with
