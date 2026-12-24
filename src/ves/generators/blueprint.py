@@ -208,6 +208,8 @@ class Outline(Sourced, Tracing):
     corners: Annotated[list[Annotated[int, Field(ge=0)]], Field(max_length=200)] | None = None
     # The project's outline that this one was taken from.
     outline_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
+    # The picture that it was traced on.
+    picture_sha256: Digest | None = Field(default=None, exclude_if=lambda value: value is None)
     points: Annotated[list[tuple[Coordinate, Coordinate]], Field(min_length=2, max_length=5000)]
 
     @model_validator(mode="after")

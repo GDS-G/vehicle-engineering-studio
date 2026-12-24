@@ -12,6 +12,7 @@ from ves.cad.recipe import Recipe
 from ves.generators import body_shape, build, frame, outlines, steps
 from ves.generators.__main__ import main
 from ves.generators.blueprint import FEATURE_LINES, Blueprint, _shifted, load_blueprint, placed
+from ves.generators.concerns import concerns
 from ves.generators.curves import (
     Knot,
     corners,
@@ -742,6 +743,40 @@ def test_width_between_the_sections_is_measured_on_the_finished_body():
         assert math.hypot(*spot.out) == pytest.approx(1)
 
 
+def test_left_half_of_a_window_is_one_opening(car_with_doors):
+    line = car_with_doors["outlines"]["windshield"]
+    line["points"] = [[0, 960], [560, 960], [500, 1330], [0, 1330]]
+    made = build.plan(Blueprint.model_validate(car_with_doors))
+    (ring,) = (c.ring for c in made.body.cuts if c.name == "opening-windshield")
+    assert min(y for y, _ in ring) == -max(y for y, _ in ring) == pytest.approx(-560, abs=5)
+    assert "opening-windshield-right" not in {s["id"] for s in made.recipes["body"]["steps"]}
+
+
+@pytest.mark.parametrize("wider", [0, 60])
+def test_window_drawn_in_two_views_is_cut_once_as_seen_from_the_front(wider, car_with_doors):
+    lines = car_with_doors["outlines"]
+    before = build.plan(Blueprint.model_validate(car_with_doors))
+    traced, (foot, head) = before.body.traced, sorted(p[0] for p in before.body.windshield)
+    (ring,) = (c.ring for c in before.body.cuts if c.name == "opening-windshield")
+    seen = []
+    for y, z in ring:
+        if y > 0:
+            spots = [foot + (head - foot) * i / 400 for i in range(401)]
+            x = min(spots, key=lambda x: abs(traced.upper(x, y) - z))
+            seen.append([x - before.placed.size("wheelbase") / 2, y + wider])
+    seen += [[x, -y] for x, y in reversed(seen)]
+    lines["glass-above"] = lines["windshield"] | {"view": "plan", "points": seen}
+    lines["glass-above"]["drawing"] = lines["plan"]["drawing"]
+    made = build.plan(Blueprint.model_validate(car_with_doors))
+    assert [c.ring for c in made.body.cuts] == [c.ring for c in before.body.cuts]
+    off, _ = made.body.apart["opening-glass-above"]
+    assert off == pytest.approx(wider, abs=8)
+    found = [c for c in concerns(made) if c["id"] == "views-opening-glass-above"]
+    assert len(found) == (wider > 0)
+    names = {a["name"] for a in made.record()["parts"]["body"]["assumptions"]}
+    assert "opening-glass-above_same_as" in names
+
+
 def test_low_rear_window_leaves_the_trunk_whole(car_with_doors):
     made = build.plan(Blueprint.model_validate(car_with_doors))
     (cut,) = (c for c in made.body.cuts if c.view == "front" and c.front < 0)
@@ -935,6 +970,23 @@ def test_opening_from_above_stops_at_its_depth(open_car):
 def test_hood_and_trunk_without_an_opening_are_named(car_with_doors):
     made = build.plan(Blueprint.model_validate(car_with_doors))
     assert made.record()["parts"]["body"]["closed_over"] == ["hood", "trunk"]
+
+
+@pytest.mark.parametrize(
+    "wide, top, joined", [(560, 820, True), (90, 820, False), (560, 640, False)]
+)
+def test_trunk_is_open_down_to_the_rear_sill(wide, top, joined, car_with_trunk_open):
+    data = car_with_trunk_open
+    points = [[-wide, 420], [wide, 420], [wide, top], [-wide, top]]
+    data["outlines"]["rear-panel"]["points"] = points
+    made = build.plan(Blueprint.model_validate(data))
+    steps_made = {s["id"] for s in made.recipes["body"]["steps"]}
+    assert ("opening-rear-panel-up" in steps_made) == joined
+    traced = made.body.traced
+    middle = (traced.tail + 30, 0, traced.top(traced.tail + 30) - 20)
+    assert any(c.near(middle, 0) for c in made.body.cuts) == joined
+    checks = {c["check"]: c for c in build._strip_checks(made)}
+    assert {c["result"] for c in checks.values()} == {"pass"}, checks
 
 
 def test_opening_into_the_windshield_is_reported(open_car):

@@ -7,7 +7,6 @@ that the drawing and the model can be shown there side by side.
 import math
 from collections.abc import Iterable
 
-from .blueprint import PlacedBlueprint
 from .outlines import OUTLINE_CLOSE_MM, PLANNED, _nearest, section_line, wall
 
 Box = list[float]
@@ -55,7 +54,7 @@ ASSUMED = {
 
 def _concern(ident: str, kind: str, code: str, title: str, **values) -> dict:
     empty = dict.fromkeys(
-        ("part", "unclear", "assumed", "settle", "value", "field", "view", "box_mm")
+        ("part", "unclear", "assumed", "settle", "value", "field", "view", "box_mm", "picture")
     )
     found = {"id": ident, "kind": kind, "code": code, "title": title} | empty | values
     # A number that is none would end the job that writes this list. The place is still shown.
@@ -64,7 +63,17 @@ def _concern(ident: str, kind: str, code: str, title: str, **values) -> dict:
     box = found["box_mm"]
     if box is not None:
         found["box_mm"] = [round(v, 1) for v in box] if all(map(math.isfinite, box)) else None
-    return found | {"picture": None, "camera": None}
+    return found | {"camera": None}
+
+
+def _picture(made, outline: str) -> dict | None:
+    """The picture that an outline was traced on. Its size is not known, so no place in it."""
+    line = made.placed.outlines.get(outline)
+    if line is None and (found := made.placed.traced("silhouette", outline)):
+        line = next(iter(found.values()))
+    if line is None or line.picture_sha256 is None:
+        return None
+    return {"sha256": line.picture_sha256, "box_px": None}
 
 
 def _mm(amount: float) -> dict:
@@ -92,6 +101,24 @@ def _near(whole: Box, at: Iterable[float | None]) -> Box:
     return [*low, *high]
 
 
+def _where(made, name: str, whole: Box | None) -> Box | None:
+    """The place that an assumption shapes, for a person to look at."""
+    if made.frame is not None and name in made.frame.boxes:
+        return made.frame.boxes[name]
+    if whole is None or made.body is None:
+        return whole
+    x0, y0, z0, x1, y1, z1 = whole
+    if name in ("section", "roof_section") and made.body.windshield:
+        foot, level = made.body.windshield[0]
+        rear = made.body.backlight[0][0] if made.body.backlight else made.body.cab_end
+        return [max(rear, x0), y0, min(level, z1 - 1), min(foot, x1), y1, z1]
+    if name == "end_bow":
+        return [x1 - 2 * AROUND_MM, y0, z0, x1, y1, z1]  # The nose; the tail is built alike.
+    if name == "underside_straight":
+        return [x0, y0, z0, x1, y1, z0 + AROUND_MM]
+    return whole
+
+
 def _assumed(made, whole: Box | None) -> list[dict]:
     found = []
     for part, inputs in made.inputs.items():
@@ -112,7 +139,8 @@ def _assumed(made, whole: Box | None) -> list[dict]:
                     settle=settle,
                     value=_mm(a.value) if number else None,
                     view="side" if a.name == "underside_straight" else "front",
-                    box_mm=whole,
+                    box_mm=_where(made, a.name, whole),
+                    picture=_picture(made, "side") if a.name == "underside_straight" else None,
                 )
             )
     return found
@@ -148,6 +176,7 @@ def _moved(made, whole: Box | None) -> list[dict]:
                 field=f"outline:{m.view}",
                 view=m.view,
                 box_mm=box,
+                picture=_picture(made, m.outline),
             )
         )
     return found
@@ -175,14 +204,15 @@ def _guessed(made, whole: Box | None, compared: list[dict]) -> list[dict]:
                 value=_mm(far["measured"]) if far else None,
                 view=line.view,
                 box_mm=box,
+                picture=_picture(made, name),
             )
         )
     return found
 
 
-def _ends(placed: PlacedBlueprint, whole: Box | None) -> list[dict]:
+def _ends(made, whole: Box | None) -> list[dict]:
     """Front and rear drawing against each other. The front one counts."""
-    views = [list(placed.traced("silhouette", v).values()) for v in ("front", "rear")]
+    views = [list(made.placed.traced("silhouette", v).values()) for v in ("front", "rear")]
     if not all(views) or whole is None:
         return []
     front, rear = (lines[0] for lines in views)
@@ -219,8 +249,35 @@ def _ends(placed: PlacedBlueprint, whole: Box | None) -> list[dict]:
             value=_mm(off),
             view="front",
             box_mm=_near(whole, (None, None, level)),
+            picture=_picture(made, "front"),
         )
     ]
+
+
+def _windows(made, whole: Box | None) -> list[dict]:
+    """Openings drawn from above and from the front or rear, where the two edges differ."""
+    found = []
+    for name, (off, at) in (made.body.apart if made.body else {}).items():
+        if off <= OUTLINE_CLOSE_MM or whole is None:
+            continue
+        found.append(
+            _concern(
+                f"views-{name}",
+                "unclear",
+                "views_disagree",
+                f"Two views show the opening {name.removeprefix('opening-')} differently",
+                part="body",
+                unclear=f"Seen from above its edge lies {off:.0f} mm away from the one seen from "
+                "the front or rear",
+                assumed="It is cut once, as one opening",
+                settle="The outline of this opening in both views",
+                value=_mm(off),
+                view="plan",
+                box_mm=_near(whole, at),
+                picture=_picture(made, name.removeprefix("opening-")),
+            )
+        )
+    return found
 
 
 def _off(made, whole: Box | None, checks: list[dict]) -> list[dict]:
@@ -253,6 +310,7 @@ def _off(made, whole: Box | None, checks: list[dict]) -> list[dict]:
                 field=f"outline:{view}" if view in ("side", "plan") else None,
                 view=view,
                 box_mm=_near(whole, at),
+                picture=_picture(made, line),
             )
         )
     return found
@@ -262,23 +320,36 @@ def _wheels(made, whole: Box | None) -> list[dict]:
     size, found = made.placed.size, []
     for end, sign in (("front", 1), ("rear", -1)):
         track, width = size(f"{end}_track"), size("body_width")
-        if track is None or width is None or track <= width:
+        if track is None or width is None:
             continue
         x, radius = sign * (size("wheelbase") or 0.0) / 2, (size("tyre_diameter") or 700.0) / 2
-        found.append(
-            _concern(
-                f"track-{end}",
-                "design",
-                "track_wider_than_body",
-                f"The {end} wheels stand outside the body",
-                unclear=f"The {end} track is {track - width:.0f} mm wider than the vehicle",
-                settle=f"A smaller {end} track or a wider body",
-                value=_mm(track - width),
-                field=f"{end}_track_mm",
-                view="front",
-                box_mm=[x - radius, -track / 2 - 150, 0, x + radius, track / 2 + 150, 2 * radius],
+        values = {
+            "part": None,
+            "settle": f"A smaller {end} track or a wider body",
+            "field": f"{end}_track_mm",
+            "view": "front",
+            "box_mm": [x - radius, -track / 2 - 150, 0, x + radius, track / 2 + 150, 2 * radius],
+        }
+        tyre = size("tyre_width") or 0.0
+        out = (track + tyre - width) / 2
+        if track > width:
+            values |= {
+                "unclear": f"The {end} track is {track - width:.0f} mm wider than the vehicle",
+                "value": _mm(track - width),
+            }
+            title = f"The {end} wheels stand outside the body"
+            found.append(
+                _concern(f"track-{end}", "design", "track_wider_than_body", title, **values)
             )
-        )
+        elif out > OUTLINE_CLOSE_MM:
+            values |= {
+                "unclear": f"The {end} tyres reach {out:.0f} mm past the widest place of the body, "
+                "on each side",
+                "settle": f"A smaller {end} track, narrower tyres or wider fenders",
+                "value": _mm(out),
+            }
+            title = f"The {end} tyres stand out of the body"
+            found.append(_concern(f"tyres-{end}", "design", "tyres_outside_body", title, **values))
     return found
 
 
@@ -292,7 +363,8 @@ def concerns(made, checks: list[dict] = (), compared: list[dict] = ()) -> list[d
         *_wheels(made, whole),
         *_off(made, whole, checks),
         *_moved(made, whole),
-        *_ends(made.placed, whole),
+        *_ends(made, whole),
+        *_windows(made, whole),
         *_guessed(made, whole, compared),
         *_assumed(made, whole),
     ]

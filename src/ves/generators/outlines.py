@@ -1143,10 +1143,17 @@ def _covers(cut: Cut, glass: Line) -> bool:
     return shared > 0.75 * (front - rear) and cut.rear < foot - 50 < cut.front
 
 
-def _confirm(inputs: Inputs, body: BodyShape, step: str, points: list[Flat], cut: Cut):
-    """A rear window inside an opening from above is not cut again; both edges are compared."""
-    traced, (foot, head) = body.traced, sorted(p[0] for p in body.backlight)
-    apart = 0.0
+def _drawn_twice(cut: Cut, glass: Line) -> bool:
+    """Whether an opening from above is the window itself, drawn a second time."""
+    rear, front = sorted(p[0] for p in glass)
+    shared = min(cut.front, front) - max(cut.rear, rear)
+    return shared > 0.75 * (cut.front - cut.rear) and shared > 0.5 * (front - rear)
+
+
+def _apart(traced: Traced, glass: Line, points: list[Flat], cut: Cut) -> tuple[float, Place]:
+    """Largest sideways distance between a window (y, z) and an opening from above, and where."""
+    foot, head = sorted(p[0] for p in glass)
+    found = (0.0, ((foot + head) / 2, 0.0, traced.top((foot + head) / 2)))
     for y, z in points:
         # Where the slope of the glass has this height at this distance from the centre plane.
         x = min(
@@ -1154,8 +1161,16 @@ def _confirm(inputs: Inputs, body: BodyShape, step: str, points: list[Flat], cut
             key=lambda x: abs(traced.upper(x, abs(y)) - z),
         )
         if cut.rear < x < cut.front and abs(traced.upper(x, abs(y)) - z) < 20:
-            apart = max(apart, abs(_reach(cut.ring, x) - abs(y)))
-    body.joined[cut.name, step] = apart
+            off = abs(_reach(cut.ring, x) - abs(y))
+            if off > found[0]:
+                found = off, (x, y, z)
+    return found
+
+
+def _confirm(inputs: Inputs, body: BodyShape, step: str, points: list[Flat], cut: Cut):
+    """A rear window inside an opening from above is not cut again; both edges are compared."""
+    body.apart[step] = _apart(body.traced, body.backlight, points, cut)
+    apart = body.joined[cut.name, step] = body.apart[step][0]
     inputs.assume(
         f"{step}_part_of",
         round(apart, 1),
@@ -1189,10 +1204,11 @@ def opening_line(line) -> list[Flat]:
     if points[0] == points[-1]:
         points.pop()
         marks = sorted({i % len(points) for i in marks})
-    if line.view == "plan" and min(abs(p[1]) for p in points) <= ACROSS_MM:
+    side = {"plan": 1, "front": 0, "rear": 0}.get(line.view)
+    if side is not None and min(abs(p[side]) for p in points) <= ACROSS_MM:
         # Where a left half ends on the centre plane, the other half goes on.
-        ends = {i for i, p in enumerate(points) if abs(p[1]) <= ACROSS_MM}
-        if min(p[1] for p in points) >= -ACROSS_MM or max(p[1] for p in points) <= ACROSS_MM:
+        ends = {i for i, p in enumerate(points) if abs(p[side]) <= ACROSS_MM}
+        if min(p[side] for p in points) >= -ACROSS_MM or max(p[side] for p in points) <= ACROSS_MM:
             marks = sorted({*marks, *ends})
     if len(points) < 4 or len(marks) == len(points):
         return points
@@ -1226,7 +1242,18 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
     """
     made, views, traced, alone = [], set(), body.traced, set()
     openings = inputs.blueprint.traced("opening").items()
-    whole_rear = None
+    whole_rear, twice = None, []
+    glazed = {}
+    if body.windshield:
+        glazed["front"] = body.windshield
+    if body.backlight:
+        glazed["rear"] = body.backlight
+    drawn = {
+        line.view
+        for _, line in openings
+        if line.view in glazed
+        and math.fsum(p[1] for p in line.points) / len(line.points) > glazed[line.view][0][1]
+    }
     # Those from above come first, because one of them can take the place of the rear window.
     for name, line in sorted(openings, key=lambda item: (item[1].view != "plan", item[0])):
         points = opening_line(line)
@@ -1246,6 +1273,12 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
             body.cuts.append(Cut("side", points, traced.tail, traced.nose, step))
             at = (a, traced.width(a, b), b)
         elif line.view == "plan":
+            xs = [p[0] for p in points]
+            seen = Cut("plan", points, min(xs), max(xs), step)
+            same = [v for v in sorted(drawn) if _drawn_twice(seen, glazed[v])]
+            if same:  # The view from the front or rear gives the edge of the glass.
+                twice.append((same[0], seen))
+                continue
             cutters = _from_above(inputs, body, step, line, points)
             made += cutters
             alone |= {c["id"] for c in cutters}
@@ -1263,6 +1296,14 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
             if window and not front and whole_rear:
                 _confirm(inputs, body, step, points, whole_rear)
                 continue
+            for seen in [c for v, c in twice if v == line.view and window]:
+                off = body.apart[seen.name] = _apart(traced, glass, points, seen)
+                inputs.assume(
+                    f"{seen.name}_same_as",
+                    round(off[0], 1),
+                    f"It is the same window as {step}, which counts, so it is not cut again; the "
+                    "value is the largest sideways distance between the two edges",
+                )
             stop = glass[1][0] - sign * 150 if window else place - sign * 300
             if window:
                 # Cut from the end of the vehicle, a low edge would leave a groove in the deck.
@@ -1280,6 +1321,8 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
                             f"The glass is cut only as far as x = {foot:.0f}, where the slope of "
                             "the side outline turns",
                         )
+            if (whole := _both_halves(points)) is not None:
+                points, a = whole, 0.0
             sides = [points]
             if min(p[0] for p in points) >= 0 and a > 60:
                 sides.append([(-y, z) for y, z in reversed(points)])
@@ -1297,9 +1340,49 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
         body.room[step] = -clearance((a, b), points)
         if line.view == "side" or window:
             views.add(line.view)
+    for cutter in _trunk_to_the_sill(inputs, body):
+        made.append(cutter)
+        alone.add(cutter["id"])
     return made, views, alone
 
 
+def _trunk_to_the_sill(inputs: Inputs, body: BodyShape) -> list[dict]:
+    """Takes away the bar between a trunk open from above and an opening in the tail below it.
+
+    A trunk opening runs from the rear window to the rear sill and is open above and behind. Two
+    views draw it as two outlines, and between them only a narrow bar would stay.
+    """
+    traced, made = body.traced, []
+    cuts = {(c.name, c.view): c for c in body.cuts if not c.glass}
+    for (bay_name, tail_name), (left, _) in sorted(strips(body).items()):
+        bay, tail = cuts.get((bay_name, "plan")), cuts.get((tail_name, "front"))
+        if bay is None or tail is None or tail.front > 0 or not 1 <= left < BAR_MM:
+            continue
+        if min(p[0] for p in tail.ring) >= 0:
+            continue  # A lamp on each side.
+        wide = max(p[0] for p in tail.ring)
+        above = max(abs(y) for x, y in bay.ring if x < bay.rear + BAR_MM)
+        if wide < 0.6 * above:
+            continue  # Only a lock or a number plate.
+        level = max(z for y, z in tail.ring if y > wide - 1)
+        low = [p for p in tail.ring if p[1] < level and abs(p[0]) < wide]
+        low = [(-wide, level), *sorted(low), (wide, level)]
+        high = traced.high + 100
+        ring = [*low, (wide, high), (-wide, high)]
+        step, ends = f"{tail_name}-up", (traced.tail - 100, bay.rear + 60)
+        made.append(steps.along_x(step, ring, *ends))
+        body.cuts.append(Cut("front", ring, *ends, tail_name))
+        body.apart[tail_name] = (abs(wide - above), (bay.rear, wide, level))
+        inputs.assume(
+            f"{tail_name}_joined",
+            round(left, 1),
+            f"Only a bar of this width would stay between it and {bay_name}. A trunk is one "
+            "opening down to the rear sill, so the bar is left out",
+        )
+    return made
+
+
+BAR_MM = 250.0  # Of skin between trunk and tail opening. A wider one is a panel of its own.
 NEIGHBOURS = 500.0  # Openings further apart need no check of the skin between them.
 OPEN_SHARE = 0.25  # Of the area of hood or trunk. A smaller opening is a vent, not the bay.
 
@@ -1400,6 +1483,8 @@ def rims(body: BodyShape) -> dict[str, tuple[float, Flat]]:
             inside = min(max(x, traced.tail + 20), traced.nose - 20)
             high = traced.upper(inside, min(abs(y), traced.plan(inside))) - 2 * WALL
             for z in spread(max(cut.low, traced.floor_line), high, 40, 2, 40):
+                if any(c is not cut and c.near((x, y, z), 1) for c in body.cuts):
+                    continue  # Another opening meets this one here.
                 left = _beside(traced, (x, y), z)
                 if left < found.get(cut.name, (math.inf, (0.0, 0.0)))[0]:
                     found[cut.name] = (left, (x, y))
