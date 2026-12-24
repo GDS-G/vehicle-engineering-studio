@@ -170,9 +170,11 @@ def measured(mark, pair, open_, light, picture: Placed, edges, agreement_mm) -> 
     exact = float(np.hypot(max(p.error for p in pair), SOFT) * scale)
     direction, share, unread = turned(edges, middle, float(np.median(wide)) / scale, light)
     line, lean, _ = lifted(mark, picture, [], middle)
+    flat = [(a, line[:, i]) for i, a in enumerate(axes)]
     return result.Ridge(
         **data
         | dict(
+            stretch_mm=max(picture.stretch(a, [v.min(), v.max()]) for a, v in flat),
             line=straightened(line, 0.7 * scale),
             tilt_error_mm=lean,
             width_mm=float(np.median(wide)),

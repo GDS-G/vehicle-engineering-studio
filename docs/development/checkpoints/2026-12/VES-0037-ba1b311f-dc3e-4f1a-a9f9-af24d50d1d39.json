@@ -1,0 +1,38 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Places along and across the vehicle state how far they may be off because their picture was stretched to the written size. The front view counts for the depth of a step where another view shows it too.",
+  "design_refs": [
+    "docs/adr/010-depth-from-pictures.md",
+    "docs/runbooks/depth.md",
+    "Request by the lead, 2026-12-24 00:23 UTC"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "147 passed on Linux, run in three parts; test_guided.py was repeated after its new test was corrected"
+    }
+  ],
+  "risks": [
+    "Not tried on real art.",
+    "Without a station the middle of the vehicle counts as safe, which is only certain across it.",
+    "The error of marks and features grows in stretched pictures, so consumers see larger numbers than before."
+  ],
+  "next_action": "Independent review; trial by the lead on real art; then nose and tail.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "ba1b311f-dc3e-4f1a-a9f9-af24d50d1d39",
+  "timestamp_utc": "2026-12-24T01:36:25.415235+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "19d8115789b27987df4b095f9081e395cf7e653a",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

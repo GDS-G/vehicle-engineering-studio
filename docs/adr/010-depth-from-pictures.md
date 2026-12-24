@@ -280,6 +280,26 @@ direction shows is null, with the range in which it can lie, and never that of t
 Where a surface changes its depth by more than twice the change of height, as at a roof rail, an error of
 5 mm in height is one of 10 mm in depth. Such places count as unknown.
 
+### Stretched pictures
+
+On real art the top view was narrower than the written width, while the front view agreed with it. The
+written width stays. But either the drawing is too narrow everywhere, and stretching it is right, or only
+its ends were read wrongly, and then stretching moves everything between. So the difference of the two,
+which grows with the distance from the middle, counts as an error of places along and across the vehicle.
+Between a station and an end the nearer of the two counts; the end itself is as safe as the whole length
+fits the written one. In the top view only what differs between the two axes counts, since a wrong scale
+harms nothing. In the other views the height excuses nothing, because a tilt changes it. Where the front
+view shows the same depth of a step, it counts; the other is kept and marked.
+
+### Surfaces that curve both ways
+
+An outer edge shows the outermost place along the direction of view. On a flat side that is nearly the
+surface itself, on a nose it is not. With S the reach at a height, T the reach at a place across and M the
+tip, the depth is taken as S + T - M: exact if the two curves add up. The surface cannot lie farther out than
+the smaller of S and T, which a box reaches; a sphere lies farther in than the sum. So half of the smaller
+of the two falls, M - S and M - T, counts as an error. Two outer edges along different axes therefore do not
+contradict each other, and neither counts before the other, except the front view.
+
 ## Limits
 
 - The tilt was not tried on real art yet. It is taken to be the same everywhere, without perspective.
