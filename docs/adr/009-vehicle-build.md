@@ -15,7 +15,7 @@ the store, and nothing else may repeat its rules. The module `ves.generators.veh
 | Function | Returns |
 | --- | --- |
 | `project_blueprint(spec, outlines, slug)` | The blueprint, with its `purpose` |
-| `quick_check(blueprint, plan)` | `buildable`, `missing`, `assumptions`, `conflicts`, `left_out`. No CAD kernel |
+| `quick_check(blueprint, plan)` | `buildable`, `missing`, `assumptions`, `assumptions_complete`, `conflicts`, `left_out`. No CAD kernel |
 | `unsuitable_folder(purpose, folder)` | A sentence, or None |
 | `build_vehicle(blueprint, output, timeout_s, progress)` | The report, also when a part or a check fails |
 | `summary(report)` | At most 256 KB, with `result`, `parts` and `files` |
@@ -38,11 +38,30 @@ Without that module, `ves capabilities` shows the job type as not available and 
 Only `pass` may be shown as passed. `checks` is the `result` of the summary. Other job types do not have it.
 A summary with another result, or one that names a file that is not there, fails the job.
 
+## Quality concerns
+
+The summary can have a list `concerns`: places for a person to look at. Each entry is a `VehicleConcern` of
+the contract. `unclear` is a place that was built with a marked assumption, `design` a flaw of the design
+itself. The generator writes the entries, and `shortened.concerns` says how many it left out, as for the
+other lists. Concerns never change `checks`, and the job does not look at them, so a wrong entry cannot lose
+a finished build. `box_mm` is in the project frame of ADR 002. The studio window cuts the pictures of the
+drawing and the model itself: there are no picture files, and no drawing leaves the project.
+
 ## Before the build
 
 `GET /v1/projects/{id}/vehicle-check?revision=N`, the MCP tool `check_vehicle` and `ves vehicle-check` answer
 what a build would lack or assume, without a job. The quick answer has `complete: false`, because planning
 finds more. `plan=true` plans as well and can take several seconds.
+
+Something `missing` does not always stop a build. Without the tyre sizes of schema 1.5 the generator leaves out
+what needs them, such as the wheel openings, and the result is `incomplete`. It never assumes them. Only
+`buildable` says whether a build can start.
+
+The app reports flaws of a design and does not reject it. Only input from which nothing can be built is
+refused. Since schema 1.5 a project can therefore hold a length that is not wheelbase plus overhangs, or a
+track wider than the vehicle. The generator reports each as a conflict that names both numbers. Length and
+wheelbase stay, and the overhangs give way, in the ratio of the side outline if there is one. A wheelbase that
+is not shorter than the length, or a tyre that is not larger than its rim, is still refused.
 
 Submitting asks the same quick question, before it takes the write lock of the store, and refuses a job that can only fail: `nothing_to_build`, or
 `unsuitable_folder` when drawings of a real vehicle would end up inside a Git checkout.
@@ -50,7 +69,8 @@ Submitting asks the same quick question, before it takes the write lock of the s
 ## Limits
 
 - 1800 s unless the request says otherwise (at most 3600 s), 64 MiB for each file, and 5 GiB of memory (ADR 007). The parts are
-  built one after the other. These are planned values: this job has not yet run with the real generator.
+  built one after the other. One real build of an invented sedan took 258 s, its largest process 565 MiB and
+  its files 18 MB (Linux, 4 cores, 2026-12-23, with the generator of pull request 123).
 - A graph node cannot run this job, because its fingerprint does not cover the outlines.
 
 ## Progress

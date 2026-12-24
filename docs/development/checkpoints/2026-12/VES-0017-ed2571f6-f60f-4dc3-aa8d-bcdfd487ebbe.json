@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0017",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "PR 132 is merged into claude/desktop/parent as 573027b85afe5dc42a4d1898b2bf5e32fd2186fa.",
+    "The desktop browser test no longer depends on whether the vehicle generator is present."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 4ca441eb9bb815a0af59da74160f2a27382c1d43",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "Tyre size fields still wait for schema 1.5."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "ed2571f6-f60f-4dc3-aa8d-bcdfd487ebbe",
+  "timestamp_utc": "2026-12-23T23:50:28.709363+00:00",
+  "branch": "claude/desktop/parent",
+  "source_sha": "a5c88926c0b20daa15716dfd0306f0ab22a8ad36",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

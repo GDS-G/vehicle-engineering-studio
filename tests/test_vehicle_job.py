@@ -20,7 +20,7 @@ from ves import jobs as module
 from ves.api import create_app
 from ves.backup import create_backup, restore_backup
 from ves.capabilities import capabilities
-from ves.contracts import Command, CreateProject, JobRequest
+from ves.contracts import Command, CreateProject, JobRequest, VehicleConcern
 from ves.jobs import JobRunner, JobService
 from ves.service import DomainError, ProjectService
 from ves.vehicle_job import slug, vehicle_check
@@ -49,7 +49,7 @@ def quick_check(blueprint, plan=True):
         missing = [Item(code="missing", field="wheelbase_mm", sentence="The wheelbase is missing")]
     assumed = [Item(code="assumed", part="body", sentence="The glass angle is assumed")]
     return Record(buildable=not missing, missing=missing, assumptions=assumed if plan else [],
-                  conflicts=[], left_out=[])
+                  assumptions_complete=plan and not missing, conflicts=[], left_out=[])
 
 def unsuitable_folder(purpose, folder):
     if any((f / "git-stand-in").exists() for f in (folder, *folder.parents)):
@@ -353,3 +353,45 @@ def test_a_finished_build_survives_a_backup(vehicle, tmp_path):
 )
 def test_any_name_gives_a_slug(name, expected):
     assert slug(name) == expected
+
+
+CONCERN = {
+    "id": "body-lower-edge",
+    "kind": "unclear",
+    "code": "assumed_edge",
+    "title": "Lower edge of the body",
+    "part": "body",
+    "unclear": "The side outline stops above it.",
+    "assumed": "A straight edge",
+    "settle": "Trace the lower edge.",
+    "value": {"amount": 300, "unit": "mm"},
+    "field": "outline:side",
+    "view": "side",
+    "box_mm": [2000, -800, 200, 2400, 800, 400],
+    "picture": {"sha256": "sha256:" + "a" * 64, "box_px": [500, 100, 600, 150]},
+    "camera": None,
+}
+
+
+def test_a_concern_can_say_everything_or_very_little():
+    full = VehicleConcern.model_validate(CONCERN)
+    assert json.loads(full.model_dump_json()) == CONCERN
+    VehicleConcern(id="1", kind="design", code="low", title="The frame is close to the ground")
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        {"kind": "error"},
+        {"title": ""},
+        {"view": "top"},
+        {"box_mm": [2400, -800, 200, 2000, 800, 400]},
+        {"box_mm": [0, 0, 0, 1, 1]},
+        {"value": {"amount": float("nan"), "unit": "mm"}},
+        {"picture": {"sha256": "a" * 64}},
+        {"result": "fail"},
+    ],
+)
+def test_a_wrong_concern_is_refused(wrong):
+    with pytest.raises(ValidationError):
+        VehicleConcern.model_validate(CONCERN | wrong)
