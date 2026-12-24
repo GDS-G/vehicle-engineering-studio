@@ -86,6 +86,26 @@ def test_a_seal_all_around_is_named(gap):
     )
 
 
+@pytest.mark.parametrize("gap", [7, 9])
+def test_a_frame_beside_a_white_opening_needs_no_word(gap):
+    """The border to the paper is the opening itself, as in a door without its panel."""
+    distance = window(60)
+    shade = np.where(distance > 0, 1.0, 0.55)
+    shade[(distance < -gap) & (COLUMNS < 450)] = 0.75
+    place = fitted(shade, marked(60))
+    assert off(place, distance).max() < 1.8
+    assert place.swerves == ()
+
+
+def test_seals_that_stay_are_named_once():
+    distance = window(30)
+    shade = np.where(distance > 0, 0.5, 0.7)
+    shade[(abs(distance - 6) < 1.5) & (abs(ROWS - 250) < 100)] = 0  # On the left and the right.
+    place = fitted(shade, marked(30))
+    assert len([s for s in place.swerves if not s.straightened]) <= 1
+    assert off(place, distance).max() < 3.1 or place.swerves
+
+
 def test_a_coarse_picture_names_every_dent_of_10_mm():
     assert [Edges(ROWS, mm).reported * mm for mm in (2, 4.5, 5.2)] == pytest.approx([5, 9, 9])
 

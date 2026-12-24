@@ -251,7 +251,9 @@ changes there too. Everything else that leaves the curve is kept and reported, s
 A dent that went back is reported from 2.5 pixels, or from 9 mm in a coarse picture.
 
 **A dark seal just within the edge looks like the edge itself.** If the brightness changes once more farther out,
-the outline may lie on the seal. It moves out if it then runs on smoothly, and is in `swerves` either way.
+the outline may lie on the seal. It moves out if it then runs on smoothly, and is in `swerves`. If places stay
+where they are, only the longest of them is. The border of an opening that shows the white paper is the opening
+itself, so a frame beside it is not listed.
 `away_mm` tells how far out the other edge lies. A seal all around is one entry with the whole outline, and
 the line stays where it is: a person decides which of the two edges counts. In the tests the line was off by up
 to 3 pixels without a word, and by up to 7 with one.
@@ -308,6 +310,8 @@ nothing in the picture shows it, and the error can even be 0 there.
 - `stations` keep the places near them safe. Without any, the middle of the vehicle counts as safe.
 - Stations also show that a drawing is uneven, such as a nose drawn longer than the space between the axles.
   Then places halfway between an axle and the end are the least certain. The ends are safe if the whole length fits.
+- The stretch is measured against `mm_per_pixel`. Where a side view is uneven, give the scale between the axles
+  there: the written wheelbase tells it best. Then the doubt lies at the ends, where the drawing is uneven.
 - A wrong `mm_per_pixel` of the top view changes both axes alike and is no stretch. In the other views it
   counts as one, because a tilt changes the height by itself. So give their true scale.
 - If the two axes of the top view do not fit each other, only one of them gets most of the error: the one that is

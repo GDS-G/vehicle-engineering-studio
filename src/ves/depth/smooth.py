@@ -107,7 +107,7 @@ def off_seals(edges: Edges, ring: np.ndarray) -> tuple[np.ndarray, list[Swerve]]
     """The ring without the stretches that lie on a dark line within the outline, such as a seal.
 
     There the brightness changes once more, a few pixels farther out. A stretch moves out if it
-    then runs on from both its sides. Otherwise it stays; either way it is named.
+    then runs on from both its sides, and is named. Of those that stay only the longest is named.
     """
     x, y = ring.T
     turn = np.sign(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y))
@@ -128,23 +128,28 @@ def off_seals(edges: Edges, ring: np.ndarray) -> tuple[np.ndarray, list[Swerve]]
     top &= slope[1:-1] > slope.max(axis=0) * LAST
     last = len(top) - 1 - top[::-1].argmax(axis=0)  # The farthest one, not the seal's own edge.
     far, size = offsets[11 + np.where(top.any(axis=0), last, slope[1:-1].argmax(axis=0))], len(ring)
-    moved, found = ring.copy(), []
+    # The border of an opening that shows the paper is the opening itself, whatever runs beside it.
+    within = (ring - 3 * out).T[::-1]
+    white = ndimage.map_coordinates(edges.picture, within, order=1) > edges.paper - edges.unlike
+    moved, found, stay = ring.copy(), [], []
     for (run,) in ndimage.find_objects(runs, count):
-        if run.stop - run.start > size / 2:  # A second outline all around: a person has to choose.
-            at = np.arange(run.start, min(run.stop, run.start + size)) % size
-            found = [Swerve(ring[[0, size // 2]], float(np.median(far[at])), False)]
-            break
-        if not size <= run.start < 2 * size:
+        long = min(run.stop - run.start, size)
+        at = np.arange(run.start, run.start + long) % size
+        # The ring is there three times, so that a stretch over its start is whole in the middle.
+        if white[at].mean() > 0.5 or (long < size and not size <= run.start < 2 * size):
             continue
-        at = np.arange(run.start, run.stop) % size
         away = float(np.median(far[at]))
-        around = np.arange(run.start - 12, run.stop + 12) % size
         new = ring.copy()
         new[at] = ring[at] + ndimage.median_filter(far[at], 9)[:, None] * out[at]
-        better = to_and_fro(new[around]) < to_and_fro(ring[around])
-        if better:
+        around = np.arange(run.start - 12, run.start + long + 12) % size
+        if long < size / 2 and to_and_fro(new[around]) < to_and_fro(ring[around]):
             moved[at] = new[at]
-        found.append(Swerve(new[at][[0, -1]], away, bool(better)))
+            found.append(Swerve(new[at][[0, -1]], away, True))
+        else:
+            ends = new[at][[0, -1]] if long < size else ring[[0, size // 2]]
+            stay.append((long, Swerve(ends, away, False)))
+    if stay:  # One word is enough that a second edge runs beside the outline.
+        found.append(max(stay, key=lambda pair: pair[0])[1])
     return moved, found
 
 
