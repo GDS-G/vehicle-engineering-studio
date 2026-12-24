@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from ves.generators import accents, outlines, steps
+from ves.generators import accents, outlines, panels, steps
 from ves.generators.blueprint import FEATURE_LINES
 from ves.generators.body_shape import (
     DESIGN,
@@ -360,6 +360,7 @@ def recipe_steps(inputs: Inputs) -> tuple[BodyShape, list[dict]]:
         bow, lean = max(f(half) for f in body.traced.setbacks), 0.0
         made = outlines.volumes(body.traced, "skin")
         extra, outer = accents.recipe_steps(inputs, body, "skin")
+        whole_skin = outer
         made += extra + outlines.volumes(body.traced, "room", wall)
     else:
         bow = inputs.assume("end_bow", 110.0, SHAPE)
@@ -428,10 +429,15 @@ def recipe_steps(inputs: Inputs) -> tuple[BodyShape, list[dict]]:
                 (bed, height + 100),
             )
         )
+    ids = [c["id"] for c in cutters]
+    if body.traced is not None:
+        jambs, more = panels.jamb_steps(inputs, body, whole_skin)
+        made += jambs
+        ids += more
     made += cutters
     last = "body" if body.traced is not None else "opened"
-    if cutters:
-        joined = _joined("openings", [c["id"] for c in cutters], made)
+    if ids:
+        joined = _joined("openings", ids, made)
         made.append(steps.combine("cut", last, outer, joined))
         outer = last
     if body.traced is None:

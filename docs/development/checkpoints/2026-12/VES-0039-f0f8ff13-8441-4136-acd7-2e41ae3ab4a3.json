@@ -1,0 +1,61 @@
+{
+  "task_id": "VES-0039",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "An installer for one Windows user holds the window, Python 3.12.13, the locked packages with the CAD extra and the VES service. The window finds them beside itself and ignores every other Python. A workflow builds it on Windows, looks for missing libraries, installs it, uses it and removes it. Uninstalling never deletes projects.",
+  "design_refs": [
+    "Plan agreed with the lead on 2026-12-24",
+    "docs/runbooks/install.md"
+  ],
+  "tests": [
+    {
+      "command": "Workflow run 51619671312 on windows-latest at 490c761",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Installed into a path with spaces with .venv hidden and a wrong PYTHONHOME: new project after 7 s, CAD part after 15 s, closed, opened again, installed again over it, uninstalled with the project folder kept. Installer 215 MB, SHA-256 52616edb7c4fa7a9b3b937568ec8050875b101be6d3b7be5dc1efeee3bfdb336."
+    },
+    {
+      "command": "Workflow runs 51616982923 and 51617401151",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Faults in the tests: one took msvcp_win.dll of Windows for a foreign file, the other looked for a form before it was shown. Both corrected."
+    },
+    {
+      "command": "node scripts/package-smoke.mjs on Linux",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "The same steps with the program and its folders in a path with spaces."
+    },
+    {
+      "command": "npm run native:smoke",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux, after its window code moved to window.mjs. Windows runs in CI."
+    },
+    {
+      "command": "cargo test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "7 tests."
+    }
+  ],
+  "risks": [
+    "Not tested: Windows 10, antivirus programs, a complete vehicle built in the installed program, the installer pages by hand, the SmartScreen warning, a computer without WebView2, an update between two different versions.",
+    "The installer is not signed, so Windows warns about an unknown publisher.",
+    "Blender is not included. An export to GLB does not work without it."
+  ],
+  "next_action": "Independent review and CI. Then the start page with three steps and an invented sample on the VES-0035 branch, and a vehicle build in the package test.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "f0f8ff13-8441-4136-acd7-2e41ae3ab4a3",
+  "timestamp_utc": "2026-12-24T16:47:12.684605+00:00",
+  "branch": "claude/desktop/ves-0039-windows-package",
+  "source_sha": "c4adf0d85893abcdb57fc3dc965dd4593076c4a9",
+  "base_sha": "2559c2d39832684c9f6997ae6c98327c0d886226",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
