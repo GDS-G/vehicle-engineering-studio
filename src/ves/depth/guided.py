@@ -679,9 +679,12 @@ def measure(mark: Mark, snaps: dict, fitted: dict[str, Placed], agreement_mm: fl
         )  # fmt: skip
     level, reason = None, "unmeasured"
     if seen:
-        weight = np.array([c.error_mm**-2 for c in seen])
-        z = float(np.average([c.z_mm for c in seen], weights=weight))
-        error = min(c.error_mm for c in seen)  # More views do not average such errors out.
+        # A rear view may show heights a little off, so it does not count beside the front view.
+        front = any(c.view == "front" for c in seen)
+        count = [c for c in seen if not (front and c.view == "rear")]
+        weight = np.array([c.error_mm**-2 for c in count])
+        z = float(np.average([c.z_mm for c in count], weights=weight))
+        error = min(c.error_mm for c in count)  # More views do not average such errors out.
         reason = "misplaced" if beside else None
         if any(
             abs(a.z_mm - b.z_mm) > SAME * float(np.hypot(a.error_mm, b.error_mm))

@@ -291,6 +291,15 @@ fits the written one. In the top view only what differs between the two axes cou
 harms nothing. In the other views the height excuses nothing, because a tilt changes it. Where the front
 view shows the same depth of a step, it counts; the other is kept and marked.
 
+### Closed outlines without dents
+
+The owner wants edges that never dip in and out along a curve. A long outline was fitted with points up to 12
+pixels apart, which cut off corners and short steps. It is now followed again point by point, and every piece
+between two corners is compared with a stiff curve that dents hardly pull. A dent goes back to that curve
+only if the brightness changes at the curve itself. So a dark block beside the edge does not dent the outline, while
+a real notch stays and is reported. On invented windows with round corners the largest error went from 2.5 to
+less than 1.8 pixels, and a notch of 7 pixels, which was cut by up to 4 before, was kept.
+
 ### Surfaces that curve both ways
 
 An outer edge shows the outermost place along the direction of view. On a flat side that is nearly the

@@ -209,7 +209,7 @@ the best one first; `more` counts the rest. The check pictures show them in viol
 
 #### Rear views
 
-The rear view is never taken as true. Give details a line in `rear` and one in `left` or `right`, on the same
+The rear view is never taken as true. A mark with lines in both end views gets the height of the front view. Give details a line in `rear` and one in `left` or `right`, on the same
 edge, best at different heights and at different places along the vehicle. At least three have to agree;
 if they lie far apart along the vehicle, four, because the tilt has to be found as well. Six let the
 tool recognise a wrong one. The side view itself has to be checked by marks in `front`, as above.
@@ -245,6 +245,11 @@ each other, such as two parts that meet. `error_mm` also holds the disagreement 
 or a pressed square. `straightened` means that an edge lies on the smooth course too, so the line was
 laid there. Otherwise it was left as found. Compare both kinds with the picture.
 
+A closed outline gets the same check between its corners. A piece between two corners is compared with a
+stiff curve, wobble up to 1.5 pixels is evened out, and a dent goes back to the curve only if the picture
+changes there too. Everything else that leaves the curve is kept and reported, such as a real step or notch.
+On a wide rounding a dark block close to the edge may still draw the line in; it is then in `swerves`.
+
 #### Nose and tail
 
 A nose curves both across and upward. The side view shows only how far it reaches at each height, the top
@@ -263,6 +268,8 @@ line on the nose or tail in `front` or `rear` and give **both** depths for the s
   edge, even if its glass is white: then there are no `lines`, and the view is in `concerns` as `inner`.
 - The place is that on the outer skin. A lamp or a grille that lies deeper looks the same in both views, so its
   depth needs a cut or a written value.
+- Cut dimension lines, dots and text beside the vehicle out of the picture with a tighter `box`. In front of
+  the nose they hide that the line is the outer edge, and the two views then show up as a `conflict`.
 - A top view of another design cannot be told from a stronger curve. Use pictures of one design only.
 - `lines` of the step then holds its points in three directions, with the error of each depth. Use them before
   `profile`. What the top view falls back from the tip is taken off what the side view shows.
