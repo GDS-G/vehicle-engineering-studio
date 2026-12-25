@@ -89,8 +89,10 @@ def _mesh_of(face):
 def _covers(face, mesh, place, corners) -> bool:
     """Whether the triangles cover the face without a hole.
 
-    They do if the sides that belong to one triangle only are just those along the edges of the
-    face. How much area they have says less: a narrow strip with a curved edge always loses some.
+    Neighbours run along their common side in opposite ways. So they do if only the sides along
+    the edges of the face are left over, each once. That also tells two triangles on top of each
+    other from two neighbours. How much area they have says less: a narrow strip with a curved
+    edge always loses some.
     """
     import numpy
     from OCP.BRep import BRep_Tool
@@ -100,7 +102,8 @@ def _covers(face, mesh, place, corners) -> bool:
 
     many = mesh.NbNodes()
     sides = numpy.stack([corners, numpy.roll(corners, -1, 1)], 2).reshape(-1, 2)
-    names, count = numpy.unique(numpy.sort(sides, 1) @ (many, 1), return_counts=True)
+    names, own = numpy.unique(numpy.sort(sides, 1) @ (many, 1), return_inverse=True)
+    left = numpy.bincount(own.ravel(), numpy.where(sides[:, 0] < sides[:, 1], 1, -1), len(names))
     along = []
     found = TopExp_Explorer(face.wrapped, TopAbs_EDGE)  # A closed surface has one edge twice.
     while found.More():
@@ -116,7 +119,8 @@ def _covers(face, mesh, place, corners) -> bool:
     along = numpy.unique(numpy.concatenate(along)) if along else numpy.empty(0, int)
     along = along[along // many != along % many]
     # An edge can also run inside a face, with triangles on both sides.
-    return bool(numpy.isin(names[count == 1], along).all() and numpy.isin(along, names).all())
+    single = numpy.isin(names[left != 0], along).all() and (abs(left) <= 1).all()
+    return bool(single and numpy.isin(along, names).all())
 
 
 def _balls_around(face):

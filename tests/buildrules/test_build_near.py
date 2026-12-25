@@ -429,6 +429,42 @@ def test_a_hole_in_the_triangles_is_seen_wherever_it_is():
         assert not near._covers(face, mesh, place, corners[:0])
 
 
+def test_holes_at_each_kind_of_place():
+    import numpy
+    from build123d import Box, Cylinder
+
+    from ves.buildrules import near
+
+    plate = Box(100, 100, 4) - Cylinder(20, 9)
+    face = max(plate.faces(), key=lambda f: f.center().Z)
+    mesh, place, nodes, corners, whole = mesh_of(face, 0.1)
+    middle = numpy.linalg.norm(nodes[corners][:, :, :2], axis=2)
+    at_opening, outside = (middle < 20.1).sum(1), (abs(nodes[corners][:, :, :2]) > 49.9).any(2)
+    kinds = {"opening": at_opening == 2, "outer": outside.sum(1) >= 2, "across": at_opening == 1}
+    assert whole and all(kind.any() for kind in kinds.values())
+    for kind in kinds.values():
+        for gone in numpy.flatnonzero(kind):
+            assert not near._covers(face, mesh, place, numpy.delete(corners, gone, 0))
+
+
+def test_triangles_on_top_of_each_other_do_not_hide_a_hole():
+    import numpy
+    from build123d import Sphere
+
+    from ves.buildrules import near
+
+    face = Sphere(40).face()
+    mesh, place, _, corners, whole = mesh_of(face, 0.1)
+    assert whole
+    # In the middle, with three neighbours. Doubled, each side of the hole belongs to two.
+    shared = [[len(set(c) & set(d)) == 2 for d in corners.tolist()] for c in corners.tolist()]
+    gone = next(i for i, s in enumerate(shared) if sum(s) == 3)
+    twice = numpy.concatenate((corners, corners[shared[gone]]))
+    assert not near._covers(face, mesh, place, numpy.delete(twice, gone, 0))
+    # Without a hole they are no proof either, so the face counts as unknown.
+    assert not near._covers(face, mesh, place, numpy.concatenate((corners, corners[gone:][:1])))
+
+
 def test_a_face_of_unknown_distance_does_not_take_ever_smaller_pieces(monkeypatch):
     import numpy
     from build123d import Box
