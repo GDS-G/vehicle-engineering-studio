@@ -6,6 +6,7 @@ large. The gap is therefore searched again on meshes, moved to the exact faces, 
 
 from __future__ import annotations
 
+import itertools
 import math
 from pathlib import Path
 
@@ -49,6 +50,7 @@ LINE_REFINE = 6
 LINE_DEEPER_MM, LINE_TURN_DEGREES = 0.25, 1.0
 LINE_CHANGE_MM = 0.05  # to see how fast the skin tilts at the end of an edge
 ROUND_MM = 0.05  # a smaller radius is no round
+ROUND_WAYS, UNEVEN_MM = 6, 0.05  # where a round is looked at, and what counts as uneven
 ONE_CUT = 1e-4  # how far the walls may turn from one common way, as a sine
 SMOOTH_STEP_MM, SMOOTH_SPAN = 2.0, 2  # bends are measured over twice 4 mm
 SMOOTH_TURN = 1e-6  # radians for each step; over 300 mm this is a dent of 0.006 mm
@@ -650,6 +652,29 @@ class _Line:
             radius = aside * normal.dot(out) / (1 - normal.dot(up))
         return down, normal, radius
 
+    def profile(self, index: int, share: float, wall: Vector, radius: float) -> list[float]:
+        """How far the edge stands out over an even round, on ROUND_WAYS ways from its middle.
+
+        The radius comes from the wall some way down, so on a leaning skin it is a little wrong.
+        An error of the radius shows as error * (1 - cos) of the angle from the skin; that much
+        is taken off, up to a tenth of the radius.
+        """
+        at, up, out = self.frame(index, share)
+        middle, aside = at - up * radius, (wall - up * wall.dot(up)).normalized()
+        angle, found, bows = math.acos(max(-1.0, min(1.0, wall.dot(up)))), [], []
+        for i in range(1, ROUND_WAYS + 1):
+            turn = angle * i / ROUND_WAYS
+            way = up * math.cos(turn) + aside * math.sin(turn)
+            hits = self.b.hits(middle, way, 2 * radius + LINE_BACK_MM)
+            hits = [reach - radius for reach, normal in hits if normal.dot(way) > 0]
+            found.append(min(hits, key=abs, default=math.nan))
+            bows.append(1 - math.cos(turn))
+        found, bows = np.array(found), np.array(bows)
+        if np.isnan(found).any():
+            return [math.nan] * ROUND_WAYS
+        wrong = np.clip(np.median(found / bows), -radius / 10, radius / 10)
+        return list(found - wrong * bows)
+
     def without_round(self, index: int, radius: float, down) -> tuple[Vector, Vector]:
         """The ways of the line into and out of the joint before this edge, as they would be
         without a round of this radius. down is the way along B's wall at the joint.
@@ -696,6 +721,7 @@ def _smoothness(line: _Line) -> dict:
     the outline is moved by as much. A flaw in the edge alone changes no lean, and stays.
     """
     joints, points, ups, outs, downs, normals, radii, walled = {}, [], [], [], [], [], [], []
+    profiles = []
     for index in range(len(line.edges)):
         ends = [line.edges[i][0] for i in (index - 1, index)]
         ways = [line.edges[i][2] for i in (index - 1, index)]
@@ -715,6 +741,12 @@ def _smoothness(line: _Line) -> dict:
             normals.append(tuple(down[1]) if down else (0, 0, 0))
             radii.append(down[2] if down else math.nan)
             walled.append(down is not None)
+            even = down is None or not down[2] > ROUND_MM  # also without a clear radius
+            profiles.append(
+                [math.nan] * ROUND_WAYS
+                if even
+                else line.profile(index, (i + 0.5) / count, down[1], down[2])
+            )
     places, ups, downs, count = np.array(points), np.array(ups), np.array(downs), len(points)
     outs, walled = np.array(outs), np.array(walled)
     downs /= np.einsum("ij,ij->i", downs, ups)[:, None]
@@ -779,7 +811,29 @@ def _smoothness(line: _Line) -> dict:
         deepest = (first + int(depth.argmax())) % count
         dents.append((float(depth.max()), length, turn, Vector(*places[deepest])))
         no_wall.append(not walled[inside].all())
-    return {"kinks": kinks, "dents": dents, "no_wall": no_wall}
+    uneven = _uneven(profiles, places) if radius else []  # not where the edge is sharp
+    return {"kinks": kinks, "dents": dents, "no_wall": no_wall, "uneven": uneven}
+
+
+def _uneven(profiles: list[list[float]], places: np.ndarray) -> list[tuple[float, Vector]]:
+    """The worst place of each stretch where the edge is not shaped as along the rest of the line.
+
+    An edge that is no round at all, such as a chamfer, differs from one everywhere alike.
+    """
+    profiles = np.array(profiles)
+    known = ~np.isnan(profiles).any(axis=1)
+    if not known.any():
+        return []
+    off = np.zeros(len(profiles))
+    off[known] = np.abs(profiles[known] - np.median(profiles[known], axis=0)).max(axis=1)
+    found, wrong = [], off > UNEVEN_MM
+    first = 0 if wrong.all() else int(np.flatnonzero(~wrong)[0])
+    order = [(first + i) % len(off) for i in range(len(off))]
+    for is_wrong, stretch in itertools.groupby(order, key=lambda i: wrong[i]):
+        if is_wrong:
+            worst = max(stretch, key=lambda i: off[i])
+            found.append((float(off[worst]), Vector(*places[worst])))
+    return found
 
 
 def _leans(normals: np.ndarray, ups: np.ndarray, outs: np.ndarray) -> np.ndarray:
@@ -959,6 +1013,9 @@ def _read_line(faces, first, second, rule, overlap) -> dict:
             fault("not_flush", count, most["value"], limit, most["at_mm"])
     if deepest and deepest[0] > DENT_MM:
         fault("dent", sum(d[0] > DENT_MM for d in dents), deepest[0], DENT_MM, deepest[3])
+    if smooth["uneven"]:
+        value, at = max(smooth["uneven"], key=lambda place: place[0])
+        fault("uneven_round", len(smooth["uneven"]), value, UNEVEN_MM, at)
     if sharpest and sharpest[0] > KINK_DEGREES:
         count = sum(kink[0] > KINK_DEGREES for kink in kinks)
         fault("kink", count, sharpest[0], KINK_DEGREES, sharpest[1])

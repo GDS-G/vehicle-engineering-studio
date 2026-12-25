@@ -155,6 +155,7 @@ class LineFault(Contract):
 
     no_wall, no_neighbour and no_skin mean that nothing could be measured at a place, and in_round
     that depth_mm is too small there: a wall is still round. value is then the number of places.
+    uneven_round is how far the round of the edge stands out or back against an even one.
     overlap is in mm3, kink in degrees, corners and inward_bends are the numbers found, and the
     other values are in mm.
     """
@@ -169,6 +170,7 @@ class LineFault(Contract):
         "gap_too_large",
         "not_flush",
         "dent",
+        "uneven_round",
         "kink",
         "corners",
         "inward_bends",

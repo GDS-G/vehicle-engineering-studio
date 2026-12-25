@@ -740,6 +740,35 @@ def test_a_wall_with_a_draft_under_a_leaning_skin_has_no_dent():
     assert line_of((plate - tool(3)).solid(), door, depth_mm=10).faults == []
 
 
+@pytest.mark.parametrize("deep, seen", [(0, 0), (0.2, 0.124), (0.5, 0.434), (1, 0.8)])
+def test_a_flaw_inside_a_round_is_found(deep, seen):
+    """It changes neither the border of the skin nor the wall further down."""
+    from build123d import Axis, Box, Cylinder, Pos
+
+    door = Box(300, 300, 15)
+    door = door.fillet(2, door.faces().sort_by(Axis.Z)[-1].edges()).solid()
+    if deep:
+        door = (door - Pos(0, 150 - deep + 40, 7.5) * Cylinder(40, 4)).solid()
+    body = (Box(700, 700, 15) - Box(306, 306, 30)).solid()
+    faults = line_of(body, door, corners=4).faults
+    assert [fault.kind for fault in faults] == (["uneven_round"] if deep else [])
+    if deep:
+        assert faults[0].value == pytest.approx(seen, abs=0.05)
+        assert abs(faults[0].at_mm[0]) < 15 and faults[0].at_mm[1] > 145
+
+
+def test_rounds_of_two_sizes_are_both_even():
+    from build123d import Axis, Box
+
+    door = Box(300, 300, 15)
+    edges = door.faces().sort_by(Axis.Z)[-1].edges().sort_by(Axis.Y)
+    door = door.fillet(4, [edges[-1]]).solid()
+    edges = door.faces().sort_by(Axis.Z)[-1].edges().sort_by(Axis.Y)
+    door = door.fillet(2, [edges[0]]).solid()
+    body = (Box(700, 700, 15) - Box(306, 306, 30)).solid()
+    assert "uneven_round" not in kinds(line_of(body, door, corners=4))
+
+
 def test_a_kink_with_a_tight_curve_back_keeps_its_size():
     from build123d import Face, Line, Pos, ThreePointArc, Wire, extrude
 
@@ -1149,5 +1178,5 @@ def test_a_crease_across_the_gap_is_no_flaw_but_a_dent_beside_it_is():
     skin = sorted(skin, key=lambda face: face.area)[-5:]
     none = {"overlap_mm3": 0, "overlap_bounds": None}
     found = measure_line(skin, [body[0]], [scooped], rule, none)
-    assert {fault["kind"] for fault in found["faults"]} == {"dent", "kink"}
+    assert {fault["kind"] for fault in found["faults"]} == {"dent", "uneven_round", "kink"}
     assert found["deepest_dent"]["value"] == pytest.approx(0.3, abs=0.05)
