@@ -327,26 +327,23 @@ def test_a_free_surface_that_takes_too_long_lies_in_small_balls(monkeypatch):
 
 def test_one_rough_place_does_not_blur_the_rest_of_its_face(monkeypatch):
     """The distance belongs to each triangle, and only counts where the other part is."""
-    from build123d import Box, Cylinder, Pos
+    from build123d import Box, Pos, Sphere
 
     from ves.buildrules import near
 
     real = near._measured
 
-    def one_far(surface, tris, spots, at):
+    def far_on_top(surface, tris, spots, at):
         far = real(surface, tris, spots, at)
-        far[tris[:, :, 2].max(1) > 390] = 9.0
+        far[tris[:, :, 2].min(1) > 90] = 9.0
         return far
 
-    monkeypatch.setattr(near, "_measured", one_far)
-    monkeypatch.setattr(near, "LARGEST", 3.0)
-    pin = Cylinder(50, 200).cut(Pos(0, 0, 0) * Box(200, 200, 1)).solids()
-    stack = pin[0].fuse(Pos(0, 0, 300) * Cylinder(50, 200))
-    tris, off = triangles(stack)
-    assert off.max() == pytest.approx(13.5) and off.min() == pytest.approx(0.1)
-    low, high = Pos(60, 0, -60) * Box(20, 60, 60), Pos(60, 0, 380) * Box(20, 60, 30)
-    assert near.off_where_near((tris, off), triangles(low)) < 1
-    assert near.off_where_near((tris, off), triangles(high)) > 9
+    monkeypatch.setattr(near, "_measured", far_on_top)
+    ball = triangles(Sphere(100))
+    assert ball[1].max() == pytest.approx(13.5) and ball[1].min() < 0.5
+    plate = Box(60, 60, 10)
+    assert near.off_where_near(ball, triangles(Pos(0, 0, -105) * plate)) < 1
+    assert near.off_where_near(ball, triangles(Pos(0, 0, 105) * plate)) > 13
 
 
 def test_the_distance_is_known_too_if_the_parts_are_too_large_to_look_closer(monkeypatch):

@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from ves.buildrules import kernel
+from ves.buildrules import kernel, lines
 from ves.buildrules.kernel import Parts, _box, no_shared_volume
-from ves.buildrules.lines import WIDE, shared
+from ves.buildrules.lines import WIDE, second_look, shared
 from ves.buildrules.near import triangles
 
 pytestmark = [
@@ -93,8 +93,9 @@ def test_a_place_that_the_kernel_loses_is_not_hidden_by_another(monkeypatch):
 
     plate = Box(600, 100, 10)
     comb = Pos(0, 0, 20) * Box(500, 10, 12)
-    for x, deep in ((-200, 9), (200, 1)):  # 900 and 100 mm3, the second within the 10 percent.
-        comb += Pos(x, 0, 10 - deep) * Box(10, 10, 10)
+    for x, deep in ((-200, 9), (200, 1)):  # 900 and 100 mm3, so the volumes differ by a tenth.
+        comb += Pos(x, 0, 12.5 - deep / 2) * Box(10, 10, 15 + deep)
+    assert len(comb.solids()) == 1
     whole = sum(p[0] for p in kernel.shared_pieces(plate, comb))
     first = max(kernel.shared_pieces(plate, comb))
     monkeypatch.setattr(kernel, "shared_pieces", lambda *_: [first])
@@ -180,13 +181,13 @@ def test_a_look_that_fails_or_disagrees_is_no_pass(blind, monkeypatch):
         change.setattr(kernel, "triangles", lambda _: None)
         assert said(touching)[0] == "not_checked"
     with monkeypatch.context() as change:
-        change.setattr(kernel, "shared", lambda *_: 1 / 0)
+        change.setattr(lines, "shared", lambda *_: 1 / 0)
         assert said(touching)[0] == "not_checked"
     with monkeypatch.context() as change:
         rough = triangles(a)[0], triangles(a)[1] * 0 + 0.6
         change.setattr(kernel, "triangles", lambda shape: rough if shape is a else triangles(shape))
         assert said(touching)[0] == "met"
-        change.setattr(kernel, "UNSEEN_MM", 0.7)
+        change.setattr(lines, "UNSEEN_MM", 0.7)
         assert "too uneven" in said(touching)[1]
 
 
@@ -227,3 +228,16 @@ def test_a_part_that_needs_too_much_memory_is_named(blind, monkeypatch, capsys):
     assert found["status"] == "not_checked"
     assert found["reason"].endswith("b could not be measured, there was not enough memory")
     assert "b: no triangles, MemoryError: no room" in capsys.readouterr().out
+
+
+def test_the_second_look_works_for_two_solids_alone(monkeypatch):
+    """As `ves.generators` uses it: without files, and without what the rules know of the parts."""
+    from build123d import Box, Pos
+
+    a = Box(50, 50, 50)
+    look = second_look(a, Pos(48, 0, 0) * Box(50, 50, 50), 10)
+    assert look.doubt is None and sum(p[0] for p in look.pieces) == pytest.approx(5000, rel=0.03)
+    touching = second_look(a, Pos(50, 0, 0) * Box(50, 50, 50), 10)
+    assert touching.pieces == [] and touching.doubt is None and touching.depth < 0.5
+    monkeypatch.setattr(lines, "triangles", lambda _: 1 / 0)
+    assert "ZeroDivisionError" in second_look(a, a, 10).doubt
