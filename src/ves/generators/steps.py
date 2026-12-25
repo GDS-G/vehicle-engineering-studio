@@ -59,6 +59,35 @@ def smooth(points, ends=()) -> dict:
     return {"kind": "curve", "start": points[marks[0]], "segments": segments}
 
 
+def halves(marks: list[int], count: int) -> list[int]:
+    """Two places at which a closed line with one corner or none is cut into curves."""
+    first = marks[0] if marks else 0
+    return sorted({first, (first + count // 2) % count})
+
+
+def alike(rings, marks) -> list[dict]:
+    """Two or more lines with points one by one beside each other, cut at the same corners.
+
+    The points lie close together, also on straight pieces.
+    """
+    rings, count = [_points(r) for r in rings], len(rings[0])
+    marks = sorted(marks)
+    if len(marks) < 2:
+        marks = halves(marks, count)
+    found = [{"kind": "curve", "start": r[marks[0]], "segments": []} for r in rings]
+    for a, b in zip(marks, [*marks[1:], marks[0] + count], strict=True):
+        runs = [[r[i % count] for i in range(a, b + 1)] for r in rings]
+        straight = all(
+            max(fair.nearest(p, [run[0], run[-1]])[0] for p in run) < STRAIGHT_MM for run in runs
+        )
+        for line, run in zip(found, runs, strict=True):
+            if straight or len(run) == 2:
+                line["segments"].append({"kind": "line", "to": run[-1]})
+            else:
+                line["segments"].append({"kind": "spline", "through": run[1:-1], "to": run[-1]})
+    return found
+
+
 def _ends(a: float, b: float) -> list[float]:
     """Rounded before the distance is taken, so that tools which end level are exactly level."""
     return sorted((round(float(a), 4), round(float(b), 4)))

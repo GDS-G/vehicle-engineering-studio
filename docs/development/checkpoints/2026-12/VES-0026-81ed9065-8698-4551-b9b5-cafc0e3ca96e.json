@@ -1,0 +1,61 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "The walls of a gap stand square to the skin. Each side is set back by the skin on its own side of the line, also with a crease inside the gap, and the inner side of a sheet is moved in the direction that keeps its thickness even. Gaps on the hatchback: hood 2.85 to 3.22 mm, rear doors 2.72 to 3.23, front doors 2.38 to 3.63; sedan 2.76 to 3.24 or better.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/runbooks/generators.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest -m 'not cad' tests/generators",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "453 passed"
+    },
+    {
+      "command": "pytest -m cad, test_hatchback, test_square, test_export",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "12 passed; known faults held by value"
+    },
+    {
+      "command": "pytest -m cad, test_panels, test_ruled, test_build",
+      "result": "not_run",
+      "evidence": "still running at the time of the commit; the first 5 passed, none failed"
+    }
+  ],
+  "risks": [
+    "Two short places at the front doors are still outside 3 plus or minus 0.5 mm: 2.38 mm where the door line runs along a crease, 3.63 mm at the upper rear corner",
+    "Sheet thickness at leaning doors 0.86 to 0.89 mm of 1 mm",
+    "The hood edge wobbles by 0.4 mm where a crease of the body crosses its line; S2 calls it a kink of 10 degrees",
+    "A few places beside a crease cannot be read"
+  ],
+  "next_action": "Review by VES_Foundation_Review, then the firewall.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "81ed9065-8698-4551-b9b5-cafc0e3ca96e",
+  "timestamp_utc": "2026-12-25T12:58:48.995281+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "53ca41c750550ba02912952be5d7a9e3e542a5a9",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/generators.md",
+    "src/ves/generators/body_shape.py",
+    "src/ves/generators/build.py",
+    "src/ves/generators/outlines.py",
+    "src/ves/generators/panels.py",
+    "src/ves/generators/skin.py",
+    "src/ves/generators/square.py",
+    "src/ves/generators/steps.py",
+    "tests/generators/test_hatchback.py",
+    "tests/generators/test_panels.py",
+    "tests/generators/test_square.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

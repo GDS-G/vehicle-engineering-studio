@@ -1,0 +1,67 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Confirmed build rules shape the vehicle: the gap of rule S1 is planned, built and checked per part, and the report says which rules were used and which the builder cannot follow. The gap is now read along the whole edge at every lean of the skin, with an angle taken from the built sheet. The thickness of each panel's sheet is measured.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/runbooks/generators.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest -m 'not cad' tests/generators, before the last corrections",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "442 passed, 1 failed on a hand-written line without its list of lost places; corrected and passed afterwards"
+    },
+    {
+      "command": "pytest -m cad, whole hatchback and doors on one line, on this commit",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "2 passed; known faults held by value: front doors 1.1 mm, rear doors 2.1, hood 2.2, sheets 0.43 to 0.85 mm"
+    },
+    {
+      "command": "pytest -m cad tests/generators/test_ruled.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "2 passed, with front doors at 4 mm on the whole car"
+    }
+  ],
+  "risks": [
+    "S1 is not met with edges cut straight across; the true worst gap is 1.1 mm at the front doors, not 2.4",
+    "The sheet of a leaning door is only 0.43 mm thick at its thinnest place; now a finding of its own",
+    "A few places beside a crease cannot be read; the report calls this a limit of the builder",
+    "Seam width is the only rule that shapes the build; sheet thickness follows when its check exists"
+  ],
+  "next_action": "Second commit of the same pull request: the square cut; then review by VES_Foundation_Review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "53d1b5f1-ed78-46fd-8ad0-d2ab46bdae3b",
+  "timestamp_utc": "2026-12-25T12:32:09.115424+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "5363d8af4d046bab350e64bd509e1cb127589323",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/generators.md",
+    "src/ves/generators/body_shape.py",
+    "src/ves/generators/build.py",
+    "src/ves/generators/concerns.py",
+    "src/ves/generators/inputs.py",
+    "src/ves/generators/measure.py",
+    "src/ves/generators/outlines.py",
+    "src/ves/generators/panels.py",
+    "src/ves/generators/places.py",
+    "src/ves/generators/ruled.py",
+    "src/ves/generators/vehicle.py",
+    "tests/generators/test_export.py",
+    "tests/generators/test_hatchback.py",
+    "tests/generators/test_panels.py",
+    "tests/generators/test_places.py",
+    "tests/generators/test_ruled.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

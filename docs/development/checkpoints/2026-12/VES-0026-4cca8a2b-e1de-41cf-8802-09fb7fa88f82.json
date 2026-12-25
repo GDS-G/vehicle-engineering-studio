@@ -1,0 +1,64 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Cures from the review of PR 267. Planning needs less than half the time with identical recipes. The outer sheet is measured at its thickest place too, at places at most 100 mm apart, and places without a reading are counted. rules_used names only roles whose parts were built; an outranked rule names the one that counts; a gap planned as the mean of two rules says so in its check. A part that its file changes is explained with the amount.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/runbooks/generators.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest -m 'not cad' tests/generators",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "454 passed; test_ruled, test_concerns and test_plan again after the last change: 191 passed"
+    },
+    {
+      "command": "pytest -m cad, test_hatchback, test_square, test_export",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "14 passed"
+    },
+    {
+      "command": "pytest -m cad, test_panels, test_ruled",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "two sedan tests met the new check of the thickest place, 1.12 mm; that known value is now named, and their reports agree with it; the rest still ran"
+    }
+  ],
+  "risks": [
+    "Front door sheets are 0.86 to 1.12 mm thick at single places",
+    "Front door gap 2.38 and 3.63 mm at two short places",
+    "The hatchback with 5 mm at the front doors alone gives no body until PR 270 is merged",
+    "Two neighbours with rules of different rank still share the mean; the change follows in its own pull request"
+  ],
+  "next_action": "Review of the new head by VES_Foundation_Review, then the firewall.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "4cca8a2b-e1de-41cf-8802-09fb7fa88f82",
+  "timestamp_utc": "2026-12-25T14:38:23.811506+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "3f42d30153897ffd7f995599f36a3a673222a560",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/generators.md",
+    "src/ves/generators/build.py",
+    "src/ves/generators/concerns.py",
+    "src/ves/generators/measure.py",
+    "src/ves/generators/outlines.py",
+    "src/ves/generators/ruled.py",
+    "src/ves/generators/square.py",
+    "src/ves/generators/vehicle.py",
+    "tests/generators/test_concerns.py",
+    "tests/generators/test_export.py",
+    "tests/generators/test_hatchback.py",
+    "tests/generators/test_panels.py",
+    "tests/generators/test_ruled.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

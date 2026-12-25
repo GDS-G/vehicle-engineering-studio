@@ -260,6 +260,28 @@ A pillar between two doors so has a step to each. Where both doors end at one li
 are the pillar. The three sizes are assumptions in the report. All doors of one side are set back in
 the same direction, so both steps of a pillar are level.
 
+### Build rules that shape the vehicle
+
+`build_vehicle(..., rules=)` and `quick_check(..., rules=)` take the rules of
+`ves.buildrules.book.present`. Only active ones count, and for each part the one that
+`ves.buildrules.rules.counting` gives for its role and this vehicle. Without rules the usual values
+stay.
+
+- **S1, gap between parts:** its width and tolerance are planned, built and checked, from 1.5 to
+  8 mm. Another width is not built; the usual 3 mm is used, and the report says so.
+- **Two neighbours with different gaps** share the mean of both. It fades into each part's own gap
+  over 60 mm, and is listed as an assumption with both names.
+- **Two rules that contradict each other** end the build before it starts (`rules_contradict`).
+
+The report has `rules_used` (rule, version, field, value and roles) and `rules_not_followed` (every
+other active rule for this vehicle, with the reason). `rules_used` says what the parts that were built
+were **planned with**. Whether the finished part keeps to it is said by its check, such as
+`front-door-left: gap to its neighbours, least`. A rule that another one outranks names that one.
+
+**Known limit.** By chance, writing a large part to its file and reading it back can move its centre by
+a little more than the limit of 0.0001 mm. The part is then refused, and the report says by how much.
+One case is known: the invented hatchback with a gap of 5 mm at the front doors alone.
+
 ### Smooth lines
 
 A hand sets points a little to either side of the line it means, and a curve through all of them dips
@@ -280,6 +302,24 @@ across it still bends there.
 
 A curve ends wherever it would stand out of its points by more than 0.5 mm. So a short straight piece
 between two corners stays straight also where the corners are flat ones.
+
+### Gaps cut square to the skin
+
+A 3 mm gap cut straight from the side is narrower between its walls where the skin leans: at the top
+of a door only 1.1 mm were left. So the walls stand square to the skin (`square.py`):
+
+- Doors and door openings are always cut this way. Hood, trunk lid and other panels seen from above
+  are cut straight down while at least 90% of the gap stays, and square where the skin falls away more.
+  The body is then cut square through its wall and straight down inside that.
+- The direction of the wall is a mean over 300 mm to each side. A wall that follows every small turn of
+  the skin gives a body that the kernel refuses.
+- Where walls square to the skin would cross each other, all of them lean less, and the part lists the
+  share as `edge_square_to_skin`. The gap is then narrower inside than at the skin.
+- Each side of a gap is set back by how the skin runs on its own side, from the line to 1.5 mm beside
+  it, so a crease may lie in the gap. Where the skin turns along the line, the line gets points up to
+  5 mm apart.
+- A body that needs more points than a recipe holds gets fewer of them on these walls, and lists how
+  far they then leave their lines as `cuts_leave_their_lines_by`.
 
 ### Bar below the rear window
 
@@ -428,6 +468,10 @@ them. A frame that touches its body is not in the list.
 
 ## Checks
 
+The finished parts are measured in up to four processes at the same time, one for each core that
+the computer gives. A whole car takes about 0.5 GiB in each. The result does not depend on their
+number, an error in one of them fails the step, and all of them end with the job.
+
 Sizes are measured on a mesh that follows the surface within 0.2 mm; the report gives this value
 beside each size.
 
@@ -461,6 +505,7 @@ beside each size.
 | Flange round a door opening, every 40 mm, except where an arch or a window takes it | at least 5 mm thick |
 | The same flange, how deep it lies behind the skin of the closed door | 20 mm, 10 mm more or less |
 | The same gap 5 mm from each corner of a panel | 3 mm, 1 mm more or less |
+| Outer sheet of a panel, straight through it at its thinnest and thickest place | 1 mm, 0.1 mm more or less |
 | Step between a panel and its neighbours, along the lines | 0.5 mm |
 | Length, width and height | of the body together with its panels |
 | Parts that belong together touch: the bar below the rear window and the body | gap up to 0.05 mm, shared volume up to 10 mm³ |
@@ -470,8 +515,10 @@ The result is `pass`, `fail` or `incomplete`. It is `incomplete` when everything
 part or step was left out for missing data, or a check could not be measured; `left_out` names what
 is needed, and the check its reason. Only `pass` ends with code 0. A failed check names its place.
 
-The gap is read by the function of rule S1. Where the skin leans so far that it cannot tell the
-faces apart, that check is `not_measured`, and about 60 places along the line are measured instead.
+The gap is read by the function of rule S1. It takes the faces of the outer skin by an angle
+(`within_degrees`) that lies midway between the last of them and the first edge of the sheet. Where
+no angle tells them apart, that check is `not_measured`, and about 60 places along the line are
+measured instead.
 A gap that is right wherever it could be read, but was not readable everywhere, is `not_measured`
 too, with the number of places, the reason and the first place. One place that is wrong is a `fail`.
 Two parts that touch are looked at twice: the CAD kernel can miss even deep overlaps, so its answer
@@ -518,9 +565,13 @@ edges, and likeness to a drawing beyond the traced outlines.
 
 ## Known limits
 
-- The edges of panels are cut straight across. Where the skin leans steeply, such as at the upper
-  corners of doors and at the front edge of a sloping hood, the gap is therefore uneven by about a
-  millimetre, and the report says so.
+- Where a panel line runs along a crease of the skin or crosses one at a small angle, the gap can be
+  up to 1 mm too wide over a few centimetres, such as at the upper corner between two doors. The
+  report names the place and the value.
+- Where a crease of the skin crosses the line of a panel, the edge can wobble by 0.4 mm over less than
+  10 mm. Rule S2 names it as a kink.
+- The sheet of a panel is the skin moved in one direction, chosen so that the thickness is off by the
+  same amount to both sides. On a door that leans much at its top, 0.85 mm of 1 mm are left there.
 - Only closed lines in the side and top view become panels. A tailgate or another panel drawn in the
   rear or front view is named in `left_out` and by the quick check, and the skin stays closed there.
 - A traced side outline with many bends or much noise is followed less closely, up to 4 mm away.

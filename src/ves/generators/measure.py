@@ -13,6 +13,8 @@ import math
 import os
 import subprocess
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from ves.cad.report import CadError
@@ -22,9 +24,18 @@ SLACK_MM = 0.001  # Of the second look for an overlap.
 MESH_MM = 0.2  # Largest distance between the measuring mesh and the surface.
 MIRROR_POINTS = 200
 MEMORY_LIMIT_BYTES = 4 * 1024**3
+SHARE_LIMIT_BYTES = 2 * 1024**3  # A whole car takes about 0.5 GiB in each of four processes.
+PROCESSES = 4  # at most, for the readings of one vehicle
+SECONDS = {"line": 0.6, "wall": 0.13, "mirror": 3, "body": 6}  # for a place, a ray, a part, a pair
+WALLS_AT_ONCE = 50
+SHARED = ("seam_lines", "skins", "walls", "covers", "pairs")
 NEAR_MM = 50.0  # Parts further apart than this need no exact distance.
 Range = tuple[float, float]
-EDGE_MM = 3.0  # A face of a panel narrower than this is an edge of its sheet.
+SHEET_PLACES = 200  # On each face of a panel, for the thickness of its sheet.
+SAME_WAY = 0.95  # Cosine between both sides of a sheet, a little less where it bends.
+THIN_MM = 1.5  # A sheet of 1 mm has its other side nearer than this, straight behind it.
+WIDE_MM = 100.0  # Between two places where a sheet is measured.
+READ_MM = 6.0  # So far a place that is too thick is still measured.
 NO_GAP = {  # Faults of `read_line` where nothing could be measured, in the words of rule S1.
     "no_wall": "the edge has no wall at this depth",
     "no_neighbour": "no other part lies beside the edge",
@@ -40,13 +51,133 @@ ENVIRONMENT = {
     "TEMP", "TMP", "TMPDIR", "USERPROFILE", "WINDIR",
 }  # fmt: skip
 
+# Otherwise a process reserves memory for each core of the computer, and with 12 cores that alone
+# is more than a share may take: numpy about 80 MB, and glibc 64 MB for each thread that the CAD
+# kernel starts. Nothing here counts with matrices large enough to gain from threads.
+FOR_MANY_CORES = {
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
+    "MALLOC_ARENA_MAX": "2",
+}
+
 
 def measure(request: dict, folder: Path, timeout_s: float) -> dict:
-    """folder must exist. The request names BREP files, cylinders, points and pairs."""
-    return run_worker("ves.generators.measure", "measure", request, folder, timeout_s)
+    """folder must exist. The request names BREP files, cylinders, points and pairs.
+
+    No reading depends on another one, so several processes share them. The result is the same.
+    """
+    shares = _shares(request, min(PROCESSES, _cores()))
+    found = run_shares("ves.generators.measure", "measure", shares, folder, timeout_s)
+    return _joined(request, found)
 
 
-def run_worker(module: str, name: str, request: dict, folder: Path, timeout_s: float) -> dict:
+def run_shares(
+    module: str,
+    name: str,
+    shares: list[dict],
+    folder: Path,
+    timeout_s: float,
+    memory_bytes: int | None = None,
+) -> list[dict]:
+    """The answers of `run_worker` to several requests, in their order, some at the same time.
+
+    With more shares than processes the next one starts as soon as one is free. timeout_s is for
+    all of them together. After an error no other share starts, and the first error is raised.
+    memory_bytes limits each process, however many run at the same time. Without it each of several
+    gets less than a single one.
+    """
+    count = max(1, min(PROCESSES, _cores(), len(shares)))
+    memory = memory_bytes or (MEMORY_LIMIT_BYTES if count == 1 else SHARE_LIMIT_BYTES)
+    end, failed = time.monotonic() + timeout_s, []
+
+    def one(number: int) -> dict | None:
+        if failed:
+            return None
+        own, left = folder / f"{name}-{number + 1}", end - time.monotonic()
+        try:
+            if left <= 0:
+                raise CadError("timeout", f"The {name} step took over {timeout_s:g} s")
+            own.mkdir(exist_ok=True)
+            return run_worker(module, name, shares[number], own, left, memory)
+        except BaseException as error:
+            failed.append(error)
+            raise
+
+    with ThreadPoolExecutor(count) as pool:
+        waiting = [pool.submit(one, number) for number in range(len(shares))]
+    if failed:
+        raise failed[0]
+    return [answer.result() for answer in waiting]
+
+
+def _cores() -> int:
+    """Windows has no list of the cores that this process may use."""
+    own = getattr(os, "sched_getaffinity", None)
+    return len(own(0)) if own else os.cpu_count() or 1
+
+
+def _shares(request: dict, count: int) -> list[dict]:
+    """The request in up to `count` parts that take about as long as each other.
+
+    The weights are seconds on one core, roughly. Only the balance depends on them.
+    """
+    empty = {key: type(request[key])() for key in SHARED if key in request}
+    lines, near = request.get("seam_lines", {}), request.get("seams", {}).values()
+    pieces = [(SECONDS["mirror"], {"measured": [part]}) for part in request["parts"]]
+    for part, facing in request.get("skins", {}).items():
+        long = sum(seam["part"] == part for seam in near) * SECONDS["line"]
+        own = {"seam_lines": {part: lines[part]}} if part in lines else {}
+        pieces.append((1 + long if own else 1, {"skins": {part: facing}, **own}))
+    walls, covers = list(request["walls"].items()), request.get("covers", {})
+    for start in range(0, len(walls), WALLS_AT_ONCE):
+        some = dict(walls[start : start + WALLS_AT_ONCE])
+        own = {"walls": some, "covers": {n: p for n, p in covers.items() if n in some}}
+        pieces.append((len(some) * SECONDS["wall"], own))
+    for pair in request["pairs"]:
+        solid = sum(name in request["parts"] for name in pair) == 2
+        pieces.append((SECONDS["body"] if solid and "body" in pair else 1, {"pairs": [pair]}))
+
+    shares = [[0.0, {**request, **empty, "measured": []}] for _ in range(count)]
+    for key in ("points", "lines", "skin", "seen", "seams"):  # Quick ones, all in the first share.
+        for other in shares[1:]:
+            if key in request:
+                other[1][key] = {}
+    for weight, piece in sorted(pieces, key=lambda p: -p[0]):
+        least = min(shares, key=lambda share: share[0])
+        least[0] += weight
+        for key, more in piece.items():
+            old = least[1].get(key, type(more)())
+            least[1][key] = [*old, *more] if isinstance(more, list) else {**old, **more}
+    return [share for weight, share in shares if weight or share is shares[0][1]]
+
+
+def _joined(request: dict, found: list[dict]) -> dict:
+    """The results of all shares, in the order of the request."""
+    result = {}
+    for one in found:
+        for key, value in one.items():
+            result[key] = result.get(key, {}) | value if isinstance(value, dict) else value
+    order = {
+        "pairs": [f"{a}/{b}" for a, b in request["pairs"]],
+        "depths": request["walls"],
+        **{key: request.get(key, {}) for key in ("parts", "walls", "skins", "seam_lines")},
+    }
+    for key, names in order.items():
+        if lost := [n for n in names if n not in result.get(key, {})]:
+            raise CadError("worker_crashed", f"The measure step gave no {key} for {lost[0]}")
+        result[key] = {n: result[key][n] for n in names}
+    return result
+
+
+def run_worker(
+    module: str,
+    name: str,
+    request: dict,
+    folder: Path,
+    timeout_s: float,
+    memory_bytes: int = MEMORY_LIMIT_BYTES,
+) -> dict:
     """Runs a module on `{name}-request.json` and returns its `{name}-result.json`."""
     (folder / f"{name}-request.json").write_text(json.dumps(request, indent=1), "utf-8")
     log_path = folder / f"{name}.log"
@@ -54,9 +185,9 @@ def run_worker(module: str, name: str, request: dict, folder: Path, timeout_s: f
         worker = Worker(
             [sys.executable, "-I", "-m", module],
             cwd=folder,
-            env={k: v for k, v in os.environ.items() if k.upper() in ENVIRONMENT},
+            env={k: v for k, v in os.environ.items() if k.upper() in ENVIRONMENT} | FOR_MANY_CORES,
             log=log,
-            memory_bytes=MEMORY_LIMIT_BYTES,
+            memory_bytes=memory_bytes,
         )
         with worker:
             try:
@@ -109,22 +240,116 @@ def _mesh_points(shape) -> list[tuple[float, float, float]]:
     return points
 
 
-def _skin_faces(solid, facing: list[float]) -> dict[str, int]:
-    """Faces of a sheet that look outward, and those that lean too far to be chosen by that.
+def _skin_faces(solid, facing: list[float]) -> dict:
+    """Faces of the outer skin of a sheet, and the angle that tells them from all its other faces.
 
-    Counted like `ves.cad.fit.FaceSelector` does: up to 45 degrees. The edges of the sheet also
-    look partly outward on a leaning skin, but they are only as wide as the sheet is thick.
+    `ves.cad.fit.FaceSelector` takes faces by how far they look away from `facing`. The angle lies
+    midway between the last face of the skin and the first other one. Where they overlap, `leaning`
+    counts the faces of the skin that no angle can take alone.
     """
     from build123d import Vector
 
-    way, found = Vector(*facing).normalized(), {"faces": 0, "leaning": 0}
-    for face in solid.faces():
-        lean = face.normal_at().dot(way)
-        if lean >= math.cos(math.radians(45)):
-            found["faces"] += 1
-        elif lean > 0 and 2 * face.area > EDGE_MM * sum(e.length for e in face.edges()):
-            found["leaning"] += 1
+    way = Vector(*facing)
+    turned = [(face.normal_at().get_angle(way), face) for face in solid.faces()]
+    # Close to a corner of the sheet, its cut edge lies nearer than its inner side.
+    rays = _shooter([face for angle, face in turned if angle >= 90])
+    skin, rest, thick, unread = [], [], [], 0
+    for angle, face in turned:
+        if angle < 90:
+            found = _through(face, rays)
+            if found and found[0][0] is not None and found[0][0] <= THIN_MM:
+                skin.append(angle)
+                thick += [(v, at) for v, at in found if v is not None]
+                unread += sum(v is None and not _at_the_edge(face, at) for v, at in found)
+            else:
+                rest.append(angle)
+    first = min(rest, default=90.0)
+    taken = [a for a in skin if a < first]
+    between = (max(taken, default=0.0) + first) / 2
+    return {
+        "faces": len(taken),
+        "leaning": len(skin) - len(taken),
+        "within_degrees": round(between, 3) or 45.0,
+        "sheet": thick
+        and {
+            "least": _reading(min(thick)),
+            "largest": _reading(max(thick)),
+            "places": len(thick) + unread,
+            "places_measured": len(thick),
+        },
+    }
+
+
+def _small(span: list) -> list[list]:
+    """A triangle in halves until no side is longer than `WIDE_MM`. A flat face has only two."""
+    sides = [(span[i] - span[i - 1]).length for i in range(3)]
+    i = max(range(3), key=sides.__getitem__)
+    if sides[i] <= WIDE_MM:
+        return [span]
+    middle, tip = (span[i] + span[i - 1]) * 0.5, span[i - 2]
+    return [*_small([span[i - 1], middle, tip]), *_small([middle, span[i], tip])]
+
+
+def _at_the_edge(face, at: tuple) -> bool:
+    """So close to it that a straight look through the sheet can miss the other side."""
+    from build123d import Vertex
+
+    return any(edge.distance_to(Vertex(*at)) < THIN_MM for edge in face.edges())
+
+
+def _reading(found: tuple[float, tuple]) -> dict:
+    return {"value": found[0], "at": list(found[1])}
+
+
+def _through(face, rays) -> list[tuple[float | None, tuple]]:
+    """Thickness of the sheet at places of a face, the middle of its largest triangle first.
+
+    None where the other side of the sheet is not right behind it, as behind each of its edges.
+    """
+    from build123d import Vector
+    from OCP.BRep import BRep_Tool
+    from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
+    from OCP.gp import gp_Pnt
+
+    corners, triangles = face.tessellate(0.5, 0.3)
+    spans = [s for t in triangles for s in _small([corners[i] for i in t])]
+    spans.sort(key=lambda s: -(s[1] - s[0]).cross(s[2] - s[0]).length)
+    if not spans:  # The kernel could not mesh it. Then it is no skin that anybody can look at.
+        return []
+    surface, found = BRep_Tool.Surface_s(face.wrapped), []
+    for a, b, c in [spans[0], *spans[1 :: max(1, len(spans) // SHEET_PLACES)]]:
+        # A flat triangle lies beside a curved face, so its middle is moved onto the face.
+        beside = (a + b + c) * (1 / 3)
+        foot = GeomAPI_ProjectPointOnSurf(gp_Pnt(*beside), surface).NearestPoint()
+        at = Vector(foot.X(), foot.Y(), foot.Z())
+        out = face.normal_at(at)
+        behind = rays(tuple(at), tuple(out * -1))
+        good = behind is not None and abs(behind[1].dot(out)) > SAME_WAY
+        found.append((behind[0] if good else None, tuple(at)))
+        if len(found) == 1 and not good:
+            break
     return found
+
+
+def _shooter(faces: list):
+    """Gives the way to the first of these faces behind a place, and which way that face lies."""
+    from build123d import Compound, Face
+    from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
+    from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
+
+    finder = IntCurvesFace_ShapeIntersector()
+    finder.Load(Compound(faces).wrapped, 1e-6)
+
+    def shoot(start, way):
+        finder.Perform(gp_Lin(gp_Pnt(*start), gp_Dir(*way)), 0.05, READ_MM)
+        hits = range(1, finder.NbPnt() + 1)
+        if not hits:
+            return None
+        i = min(hits, key=finder.WParameter)
+        at = finder.Pnt(i)
+        return finder.WParameter(i), Face(finder.Face(i)).normal_at((at.X(), at.Y(), at.Z()))
+
+    return shoot
 
 
 def _seen(shape, places: dict) -> dict:
@@ -247,6 +472,7 @@ def _walls(shape, rays: dict) -> tuple[dict, dict]:
 
     finder = IntCurvesFace_ShapeIntersector()
     finder.Load(shape.wrapped, 1e-6)
+    solid = BRepClass3d_SolidClassifier(shape.wrapped)  # Its start takes longer than an answer.
     result, depths = {}, {}
     for name, (at, outward) in rays.items():
         finder.Perform(gp_Lin(gp_Pnt(*at), gp_Dir(*outward)), -WALL_REACH_MM, WALL_REACH_MM)
@@ -263,7 +489,7 @@ def _walls(shape, rays: dict) -> tuple[dict, dict]:
         inner = hits[-2] if len(hits) > 1 else -WALL_REACH_MM
         middle = (inner + hits[-1]) / 2
         behind = gp_Pnt(*(a + middle * o for a, o in zip(at, outward, strict=True)))
-        solid = BRepClass3d_SolidClassifier(shape.wrapped, behind, 1e-6)
+        solid.Perform(behind, 1e-6)
         result[name] = hits[-1] - inner if solid.State() == TopAbs_State.TopAbs_IN else 0.0
     return result, depths
 
@@ -417,7 +643,7 @@ def _whole_edge(shapes: dict, part: str, line: dict, skin: dict) -> dict:
     from ves.cad.fit_kernel import read_line
 
     if skin["leaning"]:
-        # The selector takes faces by where they look, up to 45 degrees.
+        # The selector takes faces by where they look, and edges of the sheet look there too.
         return {"reason": f"{skin['leaning']} faces of the skin lean too far to be told apart"}
     low, high = _box_corners(shapes[part])
     rule = SeamLine(
@@ -425,6 +651,7 @@ def _whole_edge(shapes: dict, part: str, line: dict, skin: dict) -> dict:
             minimum_mm=[v - 1 for v in low],
             maximum_mm=[v + 1 for v in high],
             facing=line["facing"],
+            within_degrees=skin["within_degrees"],
             expected_count=max(skin["faces"], 1),
         ),
         depth_mm=line["depth_mm"],
@@ -489,6 +716,8 @@ def run(request: dict) -> dict:
             raise RuntimeError(f"{name} has {len(solids)} solids; expected 1")
         shapes[name] = solids[0]
         points = _mesh_points(solids[0])
+        if name not in request.get("measured", request["parts"]):
+            continue
         result["parts"][name] = {
             "minimum_mm": [min(p[i] for p in points) for i in range(3)],
             "maximum_mm": [max(p[i] for p in points) for i in range(3)],
@@ -507,7 +736,7 @@ def run(request: dict) -> dict:
         result["walls"], result["depths"] = _walls(shapes["body"], request["walls"])
         _from_covers(shapes, request, result["depths"])
     if request["skin"]:
-        for part in {spot["part"] for spot in request["skin"].values()}:
+        for part in dict.fromkeys(spot["part"] for spot in request["skin"].values()):
             own = {n: s for n, s in request["skin"].items() if s["part"] == part}
             result["skin"] |= _skin(shapes[part], own)
     result["skins"] = {n: _skin_faces(shapes[n], w) for n, w in request.get("skins", {}).items()}
