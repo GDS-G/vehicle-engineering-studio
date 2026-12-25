@@ -148,8 +148,10 @@ def second_look_with(shapes, meshes, holds, limit: float, why=(), name: str = "p
         flush=True,
     )
     doubt = None
-    if seen.depth > UNSEEN_MM or seen.lost > LOST:
+    if seen.depth > UNSEEN_MM:
         doubt = "The kernel finds no overlap, but a surface is too uneven to be sure"
+    elif seen.lost > LOST:
+        doubt = "The kernel finds no overlap, but a surface has a gap: lines enter and do not leave"
     elif not sure_of:
         for shape, held in zip(shapes, holds[::-1], strict=True):  # A small solid in the other.
             if any((c := s.vertices()) and held(tuple(c[0])) for s in shape.solids()):

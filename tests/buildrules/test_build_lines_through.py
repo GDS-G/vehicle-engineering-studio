@@ -391,3 +391,12 @@ def test_a_dent_that_the_triangles_miss_is_no_overlap(blind, width):
     deeper = (Pos(159, 159, 10) * Box(width / 4, width / 4, 40)).solid()  # This one gets to metal.
     assert (body & deeper).solids()
     assert check(body, deeper)[0]["status"] in ("not_met", "not_checked")
+
+
+def test_a_surface_with_a_gap_is_named_as_the_reason(blind, monkeypatch):
+    from build123d import Box, Pos
+
+    real = lines.shared
+    monkeypatch.setattr(lines, "shared", lambda *two: real(*two)._replace(lost=0.04))
+    found = check(Box(50, 50, 50), Pos(50, 0, 0) * Box(50, 50, 50))[0]
+    assert found["status"] == "not_checked" and "has a gap" in found["reason"]
