@@ -39,6 +39,11 @@ SEAM_POINTS = 1000  # at most; each one costs a search over the whole other part
 SEAM_REACH = 0.25  # of the largest chosen face; sparser points say too little
 SEAM_TRIANGLES = 200_000
 LINE_POINTS = 5000
+LINE_EVEN_DEGREES = 0.5  # how far a skin may face otherwise than its heights tell
+LINE_EVEN_PARTS = (1, 0.7, 0.5, 0.35, 0.25, 0.17, 0.12, 0.08, 0.05)  # of the usual way
+LINE_STRIP_PLACES, LINE_STRIP_CHANGE = 32, 2.0  # degrees from which a crease lies between
+LINE_CHAMFER_DEGREES = 10.0  # by which it is worse than the skin behind it
+LINE_BELOW_MM = 1.0  # for a skin that bends between its edge and the place looked at
 LINE_JOIN_MM = 0.1  # between the ends of two edges of an outline, and the shortest edge
 LINE_STEP_MM, LINE_SAME_WAY = 3.0, 0.9998  # a step where a round crosses a crease
 LINE_LEAST_SHARE = 0.99  # of an outline must close, or it was not read
@@ -619,19 +624,80 @@ class _Line:
         way = self.across(at, up, out, far)
         if way is None:
             return {**found, "fault": "no_skin"}
-        near = [self.height(self.skin, at, up, way * -part) for part in (far / 2, far)]
         there = self.height(self.a, at, up, way * far)
-        if None in near or there is None:
+        if there is None or self.height(self.skin, at, up, way * -far) is None:
             return {**found, "fault": "no_skin"}
-        near, (there, normal) = [height for height, _ in near], there
-        # The parabola through the edge and two places on B, carried on to the skin of A.
-        half, full = near
-        bend, slope = 2 * (full - 2 * half) / far**2, (full - 4 * half) / far
-        found["flush"] = there - (bend * far**2 + slope * far)
-        found["slope"] = math.degrees(
-            math.atan(-normal.dot(way) / normal.dot(up)) - math.atan(2 * bend * far + slope)
-        )
+        even = self.even_skin(at, up, way, far)
+        if even is None:
+            return {**found, "fault": "no_skin"}
+
+        def compare(there: tuple[float, Vector], aside: float) -> tuple[float, float]:
+            """How far A stands out over B's skin carried on to there, and how much steeper."""
+            (bend, slope), (height, normal) = even, there
+            steeper = _rise(normal, up, way) - math.degrees(math.atan(2 * bend * aside + slope))
+            return height - (bend * aside**2 + slope * aside), steeper
+
+        found["flush"], found["slope"] = compare(there, far)
+        if abs(found["slope"]) > LINE_EVEN_DEGREES:
+            # The skin of A can have a crease close behind its edge. The strip before it counts,
+            # unless that is a chamfer.
+            strip = self.strip(at, up, way, reach + apart, far)
+            if strip:
+                flush, slope = compare(*strip)
+                other = abs(slope - found["slope"]) > LINE_STRIP_CHANGE
+                if other and abs(slope) < abs(found["slope"]) + LINE_CHAMFER_DEGREES:
+                    found["flush"], found["slope"], there, far = flush, slope, *strip
+        if not self.is_skin(there, up, way, far - reach - apart):
+            # Where the gap widens aside, a slanted way can end in it, above a floor or the frame.
+            return {**{key: found[key] for key in ("at", "gap")}, "fault": "no_skin"}
         return found
+
+    def is_skin(self, there: tuple[float, Vector], up: Vector, way: Vector, beyond: float) -> bool:
+        """Whether a height and normal of A, so far beyond its wall, are those of its skin.
+
+        The wall was found at `depth`, so the skin carried back to it must end above that place.
+        """
+        height, normal = there
+        back = height - beyond * math.tan(math.radians(_rise(normal, up, way)))
+        return back > -self.depth - LINE_BELOW_MM
+
+    def even_skin(self, at: Vector, up: Vector, way: Vector, far: float) -> tuple | None:
+        """The parabola through the edge along which B's skin comes to it: bend and slope.
+
+        It takes two more places on the skin, up to far behind the edge. If a crease lies between,
+        their heights do not fit the way the skin faces there. Then they move closer to the edge.
+        """
+        for part in LINE_EVEN_PARTS:
+            behind = part * far
+            two = [self.height(self.skin, at, up, way * -aside) for aside in (behind / 2, behind)]
+            if None in two:
+                continue
+            (half, _), (full, _) = two
+            bend, slope = 2 * (full - 2 * half) / behind**2, (full - 4 * half) / behind
+            seen = [(0.0, up), (behind / 2, two[0][1]), (behind, two[1][1])]
+            if all(
+                abs(_rise(normal, up, way) - math.degrees(math.atan(slope - 2 * bend * aside)))
+                < LINE_EVEN_DEGREES
+                for aside, normal in seen
+            ):
+                return bend, slope
+        return None
+
+    def strip(self, at: Vector, up: Vector, way: Vector, start: float, far: float):
+        """The skin of A next to its edge, where the round of that ends: height and normal
+        there, and how far that is from the edge of B. start is where the wall of A stands."""
+        rises, step = [], (far - start) / LINE_STRIP_PLACES
+        for i in range(LINE_STRIP_PLACES + 1):
+            aside = start + i * step
+            there = self.height(self.a, at, up, way * aside)
+            if there:
+                rises.append((_rise(there[1], up, way), there, aside))
+        # A round of the edge turns by more than this from place to place.
+        turn = math.degrees(step / (1.2 * self.depth))
+        for (rise, *_), (after, there, aside) in itertools.pairwise(rises):
+            if abs(after - rise) < turn and self.is_skin(there, up, way, aside - start):
+                return there, aside
+        return None
 
     def across(self, at: Vector, up: Vector, out: Vector, far: float) -> Vector | None:
         """The way over the gap on which both skins are compared, 1 mm long square to the line.
@@ -771,6 +837,15 @@ class _Line:
         hits = [hit for hit in rays.hits(start, up * -1, 2 * LINE_REACH_MM) if hit[1].dot(up) > 0]
         heights = ((LINE_REACH_MM - way, normal) for way, normal in hits)
         return min(heights, key=lambda one: abs(one[0]), default=None)
+
+
+def _rise(normal: Vector, up: Vector, way: Vector) -> float:
+    """How steeply a skin with this normal rises along way, in degrees.
+
+    Beside a slanted crease a way is longer than 1 mm, but 1 mm square to the line. The rise is
+    counted for that 1 mm, as the heights along the way are.
+    """
+    return math.degrees(math.atan2(-normal.dot(way), normal.dot(up)))
 
 
 def _is_along(normal: Vector, out: Vector, up: Vector) -> bool:

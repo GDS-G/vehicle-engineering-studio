@@ -1,0 +1,47 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "Review findings of PR 273. K273-1: beside a slanted crease the slope of a curved skin read up to 9 degrees that are not there. K273-2: where the gap widens beside such a crease, a floor below it was taken for the skin, more than 20 mm too low; those places are unread now.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad/test_cad_fit.py (Linux)",
+      "evidence": "133 passed, 7 of them new; both flaws were reproduced on the test pairs before the change"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Traced hatchback built twice with claude/generators/parent and PR 267 merged locally, front door gaps of 3 and 5 mm, then rule S7 at 0.4 mm depth",
+      "evidence": "No finding out of limits: at most 0.03 mm and 0.67 degrees on every panel edge of both cars. S7 stays not_checked for the places that are unread."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "uv run pytest (whole suite) and Windows",
+      "evidence": "Left to CI"
+    }
+  ],
+  "risks": [
+    "Unread edge for S7: 12 mm at each front door with 3 mm gaps, 100 mm with 5 mm gaps, 16 mm at the hood, 21 to 32 mm at the rear doors.",
+    "K273-3 is open: a skin of the body that droops 2.5 mm over its last 8 mm passes S1 and S7."
+  ],
+  "next_action": "VES_Foundation_Review: second look at PR 273. VES_CAD_Kernel: faster reading of an outline, then K273-3.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "afd5bed0-0d56-484f-a4d1-9374c75adf6d",
+  "timestamp_utc": "2026-12-25T17:47:34.235877+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "641a097236611db4b01b56bdd4c1056220b17242",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
