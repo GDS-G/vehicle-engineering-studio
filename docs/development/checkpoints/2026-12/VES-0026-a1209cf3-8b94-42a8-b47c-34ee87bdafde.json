@@ -1,0 +1,47 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Worker processes keep to two glibc memory arenas: the CAD kernel starts a thread for each core, and with 20 cores and more their arenas used up the limit of a share. run_shares takes a memory limit that is the same for one process and for several.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/runbooks/generators.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/generators/test_measure.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "9 passed"
+    },
+    {
+      "command": "measure() of a whole invented hatchback with 24 and 32 simulated cores (preloaded library, by hand)",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "24 cores: crash without the setting; 186 s with it. 32 cores: 172 s. Both equal to the last digit"
+    }
+  ],
+  "risks": [
+    "Front door sheets are 0.86 to 1.12 mm thick at single places",
+    "Front door gap 2.38 and 3.63 mm at two short places",
+    "The hatchback with 5 mm at the front doors alone gives no body until PR 270 is merged",
+    "Two neighbours with rules of different rank still share the mean; the change follows in its own pull request"
+  ],
+  "next_action": "Review of the new head by VES_Foundation_Review, then one gap for each pair by rank.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a1209cf3-8b94-42a8-b47c-34ee87bdafde",
+  "timestamp_utc": "2026-12-25T18:07:16.700246+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "8ddc778916efde68634f16e3bc8a5457016f756a",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "src/ves/generators/measure.py",
+    "tests/generators/test_measure.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

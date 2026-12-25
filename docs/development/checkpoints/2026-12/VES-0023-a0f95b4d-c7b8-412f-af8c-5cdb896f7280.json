@@ -1,0 +1,80 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 266 and 269 merged. PR 267 at 063fd6a, PR 268 at 6e073b9 and PR 270 at dbdeee1 pass the review once CI is green; 267 goes with or after 270. Closed: G267-1 high, K270-2 medium, G267-3 to G267-6 and K270-1 low. Open: K268-1 medium, rule S7 reports a false step where a crease runs along the seam; G267-2, D268-1 and D269-1 low."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr266-review.md",
+    "docs/reviews/VES-0023-pr267-review.md",
+    "docs/reviews/VES-0023-pr268-review.md",
+    "docs/reviews/VES-0023-pr269-review.md",
+    "docs/reviews/VES-0023-pr270-review.md"
+  ],
+  "tests": [
+    {
+      "command": "Reviewer probe at 3f42d30: body of the hatchback with 5 mm at the front doors",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "The same body with 376a232 merged, and 4.2 mm front doors, 7 mm rear doors, 2 mm all round",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Whole hatchback with 5 mm at the front doors from e1547db, 6e073b9 and dbdeee1: all parts, no overlap",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest of rules, concerns, square cut, export and two sedans at e1547db: 77 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest of rule lines, rule checks and CAD fit at dbdeee1 with 6e073b9: 181 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Browser tests at b908a50: 103 passed, 1 skipped; 75 unit tests passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe at 6e073b9: flush pair with a crease 5 mm inside the edge reads 4.37 mm of step",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "Reviewer probe at 6e073b9: a rule that replaces S4 for the hood alone is refused",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "Reviewer probe at b908a50: the window is silent if the notes of an AI cannot be read",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the next pull requests",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a0f95b4d-c7b8-412f-af8c-5cdb896f7280",
+  "timestamp_utc": "2026-12-25T15:37:55.481704+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "9811a1ac155015cc331ca9ed29c9755c5b0cdb4d",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

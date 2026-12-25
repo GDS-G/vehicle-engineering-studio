@@ -1,0 +1,38 @@
+{
+  "task_id": "VES-0019",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "The split test run and the register change of main are in this parent."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base bd1e5ff19fdf119859f3bec209f7185e4807f1a3",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the next pull request",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "None known."
+  ],
+  "next_action": "Merge into main with a combined run.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "14bf186f-537a-49fb-9ef7-7ec63c317660",
+  "timestamp_utc": "2026-12-25T18:42:57.076159+00:00",
+  "branch": "claude/qa/parent",
+  "source_sha": "3d49edd2dcb89ee9da2b261e51b14b68d47efd41",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

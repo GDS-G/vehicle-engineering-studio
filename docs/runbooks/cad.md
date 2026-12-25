@@ -354,6 +354,13 @@ Each file is read back and must keep the same solid and face counts, within thes
 | Volume and area | 1e-6 relative |
 | Centroid and bounds | 1e-4 mm |
 
+**If this comparison fails, the part is written once more with exact borders.** Each edge has a curve in space and one on
+each of its two faces. After cuts and unions the ones on the faces can lie a little beside it: 0.004 mm on an invented car body of 244
+faces. The STEP reader draws them anew, exactly, so its centre was 0.000176 mm off that of the right body, and the part was refused.
+The second time these curves are drawn anew before measuring; no surface and no curve in space changes, and the limits
+stay the same. On that body the centre is then 0.000000002 mm off. If the file really holds another shape, it is still refused. The drawing takes 1.5 s
+there, writing and measuring again about one more minute. A part that passes at once is written as before.
+
 **Measurements:** volume, area and centroid are integrated adaptively, on copies of the faces that are cut at every knot of their
 splines. Without the cuts the kernel takes too few points there: the volume was 2.6% off for an invented plate inside one closed
 spline, 14% for a plate cut by a box, and 62% for a closed spline with strong waves. With them it is within 1e-6 relative of the area found
@@ -593,11 +600,22 @@ counts the sharp corners of the design, and `inward_bends` its rounded bends to 
   that bends inwards is measured.
 - For rules of other modules `ves.cad.fit_kernel.read_line(first, second, rule)` gives everything at once, whatever the limits: each
   place along the outline with its gap, flush, slope across the seam or fault, and all kinks, dents and bends with place, length and turn.
+  `outline` there says which share of the outline of the chosen faces that was. If the faces fall apart into pieces, only the longest
+  outline is read; the others count as places with the fault `no_skin` and as unread round. If more than 1% of it closes no line, the measurement is
+  refused with `face_selection`. Before, a scrap of 0.4 mm could stand for a door with a bump that tore its outline open, and show no fault.
 - **A crease that crosses the gap at a slant** is followed when flush and slope are read next to it. Straight across, the reading would end
   beyond the crease: up to 5 mm out of flush on a perfect pair. With this, the invented door above is flush within 0.002 mm.
   This holds from 8 degrees between crease and gap on, tried with bends of 4 to 25 degrees and rounds up to 2 mm. Closer to the line of
   the gap, a crease can still give `no_skin` or `not_flush` on a perfect pair; so can 8 degrees with a bend of 25 and a round of 2 mm.
   Where two creases meet each other within the gap, those few places are `no_skin`: no straight way over the gap stays between them.
+- **A crease along the gap, close behind either edge,** is no step. Only the strip of skin between the edge and the crease is compared. Before, a crease
+  2 to 7 mm behind the edge read up to 4.4 mm out of flush and 39 degrees on a perfect pair. Tried on about 200 invented pairs with the crease
+  0.5 to 14 mm behind the edge, bends of 3 to 30 degrees, sharp or rounded up to 25 mm, flat and curved skins, with and without real steps: flush within 0.1 mm.
+  The slope can be up to 2 degrees off beside a rounded crease. If a round of the edge takes the whole strip, the skin behind the crease counts.
+  Where no even strip of B's skin is found, the place is `no_skin`.
+  So is a place whose way over the gap ends far below the wall of A: where the gap widens beside a slanted crease, that is the frame or a floor.
+  **Limit:** the skins are compared as far behind the edge as the gap and `depth_mm` reach. Where the gap opens wide below the skin, a curve of the skin
+  can show as a step: up to 0.53 mm where the gap read 8 to 13 mm at 5 mm depth, beside an edge whose skins were within 0.03 mm.
 - **Walls with a draft** are read right if the draft is the same all round. With a draft on some walls only, a skin that leans 20 degrees can show a false dent of 0.06 mm with rounds of 2 mm and 0.12 mm with 5 mm. With one draft, only a lean of 35 degrees or more with rounds of 5 mm does, about 0.1 mm.
 - **A flaw inside the round of an edge** is `uneven_round`, from 0.05 mm on: how far the round stands out or back against an even one, looked at
   every 2 mm or so on 6 ways from its middle. A scoop of 0.2 mm in a round of 2 mm reads 0.12 mm; one of 0.1 mm is not seen. Rounds of

@@ -1,0 +1,48 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "The check of the sheet leaves out welded parts, which are as thick as the body wall on purpose. The concern about a gap planned as the mean of two rules names the rules instead of the panel line.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/runbooks/generators.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest -m cad tests/generators/test_panels.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "3 passed, the three that failed at e1547db; run before the change of the concern text"
+    },
+    {
+      "command": "pytest -m 'not cad', test_ruled, test_concerns, test_hatchback",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "62 passed"
+    }
+  ],
+  "risks": [
+    "Front door sheets are 0.86 to 1.12 mm thick at single places",
+    "Front door gap 2.38 and 3.63 mm at two short places",
+    "The hatchback with 5 mm at the front doors alone gives no body until PR 270 is merged",
+    "Two neighbours with rules of different rank still share the mean; the change follows in its own pull request"
+  ],
+  "next_action": "Review of the new head by VES_Foundation_Review, then the firewall.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "5f33488e-b591-4e24-b033-a6ce3a554d82",
+  "timestamp_utc": "2026-12-25T15:34:13.902540+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "e1547dbc8acee50c1cfc95be9e4990f0db03f4b7",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "src/ves/generators/build.py",
+    "src/ves/generators/concerns.py",
+    "tests/generators/test_ruled.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -22,6 +22,9 @@ full milestone completion. Michael owns acceptance, which is open for all of thi
 What a finished vehicle must look like is in docs/vehicle-build-rules.md. VES-0038 makes the studio
 store those rules and check every build against them.
 
+Provisional, not accepted: a generated model as a shape guide, tested on one car after the ninth combined
+run. docs/adr/013-shape-guide.md holds the test and the way back.
+
 Next bounded tasks: VES-0022, VES-0026, VES-0028 and VES-0035 to VES-0038 in docs/development/register.json. Work that
 needs real vehicles or concept art waits for the owner's files, expected in early January 2027.
 Do not mass-generate the 98-entry vehicle library before the first accepted fixture.

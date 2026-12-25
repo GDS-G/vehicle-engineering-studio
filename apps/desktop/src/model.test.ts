@@ -320,6 +320,7 @@ describe('the words for a check', () => {
     expect(checkInWords(check)).toBe('corner radius, gap 3 mm, smallest corner 10 mm, lean 2.5°, count 4, may touch: yes');
     // The form offers only the limits that it can explain, and keeps the others as they are.
     expect(limitsOf(check)).toEqual([['gap_mm', 3]]);
+    expect(checkInWords({ kind: 'a_b', side: 'inner_edge', within: { x: 1 }, widest_mm: null } as object)).toBe('a b, side inner edge, within {"x":1}');
     expect(checkInWords({ kind: 'constructor' })).toBe('constructor');
   });
 });

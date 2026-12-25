@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import math
 from datetime import date
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -14,6 +15,7 @@ from ves.buildrules.kernel import (
     _smooth,
     along,
     bends,
+    flush_seam,
     seam_width,
     smooth_edge,
     stretches,
@@ -334,7 +336,7 @@ def test_the_worst_place_belongs_to_its_own_stretch():
         {"at_mm": (2 * i + 1, 0, 0), "length_mm": 2.0, "gap_mm": 4.0 if w else 3.0}
         for i, w in enumerate(wide)
     ]
-    parts.seams = {"s": {"line": line, "places": places}}
+    parts.seams = {"s": {"line": line, "places": places, "kinks": [], "dents": []}}
     check = {"gap_mm": 3.0, "tolerance_mm": 0.5}
     found = seam_width(parts, ["a"], check, [{"name": "s", "parts": ["a", "b"]}])
     across, middle = sorted(
@@ -411,10 +413,298 @@ def test_a_dent_without_a_wall_is_not_checked():
     dents = [dent(0.2, 0, True), dent(0.01, 200, True), dent(0.3, 400, False)]
     dents += [dent(9, 600, False, "long_curve"), dent(9, 800, False, "inward_bend")]
     parts = Stand()
-    parts.seams = {"s": {"line": {"faults": []}, "kinks": [], "dents": dents}}
+    parts.seams = {"s": {"line": {"faults": [], "length_mm": 1000}, "kinks": [], "dents": dents}}
     check = {"dent_mm": 0.05, "kink_degrees": 0.5}
     found = smooth_edge(parts, ["a"], check, [{"name": "s", "parts": ["a", "b"]}])
     assert [(f["status"], f["value"]) for f in found] == [
         ("not_met", 0.3), ("met", 0.0), ("not_checked", 0.2),
     ]  # fmt: skip
     assert "no wall" in found[-1]["reason"]
+
+
+def test_a_fault_that_no_rule_knows_is_a_doubt():
+    class Stand:
+        wrong: dict = {}  # noqa: RUF012
+
+    def fault(kind, value=0.2):
+        return {"kind": kind, "count": 3, "value": value, "limit": 0.05, "at_mm": (7, 0, 0)}
+
+    def found(measured, faults, dents=()):
+        parts = Stand()
+        line = {
+            "faults": faults,
+            "points": 9,
+            "length_mm": 90,
+            "gap_smallest": None,
+            "gap_largest": None,
+        }
+        parts.seams = {"s": {"line": line, "places": [], "kinks": [], "dents": list(dents)}}
+        check = {"dent_mm": 0.05, "kink_degrees": 0.5, "gap_mm": 3, "tolerance_mm": 0.5}
+        made = measured(parts, ["a"], check, [{"name": "s", "parts": ["a", "b"]}])
+        return [f for f in made if f["status"] != "met"]
+
+    for measured in (seam_width, smooth_edge):
+        (doubt,) = found(measured, [fault("new_kind")])
+        assert (doubt["status"], doubt["at_mm"]) == ("not_checked", (7, 0, 0))
+        assert "new_kind" in doubt["reason"]
+        (doubt,) = found(measured, [], [fault("new_dent") | {"no_wall": False}])
+        assert doubt["status"] == "not_checked" and "new_dent" in doubt["reason"]
+        assert found(measured, [fault("dent"), fault("kink")]) == []  # Seen in the lists instead.
+    (uneven,) = found(smooth_edge, [fault("uneven_round")])
+    assert (uneven["status"], uneven["value"], uneven["limit"]) == ("not_met", 0.2, 0.05)
+    assert uneven["at_mm"] == (7, 0, 0) and uneven["unit"] == "mm"
+    assert found(seam_width, [fault("uneven_round")]) == []
+
+
+def test_every_fault_of_the_measurement_has_a_rule():
+    from typing import get_args
+
+    from ves.buildrules.kernel import NOT_MEASURED, NOT_SMOOTH, OF_OTHERS
+    from ves.cad.fit import LineFault
+
+    kinds = set(get_args(LineFault.model_fields["kind"].annotation))
+    assert kinds <= {*NOT_MEASURED, *NOT_SMOOTH, *OF_OTHERS}
+
+
+def test_a_round_that_could_not_be_read_is_a_doubt_except_at_a_corner():
+    class Stand:
+        wrong: dict = {}  # noqa: RUF012
+
+    def found(unread, usual=2.0, rounds=(), corner=None):
+        parts = Stand()
+        corners = [{"kind": "corner", "value": 90, "at_mm": (corner, 0, 0)}]
+        worst = max(rounds, key=lambda r: r["value"], default=None)
+        faults = [worst | {"count": len(rounds), "limit": 0.05}] if worst else []
+        parts.seams = {"s": {
+            "line": {"faults": faults, "round_mm": usual, "length_mm": 1000},
+            "kinks": corners if corner is not None else [], "dents": [],
+            "rounds": list(rounds), "unread_rounds": [
+                {"at_mm": (i, 0, 0), "length_mm": length, "points": length // 2, "reason": reason}
+                for i, (reason, length) in enumerate(unread)
+            ],
+        }}  # fmt: skip
+        check = {"dent_mm": 0.05, "kink_degrees": 0.5}
+        made = smooth_edge(parts, ["a"], check, [{"name": "s", "parts": ["a", "b"]}])
+        return [(f["status"], f["at_mm"][0], f["reason"]) for f in made if f.get("reason")]
+
+    for reason in ("no_wall", "unclear", "sharp", "crease", "something new"):
+        (one,) = found([(reason, 8), (reason, 30)])
+        assert one[:2] == ("not_checked", 1) and "along 38 mm" in one[2]
+    assert found([("sharp", 900)], usual=0) == []
+    assert "no change to the design" in found([("crease", 8)])[0][2]
+    # A single place is a doubt too, unless it lies right at a sharp corner.
+    assert [f[0] for f in found([("no_wall", 2)], usual=0)] == ["not_checked"]
+    assert [f[0] for f in found([("no_wall", 2)], usual=0, corner=1.9)] == ["met"]
+    (one,) = found([("unclear", 2)], corner=0)
+    assert one[0] == "met" and "sharp corner" in one[2]
+    assert [f[0] for f in found([("no_wall", 2)], corner=2.5)] == ["not_checked"]
+    assert [f[0] for f in found([("no_wall", 4)], corner=0)] == ["not_checked"]
+    assert [f[0] for f in found([("sharp", 2)], corner=0)] == ["not_checked"]
+    assert [f[0] for f in found([("unclear", 900)], usual=None)] == ["not_checked"]
+
+    uneven = {"kind": "uneven_round"}
+    rounds = [uneven | {"value": v, "at_mm": (x, 0, 0)} for v, x in ((0.4, 0), (0.1, 500))]
+    assert [f[:2] for f in found([], rounds=rounds)] == [("not_met", 0), ("not_met", 500)]
+
+
+@pytest.mark.cad
+@kernel
+def test_both_sides_of_a_seam_have_the_same_height_and_slope(tmp_path):
+    from build123d import Pos, Rot
+
+    def found(move):
+        parts = lid_in_plate()
+        parts["plate"] = (move * parts["plate"]).solid()
+        return check(tmp_path, parts, SEAM)["S7"]
+
+    good = found(Pos(0, 0, 0))
+    assert good.status == "met"
+    assert [(f.value, f.unit, f.limit) for f in good.findings] == [
+        (pytest.approx(0, abs=1e-3), "mm", 0.5), (pytest.approx(0, abs=1e-3), "degrees", 1),
+    ]  # fmt: skip
+    assert found(Pos(0, 0, -0.45)).status == "met"
+    for up, word in ((0.6, "higher"), (-0.6, "lower")):
+        (step,) = [f for f in found(Pos(0, 0, up)).findings if f.status == "not_met"]
+        assert (step.value, step.unit) == (pytest.approx(0.6, abs=1e-3), "mm")
+        assert word in step.reason and step.length_mm > 900  # All around the lid.
+    # Turned about X: at one long side higher, at the other lower, and too steep at both.
+    faults = [f for f in found(Rot(1.2, 0, 0)).findings if f.status == "not_met"]
+    steps = [f for f in faults if f.unit == "mm"]
+    assert {f.reason.split()[-1] for f in steps} == {"higher", "lower"}
+    assert max(f.value for f in steps) == pytest.approx(103 * math.sin(math.radians(1.2)), abs=0.2)
+    assert max(f.value for f in faults if f.unit == "degrees") == pytest.approx(1.2, abs=0.05)
+
+
+def test_a_seam_whose_height_is_unknown_in_places_is_not_flush():
+    class Stand:
+        wrong: dict = {}  # noqa: RUF012
+
+    def found(steps, slopes, lowest=None, highest=None):
+        parts = Stand()
+        places = [
+            {"flush_mm": a, "slope_degrees": b, "at_mm": (10.0 * i, 0, 0), "length_mm": 10.0}
+            for i, (a, b) in enumerate(zip(steps, slopes, strict=True))
+        ]
+        line = {"faults": [], "spacing_mm": 10, "flush_lowest": lowest, "flush_highest": highest}
+        parts.seams = {"s": {"line": line, "places": places, "kinks": [], "dents": []}}
+        limits = {"step_mm": 0.5, "slope_degrees": 1}
+        return flush_seam(parts, ["a"], limits, [{"name": "s", "parts": ["a", "b"]}])
+
+    doubt, *rest = found([0, None, 0], [0, None, 0])
+    assert (doubt["status"], doubt["at_mm"]) == ("not_checked", (10, 0, 0))
+    assert "along 10 mm" in doubt["reason"] and [f["status"] for f in rest] == ["met", "met"]
+    assert [f["status"] for f in found([None] * 3, [None] * 3)] == ["not_checked"]
+    # The worst place between two measured ones counts alone, or for its own stretch.
+    peak = {"value": 0.7, "at_mm": (11, 0, 0)}
+    (alone, _) = found([0, 0.4, 0, 0], [0] * 4, highest=peak)
+    assert (alone["status"], alone["value"], alone["length_mm"]) == ("not_met", 0.7, 10)
+    (joined, _) = found([0, 0.6, 0.6, 0], [0] * 4, highest=peak)
+    assert (joined["value"], joined["length_mm"]) == (0.7, 20)
+    both = found([0, 0.6, -0.8, 0], [0, 0, 0, 0])
+    assert [f["value"] for f in both] == [0.8, 0.6, 0]
+    assert "lower" in both[0]["reason"] and "higher" in both[1]["reason"]
+
+
+def test_an_edge_that_was_measured_in_part_meets_no_rule(monkeypatch):
+    from ves.buildrules import kernel
+
+    worst = {"value": 3.0, "at_mm": (0, 0, 0)}
+    line = {"faults": [], "points": 9, "length_mm": 90, "spacing_mm": 2, "round_mm": 0}
+    line |= {"deepest_dent": None, "sharpest_kink": None}
+    line |= {"gap_smallest": worst, "gap_largest": worst}
+    line |= {"flush_lowest": worst | {"value": 0.0}, "flush_highest": worst | {"value": 0.0}}
+    one = {"at_mm": (0, 0, 0), "length_mm": 2, "gap_mm": 3.0, "flush_mm": 0, "slope_degrees": 0}
+    place = {"name": "s", "parts": ["a", "b"]}
+    checks = (
+        (kernel.seam_width, {"gap_mm": 3, "tolerance_mm": 0.5}),
+        (smooth_edge, {"dent_mm": 0.05, "kink_degrees": 0.5}),
+        (kernel.flush_seam, {"step_mm": 0.5, "slope_degrees": 1}),
+    )
+    for share, expected in (
+        (1.0, []),
+        (0.992, []),
+        (0.01, ["not_checked"]),
+        (math.nan, ["not_checked"]),
+    ):
+        outline = {"read_mm": 90 * share, "expected_mm": 90, "share": share}
+        seen = {"line": line, "places": [one], "kinks": [], "dents": [], "outline": outline}
+        for measured, check in checks:
+            parts = SimpleNamespace(wrong={}, seams={"s": seen})
+            made = measured(parts, ["a"], check, [place])
+            found = [f for f in made if f["status"] != "met"]
+            assert [f["status"] for f in found] == expected
+            assert all("mm of the edge were measured" in f["reason"] for f in found)
+
+
+def creased_pair(bend=12, angle=90, step=0.0):
+    """A door in a body, from one sheet whose crease meets the long side of the door at (0, 100).
+
+    With a step a strip of the body, 8 mm long and beside the crease, lies lower by as much.
+    """
+    from build123d import (
+        Box,
+        Plane,
+        Polyline,
+        Pos,
+        RectangleRounded,
+        Rot,
+        SortBy,
+        extrude,
+        make_face,
+    )  # fmt: skip
+
+    side = 700
+    top = [(-side, -side * math.tan(math.radians(bend / 2))), (0, 0)]
+    top.append((side, top[0][1]))
+
+    def swept(outline):
+        face = make_face(Polyline(*outline, close=True))
+        return Pos(0, 100, 0) * Rot(0, 0, angle - 90) * extrude(Plane.XZ * face, side, both=True)
+
+    sheet = swept([*top, *((x, z - 15) for x, z in reversed(top))])
+
+    def cut(more):
+        outline = RectangleRounded(300 + 2 * more, 200 + 2 * more, 40 + more)
+        return extrude(outline, 300, both=True)
+
+    body = sheet - cut(3)
+    if step:
+        above = swept([*((x, z - step) for x, z in top), (side, 200), (-side, 200)])
+        body -= above & Pos(3, 123, 0) * Box(8, 40, 400)
+    return {
+        "door": (sheet & cut(0)).solid(),
+        "body": body.solids().sort_by(SortBy.VOLUME)[-1],
+    }
+
+
+EVERYWHERE = {"minimum_mm": (-1e3,) * 3, "maximum_mm": (1e3,) * 3, "within_degrees": 30}
+
+
+@pytest.mark.cad
+@kernel
+@pytest.mark.parametrize("bend, angle", [(12, 30), (25, 45), (12, 90)])
+def test_a_step_beside_a_crease_is_found_and_a_crease_alone_is_none(tmp_path, bend, angle):
+    skin = EVERYWHERE | {"facing": (0, 0, 1), "expected_count": 2}
+    seam = Seam(name="door", source="test", parts=["door", "body"], skin=skin, depth_mm=5)
+    good = check(tmp_path, creased_pair(bend, angle), seam)
+    assert [good[rule].status for rule in ("S1", "S2", "S7")] == ["met"] * 3
+    found = check(tmp_path, creased_pair(bend, angle, step=1.5), seam)["S7"]
+    worst = found.findings[0]
+    assert (found.status, worst.unit) == ("not_met", "mm")
+    assert worst.value == pytest.approx(1.5, abs=0.15) and "lower" in worst.reason
+    assert math.dist(worst.at_mm[:2], (3, 100)) < 15
+
+
+@pytest.mark.cad
+@kernel
+@pytest.mark.parametrize("bend, angle", [(12, 30), (40, 60)])
+def test_a_gap_and_a_bite_are_found_on_a_creased_door(tmp_path, bend, angle):
+    from build123d import Box, Cylinder, Pos
+
+    skin = EVERYWHERE | {"facing": (0, 0, 1), "expected_count": 2}
+    seam = Seam(name="door", source="test", parts=["door", "body"], skin=skin, depth_mm=5)
+    # The long side with the crease a millimetre too low, and a flat bite of 0.6 mm in the other.
+    for less, rule, gap in (
+        (Pos(0, 149, 0) * Box(900, 100, 900), "S1", 4.0),
+        (Pos(60, -159.4, 0) * Cylinder(60, 400), "S2", 3.6),
+    ):
+        made = creased_pair(bend, angle)
+        made["door"] = max((made["door"] - less).solids(), key=lambda s: s.volume)
+        found = check(tmp_path, made, seam)
+        assert found[rule].status == "not_met"
+        worst = max(f.value for f in found["S1"].findings if f.unit == "mm")
+        assert worst == pytest.approx(gap, abs=0.02)
+
+
+@pytest.mark.cad
+@kernel
+@pytest.mark.parametrize("lean", [0, 40])
+def test_an_uneven_round_is_found_and_a_leaning_skin_is_none(tmp_path, lean):
+    from build123d import Box, Cylinder, Pos, RectangleRounded, Rot, SortBy, extrude
+
+    turn, angle = Rot(lean, 0, 0), math.radians(lean)
+    up = (0, -math.sin(angle), math.cos(angle))
+
+    def cut(more):
+        outline = RectangleRounded(300 + 2 * more, 200 + 2 * more, 40 + more)
+        return extrude(outline, 500, both=True)
+
+    sheet = turn * Box(1200, 1200, 15)
+    body = (sheet - cut(3)).solids().sort_by(SortBy.VOLUME)[-1]
+    door = (sheet & cut(0)).solid()
+    skins = [
+        f for f in door.faces() if sum(a * b for a, b in zip(f.normal_at(), up, strict=True)) > 0.99
+    ]
+    door = door.fillet(2, max(skins, key=lambda f: f.center().Z).edges()).solid()
+    # A hollow in the round alone. Its floor looks up as well, so there are two faces.
+    hollow = Pos(150 - 0.5 + 40, 0, 7.5 / math.cos(angle)) * turn * Cylinder(40, 4)
+    for made, count in ((door, 1), ((door - hollow).solid(), 2)):
+        # At this lean a round looks as little as 25 degrees away from the skin.
+        skin = EVERYWHERE | {"facing": up, "within_degrees": 20, "expected_count": count}
+        seam = Seam(name="door", source="test", parts=["door", "body"], skin=skin, depth_mm=5)
+        found = check(tmp_path, {"door": made, "body": body}, seam)["S2"]
+        if count == 1:
+            assert found.status == "met"
+    (uneven,) = [f for f in found.findings if f.status == "not_met"]
+    assert uneven.value == pytest.approx(0.44, abs=0.03) and "uneven" in uneven.reason
+    assert uneven.at_mm[0] == pytest.approx(149, abs=2)

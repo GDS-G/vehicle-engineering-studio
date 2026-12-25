@@ -12,7 +12,7 @@ from ves.generators import outlines, panels, places
 def looked(made, **skins):
     """As after measuring: every panel has one face of skin, unless said otherwise."""
     size = {"minimum_mm": [-3000.0] * 3, "maximum_mm": [3000.0] * 3}
-    faces = {n: {"faces": 1, "leaning": 0} for n in made.panels} | skins
+    faces = {n: {"faces": 1, "leaning": 0, "within_degrees": 50.0} for n in made.panels} | skins
     found, missing = places.found(made, {"parts": {n: size for n in made.recipes}, "skins": faces})
     parts = [
         {"name": n, "role": n, "file": f"{n}.step", "sha256": "sha256:" + "0" * 64}
@@ -62,7 +62,9 @@ def test_pillar_lies_between_both_door_openings(car_with_doors):
 def test_places_without_an_exact_line_are_left_out(car_with_doors):
     data = with_panels(car_with_doors, "front-door")
     made = planned(data)
-    found, missing = looked(made, **{"front-door-right": {"faces": 2, "leaning": 1}})
+    found, missing = looked(
+        made, **{"front-door-right": {"faces": 2, "leaning": 1, "within_degrees": 50.0}}
+    )
     assert set(found) == {"seam-front-door-left", "seam-front-door-right", "roof-front-edge"}
     # The check selects two faces and expects three, so it says that it could not look there.
     assert found["seam-front-door-left"]["skin"]["expected_count"] == 1

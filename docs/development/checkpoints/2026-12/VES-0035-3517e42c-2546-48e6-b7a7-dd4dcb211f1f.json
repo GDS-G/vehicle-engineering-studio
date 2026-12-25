@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "What the window could not read no longer looks like nothing: notes of an AI that cannot be read, a build that does not say which rules it followed, and entries that are damaged or left out are all named. Each reason for rules that a build did not follow appears once.",
+  "design_refs": [
+    "Finding D269-1 and the remark in the review of PR 269"
+  ],
+  "tests": [
+    {
+      "command": "npx playwright test on Linux",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "104 passed"
+    },
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "75 passed"
+    }
+  ],
+  "risks": [
+    "The texts about rules are tested with invented reports only, because the generator in this base takes no rules yet."
+  ],
+  "next_action": "CI on Linux and Windows and the independent review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "3517e42c-2546-48e6-b7a7-dd4dcb211f1f",
+  "timestamp_utc": "2026-12-25T15:35:02.513280+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "cd3d2ee4453dd20292393208f39c716233b618b0",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

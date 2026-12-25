@@ -1,0 +1,36 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": [
+    "The two generated contract files stay with VES-0038 for the check of unwanted hollows; VES-0022 gets them afterwards."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base bd1e5ff19fdf119859f3bec209f7185e4807f1a3",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "None known."
+  ],
+  "next_action": "Goes to main with the ninth combined run.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "634bf60c-4092-43f0-993a-54951258322a",
+  "timestamp_utc": "2026-12-25T19:43:49.106637+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "0e3dbf8d9e7d17801c1f0b03bf8f597413d0a4e1",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/development/register.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

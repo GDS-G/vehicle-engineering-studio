@@ -78,7 +78,8 @@ def test_the_kernel_is_not_asked_about_parts_that_are_apart(monkeypatch):
     before = made.boxes["a"]
     (found,) = no_shared_volume(made, ["a", "b"], {"noise_mm3": 10}, [])
     assert (found["status"], found["value"]) == ("met", 0)
-    assert "1 pairs lie close enough to share volume; 1 of them do not touch" in found["reason"]
+    assert "1 of 1 pairs were looked at" in found["reason"]
+    assert "; 1 of those looked at do not touch" in found["reason"]
     assert _box(corner) == before  # The triangles do not stay on the part.
 
 

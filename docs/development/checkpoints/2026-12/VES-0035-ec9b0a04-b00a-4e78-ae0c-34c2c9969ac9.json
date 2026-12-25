@@ -1,0 +1,58 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "The window shows what a build rule switches off and for which vehicle it counts before a person confirms it, and sends back exactly what it showed. It lists notes of AI clients apart from its own, says how many places were measured, names open places and parts that were not built, and names the rules that a build followed or not.",
+  "design_refs": [
+    "PR 262, contract of VES-0036",
+    "docs/adr/009-vehicle-build.md, Build rules"
+  ],
+  "requirements": [
+    "Only a person confirms a rule or closes a note of an AI client",
+    "A rule is never shown as met while places were not measured"
+  ],
+  "tests": [
+    {
+      "command": "npx playwright test on Linux",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "104 passed"
+    },
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "75 passed"
+    },
+    {
+      "command": "npm run native:build and npm run native:smoke under Xvfb on Linux",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "All steps of the script passed. It does not open the rule screens."
+    },
+    {
+      "command": "Real build of the sample car with a rule for one vehicle instead of S1, at 048d611 of PR 262",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Built in 206 s, checked in 83 s. The report lists L1 instead of rule S1."
+    }
+  ],
+  "risks": [
+    "rules_used, rules_not_followed with reasons of the generator, and parts that were not built are tested with invented reports only, because the generator takes no rules yet.",
+    "A real build was not repeated on the merged base."
+  ],
+  "next_action": "CI on Linux and Windows and the independent review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "ec9b0a04-b00a-4e78-ae0c-34c2c9969ac9",
+  "timestamp_utc": "2026-12-25T14:12:37.616969+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "41df31c0bb5fed2c038e235242fce029b2c24ae7",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

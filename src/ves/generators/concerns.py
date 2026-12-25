@@ -10,7 +10,7 @@ from collections.abc import Iterable
 
 from .blueprint import conflict_ids
 from .fit import BESIDE, FRONT
-from .outlines import NARROW_MM, OUTLINE_CLOSE_MM, PLANNED, _nearest, clearance, section_line, wall
+from .outlines import NARROW_MM, OUTLINE_CLOSE_MM, PLANNED, clearance, nearest, section_line, wall
 from .panels import SHEET_MM, on_skin, thinnest
 from .tilt import UNSURE_MM
 
@@ -434,7 +434,7 @@ def _ends(made, whole: Box | None) -> list[dict]:
     points = [p for p in fewer.points if whole[2] + 40 <= p[1] <= reach]
     if not points:
         return []
-    away = {p: _nearest(p, line) for p in points}
+    away = {p: nearest(p, line) for p in points}
     worst = max(points, key=lambda p: away[p][0])
     off, near = away[worst]
     if off <= OUTLINE_CLOSE_MM:
@@ -676,6 +676,11 @@ def _gaps(made, checks: list[dict]) -> list[dict]:
             if step
             else f"The gap is {c['measured']:.1f} mm there instead of {c['expected']:.1f} mm"
         )
+        settle = "A line that keeps clear of sharp bends in the skin"
+        if c["result"] == "fail" and c.get(
+            "reason"
+        ):  # Two rules, and nothing is wrong with a line.
+            what, settle = f"{what}. {c['reason']}", "A rule with the same gap for both parts"
         at = c["seam_at"]
         found[key] = {
             "off": off,
@@ -687,7 +692,7 @@ def _gaps(made, checks: list[dict]) -> list[dict]:
                 part=part,
                 unclear=what,
                 assumed="It is built this way",
-                settle="A line that keeps clear of sharp bends in the skin",
+                settle=settle,
                 value=_mm(off),
                 view=made.panels[part][0].view,
                 box_mm=[v - AROUND_MM for v in at] + [v + AROUND_MM for v in at],
@@ -834,11 +839,23 @@ def _around(places) -> list[float]:
     return [f(p[i] for p in places) for f in (min, max) for i in range(3)]
 
 
-def _thin(made) -> list[dict]:
-    """Panels that bend so far that their sheet gets much thinner at an edge."""
+def _thin(made, checks: list[dict]) -> list[dict]:
+    """Panels that bend so far that their sheet gets much thinner at an edge, as planned.
+
+    A finished panel is measured, and then the check says it.
+    """
+    checked = {
+        c.get("part")
+        for c in checks
+        if ": thickness of its sheet" in c["check"] and c["result"] != "not_measured"
+    }
     found = []
     for part, (seam, side) in made.panels.items():
-        if seam.touching or (left := thinnest(made.body, seam, side)) >= THIN_SHARE:
+        if (
+            part in checked
+            or seam.touching
+            or (left := thinnest(made.body, seam, side)) >= THIN_SHARE
+        ):
             continue
         title, sheet = seam.title(side), SHEET_MM
         found.append(
@@ -1038,7 +1055,7 @@ def concerns(
         *_narrow(made),
         *_unusable(made),
         *_overlapping(made),
-        *_thin(made),
+        *_thin(made, checks),
         *_tilted(made, whole),
         *_ends(made, whole),
         *_windows(made, whole),

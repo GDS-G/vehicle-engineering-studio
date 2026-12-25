@@ -116,13 +116,29 @@
    "rule": {
     "rule_id": "B2",
     "decided_by": "owner",
-    "text": "The frame front joins the inner fender without a gap (owner).",
+    "text": "The frame front joins the inner fender without a gap (owner; 0.5 mm tolerance is proposed).",
     "check_text": "The parts touch, or the seam has the set width.",
-    "unchecked": "A person looks at the joint. No check is written yet",
-    "version": 1
+    "version": 2,
+    "check": {
+     "kind": "joint_width",
+     "between": [
+      [
+       "frame"
+      ],
+      [
+       "inner-fender",
+       "engine-bay"
+      ]
+     ],
+     "gap_mm": 3.0,
+     "tolerance_mm": 0.5,
+     "may_touch": true
+    },
+    "limits_basis": "proposed"
    },
    "digests": [
-    "sha256:90573b98ba2c3490cf7e4f211fcdc231b5a7dc52177a99108497252cdb7d6e30"
+    "sha256:90573b98ba2c3490cf7e4f211fcdc231b5a7dc52177a99108497252cdb7d6e30",
+    "sha256:b592f93eb565c45496176604509dbe3a4d37d1cfda8a23c8373e954ae7c7756c"
    ]
   },
   {
@@ -250,13 +266,29 @@
    "rule": {
     "rule_id": "B9",
     "decided_by": "owner",
-    "text": "Rear body and frame meet in an even line above the bumper (owner).",
+    "text": "Rear body and frame meet in an even line above the bumper (owner; 3 mm with 0.5 mm tolerance is proposed).",
     "check_text": "Seam width along the whole joint.",
-    "unchecked": "A person looks at the joint. No check is written yet",
-    "version": 1
+    "version": 2,
+    "check": {
+     "kind": "joint_width",
+     "between": [
+      [
+       "body",
+       "rear-body"
+      ],
+      [
+       "frame"
+      ]
+     ],
+     "gap_mm": 3.0,
+     "tolerance_mm": 0.5,
+     "may_touch": false
+    },
+    "limits_basis": "proposed"
    },
    "digests": [
-    "sha256:8a960f4c590ec345f4906bf68dfefd5e5319d4cdcf5cdd09c483e5f302fc41b3"
+    "sha256:8a960f4c590ec345f4906bf68dfefd5e5319d4cdcf5cdd09c483e5f302fc41b3",
+    "sha256:7ce1a8a605a892dde8256ded236cf06d7973a5958f076938a0b1eb11767669e7"
    ]
   },
   {
@@ -351,13 +383,48 @@
    "rule": {
     "rule_id": "S4",
     "decided_by": "owner",
-    "text": "Sheet metal is 1 mm. Frame parts are thicker (owner).",
+    "text": "Sheet metal is 1 mm. Frame parts are thicker (owner; 0.1 mm tolerance is proposed).",
     "check_text": "Measured on the part. The generator does not reach this yet: it builds the body with a 30 mm wall.",
-    "unchecked": "No check is written yet. The generator builds the body with a 30 mm wall, so this is not a fault of one car",
-    "version": 1
+    "version": 2,
+    "check": {
+     "kind": "sheet_thickness",
+     "thick_mm": 1.0,
+     "tolerance_mm": 0.1,
+     "sheets": [
+      "body",
+      "rear-body",
+      "inner-fender",
+      "engine-bay",
+      "trunk-bay",
+      "floor",
+      "firewall",
+      "hood",
+      "trunk-lid",
+      "front-door",
+      "rear-door",
+      "front-bumper",
+      "rear-bumper",
+      "panel"
+     ],
+     "thicker": [
+      "frame"
+     ],
+     "no_metal": [
+      "glass",
+      "seal",
+      "trim",
+      "wheel",
+      "tire",
+      "wheel-liner",
+      "seat",
+      "light"
+     ]
+    },
+    "limits_basis": "proposed"
    },
    "digests": [
-    "sha256:b1e9e80e182274ef70b89e85ec14b4e2c14734bf5c854740464871bd9f56ea4d"
+    "sha256:b1e9e80e182274ef70b89e85ec14b4e2c14734bf5c854740464871bd9f56ea4d",
+    "sha256:31dfb59df0f9afe7569b05ad06da3e9c078597ee9db50d646a697f754effc3ce"
    ]
   },
   {
@@ -391,6 +458,24 @@
    },
    "digests": [
     "sha256:05b909c7cb84af74673db1686c10114629d8cf5fb40da7338ab3cf1e52d0c338"
+   ]
+  },
+  {
+   "rule": {
+    "rule_id": "S7",
+    "decided_by": "team",
+    "text": "Both sides of a seam are flush, with the same height and slope (0.5 mm and 1 degree are proposed).",
+    "check_text": "Step across the seam along its whole length.",
+    "check": {
+     "kind": "flush_seam",
+     "step_mm": 0.5,
+     "slope_degrees": 1.0
+    },
+    "limits_basis": "proposed",
+    "version": 1
+   },
+   "digests": [
+    "sha256:dba83126dd6c1e07b9959644b3666e887ddd5e2db9e77eee51d72e1fad74b979"
    ]
   }
  ]
