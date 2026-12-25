@@ -93,13 +93,45 @@ def test_the_bad_faces_of_a_solid_are_counted_and_shown():
     outline.Close()
     face = BRepBuilderAPI_MakeFace(outline.Wire(), True).Face()
     crossed = Shape.cast(BRepPrimAPI_MakePrism(face, gp_Vec(0, 0, 10)).Shape()).solids()[0]
-    bad, good = valid_solid(parts(a=crossed, b=Box(9, 9, 9).solid()), ["a", "b"], {}, [])
+    *wrong, good = valid_solid(parts(a=crossed, b=Box(9, 9, 9).solid()), ["a", "b"], {}, [])
+    places = bad_faces(crossed)
+    assert [f["at_mm"] for f in wrong] == places and len(places) > 1
+    bad = wrong[0]
     assert bad["status"] == "not_met"
-    assert "2 of its 6 faces are wrong; the first is shown" in bad["reason"]
+    assert "2 of its 6 faces are wrong" in bad["reason"]
     x, y, z = bad["at_mm"]  # On the crossed face itself, on its edge.
     assert z == pytest.approx(0) and y == pytest.approx(0.6 * x)
     assert good == {"status": "met", "parts": ["b"], "reason": None, "at_mm": None}
     assert bad_faces(Box(9, 9, 9).solid()) == []
+
+
+def test_the_log_of_a_check_can_be_kept(tmp_path, monkeypatch):
+    import hashlib
+
+    from build123d import Box, Pos, export_brep
+
+    from ves.buildrules import check as checks
+    from ves.buildrules.subject import Subject, SubjectPart
+    from ves.cad.report import CadError
+
+    own = []
+    for name, x in (("a", 0), ("b", 9.5)):
+        file = tmp_path / f"{name}.brep"
+        export_brep(Pos(x, 0, 0) * Box(10, 10, 10), file)
+        digest = "sha256:" + hashlib.sha256(file.read_bytes()).hexdigest()
+        own.append(SubjectPart(name=name, role="body", file=file.name, sha256=digest))
+    subject = Subject(vehicle="test-car", parts=own)
+    checks.check_build(subject, tmp_path, log=tmp_path / "kept.log")
+    assert "a / b: 50 mm3, " in (tmp_path / "kept.log").read_text("utf-8")
+
+    def failing(module, name, request, folder, timeout_s):
+        (folder / f"{name}.log").write_text("what happened", "utf-8")
+        raise CadError("worker_crashed", "invented")
+
+    monkeypatch.setattr(checks, "run_worker", failing)
+    with pytest.raises(CadError):
+        checks.check_build(subject, tmp_path, log=tmp_path / "failed.log")
+    assert (tmp_path / "failed.log").read_text("utf-8") == "what happened"
 
 
 def distance(point, tris):
@@ -254,3 +286,17 @@ def test_a_surface_of_an_unknown_kind_gives_no_quick_answer(monkeypatch):
     monkeypatch.setattr("ves.buildrules.near._spans", lambda *_: None)
     assert triangles(Sphere(20)) is None
     assert not parts(a=Sphere(20), b=Pos(100, 0, 0) * Sphere(20)).apart("a", "b")
+
+
+def test_each_bad_face_has_its_place_and_the_order_stays(monkeypatch):
+    from build123d import Box
+
+    spots = [(float(i), 0.0, 0.0) for i in range(25)]
+    box = Box(9, 9, 9).solid()
+    monkeypatch.setattr(type(box), "is_valid", property(lambda self: False))
+    for count, shown in ((3, 3), (25, 20)):
+        monkeypatch.setattr("ves.buildrules.kernel.bad_faces", lambda _, n=count: spots[:n])
+        found = valid_solid(parts(a=box), ["a"], {}, [])
+        assert [f["at_mm"] for f in found] == spots[:shown]
+        assert all(f"{count} of its 6 faces are wrong" in f["reason"] for f in found)
+        assert ("are shown" in found[0]["reason"]) == (count > shown)

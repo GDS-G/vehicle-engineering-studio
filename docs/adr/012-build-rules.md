@@ -48,7 +48,7 @@ Without its place a rule is `not_checked`. Places are never guessed.
 | S6 | `valid_solid` | One closed, valid solid for each part | Nothing more |
 
 Parts that overlap in several places have a finding for each place, so that an accepted overlap cannot hide a new one.
-The same goes for each stretch of a seam that is too narrow or too wide, with its length, and for each dent or kink of an
+The same goes for each wrong face of a part (S6, at most 20) and each stretch of a seam that is too narrow or too wide, with its length, and for each dent or kink of an
 edge. A stretch that has grown by more than 50 mm is reported again. A stretch is known by its middle and
 its length, because its worst place can jump to the other end after a tiny change.
 
@@ -56,11 +56,10 @@ S5 asks the kernel only about pairs that may meet. Before that, both surfaces ar
 `near.py` looks for a proof that no two of them come near each other. How far the triangles lie off the surface is measured
 on each face, in every piece between its knots, because the mesher can miss a narrow bump. A surface whose pieces cannot
 be read gives no quick answer. The proof can fail for parts that are apart; then
-the kernel looks as before. The time for each pair is in the log of the check.
+the kernel looks as before. The time for each pair is in the log of the check, which `check_build` keeps as a file if asked.
 
-An edge on a skin that curves bends in space even if it was cut straight. S2 therefore looks at each dent from up to 45
-degrees to both sides. If the edge is straight within the limit from one of them, the dent is `not_checked` with its value
-and its place. A dent that shows from every side is `not_met`. The limit stays as it is.
+S1 and S2 read the edge with `read_line` of `ves.cad`. It sees a bend along the wall of the part, so an edge that was cut
+straight through a curved skin has no dent. A dent at a place without a wall is `not_checked`.
 Pieces within 50 mm of a larger one count as one place with it, and one accepted deviation covers one finding. The doors
 cannot be named as parts of a pillar.
 
