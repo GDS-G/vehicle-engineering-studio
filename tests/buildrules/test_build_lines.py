@@ -708,3 +708,37 @@ def test_an_uneven_round_is_found_and_a_leaning_skin_is_none(tmp_path, lean):
     (uneven,) = [f for f in found.findings if f.status == "not_met"]
     assert uneven.value == pytest.approx(0.44, abs=0.03) and "uneven" in uneven.reason
     assert uneven.at_mm[0] == pytest.approx(149, abs=2)
+
+
+@pytest.mark.parametrize(
+    ("found", "drawn", "turns", "status"),
+    [
+        (0, 1, (3.0, 3.6, 3.6, 2.9), "not_checked"),  # The rear edge of a hood, drawn flat.
+        (0, 1, (), "not_met"),  # A wheel arch that is missing.
+        (0, 1, (3.0, 3.0), "not_met"),
+        (1, 0, (6.0, 6.0), "not_met"),  # One that nobody drew.
+    ],
+)
+def test_a_gentle_drawn_bend_is_no_fault_of_the_edge(found, drawn, turns, status):
+    from types import SimpleNamespace
+
+    from ves.buildrules.kernel import smooth_edge
+
+    fault = {"kind": "inward_bends", "count": 1, "value": found, "limit": drawn}
+    curves = [
+        {"kind": "long_curve", "value": 3.0, "turn_degrees": t, "at_mm": (i, 0, 0), "no_wall": 0}
+        for i, t in enumerate(turns)
+    ]
+    seen = {
+        "line": {"faults": [fault | {"at_mm": (9, 9, 9)}]},
+        "kinks": [],
+        "dents": curves,
+        "rounds": [],
+        "unread_rounds": [],
+    }
+    parts = SimpleNamespace(seams={"s": seen}, wrong={})
+    place = {"name": "s", "parts": ["hood"]}
+    made = smooth_edge(parts, ["hood"], {"dent_mm": 0.1, "kink_degrees": 0.5}, [place])
+    (bend,) = (f for f in made if "to the inside" in (f.get("reason") or ""))
+    assert bend["status"] == status
+    assert bend["at_mm"] == ((0, 0, 0) if status == "not_checked" else (9, 9, 9))

@@ -884,7 +884,9 @@ def smooth_edge(parts: Parts, check: dict, place: dict) -> list[dict]:
         common = {"value": value, "unit": "mm", "limit": limit, "at_mm": at}
         found.append(common | {"status": "not_checked", "reason": reason})
     for fault in seen["line"]["faults"]:
-        if fault["kind"] in ("corners", "inward_bends"):
+        if fault["kind"] == "inward_bends" and (gentle := _gentle_bend(seen, fault)):
+            found.append(gentle)
+        elif fault["kind"] in ("corners", "inward_bends"):
             what = "sharp corners" if fault["kind"] == "corners" else "bends to the inside"
             reason = f"The edge has {fault['value']:g} {what}; the design has {fault['limit']:g}"
             found.append({"status": "not_met", "reason": reason, "at_mm": fault["at_mm"]})
@@ -895,6 +897,26 @@ def smooth_edge(parts: Parts, check: dict, place: dict) -> list[dict]:
                 common = {"unit": "mm", "value": value, "limit": fault["limit"], "at_mm": at}
                 found.append(common | {"status": "not_met", "reason": reason})
     return found + unread_rounds(seen) + left_open(seen)
+
+
+def _gentle_bend(seen: dict, fault: dict) -> dict | None:
+    """A drawn bend that shows only as long gentle curves, such as the rear edge of a hood.
+
+    The drawing is flat and the skin is not, so a bend just above the angle of a bend in one can
+    lie below it in the other. Which of both it is cannot be told here. A bend that is not there
+    at all, such as a wheel arch, leaves no such curves and stays a fault.
+    """
+    curves = [d for d in seen["dents"] if d["kind"] == "long_curve"]
+    turn = sum(d["turn_degrees"] for d in curves)
+    if fault["value"] >= fault["limit"] or turn < _seam_kernel().CORNER_DEGREES:
+        return None
+    reason = f"Bends to the inside: {fault['limit']:g} drawn, {fault['value']:g} found here,"
+    reason += f" but {len(curves)} long gentle curves that turn {turn:.0f} degrees together. The "
+    reason += (
+        "bend may be there and only be flatter on the curved skin. Compare it with the drawing"
+    )
+    at = max(curves, key=lambda d: d["value"])["at_mm"]
+    return {"status": "not_checked", "reason": reason, "at_mm": tuple(at)}
 
 
 def unread_rounds(seen: dict) -> list[dict]:
