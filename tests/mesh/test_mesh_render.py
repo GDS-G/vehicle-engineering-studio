@@ -317,6 +317,22 @@ def test_wrong_depth_is_refused(blender, tmp_path):
     assert [f["rule"] for f in report["findings"]] == ["depth"]
 
 
+@pytest.mark.parametrize("beside", [True, False], ids=["beside", "in-front"])
+def test_a_missing_part_is_refused(blender, tmp_path, beside):
+    good = 'not node["ves_visible"]'
+    source = WORKER.read_text("utf-8")
+    assert source.count(good) == 1
+    worker = tmp_path / "worker.py"
+    worker.write_text(source.replace(good, f"{good} or number == 2"), encoding="utf-8")
+    low = (300, 0, 0) if beside else (40, 40, 100)
+    second = block(low, [v + 20 for v in low])
+    assembly, shapes = scene(block((0, 0, 0), (100, 100, 100)), second)
+    assert render_views(assembly, shapes, tmp_path / "good", views=["top"])["status"] == "pass"
+    report = render_views(assembly, shapes, tmp_path / "bad", views=["top"], worker=worker)
+    missing = {"view": "top", "rule": "missing", "instances": ["instance-2"]}
+    assert report["findings"] == [missing] and not (tmp_path / "bad" / "top.json").exists()
+
+
 def test_light_direction_moves_the_shading(blender, tmp_path):
     from build123d import Rot
 

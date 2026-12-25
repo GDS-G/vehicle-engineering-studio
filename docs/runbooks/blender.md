@@ -135,13 +135,16 @@ creases. Steps have the same value as boundaries. Where kinds share a pixel, the
 
 - A crease is a place where the surface normal turns by more than `crease_deg` between two neighbouring
   pixels. It is 20 degrees by default and is an input. A smaller angle shows softer creases. A curve
-  with a radius of only a few pixels can also count as one.
+  with a radius of only a few pixels can also count as one. So can single pixels at the outline of a
+  large round shape, where the surface turns away from the viewer.
 - A step is a jump of at least `step_mm`, one pixel by default.
 - Normals come from the CAD surfaces, so the facets of the mesh are not drawn.
 
 `report.json` compares the surface point under every covered pixel with the stated scale and origin.
 More than 0.05 pixels of difference fails as `scale`. The other findings are `outside-mesh`,
-`empty` and `depth`, for a depth outside the range that the image can hold. A failed run keeps its images but has no `<view>.json`.
+`empty`, `depth`, for a depth outside the range that the image can hold, and `missing`. That one names each
+part instance with a triangle that should be seen where the image shows nothing as close. Parts with
+no triangle over a pixel centre are not covered. A failed run keeps its images but has no `<view>.json`.
 
 A view is limited to 16 million pixels and 16,384 pixels a side. Hidden instances are not drawn.
 

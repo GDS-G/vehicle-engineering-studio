@@ -14,6 +14,8 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import struct
+import zlib
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from uuid import UUID
@@ -45,26 +47,34 @@ MAX_PIXELS = 16_000_000
 MAX_SIDE_PX = 16_384
 MAX_INSTANCES = 32_767
 MAPPING_LIMIT_PX = 0.05
+PROBE_MARGIN_PX = 0.05
 
 
-def _visible_points(assembly: Assembly, job: MeshJob):
-    """World position of every vertex that is drawn, one row each."""
+def _visible_meshes(assembly: Assembly, job: MeshJob) -> list[tuple[str, object, object]]:
+    """Slug, world position of every vertex and triangles of each instance that is drawn."""
     import numpy as np
 
     world = world_transforms(assembly)
-    parts = {(p.part_id, p.revision): np.array(p.positions_mm).reshape(-1, 3) for p in job.parts}
+    parts = {
+        (p.part_id, p.revision): (
+            np.array(p.positions_mm).reshape(-1, 3),
+            np.array(p.triangles).reshape(-1, 3),
+        )
+        for p in job.parts
+    }
     placed = []
     for item in assembly.instances:
         if item.visible:
             pose = world[item.instance_id]
             x, y, z, w = pose.rotation_xyzw
-            points, axis = parts[item.part_id, item.part_revision], np.array((x, y, z))
+            points, triangles = parts[item.part_id, item.part_revision]
+            axis = np.array((x, y, z))
             turn = 2 * np.cross(axis, points)
             moved = points + w * turn + np.cross(axis, turn)
-            placed.append(moved + np.array(pose.translation_mm))
+            placed.append((item.slug, moved + np.array(pose.translation_mm), triangles))
     if not placed:
         raise ValueError("The assembly has no visible instance to render")
-    return np.concatenate(placed)
+    return placed
 
 
 def _depth_coding(low: float, high: float) -> tuple[float, float]:
@@ -121,6 +131,61 @@ def _frame(name: str, points, scale: float, light: Sequence[float]) -> tuple[dic
     return view, [float(v) for v in extent]
 
 
+def _read_depth(path: Path, view: dict):
+    """The values of a depth image written by the worker: 16-bit grey, one unfiltered IDAT."""
+    import numpy as np
+
+    data, at, packed = path.read_bytes(), 8, b""
+    while at < len(data):
+        size, kind = struct.unpack(">I4s", data[at : at + 8])
+        packed += data[at + 8 : at + 8 + size] if kind == b"IDAT" else b""
+        at += size + 12
+    rows = np.frombuffer(zlib.decompress(packed), np.uint8).reshape(view["height_px"], -1)
+    return rows[:, 1:].copy().view(">u2").astype(np.int64)
+
+
+def _missing(meshes, view: dict, scale: float, depth) -> list[str]:
+    """Instances with a triangle that should be seen where the image shows nothing as close.
+
+    Each triangle that surely covers the centre of the pixel under its middle is tried. The depth
+    image must hold a surface there, either this one or one closer to the viewer. This is worked
+    out from the mesh job, without Blender.
+    """
+    import numpy as np
+
+    right, down = np.array(view["right"], float), np.array(view["down"], float)
+    toward, coding = np.array(view["depth"]["toward_viewer"], float), view["depth"]
+    found = []
+    for slug, points, triangles in meshes:
+        flat = np.stack([points @ right, points @ down], axis=1) / scale + view["origin_px"]
+        height, corners = (points @ toward)[triangles], flat[triangles]
+        pixel = np.floor(corners.mean(axis=1)).astype(int)
+        centre = pixel + 0.5
+        a, u, v = corners[:, 0], corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]
+        area = u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]
+        safe = np.where(np.abs(area) < 1e-9, 1e-9, area)
+        w = centre - a
+        s = (w[:, 0] * v[:, 1] - w[:, 1] * v[:, 0]) / safe
+        t = (u[:, 0] * w[:, 1] - u[:, 1] * w[:, 0]) / safe
+        # Distance in pixels from the centre to each side of the triangle.
+        sides = [np.linalg.norm(e, axis=1) for e in (v, u, v - u)]
+        inside = np.abs(area) > 1e-6
+        for share, side in zip((s, t, 1 - s - t), sides, strict=True):
+            inside &= share * np.abs(area) > PROBE_MARGIN_PX * side
+        rise = height[:, 1:] - height[:, :1]
+        expected = height[:, 0] + s * rise[:, 0] + t * rise[:, 1]
+        # How much the depth changes over one pixel.
+        slope = np.hypot(
+            rise[:, 0] * v[:, 1] - rise[:, 1] * u[:, 1], rise[:, 1] * u[:, 0] - rise[:, 0] * v[:, 0]
+        ) / np.abs(safe)
+        value = depth[pixel[inside, 1], pixel[inside, 0]]
+        seen = coding["offset_mm"] + value * coding["mm_per_step"]
+        allowed = 2 * coding["mm_per_step"] + PROBE_MARGIN_PX * slope[inside]
+        if ((value == 0) | (seen < expected[inside] - allowed)).any():
+            found.append(slug)
+    return found
+
+
 def _check(measured: dict, extent: list[float]) -> list[str]:
     if not measured["pixels"]:
         return ["empty"]
@@ -162,6 +227,8 @@ def render_views(
     report.json. <view>.json, which states the scale and origin, is written only after every view
     has passed.
     """
+    import numpy as np
+
     if not (math.isfinite(mm_per_pixel) and mm_per_pixel > 0):
         raise ValueError("mm_per_pixel must be a positive number")
     if not 0 < crease_deg < 180:
@@ -176,7 +243,8 @@ def render_views(
     if len(assembly.instances) > MAX_INSTANCES:
         raise ValueError(f"At most {MAX_INSTANCES} instances can be told apart")
     job = build_job(assembly, shapes, tolerance)
-    points = _visible_points(assembly, job)
+    meshes = _visible_meshes(assembly, job)
+    points = np.concatenate([placed for _, placed, _ in meshes])
     frames, extents = {}, {}
     for name in views:
         frames[name], extents[name] = _frame(name, points, mm_per_pixel, light)
@@ -206,9 +274,14 @@ def render_views(
         report |= {"job_sha256": digest, "mm_per_pixel": mm_per_pixel, "views": {}}
         documents = {}
         for name, frame in frames.items():
-            report["findings"] += [
-                {"view": name, "rule": rule} for rule in _check(measured[name], extents[name])
-            ]
+            rules = _check(measured[name], extents[name])
+            report["findings"] += [{"view": name, "rule": rule} for rule in rules]
+            if not {"empty", "depth"} & set(rules):  # Otherwise the depth image says nothing.
+                depth = _read_depth(output / f"{name}.depth.png", frame)
+                if missing := _missing(meshes, frame, mm_per_pixel, depth):
+                    report["findings"].append(
+                        {"view": name, "rule": "missing", "instances": missing}
+                    )
             report["views"][name] = measured[name] | {"mesh_bounds_px": extents[name]}
             images = {}
             for kind in IMAGES:
