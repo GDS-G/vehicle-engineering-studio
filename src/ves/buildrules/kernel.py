@@ -10,7 +10,7 @@ from pathlib import Path
 
 from ves.generators.measure import SLACK_MM, _boxes_apart, work
 
-from .lines import ALIKE, WIDE, Inside, Look, said, second_look_with, why_not
+from .lines import ALIKE, WIDE, Inside, Look, confirmed, said, second_look_with, why_not
 from .near import both_views, box_of, surfaces_apart
 from .report import MOST_PARTS, NEAR_MM
 from .subject import STEP_FILES
@@ -79,6 +79,10 @@ class Parts:
         if name not in self.insides:
             self.insides[name] = Inside(self.shapes[name])
         return self.insides[name](point)
+
+    def within(self, name: str):
+        """The same as a test for this part alone."""
+        return functools.partial(self.holds, name)
 
     def mesh(self, name: str):
         """Its surface as triangles, see `both_views` in `near.py`, or None."""
@@ -215,10 +219,15 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
         differ = abs(volume - seen) > (ALIKE + look.rough) * max(volume, seen)
         more = sum(p[0] > limit for p in by_lines) > len(shared)  # The kernel lost a place.
         if max(volume, seen) > limit and (differ or more):
-            how = f"About; the kernel finds {volume:.0f} mm3, lines through both parts {seen:.0f}"
             # Where both answer and differ, the kernel was the one in error. But if the
             # solids deny a part of it, the lines only count if they still find more.
-            if seen > (volume if look.doubt or look.denied > limit else limit):
+            wins = seen > (volume if look.doubt or look.denied > limit else limit)
+            if wins and seen > volume > limit:  # The overlap is certain, only its size is not.
+                by_lines = confirmed(look, [parts.within(n) for n in (a, b)], limit)
+                seen = sum(p[0] for p in by_lines)
+                wins = more or seen > volume
+            how = f"About; the kernel finds {volume:.0f} mm3, lines through both parts {seen:.0f}"
+            if wins:
                 shared, volume = by_lines, seen
         if look.doubt and (look.at or volume <= limit):
             found.append(open_place | ({"at_mm": look.at} if look.at else {}))
@@ -285,7 +294,7 @@ def second_look(parts: Parts, a: str, b: str, limit: float) -> Look:
     return second_look_with(
         [parts.shapes[n] for n in names],
         [(m := parts.meshes[n]) and m[1] for n in names],
-        [lambda at, n=n: parts.holds(n, at) for n in names],
+        [parts.within(n) for n in names],
         limit,
         why,
         f"{a} / {b}",

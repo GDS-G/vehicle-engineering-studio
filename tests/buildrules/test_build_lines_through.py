@@ -565,3 +565,40 @@ def test_the_boxes_of_the_kernel_are_a_second_safety(monkeypatch):
 
     monkeypatch.setattr("ves.cad.kernel._outer_box", lambda _: ((-1,) * 3, (1,) * 3))
     assert all(low <= -25 and high >= 25 for low, high in _box(Box(50, 50, 50).solid()))
+
+
+def test_the_volume_beside_a_dent_that_the_mesher_misses_is_not_too_large():
+    from build123d import Cylinder, Face, Pos, Solid, Vector
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+    from OCP.collections import Array1_double, Array1_int, Array2_gp_Pnt
+    from OCP.Geom import Geom_BSplineSurface
+    from OCP.gp import gp_Pnt
+
+    along = (
+        [0, 24.913, 36.535, 48.156, 59.777, 71.398, 85.85, 89.924, 93.999, 98.073, 102.147,
+         253.101, 258.67, 264.238, 269.806, 275.375, 300],
+        [0, 53.808, 62.024, 70.241, 78.458, 81.949, 86.674, 93.216, 104.484, 115.752, 300],
+    )  # fmt: skip
+    ends, times, places = [], [], []
+    for knots in along:
+        own, often = Array1_double(1, len(knots)), Array1_int(1, len(knots))
+        for i, knot in enumerate(knots):
+            own.SetValue(i + 1, knot)
+            often.SetValue(i + 1, 3 if knot in (0, 300) else 1)
+        full = [0, 0, *knots, 300, 300]
+        ends.append(own)
+        times.append(often)
+        places.append([(a + b) / 2 for a, b in zip(full[1:-2], full[2:-1], strict=True)])
+    heights = {(6, 8): -20.865, (11, 2): 4.244, (16, 7): 13.372}
+    poles = Array2_gp_Pnt(1, len(places[0]), 1, len(places[1]))
+    for i, x in enumerate(places[0]):
+        for j, y in enumerate(places[1]):
+            poles.SetValue(i + 1, j + 1, gp_Pnt(x, y, heights.get((i, j), 0)))
+    skin = Face(
+        BRepBuilderAPI_MakeFace(Geom_BSplineSurface(poles, *ends, *times, 2, 2), 1e-6).Face()
+    )
+    part = Solid.extrude(skin, Vector(0, 0, -60))
+    tool = (Pos(73.664, 96.936, -4.686 + 40) * Cylinder(10.9, 80)).solid()
+    found = check(part, tool)[0]
+    assert found["status"] == "not_met"
+    assert found["value"] == pytest.approx(573, rel=0.1)  # By points of the exact surface.
