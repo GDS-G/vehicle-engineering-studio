@@ -18,6 +18,7 @@ export interface Contracts {
   ChangeRule: ChangeRule;
   Checkpoint: Checkpoint;
   CheckpointArgs: CheckpointArgs;
+  CloseConcern: CloseConcern;
   Command: Command;
   CommandResult: CommandResult;
   ConcernPicture: ConcernPicture;
@@ -688,6 +689,14 @@ export interface Checkpoint {
 export interface CheckpointArgs {
   label: string;
 }
+/**
+ * expected_version is the version that the person has read.
+ */
+export interface CloseConcern {
+  expected_version: number;
+  idempotency_key: string;
+  reason?: string | null;
+}
 export interface Command {
   args:
     | VehicleSpec
@@ -1096,6 +1105,9 @@ export interface JobRequest {
   };
   project_id: string;
   schema_version?: "1.2";
+  /**
+   * Seconds until the job is stopped. Best left out: then the limit of the job type applies, 1800 for vehicle-build and build-rules-check and 120 for the others. list_capabilities has the present limit of each type.
+   */
   timeout_s?: number;
 }
 /**

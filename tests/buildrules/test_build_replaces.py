@@ -528,3 +528,26 @@ def test_a_long_reason_of_the_build_does_not_lose_the_report(tmp_path):
     for rule_id, start in (("S1", "The build could not say"), ("S6", "It was planned")):
         reasons = [f.reason for f in found[rule_id].findings if f.reason]
         assert any(r.startswith(start) and r.endswith("\u2026") for r in reasons)
+
+
+@pytest.mark.cad
+@pytest.mark.skipif(
+    importlib.util.find_spec("build123d") is None, reason="Optional CAD extra absent"
+)
+def test_the_thickness_of_a_sheet_can_be_replaced_for_one_part(tmp_path):
+    from build123d import Box
+    from test_build_checks import subject
+
+    from ves.buildrules.check import check_build
+
+    public = next(r for r in public_rules() if r.rule_id == "S4")
+    check = public.check.model_dump() | {"thick_mm": 2}
+    change = {"parts": ["hood"], "check": check, "text": "The hood is 2 mm."}
+    change["replaces"] = {"rule_id": "S4", "version": public.version}
+    book, _ = books.add_rule(Book(), "person", **(DOOR | change))
+    shapes = {"lid": ("hood", Box(200, 200, 2)), "door": ("front-door", Box(200, 200, 1))}
+    report = check_build(subject(tmp_path, shapes), tmp_path, book)
+    found = {r.rule_id: r for r in report.results}
+    for rule_id, part in (("L1", "lid"), ("S4", "door")):
+        assert found[rule_id].status == "met", found[rule_id].findings
+        assert {n for f in found[rule_id].findings for n in f.parts} == {part}
