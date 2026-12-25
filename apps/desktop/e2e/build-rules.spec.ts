@@ -77,6 +77,9 @@ test('a proposal of an AI waits for the person, who decides about what they read
   await door.getByRole('button', { name: `Confirm rule ${id}` }).click();
   await expect(box.getByRole('alert')).toContainText('This rule has changed meanwhile.');
   await expect(door).toContainText('Door gaps are 9 mm.');
+  await expect(door).toContainText('This rule has changed since you read it.');
+  await expect(door.getByRole('button')).toHaveCount(1); // No decision before the new text is read.
+  await door.getByRole('button', { name: 'I have read it' }).click();
   await expect(box.locator('summary')).toContainText('2 to decide');
 
   await door.getByRole('button', { name: `Change rule ${id}` }).click();
@@ -94,15 +97,63 @@ test('a proposal of an AI waits for the person, who decides about what they read
   await expect(box).not.toContainText('Mirrors are round.');
 });
 
-/** Stores a finished build of invented boxes, and what a check found in it. A real one takes several minutes. */
-function store(project: string, revision: number, model: Buffer) {
+test('a click cannot decide about a text that arrives with it', async ({ page }) => {
+  const plain = { decided_by: 'team', unchecked: 'A person looks' };
+  const ids = ['Wipers rest low.', 'Lamps are even.', 'Steps are flat.'].map((text) => propose(text).rule_id as string);
+  const box = await rules(page);
+  const row = (id: string) => box.getByRole('listitem').filter({ hasText: id });
+  const confirm = (id: string) => box.getByRole('button', { name: `Confirm rule ${id}` });
+  const press = async (id: string) => {
+    const at = (await confirm(id).boundingBox())!;
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  };
+  const focus = async () => {
+    const answer = page.waitForResponse((r) => r.url().endsWith('/v1/build-rules') && r.request().method() === 'GET');
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await answer;
+  };
+  await expect(confirm(ids[0])).toBeEnabled();
+  // The click that brings the window to the front reads the list again, and the text changes under it.
+  const change = { ...plain, text: 'Wipers rest high.', expected_version: 1, idempotency_key: crypto.randomUUID() };
+  expect((await page.request.put(`${HOME}/v1/build-rules/${ids[0]}`, { data: change })).ok()).toBe(true);
+  await press(ids[0]);
+  await focus();
+  await page.mouse.down();
+  await expect(row(ids[0])).toContainText('Wipers rest high.');
+  await page.mouse.up();
+  await expect(row(ids[0])).toContainText('This rule has changed since you read it.');
+  await expect(box.locator('summary')).toContainText('3 to decide');
+
+  // A new proposal moves nothing under the pointer into a decision either.
+  const late = propose('Hinges are hidden.').rule_id as string;
+  await focus();
+  await expect(row(late)).toContainText('This rule is new.');
+  await expect(confirm(late)).toHaveCount(0);
+  // An unchanged list does not cost the click that brings the window to the front.
+  await expect(confirm(ids[1])).toBeEnabled();
+  await focus();
+  await expect(confirm(ids[1])).toBeEnabled({ timeout: 1 });
+
+  // The next entry moves up below the second half of a double click.
+  await confirm(ids[1]).dblclick();
+  await expect(box.getByRole('status')).toHaveText(`Rule ${ids[1]} applies from now on.`);
+  await expect(confirm(ids[2])).toBeEnabled();
+  await expect(box.locator('summary')).toContainText('3 to decide');
+});
+
+/**
+ * Stores a finished build of invented boxes, and what a check found in it. A real one takes several minutes.
+ * With `again` it stores only a second check of that build, which knows what was accepted.
+ */
+function store(project: string, revision: number, model: Buffer, again = ''): string {
   const script = `
 import json, sqlite3, sys, uuid
 from pathlib import Path
-from ves.buildrules.report import CheckedPart, Finding, make_report
+from ves.buildrules.report import Accepted, CheckedPart, Finding, make_report
 from ves.buildrules.rules import public_rules
+from ves.rule_store import RuleStore
 from ves.service import ArtifactStore, ProjectService
-root, project, revision = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+root, project, revision, again = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3]), sys.argv[4]
 files = ArtifactStore(root / "artifacts")
 vehicle = str(ProjectService(root).get_project(uuid.UUID(project)).vehicle_spec.vehicle_id)
 digest = "sha256:" + "0" * 64
@@ -111,12 +162,16 @@ found = {
     "S1": [
         Finding(status="not_met", place="door-front-edge", parts=["body"], value=5.25, limit=3.5, unit="mm", at_mm=(500, 800, 700)),
         Finding(status="met", place="door-rear-edge", parts=["body"], value=3.1, limit=3.5, unit="mm", at_mm=(-500, 800, 700)),
+        Finding(status="not_checked", place="door-top-edge", parts=["body"], value=0.4, limit=3.5, unit="mm", reason="The edge runs over a curved skin"),
     ],
     "S2": [Finding(status="not_checked", reason="The build states no seam")],
     "S6": [Finding(status="met", parts=["body"])],
 }
-report = make_report(vehicle, parts, public_rules(), found)
-build, check = str(uuid.uuid4()), str(uuid.uuid4())
+if again:
+    found["S1"].pop()  # Now every place could be checked.
+accepted = RuleStore(ProjectService(root)).deviations(uuid.UUID(project)).deviations
+report = make_report(vehicle, parts, public_rules(), found, accepted)
+build, check = again or str(uuid.uuid4()), str(uuid.uuid4())
 def job(id, kind, params, report, artifacts, created):
     row = dict(
         id=id, project_id=project, key=id, request="{}", job_type=kind, params=json.dumps(params), inputs="[]",
@@ -128,14 +183,16 @@ def job(id, kind, params, report, artifacts, created):
         db.execute(f"INSERT INTO jobs ({','.join(row)}) VALUES ({','.join('?' * len(row))})", list(row.values()))
 db = sqlite3.connect(root / "projects.sqlite", timeout=20)
 shown = [dict(name=n, title=n.title(), built=True, files={}, result="pass", checks=[], depth_source=None) for n in ("body", "frame")]
-job(build, "vehicle-build", {}, dict(result="pass", parts=shown, checks=[], left_out=[], views=[], files={"glb": "vehicle.glb"}),
-    [("vehicle.glb", files.put(sys.stdin.buffer.read()))], "2026-01-01T00:00:00+00:00")
+if not again:
+    job(build, "vehicle-build", {}, dict(result="pass", parts=shown, checks=[], left_out=[], views=[], files={"glb": "vehicle.glb"}),
+        [("vehicle.glb", files.put(sys.stdin.buffer.read()))], "2026-01-01T00:00:00+00:00")
 job(check, "build-rules-check", {"build_job_id": build},
     dict(build_job_id=build, build_revision=revision, vehicle=vehicle, counts=report.counts(), unreadable=[]),
-    [("rule-report.json", files.put(report.model_dump_json().encode()))], "2026-01-01T00:01:00+00:00")
+    [("rule-report.json", files.put(report.model_dump_json().encode()))], f"2026-01-01T00:0{2 if again else 1}:00+00:00")
 db.close()
+print(build)
 `;
-  execFileSync(python, ['-c', script, data(), project, String(revision)], { cwd: repo, input: model });
+  return String(execFileSync(python, ['-c', script, data(), project, String(revision), again], { cwd: repo, input: model })).trim();
 }
 
 test('a report puts what is not met first, shows its place, and a person accepts it', async ({ page }) => {
@@ -145,14 +202,17 @@ test('a report puts what is not met first, shows its place, and a person accepts
   const project = page.url().split('/').pop()!;
   const at = { translation_mm: [0, 0, 0] as [number, number, number], rotation_xyzw: [0, 0, 0, 1] as [number, number, number, number] };
   const box = (name: string, low: number[], high: number[]) => ({ instance_id: name, parent_id: null, transform: at, name, low, high });
-  store(project, 8, Buffer.from(glb([box('body', [-2000, -800, 300], [2200, 800, 1400]), box('frame', [-1900, -500, 200], [2000, 500, 300])])));
+  const model = Buffer.from(glb([box('body', [-2000, -800, 300], [2200, 800, 1400]), box('frame', [-1900, -500, 200], [2000, 500, 300])]));
+  const build = store(project, 8, model);
 
   await page.getByRole('tab', { name: 'Build' }).click();
   const report = page.getByRole('region', { name: 'Build rules' });
   await expect(report.getByRole('region').first()).toHaveAccessibleName('Not met');
   const broken = report.getByRole('region', { name: 'Not met', exact: true });
   await expect(broken.getByRole('heading')).toHaveText('Not met (1)');
-  await expect(broken).toContainText('Door front edge, body. 1.75 mm too much. Measured: 5.25 mm, limit: 3.5 mm. At 500, 800, 700 mm.');
+  await expect(broken).toContainText('Not met. Door front edge, body. 1.75 mm too much. Measured: 5.25 mm, limit: 3.5 mm. At 500, 800, 700 mm.');
+  await expect(broken).toContainText('Not checked. Door top edge, body. Measured: 0.4 mm, limit: 3.5 mm. The edge runs over a curved skin.');
+  await expect(broken).toContainText('Met. Door rear edge, body. Measured: 3.1 mm, limit: 3.5 mm.');
   // The reason is there without opening the rule.
   const unknown = report.getByRole('region', { name: 'Not checked' });
   await expect(unknown.getByRole('listitem').first().locator('.why')).toHaveText(/^Not checked\. ./);
@@ -183,7 +243,27 @@ test('a report puts what is not met first, shows its place, and a person accepts
   const list = report.getByRole('region', { name: 'Accepted for this vehicle' });
   await expect(list.getByRole('listitem')).toHaveCount(1);
   await expect(list).toContainText('Rule S1. Door front edge, body. Measured: 5.25. Reason: A test panel.');
+
+  // The next check counts it. Once it is withdrawn, the rule is not met again without another check.
+  store(project, 8, model, build);
+  await page.route('**/build-rules/S2?*', (route) => route.abort());
+  await page.reload();
+  await page.getByRole('tab', { name: 'Build' }).click();
+  // Places that could not be read are read again on request.
+  const lostRule = unknown.getByRole('listitem').filter({ hasText: 'S2' }).first();
+  await expect(lostRule).toContainText('Not checked. The reason could not be read.');
+  await page.unroute('**/build-rules/S2?*');
+  await lostRule.locator('summary').click();
+  await lostRule.getByRole('button', { name: 'Try again' }).click();
+  await expect(lostRule).toContainText('The app does not know yet where this is on the car.');
+
+  const fine = report.getByRole('region', { name: 'Not met, but accepted' });
+  await expect(fine.getByRole('heading')).toHaveText('Not met, but accepted (1)');
+  await expect(broken).toHaveCount(0);
   await list.getByRole('button', { name: 'Withdraw for rule S1' }).click();
   await expect(list).toHaveCount(0);
+  await expect(fine).toHaveCount(0);
+  await expect(broken.getByRole('heading')).toHaveText('Not met (1)');
+  await expect(broken).toContainText('It was accepted when this was checked, but is no longer.');
   await expect(broken.getByRole('button', { name: 'Accept for this vehicle at place 1 of rule S1' })).toBeVisible();
 });

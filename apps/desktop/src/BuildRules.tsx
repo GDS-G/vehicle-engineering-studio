@@ -37,12 +37,33 @@ const inWords = (check: Check) =>
   [CHECKS[check.kind!] ?? check.kind, ...limitsOf(check).map(([name, value]) => `${LIMITS[name][0]} ${number(value, 3)} ${LIMITS[name][1]}`.replace(' °', '°'))].join(', ');
 const PERSON = 'A person looks'; // What the studio says for a rule without a check of its own.
 
+/** Buttons rest for a moment when a list has moved, so that a click meant for one entry cannot decide about another. */
+export function useRest(): [boolean, () => void] {
+  const [resting, setResting] = useState(false);
+  const timer = useRef(0);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const rest = useCallback(() => {
+    clearTimeout(timer.current);
+    setResting(true);
+    timer.current = window.setTimeout(() => setResting(false), REST_MS);
+  }, []);
+  return [resting, rest];
+}
+const REST_MS = 700; // Longer than a double click.
+const versions = ({ rules }: Rules) => Object.fromEntries(rules.map(({ rule }) => [rule.rule_id, rule.version]));
+
 export function BuildRules() {
   const [open, setOpen] = useState(false);
+  const opened = useRef(false);
   const [list, setList] = useState<Rules | null>(null);
   const [error, setError] = useState('');
   const [told, setTold] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [resting, rest] = useRest();
+  const busy = sending || resting;
+  /** The version of each rule that the person has seen. Nobody decides about another one before they have read it. */
+  const [read, setRead] = useState<Record<string, number | undefined>>({});
+  const shown = useRef('');
   /** The rule that is being changed as the person read it, or a new one. */
   const [edited, setEdited] = useState<Rule | 'new' | null>(null);
   const [asked, setAsked] = useState<Rule | null>(null);
@@ -55,14 +76,20 @@ export function BuildRules() {
     try {
       const next = await api.buildRules();
       if (request === latest.current) {
-        setList(next);
+        const content = JSON.stringify(next);
+        if (content !== shown.current) {
+          shown.current = content;
+          setList(next);
+          rest();
+        }
+        if (!opened.current) setRead(versions(next));
         setError('');
       }
     } catch (e) {
       // An older service has no rules.
       if (request === latest.current && (e as ApiError).status !== 404) setError(`The build rules could not be loaded. ${(e as ApiError).message}`);
     }
-  }, []);
+  }, [rest]);
   useEffect(() => {
     void load();
     const onFocus = () => void load();
@@ -78,11 +105,13 @@ export function BuildRules() {
     const content = JSON.stringify(what);
     const key = keys.current.get(content) ?? crypto.randomUUID();
     keys.current.set(content, key);
-    setBusy(true);
+    setSending(true);
     setTold('');
     let wrong = '';
     try {
-      setTold(done(await act(key)));
+      const rule = await act(key);
+      setRead((now) => ({ ...now, [rule.rule_id]: rule.version }));
+      setTold(done(rule));
       keys.current.delete(content);
     } catch (e) {
       const { status, code, message } = e as ApiError;
@@ -96,7 +125,8 @@ export function BuildRules() {
     }
     await load();
     setError(wrong);
-    setBusy(false);
+    rest(); // A message can move the list too.
+    setSending(false);
     return !wrong;
   }
   const settle = async ({ rule_id, version = 1 }: Rule, how: 'confirm' | 'withdraw', done: string) => {
@@ -121,6 +151,8 @@ export function BuildRules() {
   const row = ({ rule, local, recorded_at }: RuleEntry) => {
     const proposed = rule.state === 'proposed';
     const changing = edited !== null && edited !== 'new' && edited.rule_id === rule.rule_id;
+    const unread = local && read[rule.rule_id] !== rule.version;
+    const haveRead = () => setRead((now) => ({ ...now, [rule.rule_id]: rule.version }));
     return (
       <li key={rule.rule_id}>
         <b>{rule.rule_id}</b>
@@ -137,7 +169,7 @@ export function BuildRules() {
             {local && `, kept on this computer, version ${rule.version}${recorded_at ? `, ${when(recorded_at)}` : ''}`}.
           </span>
         </div>
-        {local && !changing ? (
+        {local && !changing && !unread ? (
           <span className="actions">
             {proposed && (
               <button className="primary" disabled={busy} onClick={() => void settle(rule, 'confirm', `Rule ${rule.rule_id} applies from now on.`)}>
@@ -155,14 +187,30 @@ export function BuildRules() {
         ) : (
           <span />
         )}
+        {unread && !changing && (
+          <div className="notice" role="group" aria-label={`Rule ${rule.rule_id} is new`}>
+            <p className="warn">{read[rule.rule_id] ? 'This rule has changed since you read it.' : 'This rule is new.'} Read it before you decide.</p>
+            <button disabled={busy} onClick={haveRead}>
+              I have read it<span className="sr">, rule {rule.rule_id}</span>
+            </button>
+          </div>
+        )}
         {changing && edited.version !== rule.version && (
           <div className="notice" role="alert">
             <p className="warn">The rule above is newer than the one you started from. Read it before you save over it.</p>
-            <button onClick={() => setEdited(rule)}>I have read it</button>
+            <button
+              disabled={busy}
+              onClick={() => {
+                haveRead();
+                setEdited(rule);
+              }}
+            >
+              I have read it
+            </button>
           </div>
         )}
         {changing && <RuleForm rule={edited} busy={busy || edited.version !== rule.version} onSave={save} onCancel={() => setEdited(null)} />}
-        {asked?.rule_id === rule.rule_id && asked.version === rule.version && (
+        {asked?.rule_id === rule.rule_id && asked.version === rule.version && !unread && (
           <div className="notice" role="group" aria-label={`${proposed ? 'Reject' : 'Withdraw'} rule ${rule.rule_id}`}>
             <p className="warn">
               {proposed ? `Reject rule ${rule.rule_id}? It leaves this list and is not checked.` : `Withdraw rule ${rule.rule_id}? It is no longer checked or shown. Old reports keep it.`}
@@ -179,7 +227,13 @@ export function BuildRules() {
     );
   };
   return (
-    <details className="rules" onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details
+      className="rules"
+      onToggle={(e) => {
+        opened.current = e.currentTarget.open;
+        setOpen(opened.current);
+      }}
+    >
       <summary>
         Build rules: {list.rules.length - waiting.length}
         {waiting.length > 0 && <span className="badge">{waiting.length} to decide</span>}

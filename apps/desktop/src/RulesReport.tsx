@@ -1,6 +1,7 @@
 // What a finished build does about each build rule. It reports, and never rejects a design.
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, jobBody, type ApiError, type JobData } from './api';
+import { useRest } from './BuildRules';
 import type { Compare } from './BuildPanel';
 import type { AcceptDeviation, BuildRulesReport, Deviation, NumberedFinding, RuleFinding, RuleSummary } from './contracts.gen';
 import type { Shapes } from './exported';
@@ -11,6 +12,8 @@ import type { ProjectState } from './useProject';
 
 const CHECK = 'build-rules-check';
 const LISTED = 200;
+const ALL = 6000; // As many places as a rule can have in a report.
+const STATUS = { met: 'Met', not_met: 'Not met', not_checked: 'Not checked' } as const;
 const AROUND_MM = 150; // How much of the vehicle a mark shows around a place.
 const MARKS = 1_000_000; // Above the numbers that the quality concerns use for their marks.
 const active = (job: JobData) => job.status === 'queued' || job.status === 'running';
@@ -92,7 +95,7 @@ export function RulesReport({ state, built, jobs, reload, shapes, compare }: {
       <h4>Build rules</h4>
       <div className="build-head">
         {running ? (
-          <span role="status">{last.status === 'queued' ? 'Waiting to check' : progressOf(last)}</span>
+          <span role="status">{last.status === 'queued' ? 'Waiting to check' : progressOf(last, 'Checking')}</span>
         ) : (
           <button disabled={busy || !available?.yes} onClick={() => void start()}>
             {done ? 'Check again' : 'Check the build rules'}
@@ -112,10 +115,16 @@ function Report({ job, projectId, shapes, compare }: { job: JobData; projectId: 
   const [report, setReport] = useState<BuildRulesReport | null>(null);
   const [deviations, setDeviations] = useState<Deviation[]>([]);
   const [unreadable, setUnreadable] = useState<string[]>([]);
+  /** Which accepted deviations the report counted, by rule. */
+  const [counted, setCounted] = useState<Record<string, string[]>>({});
   const [error, setError] = useState('');
+  const [resting, rest] = useRest();
   const load = useCallback(async () => {
     try {
       const [next, accepted] = await Promise.all([api.rulesReport(job.job_id), api.deviations(projectId)]);
+      const some = next.rules.filter((r) => r.accepted > 0);
+      const found = await Promise.all(some.map((r) => api.ruleFindings(job.job_id, r.rule_id, ALL)));
+      setCounted(Object.fromEntries(some.map((r, i) => [r.rule_id, found[i].findings.flatMap(({ finding }) => finding.accepted?.deviation_id ?? [])])));
       setReport(next);
       setDeviations(accepted.deviations);
       setUnreadable(accepted.unreadable);
@@ -123,7 +132,8 @@ function Report({ job, projectId, shapes, compare }: { job: JobData; projectId: 
     } catch (e) {
       setError(`The report could not be read. ${message(e)}`);
     }
-  }, [job.job_id, projectId]);
+    rest();
+  }, [job.job_id, projectId, rest]);
   useEffect(() => void load(), [load]);
   if (error && !report) {
     return (
@@ -136,7 +146,10 @@ function Report({ job, projectId, shapes, compare }: { job: JobData; projectId: 
     );
   }
   if (!report) return <p className="muted">Reading the report</p>;
-  const settled = (r: RuleSummary) => r.status === 'not_met' && r.accepted === r.not_met && r.not_checked === 0;
+  const inForce = deviations.filter((d) => d.state === 'active');
+  const holds = (id: string) => inForce.some((d) => d.deviation_id === id);
+  const settled = (r: RuleSummary) =>
+    r.status === 'not_met' && r.accepted === r.not_met && r.not_checked === 0 && (counted[r.rule_id] ?? []).every(holds);
   const groups: [string, RuleSummary[]][] = [
     ['Not met', report.rules.filter((r) => r.status === 'not_met' && !settled(r))],
     ['Not checked', report.rules.filter((r) => r.status === 'not_checked')],
@@ -144,7 +157,6 @@ function Report({ job, projectId, shapes, compare }: { job: JobData; projectId: 
     ['Met', report.rules.filter((r) => r.status === 'met')],
   ];
   const waiting = deviations.filter((d) => d.state === 'proposed');
-  const inForce = deviations.filter((d) => d.state === 'active');
   const lost = [...new Set([...report.unreadable, ...unreadable])];
   return (
     <>
@@ -154,7 +166,7 @@ function Report({ job, projectId, shapes, compare }: { job: JobData; projectId: 
       </p>
       {error && <p className="form-error" role="alert">{error}</p>}
       {lost.length > 0 && <p className="warn">Cannot be read, and not used: {lost.join(', ')}.</p>}
-      {waiting.length > 0 && <Accepted name="An AI proposes to accept" list={waiting} projectId={projectId} reload={load} />}
+      {waiting.length > 0 && <Accepted name="An AI proposes to accept" list={waiting} projectId={projectId} resting={resting} reload={load} />}
       {groups.map(
         ([name, some], group) =>
           some.length > 0 && (
@@ -176,7 +188,7 @@ function Report({ job, projectId, shapes, compare }: { job: JobData; projectId: 
             </section>
           ),
       )}
-      {inForce.length > 0 && <Accepted name="Accepted for this vehicle" list={inForce} projectId={projectId} reload={load} />}
+      {inForce.length > 0 && <Accepted name="Accepted for this vehicle" list={inForce} projectId={projectId} resting={resting} reload={load} />}
     </>
   );
 }
@@ -222,18 +234,27 @@ function RuleLine({ job, rule, projectId, shapes, compare, deviations, first, ma
             {rule.limits_basis === 'proposed' && ', limits only proposed'}
           </span>
           {!open && reasons.length > 0 && <span className="why">Not checked. {reasons.map(reasonOf).join(' ')}</span>}
+          {!open && why && error && <span className="why">Not checked. The reason could not be read.</span>}
         </summary>
-        {error && <p className="form-error">The places could not be read. {error}</p>}
+        {error && (
+          <p className="form-error" role="alert">
+            The places could not be read. {error}{' '}
+            <button className="link" onClick={() => setError('')}>
+              Try again
+            </button>
+          </p>
+        )}
         <ul className="findings">
           {found?.findings.map(({ number: n, finding: f }) => {
             const box = f.at_mm ? [...f.at_mm.map((v) => v - AROUND_MM), ...f.at_mm.map((v) => v + AROUND_MM)] : null;
             const part = f.parts?.find((name) => shapes?.has(name)) ?? null;
             const own = deviations.find((d) => d.state !== 'withdrawn' && isAbout(d, rule, f));
             const words = whereOf(f);
+            const holds = deviations.some((d) => d.deviation_id === f.accepted?.deviation_id && d.state === 'active');
             return (
               <li key={n}>
                 <span>
-                  {words && <b>{words}. </b>}
+                  {STATUS[f.status]}. {words && <b>{words}. </b>}
                   {sizeOf(f)} {f.reason && `${reasonOf(f.reason)} `}
                   {f.at_mm && <span className="muted">At {vector(f.at_mm, 0)} mm. </span>}
                   {f.spacing_mm != null && <span className="muted">Holes smaller than {number(f.spacing_mm)} mm can be missed. </span>}
@@ -249,7 +270,7 @@ function RuleLine({ job, rule, projectId, shapes, compare, deviations, first, ma
                   </button>
                 )}
                 {f.status === 'not_met' &&
-                  (f.accepted ? (
+                  (f.accepted && holds ? (
                     <span className="muted">Accepted: {f.accepted.reason.replace(/\.?$/, '.')}</span>
                   ) : own?.state === 'active' ? (
                     <span className="muted">Accepted: {own.reason.replace(/\.?$/, '.')} The next check counts it.</span>
@@ -262,6 +283,7 @@ function RuleLine({ job, rule, projectId, shapes, compare, deviations, first, ma
                       </button>
                     )
                   ))}
+                {f.accepted && !holds && !own && <span className="muted">It was accepted when this was checked, but is no longer. </span>}
                 {asked === n && !own && (
                   <Accept
                     projectId={projectId}
@@ -338,15 +360,25 @@ function Accept({ projectId, finding, onDone, onCancel }: {
   );
 }
 
-function Accepted({ name, list, projectId, reload }: { name: string; list: Deviation[]; projectId: string; reload: () => Promise<void> }) {
-  const [busy, setBusy] = useState(false);
+function Accepted({ name, list, projectId, resting, reload }: {
+  name: string;
+  list: Deviation[];
+  projectId: string;
+  /** The entries have just moved. */
+  resting: boolean;
+  reload: () => Promise<void>;
+}) {
+  const [sending, setSending] = useState(false);
+  const busy = sending || resting;
+  /** The versions as the person first saw them. Nobody decides about another one before they have read it. */
+  const [read, setRead] = useState(() => Object.fromEntries(list.map((d) => [d.deviation_id, d.version])));
   const [error, setError] = useState('');
   const keys = useRef(new Map<string, string>());
   async function settle({ deviation_id, version = 1 }: Deviation, to: 'active' | 'withdrawn') {
     const content = [deviation_id, version, to].join();
     const key = keys.current.get(content) ?? crypto.randomUUID();
     keys.current.set(content, key);
-    setBusy(true);
+    setSending(true);
     setError('');
     try {
       await api.settleDeviation(projectId, deviation_id, { expected_version: version, idempotency_key: key, state: to });
@@ -354,8 +386,9 @@ function Accepted({ name, list, projectId, reload }: { name: string; list: Devia
       setError((e as ApiError).code === 'stale_version' ? 'This entry has changed meanwhile. Read it again, then decide.' : `It was not saved. ${message(e)}`);
     }
     await reload();
-    setBusy(false);
+    setSending(false);
   }
+  const unread = (d: Deviation) => d.state === 'proposed' && read[d.deviation_id] !== d.version;
   return (
     <section aria-label={name} className="build-more">
       <h5>
@@ -374,15 +407,25 @@ function Accepted({ name, list, projectId, reload }: { name: string; list: Devia
               {d.words && `${d.words.replace(/\.?$/, '.')} `}
               Reason: {d.reason.replace(/\.?$/, '.')} <span className="muted">{d.decided_by === 'owner' ? 'Decided by the owner' : 'Decided by the team'}, {d.on}.</span>
             </span>
-            {d.state === 'proposed' && (
+            {unread(d) && (
+              <>
+                <span className="warn">{read[d.deviation_id] ? 'This has changed since you read it.' : 'This is new.'} Read it before you decide.</span>
+                <button disabled={busy} onClick={() => setRead((now) => ({ ...now, [d.deviation_id]: d.version }))}>
+                  I have read it<span className="sr">, for rule {d.rule_id}</span>
+                </button>
+              </>
+            )}
+            {d.state === 'proposed' && !unread(d) && (
               <button disabled={busy} onClick={() => void settle(d, 'active')}>
                 Confirm<span className="sr"> for rule {d.rule_id}</span>
               </button>
             )}
-            <button disabled={busy} onClick={() => void settle(d, 'withdrawn')}>
-              {d.state === 'proposed' ? 'Reject' : 'Withdraw'}
-              <span className="sr"> for rule {d.rule_id}</span>
-            </button>
+            {!unread(d) && (
+              <button disabled={busy} onClick={() => void settle(d, 'withdrawn')}>
+                {d.state === 'proposed' ? 'Reject' : 'Withdraw'}
+                <span className="sr"> for rule {d.rule_id}</span>
+              </button>
+            )}
           </li>
         ))}
       </ul>

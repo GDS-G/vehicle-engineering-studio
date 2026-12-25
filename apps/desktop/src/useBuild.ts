@@ -175,11 +175,11 @@ export function readReport(value: unknown): Report {
 }
 
 /** What a running build does now. Its steps differ in length, so this is no share of the time. */
-export function progressOf(job: JobData): string {
+export function progressOf(job: JobData, otherwise = 'Building'): string {
   const { done, total, step } = record((job as { progress?: unknown }).progress);
   const [is, all] = [count(done), count(total)];
   const steps = is !== null && all !== null && all > 0 ? `${is} of ${all} steps done` : null;
-  return [text(step) ?? 'Building', steps].filter(Boolean).join(', ');
+  return [text(step) ?? otherwise, steps].filter(Boolean).join(', ');
 }
 
 /** The result of one part, which its own checks can only make worse. */
