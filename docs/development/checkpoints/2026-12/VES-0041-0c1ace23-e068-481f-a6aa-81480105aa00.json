@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0041",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "Merged into the integration branch: PR 229 (introduction and shorter answers for an AI client), 228 and 234 (build rules in the window, missing parts on top), 219, 222, 232 and 233 (faster rule check, smooth curves, places for the rules, every bad face), 218 and 225 (recesses, pressed sheets, islands), 231 (straight-on renders), 221, 226 and 230 (review reports).",
+    "Tooling: register hand-over of the contract files to VES-0038, new files of VES-0036, README corrected.",
+    "Known limit, already in main: rule S5 can say met for parts that overlap (finding S5-1)."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base d9cd118f805fa147e6c3bfe2f28fb58665a4e9ea",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "Rule S5 (no shared volume) can say met although parts overlap, when the kernel returns an empty intersection without an error. The fix is a pull request of its own; until then its met is no proof."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "0c1ace23-e068-481f-a6aa-81480105aa00",
+  "timestamp_utc": "2026-12-25T02:54:37.071579+00:00",
+  "branch": "claude/tooling/integration",
+  "source_sha": "42ecdc63aedabd19b73997803adce43fcaa49d0f",
+  "base_sha": "2bc5c9b75e1e78038cf967be3f79410b0c631c12",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
