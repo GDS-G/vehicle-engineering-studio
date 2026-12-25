@@ -15,6 +15,7 @@ from .report import MOST_PARTS, NEAR_MM
 from .subject import STEP_FILES
 
 MOST_SHOWN = 20  # Wrong faces of one part, each as a finding of its own.
+TOUCH_MM = 0.05  # Parts this near touch.
 BESIDE = 0.05  # Lines this far beside one that met nothing have to meet nothing either.
 LONGEST = 20_000  # Lines for one place. Beyond that they stand further apart, and it says so.
 FAR = 1e5
@@ -493,6 +494,67 @@ def stretch(gaps: list[tuple], run: list[int], way: int) -> dict:
         if before >= length / 2:
             break
     return {"value": value, "at_mm": at, "middle_mm": gaps[i][1], "length_mm": length}
+
+
+JOINT_STEP, JOINT_REACH = 10.0, 10.0  # Between two places on a joint, and how far a part may lie.
+
+
+def nearest(shape, point) -> tuple[float, tuple[float, float, float]] | None:
+    """How far a part is from a point, and its nearest place. 0 if the point lies in the metal."""
+    from build123d import Vertex
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+
+    asked = BRepExtrema_DistShapeShape(Vertex(*point).wrapped, shape.wrapped)
+    if not asked.IsDone() or not asked.NbSolution():
+        return None
+    at = asked.PointOnShape2(1)
+    return asked.Value(), (at.X(), at.Y(), at.Z())
+
+
+@_of_places
+def joint_width(parts: Parts, check: dict, place: dict) -> list[dict]:
+    """The gap between two parts along a stated line. Parts that touch have none."""
+    one, other = (parts.shapes[name] for name in place["parts"])
+    points = place["points"]
+    ends = [0.0, *itertools.accumulate(math.dist(a, b) for a, b in itertools.pairwise(points))]
+    count = max(1, math.ceil(ends[-1] / JOINT_STEP))
+    step, gaps, i = ends[-1] / count, [], 0
+    for k in range(count + 1):
+        way = min(k * step, ends[-1])
+        while i < len(points) - 2 and ends[i + 1] < way:
+            i += 1
+        share = (way - ends[i]) / (ends[i + 1] - ends[i])
+        at = tuple(a + share * (b - a) for a, b in zip(points[i], points[i + 1], strict=True))
+        # The line need not lie on the parts, so the gap is taken between the parts themselves.
+        beside = [nearest(shape, at) for shape in (one, other)]
+        gap = None
+        if None not in beside and max(far for far, _ in beside) <= JOINT_REACH:
+            across = nearest(other, beside[0][1]), nearest(one, beside[1][1])
+            gap = min((far for far, _ in filter(None, across)), default=None)
+        gaps.append((gap, at, step if 0 < k < count else step / 2))
+    found, known = [], [g for g in gaps if g[0] is not None]
+    if missing := len(gaps) - len(known):
+        at = next(g[1] for g in gaps if g[0] is None)
+        reason = f"At {missing} of {len(gaps)} places the two parts do not lie beside the line"
+        found.append({"status": "not_checked", "reason": reason, "at_mm": at})
+    if check["may_touch"]:
+        known = [g for g in known if g[0] > TOUCH_MM] or [(0.0, *g[1:]) for g in known[:1]]
+    for way in (-1, 1) if known else ():
+        limit = check["gap_mm"] + way * check["tolerance_mm"]
+        common = {"unit": "mm", "limit": limit, "worse": "higher" if way > 0 else "lower"}
+        common["spacing_mm"] = step
+
+        def wrong(gap, way=way, limit=limit) -> bool:
+            touching = check["may_touch"] and gap is not None and gap <= TOUCH_MM
+            return gap is not None and not touching and way * (gap - limit) > 0
+
+        # The last entry keeps the two ends of the line apart.
+        runs = stretches([*(wrong(g[0]) for g in gaps), False])
+        faults = [common | stretch(gaps, run, way) | {"status": "not_met"} for run in runs]
+        worst = max(known, key=lambda g: way * g[0])
+        met = common | {"status": "met", "value": worst[0], "at_mm": worst[1]}
+        found += sorted(faults, key=lambda f: -way * f["value"]) or [met]
+    return found
 
 
 def worst_by_place(faults: list) -> list:
