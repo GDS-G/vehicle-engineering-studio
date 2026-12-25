@@ -18,8 +18,9 @@ from pydantic import ValidationError
 
 from ves.generators.measure import run_worker
 
-from .book import Book, accepted, present
+from .book import ONE_PART, Book, accepted, present
 from .report import CheckedPart, Finding, RuleReport, make_report
+from .rules import Rule, counting, takes_place
 from .subject import Subject
 
 TIMEOUT_S = 1800.0
@@ -72,23 +73,38 @@ def check_build(
     for part in subject.missing:
         wrong[part.name] = f"It was planned but is not in the build: {part.reason}"
     planned = [*subject.parts, *subject.missing]
+    role_of = {p.name: p.role for p in planned}
+    # One that is replaced for all parts has no result. The rule that counts instead names it.
+    every = rules
+    rules = [r for r in every if not any(takes_place(o, r) and not o.parts for o in every)]
     findings: dict[str, list[Finding]] = {}
     asked = []
-    for rule in rules:
+    for rule in list(rules):
         if rule.check is None or rule.check.kind not in READY:
             continue
-        roles = {p.name for p in planned if not rule.parts or p.role in rule.parts}
         kind = PLACES.get(rule.check.kind)
+        names = {p.name for p in planned if not rule.parts or p.role in rule.parts}
         places = [p for p in subject.places if p.kind == kind]
+        if rule.check.kind in ONE_PART:
+            # The first part of a place is the one it is about, such as the door in its opening.
+            places = [p for p in places if p.parts[0] in names]
+            left = {n for n in names if not _replaced(every, rule, role_of[n])}
+            still = [p for p in places if p.parts[0] in left]
+            if (places and not still) or (not kind and names and not left):
+                rules.remove(rule)  # Others count for everything that there is.
+                continue
+            names, places = left, still
         if kind and not places:
             reason = f"The build states no {kind}"
+            if rule.parts:
+                reason += f" of: {', '.join(rule.parts)}"
             findings[rule.rule_id] = [Finding(status="not_checked", reason=reason)]
             continue
         asked.append(
             {
                 "rule_id": rule.rule_id,
                 "check": rule.check.model_dump(mode="json"),
-                "parts": sorted(roles),
+                "parts": sorted(names),
                 "places": [p.model_dump(mode="json") for p in places],
             }
         )
@@ -120,6 +136,15 @@ def check_build(
         accepted(book, subject.vehicle),
         subject.missing,
     )
+
+
+def _replaced(rules: list[Rule], rule: Rule, role: str) -> bool:
+    """Whether another rule counts instead of this one for a part with this role."""
+    asked = rule.replaces.rule_id if rule.replaces else rule.rule_id
+    public = next((r for r in rules if r.rule_id == asked), None)
+    if public is None or not (rule is public or takes_place(rule, public)):
+        return False
+    return counting(rules, asked, role).rule_id != rule.rule_id
 
 
 def read(found: list[dict]) -> list[Finding]:

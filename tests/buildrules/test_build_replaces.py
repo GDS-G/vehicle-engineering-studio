@@ -1,0 +1,130 @@
+"""A rule of the data folder that counts instead of a public one."""
+
+import importlib.util
+
+import pytest
+
+from ves.buildrules import book as books
+from ves.buildrules.book import Book, RuleError, StaleRule, present
+from ves.buildrules.rules import Replaces, Rule, counting, public_rules
+
+S1 = next(r for r in public_rules() if r.rule_id == "S1")
+WIDTH = {"kind": "seam_width", "gap_mm": 4, "tolerance_mm": 0.5}
+DOOR = {
+    "decided_by": "owner",
+    "text": "The gap around a front door is 4 mm.",
+    "parts": ["front-door"],
+    "check": WIDTH,
+    "limits_basis": "decided",
+    "replaces": {"rule_id": "S1", "version": S1.version},
+}
+
+
+def gap(book, role):
+    return counting(present(book), "S1", role).check.gap_mm
+
+
+def test_the_confirmed_value_counts_for_its_parts_only():
+    book, _ = books.add_rule(Book(), "ai", **DOOR)
+    assert gap(book, "front-door") == 3  # A proposed rule replaces nothing.
+    book, _ = books.confirm_rule(book, "person", "L1", 1)
+    assert (gap(book, "front-door"), gap(book, "hood")) == (4, 3)
+    wide = DOOR | {"parts": [], "check": WIDTH | {"gap_mm": 5}}
+    book, _ = books.add_rule(book, "person", **wide)
+    assert (gap(book, "front-door"), gap(book, "hood")) == (4, 5)
+    book, _ = books.withdraw_rule(book, "person", "L1")
+    assert gap(book, "front-door") == 5
+    book, _ = books.withdraw_rule(book, "person", "L2")
+    assert (gap(book, "front-door"), gap(book, "hood")) == (3, 3)
+
+
+def test_a_replacement_never_switches_a_check_off():
+    for change, message in (
+        ({"check": {"kind": "valid_solid"}}, "same kind"),
+        ({"check": None, "limits_basis": None, "unchecked": "By eye."}, "same kind"),
+        ({"replaces": {"rule_id": "S99", "version": 1}}, "no public rule"),
+        (
+            {"replaces": {"rule_id": "S5", "version": 1}, "check": {"kind": "no_shared_volume"}},
+            "several parts",
+        ),
+    ):
+        with pytest.raises(RuleError, match=message):
+            books.add_rule(Book(), "person", **(DOOR | change))
+    for change in ({"replaces": {"rule_id": "L2", "version": 1}}, {"rule_id": "S1"}):
+        with pytest.raises(ValueError, match="only a public one"):
+            Rule(**({"rule_id": "L1"} | DOOR | change))
+
+
+def test_two_rules_cannot_count_for_the_same_parts():
+    book, _ = books.add_rule(Book(), "person", **DOOR)
+    both = DOOR | {"parts": ["rear-door", "front-door"]}
+    with pytest.raises(StaleRule, match="L1 replaces S1"):
+        books.add_rule(book, "person", **both)
+    book, _ = books.add_rule(book, "ai", **both)
+    with pytest.raises(StaleRule, match="L1 replaces S1"):
+        books.confirm_rule(book, "person", "L2", 1)
+    book, _ = books.add_rule(book, "person", **(DOOR | {"parts": ["rear-door"]}))
+    with pytest.raises(StaleRule, match="L1 replaces S1"):
+        books.change_rule(book, "person", "L3", parts=["front-door"])
+
+
+def test_a_public_rule_that_changed_since_has_to_be_read_again(monkeypatch):
+    book, _ = books.add_rule(Book(), "ai", **DOOR)
+    newer = [r.model_copy(update={"version": r.version + 1}) for r in public_rules()]
+    monkeypatch.setattr(books, "public_rules", lambda: newer)
+    with pytest.raises(StaleRule, match="S1 has changed"):
+        books.confirm_rule(book, "person", "L1", 1)
+
+
+@pytest.mark.cad
+@pytest.mark.skipif(
+    importlib.util.find_spec("build123d") is None, reason="Optional CAD extra absent"
+)
+def test_each_seam_is_measured_against_the_rule_that_counts(tmp_path):
+    from build123d import Pos
+    from test_build_checks import subject
+    from test_build_lines import SEAM, SKIN, lid_in_plate
+
+    from ves.buildrules.check import check_build
+
+    def seams(rules, roles=("front-door", "hood")):
+        """Two panels, each with a gap of 4 mm; the second lies a metre further along X."""
+        shapes, places = {}, []
+        for i, role in enumerate(roles):
+            made = lid_in_plate(gap=4)
+            shapes[f"p{i}"] = (role, Pos(1000 * i, 0, 0) * made["lid"])
+            shapes[f"around{i}"] = ("body", Pos(1000 * i, 0, 0) * made["plate"])
+            skin = dict(SKIN)
+            for end in ("minimum_mm", "maximum_mm"):
+                skin[end] = (SKIN[end][0] + 1000 * i, *SKIN[end][1:])
+            change = {"name": f"seam{i}", "parts": [f"p{i}", f"around{i}"], "skin": skin}
+            places.append(type(SEAM)(**(SEAM.model_dump() | change)))
+        book = Book()
+        for rule in rules:
+            book, _ = books.add_rule(book, "person", **rule)
+        report = check_build(subject(tmp_path, shapes, places), tmp_path, book)
+        found = {r.rule_id: r for r in report.results}
+        return {
+            name: (found[name].status, {f.place for f in found[name].findings})
+            for name in ("S1", "L1", "L2")
+            if name in found
+        }, found
+
+    both = {"seam0", "seam1"}
+    assert seams([])[0] == {"S1": ("not_met", both)}
+    said, found = seams([DOOR])
+    assert said == {"S1": ("not_met", {"seam1"}), "L1": ("met", {"seam0"})}
+    assert (found["L1"].replaces, found["S1"].replaces) == (
+        Replaces(rule_id="S1", version=S1.version),
+        None,
+    )
+    assert seams([DOOR], ["front-door"])[0] == {"L1": ("met", {"seam0"})}
+    everywhere = DOOR | {"parts": []}
+    assert seams([everywhere])[0] == {"L1": ("met", both)}
+    narrow = DOOR | {"check": WIDTH | {"gap_mm": 2}}
+    assert seams([everywhere, narrow])[0] == {
+        "L1": ("met", {"seam1"}),
+        "L2": ("not_met", {"seam0"}),
+    }
+    beside = {k: v for k, v in DOOR.items() if k != "replaces"}
+    assert seams([beside])[0] == {"S1": ("not_met", both), "L1": ("met", {"seam0"})}

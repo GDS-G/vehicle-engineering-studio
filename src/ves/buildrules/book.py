@@ -19,15 +19,22 @@ from pydantic import Field, ValidationError, model_validator
 
 from ves.assembly import Contract, Digest, Finite, Reason, Slug, Text, Vec3
 
-from .rules import LOCAL, Decider, Rule, RuleId, Version, order, public_rules
+from .rules import LOCAL, Decider, Rule, RuleId, Version, order, public_rules, takes_place
 
 FILE = "build-rules.json"
 LARGEST = 4 * 1024 * 1024
 Who = Literal["person", "ai"]
+# Checks that look at one part at a time. The others look at several together, such as at each
+# pair, and what lies between the parts of two rules would be left out.
+ONE_PART = {"seam_width", "smooth_edge", "valid_solid"}
 
 
 class RuleError(ValueError):
     """Its message is for a person."""
+
+
+class StaleRule(RuleError):
+    """What a rule would replace has changed since, or another rule replaces it already."""
 
 
 class Deviation(Contract):
@@ -122,6 +129,28 @@ def _local(book: Book, rule_id: str) -> Rule:
     return found[-1]
 
 
+def _can_replace(book: Book, rule: Rule) -> None:
+    """Refuses what would switch a check off, or leave open which of two rules counts."""
+    if rule.replaces is None:
+        return
+    public = next((r for r in public_rules() if r.rule_id == rule.replaces.rule_id), None)
+    if public is None or public.state != "active":
+        raise RuleError(f"There is no public rule {rule.replaces.rule_id} that applies")
+    if public.version != rule.replaces.version:
+        raise StaleRule(f"{public.rule_id} has changed. Read version {public.version} first")
+    if not takes_place(rule.model_copy(update={"state": "active"}), public):
+        raise RuleError(f"A rule instead of {public.rule_id} needs the same kind of check")
+    if rule.parts and public.check and public.check.kind not in ONE_PART:
+        raise RuleError(f"{public.rule_id} looks at several parts together. Replace it for all")
+    if rule.state != "active":
+        return
+    for other in present(book):
+        if other.rule_id == rule.rule_id or not takes_place(other, public):
+            continue
+        if set(other.parts) & set(rule.parts) or not (other.parts or rule.parts):
+            raise StaleRule(f"{other.rule_id} replaces {public.rule_id} for the same parts already")
+
+
 def add_rule(book: Book, by: Who, *, first_free: int = 1, **fields) -> tuple[Book, Rule]:
     """A new rule with the next free ID, at least `first_free`, as when some could not be read.
 
@@ -130,6 +159,7 @@ def add_rule(book: Book, by: Who, *, first_free: int = 1, **fields) -> tuple[Boo
     number = max((first_free, *(int(r.rule_id[1:]) + 1 for r in book.rules)))
     state = "active" if by == "person" else "proposed"
     rule = Rule(**fields, rule_id=f"{LOCAL}{number}", state=state)
+    _can_replace(book, rule)
     return _with_rule(book, rule), rule
 
 
@@ -146,6 +176,7 @@ def change_rule(book: Book, by: Who, rule_id: str, **fields) -> tuple[Book, Rule
     rule = Rule(**(old.model_dump() | fields | {"version": old.version + 1}))
     if old.check and (rule.check is None or rule.check.kind != old.check.kind):
         raise RuleError(f"{rule_id} keeps its kind of check. Add a new rule instead")
+    _can_replace(book, rule)
     return _with_rule(book, rule), rule
 
 
@@ -163,6 +194,7 @@ def confirm_rule(book: Book, by: Who, rule_id: str, version: int) -> tuple[Book,
     if old.state != "proposed":
         raise RuleError(f"{rule_id} is not proposed")
     rule = old.model_copy(update={"state": "active", "version": old.version + 1})
+    _can_replace(book, rule)
     return _with_rule(book, rule), rule
 
 

@@ -14,7 +14,7 @@ from pydantic import Field, model_validator
 from ves.assembly import Contract, Digest, Finite, Slug, Text, Vec3
 
 from .book import Deviation, in_force
-from .rules import Rule, RuleId, Version
+from .rules import Replaces, Rule, RuleId, Version
 from .subject import MissingPart
 
 Status = Literal["met", "not_met", "not_checked"]
@@ -73,6 +73,7 @@ class RuleResult(Contract):
     rule_id: RuleId
     version: Version
     text: Text
+    replaces: Replaces | None = None  # The public rule that it counts instead of.
     proposed: bool  # Nobody has confirmed the rule yet.
     limits_basis: Literal["decided", "proposed"] | None
     status: Status
@@ -170,6 +171,7 @@ def judged(
         rule_id=rule.rule_id,
         version=rule.version,
         text=rule.text,
+        replaces=rule.replaces if rule.state == "active" else None,
         proposed=rule.state == "proposed",
         limits_basis=rule.limits_basis,
         status=overall(done),
