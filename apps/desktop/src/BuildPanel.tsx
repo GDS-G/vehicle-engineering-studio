@@ -298,6 +298,18 @@ function BuildResult({ state, jobs, reload, outlines, compare, job, build, selec
         </section>
       )}
       <Items lists={report.lists} shortened={report.shortened} names={['missing', 'left_out']} onField={onField} />
+      {report.notFollowed.length > 0 && (
+        <section aria-label="Rules that this build did not follow" className="build-more">
+          <h4>Rules that this build did not follow</h4>
+          <ul>
+            {report.notFollowed.map(({ rule, reason }) => (
+              <li key={rule}>
+                <b>{rule}</b>: {reason ?? 'The build gives no reason.'}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <Concerns concerns={report.concerns} build={shown ? build : null} compare={compare} onField={onField} />
       <Shortened by={report.shortened.concerns} what="quality concerns" />
       <FromAi key={`ai ${job.job_id}`} jobId={job.job_id} build={shown ? build : null} compare={compare} onField={onField} />

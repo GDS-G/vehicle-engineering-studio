@@ -35,6 +35,11 @@ test('only a job stopped by its time limit is offered a longer one, up to an hou
 });
 
 describe('the report of a build', () => {
+  it('names the rules that a build did not follow', () => {
+    const given = [{ rule_id: 'B8', version: 1, reason: 'No ribs yet' }, { rule_id: 'B9' }, { reason: 'No rule' }, null];
+    expect(readReport({ rules_not_followed: given }).notFollowed).toEqual([{ rule: 'B8', reason: 'No ribs yet' }, { rule: 'B9', reason: null }]);
+    expect(readReport({}).notFollowed).toEqual([]);
+  });
   const job = (checks?: string, names: string[] = []) =>
     ({ checks, artifacts: names.map((name) => ({ name })) }) as unknown as JobData;
 

@@ -61,7 +61,7 @@ export type Concern = {
 export const SIDES = ['side', 'plan', 'front', 'rear'] as const;
 const LISTS = ['missing', 'conflicts', 'left_out', 'assumptions', 'changed'] as const;
 export type Lists = Record<(typeof LISTS)[number], Item[]>;
-export type Report = { result: Result | null; parts: BuiltPart[]; checks: Check[]; lists: Lists; shortened: Record<string, number>; concerns: Concern[]; views: ViewMatch[]; files: Record<string, string> };
+export type Report = { result: Result | null; parts: BuiltPart[]; checks: Check[]; lists: Lists; shortened: Record<string, number>; concerns: Concern[]; views: ViewMatch[]; files: Record<string, string>; notFollowed: { rule: string; reason: string | null }[] };
 
 // The report comes from a generator with its own version, so nothing in it is taken for granted.
 type Loose = Record<string, unknown>;
@@ -169,6 +169,10 @@ export function readReport(value: unknown): Report {
       const name = text(view);
       const [average, largest, share, all, not] = [average_mm, largest_mm, overlap, places, not_measured].map(count);
       return name === null ? [] : { view: name, outline: text(outline), average, largest, overlap: share, places: all, notMeasured: not };
+    }),
+    notFollowed: list(report.rules_not_followed).flatMap((each) => {
+      const { rule_id, reason } = record(each);
+      return text(rule_id) ? [{ rule: text(rule_id)!, reason: text(reason) }] : [];
     }),
     files: Object.fromEntries(Object.entries(record(report.files)).filter(([, name]) => text(name))) as Record<string, string>,
   };

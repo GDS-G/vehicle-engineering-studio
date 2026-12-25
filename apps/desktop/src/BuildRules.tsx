@@ -1,7 +1,7 @@
 // How vehicles are built: the public rules and those of this computer. A person decides about each proposal of an AI.
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, type ApiError } from './api';
-import type { BuildRules as Rules, Rule, RuleEntry } from './contracts.gen';
+import type { BuildRules as Rules, ProjectSummary, Rule, RuleEntry } from './contracts.gen';
 import { checkInWords, LIMITS, limitsOf, parseMm, when } from './model';
 
 type Check = NonNullable<Rule['check']>;
@@ -23,6 +23,15 @@ const REST_MS = 700; // Longer than a double click.
 /** The public rule that a rule takes the place of, for its own parts, and the version of it that was read. */
 const replacesOf = (rule: Rule) => (rule as Rule & { replaces?: { rule_id: string; version: number } | null }).replaces ?? null;
 const forParts = (rule: Rule) => (rule.parts?.length ? `for ${rule.parts.join(', ')}` : 'for all parts');
+/** The projects with the vehicle of a rule. null: the rule is for every vehicle. undefined: the service knows no such rules. */
+type Owned = RuleEntry & { projects?: { project_id: string; name: string }[] | null };
+const projectsOf = (entry: RuleEntry) => (entry as Owned).projects;
+const names = (some: { name: string }[]) => `${some.length === 1 ? 'project' : 'projects'} ${some.map((p) => `“${p.name}”`).join(' and ')}`;
+/** The vehicles that a rule counts for. */
+const vehiclesOf = (entry: RuleEntry) => {
+  const some = projectsOf(entry);
+  return !some ? 'all vehicles' : some.length ? `only the vehicle of ${names(some)}` : 'only one vehicle, which no project has any more';
+};
 const versions = ({ rules }: Rules) => Object.fromEntries(rules.map(({ rule }) => [rule.rule_id, rule.version]));
 
 export function BuildRules() {
@@ -119,12 +128,12 @@ export function BuildRules() {
       true,
     );
   };
-  async function save(next: Written) {
+  async function save(next: Written, onlyProject: string | null) {
     const old = edited;
     if (!old) return;
     const fields = { check: null, ...next, parts: old === 'new' ? [] : old.parts, ...(old !== 'new' && replacesOf(old) && { replaces: replacesOf(old) }) };
     const saved = await (old === 'new'
-      ? send(['new', fields], (idempotency_key) => api.addRule({ ...fields, idempotency_key }), (rule) => `Added rule ${rule.rule_id}.`)
+      ? send(['new', fields, onlyProject], (idempotency_key) => api.addRule({ ...fields, ...(onlyProject && { only_project: onlyProject }), idempotency_key }), (rule) => `Added rule ${rule.rule_id}.`)
       : send(
           [old.rule_id, old.version, fields],
           (idempotency_key) => api.changeRule(old.rule_id, { ...fields, expected_version: old.version ?? 1, idempotency_key }),
@@ -135,7 +144,10 @@ export function BuildRules() {
 
   if (!list) return error ? <p className="form-error" role="alert">{error}</p> : null;
   const waiting = list.rules.filter(({ rule }) => rule.state === 'proposed');
-  const row = ({ rule, local, recorded_at }: RuleEntry) => {
+  /** Whether the service can keep a rule for one vehicle. */
+  const perVehicle = list.rules.some((each) => projectsOf(each) !== undefined);
+  const row = (entry: RuleEntry) => {
+    const { rule, local, recorded_at } = entry;
     const proposed = rule.state === 'proposed';
     const changing = edited !== null && edited !== 'new' && edited.rule_id === rule.rule_id;
     const unread = local && read[rule.rule_id] !== rule.version;
@@ -155,9 +167,11 @@ export function BuildRules() {
             {rule.limits_basis === 'proposed' && ' The limits are only proposed.'}
             {rule.parts && rule.parts.length > 0 && ` For: ${rule.parts.join(', ')}.`}
           </span>
-          {by.map(({ rule: next }) => (
-            <span key={next.rule_id}>
-              Rule {next.rule_id} counts instead {forParts(next)}.
+          {projectsOf(entry) && <span className="replaces">Counts for {vehiclesOf(entry)}.</span>}
+          {by.map((next) => (
+            <span key={next.rule.rule_id}>
+              Rule {next.rule.rule_id} counts instead {forParts(next.rule)}
+              {projectsOf(next) && `, for ${vehiclesOf(next)}`}.
             </span>
           ))}
           {replaces && (
@@ -190,7 +204,7 @@ export function BuildRules() {
         )}
         {proposed && !changing && !unread && (
           <p className="hint consequence">
-            Once confirmed, it applies to all vehicles from now on.
+            Once confirmed, it applies to {vehiclesOf(entry)} from now on.
             {replaces && ` If you withdraw it later, rule ${replaces.rule_id} applies again.`}
           </p>
         )}
@@ -257,7 +271,7 @@ export function BuildRules() {
         <>
           <p className="hint">
             They say how a good vehicle is built. A check reports what does not meet them and never rejects a design. Rules that
-            you add stay on this computer and hold for all projects.
+            you add stay on this computer and hold for all projects{perVehicle && ', unless you choose one vehicle'}.
           </p>
           {error && <p className="form-error" role="alert">{error}</p>}
           {told && <p role="status">{told}</p>}
@@ -272,7 +286,7 @@ export function BuildRules() {
           <section aria-label="Rules">
             <h3>Rules</h3>
             {edited === 'new' ? (
-              <RuleForm busy={busy} onSave={save} onCancel={() => setEdited(null)} />
+              <RuleForm perVehicle={perVehicle} busy={busy} onSave={save} onCancel={() => setEdited(null)} />
             ) : (
               <button disabled={busy || edited !== null} onClick={() => setEdited('new')}>
                 Add a rule
@@ -292,7 +306,25 @@ const changeable = ({ text, check_text, decided_by, check, unchecked, limits_bas
 
 type Written = Pick<Rule, 'text' | 'check_text' | 'decided_by' | 'check' | 'unchecked' | 'limits_basis'>;
 
-function RuleForm({ rule, busy, onSave, onCancel }: { rule?: Rule; busy: boolean; onSave: (next: Written) => Promise<void>; onCancel: () => void }) {
+function RuleForm({ rule, perVehicle, busy, onSave, onCancel }: {
+  rule?: Rule;
+  /** Offers the choice of one vehicle. It cannot change later. */
+  perVehicle?: boolean;
+  busy: boolean;
+  onSave: (next: Written, onlyProject: string | null) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [only, setOnly] = useState('');
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [unlisted, setUnlisted] = useState(false);
+  useEffect(() => {
+    if (!perVehicle) return;
+    let live = true;
+    api.projects().then((some) => live && setProjects(some), () => live && setUnlisted(true));
+    return () => {
+      live = false;
+    };
+  }, [perVehicle]);
   const [text, setText] = useState(rule?.text ?? '');
   const [how, setHow] = useState(rule?.check_text ?? '');
   const [by, setBy] = useState<Rule['decided_by']>(rule?.decided_by ?? 'owner');
@@ -312,7 +344,7 @@ function RuleForm({ rule, busy, onSave, onCancel }: { rule?: Rule; busy: boolean
       check: rule?.check ? ({ ...rule.check, ...Object.fromEntries(numbers) } as Check) : null,
       unchecked: rule?.check ? null : (rule?.unchecked ?? PERSON),
       limits_basis: basis,
-    });
+    }, only || null);
   }
   return (
     <form onSubmit={submit} aria-label={rule ? `Change rule ${rule.rule_id}` : 'New rule'}>
@@ -343,6 +375,20 @@ function RuleForm({ rule, busy, onSave, onCancel }: { rule?: Rule; busy: boolean
             <option value="decided">decided</option>
             <option value="proposed">only proposed</option>
           </select>
+        </label>
+      )}
+      {perVehicle && (
+        <label>
+          Counts for
+          <select value={only} onChange={(e) => setOnly(e.target.value)}>
+            <option value="">all vehicles</option>
+            {projects.map((p) => (
+              <option key={p.project_id} value={p.project_id}>
+                only the vehicle of “{p.name}”
+              </option>
+            ))}
+          </select>
+          {unlisted && <span className="hint">The list of projects could not be read. Only “all vehicles” can be chosen.</span>}
         </label>
       )}
       <label>
