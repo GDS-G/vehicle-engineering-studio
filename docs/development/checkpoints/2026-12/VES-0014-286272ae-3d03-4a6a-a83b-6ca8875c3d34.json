@@ -1,0 +1,36 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": [
+    "The rule for a corrected test in a combined run is narrower, as the reviewer suggested."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 95febf55fcac244058c7a58e35f29c8fc52db1ea",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "None known."
+  ],
+  "next_action": "Use it for the fifth combined run.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "286272ae-3d03-4a6a-a83b-6ca8875c3d34",
+  "timestamp_utc": "2026-12-24T23:28:52.535229+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "975f40f23545aec40d4002992ac0217c1ebebd48",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
