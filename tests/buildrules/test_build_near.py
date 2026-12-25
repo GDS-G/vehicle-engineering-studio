@@ -146,7 +146,7 @@ def distance(point, tris):
         if min(shares) >= 0 and sum(shares) <= 1:
             best = min(best, numpy.linalg.norm(a + shares @ numpy.stack([b - a, c - a]) - point))
         for p, q in ((a, b), (b, c), (c, a)):
-            share = numpy.clip((point - p) @ (q - p) / ((q - p) @ (q - p)), 0, 1)
+            share = numpy.clip((point - p) @ (q - p) / ((q - p) @ (q - p) or 1), 0, 1)
             best = min(best, numpy.linalg.norm(p + share * (q - p) - point))
     return best
 
@@ -262,7 +262,64 @@ def test_a_bump_that_the_mesher_does_not_see_is_not_missed(degree, width):
     assert parts(a=body, b=Pos(0, 0, 12) * plate).apart("a", "b")
     tris, off = triangles(skin)
     true = [skin.position_at(i / 60, i / 60) for i in range(61)]
-    assert max(distance(numpy.array(tuple(p)), tris) for p in true) <= off.max()
+    ball = numpy.ptp(tris, axis=1).max(1) == 0
+    for p in numpy.array([tuple(p) for p in true]):  # Each place lies in a ball or at a triangle.
+        if not (numpy.linalg.norm(tris[ball, 0] - p, axis=1) <= off[ball]).any():
+            assert distance(p, tris[~ball]) <= off[~ball].max()
+
+
+def faces_for_balls():
+    from build123d import Cone, Cylinder, Face, Sphere, Torus, Vector
+
+    line = range(0, 301, 30)
+    wave = [[Vector(x, y, 30 * math.sin(x / 40) * math.cos(y / 30)) for y in line] for x in line]
+    round_ones = Cylinder(15, 850), Cone(50, 10, 80), Sphere(40), Torus(50, 10)
+    sides = [max(s.faces(), key=lambda f: f.area) for s in round_ones]
+    return [Face.make_surface_from_array_of_points(wave), *sides, strip(60)]
+
+
+@pytest.mark.parametrize("which", range(6))
+def test_small_balls_hold_the_whole_surface(which):
+    import numpy
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+
+    from ves.buildrules import near
+
+    face = faces_for_balls()[which]
+    middle, radius, _ = near._balls_around(face)
+    assert 100 < len(radius) <= near.BALLS and radius.max() < 2
+    surface = BRepAdaptor_Surface(face.wrapped)
+    ends = [(surface.FirstUParameter(), surface.LastUParameter())]
+    ends += [(surface.FirstVParameter(), surface.LastVParameter())]
+    pick = numpy.random.default_rng(5).random((300, 2))
+    for u, v in pick:
+        p = surface.Value(*(a + t * (b - a) for t, (a, b) in zip((u, v), ends, strict=True)))
+        far = numpy.linalg.norm(middle - (p.X(), p.Y(), p.Z()), axis=1)
+        assert (far <= radius).any()
+
+
+def test_only_the_unclear_triangles_get_balls(monkeypatch):
+    """All places of the surface under them are held, and the rest keeps its triangles."""
+    import numpy
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+
+    from ves.buildrules import near
+
+    face = faces_for_balls()[0]
+    mesh, _, _, corners, _ = mesh_of(face, 0.1)
+    unclear = numpy.zeros(len(corners), bool)
+    unclear[:: len(corners) // 9] = True
+    monkeypatch.setattr(near, "_off_face", lambda f, m, n, c: numpy.where(unclear, 90.0, 0.01))
+    tris, off = triangles(face)
+    assert len(corners) < len(off) < near.BALLS and off.max() < 2
+    middle, radius = tris[len(corners) :, 0], off[len(corners) :]
+    flat = [mesh.UVNode(i + 1) for i in range(mesh.NbNodes())]
+    flat = numpy.array([(p.X(), p.Y()) for p in flat])[corners[unclear]]
+    surface = BRepAdaptor_Surface(face.wrapped)
+    share = numpy.random.default_rng(5).dirichlet((1, 1, 1), 40)
+    for u, v in (share @ flat).reshape(-1, 2).tolist():
+        p = surface.Value(u, v)
+        assert (numpy.linalg.norm(middle - (p.X(), p.Y(), p.Z()), axis=1) <= radius).any()
 
 
 def test_the_pole_of_a_ball_does_not_spoil_the_distance():
@@ -286,6 +343,8 @@ def test_a_surface_of_an_unknown_kind_gives_no_quick_answer(monkeypatch):
     from build123d import Pos, Sphere
 
     monkeypatch.setattr("ves.buildrules.near._spans", lambda *_: None)
+    assert triangles(Sphere(20))[1].max() < 1  # Small balls, because this surface is well known.
+    monkeypatch.setattr("ves.buildrules.near._as_spline", lambda *_: None)
     tris, off = triangles(Sphere(20))
     assert tris[-1].tolist() == [tris[-1][0].tolist()] * 3  # A ball instead, which holds it all.
     assert numpy.linalg.norm(tris[:-1] - tris[-1][0], axis=2).max() <= off[-1] < 50
@@ -339,6 +398,10 @@ def test_one_rough_place_does_not_blur_the_rest_of_its_face(monkeypatch):
         return far
 
     monkeypatch.setattr(near, "_measured", far_on_top)
+    skin = triangles(Sphere(100))
+    assert skin[1].max() < 1.5  # Small balls there, so that nothing of it is lost.
+    assert near.off_where_near(skin, triangles(Pos(0, 0, 105) * Box(60, 60, 10))) < 2
+    monkeypatch.setattr(near, "CLOSE", math.inf)
     ball = triangles(Sphere(100))
     assert ball[1].max() == pytest.approx(13.5) and ball[1].min() < 0.5
     plate = Box(60, 60, 10)
@@ -374,3 +437,155 @@ def whole_area(tris) -> float:
 
     sides = numpy.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
     return float(numpy.linalg.norm(sides, axis=1).sum() / 2)
+
+
+LONG = range(-300, 301, 50)
+
+
+def strip(wide: float):
+    """A flat strip 600 mm long whose two long edges bend outward."""
+    from build123d import Edge, Face, Vector, Wire
+
+    one, two = (
+        Edge.make_spline([Vector(x, side * (wide / 2 + 9 * math.cos(x / 191))) for x in LONG])
+        for side in (-1, 1)
+    )
+    return Face(
+        Wire([one, Edge.make_line(one @ 1, two @ 1), two, Edge.make_line(two @ 0, one @ 0)])
+    )
+
+
+def mesh_of(face, deflection):
+    from OCP.BRepMesh import BRepMesh_IncrementalMesh
+
+    from ves.buildrules import near
+
+    BRepMesh_IncrementalMesh(face.wrapped, deflection, False, 0.5, True)
+    return near._mesh_of(face)
+
+
+def test_a_narrow_strip_that_loses_area_along_its_edges_is_covered(monkeypatch):
+    """The rim of a sheet. As a hole it got one ball around the whole face."""
+    from ves.buildrules import near
+
+    face = strip(60)
+    mesh, _, nodes, corners, whole = mesh_of(face, 20)
+    assert whole and whole_area(nodes[corners]) < 0.98 * face.area - 20
+    monkeypatch.setattr(near, "DEFLECTION", 20)
+    _, off = triangles(face)
+    assert len(off) == len(corners) and 1 < off.max() < 60  # Known from the edges, and no ball.
+
+
+def test_a_hole_in_the_triangles_is_seen_wherever_it_is():
+    import numpy
+    from build123d import Cylinder, Sphere
+
+    from ves.buildrules import near
+
+    pipe = next(f for f in Cylinder(30, 80).faces() if f.geom_type.name == "CYLINDER")
+    for face in (strip(60), pipe, Sphere(40).face(), Cylinder(30, 80).faces().sort_by()[-1]):
+        mesh, place, _, corners, whole = mesh_of(face, 0.1)
+        assert whole and near._covers(face, mesh, place, corners)
+        for gone in range(0, len(corners), max(1, len(corners) // 40)):
+            assert not near._covers(face, mesh, place, numpy.delete(corners, gone, 0))
+        assert not near._covers(face, mesh, place, corners[: len(corners) // 2])
+        assert not near._covers(face, mesh, place, corners[:0])
+
+
+def test_holes_at_each_kind_of_place():
+    import numpy
+    from build123d import Box, Cylinder
+
+    from ves.buildrules import near
+
+    plate = Box(100, 100, 4) - Cylinder(20, 9)
+    face = max(plate.faces(), key=lambda f: f.center().Z)
+    mesh, place, nodes, corners, whole = mesh_of(face, 0.1)
+    middle = numpy.linalg.norm(nodes[corners][:, :, :2], axis=2)
+    at_opening, outside = (middle < 20.1).sum(1), (abs(nodes[corners][:, :, :2]) > 49.9).any(2)
+    kinds = {"opening": at_opening == 2, "outer": outside.sum(1) >= 2, "across": at_opening == 1}
+    assert whole and all(kind.any() for kind in kinds.values())
+    for kind in kinds.values():
+        for gone in numpy.flatnonzero(kind):
+            assert not near._covers(face, mesh, place, numpy.delete(corners, gone, 0))
+
+
+def test_triangles_on_top_of_each_other_do_not_hide_a_hole():
+    import numpy
+    from build123d import Sphere
+
+    from ves.buildrules import near
+
+    face = Sphere(40).face()
+    mesh, place, _, corners, whole = mesh_of(face, 0.1)
+    assert whole
+    # In the middle, with three neighbours. Doubled, each side of the hole belongs to two.
+    shared = [[len(set(c) & set(d)) == 2 for d in corners.tolist()] for c in corners.tolist()]
+    gone = next(i for i, s in enumerate(shared) if sum(s) == 3)
+    twice = numpy.concatenate((corners, corners[shared[gone]]))
+    assert not near._covers(face, mesh, place, numpy.delete(twice, gone, 0))
+    # Without a hole they are no proof either, so the face counts as unknown.
+    assert not near._covers(face, mesh, place, numpy.concatenate((corners, corners[gone:][:1])))
+
+
+def test_a_face_of_unknown_distance_does_not_take_ever_smaller_pieces(monkeypatch):
+    import numpy
+    from build123d import Box
+
+    from ves.buildrules import near
+
+    tris, off = triangles(Box(900, 900, 5))
+    asked = []
+    real = near._halved
+    monkeypatch.setattr(near, "_halved", lambda *a: asked.append(a[2]) or real(*a))
+    ball = numpy.zeros((1, 3, 3)), numpy.full(1, 300.0)
+    assert near.off_where_near(ball, (tris, off)) > 300
+    assert asked == [near.LARGEST] * 2  # After one round it is clear that no other helps.
+
+
+def test_lines_get_the_whole_distance_of_a_triangle_and_no_balls():
+    """The balls hold the bump, but a line does not see them."""
+    from ves.buildrules.near import both_views
+
+    held, seen = both_views(uneven_skin(10, 25))
+    assert held[1].max() < 1.5 and len(held[0]) > len(seen[0])
+    assert 11 < seen[1].max() < 20
+
+
+def test_a_hole_counts_with_its_size_also_at_its_border():
+    import numpy
+
+    from ves.buildrules import near
+
+    flat = numpy.array([(x, y, 0.0) for x in range(-50, 51, 10) for y in range(-50, 51, 10)])
+    tris = []
+    for x in range(10):
+        for y in range(10):
+            a, b, c, d = (11 * (x + i) + y + j for i, j in ((0, 0), (1, 0), (1, 1), (0, 1)))
+            if not (x in (4, 5) and y in (4, 5)):  # A hole of 20 x 20 mm.
+                tris += [flat[[a, b, c]], flat[[a, c, d]]]
+    grid = numpy.arange(-50, 50.1, 0.5)
+    middle = numpy.array([(x, y, 0.0) for x in grid for y in grid])
+    dots, size = near._in_holes(numpy.array(tris), middle, numpy.full(len(middle), 0.36), 141.0)
+    for x, y in ((0, 0), (9.5, 0), (9.9, 9.9)):
+        beside = numpy.linalg.norm(dots - (x, y, 0), axis=1) <= size
+        assert size[beside].max() >= 10
+    far = numpy.linalg.norm(dots, axis=1) > 25
+    assert far.any() and size[far].max() < 0.5  # The rest of the face stays clear.
+
+
+def test_a_hole_along_an_edge_inside_a_face_is_seen():
+    from build123d import Circle, Face, Rectangle
+    from OCP.BRep import BRep_Builder
+    from OCP.TopAbs import TopAbs_INTERNAL
+
+    from ves.buildrules import near
+
+    face = Rectangle(100, 100).face()
+    ring = Circle(20).wire().wrapped
+    face.wrapped.Free(True)
+    BRep_Builder().Add(face.wrapped, ring.Oriented(TopAbs_INTERNAL))
+    mesh, place, nodes, corners, whole = mesh_of(Face(face.wrapped), 0.1)
+    inside = (nodes[corners][:, :, :2] ** 2).sum(2).max(1) < 20.01**2
+    assert whole and inside.any() and not inside.all()
+    assert not near._covers(face, mesh, place, corners[~inside])

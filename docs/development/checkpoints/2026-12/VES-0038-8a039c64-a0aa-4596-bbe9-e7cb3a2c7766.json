@@ -1,0 +1,36 @@
+{
+  "task_id": "VES-0038",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "The check for shared volume (S5) takes a box around the poles of each part. The tight box of the kernel is too small on some free surfaces, so a pair could be skipped without a word (N251-3, older than PR 251). A pair where only the kernel names a whole solid as shared is not_checked. A met names that a bump between the measured places can be missed.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/buildrules tests/test_rule_job.py tests/test_rule_store.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "243 tests on Linux. The reviewer retested the head before this one: N251-1 and N251-2 closed, no new finding. 120 random runs of hollow parts: two differ from the cut of the kernel, and points sampled in both solids agree with the check there."
+    }
+  ],
+  "risks": [
+    "The distance of a triangle is measured at places in each smooth piece of the surface; a bump between them can be missed. The result says so.",
+    "More pairs than before can be looked at, because the boxes are larger.",
+    "The same tight box is used in src/ves/generators/measure.py; VES_Vehicle_Generator knows."
+  ],
+  "next_action": "Short retest, CI, run of the lead, merge. Then S4, B2 and B9.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "8a039c64-a0aa-4596-bbe9-e7cb3a2c7766",
+  "timestamp_utc": "2026-12-25T08:27:09.435766+00:00",
+  "branch": "claude/generators/ves-0038-build-rules",
+  "source_sha": "21804fd0810dd73205f8447a7ed23af4639c6b5b",
+  "base_sha": "6b97aa2d597e87db132da9e4eed1c5c92e2ca82e",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

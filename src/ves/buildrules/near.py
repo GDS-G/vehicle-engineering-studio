@@ -18,18 +18,31 @@ FINE = 0.5  # If it is no more than this, in mm, one need not look closer.
 SMALLEST = 0.8  # The same at which two triangles count as near.
 MOST = 2_000_000  # Triangles of one part, and pairs at one time.
 PORTION = 200_000  # Parts of triangles measured at one time, so that it fits in the memory.
-AREA = 0.98  # Share of a face that its triangles cover.
-ROUND = 20.0  # Small rounds lose more, in mm2.
+FAR_OFF = 16.0  # A distance so many times the size of the pieces needs no smaller ones.
+CLOSE = 0.5  # A triangle further off than this is replaced by small balls, in mm.
+BALL = 0.5  # Width of the pieces of a surface that get a ball each, in mm. Wider if too many.
+BALLS = 150_000  # The most of them on one face.
 BETWEEN = 1.5  # The largest distance can lie beside the measured places.
 
 
 def triangles(shape):
-    """The surface as an array of triangles, and for each how far the surface lies off it at most.
+    """The first of `both_views`: what surely holds the surface."""
+    views = both_views(shape)
+    return views and views[0]
+
+
+def both_views(shape):
+    """The surface as arrays of triangles, and for each how far the surface lies off it at most.
 
     The kernel does not keep to the distance it is asked for, above all on free surfaces, so it is
-    measured. Seen from outside the metal the corners of a triangle run against the clock. Where a
-    face has no triangles, or their distance is not known, balls that surely hold it are added:
-    triangles without a size, with the radius as distance. None if there is no face.
+    measured. Seen from outside the metal the corners of a triangle run against the clock. None if
+    there is no face. Two answers, because there are two questions:
+
+    - Is the surface somewhere? Where a triangle is far off, or a face has none, small balls that
+      surely hold the surface are added: triangles without a size, with the radius as distance.
+    - What do lines through the triangles miss? They do not see the balls. So a triangle keeps its
+      whole distance here, also at a place where the surface is near it: an overlap that starts
+      there can go deeper beside it. What lies in a hole counts with the size of the hole.
     """
     import numpy
     from build123d import Shape
@@ -39,7 +52,7 @@ def triangles(shape):
     # On a copy: a mesh that stays on the part would change its box and other measurements.
     shape = Shape.cast(BRepBuilderAPI_Copy(shape.wrapped, True, False).Shape())
     BRepMesh_IncrementalMesh(shape.wrapped, DEFLECTION, False, 0.5, True)
-    found, off = [], []
+    held, seen = [], []
     for face in shape.faces():
         got = _mesh_of(face)
         for finer in FINER:  # At times the kernel leaves a face out, or a part of it.
@@ -49,21 +62,174 @@ def triangles(shape):
             BRepMesh_IncrementalMesh(alone.wrapped, finer, False, 0.5, True)
             if (again := _mesh_of(alone)) and (again[-1] or not got):
                 face, got = alone, again
-        most = numpy.full(1, math.inf)
-        if got:
-            mesh, place, nodes, corners, whole = got
-            found.append(nodes[corners])
-            most = numpy.full(len(corners), math.inf)
-            if whole:
-                most = _off_face(face, mesh, nodes, corners)
-                most = numpy.maximum(most, _off_edges(face, mesh, place, nodes, corners))
-                most = numpy.maximum(DEFLECTION, BETWEEN * most)
-            off.append(numpy.where(numpy.isfinite(most), most, DEFLECTION))
-        if not numpy.isfinite(most).all():
-            middle, radius = _balls_around(face)
-            found.append(numpy.repeat(middle[:, None], 3, 1))
-            off.append(radius)
-    return (numpy.concatenate(found), numpy.concatenate(off)) if found else None
+        for views, view in zip((held, seen), _views_of(face, got), strict=True):
+            views += view
+    if not held:
+        return None
+    return tuple(
+        tuple(numpy.concatenate(kind) for kind in zip(*views, strict=True))
+        for views in (held, seen)
+    )
+
+
+def _views_of(face, got):
+    """Both answers for one face, each as a list of triangles with their distances."""
+    import numpy
+
+    if not got:
+        middle, radius, _ = _balls_around(face)
+        ball = [(_dots(middle), radius)]
+        return ball, [(_dots(middle[:1]), numpy.full(1, _width(face)))]
+    mesh, place, nodes, corners, whole = got
+    tris = nodes[corners]
+    far = BETWEEN * _off_face(face, mesh, nodes, corners)
+    edges = BETWEEN * _off_edges(face, mesh, place, nodes, corners)
+    if not whole or not numpy.isfinite(edges).all():
+        middle, radius, _ = _balls_around(face)
+        plain = numpy.full(len(tris), DEFLECTION)
+        missed = numpy.maximum(plain, numpy.where(numpy.isfinite(far), far, _width(face)))
+        dots, size = _in_holes(tris, middle, radius, _width(face))
+        return [(tris, plain), (_dots(middle), radius)], [(tris, missed), (_dots(dots), size)]
+    near = numpy.maximum(DEFLECTION, edges)
+    unclear, missed = far > CLOSE, numpy.maximum(near, far)
+    if not unclear.any():
+        return [(tris, missed)], [(tris, missed)]
+    sheet = None
+    if mesh.HasUVNodes() and edges.max() <= BALL and not _has_pole(face):
+        flat = [mesh.UVNode(i + 1) for i in range(mesh.NbNodes())]
+        sheet = numpy.array([(p.X(), p.Y()) for p in flat])[corners[unclear]]
+    middle, radius, bound = _balls_around(face, sheet, tris[unclear])
+    if bound is not None:
+        missed[unclear] = numpy.minimum(missed[unclear], numpy.maximum(near[unclear], bound))
+    missed[~numpy.isfinite(missed)] = _width(face)
+    if radius.max() >= missed[unclear].max():
+        return [(tris, missed)], [(tris, missed)]  # The triangles know more than the balls.
+    near[~unclear] = missed[~unclear]
+    return [(tris, near), (_dots(middle), radius)], [(tris, missed)]
+
+
+def _has_pole(face) -> bool:
+    """Whether a side of the sheet is one point. A triangle there covers more than its corners."""
+    from OCP.BRep import BRep_Tool
+    from OCP.TopAbs import TopAbs_EDGE
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+
+    found = TopExp_Explorer(face.wrapped, TopAbs_EDGE)
+    while found.More():
+        if BRep_Tool.Degenerated_s(TopoDS.Edge(found.Current())):
+            return True
+        found.Next()
+    return False
+
+
+def _dots(middle):
+    import numpy
+
+    return numpy.repeat(middle[:, None], 3, 1)
+
+
+def _width(face) -> float:
+    box = _face_box(face)
+    return float(((box[1] - box[0]) ** 2).sum() ** 0.5)
+
+
+def box_of(shape):
+    """Low and high corner of a box that is proven to hold all faces of a shape.
+
+    The boxes of the kernel are not: the tight one at times cuts off a bump, the other the side of
+    a tilted ring. Where nothing is proven it is endless, so it costs time but hides nothing.
+    """
+    import numpy
+
+    corners = [_face_box(face) for face in shape.faces()]
+    if not corners:
+        return numpy.full(3, -math.inf), numpy.full(3, math.inf)
+    return numpy.min([low for low, _ in corners], 0), numpy.max([high for _, high in corners], 0)
+
+
+def _face_box(face):
+    import numpy
+    from OCP.BRep import BRep_Tool
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_BSplineSurface, GeomAbs_OffsetSurface
+
+    from ves.cad.kernel import _outer_box
+
+    low, high = (numpy.array(corner, float) for corner in _outer_box([face]))
+    if numpy.isfinite((low, high)).all():
+        return low, high
+    surface, more = BRepAdaptor_Surface(face.wrapped), 0.0
+    if surface.GetType() == GeomAbs_OffsetSurface:  # No place is further from the one below it.
+        surface, more = surface.BasisSurface(), abs(surface.OffsetValue())
+        if surface.GetType() != GeomAbs_BSplineSurface:
+            return low, high
+    else:
+        surface = _as_spline(face, surface)
+        if surface is None:
+            return low, high
+    own = surface.BSpline()  # It lies in the hull of its poles, as long as no weight is negative.
+    rows, columns = (range(1, getattr(own, f"Nb{along}Poles")() + 1) for along in "UV")
+    if min(own.Weight(i, j) for i in rows for j in columns) <= 0:
+        return low, high
+    poles = [own.Pole(i, j) for i in rows for j in columns]
+    poles = numpy.array([(p.X(), p.Y(), p.Z()) for p in poles])
+    slack = more + 1e-3 + BRep_Tool.Tolerance_s(face.wrapped)
+    return poles.min(0) - slack, poles.max(0) + slack
+
+
+def _in_holes(tris, middle, radius, width: float):
+    """For balls around a face with holes in its triangles: how far from a triangle one can be.
+
+    Each ball in a hole, and beside one, counts with the largest such distance: what comes in
+    through the hole near its border can fill all of it.
+    """
+    import numpy
+    from scipy.spatial import cKDTree
+
+    pieces = _halved(tris, numpy.zeros(len(tris)), 1.5)
+    if pieces is None:
+        return middle[:1], numpy.full(1, width)
+    pieces = pieces[0]
+    some = min(16, len(pieces))
+    _, beside = cKDTree(pieces.mean(1)).query(middle, some)
+    beside = beside.reshape(len(middle), some)
+    far = numpy.full(len(middle), math.inf)
+    for k in range(some):
+        far = numpy.minimum(far, _to_triangles(middle, pieces[beside[:, k]]))
+    hole, size = far > CLOSE, far + radius
+    if not hole.any():
+        return middle, size
+    away, _ = cKDTree(middle[hole]).query(middle)
+    beside = away <= 4 * CLOSE + 2 * radius.max()
+    size[beside] = largest = size[hole].max()
+    # So many balls of that size are not needed: a few further apart, and larger by as much.
+    step = largest / 2
+    _, first = numpy.unique((middle[beside] / step).round(), axis=0, return_index=True)
+    few = middle[beside][first]
+    size = numpy.concatenate((size[~beside], numpy.full(len(few), largest + step * 3**0.5)))
+    return numpy.concatenate((middle[~beside], few)), size
+
+
+def _to_triangles(points, tris):
+    """The distance of each point from the triangle with the same number."""
+    import numpy
+
+    far = numpy.full(len(points), math.inf)
+    for k in range(3):
+        start, side = tris[:, k], tris[:, (k + 1) % 3] - tris[:, k]
+        length = numpy.maximum(numpy.einsum("ij,ij->i", side, side), 1e-18)
+        share = (numpy.einsum("ij,ij->i", points - start, side) / length).clip(0, 1)
+        far = numpy.minimum(far, numpy.linalg.norm(points - start - share[:, None] * side, axis=1))
+    normal = _across(tris)
+    size = numpy.linalg.norm(normal, axis=1)
+    over = size > 1e-9
+    for k in range(3):
+        side = tris[:, (k + 1) % 3] - tris[:, k]
+        turned = numpy.einsum("ij,ij->i", numpy.cross(side, points - tris[:, k]), normal)
+        over &= turned >= 0
+    down = abs(numpy.einsum("ij,ij->i", points - tris[:, 0], normal)) / numpy.maximum(size, 1e-9)
+    return numpy.where(over, down, far)
 
 
 def _mesh_of(face):
@@ -84,55 +250,249 @@ def _mesh_of(face):
     corners = numpy.array(corners) - 1
     if (face.wrapped.Orientation() == TopAbs_REVERSED) != move.IsNegative():
         corners = corners[:, ::-1]
-    area = numpy.linalg.norm(_across(nodes[corners]), axis=1).sum() / 2
-    return mesh, place, nodes, corners, area >= AREA * face.area - ROUND
+    return mesh, place, nodes, corners, _covers(face, mesh, place, corners)
 
 
-def _balls_around(face):
-    """Middles and radii of balls that surely hold a face. Many small ones on a free surface."""
+def _covers(face, mesh, place, corners) -> bool:
+    """Whether the triangles cover the face without a hole.
+
+    Neighbours run along their common side in opposite ways. So they do if only the sides along
+    the edges of the face are left over, each once. That also tells two triangles on top of each
+    other from two neighbours. How much area they have says less: a narrow strip with a curved
+    edge always loses some.
+    """
     import numpy
-    from OCP.Bnd import Bnd_Box
+    from OCP.BRep import BRep_Tool
+    from OCP.TopAbs import TopAbs_EDGE, TopAbs_EXTERNAL, TopAbs_INTERNAL
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+
+    many = mesh.NbNodes()
+    sides = numpy.stack([corners, numpy.roll(corners, -1, 1)], 2).reshape(-1, 2)
+    names, own = numpy.unique(numpy.sort(sides, 1) @ (many, 1), return_inverse=True)
+    left = numpy.bincount(own.ravel(), numpy.where(sides[:, 0] < sides[:, 1], 1, -1), len(names))
+    along, inner = [], [numpy.empty(0, int)]
+    found = TopExp_Explorer(face.wrapped, TopAbs_EDGE)  # A closed surface has one edge twice.
+    while found.More():
+        edge = TopoDS.Edge(found.Current())
+        found.Next()
+        line = BRep_Tool.PolygonOnTriangulation_s(edge, mesh, place)
+        if line is None:
+            if BRep_Tool.Degenerated_s(edge):
+                continue
+            return False
+        nodes = numpy.array([line.Node(i + 1) - 1 for i in range(line.NbNodes())])
+        along.append(numpy.sort(numpy.stack([nodes[1:], nodes[:-1]], 1), 1) @ (many, 1))
+        if edge.Orientation() in (TopAbs_INTERNAL, TopAbs_EXTERNAL):
+            inner.append(along[-1])
+    along = numpy.concatenate(along) if along else numpy.empty(0, int)
+    along, times = numpy.unique(along[along // many != along % many], return_counts=True)
+    # An edge inside the face, or one that the face uses in both ways, has triangles on both sides.
+    border = along[(times == 1) & ~numpy.isin(along, numpy.concatenate(inner))]
+    single = numpy.isin(names[left != 0], border).all() and (abs(left) <= 1).all()
+    return bool(single and numpy.isin(along, names).all())
+
+
+def _balls_around(face, sheet=None, tris=None):
+    """Middles and radii of balls that surely hold a face, or only what lies under `tris`.
+
+    `sheet` says where these triangles lie on the flat sheet of the surface. Then the third answer
+    is how far the surface over each lies off it at most, else None. Each small piece of the
+    surface lies within the hull of its own poles, so a ball around them holds it.
+    """
+    import numpy
     from OCP.BRepAdaptor import BRepAdaptor_Surface
-    from OCP.BRepBndLib import BRepBndLib
     from OCP.GeomAbs import GeomAbs_BSplineSurface
 
     surface = BRepAdaptor_Surface(face.wrapped)
-    if surface.GetType() == GeomAbs_BSplineSurface:
-        own = surface.BSpline()
-        if own.IsUPeriodic() or own.IsVPeriodic():
-            own = own.Copy()
-            own.SetUNotPeriodic()
-            own.SetVNotPeriodic()
-        first = [_first_poles(surface, own, along) for along in "UV"]
-        wide = [getattr(own, f"{along}Degree")() + 1 for along in "UV"]
-        if 0 < len(first[0]) * len(first[1]) <= MOST / 10:
-            rows, columns = (range(1, getattr(own, f"Nb{along}Poles")() + 1) for along in "UV")
-            poles = [[own.Pole(i, j) for j in columns] for i in rows]
-            poles = numpy.array([[(p.X(), p.Y(), p.Z()) for p in row] for row in poles])
-            # A piece between two knots lies within the hull of the poles that it depends on.
-            seen = numpy.lib.stride_tricks.sliding_window_view(poles, wide, (0, 1))
-            seen = seen[numpy.ix_(*first)].reshape(-1, 3, wide[0] * wide[1])
-            middle = (seen.max(2) + seen.min(2)) / 2
-            return middle, numpy.linalg.norm(seen - middle[:, :, None], axis=1).max(1) + 0.01
-    box = Bnd_Box()
-    BRepBndLib.Add_s(face.wrapped, box, False)
-    low, high = (numpy.array((p.X(), p.Y(), p.Z())) for p in (box.CornerMin(), box.CornerMax()))
-    return (low + high)[None] / 2, numpy.linalg.norm(high - low)[None] / 2
+    if surface.GetType() != GeomAbs_BSplineSurface:
+        surface, sheet = _as_spline(face, surface), None  # The sheet of the new one is another.
+    made = surface and _balls_on(surface, sheet, tris)
+    if made:
+        return made
+    low, high = _face_box(face)
+    if not (abs(low) + abs(high) < math.inf).all():
+        raise ValueError("A surface whose size is not known")
+    return (low + high)[None] / 2, numpy.linalg.norm(high - low)[None] / 2, None
+
+
+def _as_spline(face, surface):
+    """The same surface made of splines, or None for kinds that this would change a little."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_NurbsConvert
+    from OCP.GeomAbs import GeomAbs_BSplineSurface
+    from OCP.TopoDS import TopoDS
+
+    exact = {"Plane", "Cylinder", "Cone", "Sphere", "Torus", "BezierSurface"}
+    kind = surface.GetType().name.split("_")[1]
+    if kind in ("SurfaceOfExtrusion", "SurfaceOfRevolution"):
+        curve = surface.BasisCurve().GetType().name.split("_")[1]
+        exact |= {kind} if curve not in ("OffsetCurve", "OtherCurve") else set()
+    if kind not in exact:
+        return None
+    made = BRepBuilderAPI_NurbsConvert(face.wrapped, True).Shape()
+    made = BRepAdaptor_Surface(TopoDS.Face(made))
+    return made if made.GetType() == GeomAbs_BSplineSurface else None
+
+
+def _balls_on(surface, sheet, tris):
+    """The balls on a surface of splines. None if its poles cannot be used."""
+    import numpy
+
+    own = surface.BSpline()
+    if own.IsUPeriodic() or own.IsVPeriodic():
+        own, sheet = own.Copy(), None  # The triangles can lie one turn further.
+        own.SetUNotPeriodic()
+        own.SetVNotPeriodic()
+    first = [_first_poles(surface, own, along) for along in "UV"]
+    if not first[0] or not first[1]:
+        return None
+    rows, columns = (range(1, getattr(own, f"Nb{along}Poles")() + 1) for along in "UV")
+    if len(rows) * len(columns) > MOST:
+        return None
+    poles = [[(p.X(), p.Y(), p.Z()) for p in (own.Pole(i, j) for j in columns)] for i in rows]
+    weights = numpy.array([[own.Weight(i, j) for j in columns] for i in rows])
+    if weights.min() <= 0:
+        return None
+    poles = numpy.concatenate((numpy.array(poles), weights[:, :, None]), 2)
+    poles[:, :, :3] *= weights[:, :, None]
+    degrees, knots, ends = (own.UDegree(), own.VDegree()), [], []
+    for along, starts, degree in zip("UV", first, degrees, strict=True):
+        flat = []
+        for i in range(1, getattr(own, f"Nb{along}Knots")() + 1):
+            many = getattr(own, f"{along}Multiplicity")(i)
+            flat += [getattr(own, f"{along}Knot")(i)] * many
+        knots.append(numpy.array(flat))
+        starts = numpy.array(starts)
+        ends.append((knots[-1][starts + degree], knots[-1][starts + degree + 1]))
+    if sheet is not None and len(sheet):
+        low, high = sheet.min(1), sheet.max(1)
+        outside = [low[:, k].min() < ends[k][0][0] - 1e-9 for k in (0, 1)]
+        outside += [high[:, k].max() > ends[k][1][-1] + 1e-9 for k in (0, 1)]
+        sheet = None if any(outside) else sheet
+    # How wide the pieces between two knots are at most, along U and along V.
+    plain = poles[:, :, :3] / poles[:, :, 3:]
+    wide = []
+    for k, degree in enumerate(degrees):
+        steps = numpy.linalg.norm(numpy.diff(plain, axis=k), axis=2).max(1 - k)
+        wide.append(numpy.array([steps[i : i + degree].sum() for i in first[k]]))
+    size = BALL
+    while True:
+        cuts = [numpy.maximum(numpy.ceil(w / size), 1).astype(int) for w in wide]
+        if cuts[0].sum() * cuts[1].sum() <= 50 * MOST:
+            cells = [_cells(ends[k], cuts[k]) for k in (0, 1)]
+            asked = numpy.ones([len(c[0]) for c in cells], bool)
+            if sheet is not None:
+                asked[:] = False
+                over = [_under(corners, *(c[1:] for c in cells)) for corners in sheet]
+                for u, v in over:
+                    asked[u, v] = True
+            if asked.sum() <= BALLS or max(c.max() for c in cuts) == 1:
+                break
+        size *= 1.5
+    at = numpy.nonzero(asked)
+    turns = [
+        _poles_between(knots[k], degrees[k], numpy.array(first[k])[cells[k][0]], *cells[k][1:])
+        for k in (0, 1)
+    ]
+    middles, radii = [], []
+    for k in range(0, len(at[0]), 20_000):
+        u, v = (axis[k : k + 20_000] for axis in at)
+        i, j = (numpy.array(first[n])[cells[n][0][c]] for n, c in ((0, u), (1, v)))
+        i, j = (
+            start[:, None] + numpy.arange(d + 1) for start, d in ((i, degrees[0]), (j, degrees[1]))
+        )
+        there = poles[i[:, :, None], j[:, None, :]]
+        there = numpy.einsum("nab,nbcx,ndc->nadx", turns[0][u], there, turns[1][v])
+        there = (there[..., :3] / there[..., 3:]).reshape(len(u), -1, 3)
+        middle = (there.max(1) + there.min(1)) / 2
+        middles.append(middle)
+        radii.append(numpy.linalg.norm(there - middle[:, None], axis=2).max(1) + 0.001)
+    middle, radius, bound = numpy.concatenate(middles), numpy.concatenate(radii), None
+    if sheet is not None:
+        number = numpy.cumsum(asked.ravel()).reshape(asked.shape) - 1
+        bound = numpy.zeros(len(sheet))
+        for k, (u, v) in enumerate(over):
+            own = number[u, v]
+            far = _to_triangles(middle[own], numpy.broadcast_to(tris[k], (len(own), 3, 3)))
+            bound[k] = (far + radius[own]).max()
+    return middle, radius, bound
+
+
+def _under(corners, along_u, along_v):
+    """The cells of the sheet that a triangle may touch, and one more all around.
+
+    That one is for the sliver between a round edge and its triangles.
+    """
+    import numpy
+
+    ranges = []
+    for k, (start, stop) in enumerate((along_u, along_v)):
+        first = numpy.searchsorted(stop, corners[:, k].min() - 1e-9, "left")
+        last = numpy.searchsorted(start, corners[:, k].max() + 1e-9, "right")
+        ranges.append(numpy.arange(max(first - 1, 0), min(last + 1, len(start))))
+    u, v = (grid.ravel() for grid in numpy.meshgrid(*ranges, indexing="ij"))
+    low = numpy.stack((along_u[0][numpy.maximum(u - 1, 0)], along_v[0][numpy.maximum(v - 1, 0)]), 1)
+    ends = [numpy.minimum(at + 1, len(along[1]) - 1) for at, along in ((u, along_u), (v, along_v))]
+    high = numpy.stack((along_u[1][ends[0]], along_v[1][ends[1]]), 1)
+    keep = numpy.ones(len(u), bool)
+    for k in range(3):  # Away are those that lie wholly beyond one side.
+        start, stop, third = (corners[(k + n) % 3] for n in range(3))
+        side = stop - start
+        across = numpy.array((-side[1], side[0]))
+        across = across if across @ (third - start) >= 0 else -across
+        best = numpy.where(across > 0, high, low)
+        slip = 1e-9 * (1 + abs(across).sum())
+        keep &= (best - start) @ across >= -slip
+    return u[keep], v[keep]
 
 
 def _first_poles(surface, own, along: str) -> list[int]:
-    """The first pole of each piece between two knots that a face uses."""
-    ends = [getattr(surface, f"{end}{along}Parameter")() for end in ("First", "Last")]
-    count = getattr(own, f"Nb{along}Knots")()
+    """The first pole of each piece between two knots that a face uses. Empty if this is unclear."""
+    start, stop = (getattr(surface, f"{end}{along}Parameter")() for end in ("First", "Last"))
+    count, degree = getattr(own, f"Nb{along}Knots")(), getattr(own, f"{along}Degree")()
     knots = [getattr(own, f"{along}Knot")(i + 1) for i in range(count)]
-    around, first, passed = knots[-1] - knots[0], [], 0
-    whole = not (knots[0] - 1e-9 <= ends[0] and ends[1] <= knots[-1] + 1e-9 * abs(around))
+    last = getattr(own, f"Nb{along}Poles")() - degree
+    pieces, passed = {}, 0
     for i in range(count - 1):
         passed += getattr(own, f"{along}Multiplicity")(i + 1)
-        if whole or (knots[i + 1] > ends[0] - 1e-9 and knots[i] < ends[1] + 1e-9):
-            first.append(passed - getattr(own, f"{along}Degree")() - 1)
-    poles = getattr(own, f"Nb{along}Poles")()
-    return first if all(0 <= k < poles - getattr(own, f"{along}Degree")() for k in first) else []
+        if 0 <= passed - degree - 1 < last:  # Others lie before the surface or behind it.
+            pieces[passed - degree - 1] = knots[i], knots[i + 1]
+    if not pieces:
+        return []
+    low, high = min(a for a, _ in pieces.values()), max(b for _, b in pieces.values())
+    if start < low - 1e-9 or stop > high + 1e-9:
+        # A surface that closes may be used one turn further, so any of its pieces can be meant.
+        return list(pieces) if getattr(surface.BSpline(), f"Is{along}Periodic")() else []
+    return [k for k, (a, b) in pieces.items() if b > start + 1e-9 and a < stop - 1e-9]
+
+
+def _cells(ends, cuts):
+    """Of each small cell between two knots: the piece it belongs to, its start and its end."""
+    import numpy
+
+    piece = numpy.repeat(numpy.arange(len(cuts)), cuts)
+    step = numpy.arange(len(piece)) - numpy.repeat(numpy.cumsum(cuts) - cuts, cuts)
+    start, wide = ends[0][piece], (ends[1] - ends[0])[piece] / cuts[piece]
+    return piece, start + step * wide, start + (step + 1) * wide
+
+
+def _poles_between(knots, degree: int, first, start, stop):
+    """For each cell the matrix that turns the poles of its piece into those of the cell alone."""
+    import numpy
+
+    made = numpy.empty((len(first), degree + 1, degree + 1))
+    for row in range(degree + 1):
+        # The pole number `row` is the blossom at `start` and, `row` times, at `stop`.
+        left = numpy.tile(numpy.eye(degree + 1), (len(first), 1, 1))
+        for turn in range(1, degree + 1):
+            at = stop if turn <= row else start
+            for j in range(degree, turn - 1, -1):
+                low, high = knots[first + j], knots[first + j + degree + 1 - turn]
+                share = ((at - low) / (high - low))[:, None]
+                left[:, j] = (1 - share) * left[:, j - 1] + share * left[:, j]
+        made[:, row] = left[:, degree]
+    return made
 
 
 def _spans(shape, along: str = ""):
@@ -489,7 +849,7 @@ def _beside(a, off_a, b, off_b):
 def off_where_near(one, two) -> float:
     """How far both surfaces together lie off their triangles at most, where they may be near.
 
-    An overlap deeper than this shows in the triangles. Both as `triangles` gives them.
+    An overlap deeper than this shows in the triangles. Both as the second view of `both_views`.
     """
 
     radius = LARGEST
@@ -511,7 +871,8 @@ def off_where_near(one, two) -> float:
                 i, j = i[unclear], j[unclear]
             left_a[i] = left_b[j] = True
             most = max(most, float((off_a[i] + off_b[j]).max(initial=0.0)))
-        if radius <= NEAR or most <= FINE:
+        # Smaller pieces cannot help against a distance that is much larger than they are.
+        if radius <= NEAR or most <= FINE or most >= FAR_OFF * radius:
             return most
         one, two = (a[left_a], off_a[left_a]), (b[left_b], off_b[left_b])
         radius /= 2
