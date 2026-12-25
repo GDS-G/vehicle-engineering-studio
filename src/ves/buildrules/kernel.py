@@ -246,8 +246,9 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
             for value, at, reason in large
         ]
     if len(solids) > 1 or not found:
-        reason = f"{compared + apart} pairs lie close enough to share volume; "
-        reason += f"{apart} of them do not touch"
+        pairs = math.comb(len(solids), 2)
+        reason = f"{compared + apart} of {pairs} pairs were looked at, the boxes of the others are "
+        reason += f"apart; {apart} of those looked at do not touch"
         if unseen:
             reason += f". An overlap less than {math.ceil(unseen * 10) / 10:g} mm deep or less "
             reason += f"than {WIDE:g} mm wide can be missed, and a bump of a surface between the "
