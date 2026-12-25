@@ -18,6 +18,7 @@ export interface Contracts {
   ChangeRule: ChangeRule;
   Checkpoint: Checkpoint;
   CheckpointArgs: CheckpointArgs;
+  CloseConcern: CloseConcern;
   Command: Command;
   CommandResult: CommandResult;
   ConcernPicture: ConcernPicture;
@@ -687,6 +688,14 @@ export interface Checkpoint {
 }
 export interface CheckpointArgs {
   label: string;
+}
+/**
+ * expected_version is the version that the person has read.
+ */
+export interface CloseConcern {
+  expected_version: number;
+  idempotency_key: string;
+  reason?: string | null;
 }
 export interface Command {
   args:

@@ -989,6 +989,7 @@ def contract_schema() -> dict:
                 ProposeRule,
                 ChangeRule,
                 ActivateRule,
+                CloseConcern,
                 ConfirmRule,
                 ReplaceRule,
                 BuildRules,

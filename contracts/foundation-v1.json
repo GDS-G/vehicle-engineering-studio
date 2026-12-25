@@ -1993,6 +1993,43 @@
       "title": "ChangeRule",
       "type": "object"
     },
+    "CloseConcern": {
+      "additionalProperties": false,
+      "description": "expected_version is the version that the person has read.",
+      "properties": {
+        "expected_version": {
+          "minimum": 1,
+          "title": "Expected Version",
+          "type": "integer"
+        },
+        "idempotency_key": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Idempotency Key",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        }
+      },
+      "required": [
+        "expected_version",
+        "idempotency_key"
+      ],
+      "title": "CloseConcern",
+      "type": "object"
+    },
     "Command": {
       "$defs": {
         "Bounds": {
