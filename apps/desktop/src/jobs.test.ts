@@ -80,7 +80,7 @@ describe('the report of a build', () => {
     for (const [name, report] of Object.entries(failed)) expect([name, result(report)]).toEqual([name, 'fail']);
     expect(verdict(job('pass'), readReport({ checks: [{ sentence: 'a', result: 'fail' }] })).words).toBe('Built, 1 check failed.');
     expect(verdict(job('pass'), readReport({ parts: [{ ...part, result: 'fail' }, { built: false }] })).words).toBe(
-      'Built, 1 part failed, 1 part was not built.',
+      'Not complete, 1 part failed, 1 part was not built.',
     );
     expect(verdict(job('fail'), readReport(good)).words).toBe('Built, but a check failed.');
   });

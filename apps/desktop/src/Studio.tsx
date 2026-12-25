@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { Hold } from './App';
-import { NextBuild } from './BuildPanel';
+import { NextBuild, useBuildEnd } from './BuildPanel';
 import { Dock, type Tab } from './Dock';
 import {
   flatten,
@@ -18,6 +18,7 @@ import { Inspector } from './Inspector';
 import { EMPTY, number, subtree, vector, worldMatrices, type Vec3 } from './model';
 import { OutlineList, OutlinePanel, outlineKey } from './OutlinePanel';
 import { acrossOf, basisOf, freeName, fromFlat, hasTwin, isExtra, lineSize, mirror, nameProblem, planeOf, storedOutlines, toFlat, toStored, type Part, type Kind, type Outline, type Plane } from './outline';
+import { laid, useKept } from './kept';
 import { remember } from './recent';
 import type { OutlineEvent, Pick, SceneState, StudioScene, View } from './scene';
 import { useSpec, type TracedSizes } from './SpecForm';
@@ -217,6 +218,9 @@ export function Studio({ projectId, hold, onClose }: Props) {
       editing,
     };
   }, [view, plane, drawingOpen, past, editing, body, editor, extras.editors]);
+  /** Nothing to look at, so the view says what comes next. */
+  const empty = instances.length === 0 && !past && !drawn && !tracedLine && !built;
+  const jobs = useBuildEnd(projectId, state, build, empty && begun && !missing);
   const sceneState = useMemo<SceneState>(
     () => ({
       assembly,
@@ -292,24 +296,40 @@ export function Studio({ projectId, hold, onClose }: Props) {
   function changeDrawing(of: FixedView, next: Drawing | null) {
     setDrawings((old) => ({ ...old, [of]: next ?? undefined }));
   }
-  async function loadDrawing(of: FixedView, file: File) {
+  /** Reads a picture into a view, and returns it if nobody chose another one meanwhile. */
+  async function bringDrawing(of: FixedView, read: () => Promise<{ file: Blob; name: string; sheet: (d: Drawing) => Drawing }>) {
     // A large file can take longer than the next one, so only the latest request for a view counts.
     const request = askDrawing(of);
     setReading((old) => ({ ...old, [of]: true }));
     try {
-      const next = await readDrawing(file, scene.current?.extent(of) ?? null);
-      if (request !== asked.current[of]) return;
-      // The same picture as for a saved outline goes back to where it lay then.
-      const was = latest?.project.outlines?.find((o) => o.drawing?.view === of && o.drawing.sha256 === next.sha256)?.drawing;
-      if (!was) return changeDrawing(of, next);
-      const place = { scale: was.mm_per_pixel, at: was.position_mm, turns: was.quarter_turns, scaled: true, placed: true };
-      changeDrawing(of, { ...next, ...place });
-      state.setNotice({ text: 'The drawing has the scale and position that were saved with the outline.' });
+      const { file, name, sheet } = await read();
+      const next = sheet(await readDrawing(file, name, scene.current?.extent(of) ?? null));
+      if (request !== asked.current[of]) return null;
+      changeDrawing(of, next);
+      return next;
     } catch (error) {
       if (request === asked.current[of]) throw error;
+      return null;
     } finally {
       if (request === asked.current[of]) setReading((old) => ({ ...old, [of]: false }));
     }
+  }
+  /** The same picture as for a saved outline goes back to where it lay then. */
+  function fitted(of: FixedView, d: Drawing): Drawing {
+    const was = latest?.project.outlines?.find((o) => o.drawing?.view === of && o.drawing.sha256 === d.sha256)?.drawing;
+    if (!was) return d;
+    state.setNotice({ text: 'The drawing has the scale and position that were saved with the outline.' });
+    return { ...d, scale: was.mm_per_pixel, at: was.position_mm, turns: was.quarter_turns, scaled: true, placed: true };
+  }
+  async function loadDrawing(of: FixedView, file: File) {
+    const sheet = (d: Drawing): Drawing => {
+      const place = kept.placeIn(of, d.sha256);
+      if (!place) return { ...fitted(of, d), file };
+      state.setNotice({ text: 'The drawing has the scale and position that the project kept.' });
+      return { ...laid(d, place), file };
+    };
+    const next = await bringDrawing(of, async () => ({ file, name: file.name, sheet }));
+    if (next) void kept.loaded(of, next);
   }
   function askDrawing(of: FixedView) {
     return (asked.current[of] = (asked.current[of] ?? 0) + 1);
@@ -317,8 +337,17 @@ export function Studio({ projectId, hold, onClose }: Props) {
   function removeDrawing(of: FixedView) {
     askDrawing(of);
     setReading((old) => ({ ...old, [of]: false }));
-    changeDrawing(of, null);
+    void kept.remove(of);
   }
+  const kept = useKept({
+    projectId,
+    drawings,
+    put: changeDrawing,
+    bring: bringDrawing,
+    fitted,
+    untouched: (of) => asked.current[of] === undefined,
+    onNotice: state.setNotice,
+  });
   async function saveOutline({ kind, plane, name, id, outline: line, on, panel, tilt, saved, act: tell }: OutlineEditor) {
     const own = isExtra(kind) ? { plane, name } : undefined;
     const next = line.points.length ? toStored(kind, { ...line, on, panel, tilt }, saved, latest?.project.outlines, id, own) : null;
@@ -652,6 +681,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
               onLoad={loadDrawing}
               onChange={changeDrawing}
               onRemove={removeDrawing}
+              kept={kept}
             >
               {plane && past && (
                 <section className="group">
@@ -694,7 +724,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
             </DrawingPanel>
           )}
         </div>
-        {instances.length === 0 && !past && !drawn && !tracedLine && !built && (
+        {empty && (
           <div className="start">
             {begun && !state.loading ? (
               missing ? (
@@ -711,7 +741,8 @@ export function Studio({ projectId, hold, onClose }: Props) {
                 </>
               ) : (
                 <NextBuild
-                  state={state}
+                  revision={latest.project.revision}
+                  jobs={jobs}
                   build={build}
                   onBuild={() => {
                     setTab('build');

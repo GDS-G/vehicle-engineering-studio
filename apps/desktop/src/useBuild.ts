@@ -175,11 +175,11 @@ export function readReport(value: unknown): Report {
 }
 
 /** What a running build does now. Its steps differ in length, so this is no share of the time. */
-export function progressOf(job: JobData): string {
+export function progressOf(job: JobData, otherwise = 'Building'): string {
   const { done, total, step } = record((job as { progress?: unknown }).progress);
   const [is, all] = [count(done), count(total)];
   const steps = is !== null && all !== null && all > 0 ? `${is} of ${all} steps done` : null;
-  return [text(step) ?? 'Building', steps].filter(Boolean).join(', ');
+  return [text(step) ?? otherwise, steps].filter(Boolean).join(', ');
 }
 
 /** The result of one part, which its own checks can only make worse. */
@@ -187,6 +187,9 @@ export function resultOf({ built, result, checks }: BuiltPart): Result | null {
   if (built === false || result === 'fail' || checks.some((c) => c.result === 'fail')) return 'fail';
   return result === 'pass' && (!built || checks.some((c) => c.result !== 'pass')) ? 'incomplete' : result;
 }
+
+/** The planned parts that the build did not make. */
+export const absentFrom = (report: Report) => report.parts.filter((p) => p.built === false);
 
 /** One sentence on a finished build. It says passed only when the job and everything in its report do. */
 export function verdict(job: JobData, report: Report): { result: Result | null; words: string } {
@@ -197,7 +200,7 @@ export function verdict(job: JobData, report: Report): { result: Result | null; 
 function outcome(job: JobData, report: Report): { result: Result | null; words: string } {
   const said = known((job as { checks?: unknown }).checks);
   const failed = [...report.checks, ...report.parts.flatMap((p) => p.checks)].filter((c) => c.result === 'fail').length;
-  const missing = report.parts.filter((p) => p.built === false).length;
+  const missing = absentFrom(report).length;
   const bad = report.parts.filter((p) => p.built !== false && p.result === 'fail' && !p.checks.some((c) => c.result === 'fail')).length;
   const faults = [
     failed && `${failed} ${failed === 1 ? 'check' : 'checks'} failed`,
@@ -206,7 +209,7 @@ function outcome(job: JobData, report: Report): { result: Result | null; words: 
   ].filter(Boolean);
   // The numbers in the report count more than its summary.
   if (faults.length || said === 'fail' || report.result === 'fail') {
-    return { result: 'fail', words: `Built, ${faults.join(', ') || 'but a check failed'}.` };
+    return { result: 'fail', words: `${missing ? 'Not complete' : 'Built'}, ${faults.join(', ') || 'but a check failed'}.` };
   }
   if (said === null) return { result: null, words: 'Built. The service does not say whether its checks passed.' };
   const passed =
