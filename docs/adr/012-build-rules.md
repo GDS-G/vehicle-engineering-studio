@@ -128,6 +128,9 @@ divided only where there are many, because each share makes the triangles of all
 the check with an error, and so does a share that leaves one of its questions unanswered. The check reads the parts
 itself and takes no measurement over from the build.
 
+Known limit: on Windows the memory limit of the job (5 GiB) counts for all processes together. Whole invented cars
+needed 2.0 to 2.3 GiB. A much larger vehicle could reach the limit, and then the check ends with an error.
+
 All other rules are listed as `not_checked` with the reason, such as "needs the front view" or "a person looks".
 
 ## Result
