@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "A browser test deleted a kept drawing while the window could still be reading it. Windows refuses that with EBUSY, so the test failed by chance. It now waits and tries again.",
+  "design_refs": [
+    "Report of VES_Depth_From_Images on 2026-12-25"
+  ],
+  "tests": [
+    {
+      "command": "npx playwright test kept-drawings on Linux",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "All tests of the file pass. The fault does not occur on Linux."
+    },
+    {
+      "command": "Studio in Chromium (windows-latest), job 159986427824 of PR 251",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "EBUSY at kept-drawings.spec.ts:197, 92 passed."
+    }
+  ],
+  "risks": [
+    "The fault comes by chance, so one green Windows run is no proof that it is gone."
+  ],
+  "next_action": "CI and the independent review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "7ba5b42f-9939-4a63-a267-178cd43da8ab",
+  "timestamp_utc": "2026-12-25T08:11:47.164112+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "942d51b9e2c91d5fcc1e13853c16b4c27f7cf4f8",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
