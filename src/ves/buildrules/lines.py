@@ -18,11 +18,20 @@ SHORTEST = 0.05  # A shorter stretch in both parts does not count, in mm.
 WIDEST = 10.0  # Radius of the ball around a triangle, so that its box is not much larger than it.
 CELLS = 4_000_000  # Places of the grid looked at in one go.
 
-ASKED = 8  # Places at which both solids are asked whether it lies in them. Each takes a moment.
+ASKED = 40  # Pieces about which the solids are asked. Each place takes a moment.
+PLACES = 8  # Stretches of one piece about which they are asked.
 UNSEEN_MM = 1.0  # If an overlap this deep can be missed, nothing is said about the pair.
 ALIKE = 0.1  # Volumes from both looks that differ by a larger share are given as "about".
 LOST = 0.001  # The same if more than this share of the lines goes wrong.
 PIECE = 10.0  # Stretches in cubes of this size that touch hang together, in mm.
+
+
+class Piece(NamedTuple):
+    """Stretches that hang together."""
+
+    volume: float  # In mm3.
+    places: list  # Some in it, first the thickest.
+    sure: bool  # Whether one of them is.
 
 
 class Shared(NamedTuple):
@@ -34,7 +43,7 @@ class Shared(NamedTuple):
     at: object
     thick: object
     sure: object
-    pieces: list  # Volume in mm3 and a place in it of all that hangs together.
+    pieces: list[Piece]  # The largest first.
     depth: float  # An overlap this deep and at least WIDE wide cannot have been missed.
     rough: float  # Share by which the volume can be off, as few lines meet a small overlap.
     lost: float  # Share of the lines that do not leave a part as often as they enter it.
@@ -47,6 +56,8 @@ class Look(NamedTuple):
     rough: float
     depth: float
     doubt: str | None
+    at: tuple | None = None  # The place of a doubt that has one.
+    denied: float = 0.0  # What the solids do not confirm, in mm3.
 
 
 class Inside:
@@ -97,6 +108,8 @@ def second_look_with(shapes, meshes, holds, limit: float, why=(), name: str = "p
     """The same with triangles and tests that are there already. `why` says why one is missing.
 
     The triangles only show where to look: that a place lies in both parts is said by the solids.
+    What they do not confirm is never left out silently: it is a doubt, unless it is small or the
+    distance between triangles and surface explains it.
     """
     try:
         seen = None if any(m is None for m in meshes) else shared(*meshes)
@@ -104,33 +117,44 @@ def second_look_with(shapes, meshes, holds, limit: float, why=(), name: str = "p
         print(f"{name}: no second look, {said(error)}", flush=True)
         seen, why = None, [why_not(error)]
     if seen is None:
-        reason = "The kernel finds no overlap, and a second look was not possible"
+        reason = "A second look at what they share was not possible"
         return Look([], 0.0, 0.0, ": ".join([reason, *why[:1]]))
-
-    def both(place) -> bool:
-        return all(held(place) for held in holds)
-
-    large = sorted(seen.pieces, reverse=True)
-    pieces = [p for p in large[:ASKED] if both(p[1])]
-    if pieces or any(both(seen.at[i].tolist()) for i in (-seen.thick).argsort()[:ASKED]):
-        return Look((pieces or large[:ASKED]) + large[ASKED:], seen.rough, seen.depth, None)
+    sure_of, open_ones = [], []
+    for k, piece in enumerate(seen.pieces):
+        asked = piece.places if piece.volume > limit else piece.places[:3]
+        asked = asked if k < ASKED else []
+        at = next((p for p in asked if all(held(p) for held in holds)), None)
+        if at is None:
+            open_ones.append(piece)
+        else:
+            sure_of.append((piece.volume, tuple(at)))
+    denied = sum(p.volume for p in open_ones)
+    room = 1 + ALIKE + seen.rough
+    unclear = [p for p in open_ones if p.sure]
+    volume, known = sum(p.volume for p in unclear), sum(p[0] for p in sure_of)
+    # Small is only what is small with all that the lines find for this pair.
+    if unclear and (volume + (known if known <= limit else 0)) * room > limit:
+        doubt = f"Lines find about {volume:.0f} mm3 in both parts that the solids do not confirm"
+        return Look(sure_of, seen.rough, seen.depth, doubt, tuple(unclear[0].places[0]), denied)
+    if known > limit:
+        return Look(sure_of, seen.rough, seen.depth, None, None, denied)
     print(
-        f"{name}: no place in both; {len(seen.at)} stretches, {int(seen.sure.sum())} sure, "
-        f"{sum(p[0] for p in large):.1f} mm3, {seen.depth:.2f} mm can hide, {seen.lost:.4f} lost",
+        f"{name}: little or no place in both; {len(seen.at)} stretches, "
+        f"{int(seen.sure.sum())} sure, {sum(p.volume for p in seen.pieces):.1f} mm3, "
+        f"{seen.depth:.2f} mm can hide, {seen.lost:.4f} lost",
         flush=True,
     )
-    # Lines also find a little where two uneven surfaces touch. Below the limit that is no doubt.
-    small = sum(p[0] for p in large) * (1 + ALIKE + seen.rough) <= limit
     doubt = None
-    if seen.sure.any() and not small:
-        doubt = "The kernel finds no overlap, but lines through both parts do"
-    elif seen.depth > UNSEEN_MM or seen.lost > LOST:
+    if seen.depth > UNSEEN_MM or seen.lost > LOST:
         doubt = "The kernel finds no overlap, but a surface is too uneven to be sure"
-    else:
+    elif not sure_of:
         for shape, held in zip(shapes, holds[::-1], strict=True):  # A small solid in the other.
             if any((c := s.vertices()) and held(tuple(c[0])) for s in shape.solids()):
                 doubt = "The kernel finds no overlap, but a corner of one part lies in the other"
-    return Look(large if small and not doubt else [], seen.rough, seen.depth, doubt)
+    # Lines also find a little where two uneven surfaces touch. Below the limit that is no doubt.
+    if not doubt and not sure_of and denied * room <= limit:
+        sure_of = [(p.volume, tuple(p.places[0])) for p in open_ones]
+    return Look(sure_of, seen.rough, seen.depth, doubt, None, denied)
 
 
 def shared(one, two) -> Shared | None:
@@ -157,28 +181,38 @@ def shared(one, two) -> Shared | None:
     best = max(found, key=lambda made: len(made[1]))  # The more lines, the better the volume.
     lost = lost / lines if lines else 0.0
     rough = 1 / max(len(best[1]), 1) ** 0.5
-    return Shared(at, thick, sure, _pieces(*best[:3]), depth, rough, lost)
+    return Shared(at, thick, sure, _pieces(found), depth, rough, lost)
 
 
-def _pieces(at, length, thick) -> list[tuple[float, tuple[float, float, float]]]:
-    """Volume of each piece that hangs together, and a place in its thickest part."""
+def _pieces(found) -> list[Piece]:
+    """What hangs together. Each piece is measured in the direction in which most lines meet it."""
     import numpy
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
     from scipy.spatial import cKDTree
 
+    at, length, thick, sure = (numpy.concatenate(kind) for kind in zip(*found, strict=True))
+    axis = numpy.repeat(numpy.arange(3), [len(made[0]) for made in found])
     if not len(at):
         return []
     cubes, own = numpy.unique((at / PIECE).round(), axis=0, return_inverse=True)
     pairs = cKDTree(cubes).query_pairs(1.8, output_type="ndarray")  # Also over a corner.
     links = coo_matrix((numpy.ones(len(pairs)), pairs.T), shape=(len(cubes), len(cubes)))
     piece = connected_components(links, directed=False)[1][own.ravel()]
-    found = []
-    for k in range(piece.max() + 1):
-        mine = numpy.flatnonzero(piece == k)
-        thickest = at[mine[thick[mine].argmax()]]
-        found.append((float(length[mine].sum()) * STEP**2, tuple(thickest.tolist())))
-    return found
+    order = piece.argsort(kind="stable")
+    pieces = []
+    for mine in numpy.split(order, numpy.flatnonzero(numpy.diff(piece[order])) + 1):
+        best = numpy.bincount(axis[mine], minlength=3).argmax()
+        some = mine[axis[mine] == best]
+        some = some[(-thick[some]).argsort()]
+        volume = float(length[some].sum()) * STEP**2
+        # The thickest stretch in a hollow part just touches the inner surface, and its middle lies
+        # on it. So others are asked too, and each beside its middle as well.
+        few = some[numpy.linspace(0, len(some) - 1, min(PLACES, len(some))).astype(int)]
+        places = numpy.repeat(at[few], 3, 0)
+        places[:, best] += (length[few, None] * (0, 0.25, -0.25)).ravel()
+        pieces.append(Piece(volume, places.tolist(), bool(sure[mine].any())))
+    return sorted(pieces, key=lambda p: -p.volume)
 
 
 def _along(axis: int, a, off_a, b, off_b, low, high):

@@ -148,7 +148,7 @@ def bad_faces(solid) -> list[tuple[float, float, float]]:
 
 def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> list[dict]:
     """One finding for each place where two parts share more than the limit."""
-    found, most, unseen = unread(parts, names), 0.0, 0.0
+    found, most, unseen, denied = unread(parts, names), 0.0, 0.0, 0.0
     limit, compared, apart = check["noise_mm3"], 0, 0
     solids = {}
     for name in (n for n in names if n in parts.shapes):
@@ -175,26 +175,30 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
             continue
         compared += 1
         volume, took = sum(p[0] for p in shared), time.perf_counter() - start
-        by_lines, rough, depth, doubt = second_look(parts, a, b, limit)
-        seen = sum(p[0] for p in by_lines)
+        look = second_look(parts, a, b, limit)
+        by_lines, seen = look.pieces, sum(p[0] for p in look.pieces)
         print(
             f"{a} / {b}: {volume:.0f} mm3, {took:.1f} s; by lines {seen:.0f} mm3, "
             f"{time.perf_counter() - start - took:.1f} s",
             flush=True,
         )
+        open_place = {"status": "not_checked", "parts": [a, b], "reason": look.doubt}
         how = None
-        apart_by = abs(volume - seen) > (ALIKE + rough) * max(volume, seen)
+        differ = abs(volume - seen) > (ALIKE + look.rough) * max(volume, seen)
         more = sum(p[0] > limit for p in by_lines) > len(shared)  # The kernel lost a place.
-        if not doubt and max(volume, seen) > limit and (apart_by or more):
+        if max(volume, seen) > limit and (differ or more):
             how = f"About; the kernel finds {volume:.0f} mm3, lines through both parts {seen:.0f}"
-            if seen > limit:  # Where both answer and differ, the kernel was the one in error.
+            # Where both answer and differ, the kernel was the one in error. But if the
+            # solids deny a part of it, the lines only count if they still find more.
+            if seen > (volume if look.doubt or look.denied > limit else limit):
                 shared, volume = by_lines, seen
+        if look.doubt and (look.at or volume <= limit):
+            found.append(open_place | ({"at_mm": look.at} if look.at else {}))
         if volume <= limit:
-            if doubt:
-                found.append({"status": "not_checked", "parts": [a, b], "reason": doubt})
-            else:
+            if not look.doubt:
                 most = max(most, min(max(volume, seen), limit))
-                unseen = max(unseen, depth)
+                unseen = max(unseen, look.depth)
+                denied = max(denied, look.denied)
             continue
         groups = by_place(shared)
         large = [(value, at, how) for value, at in groups if value > limit]
@@ -219,6 +223,9 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
         if unseen:
             reason += f". An overlap less than {math.ceil(unseen * 10) / 10:g} mm deep or less "
             reason += f"than {WIDE:g} mm wide can be missed"
+        if denied > limit:
+            reason += f". Lines find up to {denied:.0f} mm3 between two parts, within the error of "
+            reason += "their triangles; the solids deny it"
         found.append(
             {"status": "met", "reason": reason, "value": most, "unit": "mm3", "limit": limit}
         )
