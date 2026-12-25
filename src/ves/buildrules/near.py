@@ -130,19 +130,52 @@ def _dots(middle):
 
 
 def _width(face) -> float:
-    box = box_of(face)
+    box = _face_box(face)
     return float(((box[1] - box[0]) ** 2).sum() ** 0.5)
 
 
-def box_of(face):
-    """The corners of a box that surely holds it, because it follows the poles of free surfaces."""
-    import numpy
-    from OCP.Bnd import Bnd_Box
-    from OCP.BRepBndLib import BRepBndLib
+def box_of(shape):
+    """Low and high corner of a box that is proven to hold all faces of a shape.
 
-    box = Bnd_Box()
-    BRepBndLib.Add_s(face.wrapped, box, False)
-    return [numpy.array((p.X(), p.Y(), p.Z())) for p in (box.CornerMin(), box.CornerMax())]
+    The boxes of the kernel are not: the tight one at times cuts off a bump, the other the side of
+    a tilted ring. Where nothing is proven it is endless, so it costs time but hides nothing.
+    """
+    import numpy
+
+    corners = [_face_box(face) for face in shape.faces()]
+    if not corners:
+        return numpy.full(3, -math.inf), numpy.full(3, math.inf)
+    return numpy.min([low for low, _ in corners], 0), numpy.max([high for _, high in corners], 0)
+
+
+def _face_box(face):
+    import numpy
+    from OCP.BRep import BRep_Tool
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_BSplineSurface, GeomAbs_OffsetSurface
+
+    from ves.cad.kernel import _outer_box
+
+    low, high = (numpy.array(corner, float) for corner in _outer_box([face]))
+    if numpy.isfinite((low, high)).all():
+        return low, high
+    surface, more = BRepAdaptor_Surface(face.wrapped), 0.0
+    if surface.GetType() == GeomAbs_OffsetSurface:  # No place is further from the one below it.
+        surface, more = surface.BasisSurface(), abs(surface.OffsetValue())
+        if surface.GetType() != GeomAbs_BSplineSurface:
+            return low, high
+    else:
+        surface = _as_spline(face, surface)
+        if surface is None:
+            return low, high
+    own = surface.BSpline()  # It lies in the hull of its poles, as long as no weight is negative.
+    rows, columns = (range(1, getattr(own, f"Nb{along}Poles")() + 1) for along in "UV")
+    if min(own.Weight(i, j) for i in rows for j in columns) <= 0:
+        return low, high
+    poles = [own.Pole(i, j) for i in rows for j in columns]
+    poles = numpy.array([(p.X(), p.Y(), p.Z()) for p in poles])
+    slack = more + 1e-3 + BRep_Tool.Tolerance_s(face.wrapped)
+    return poles.min(0) - slack, poles.max(0) + slack
 
 
 def _in_holes(tris, middle, radius, width: float):
@@ -277,7 +310,9 @@ def _balls_around(face, sheet=None, tris=None):
     made = surface and _balls_on(surface, sheet, tris)
     if made:
         return made
-    low, high = box_of(face)
+    low, high = _face_box(face)
+    if not (abs(low) + abs(high) < math.inf).all():
+        raise ValueError("A surface whose size is not known")
     return (low + high)[None] / 2, numpy.linalg.norm(high - low)[None] / 2, None
 
 

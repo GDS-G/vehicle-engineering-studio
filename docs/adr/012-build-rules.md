@@ -63,7 +63,9 @@ The same goes for each wrong face of a part (S6, at most 20) and each stretch of
 edge. A stretch that has grown by more than 50 mm is reported again. A stretch is known by its middle and
 its length, because its worst place can jump to the other end after a tiny change.
 
-S5 asks the kernel only about pairs that may meet. Before that, both surfaces are covered with triangles, and
+S5 asks the kernel only about pairs that may meet. A pair is left out only if the boxes of both
+parts are apart, and each box is proven to hold its part: from the poles, the axis and radius, or the outline. The boxes of the kernel are not
+proven; they cut off bumps and the sides of tilted rings. Where nothing is proven the box is endless. Before that, both surfaces are covered with triangles, and
 `near.py` looks for a proof that no two of them come near each other. How far the triangles lie off the surface is measured
 on each face, in every piece between its knots, because the mesher can miss a narrow bump. A surface whose pieces cannot
 be read gives no quick answer. The proof can fail for parts that are apart; then

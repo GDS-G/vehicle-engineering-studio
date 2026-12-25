@@ -24,8 +24,13 @@ FAR = 1e5
 
 
 def _box(shape) -> list[tuple[float, float]]:
-    """A box that surely holds the shape. The tight one of the kernel at times cuts off a bump."""
+    """A box that surely holds the shape. Endless where that is not known."""
     return [(float(low), float(high)) for low, high in zip(*box_of(shape), strict=True)]
+
+
+def above(parts: Parts, names) -> float:
+    """A height over all these parts, from which lines look down. They reach as far as `FAR`."""
+    return min(max((parts.boxes[n][2][1] for n in names), default=0.0) + 1, FAR / 2)
 
 
 class Parts:
@@ -366,7 +371,7 @@ def free_opening(parts: Parts, names: list[str], check: dict, places: list[dict]
     counted = [n for n in names if parts.roles[n] not in check["closed_by"]]
     found = unread(parts, counted)
     known = [n for n in counted if n in parts.shapes]
-    top = max((parts.boxes[n][2][1] for n in known), default=0.0) + 1
+    top = above(parts, known)
     for place in places:
         spots, spacing = grid(place["outline"], check["spacing_mm"], check["margin_mm"])
         common = {"place": place["name"], "spacing_mm": spacing}
@@ -759,7 +764,7 @@ def bends(points: list) -> tuple[list, list]:
 def bends_one_way(parts: Parts, check: dict, place: dict) -> list[dict]:
     size = math.hypot(*place["toward"])
     way, reach = [v / size for v in place["toward"]], place["reach_mm"]
-    top = max(parts.boxes[n][2][1] for n in place["parts"]) + 1
+    top = above(parts, place["parts"])
 
     def height(at, far: float) -> float | None:
         start = at[0] + far * way[0], at[1] + far * way[1], top
@@ -806,7 +811,7 @@ ANGLE_OVER = 10  # Steps of STEP over which the flattest stretch is measured.
 
 @_of_places
 def falls_between(parts: Parts, check: dict, place: dict) -> list[dict]:
-    top = max(parts.boxes[n][2][1] for n in place["parts"]) + 1
+    top = above(parts, place["parts"])
     rises, longest, flattest = [], (0.0, None), (math.inf, None)
     for line in place["lines"]:
         profile = []

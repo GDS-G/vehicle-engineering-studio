@@ -157,6 +157,18 @@ def test_a_bump_in_the_opening_is_met_although_the_tight_box_cuts_it_off(tmp_pat
 
 
 @cad
+def test_a_tilted_ring_in_the_opening_is_met(tmp_path):
+    from build123d import Location, Torus
+
+    ring = Location((0, 0, 0), (239.6, 48.0, 179.2)) * Torus(311, 148)
+    edge = [(-450, -450), (450, -450), (450, 450), (-450, 450)]
+    opening = Opening(name="trunk", source="test", outline=edge, free_down_to_mm=438)
+    found = results(tmp_path, {"ring": ("body", ring)}, [opening])["B6"].findings[0]
+    assert (found.status, found.parts) == ("not_met", ["ring"])
+    assert 438 < found.at_mm[2] <= 440.9
+
+
+@cad
 def test_a_pillar_has_no_hole_that_goes_through(tmp_path):
     def pillar(hole, both=True):
         inner = box((0, 120), (600, 602), (300, 1200))

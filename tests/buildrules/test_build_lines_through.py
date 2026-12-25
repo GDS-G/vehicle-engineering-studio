@@ -431,3 +431,130 @@ def test_a_bump_that_the_tight_box_cuts_off_does_not_skip_the_pair(height):
     assert _box(body)[2][1] >= top > body.bounding_box().max.Z + 1
     plate = (Pos(159, 159, top - 5 + 5) * Box(20, 20, 10)).solid()
     assert check(body, plate)[0]["status"] != "met"
+
+
+def any_surface(kind: str, r):
+    """A large untrimmed surface of each kind that the kernel knows, and where to cut it."""
+    from OCP.collections import Array2_double, Array2_gp_Pnt
+    from OCP.GC import GC_MakeArcOfCircle
+    from OCP.Geom import (
+        Geom_BezierSurface,
+        Geom_ConicalSurface,
+        Geom_CylindricalSurface,
+        Geom_OffsetSurface,
+        Geom_Plane,
+        Geom_SphericalSurface,
+        Geom_SurfaceOfLinearExtrusion,
+        Geom_SurfaceOfRevolution,
+        Geom_ToroidalSurface,
+    )
+    from OCP.GeomConvert import GeomConvert
+    from OCP.gp import gp_Ax1, gp_Ax3, gp_Dir, gp_Pnt
+
+    u, size, around = r.uniform, r.uniform(20, 300), (0, 2 * math.pi)
+
+    def poles():
+        net = Array2_gp_Pnt(1, 5, 1, 4)
+        weights = Array2_double(1, 5, 1, 4)
+        for i in range(5):
+            for j in range(4):
+                net.SetValue(i + 1, j + 1, gp_Pnt(60 * i, 70 * j, u(-90, 90)))
+                weights.SetValue(i + 1, j + 1, u(0.3, 3))
+        return Geom_BezierSurface(net, weights)
+
+    def line():
+        bow = [gp_Pnt(size + x, 0, z) for x, z in ((0, -80), (u(20, 90), 0), (0, 80))]
+        return GeomConvert.CurveToBSplineCurve_s(GC_MakeArcOfCircle(*bow).Value())
+
+    if kind == "plane":
+        return Geom_Plane(gp_Ax3()), (-200, 200, -200, 200)
+    if kind == "cylinder":
+        return Geom_CylindricalSurface(gp_Ax3(), size), (*around, -200, 200)
+    if kind == "cone":
+        return Geom_ConicalSurface(gp_Ax3(), u(0.1, 1.2), size), (*around, 0, 300)
+    if kind == "sphere":
+        return Geom_SphericalSurface(gp_Ax3(), size), (*around, -math.pi / 2, math.pi / 2)
+    if kind == "torus":
+        return Geom_ToroidalSurface(gp_Ax3(), size + 90, u(9, 80)), around * 2
+    if kind == "extrusion":
+        way = gp_Dir(u(-0.3, 0.3), 1, 0)
+        return Geom_SurfaceOfLinearExtrusion(made := line(), way), (*ends(made), -200, 200)
+    if kind == "revolution":
+        axis = gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1))
+        return Geom_SurfaceOfRevolution(made := line(), axis), (*around, *ends(made))
+    if kind == "bezier":
+        return poles(), (0, 1, 0, 1)
+    made = GeomConvert.SurfaceToBSplineSurface_s(poles())
+    if kind == "offset":
+        return Geom_OffsetSurface(made, u(-30, 30)), (0, 1, 0, 1)
+    return made, (0, 1, 0, 1)
+
+
+def ends(curve):
+    return curve.FirstParameter(), curve.LastParameter()
+
+
+KINDS = {
+    "plane": "Plane", "cylinder": "Cylinder", "cone": "Cone", "sphere": "Sphere",
+    "torus": "Torus", "extrusion": "SurfaceOfExtrusion", "revolution": "SurfaceOfRevolution",
+    "bezier": "BezierSurface", "spline": "BSplineSurface", "offset": "OffsetSurface",
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_box_holds_every_kind_of_surface(kind):
+    """In random tilted places, whole and cut out of a larger one."""
+    from build123d import Face, Location
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+
+    r = random.Random(kind)
+    for turn in range(30):
+        surface, (a, b, c, d) = any_surface(kind, r)
+        if turn % 3:
+            a, b = sorted(a + (b - a) * share for share in (r.random(), r.random()))
+            c, d = sorted(c + (d - c) * share for share in (r.random(), r.random()))
+        if min(b - a, d - c) < 1e-3:
+            continue
+        face = Face(BRepBuilderAPI_MakeFace(surface, a, b, c, d, 1e-6).Face())
+        at = [r.uniform(-900, 900) for _ in range(3)], [r.uniform(0, 360) for _ in range(3)]
+        face = face.moved(Location(*at))
+        seen = BRepAdaptor_Surface(face.wrapped)
+        assert seen.GetType().name == f"GeomAbs_{KINDS[kind]}"
+        low, high = zip(*_box(face), strict=True)
+        assert all(math.isfinite(v) for v in (*low, *high))
+        for i in range(31):
+            for j in range(31):
+                p = seen.Value(a + (b - a) * i / 30, c + (d - c) * j / 30)
+                p = p.X(), p.Y(), p.Z()
+                assert all(x <= y <= z for x, y, z in zip(low, p, high, strict=True))
+
+
+def test_a_tilted_ring_is_not_skipped_because_of_its_box(blind):
+    from build123d import Box, Location, Pos, Torus
+
+    ring = (Location((0, 0, 0), (239.6, 48.0, 179.2)) * Torus(311, 148)).solid()
+    plate = (Pos(0, 0, 437.88 + 20) * Box(1200, 1200, 40)).solid()
+    found = check(ring, plate)[0]
+    assert found["status"] == "not_met" and 5000 < found["value"] < 9000
+
+
+def test_a_part_without_a_known_box_is_looked_at(blind, monkeypatch):
+    from build123d import Box, Pos
+
+    from ves.buildrules import near
+
+    monkeypatch.setattr("ves.cad.kernel._outer_box", lambda _: ((-math.inf,) * 3, (math.inf,) * 3))
+    monkeypatch.setattr(near, "_as_spline", lambda *_: None)
+    block, other = Box(50, 50, 50).solid(), (Pos(40, 0, 0) * Box(50, 50, 50)).solid()
+    assert not math.isfinite(_box(block)[0][0])
+    assert check(block, other)[0]["status"] == "not_met"
+    assert check(block, (Pos(99, 0, 0) * Box(9, 9, 9)).solid())[0]["status"] == "met"
+    # Lines that look down start from a fixed height then.
+    parts = Parts([])
+    parts.shapes, parts.roles, parts.boxes = {"b": block}, {"b": "body"}, {"b": _box(block)}
+    place = {"name": "trunk", "outline": [(-20, -20), (20, -20), (20, 20), (-20, 20)]}
+    rule = {"closed_by": [], "spacing_mm": 10, "margin_mm": 2}
+    for down_to, status in ((20, "not_met"), (26, "met")):
+        found = kernel.free_opening(parts, ["b"], rule, [place | {"free_down_to_mm": down_to}])[0]
+        assert found["status"] == status
