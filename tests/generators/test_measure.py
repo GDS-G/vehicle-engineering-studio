@@ -2,6 +2,8 @@
 
 import importlib.util
 import json
+import subprocess
+import sys
 import time
 
 import pytest
@@ -153,3 +155,39 @@ def test_one_process_measures_the_same_as_four(tmp_path, monkeypatch):
     assert json.dumps(found[0]) == json.dumps(found[1])
     assert found[0]["seam_lines"]["hood"]["least"]["value"] == pytest.approx(3, abs=0.01)
     assert found[0]["pairs"]["body/hood"]["gap_mm"] == pytest.approx(3, abs=0.01)
+
+
+def test_no_process_is_left_when_the_step_is_killed(tmp_path):
+    """As when a job is cancelled. Each share writes on until it is stopped."""
+    beat = "import time\nwhile True:\n    open('beat', 'a').write('.')\n    time.sleep(0.05)"
+    step = f"""
+import sys
+from pathlib import Path
+from ves.generators import measure
+real = measure.Worker
+measure.Worker = lambda command, **more: real([sys.executable, "-c", {beat!r}], **more)
+measure._cores = lambda: 2
+measure.run_shares("m", "look", [{{}}, {{}}], Path({str(tmp_path)!r}), 60)
+"""
+    files = [tmp_path / f"look-{n}/beat" for n in (1, 2)]
+
+    def sizes():
+        return [f.stat().st_size if f.exists() else 0 for f in files]
+
+    def wait(until):
+        end = time.monotonic() + 30
+        while not until() and time.monotonic() < end:
+            time.sleep(0.1)
+        return until()
+
+    def quiet():
+        before = sizes()
+        time.sleep(1)
+        return sizes() == before
+
+    with subprocess.Popen([sys.executable, "-c", step]) as parent:
+        try:
+            assert wait(lambda: all(sizes()))
+        finally:
+            parent.kill()
+    assert wait(quiet)
