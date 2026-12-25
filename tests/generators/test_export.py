@@ -1,8 +1,10 @@
 """The view of the finished parts follows their surfaces, and overlaps are found."""
 
+import importlib.util
 import json
 import math
 import struct
+from pathlib import Path
 
 import pytest
 
@@ -90,3 +92,26 @@ def test_doubt_of_the_second_look_is_never_a_pass(monkeypatch):
     assert measure._overlap(box, Pos(10, 0, 0) * box, 10.0)["doubt"] == "Too many triangles"
     # What the kernel itself finds needs no second look.
     assert "doubt" not in measure._overlap(box, Pos(5, 0, 0) * box, 10.0)
+
+
+@pytest.mark.cad
+def test_part_beside_a_bump_is_not_taken_for_far_away():
+    """The kernel's tight box ends at 1.2 mm where this skin reaches 6.7 mm."""
+    from build123d import Box, Pos, Vector, extrude
+
+    from ves.generators import measure
+
+    path = Path(__file__).parents[1] / "buildrules/test_build_near.py"
+    spec = importlib.util.spec_from_file_location("near_skins", path)
+    skins = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(skins)
+    skin = skins.uneven_skin(3.3, 12, 2)
+    top = max(skin.position_at(k / 600, k / 600).Z for k in range(310, 330))
+    assert top > 6 and skin.bounding_box().max.Z < 2
+    low, high = measure._box(skin)[2]
+    assert low <= 0 and top <= high <= 12.01
+    solid = extrude(skin, 5, Vector(0, 0, -1)).solid()
+    over = Pos(159, 159, top + measure.NEAR_MM - 3 + 5) * Box(100, 100, 10)
+    # By the tight box they lie more than NEAR_MM apart, and their true distance was never taken.
+    gap = measure._parts_gap(measure._Part(solid), measure._Part(over))
+    assert gap == pytest.approx(measure.NEAR_MM - 3, abs=0.3)

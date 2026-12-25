@@ -286,8 +286,16 @@ class _Part:
 
 
 def _box(shape) -> list[Range]:
-    found = shape.bounding_box()
-    return list(zip(tuple(found.min), tuple(found.max), strict=True))
+    """A box that surely holds the shape. The kernel's tight one can be too small round a free
+    surface, and then a part that is close by looks far away. This one holds the poles.
+    """
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
+
+    found = Bnd_Box()
+    BRepBndLib.Add_s(shape.wrapped, found, False)
+    low, high = found.CornerMin(), found.CornerMax()
+    return [(low.X(), high.X()), (low.Y(), high.Y()), (low.Z(), high.Z())]
 
 
 def _boxes_apart(one: list[Range], two: list[Range]) -> float:
@@ -431,13 +439,12 @@ def _whole_edge(shapes: dict, part: str, line: dict, skin: dict) -> dict:
 
 
 def _box_corners(shape) -> tuple[list[float], list[float]]:
-    box = shape.bounding_box()
-    return list(box.min), list(box.max)
+    box = _box(shape)
+    return [low for low, _ in box], [high for _, high in box]
 
 
 def _boxed_edges(solid) -> list[tuple]:
-    boxes = [(edge.bounding_box(), edge) for edge in solid.edges()]
-    return [(tuple(b.min), tuple(b.max), edge) for b, edge in boxes]
+    return [(*map(tuple, _box_corners(edge)), edge) for edge in solid.edges()]
 
 
 def run(request: dict) -> dict:
