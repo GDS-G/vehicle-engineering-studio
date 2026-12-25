@@ -130,6 +130,8 @@ settings and build rules. The two are never joined. The projects from before sta
 projects again, close the window and exchange the names of the two folders.
 
 - Jobs must have ended first. Cancel a waiting or running job in the Jobs tab of its project.
+- It also works if the present projects are damaged, or the service cannot open them. The window then says that nobody
+  can tell whether a job still runs. The damaged folder is kept as it is.
 - Stop other programs that use the projects, such as an AI connection or `ves` commands. Windows refuses the change
   while one has a file open.
 - If anything fails, or the window or the computer stops halfway, the projects from before are in place again, at the

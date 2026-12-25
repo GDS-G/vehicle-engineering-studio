@@ -227,10 +227,14 @@ async function shell(command: string, args?: Record<string, unknown>): Promise<s
 const reportOf = (text: string | null) => (text === null ? null : (readable(text) as Backup));
 /** Saves all projects in one new file, at a place that the person chooses in a dialog. Null if they chose none. */
 const backUp = async (name: string, allowDamaged: boolean) => reportOf(await shell('back_up', { name, allowDamaged }));
-/** Lets the person choose a backup and reads all of it. Null if they chose none. Changes nothing. */
-const chooseBackup = async () => reportOf(await shell('choose_backup'));
-/** Puts the chosen backup in the place of the present projects. Returns the folder that keeps those. */
-const restoreBackup = async (stamp: string, allowDamaged: boolean) => (await shell('restore_backup', { stamp, allowDamaged }))!;
+/** Lets the person choose a backup and reads all of it. Null if they chose none. Changes nothing. A new key names each choice. */
+const chooseBackup = async (key: string) => reportOf(await shell('choose_backup', { key }));
+/**
+ * Puts the backup of this choice in the place of the present projects. Returns the folder that keeps those.
+ * unreadable goes on although nobody can tell whether a job still runs in them. Without it, that is refused as `present_unreadable`.
+ */
+const restoreBackup = async (choice: { key: string; stamp: string; allowDamaged: boolean; unreadable: boolean }) =>
+  (await shell('restore_backup', choice))!;
 
 const PAGE = 500; // The most the API returns at once.
 

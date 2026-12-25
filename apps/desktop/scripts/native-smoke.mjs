@@ -3,7 +3,7 @@
 // See docs/runbooks/desktop.md.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { glb } from '../e2e/glb.ts';
@@ -26,10 +26,12 @@ mkdirSync(config);
 mkdirSync(downloads);
 writeFileSync(path.join(config, 'user-dirs.dirs'), `XDG_DOWNLOAD_DIR="${downloads}"\n`);
 // On Linux, the file `fail` stops the next start of the service, as a broken restored store would.
+// The file `slow` makes the next check of a backup take longer.
 const fail = path.join(home, 'fail');
+const slow = path.join(home, 'slow');
 const wrapped = path.join(home, 'python');
 if (!windows) {
-  const script = `#!/bin/sh\ncase "$*" in *" serve "*) rm "${fail}" 2>/dev/null && exit 3;; esac\nexec "${python}" "$@"\n`;
+  const script = `#!/bin/sh\ncase "$*" in *" serve "*) rm "${fail}" 2>/dev/null && exit 3;; *" verify-backup "*) rm "${slow}" 2>/dev/null && sleep 5;; esac\nexec "${python}" "$@"\n`;
   writeFileSync(wrapped, script, { mode: 0o755 });
 }
 const { start, stop } = windowOf(application, {
@@ -360,6 +362,51 @@ try {
   assert.deepEqual(await names(), ['Made after the backup', 'Native window']);
   assert.deepEqual(folders(), ['projects']);
   console.log('The next start undid a restore that had stopped in the middle.');
+  await stops('closed', window.close);
+
+  // The projects can be damaged so much that the service does not start. That is when a backup is needed most.
+  const second = path.join(downloads, 'a second backup.zip');
+  execFileSync(python, ['-m', 'ves.cli', '--data-dir', data, 'backup', second]);
+  const database = path.join(data, 'projects.sqlite');
+  for (const name of readdirSync(data)) if (name.startsWith('projects.sqlite-')) rmSync(path.join(data, name));
+  writeFileSync(database, 'This is not a database. '.repeat(1000));
+  const damaged = readFileSync(database);
+  window = await start();
+  await until('the message about the damage', () => window.script("return document.body.innerText.includes('Projects could not be loaded.')"), 60);
+  await openSettings(window);
+  if (!windows) {
+    // The check of a backup that the person gave up ends after the check of the next one.
+    writeFileSync(slow, '');
+    utimesSync(path.join(downloads, backup), new Date(), new Date(Date.now() + 60_000));
+    await window.click('//button[.="Restore a backup"]');
+    await until('the slow check', () => !existsSync(slow));
+    await window.click('//dialog//button[.="Cancel"]');
+    utimesSync(second, new Date(), new Date(Date.now() + 120_000));
+  }
+  await window.click('//button[.="Restore a backup"]');
+  if (windows) answerDialog('Choose a backup', second);
+  await until('the second backup', async () => (await section()).includes('has 2 projects.'));
+  assert.match(await section(), /Your present projects cannot all be read[^]*file is not a database/);
+  writeFileSync(path.join(out, 'restore-damaged.png'), await window.screenshot());
+  const beside = folders();
+  if (!windows) {
+    await until('the end of both checks', () => !processes(`verify-backup ${downloads}`).length);
+    writeFileSync(fail, '');
+    await window.click('//button[.="Restore 2 projects"]');
+    await until('the failed restore', async () => (await section()).includes('Nothing was restored. Your projects are as before.'), 60);
+    assert.ok(readFileSync(database).equals(damaged));
+    assert.deepEqual(folders(), beside);
+    await window.click('//dialog//button[.="Close"]');
+    await window.click('//button[.="Restore a backup"]');
+    await until('the second backup again', async () => (await section()).includes('has 2 projects.'));
+  }
+  await window.click('//button[.="Restore 2 projects"]');
+  await until('the projects of the second backup', async () => (await news()).includes('The projects from before are not deleted.'), 60);
+  assert.deepEqual(await names(), ['Made after the backup', 'Native window']);
+  const added = folders().filter((name) => !beside.includes(name));
+  assert.equal(added.length, 1);
+  assert.ok(readFileSync(path.join(home, added[0], 'projects.sqlite')).equals(damaged), 'the damaged projects are kept as they were');
+  console.log('Restored the backup that the window showed, in the place of damaged projects.');
   await stops('killed', () => processes(application).forEach((pid) => process.kill(pid, 'SIGKILL')));
 } finally {
   stop();

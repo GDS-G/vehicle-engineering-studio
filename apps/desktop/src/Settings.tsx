@@ -302,7 +302,8 @@ let askToRestore = () => {};
 export function Restore() {
   const dialog = useRef<HTMLDialogElement>(null);
   const [step, setStep] = useState<'reading' | 'asking' | 'restoring' | 'failed'>('reading');
-  const [chosen, setChosen] = useState<{ backup: Saved; now: number } | null>(null);
+  const [chosen, setChosen] = useState<{ key: string; backup: Saved; now: number | null; unreadable: string } | null>(null);
+  // now is null, and unreadable says why, if the present projects cannot be read.
   const [error, setError] = useState('');
   const [before, setBefore] = useState(() => sessionStorage.getItem(BEFORE));
   /** Counts the times that the dialog opened or closed, so that a late answer changes nothing. */
@@ -322,25 +323,35 @@ export function Restore() {
     setStep('reading');
     dialog.current!.showModal();
     try {
-      const backup = await api.chooseBackup();
-      const now = backup && (await api.projects()).length;
+      const key = crypto.randomUUID();
+      const backup = await api.chooseBackup(key);
       if (mine !== turn.current) return;
       if (!backup) return close();
-      setChosen({ backup, now: now! });
+      const present = await api.projects().then(
+        (list) => ({ now: list.length, unreadable: '' }),
+        (e: ApiError) => ({ now: null, unreadable: e.message }),
+      );
+      if (mine !== turn.current) return;
+      setChosen({ key, backup, ...present });
       setStep('asking');
     } catch (e) {
       if (mine === turn.current) fail(e);
     }
   }
   async function restore() {
+    const { key, backup, now } = chosen!;
     setStep('restoring');
     try {
-      sessionStorage.setItem(BEFORE, await api.restoreBackup(stamp(), chosen!.backup.damage.length > 0));
+      const allowDamaged = backup.damage.length > 0;
+      sessionStorage.setItem(BEFORE, await api.restoreBackup({ key, stamp: stamp(), allowDamaged, unreadable: now === null }));
       // Everything that the page knows is about the projects from before.
       history.replaceState(null, '', '#/');
       location.reload();
     } catch (e) {
-      fail(e);
+      if ((e as ApiError).code !== 'present_unreadable') return fail(e);
+      // Nothing was changed. Say it and ask again.
+      setChosen({ ...chosen!, now: null, unreadable: (e as ApiError).message });
+      setStep('asking');
     }
   }
   useEffect(() => {
@@ -387,9 +398,20 @@ export function Restore() {
           <>
             <p className="path">{chosen.backup.backup}</p>
             <p>
-              The backup of {when(chosen.backup.created_at)} has <b>{projectCount(chosen.backup.projects)}</b>. The studio has{' '}
-              <b>{projectCount(chosen.now)}</b> now.
+              The backup of {when(chosen.backup.created_at)} has <b>{projectCount(chosen.backup.projects)}</b>.
+              {chosen.now !== null && (
+                <>
+                  {' '}
+                  The studio has <b>{projectCount(chosen.now)}</b> now.
+                </>
+              )}
             </p>
+            {chosen.now === null && (
+              <p className="warn">
+                Your present projects cannot all be read, so nobody can tell whether a job still runs. If one does, it stops.{' '}
+                {chosen.unreadable}
+              </p>
+            )}
             <p>
               If you restore it, the studio shows only the projects of the backup, with its settings and build rules. The two are not
               joined. Your present projects are not deleted. Their folder stays on this disk and gets a new name with the date and time.
