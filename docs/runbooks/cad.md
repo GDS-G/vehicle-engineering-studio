@@ -616,6 +616,7 @@ counts the sharp corners of the design, and `inward_bends` its rounded bends to 
   So is a place whose way over the gap ends far below the wall of A: where the gap widens beside a slanted crease, that is the frame or a floor.
   Where the skin of A sinks towards the gap by less than 40 degrees, its edge is looked for up to 10 mm deeper, and gap and flushness are measured there.
   A slope at its edge up to 2 mm wide counts as a chamfer, not as a flaw.
+  A flat strip at the edge of B narrower than 0.3 mm, over more than 20 mm to both sides, is too narrow to see: the skin behind it is compared.
   **Limit:** the skins are compared as far behind the edge as the gap and `depth_mm` reach. Where the gap opens wide below the skin, a curve of the skin
   can show as a step: up to 0.53 mm where the gap read 8 to 13 mm at 5 mm depth, beside an edge whose skins were within 0.03 mm.
 - **Walls with a draft** are read right if the draft is the same all round. With a draft on some walls only, a skin that leans 20 degrees can show a false dent of 0.06 mm with rounds of 2 mm and 0.12 mm with 5 mm. With one draft, only a lean of 35 degrees or more with rounds of 5 mm does, about 0.1 mm.

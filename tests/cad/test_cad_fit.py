@@ -1600,3 +1600,36 @@ def test_the_normal_at_the_pole_of_a_rounded_corner_points_outwards():
                 out = (at - middle).normalized()
                 normal = _Skin(face).normal_near(at, place.X(), place.Y())
                 assert normal.dot(out) == pytest.approx(1)
+
+
+@pytest.mark.parametrize("fall", [3, 25, -10])
+@pytest.mark.parametrize("wide", [0.02, 0.2, 1])
+def test_a_flat_strip_too_narrow_to_see_does_not_hide_the_skin_behind_it(fall, wide):
+    """A door whose skin fell away right behind such a strip was flush, without a slope."""
+    from build123d import Box, Pos, Rot
+
+    from ves.cad import fit_kernel
+
+    turned = Pos(0, 100 - wide, 0) * Rot(fall, 0, 0)
+    if fall > 0:
+        door = Pos(0, 50, -30) * Box(200, 100, 60) - turned * Pos(0, -500, 50) * Box(
+            2000, 1000, 100
+        )
+    else:
+        door = Pos(0, 50, -30) * Box(200, 100, 60) + (
+            turned * Pos(0, -40, -20) * Box(200, 80, 40) & Pos(0, 50, 0) * Box(200, 100, 90)
+        )
+    door = max(door.solids(), key=lambda solid: solid.volume)
+    skins = [face for face in door.faces() if face.normal_at().Z > 0.8]
+    everything = {"minimum_mm": (-1e3,) * 3, "maximum_mm": (1e3,) * 3, "expected_count": 2}
+    limits = {"gap_mm": 3, "gap_tolerance_mm": 0.5, "flush_tolerance_mm": 0.5}
+    rule = SeamLine(faces_b=everything, depth_mm=0.4, **limits)
+    body = [Pos(0, 153, -30) * Box(300, 100, 60)]
+    none = {"overlap_mm3": 0, "overlap_bounds": None}
+    places = fit_kernel._read_line(skins, body, [door], rule, none)["places"]
+    near = [p for p in places if abs(p["at_mm"][1] - 100) < 0.01 and abs(p["at_mm"][0]) < 70]
+    assert len(near) > 60
+    assert all(place["fault"] is None for place in near)
+    # A strip that can be seen counts, as beside a crease.
+    slope = -fall if wide < 0.3 else 0
+    assert all(place["slope_degrees"] == pytest.approx(slope, abs=0.1) for place in near)

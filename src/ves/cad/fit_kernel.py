@@ -6,6 +6,7 @@ large. The gap is therefore searched again on meshes, moved to the exact faces, 
 
 from __future__ import annotations
 
+import bisect
 import itertools
 import math
 from pathlib import Path
@@ -51,6 +52,7 @@ LINE_BELOW_MM = 1.0  # for a skin that bends between its edge and the place look
 LINE_LIKE_SKIN = 0.77  # what leans less than 40 degrees from the skin is no wall
 LINE_CHAMFER_MM = 2.0  # how wide a flat chamfer at an edge can be, which does not count
 LINE_SUNK_MM = 10.0  # how much deeper the edge of a skin that sinks is looked for
+LINE_LIP_MM, LINE_LIP_SPAN_MM = 0.3, 20.0  # a strip narrower than this over as much is no skin
 LINE_JOIN_MM = 0.1  # between the ends of two edges of an outline, and the shortest edge
 LINE_STEP_MM, LINE_SAME_WAY = 3.0, 0.9998  # a step where a round crosses a crease
 LINE_LEAST_SHARE = 0.99  # of an outline must close, or it was not read
@@ -644,6 +646,7 @@ class _Line:
     def __init__(self, faces: list, first: list[Solid], second: list[Solid], depth: float):
         (self.edges, self.creases, self.missing), self.depth = _outline(faces), depth
         self.lengths = [edge.length for edge, *_ in self.edges]
+        *self.starts, self.length = itertools.accumulate(self.lengths, initial=0.0)
         self.skins = [
             (
                 _Skin(face),
@@ -712,14 +715,14 @@ class _Line:
         if there is None or self.height(self.skin, at, up, way * -far) is None:
             return {**found, "fault": "no_skin"}
         # A face can end in a point at the line, too narrow for a strip. Its slope there counts.
-        even = self.even_skin(at, up, way, far)
-        narrow, even = even is None, even or (0.0, 0.0)
+        even = self.skin_behind(index, share, way) or self.even_skin(at, up, way, far)
+        narrow, even = even is None, even or (0.0, 0.0, 0.0)
 
         def compare(there: tuple[float, Vector], aside: float) -> tuple[float, float]:
             """How far A stands out over B's skin carried on to there, and how much steeper."""
-            (bend, slope), (height, normal) = even, there
+            (bend, slope, start), (height, normal) = even, there
             steeper = _rise(normal, up, way) - math.degrees(math.atan(2 * bend * aside + slope))
-            return height - (bend * aside**2 + slope * aside), steeper
+            return height - (start + bend * aside**2 + slope * aside), steeper
 
         found["flush"], found["slope"] = compare(there, far)
         if abs(found["slope"]) > LINE_EVEN_DEGREES:
@@ -751,7 +754,7 @@ class _Line:
         return back > -depth - LINE_BELOW_MM
 
     def even_skin(self, at: Vector, up: Vector, way: Vector, far: float) -> tuple | None:
-        """The parabola through the edge along which B's skin comes to it: bend and slope.
+        """The parabola along which B's skin comes to its edge: bend, slope, and height there, 0.
 
         It takes two more places on the skin, up to far behind the edge. If a crease lies between,
         their heights do not fit the way the skin faces there. Then they move closer to the edge.
@@ -769,8 +772,35 @@ class _Line:
                 < LINE_EVEN_DEGREES
                 for aside, normal in seen
             ):
-                return bend, slope
+                return bend, slope, 0.0
         return None
+
+    def behind(self, at: Vector, up: Vector, way: Vector) -> tuple[float, Vector] | None:
+        """Height and normal of B's skin just behind its edge, if it faces another way there."""
+        there = self.height(self.skin, at, up, way * -LINE_LIP_MM)
+        return there if there and there[1].get_angle(up) > LINE_STRIP_CHANGE else None
+
+    def skin_behind(self, index: int, share: float, way: Vector) -> tuple | None:
+        """What even_skin gives, for the skin behind a lip: a strip at the edge too narrow to see.
+
+        A face that narrows to a point at the line is none: it gets wide, or ends, further along.
+        """
+        at, up, _ = self.frame(index, share)
+        there = self.behind(at, up, way)
+        if there is None:
+            return None
+        for along in (-LINE_LIP_SPAN_MM, LINE_LIP_SPAN_MM):
+            beside, normal, out = self.frame(*self.further(index, share, along))
+            if self.behind(beside, normal, out) is None:
+                return None
+        slope = math.tan(math.radians(_rise(there[1], up, way)))
+        return 0.0, slope, there[0] + LINE_LIP_MM * slope
+
+    def further(self, index: int, share: float, along: float) -> tuple[int, float]:
+        """The place on the line so many mm further on, or back."""
+        along = (along + share * self.lengths[index] + self.starts[index]) % self.length
+        index = min(bisect.bisect(self.starts, along) - 1, len(self.edges) - 1)
+        return index, min(1.0, (along - self.starts[index]) / self.lengths[index])
 
     def strip(self, at: Vector, up: Vector, way: Vector, start: float, far: float, depth: float):
         """The skin of A next to its edge, where the round of that ends: height and normal
