@@ -130,6 +130,16 @@ def test_a_nick_in_a_sharp_fold_is_no_rim():
     assert thin["status"] == "not_met"
 
 
+def test_the_sharp_corner_of_a_thick_curved_wall_is_no_thin_place():
+    """The triangles of such a wall lie a little beside its surface, so a line can miss them."""
+    from build123d import Cone
+
+    wall = Cone(2000, 2080, 300) - Cone(1970, 2050, 300)
+    thin, _ = measured(wall.solid())
+    assert thin["status"] == "met" and "slanted rim" in thin["reason"]
+    assert "single places" not in thin["reason"]  # Three of them together would be a fault.
+
+
 def test_a_part_that_is_mostly_slanted_rim_does_not_simply_pass():
     assert "not_checked" in {f["status"] for f in measured(slanted(20, 3))}
 

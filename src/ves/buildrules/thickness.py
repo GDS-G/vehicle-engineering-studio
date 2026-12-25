@@ -18,10 +18,13 @@ AGAIN = 50  # So many single places are looked at again, the thinnest first.
 TURNS, SLANT = 16, math.sqrt(0.5)  # Slanted lines all round, at 45 degrees.
 
 
-def thicknesses(hits, tris, wanted: float, tolerance: float, thicker: bool = False) -> list[dict]:
+def thicknesses(
+    hits, tris, wanted: float, tolerance: float, thicker: bool = False, facing=lambda *_: []
+) -> list[dict]:
     """What a part does about the thickness of its metal, as findings.
 
-    `hits(start, way)` gives the distances at which a line meets the part. First straight through
+    `hits(start, way)` gives the distances at which a line meets the part, `facing(start, way)`
+    the same with the direction in which the surface faces there. First straight through
     the metal. That is the width of the sheet on its rim, and the height of a wall at a corner, so
     places that are too thick are also measured on slanted lines all round, as deep as these reach.
     Those come out too small beside an edge, so they show only what is too thick.
@@ -33,7 +36,7 @@ def thicknesses(hits, tris, wanted: float, tolerance: float, thicker: bool = Fal
     import numpy
 
     points, normals, spacing = _spread(tris)
-    metal = _Metal(hits, float(numpy.linalg.norm(tris.max((0, 1)) - tris.min((0, 1)))) + 10)
+    metal = _Metal(hits, float(numpy.linalg.norm(tris.max((0, 1)) - tris.min((0, 1)))) + 10, facing)
     own = [metal(point, normal) for point, normal in zip(points, normals, strict=True)]
     thick = numpy.array([math.nan if e is None else e[1] - e[0] for e in own])
     unknown = int(numpy.isnan(thick).sum())
@@ -48,7 +51,7 @@ def thicknesses(hits, tris, wanted: float, tolerance: float, thicker: bool = Fal
 
     def thinnest(limit) -> list[dict]:
         thin = numpy.flatnonzero(thick < limit - 1e-9)
-        rim = [i for i in thin if metal.at_rim(tris, points[i], normals[i], own[i])]
+        rim = [i for i in thin if metal.at_rim(points[i], normals[i], own[i])]
         least = thick.copy()
         least[rim] = math.nan
         one = judged(least, limit, -1, len(points) - unknown - len(rim))
@@ -56,7 +59,7 @@ def thicknesses(hits, tris, wanted: float, tolerance: float, thicker: bool = Fal
         if one["status"] == "not_met":
             single = single[least[single] < one["value"] - 1e-9]
         for i in single[least[single].argsort()][:AGAIN]:
-            near = metal.around(tris, points[i], normals[i], limit - 1e-9)
+            near = metal.around(points[i], normals[i], limit - 1e-9)
             if near is not None and (one["status"] != "not_met" or near[0] < one["value"]):
                 reason = f"A narrow place is thinner than {limit:g} mm"
                 if one["status"] == "not_met":  # There is more of it than this place.
@@ -165,8 +168,8 @@ def _together(points, reach: float):
 
 
 class _Metal:
-    def __init__(self, hits, reach: float):
-        self.hits, self.reach = hits, reach
+    def __init__(self, hits, reach: float, facing):
+        self.hits, self.reach, self.facing = hits, reach, facing
 
     def __call__(self, point, way) -> tuple[float, float] | None:
         """From where to where, seen from the point, the metal around or beside it reaches."""
@@ -177,28 +180,14 @@ class _Metal:
         pairs = list(zip(ends[::2], ends[1::2], strict=True))
         return min(pairs, key=lambda e: max(e[0], -e[1]), default=None)
 
-    def at_rim(self, tris, point, way, ends) -> bool:
+    def at_rim(self, point, way, ends) -> bool:
         """Whether the line cuts off the corner of a slanted rim, where the sheet ends."""
         import numpy
 
-        a, b, c = tris[:, 0], tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]
-        across = numpy.cross(way, c)
-        size = numpy.einsum("ij,ij->i", b, across)
-        start = point - a
-        turned = numpy.cross(start, b)
-        with numpy.errstate(divide="ignore", invalid="ignore"):
-            s = numpy.einsum("ij,ij->i", start, across) / size
-            t = turned @ way / size
-            far = numpy.einsum("ij,ij->i", c, turned) / size
-            met = (abs(size) > 1e-12) & (s >= -1e-6) & (t >= -1e-6) & (s + t <= 1 + 1e-6)
-        met = numpy.flatnonzero(met)
-        if not len(met):
+        met = self.facing(tuple(point - way * self.reach), tuple(way))
+        if not met or any(normal is None for _, normal in met):
             return False  # Nothing says that it is a rim, so the place counts.
-        both = []
-        for end in ends:
-            one = met[abs(far[met] - end).argmin()]
-            normal = numpy.cross(b[one], c[one])
-            both.append(normal / numpy.linalg.norm(normal))
+        both = [numpy.array(min(met, key=lambda m: abs(m[0] - self.reach - e))[1]) for e in ends]
         if min(abs(n @ way) for n in both) >= math.cos(math.radians(SQUARE)):
             return False
         along = numpy.cross(*both)  # The two faces meet in this direction.
@@ -228,7 +217,7 @@ class _Metal:
             now and not before for now, before in zip(inside, [inside[-1], *inside], strict=False)
         )
 
-    def around(self, tris, point, normal, limit: float):
+    def around(self, point, normal, limit: float):
         """The least that PATCH places near this one share, if they are all under the limit."""
         import numpy
 
@@ -243,7 +232,7 @@ class _Metal:
                 # Beside the sheet the line meets other metal, or none.
                 if ends is None or min(map(abs, ends)) > 1 or ends[1] - ends[0] >= limit:
                     continue
-                if not self.at_rim(tris, spot, normal, ends):
+                if not self.at_rim(spot, normal, ends):
                     thin.append(ends[1] - ends[0])
                     at.append(spot + normal * ends[1])
         order = numpy.argsort(thin)
