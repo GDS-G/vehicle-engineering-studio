@@ -444,7 +444,7 @@ def test_a_fault_that_no_rule_knows_is_a_doubt():
         assert doubt["status"] == "not_checked" and "new_dent" in doubt["reason"]
         assert found(measured, [fault("dent"), fault("kink")]) == []  # Seen in the lists instead.
     (uneven,) = found(smooth_edge, [fault("uneven_round")])
-    assert (uneven["status"], uneven["value"], uneven["limit"]) == ("not_checked", 0.2, 0.05)
+    assert (uneven["status"], uneven["value"], uneven["limit"]) == ("not_met", 0.2, 0.05)
     assert uneven["at_mm"] == (7, 0, 0) and uneven["unit"] == "mm"
     assert found(seam_width, [fault("uneven_round")]) == []
 
@@ -487,7 +487,7 @@ def test_a_round_that_could_not_be_read_is_a_doubt_except_at_a_crease():
 
     uneven = {"kind": "uneven_round"}
     rounds = [uneven | {"value": v, "at_mm": (x, 0, 0)} for v, x in ((0.4, 0), (0.1, 500))]
-    assert [f[:2] for f in found([], rounds=rounds)] == [("not_checked", 0), ("not_checked", 500)]
+    assert [f[:2] for f in found([], rounds=rounds)] == [("not_met", 0), ("not_met", 500)]
 
 
 @pytest.mark.cad

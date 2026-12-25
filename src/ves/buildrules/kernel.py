@@ -778,12 +778,9 @@ def smooth_edge(parts: Parts, check: dict, place: dict) -> list[dict]:
         elif fault["kind"] == "uneven_round":
             uneven = [f for f in seen.get("rounds", ()) if f["kind"] == "uneven_round"] or [fault]
             for value, at in worst_by_place([(f["value"], tuple(f["at_mm"])) for f in uneven]):
-                reason = (
-                    "The round of the edge reads uneven here, but on a skin that leans strongly "
-                )
-                reason += "that reading can be wrong"
+                reason = "The round of the edge is uneven here"
                 common = {"unit": "mm", "value": value, "limit": fault["limit"], "at_mm": at}
-                found.append(common | {"status": "not_checked", "reason": reason})
+                found.append(common | {"status": "not_met", "reason": reason})
     return found + unread_rounds(seen) + unknown_faults(seen)
 
 
