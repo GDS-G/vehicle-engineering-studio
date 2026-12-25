@@ -746,14 +746,30 @@ def test_a_stated_bend_beside_long_straight_sides_is_no_dent():
     assert "dent" not in kinds(line)
 
 
-def read_all(first, second):
+def read_all(first, second, step=10):
     from ves.cad.fit_kernel import _read_line
 
     anywhere = {"minimum_mm": (-1e3,) * 3, "maximum_mm": (1e3,) * 3, "expected_count": 1}
-    line = SeamLine(faces_b=anywhere, depth_mm=5, step_mm=10)
-    skin = [max(second.faces(), key=lambda f: (f.normal_at().Z > 0.9, f.center().Z))]
+    line = SeamLine(faces_b=anywhere, depth_mm=5, step_mm=step)
+    skin = [max(second.faces(), key=lambda f: (f.normal_at().Z > 0.8, f.center().Z))]
     none = {"overlap_mm3": 0, "overlap_bounds": None}
     return _read_line(skin, [first], [second], line, none)
+
+
+def test_the_gap_at_a_sharp_corner_on_a_leaning_skin_is_not_taken_from_another_side():
+    """Straight down from the skin, places near such a corner lie outside of the part."""
+    from build123d import Axis, Pos, Rectangle, Sphere, extrude
+
+    def cut(more):
+        return extrude(Pos(525, 425) * Rectangle(250 + more, 250 + more), 2000)
+
+    shell = Sphere(1500) - Sphere(1480)
+    door = (shell & cut(0)).solids().sort_by(Axis.Z)[-1]
+    body = ((shell & cut(300)) - cut(6)).solids().sort_by(Axis.Z)[-1]
+    places = read_all(body, door, step=2)["places"]
+    gaps = [place["gap_mm"] for place in places if place["gap_mm"] is not None]
+    assert len(gaps) > 0.9 * len(places)
+    assert gaps == pytest.approx([3] * len(gaps), abs=0.01)
 
 
 @pytest.mark.parametrize("rounds", [0, 2])
