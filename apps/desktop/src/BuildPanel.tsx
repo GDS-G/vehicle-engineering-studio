@@ -303,6 +303,11 @@ function BuildResult({ state, jobs, reload, outlines, compare, job, build, selec
           {report.unreadRules === 1 ? '1 build rule was damaged, so this build did not get it.' : `${report.unreadRules} build rules were damaged, so this build did not get them.`}
         </p>
       )}
+      {report.used.length > 0 && (
+        <p className="hint">
+          {report.used.length === 1 ? 'This build followed rule' : 'This build followed the rules'} {report.used.join(', ')}. Whether the parts meet them is in the check of the build rules.
+        </p>
+      )}
       {report.notFollowed.length > 0 && (
         <section aria-label="Rules that this build did not follow" className="build-more">
           <h4>Rules that this build did not follow</h4>

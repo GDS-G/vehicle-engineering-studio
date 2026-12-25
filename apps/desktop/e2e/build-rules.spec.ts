@@ -160,14 +160,16 @@ test('a proposal that replaces a public rule shows both, and the person reads th
     return r.fulfill({ json: next });
   });
   let refuse = true;
+  const confirmed: Record<string, unknown>[] = [];
   await page.route('**/v1/build-rules/L9/*', (r) => {
+    confirmed.push(JSON.parse(r.request().postData()!));
     if (refuse) return r.fulfill({ status: 409, json: { error: { code: 'stale_version', message: 'Rule L4 already replaces S1 for front-door' } } });
     Object.assign(next, { version: next.version + 1, state: 'active' });
     return r.fulfill({ json: next });
   });
   const box = await rules(page);
   const row = box.getByRole('listitem').filter({ hasText: 'Door gaps' });
-  await expect(row).toContainText('Replaces rule S1 for front-door. Rule S1 says: Seams are 3.2 mm.');
+  await expect(row).toContainText('This switches off rule S1 for front-door. Rule S1 says: Seams are 3.2 mm.');
   await expect(row).toContainText('Once confirmed, it applies to all vehicles from now on. If you withdraw it later, rule S1 applies again.');
   await expect(row.getByRole('button', { name: 'Confirm rule L9' })).toHaveCount(0);
   await row.getByRole('button', { name: 'I have read rule S1' }).click();
@@ -178,6 +180,7 @@ test('a proposal that replaces a public rule shows both, and the person reads th
   refuse = false;
   await row.getByRole('button', { name: 'Confirm rule L9' }).click();
   await expect(box.getByRole('status')).toHaveText('Rule L9 applies from now on.');
+  expect(confirmed[1]).toMatchObject({ expected_version: 2, replaces: { rule_id: 'S1', version: 2 }, vehicle: null });
   await expect(box.getByRole('listitem').filter({ hasText: 'Seams are 3.2 mm.' }).first()).toContainText('Rule L9 counts instead for front-door.');
   await row.getByRole('button', { name: 'Withdraw rule L9' }).click();
   await expect(row).toContainText('Rule S1 applies again.');
@@ -227,7 +230,7 @@ test('the service keeps a rule for one vehicle, and one that stands in for a pub
   const box = await rules(page);
   const row = (name: string) => box.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) });
   await expect(row(id)).toContainText('Counts for only the vehicle of project “Sample car”.');
-  await expect(row(id)).toContainText(`Replaces rule S1 for all parts. Rule S1 says: ${text}`);
+  await expect(row(id)).toContainText(`This switches off rule S1 for all parts, for only the vehicle of project “Sample car”. Rule S1 says: ${text}`);
   await expect(row('S1')).not.toContainText('counts instead');
   await row(id).getByRole('button', { name: `Confirm rule ${id}` }).click();
   await expect(box.getByRole('status')).toHaveText(`Rule ${id} applies from now on.`);
@@ -237,7 +240,7 @@ test('the service keeps a rule for one vehicle, and one that stands in for a pub
   await row(id).getByLabel('Rule', { exact: true }).fill('Every seam of this car is 4 mm.');
   await row(id).getByRole('button', { name: 'Save change' }).click();
   await expect(row(id)).toContainText('Every seam of this car is 4 mm.');
-  await expect(row(id)).toContainText('Replaces rule S1 for all parts.');
+  await expect(row(id)).toContainText('Counts instead of rule S1 for all parts');
   await expect(row(id)).toContainText('Counts for only the vehicle of project “Sample car”.');
   await row(id).getByRole('button', { name: `Withdraw rule ${id}` }).click();
   await expect(row(id)).toContainText('Rule S1 applies again.');
@@ -258,6 +261,7 @@ test('the service keeps a rule for one vehicle, and one that stands in for a pub
 function store(project: string, revision: number, model: Buffer, again = ''): string {
   const script = `
 import json, sqlite3, sys, uuid
+from datetime import UTC, datetime
 from pathlib import Path
 from ves.buildrules.report import Accepted, CheckedPart, Finding, make_report
 from ves.buildrules.rules import public_rules
@@ -282,11 +286,11 @@ if again:
 accepted = RuleStore(ProjectService(root)).deviations(uuid.UUID(project)).deviations
 report = make_report(vehicle, parts, public_rules(), found, accepted)
 build, check = again or str(uuid.uuid4()), str(uuid.uuid4())
-def job(id, kind, params, report, artifacts, created):
+def job(id, kind, params, report, artifacts):
     row = dict(
         id=id, project_id=project, key=id, request="{}", job_type=kind, params=json.dumps(params), inputs="[]",
         base_revision=revision, status="succeeded", attempts=1, max_attempts=1, timeout_s=60, next_run=0,
-        created_at=created, report=json.dumps(report),
+        created_at=datetime.now(UTC).isoformat(), report=json.dumps(report),
         artifacts=json.dumps([{"name": n, "artifact_id": a.artifact_id, "size_bytes": a.size_bytes} for n, a in artifacts]),
     )
     with db:
@@ -295,10 +299,10 @@ db = sqlite3.connect(root / "projects.sqlite", timeout=20)
 shown = [dict(name=n, title=n.title(), built=True, files={}, result="pass", checks=[], depth_source=None) for n in ("body", "frame")]
 if not again:
     job(build, "vehicle-build", {}, dict(result="pass", parts=shown, checks=[], left_out=[], views=[], files={"glb": "vehicle.glb"}),
-        [("vehicle.glb", files.put(sys.stdin.buffer.read()))], "2026-01-01T00:00:00+00:00")
+        [("vehicle.glb", files.put(sys.stdin.buffer.read()))])
 job(check, "build-rules-check", {"build_job_id": build},
     dict(build_job_id=build, build_revision=revision, vehicle=vehicle, counts=report.counts(), unreadable=[]),
-    [("rule-report.json", files.put(report.model_dump_json().encode()))], f"2026-01-01T00:0{2 if again else 1}:00+00:00")
+    [("rule-report.json", files.put(report.model_dump_json().encode()))])
 db.close()
 print(build)
 `;

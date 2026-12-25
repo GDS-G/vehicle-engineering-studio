@@ -311,7 +311,7 @@ top, each with its reason. It can name only the parts that the report of the bui
 **Noted by an AI** lists what an AI client added to a build. It stands apart from what the studio found, and the studio did
 not check it. Only you can **Close** a note, with a reason if you like. Closed notes stay in a list below.
 
-**Rules that this build did not follow** names them with the reason, if the build says so.
+If the build says which rules it followed, they are named too. **Rules that this build did not follow** gives the reason for each.
 
 ### Check the build rules
 
@@ -331,7 +331,7 @@ The rules themselves are on the start page, under **Build rules**. You can add y
 for all projects. A rule of yours is not measured by the studio: reports list it for a person to look at. Rules that an AI proposes
 stand on top until you confirm or reject them. If a rule is new or changes while you read the list, press **I have read it**
 before you can decide. The buttons also rest for a moment when the list moves, so that a double click cannot decide twice.
-A proposal can replace a public rule, for example for the doors only. The list shows both texts. Once you confirm it, it
+A proposal can switch off a public rule, for example for the doors only. The list says so and shows both texts before you confirm. Once you confirm it, it
 counts for all vehicles, and if you withdraw it, the old rule applies again. A rule can also count for one vehicle
 only. You choose that when you add it, and it cannot change later. The public rules can only be read here.
 

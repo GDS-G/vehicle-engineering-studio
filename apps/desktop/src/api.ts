@@ -3,6 +3,8 @@
 import { specVersion } from './model';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import type {
+  ActivateRule,
+  ConfirmRule,
   AddedConcern,
   AcceptDeviation,
   ActivityList,
@@ -277,9 +279,9 @@ export const api = {
   buildRules: () => request<BuildRules>('GET', '/v1/build-rules'),
   addRule: (rule: ProposeRule) => request<Rule>('POST', '/v1/build-rules', rule),
   changeRule: (id: string, rule: ChangeRule) => request<Rule>('PUT', `/v1/build-rules/${id}`, rule),
-  /** version is the one that the person has read. */
-  settleRule: (id: string, how: 'confirm' | 'withdraw', version: number, key: string) =>
-    request<Rule>('POST', `/v1/build-rules/${id}/${how}`, { expected_version: version, idempotency_key: key }),
+  /** All of it is what the person has read: the version, the rule that it switches off, and the vehicle that it is for. */
+  confirmRule: (id: string, seen: ActivateRule) => request<Rule>('POST', `/v1/build-rules/${id}/confirm`, seen),
+  withdrawRule: (id: string, seen: ConfirmRule) => request<Rule>('POST', `/v1/build-rules/${id}/withdraw`, seen),
   /** What a build-rules-check job found, rule by rule, and the places of one rule. */
   rulesReport: (jobId: string) => request<BuildRulesReport>('GET', `/v1/jobs/${jobId}/build-rules`),
   ruleFindings: (jobId: string, rule: string, limit: number) =>

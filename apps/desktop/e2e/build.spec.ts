@@ -235,6 +235,9 @@ test('a report in the form of the generator is read part by part', async ({ page
       left_out: [{ sentence: tunnel, part: 'frame', field: null }],
       assumptions: [{ sentence: 'Roof width 1300 mm', part: 'frame' }, { sentence: 'Roof width 1300 mm', part: 'body' }],
       shortened: { assumptions: 12, checks: 418 },
+      rules_used: [{ rule_id: 'S1', version: 1 }, { rule_id: 'L1', version: 2 }],
+      rules_not_followed: [{ rule_id: 'B8', version: 1, reason: 'It makes no ribs yet' }],
+      rules_unreadable: ['L7'],
     },
   });
   const rows = panel.getByRole('table', { name: 'Built parts' }).getByRole('row');
@@ -244,6 +247,9 @@ test('a report in the form of the generator is read part by part', async ({ page
   const assumed = panel.getByRole('region', { name: 'Assumed' });
   await expect(assumed.getByRole('listitem')).toHaveText(['frame, body: Roof width 1300 mm']);
   await expect(assumed).toContainText('12 more in the full report, which is among the files.');
+  await expect(panel).toContainText('This build followed the rules S1, L1.');
+  await expect(panel.getByRole('region', { name: 'Rules that this build did not follow' }).getByRole('listitem')).toHaveText(['B8: It makes no ribs yet']);
+  await expect(panel).toContainText('1 build rule was damaged, so this build did not get it.');
 });
 
 const near = (canvas: ReturnType<Page['locator']>, x: number, y: number) =>

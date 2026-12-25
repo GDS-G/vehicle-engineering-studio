@@ -40,6 +40,7 @@ describe('the report of a build', () => {
     expect(readReport({ rules_not_followed: given }).notFollowed).toEqual([{ rule: 'B8', reason: 'No ribs yet' }, { rule: 'B9', reason: null }]);
     expect(readReport({}).notFollowed).toEqual([]);
     expect(readReport({ rules_unreadable: ['L3'] }).unreadRules).toBe(1);
+    expect(readReport({ rules_used: [{ rule_id: 'S1', version: 2 }, {}] }).used).toEqual(['S1']);
   });
   const job = (checks?: string, names: string[] = []) =>
     ({ checks, artifacts: names.map((name) => ({ name })) }) as unknown as JobData;

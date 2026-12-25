@@ -112,9 +112,14 @@ export function BuildRules() {
     setSending(false);
     return !wrong;
   }
-  const settle = async (rule: Rule, how: 'confirm' | 'withdraw', done: string) => {
-    const { rule_id, version = 1 } = rule;
-    if (await send([rule_id, how, version], (key) => api.settleRule(rule_id, how, version, key), () => done, replacesOf(rule) !== null)) setAsked(null);
+  /** Sends what this row showed, so a rule that has changed since is refused. A vehicle that was not shown is not sent. */
+  const confirm = (entry: RuleEntry) => {
+    const { rule_id, version = 1, vehicle } = entry.rule;
+    const seen = { expected_version: version, replaces: replacesOf(entry.rule), vehicle: projectsOf(entry) ? vehicle : null };
+    return send([rule_id, 'confirm', seen], (idempotency_key) => api.confirmRule(rule_id, { ...seen, idempotency_key }), () => `Rule ${rule_id} applies from now on.`, seen.replaces !== null);
+  };
+  const withdraw = async ({ rule_id, version = 1 }: Rule) => {
+    if (await send([rule_id, 'withdraw', version], (idempotency_key) => api.withdrawRule(rule_id, { expected_version: version, idempotency_key }), () => `Rule ${rule_id} is no longer in the list.`)) setAsked(null);
   };
   /** Records which version of the old rule the person has read. The proposal stays one until they confirm it. */
   const haveReadOld = (rule: Rule, old: Rule) => {
@@ -173,7 +178,8 @@ export function BuildRules() {
           ))}
           {replaces && (
             <span className="replaces">
-              Replaces rule {replaces.rule_id} {forParts(rule)}. {old ? `Rule ${replaces.rule_id} says: ${old.text}` : `Rule ${replaces.rule_id} is no longer in the list.`}
+              {proposed ? 'This switches off' : 'Counts instead of'} rule {replaces.rule_id} {forParts(rule)}
+              {projectsOf(entry) && `, for ${vehiclesOf(entry)}`}. {old ? `Rule ${replaces.rule_id} says: ${old.text}` : `Rule ${replaces.rule_id} is no longer in the list.`}
             </span>
           )}
           <span className="muted">
@@ -184,7 +190,7 @@ export function BuildRules() {
         {local && !changing && !unread ? (
           <span className="actions">
             {proposed && !outdated && (
-              <button className="primary" disabled={busy} onClick={() => void settle(rule, 'confirm', `Rule ${rule.rule_id} applies from now on.`)}>
+              <button className="primary" disabled={busy} onClick={() => void confirm(entry)}>
                 Confirm<span className="sr"> rule {rule.rule_id}</span>
               </button>
             )}
@@ -241,7 +247,7 @@ export function BuildRules() {
             <p className="warn">
               {proposed ? `Reject rule ${rule.rule_id}? It leaves this list and is not checked.` : `Withdraw rule ${rule.rule_id}? It is no longer checked or shown. Old reports keep it.${replaces ? ` Rule ${replaces.rule_id} applies again.` : ''}`}
             </p>
-            <button disabled={busy} onClick={() => void settle(asked, 'withdraw', `Rule ${rule.rule_id} is no longer in the list.`)}>
+            <button disabled={busy} onClick={() => void withdraw(asked)}>
               {proposed ? 'Reject it' : 'Withdraw it'}
             </button>
             <button autoFocus disabled={busy} onClick={() => setAsked(null)}>
