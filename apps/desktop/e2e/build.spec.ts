@@ -89,7 +89,8 @@ test('a build with a failed check is shown part by part, and never as passed', a
   service.finish({ status: 'running', progress: { done: 1, total: 4, step: 'Building the body' }, checks: undefined, report: null, artifacts: [] });
   await expect(panel).toContainText('Building the body, 1 of 4 steps done');
   service.finish();
-  await expect(panel).toContainText('Built, 1 check failed, 1 part was not built.');
+  await expect(panel).toContainText('Not complete, 1 check failed, 1 part was not built.');
+  await expect(panel.getByRole('region', { name: 'Missing parts' }).getByRole('listitem')).toHaveText(['Glass: The windows are missing.']);
   await expect(panel).toContainText('PRELIMINARY TEST');
   await expect(panel).not.toContainText('its checks passed');
   const parts = panel.getByRole('table', { name: 'Built parts' });
@@ -112,7 +113,7 @@ test('a build with a failed check is shown part by part, and never as passed', a
 
   // The built parts stand in the tree and the view, in the place where the project has them.
   await panel.getByRole('button', { name: 'Show in view' }).click();
-  await expect(banner(page)).toContainText('PRELIMINARY TESTBuild of revision 0.Built, 1 check failed, 1 part was not built.Not in the 3D model: Floor.');
+  await expect(banner(page)).toContainText('PRELIMINARY TESTBuild of revision 0.Not complete, 1 check failed, 1 part was not built.Not in the 3D model: Floor.');
   await expect(page.getByRole('treeitem')).toHaveCount(2);
   await page.getByRole('button', { name: 'Measure' }).click();
   await page.getByRole('button', { name: 'Left', exact: true }).click();
@@ -205,7 +206,7 @@ test('an empty view says how a build ended when there is nothing to show', async
 
   await run();
   service.finish({ artifacts: [{ name: 'report.json', artifact_id: 'a', size_bytes: 1 }] });
-  await expect(start.getByRole('heading')).toHaveText('The vehicle is built');
+  await expect(start.getByRole('heading')).toHaveText('The build is not complete');
   await expect(start).toContainText('This build has no 3D model to show.');
   await expect(start.getByRole('button', { name: 'Show the vehicle' })).toHaveCount(0);
   await expect(notice).toHaveText('The build of revision 8 is finished.');
