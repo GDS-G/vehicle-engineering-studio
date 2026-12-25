@@ -374,3 +374,73 @@ def whole_area(tris) -> float:
 
     sides = numpy.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
     return float(numpy.linalg.norm(sides, axis=1).sum() / 2)
+
+
+LONG = range(-300, 301, 50)
+
+
+def strip(wide: float):
+    """A flat strip 600 mm long whose two long edges bend outward."""
+    from build123d import Edge, Face, Vector, Wire
+
+    one, two = (
+        Edge.make_spline([Vector(x, side * (wide / 2 + 9 * math.cos(x / 191))) for x in LONG])
+        for side in (-1, 1)
+    )
+    return Face(
+        Wire([one, Edge.make_line(one @ 1, two @ 1), two, Edge.make_line(two @ 0, one @ 0)])
+    )
+
+
+def mesh_of(face, deflection):
+    from OCP.BRepMesh import BRepMesh_IncrementalMesh
+
+    from ves.buildrules import near
+
+    BRepMesh_IncrementalMesh(face.wrapped, deflection, False, 0.5, True)
+    return near._mesh_of(face)
+
+
+def test_a_narrow_strip_that_loses_area_along_its_edges_is_covered(monkeypatch):
+    """The rim of a sheet. As a hole it got one ball around the whole face."""
+    from ves.buildrules import near
+
+    face = strip(60)
+    mesh, _, nodes, corners, whole = mesh_of(face, 20)
+    assert whole and whole_area(nodes[corners]) < 0.98 * face.area - 20
+    monkeypatch.setattr(near, "DEFLECTION", 20)
+    _, off = triangles(face)
+    assert len(off) == len(corners) and 1 < off.max() < 60  # Known from the edges, and no ball.
+
+
+def test_a_hole_in_the_triangles_is_seen_wherever_it_is():
+    import numpy
+    from build123d import Cylinder, Sphere
+
+    from ves.buildrules import near
+
+    pipe = next(f for f in Cylinder(30, 80).faces() if f.geom_type.name == "CYLINDER")
+    for face in (strip(60), pipe, Sphere(40).face(), Cylinder(30, 80).faces().sort_by()[-1]):
+        mesh, place, _, corners, whole = mesh_of(face, 0.1)
+        assert whole and near._covers(face, mesh, place, corners)
+        for gone in range(0, len(corners), max(1, len(corners) // 40)):
+            assert not near._covers(face, mesh, place, numpy.delete(corners, gone, 0))
+        assert not near._covers(face, mesh, place, corners[: len(corners) // 2])
+
+
+def test_a_face_of_unknown_distance_does_not_take_ever_smaller_pieces(monkeypatch):
+    import numpy
+    from build123d import Box
+
+    from ves.buildrules import near
+
+    tris, off = triangles(Box(900, 900, 5))
+    far = tris, numpy.full(len(off), 300.0)
+    assert len(near._halved(*far, 12.8)[0]) < 100
+    assert len(near._halved(tris, off, 12.8)[0]) > 10_000
+    asked = []
+    real = near._halved
+    monkeypatch.setattr(near, "_halved", lambda *a: asked.append(a[2]) or real(*a))
+    ball = numpy.zeros((1, 3, 3)), numpy.full(1, 300.0)
+    assert near.off_where_near(ball, (tris, off)) > 300
+    assert asked == [near.LARGEST] * 2  # After one round it is clear that no other helps.

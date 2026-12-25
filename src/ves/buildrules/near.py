@@ -18,8 +18,7 @@ FINE = 0.5  # If it is no more than this, in mm, one need not look closer.
 SMALLEST = 0.8  # The same at which two triangles count as near.
 MOST = 2_000_000  # Triangles of one part, and pairs at one time.
 PORTION = 200_000  # Parts of triangles measured at one time, so that it fits in the memory.
-AREA = 0.98  # Share of a face that its triangles cover.
-ROUND = 20.0  # Small rounds lose more, in mm2.
+FAR_OFF = 4.0  # A distance so many times the size of the pieces needs no smaller ones.
 BETWEEN = 1.5  # The largest distance can lie beside the measured places.
 
 
@@ -84,8 +83,40 @@ def _mesh_of(face):
     corners = numpy.array(corners) - 1
     if (face.wrapped.Orientation() == TopAbs_REVERSED) != move.IsNegative():
         corners = corners[:, ::-1]
-    area = numpy.linalg.norm(_across(nodes[corners]), axis=1).sum() / 2
-    return mesh, place, nodes, corners, area >= AREA * face.area - ROUND
+    return mesh, place, nodes, corners, _covers(face, mesh, place, corners)
+
+
+def _covers(face, mesh, place, corners) -> bool:
+    """Whether the triangles cover the face without a hole.
+
+    They do if the sides that belong to one triangle only are just those along the edges of the
+    face. How much area they have says less: a narrow strip with a curved edge always loses some.
+    """
+    import numpy
+    from OCP.BRep import BRep_Tool
+    from OCP.TopAbs import TopAbs_EDGE
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+
+    many = mesh.NbNodes()
+    sides = numpy.stack([corners, numpy.roll(corners, -1, 1)], 2).reshape(-1, 2)
+    names, count = numpy.unique(numpy.sort(sides, 1) @ (many, 1), return_counts=True)
+    along = []
+    found = TopExp_Explorer(face.wrapped, TopAbs_EDGE)  # A closed surface has one edge twice.
+    while found.More():
+        edge = TopoDS.Edge(found.Current())
+        found.Next()
+        line = BRep_Tool.PolygonOnTriangulation_s(edge, mesh, place)
+        if line is None:
+            if BRep_Tool.Degenerated_s(edge):
+                continue
+            return False
+        nodes = numpy.array([line.Node(i + 1) - 1 for i in range(line.NbNodes())])
+        along.append(numpy.sort(numpy.stack([nodes[1:], nodes[:-1]], 1), 1) @ (many, 1))
+    along = numpy.unique(numpy.concatenate(along)) if along else numpy.empty(0, int)
+    along = along[along // many != along % many]
+    # An edge can also run inside a face, with triangles on both sides.
+    return bool(numpy.isin(names[count == 1], along).all() and numpy.isin(along, names).all())
 
 
 def _balls_around(face):
@@ -411,12 +442,16 @@ def _balls(tris):
 
 
 def _halved(tris, off, radius: float):
-    """Cuts each triangle across its longest edge until its ball is small enough."""
+    """Cuts each triangle across its longest edge until its ball is small enough.
+
+    Or no larger than its distance from the surface: a cut does not make that any smaller, so the
+    pieces would stay near everything that the whole triangle is near.
+    """
     import numpy
 
     done, count = [], 0
     while len(tris):
-        small = _balls(tris)[1] <= radius
+        small = _balls(tris)[1] <= numpy.maximum(radius, off)
         done.append((tris[small], off[small]))
         count += len(done[-1][0])
         tris, off = tris[~small], numpy.tile(off[~small], 2)
@@ -511,7 +546,8 @@ def off_where_near(one, two) -> float:
                 i, j = i[unclear], j[unclear]
             left_a[i] = left_b[j] = True
             most = max(most, float((off_a[i] + off_b[j]).max(initial=0.0)))
-        if radius <= NEAR or most <= FINE:
+        # Smaller pieces cannot help against a distance that is much larger than they are.
+        if radius <= NEAR or most <= FINE or most >= FAR_OFF * radius:
             return most
         one, two = (a[left_a], off_a[left_a]), (b[left_b], off_b[left_b])
         radius /= 2
