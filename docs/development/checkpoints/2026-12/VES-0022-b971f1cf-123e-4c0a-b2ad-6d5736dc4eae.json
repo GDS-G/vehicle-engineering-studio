@@ -1,0 +1,47 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "Finding K212-1: a dent or bend to the inside made of short straight pieces now counts once, with its whole depth. read_line in ves.cad.fit_kernel gives all places, kinks, dents and bends along an outline in one call, for the build rules. Contract unchanged. PR 212 is merged; base is claude/cad/parent at 8f27960.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad/test_cad_fit.py tests/cad/test_cad_jobs.py (Linux)",
+      "evidence": "97 passed"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run python tools/check_contracts.py",
+      "evidence": "The snapshot matches the implementation."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "uv run pytest (whole suite) and Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "A traced bend to the inside of 10 degrees or more now counts in inward_bends, so a design has to state it.",
+    "The angle between the skins of a seam is not given yet."
+  ],
+  "next_action": "VES_Foundation_Review: review the pull request into claude/cad/parent.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "b971f1cf-123e-4c0a-b2ad-6d5736dc4eae",
+  "timestamp_utc": "2026-12-24T21:05:42.141260+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "07cce393ec49727c782d2c0c887f65be8e1fcc0b",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

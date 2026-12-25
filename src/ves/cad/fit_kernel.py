@@ -45,6 +45,8 @@ LINE_FACING = 0.1  # a wall of B looks outward; a floor does not
 LINE_REFINE = 6
 LINE_DEEPER_MM, LINE_TURN_DEGREES = 0.25, 1.0
 SMOOTH_STEP_MM, SMOOTH_SPAN = 2.0, 2  # bends are measured over twice 4 mm
+SMOOTH_TURN = 1e-6  # radians for each step; over 300 mm this is a dent of 0.006 mm
+SMOOTH_PIECE_MM = 100.0  # longest straight piece inside one bend
 
 
 class _MeshFace:
@@ -547,17 +549,27 @@ class _Line:
 
         The line runs along the skin, so it also meets the edge of a thin sheet on a leaning skin.
         """
-        back = LINE_BACK_MM + 2 * self.depth  # a wall can lean far under the skin
-        hits = self.b.hits(at - out * back, out, back + LINE_REACH_MM)
-        walls = [(way - back, normal) for way, normal in hits if normal.dot(out) > LINE_FACING]
-        if not walls:
+        own = self.own_wall(at, out)
+        if own is None:
             return "no_wall"
-        reach, wall = min(walls, key=lambda hit: abs(hit[0]))  # not a rib further inside
+        reach, wall = own
         hits = self.a.hits(at + out * reach, out, LINE_REACH_MM)
         others = [hit for hit in hits if hit[1].dot(out) < -LINE_FACING]
         if not others:
             return "no_neighbour"
         return reach, wall, *others[0]
+
+    def own_wall(self, at: Vector, out: Vector) -> tuple[float, Vector] | None:
+        back = LINE_BACK_MM + 2 * self.depth  # a wall can lean far under the skin
+        hits = self.b.hits(at - out * back, out, back + LINE_REACH_MM)
+        walls = [(way - back, normal) for way, normal in hits if normal.dot(out) > LINE_FACING]
+        return min(walls, key=lambda hit: abs(hit[0]), default=None)  # not a rib further inside
+
+    def down(self, index: int, share: float) -> Vector | None:
+        """The way along B's wall, square to the line."""
+        at, up, out = self.frame(index, share)
+        own = self.own_wall(at - up * self.depth, out)
+        return own and own[1].cross(out.cross(up)).normalized()
 
     def height(self, rays: _Rays, at: Vector, up: Vector, aside: Vector) -> float | None:
         """How far the skin lies above the plane that touches B at this place."""
@@ -567,47 +579,120 @@ class _Line:
 
 
 def _smoothness(line: _Line) -> dict:
-    """Kinks between the edges, and stretches of the outline that bend against its direction."""
-    kinks, points, ups = [], [], []
+    """Kinks between the edges, and stretches of the outline that bend against its direction.
+
+    Bends are seen along B's wall. A straight cut through a crowned skin leaves a flat wall, but in
+    the skin itself its edge is bent wherever the skin leans away from the cut.
+    """
+    kinks, joints, points, ups, downs, walled = [], {}, [], [], [], []
     for index in range(len(line.edges)):
         ends = [line.edges[i][0] for i in (index - 1, index)]
         ways = [line.edges[i][2] for i in (index - 1, index)]
         before = ends[0].tangent_at(1 if ways[0] else 0) * (1 if ways[0] else -1)
         after = ends[1].tangent_at(0 if ways[1] else 1) * (1 if ways[1] else -1)
         kinks.append((before.get_angle(after), line.frame(index, 0)[0]))
+        joints[len(points)] = kinks[-1][0]
         count = max(2, round(line.lengths[index] / SMOOTH_STEP_MM))
         for i in range(count):
             at, up, _ = line.frame(index, i / count)
             points.append(tuple(at))
             ups.append(tuple(up))
-    points, ups, count = np.array(points), np.array(ups), len(points)
+            # At its very start an edge can lie on the wall of the edge before. Without a wall the
+            # bend is seen from straight above the skin.
+            down = line.down(index, max(i, 0.5) / count)
+            downs.append(tuple(down or up))
+            walled.append(down is not None)
+    points, ups, downs, count = np.array(points), np.array(ups), np.array(downs), len(points)
+    walled = np.array(walled)
+    downs /= np.einsum("ij,ij->i", downs, ups)[:, None]
     chords = np.roll(points, -SMOOTH_SPAN, 0) - points
-    lengths = np.linalg.norm(chords, axis=1)
-    ways = chords / lengths[:, None]
-    turns = np.einsum("ij,ij->i", np.cross(np.roll(ways, SMOOTH_SPAN, 0), ways), ups)
+
+    def seen(ways):
+        """Ways as they look along the wall, on the plane that touches the skin."""
+        ways = ways - np.einsum("ij,ij->i", ways, ups)[:, None] * downs
+        return ways / np.linalg.norm(ways, axis=1)[:, None]
+
+    turns = np.cross(seen(np.roll(chords, SMOOTH_SPAN, 0)), seen(chords))
+    turns = np.einsum("ij,ij->i", turns, ups)
     turns = np.arcsin(turns.clip(-1, 1)) / SMOOTH_SPAN  # for each step along the line
     main = 1 if turns.sum() > 0 else -1
-    against = turns * main < 0
-    dents = []
-    starts = [i for i in range(count) if against[i] and not against[i - 1]]
-    for start in starts:
-        size = next(n for n in range(1, count + 1) if not against[(start + n) % count])
+    dents, no_wall = [], []
+    for start, size in _stretches(
+        turns * main, np.linalg.norm(points - np.roll(points, 1, 0), axis=1)
+    ):
         chosen = points[np.arange(start - 1, start + size + 1) % count]
-        chord = chosen[-1] - chosen[0]
+        middle = (start + size // 2) % count
+        up, down = ups[middle], downs[middle]
+        offsets = chosen - chosen[0]
+        offsets -= np.outer(offsets @ up, down)
+        chord = offsets[-1].copy()
         length = float(np.linalg.norm(chord))
         if length < 1e-9:
             continue
-        offsets = chosen - chosen[0]
         offsets -= np.outer(offsets @ chord / length**2, chord)
-        up = ups[(start + size // 2) % count]
         side = np.cross(chord / length, up)
         depth = np.abs(offsets @ side)
-        turn = math.degrees(abs(turns[np.arange(start, start + size) % count].sum()))
+        inside = np.arange(start, start + size) % count
+        turn = math.degrees(abs(turns[inside].sum()))
+        # One kink between straight pieces is no dent: its depth would come from the step size.
+        if turn < CORNER_DEGREES and max(joints.get(int(i), 0) for i in inside) > 0.9 * turn:
+            continue
         dents.append((float(depth.max()), length, turn, Vector(*chosen[int(depth.argmax())])))
-    return {"kinks": kinks, "dents": dents}
+        no_wall.append(not walled[inside].all())
+    return {"kinks": kinks, "dents": dents, "no_wall": no_wall}
+
+
+def _stretches(turns, steps) -> list[tuple[int, int]]:
+    """Start and size of each stretch of a closed line that turns to the negative side.
+
+    Traced lines turn only where their straight pieces meet, so a stretch goes on over a piece
+    that does not turn.
+    """
+    count = len(turns)
+    against = [int(i) for i in np.flatnonzero(turns < -SMOOTH_TURN)]
+    if not against:
+        return []
+    way = np.concatenate([[0], np.cumsum(np.concatenate([steps, steps]))])
+
+    def joined(one, other):
+        between = np.arange(one + 1, other) % count
+        straight = (turns[between] < SMOOTH_TURN).all()
+        return straight and way[other + 1] - way[one + 1] <= SMOOTH_PIECE_MM
+
+    after = [*against[1:], against[0] + count]
+    ends = [k for k, (a, b) in enumerate(zip(against, after, strict=True)) if not joined(a, b)]
+    if not ends:
+        return [(against[0], count)]
+    runs = []
+    for k, end in zip([ends[-1], *ends], ends, strict=False):
+        start = against[(k + 1) % len(against)]
+        runs.append((start, (against[end] - start) % count + 1))
+    return runs
 
 
 def measure_line(faces: list, first: list[Solid], second: list[Solid], rule, overlap: dict) -> dict:
+    return _read_line(faces, first, second, rule, overlap)["line"]
+
+
+def read_line(first: list[Solid], second: list[Solid], rule, overlap: dict | None = None) -> dict:
+    """Everything found along the outline of the visible skin of B, for rules of other modules.
+
+    `rule` is a `SeamLine`, and `line` what `measure_fit` reports for it. An overlap is a fault
+    only if the one from `measure_solids` is given.
+
+    - `places` in order along the outline: `at_mm`, `length_mm` of the piece around it, `gap_mm`,
+      `flush_mm`, and `fault` if one of the two could not be measured.
+    - `kinks` between the edges, whatever the limit: `value` in degrees, `at_mm` and `kind`, which
+      is `kink` or `corner`.
+    - `dents`, all stretches that bend the wrong way: `value` as depth, `at_mm`, `length_mm`,
+      `turn_degrees`, and `kind`: `dent`, `inward_bend`, or `long_curve` from 300 mm on. With
+      `no_wall`, B's wall was missing at a place and the bend is seen from above the skin.
+    """
+    overlap = overlap or {"overlap_mm3": 0.0, "overlap_bounds": None}
+    return _read_line(_chosen_faces(second, rule.faces_b), first, second, rule, overlap)
+
+
+def _read_line(faces, first, second, rule, overlap) -> dict:
     line = _Line(faces, first, second, rule.depth_mm)
     places, spacing = [], 0.0
     for index, length in enumerate(line.lengths):
@@ -640,12 +725,13 @@ def measure_line(faces: list, first: list[Solid], second: list[Solid], rule, ove
 
     gap, flush = ([worst(name, way) for way in (-1, 1)] for name in asked)
     smooth = _smoothness(line)
-    corners = [kink for kink in smooth["kinks"] if kink[0] >= CORNER_DEGREES]
-    kinks = [kink for kink in smooth["kinks"] if kink[0] < CORNER_DEGREES]
-    bends = [dent for dent in smooth["dents"] if dent[2] >= CORNER_DEGREES]
-    dents = [
-        dent for dent in smooth["dents"] if dent[2] < CORNER_DEGREES and dent[1] < DENT_LENGTH_MM
-    ]
+    kinks, corners = [], []
+    for kink in smooth["kinks"]:
+        (corners if kink[0] >= CORNER_DEGREES else kinks).append(kink)
+    dents, bends, curves = [], [], []
+    for dent, no_wall in zip(smooth["dents"], smooth["no_wall"], strict=True):
+        own = bends if dent[2] >= CORNER_DEGREES else dents if dent[1] < DENT_LENGTH_MM else curves
+        own.append((*dent, no_wall))
     deepest = max(dents, key=lambda dent: dent[0], default=None)
     sharpest = max(kinks, key=lambda kink: kink[0], default=None)
     faults = []
@@ -695,9 +781,9 @@ def measure_line(faces: list, first: list[Solid], second: list[Solid], rule, ove
         ("inward_bends", bends, rule.inward_bends),
     ):
         if len(seen) != wanted:
-            at = seen[0][-1] if seen else line.frame(0, 0)[0]
+            at = seen[0][1 if kind == "corners" else 3] if seen else line.frame(0, 0)[0]
             fault(kind, abs(len(seen) - wanted), len(seen), wanted, at)
-    return {
+    measured = {
         "length_mm": sum(line.lengths),
         "points": len(places),
         "spacing_mm": spacing,
@@ -711,6 +797,36 @@ def measure_line(faces: list, first: list[Solid], second: list[Solid], rule, ove
         "corners": len(corners),
         "inward_bends": len(bends),
         "faults": faults,
+    }
+    return {
+        "line": measured,
+        "places": [
+            {
+                "at_mm": tuple(one["at"]),
+                "length_mm": 2 * half * line.lengths[index],
+                "gap_mm": one.get("gap"),
+                "flush_mm": one.get("flush"),
+                "fault": one.get("fault"),
+            }
+            for one, (index, _, half) in zip(found, places, strict=True)
+        ],
+        "kinks": [
+            {"value": value, "at_mm": tuple(at), "kind": kind}
+            for kind, group in (("kink", kinks), ("corner", corners))
+            for value, at in group
+        ],
+        "dents": [
+            {
+                "value": depth,
+                "at_mm": tuple(at),
+                "length_mm": length,
+                "turn_degrees": turn,
+                "kind": kind,
+                "no_wall": no_wall,
+            }
+            for kind, group in (("dent", dents), ("inward_bend", bends), ("long_curve", curves))
+            for depth, length, turn, at, no_wall in group
+        ],
     }
 
 
