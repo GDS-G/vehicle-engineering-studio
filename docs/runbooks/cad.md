@@ -529,8 +529,8 @@ counts the sharp corners of the design, and `inward_bends` its rounded bends to 
 | --- | --- |
 | `gap_smallest`, `gap_largest`, `gap_mean_mm` | Gap square to the wall of A, with the place of the worst |
 | `flush_lowest`, `flush_highest` | How far A's skin stands out over B's, whose curve is carried on across the gap; negative if A is lower |
-| `deepest_dent` | Deepest stretch shorter than 300 mm where the outline bends the wrong way |
-| `sharpest_kink` | Largest change of direction below 10 degrees; from there on it counts as a corner |
+| `deepest_dent` | Deepest stretch shorter than 300 mm where the outline bends the wrong way, seen along B's wall: an edge on a flat wall is straight, however the skin leans |
+| `sharpest_kink` | Largest change of direction below 10 degrees; from there on it counts as a corner. A kink is not counted as a dent as well |
 | `corners`, `inward_bends` | Numbers found |
 | `faults` | Everything outside the limits, with count, worst value, limit and place. Empty means nothing was found |
 
@@ -538,6 +538,10 @@ counts the sharp corners of the design, and `inward_bends` its rounded bends to 
   place that could not be measured, and another number of corners or bends than stated are always faults.
 - `in_round` means that a wall is still curved at `depth_mm`: make it larger. `no_wall` means that B has no wall there: make it
   smaller. `no_neighbour` means that A has no wall within 60 mm, as at the open side of a door over a sill.
+- A bend goes on over straight pieces of up to 100 mm, as traced lines have them. So a dent or a bend to the inside in short straight
+  pieces counts once, with its whole depth.
+- For rules of other modules `ves.cad.fit_kernel.read_line(first, second, rule)` gives everything at once, whatever the limits: each
+  place along the outline with its gap, flush or fault, and all kinks, dents and bends with place, length and turn.
 - **Limits:** a wave on a tight curve that only weakens the bend, and never turns it round, is not a dent; if the other side has
   no such wave, the gap shows it. Only B's outline is checked for smoothness: swap the parts for the other side. A burr
   narrower than `step_mm` can be missed.
