@@ -8,7 +8,7 @@ import random
 from collections import deque
 from functools import partial
 from importlib.metadata import PackageNotFoundError, version
-from itertools import chain
+from itertools import chain, product
 from pathlib import Path
 
 import numpy as np
@@ -107,6 +107,7 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Wire
 from scipy.interpolate import BSpline, PchipInterpolator
+from scipy.optimize import linear_sum_assignment
 
 from ves.cad.recipe import Recipe, has_corner, recipe_digest
 from ves.cad.report import TOLERANCES, CadError
@@ -120,6 +121,9 @@ MANY_PATCHES = 1000  # of a face; from here on the sums run along its border
 BORDER_BATCH = 200  # places on a border at once
 BORDER_NODES = 12  # in each row of patches
 BORDER_SPOTS = 6  # between two knots
+SIMPLE_PARTS, SIMPLE_SPOTS = 4, 16  # the same around a plane, cylinder or cone
+SIMPLE_GAP_MM = 0.1  # between two edges of its border
+_SIMPLE = (GeomAbs_Plane, GeomAbs_Cylinder, GeomAbs_Cone)
 INTEGRATION_PRECISION = 1e-12  # 1e-7 was 2e-5 off for an ellipse
 DIVIDE_MM = 1e-7
 SWEPT_PARTS = 8
@@ -598,7 +602,8 @@ def _properties(solid: Solid) -> tuple[float, np.ndarray, float]:
     knots: the volume of a plate inside one closed spline was 2.6% off, one with strong waves 62%.
     Between two knots everything is one polynomial, and the result is exact. Each face is cut on
     its own: cutting a whole car body at once gave broken faces without any error.
-    A face with very many knots is integrated along its border instead.
+    A face with very many knots, or a simple one with splines around it, is integrated along its
+    border instead.
     """
     for shape, *known in _KNOWN_PROPERTIES:
         if shape.IsEqual(solid.wrapped):
@@ -609,8 +614,10 @@ def _properties(solid: Solid) -> tuple[float, np.ndarray, float]:
     # Seen from the middle of the part, small gaps between its faces matter least.
     middle = np.array([(a + b) / 2 for a, b in zip(box.min, box.max, strict=True)])
     for face in solid.faces():
-        if _has_many_knots(face):
-            own, volume_there, moment_there = _border_sums(face, middle)
+        sums = _border_sums if _has_many_knots(face) else _simple_sums if _is_simple(face) else None
+        found = sums and sums(face, middle)
+        if found:
+            own, volume_there, moment_there = found
             areas.append(own)
             volume, moment = volume + volume_there, moment + moment_there
             continue
@@ -762,6 +769,95 @@ def _border_sums(face: Face, middle: np.ndarray) -> tuple[float, float, np.ndarr
         part = sums(*there, *own, "ksa,kad->ksd")
         total += np.einsum("ksd,s,k,k->d", part, weights, left[now], steps[now], optimize=True)
     # The border may run round the face either way; the area says which.
+    total *= math.copysign(1, total[0])
+    turned = -1 if face.wrapped.Orientation() == TopAbs_REVERSED else 1
+    return total[0], turned * total[1], turned * total[2:]
+
+
+def _is_simple(face: Face) -> bool:
+    """A plane, cylinder or cone with a spline in its border."""
+    if BRepAdaptor_Surface(face.wrapped).GetType() not in _SIMPLE:
+        return False
+    curves = (BRepAdaptor_Curve2d(edge.wrapped, face.wrapped) for edge in face.edges())
+    return any(curve.GetType() == GeomAbs_BSplineCurve for curve in curves)
+
+
+def _simple_sums(face: Face, middle: np.ndarray) -> tuple[float, float, np.ndarray] | None:
+    """The same as _border_sums, for a plane, cylinder or cone.
+
+    The edges of a border can miss each other by some 0.01 mm. The kernel counts each gap times
+    the way to one side of the face, and was 2 mm2 off on a skin of 1,400 mm; the same skin read
+    from a file was 2 mm2 off the other way. So the gaps are closed here, each in its place. A
+    wider one is no matter of tolerances; then nothing is returned.
+    """
+    surface = BRepAdaptor_Surface(face.wrapped)
+    source = TopoDS.Face(face.wrapped.Oriented(TopAbs_FORWARD))
+    spots, weights = (np.array(x) for x in np.polynomial.legendre.leggauss(SIMPLE_SPOTS))
+    places, steps, starts, ends = [], [], [], []
+    walk = TopExp_Explorer(source, TopAbs_EDGE)
+    while walk.More():
+        edge = TopoDS.Edge(walk.Current())
+        curve = BRepAdaptor_Curve2d(edge, source)
+        way = -1 if edge.Orientation() == TopAbs_REVERSED else 1
+        cuts = Array1_double(1, curve.NbIntervals(GeomAbs_CN) + 1)
+        curve.Intervals(cuts, GeomAbs_CN)
+        cuts = [cuts.Value(i + 1) for i in range(cuts.Length())]
+        for low, high in zip(cuts, cuts[1:], strict=False):
+            half = (high - low) / 2 / SIMPLE_PARTS
+            for part, (spot, weight) in product(
+                range(SIMPLE_PARTS), zip(spots, weights, strict=True)
+            ):
+                point, along = gp_Pnt2d(), gp_Vec2d()
+                curve.D1(float(low + half * (2 * part + 1 + spot)), point, along)
+                places.append((point.X(), point.Y()))
+                steps.append(way * half * weight * along.Y())
+        tips = [(p.X(), p.Y()) for p in (curve.Value(cuts[0]), curve.Value(cuts[-1]))]
+        starts.append(tips[0 if way > 0 else 1])
+        ends.append(tips[1 if way > 0 else 0])
+        walk.Next()
+    starts, ends = np.array(starts), np.array(ends)
+    apart = np.linalg.norm(ends[:, None] - starts, axis=2)
+    one, other = linear_sum_assignment(apart)
+    joined = zip(ends[one], starts[other], strict=True)
+    if any(surface.Value(*a).Distance(surface.Value(*b)) > SIMPLE_GAP_MM for a, b in joined):
+        return None
+    places = np.vstack([places, (ends[one] + starts[other]) / 2])
+    steps = np.concatenate([steps, starts[other][:, 1] - ends[one][:, 1]])
+
+    u, v = places.T
+    first = (u.min() + u.max()) / 2
+    left = (u - first) / 2
+    across = first + left[:, None] * (1 + spots)
+    v = np.broadcast_to(v[:, None], across.shape)
+    kind = surface.GetType()
+    if kind == GeomAbs_Plane:
+        own, lean = surface.Plane(), None
+    elif kind == GeomAbs_Cone:
+        own = surface.Cone()
+        radius, lean = own.RefRadius(), own.SemiAngle()
+    else:
+        own = surface.Cylinder()
+        radius, lean = own.Radius(), 0.0
+    frame = own.Position()
+    x, y, z = (
+        np.array([d.X(), d.Y(), d.Z()])
+        for d in (frame.XDirection(), frame.YDirection(), frame.Direction())
+    )
+    origin = np.array(_xyz(frame.Location())) - middle
+    across, v = across[..., None], v[..., None]
+    if lean is None:
+        at = origin + across * x + v * y
+        normal = np.broadcast_to(np.cross(x, y), at.shape)
+    else:
+        out = np.cos(across) * x + np.sin(across) * y
+        round_it = np.cos(across) * y - np.sin(across) * x
+        far = radius + v * math.sin(lean)
+        at = origin + far * out + v * math.cos(lean) * z
+        normal = far * np.cross(round_it, math.sin(lean) * out + math.cos(lean) * z)
+    height = (at * normal).sum(-1)[..., None]
+    size = np.linalg.norm(normal, axis=-1)[..., None]
+    found = np.concatenate([size, height / 3, at * height / 4], axis=-1)
+    total = np.einsum("ksd,s,k,k->d", found, weights, left, steps, optimize=True)
     total *= math.copysign(1, total[0])
     turned = -1 if face.wrapped.Orientation() == TopAbs_REVERSED else 1
     return total[0], turned * total[1], turned * total[2:]
@@ -1341,7 +1437,11 @@ def _combine(op: str, target: list[Solid], tools: list[Solid], fuzzy: float = 0)
     plain = list(Compound([Shape.cast(call.Shape())]).solids())
     merged = [_merge_faces(s) for s in plain]
     # Merging can drop a vertex where two solids touch, which then reads as an intersection.
-    return merged if len(merged) < 2 or _is_clean(merged) else plain
+    result = merged if len(merged) < 2 or _is_clean(merged) else plain
+    for solid in result:
+        # A crease left a loose line of 0.4 mm inside a face, which bounds nothing.
+        BRepTools.RemoveInternals_s(solid.wrapped, True)
+    return result
 
 
 def _checked(
