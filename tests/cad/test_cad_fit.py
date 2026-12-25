@@ -1,5 +1,6 @@
 """Fit measurements on invented shapes whose gap and overlap are known without the kernel."""
 
+import itertools
 import json
 import math
 import shutil
@@ -788,9 +789,12 @@ def test_rounds_of_two_sizes_are_both_even():
     assert "uneven_round" not in kinds(line_of(body, door, corners=4))
 
 
-def pair_with_a_crease(bend, angle, rounds=0.0, low=0.0):
-    """Door and body from one skin; its crease meets the long edge at (0, 100) at this angle."""
-    from build123d import Plane, Polyline, Pos, RectangleRounded, Rot, extrude, make_face
+def pair_with_a_crease(bend, angle, rounds=0.0, low=0.0, pad=None, depth=5):
+    """Door and body from one skin; its crease meets the long edge at (0, 100) at this angle.
+
+    pad: from x to x at that edge the body stands 1.5 mm higher.
+    """
+    from build123d import Box, Plane, Polyline, Pos, RectangleRounded, Rot, extrude, make_face
 
     from ves.cad import fit_kernel
 
@@ -807,6 +811,9 @@ def pair_with_a_crease(bend, angle, rounds=0.0, low=0.0):
         return [f for f in solid.faces() if f.normal_at().Z > 0.8 and f.area > 500]
 
     body = max((skin - cut(3)).solids(), key=lambda solid: solid.volume)
+    if pad:
+        block = Pos(sum(pad) / 2, 120, 0) * Box(pad[1] - pad[0], 40, 400)
+        body = (body + ((Pos(0, 0, 1.5) * skin & block) - cut(3))).solid()
     door = (skin & cut(0)).solid()
     if rounds:
         edges = [edge for face in skins(door) for edge in face.edges()]
@@ -816,7 +823,7 @@ def pair_with_a_crease(bend, angle, rounds=0.0, low=0.0):
     faces = sorted(skins(door), key=lambda face: -face.area)[:2]
     everything = {"minimum_mm": (-1e3,) * 3, "maximum_mm": (1e3,) * 3, "expected_count": 2}
     limits = {"gap_mm": 3, "gap_tolerance_mm": 0.5, "flush_tolerance_mm": 0.5}
-    rule = SeamLine(faces_b=everything, depth_mm=5, **limits)
+    rule = SeamLine(faces_b=everything, depth_mm=depth, **limits)
     none = {"overlap_mm3": 0, "overlap_bounds": None}
     return fit_kernel._read_line(faces, [body], [door], rule, none)
 
@@ -830,6 +837,69 @@ def test_a_crease_at_any_angle_to_the_gap_is_no_flaw(bend, angle, rounds):
     assert line["faults"] == []
     assert line["flush_lowest"]["value"] == pytest.approx(0, abs=0.01)
     assert line["flush_highest"]["value"] == pytest.approx(0, abs=0.01)
+
+
+@pytest.mark.parametrize("angle, pad", [(35, (-29, -10)), (45, (-29, -16)), (60, (-29, -22))])
+def test_a_step_of_the_body_beside_a_crease_is_found(angle, pad):
+    """Every stretch of the body near the crease is compared, from some place of the door."""
+    line = pair_with_a_crease(4, angle, pad=pad, depth=10)["line"]
+    assert [fault["kind"] for fault in line["faults"]] == ["not_flush"]
+    assert line["flush_highest"]["value"] == pytest.approx(1.5, abs=0.02)
+
+
+def test_the_way_over_the_gap_stays_between_two_creases():
+    from types import SimpleNamespace
+
+    from build123d import Vector
+
+    from ves.cad.fit_kernel import _Line
+
+    def turn(x, *creases):
+        """creases: where each meets the line, and how far it goes aside for each mm outward."""
+        line = SimpleNamespace(
+            creases=[(Vector(at, 0, 0), Vector(way, 1, 0)) for at, way in creases]
+        )
+        way = _Line.across(line, Vector(x, 0, 0), Vector(0, 0, 1), Vector(0, 1, 0), 10)
+        return way and way.X
+
+    assert turn(0) == 0
+    assert turn(5, (0, 0)) == 0
+    assert turn(0, (0, 1)) == pytest.approx(1)
+    assert turn(6, (0, 1)) == pytest.approx(0.5)  # 12 mm out the crease is 6 mm away
+    assert turn(-6, (0, 1)) == pytest.approx(0.5)  # 12 mm behind the line too
+    assert turn(13, (0, 1)) == 0
+    # Between two creases it keeps clear of both; where they meet within the gap it cannot.
+    assert 0 < turn(6, (0, 1), (24, 1)) <= 1
+    assert turn(2, (0, 1), (4, -1)) is None
+
+    # No stretch of either part is left out: places 2 mm apart are compared less than 6 mm apart.
+    for creases in ([(0, 6)], [(0, 1)], [(-10, -1), (12, 0.6)], [(-10, 0.5), (3, 1.2)]):
+        turns = [turn(x, *creases) for x in range(-150, 151, 2)]
+        for way in (-10, 10):
+            met = [x + way * aside for x, aside in zip(range(-150, 151, 2), turns, strict=True)]
+            assert max(after - before for before, after in itertools.pairwise(met)) < 6
+            assert min(after - before for before, after in itertools.pairwise(met)) > 0
+
+
+@pytest.mark.parametrize("lean, radius", [(30, 0.5), (35, 2), (45, 2)])
+def test_a_round_in_the_corner_of_a_leaning_cut_is_even(lean, radius):
+    from build123d import Axis, Box, Cylinder, Pos, RectangleRounded, Rot, extrude
+
+    def cut(more):
+        outline = RectangleRounded(300 + 2 * more, 200 + 2 * more, 40 + more)
+        return Rot(lean, 0, 0) * extrude(outline, 600, both=True)
+
+    skin = Box(900, 900, 25)
+    body = max((skin - cut(3)).solids(), key=lambda solid: solid.volume)
+    door = (skin & cut(0)).solid()
+    top = door.faces().sort_by(Axis.Z)[-1]
+    edge = top.bounding_box().max.Y
+    door = door.fillet(radius, top.edges()).solid()
+    assert "uneven_round" not in kinds(line_of(body, door, depth_mm=8))
+    if radius == 2:
+        tool = Rot(lean, 0, 0) * Pos(0, 40 - 0.8, 0) * Cylinder(40, 6)
+        scooped = (door - Pos(0, edge, 12.5) * tool).solid()
+        assert "uneven_round" in kinds(line_of(body, scooped, depth_mm=8))
 
 
 def test_a_round_that_cannot_be_read_is_reported():
