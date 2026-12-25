@@ -519,6 +519,31 @@ def _of_places(measured):
     return check_places
 
 
+# What the measurement of an edge can report. The first are for `seam_width`, the second for
+# `smooth_edge`; the others need a limit that the rules do not pass on.
+NOT_MEASURED = {
+    "no_wall": "the edge has no wall at this depth",
+    "no_neighbour": "no other part lies beside the edge",
+    "in_round": "the edge is still round at this depth",
+    "no_skin": "there is no skin beside the edge",
+}
+NOT_SMOOTH = {"dent", "kink", "corners", "inward_bends", "uneven_round"}
+OF_OTHERS = {"overlap", "gap_too_small", "gap_too_large", "not_flush"}
+
+
+def unknown_faults(seen: dict) -> list[dict]:
+    """A kind of fault that no rule knows is a doubt. Left out, it would read as a good edge."""
+    known = {*NOT_MEASURED, *NOT_SMOOTH, *OF_OTHERS}
+    found = [f for f in seen["line"]["faults"] if f["kind"] not in known]
+    found += [k for k in seen["kinks"] if k["kind"] not in ("kink", "corner")]
+    found += [d for d in seen["dents"] if d["kind"] not in ("dent", "inward_bend", "long_curve")]
+    reason = "The measurement reports a fault that this rule does not know: "
+    return [
+        {"status": "not_checked", "reason": reason + f["kind"], "at_mm": tuple(f["at_mm"])}
+        for f in found
+    ]
+
+
 @_of_places
 def seam_width(parts: Parts, check: dict, place: dict) -> list[dict]:
     seen = seam_line(parts, place)
@@ -547,17 +572,11 @@ def seam_width(parts: Parts, check: dict, place: dict) -> list[dict]:
             faults[own] |= worst
         faults.sort(key=lambda f: -way * f["value"])
         found += [common | f | {"status": "not_met"} for f in faults]
-    why = {
-        "no_wall": "the edge has no wall at this depth",
-        "no_neighbour": "no other part lies beside the edge",
-        "in_round": "the edge is still round at this depth",
-        "no_skin": "there is no skin beside the edge",
-    }
     for fault in line["faults"]:
-        if fault["kind"] in why:
-            reason = f"At {fault['count']} of {line['points']} places {why[fault['kind']]}"
+        if why := NOT_MEASURED.get(fault["kind"]):
+            reason = f"At {fault['count']} of {line['points']} places {why}"
             found.append({"status": "not_checked", "reason": reason, "at_mm": fault["at_mm"]})
-    return found
+    return found + unknown_faults(seen)
 
 
 def stretches(wrong: list[bool]) -> list[list[int]]:
@@ -697,7 +716,11 @@ def smooth_edge(parts: Parts, check: dict, place: dict) -> list[dict]:
             what = "sharp corners" if fault["kind"] == "corners" else "bends to the inside"
             reason = f"The edge has {fault['value']:g} {what}; the design has {fault['limit']:g}"
             found.append({"status": "not_met", "reason": reason, "at_mm": fault["at_mm"]})
-    return found
+        elif fault["kind"] == "uneven_round":
+            reason = f"The round of the edge is uneven, at {fault['count']} places"
+            common = {"unit": "mm", "value": fault["value"], "limit": fault["limit"]}
+            found.append(common | {"status": "not_met", "reason": reason, "at_mm": fault["at_mm"]})
+    return found + unknown_faults(seen)
 
 
 STEP = 2.0  # Between two places along an edge.

@@ -558,3 +558,10 @@ def test_a_part_without_a_known_box_is_looked_at(blind, monkeypatch):
     for down_to, status in ((20, "not_met"), (26, "met")):
         found = kernel.free_opening(parts, ["b"], rule, [place | {"free_down_to_mm": down_to}])[0]
         assert found["status"] == status
+
+
+def test_the_boxes_of_the_kernel_are_a_second_safety(monkeypatch):
+    from build123d import Box
+
+    monkeypatch.setattr("ves.cad.kernel._outer_box", lambda _: ((-1,) * 3, (1,) * 3))
+    assert all(low <= -25 and high >= 25 for low, high in _box(Box(50, 50, 50).solid()))

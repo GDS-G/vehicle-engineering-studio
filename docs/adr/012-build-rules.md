@@ -65,7 +65,8 @@ its length, because its worst place can jump to the other end after a tiny chang
 
 S5 asks the kernel only about pairs that may meet. A pair is left out only if the boxes of both
 parts are apart, and each box is proven to hold its part: from the poles, the axis and radius, or the outline. The boxes of the kernel are not
-proven; they cut off bumps and the sides of tilted rings. Where nothing is proven the box is endless. Before that, both surfaces are covered with triangles, and
+proven; they cut off bumps and the sides of tilted rings. Where nothing is proven the box is endless.
+The boxes of the kernel are added to it as a second safety. Before that, both surfaces are covered with triangles, and
 `near.py` looks for a proof that no two of them come near each other. How far the triangles lie off the surface is measured
 on each face, in every piece between its knots, because the mesher can miss a narrow bump. A surface whose pieces cannot
 be read gives no quick answer. The proof can fail for parts that are apart; then
@@ -97,6 +98,8 @@ and the result says how many there were and how large an area can be missed.
 
 B2 and B9 look only at joints that the build states, and only between parts of the roles that the rule names. Touching and a gap of a set
 width are two findings, so a mean of both cannot pass.
+
+A kind of fault of the edge that the rules do not know is `not_checked`; left out, it would read as a good edge.
 
 S1 and S2 read the edge with `read_line` of `ves.cad`. It sees a bend along the wall of the part, so an edge that was cut
 straight through a curved skin has no dent. A dent at a place without a wall is `not_checked`.

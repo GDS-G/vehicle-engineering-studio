@@ -334,7 +334,7 @@ def test_the_worst_place_belongs_to_its_own_stretch():
         {"at_mm": (2 * i + 1, 0, 0), "length_mm": 2.0, "gap_mm": 4.0 if w else 3.0}
         for i, w in enumerate(wide)
     ]
-    parts.seams = {"s": {"line": line, "places": places}}
+    parts.seams = {"s": {"line": line, "places": places, "kinks": [], "dents": []}}
     check = {"gap_mm": 3.0, "tolerance_mm": 0.5}
     found = seam_width(parts, ["a"], check, [{"name": "s", "parts": ["a", "b"]}])
     across, middle = sorted(
@@ -418,3 +418,41 @@ def test_a_dent_without_a_wall_is_not_checked():
         ("not_met", 0.3), ("met", 0.0), ("not_checked", 0.2),
     ]  # fmt: skip
     assert "no wall" in found[-1]["reason"]
+
+
+def test_a_fault_that_no_rule_knows_is_a_doubt():
+    class Stand:
+        wrong: dict = {}  # noqa: RUF012
+
+    def fault(kind, value=0.2):
+        return {"kind": kind, "count": 3, "value": value, "limit": 0.05, "at_mm": (7, 0, 0)}
+
+    def found(measured, faults, dents=()):
+        parts = Stand()
+        line = {"faults": faults, "points": 9, "gap_smallest": None, "gap_largest": None}
+        parts.seams = {"s": {"line": line, "places": [], "kinks": [], "dents": list(dents)}}
+        check = {"dent_mm": 0.05, "kink_degrees": 0.5, "gap_mm": 3, "tolerance_mm": 0.5}
+        made = measured(parts, ["a"], check, [{"name": "s", "parts": ["a", "b"]}])
+        return [f for f in made if f["status"] != "met"]
+
+    for measured in (seam_width, smooth_edge):
+        (doubt,) = found(measured, [fault("new_kind")])
+        assert (doubt["status"], doubt["at_mm"]) == ("not_checked", (7, 0, 0))
+        assert "new_kind" in doubt["reason"]
+        (doubt,) = found(measured, [], [fault("new_dent") | {"no_wall": False}])
+        assert doubt["status"] == "not_checked" and "new_dent" in doubt["reason"]
+        assert found(measured, [fault("dent"), fault("kink")]) == []  # Seen in the lists instead.
+    (uneven,) = found(smooth_edge, [fault("uneven_round")])
+    assert (uneven["status"], uneven["value"], uneven["limit"]) == ("not_met", 0.2, 0.05)
+    assert uneven["at_mm"] == (7, 0, 0) and uneven["unit"] == "mm"
+    assert found(seam_width, [fault("uneven_round")]) == []
+
+
+def test_every_fault_of_the_measurement_has_a_rule():
+    from typing import get_args
+
+    from ves.buildrules.kernel import NOT_MEASURED, NOT_SMOOTH, OF_OTHERS
+    from ves.cad.fit import LineFault
+
+    kinds = set(get_args(LineFault.model_fields["kind"].annotation))
+    assert kinds <= {*NOT_MEASURED, *NOT_SMOOTH, *OF_OTHERS}
