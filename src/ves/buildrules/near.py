@@ -22,14 +22,27 @@ BETWEEN = 1.5  # The largest distance can lie beside the measured places.
 def triangles(shape):
     """The surface as an array of triangles, and for each how far its face lies off them at most.
 
-    None if they do not cover each face. The kernel does not keep to the distance it is asked for,
-    above all on free surfaces, so it is measured.
+    None if they do not cover each face, or if that distance is not known everywhere.
+    """
+    import numpy
+
+    found = covered(shape)
+    return found if found is not None and numpy.isfinite(found[1]).all() else None
+
+
+def covered(shape):
+    """As `triangles`, but where the distance of a face is not known it is infinite.
+
+    The kernel does not keep to the distance it is asked for, above all on free surfaces, so it is
+    measured. Seen from outside the metal the corners of a triangle run against the clock. None if
+    a face has no triangles.
     """
     import numpy
     from build123d import Shape
     from OCP.BRep import BRep_Tool
     from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
     from OCP.BRepMesh import BRepMesh_IncrementalMesh
+    from OCP.TopAbs import TopAbs_REVERSED
     from OCP.TopLoc import TopLoc_Location
 
     # On a copy: a mesh that stays on the part would change its box and other measurements.
@@ -46,13 +59,15 @@ def triangles(shape):
         nodes = numpy.array([(p.X(), p.Y(), p.Z()) for p in nodes])
         corners = [mesh.Triangle(i + 1).Get() for i in range(mesh.NbTriangles())]
         corners = numpy.array(corners) - 1
+        if (face.wrapped.Orientation() == TopAbs_REVERSED) != move.IsNegative():
+            corners = corners[:, ::-1]
         found.append(nodes[corners])
-        if numpy.linalg.norm(_across(found[-1]), axis=1).sum() / 2 < AREA * face.area - ROUND:
-            return None
-        far = _off_face(face, mesh, nodes, corners), _off_edges(face, mesh, place, nodes)
-        if None in far:
-            return None
-        off.append(numpy.full(len(corners), max(DEFLECTION, BETWEEN * max(far))))
+        whole = numpy.linalg.norm(_across(found[-1]), axis=1).sum() / 2 >= AREA * face.area - ROUND
+        far = (None,)
+        if whole:
+            far = _off_face(face, mesh, nodes, corners), _off_edges(face, mesh, place, nodes)
+        most = math.inf if None in far else max(DEFLECTION, BETWEEN * max(far))
+        off.append(numpy.full(len(corners), most))
     return (numpy.concatenate(found), numpy.concatenate(off)) if found else None
 
 
