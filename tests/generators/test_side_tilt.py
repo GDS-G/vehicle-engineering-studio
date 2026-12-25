@@ -251,6 +251,20 @@ def test_side_line_is_followed_beside_the_centre_plane_too(car_with_doors):
             assert min(surface(y) for y in range(0, 900, 5)) > -0.01
 
 
+def test_hood_of_a_tilted_drawing_keeps_points_for_the_sides(car_with_doors):
+    """Every point was spent on the centre plane, and the finished hood sank by 10 mm beside it."""
+    straight = build.plan(Blueprint.model_validate(car_with_doors))
+    data = drawn(car_with_doors, straight, 3.5)
+    for line in data["outlines"].values():
+        if line["view"] == "side":
+            line["tilt"] = {"degrees": 3.5, "error_degrees": 0.3}
+    traced = build.plan(Blueprint.model_validate(data)).body.traced
+    [hood] = [r for r in traced.runs if abs(r[0][0] - r[-1][0]) > 1000 and r[0][1] < r[-1][1] < 950]
+    most = outlines.SIDE_POINTS // (outlines.SKIN_SLICES + outlines.ROOM_SLICES[-1])
+    assert len(hood) >= 4
+    assert sum(map(len, traced.runs)) < most - outlines.SLICE_ENDS  # Some are still left.
+
+
 @pytest.mark.cad
 @pytest.mark.skipif(
     importlib.util.find_spec("build123d") is None, reason="Optional CAD extra absent"

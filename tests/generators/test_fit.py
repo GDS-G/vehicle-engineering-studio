@@ -9,9 +9,11 @@ import pytest
 from project import project_outlines, specification
 
 from ves.generators import build, outlines
-from ves.generators.blueprint import Blueprint, drawn_sizes
+from ves.generators.blueprint import Blueprint, drawn_sizes, find_conflicts
+from ves.generators.concerns import concerns
 from ves.generators.curves import built_line
 from ves.generators.fit import fitted
+from ves.generators.inputs import Inputs
 from ves.generators.vehicle import project_blueprint
 from ves.outline import curve
 
@@ -39,7 +41,9 @@ def side(blueprint):
 def test_outline_that_fits_stays_as_it_was_drawn(car):
     given = Blueprint.model_validate(car)
     same, moved = fitted(given)
-    assert all(abs(m.used_mm - m.drawn_mm) < 1.5 for m in moved)
+    # Its front view is a little wider at the hood than the plan, and the front view counts.
+    far = {m.place for m in moved if abs(m.used_mm - m.drawn_mm) >= 1.5}
+    assert far <= {"width at hood", "width at cabin"}
     for a, b in zip(side(same), side(given), strict=True):
         assert abs(a[0] - b[0]) < 1 and abs(a[1] - b[1]) < 1
 
@@ -65,9 +69,11 @@ def test_drawing_of_the_wrong_size_is_moved_and_the_wheels_stay(car):
 
 
 def test_curve_through_the_sections_reaches_the_written_width(car):
-    assert build.plan(Blueprint.model_validate(car)).body.traced.reached() == pytest.approx(
-        905, abs=0.05
-    )
+    made = build.plan(Blueprint.model_validate(car))
+    axle, room = made.placed.size("wheelbase") / 2, made.placed.size("tyre_diameter") / 2 + 40
+    arches = [((x, room - 40), room) for x in (axle, -axle)]
+    # The widest place above a wheel is cut away, so it does not count.
+    assert made.body.traced.reached(arches) == pytest.approx(905, abs=0.05)
 
 
 def test_nose_and_tail_are_one_place_in_both_views(car):
@@ -122,7 +128,9 @@ def test_size_that_was_read_from_the_drawing_moves_nothing(car):
     for found in car["dimensions"].values():
         found["basis"] = "derived"
     given = Blueprint.model_validate(stretched(car, "side", 1.01, 0.98))
-    assert fitted(given) == (given, [])
+    found, moved = fitted(given)
+    assert {m.size for m in moved} == {"front_view"}
+    assert side(found) == side(given)
 
 
 def test_outline_far_from_the_written_size_is_listed_and_no_fault(car):
@@ -178,6 +186,11 @@ def test_cabin_is_not_narrower_where_the_plan_has_a_waist(car):
     [station] = [w.x for w in before.walls if w.reach > before.belt + 100]
     high = before.belt + 250
     assert after.wanted(station, high) == pytest.approx(before.wanted(station, high), abs=2)
+    # Below the belt the plan counts, but not at a station that is drawn from the front.
+    assert after.wanted(station, 700) == pytest.approx(before.wanted(station, 700), abs=2)
+    for name in ("cabin", "hood"):
+        car["outlines"][name]["basis"] = "proposed"
+    after = build.plan(Blueprint.model_validate(car)).body.traced
     assert after.wanted(station, 700) < 0.97 * before.wanted(station, 700)
 
 
@@ -269,15 +282,17 @@ def test_section_that_nobody_traced_is_compared_and_never_fails(car):
     assert marked and all(c["only_compared"] for c in marked)
     car["outlines"]["hood"]["basis"] = "traced"
     made = build.plan(Blueprint.model_validate(car))
+    found, request, controls = measured_as_planned(made)
+    found["skin"] |= {k: 54.0 for k in found["skin"] if k.startswith("outline hood")}
     checks = build._fit_checks(made, found, request, controls)
     assert any(c["result"] == "fail" and "only_compared" not in c for c in checks)
 
 
 def test_deck_falls_to_its_edge_where_the_body_is_narrower_than_its_section(car):
-    """The body is 6% narrower at the trunk than the section drawn there, and so is its deck."""
+    """The body is 6% narrower at the trunk than the section proposed there, and so is its deck."""
     hood = car["outlines"]["hood"]
     points = [[y, 1.08 * z] for y, z in hood["points"]]
-    car["outlines"]["trunk"] = hood | {"x": -3400.0, "points": points}
+    car["outlines"]["trunk"] = hood | {"x": -3400.0, "points": points, "basis": "proposed"}
     traced = build.plan(Blueprint.model_validate(car)).body.traced
     deck = traced.walls[0]
     assert deck.share < 0.97
@@ -359,3 +374,64 @@ def test_roof_hangs_from_the_highest_place_of_a_shaky_section(car):
     x = car["outlines"]["cabin"]["x"] + 2790 / 2
     heights = [traced.upper(x, 20.0 * i) for i in range(30)]
     assert max(heights) == pytest.approx(traced.top(x), abs=0.1)
+
+
+def test_plan_outline_takes_the_width_of_a_drawn_section(car):
+    section = next(o for o in car["outlines"].values() if o["use"] == "section" and o["x"] > 0)
+    name = next(n for n, o in car["outlines"].items() if o is section)
+    wide = max(y for y, _ in section["points"]) - 45
+    section["points"] = [[y * wide / (wide + 45), z] for y, z in section["points"]]
+    given = Blueprint.model_validate(car)
+    made = build.plan(given)
+    x = made.placed.outlines[name].x
+    assert made.body.traced.plan(x) == pytest.approx(wide, abs=1)
+    # The full width stays, and so do nose and tail.
+    assert drawn_sizes(made.placed)["body_width"] == pytest.approx(1810, abs=0.5)
+    [moved] = [m for m in made.moved if name in m.place]
+    assert moved.used_mm == pytest.approx(wide, abs=0.5) and moved.used_mm < moved.drawn_mm - 15
+    [conflict] = [c for c in find_conflicts(made.straight) if c.subject == f"section-{name}-plan"]
+    assert "the section is used" in conflict.detail
+    [listed] = [c for c in concerns(made, conflicts=[conflict]) if c["conflict"]]
+    assert listed["conflict"] == conflict.subject and "wider on each side" in listed["unclear"]
+    # One that nobody drew moves nothing.
+    section["basis"] = "proposed"
+    assert not [m for m in fitted(Blueprint.model_validate(car))[1] if name in m.place]
+
+
+@pytest.mark.parametrize("body_type", ["three_box", "two_box", "van", "pickup"])
+@pytest.mark.parametrize("without", ["", "silhouette", "section"])
+def test_only_assumptions_that_shape_something_are_listed(car, body_type, without, monkeypatch):
+    """What a drawing replaces is not listed as a guess. Another value then changes nothing."""
+    car["body_type"] = body_type
+    kept = {
+        n: o
+        for n, o in car["outlines"].items()
+        if o["use"] != without or without == "silhouette" and o["view"] != "plan"
+    }
+    given = Blueprint.model_validate(car | {"outlines": kept})
+    made, asked, real = build.plan(given), set(), Inputs.assume
+    listed = {a.name for i in made.inputs.values() for a in i.assumptions}
+    assert ("roof_crown" in listed) == (without == "section")
+    assert ("nose_width_share" in listed) == (without == "silhouette")
+
+    def assume(self, name, value, reason, unit="mm"):
+        real(self, name, value, reason, unit)
+        if name in listed or not isinstance(value, int | float):
+            return value
+        asked.add(name)
+        return value * 1.03 + 2 * (unit == "mm")
+
+    monkeypatch.setattr(Inputs, "assume", assume)
+    assert build.plan(given).recipes == made.recipes
+    assert len(asked) >= 7
+
+
+def test_belt_is_measured_on_the_windows(car):
+    car["dimensions"].pop("belt_height", None)
+    ring = [[-1000, 960], [-1000, 1250], [-2200, 1250], [-2200, 960]]
+    like = next(o for o in car["outlines"].values() if o["use"] == "silhouette")
+    window = {"source": like["source"], "basis": "traced", "view": "side", "use": "opening"}
+    car["outlines"]["glass"] = window | {"closed": True, "points": ring}
+    made = build.plan(Blueprint.model_validate(car))
+    [belt] = [a for a in made.inputs["body"].assumptions if a.name == "belt_height"]
+    assert belt.value == pytest.approx(960, abs=1) and "opening glass" in belt.reason
