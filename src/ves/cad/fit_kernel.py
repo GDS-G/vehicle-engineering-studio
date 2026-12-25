@@ -43,6 +43,7 @@ LINE_EVEN_DEGREES = 0.5  # how far a skin may face otherwise than its heights te
 LINE_EVEN_PARTS = (1, 0.7, 0.5, 0.35, 0.25, 0.17, 0.12, 0.08, 0.05)  # of the usual way
 LINE_STRIP_PLACES, LINE_STRIP_CHANGE = 32, 2.0  # degrees from which a crease lies between
 LINE_CHAMFER_DEGREES = 10.0  # by which it is worse than the skin behind it
+LINE_BELOW_MM = 1.0  # for a skin that bends between its edge and the place looked at
 LINE_JOIN_MM = 0.1  # between the ends of two edges of an outline, and the shortest edge
 LINE_STEP_MM, LINE_SAME_WAY = 3.0, 0.9998  # a step where a round crosses a crease
 LINE_LEAST_SHARE = 0.99  # of an outline must close, or it was not read
@@ -645,8 +646,20 @@ class _Line:
                 flush, slope = compare(*strip)
                 other = abs(slope - found["slope"]) > LINE_STRIP_CHANGE
                 if other and abs(slope) < abs(found["slope"]) + LINE_CHAMFER_DEGREES:
-                    found["flush"], found["slope"] = flush, slope
+                    found["flush"], found["slope"], there, far = flush, slope, *strip
+        if not self.is_skin(there, up, way, far - reach - apart):
+            # Where the gap widens aside, a slanted way can end in it, above a floor or the frame.
+            return {**{key: found[key] for key in ("at", "gap")}, "fault": "no_skin"}
         return found
+
+    def is_skin(self, there: tuple[float, Vector], up: Vector, way: Vector, beyond: float) -> bool:
+        """Whether a height and normal of A, so far beyond its wall, are those of its skin.
+
+        The wall was found at `depth`, so the skin carried back to it must end above that place.
+        """
+        height, normal = there
+        back = height - beyond * math.tan(math.radians(_rise(normal, up, way)))
+        return back > -self.depth - LINE_BELOW_MM
 
     def even_skin(self, at: Vector, up: Vector, way: Vector, far: float) -> tuple | None:
         """The parabola through the edge along which B's skin comes to it: bend and slope.
@@ -682,7 +695,7 @@ class _Line:
         # A round of the edge turns by more than this from place to place.
         turn = math.degrees(step / (1.2 * self.depth))
         for (rise, *_), (after, there, aside) in itertools.pairwise(rises):
-            if abs(after - rise) < turn:
+            if abs(after - rise) < turn and self.is_skin(there, up, way, aside - start):
                 return there, aside
         return None
 

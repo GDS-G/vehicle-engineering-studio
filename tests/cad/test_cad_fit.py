@@ -790,16 +790,18 @@ def test_rounds_of_two_sizes_are_both_even():
 
 
 def pair_with_a_crease(
-    bend, angle, rounds=0.0, low=0.0, pad=None, depth=5, change=None, curve=None
+    bend, angle, rounds=0.0, low=0.0, pad=None, depth=5, change=None, curve=None, notch=None
 ):
     """Door and body from one skin; its crease meets the long edge at (0, 100) at this angle.
 
     pad: from x to x at that edge the body stands 1.5 mm higher. change: for a flaw in the door.
     curve: the radius of the skin along the crease, which is straight without it.
+    notch: from x to x the body ends 12 mm further back, above a floor 23 mm below the skin.
     """
     from build123d import (
         Axis,
         Box,
+        Compound,
         Plane,
         Polyline,
         Pos,
@@ -833,6 +835,10 @@ def pair_with_a_crease(
     if pad:
         block = Pos(sum(pad) / 2, 120, 0) * Box(pad[1] - pad[0], 40, 400)
         body = (body + ((Pos(0, 0, 1.5) * skin & block) - cut(3))).solid()
+    if notch:
+        middle, wide = sum(notch) / 2, notch[1] - notch[0]
+        body = (body - Pos(middle, 109, 0) * Box(wide, 12, 400)).solid()
+        body = Compound([body, Pos(middle, 109, -23) * Box(wide + 40, 40, 1)])
     door = (skin & cut(0)).solid()
     if rounds:
         edges = [edge for face in skins(door) for edge in face.edges()]
@@ -844,7 +850,7 @@ def pair_with_a_crease(
     limits = {"gap_mm": 3, "gap_tolerance_mm": 0.5, "flush_tolerance_mm": 0.5}
     rule = SeamLine(faces_b=everything, depth_mm=depth, **limits)
     none = {"overlap_mm3": 0, "overlap_bounds": None}
-    return fit_kernel._read_line(faces, [body], [door], rule, none)
+    return fit_kernel._read_line(faces, body.solids(), [door], rule, none)
 
 
 @pytest.mark.parametrize(
@@ -868,6 +874,16 @@ def test_a_slanted_crease_on_a_curved_skin_is_no_slope(bend, angle, depth):
     assert len(places) > 460
     assert max(abs(one["slope_degrees"]) for one in places) < 0.5  # up to 7 degrees before
     assert max(abs(one["flush_mm"]) for one in places) < 0.05
+
+
+@pytest.mark.parametrize("bend, angle, depth", [(4, 8, 5), (12, 20, 5), (4, 8, 0.4)])
+def test_what_lies_in_a_wider_gap_is_not_taken_for_the_skin(bend, angle, depth):
+    """A slanted way can end in a stretch where the gap is wider, above the frame or a floor."""
+    read = pair_with_a_crease(bend, angle, depth=depth, notch=(10, 60))
+    kinds = {fault["kind"]: fault for fault in read["line"]["faults"]}
+    assert kinds["no_skin"]["count"] < 20
+    assert "not_flush" not in kinds  # 22 mm before
+    assert {place["fault"] for place in read["places"]} <= {None, "no_skin", "no_neighbour"}
 
 
 @pytest.mark.parametrize("angle, pad", [(35, (-29, -10)), (45, (-29, -16)), (60, (-29, -22))])
