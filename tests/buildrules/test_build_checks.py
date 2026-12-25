@@ -403,7 +403,7 @@ def test_a_planned_part_that_is_missing_lets_no_rule_pass(tmp_path):
     }
     whole = subject(tmp_path, shapes)
     met = {r.rule_id for r in check_build(whole, tmp_path).results if r.status == "met"}
-    assert met == {"S5", "S6"}
+    assert met == {"S10", "S5", "S6"}
     places = [
         Opening(name="trunk", source="test", outline=SQUARE, free_down_to_mm=200),
         Pillar(name="post", source="test", outline=SQUARE, across_mm=(-10, 0), parts=["body"]),
@@ -416,7 +416,7 @@ def test_a_planned_part_that_is_missing_lets_no_rule_pass(tmp_path):
     assert found["S6"].status == "not_met"
     (fault,) = [f for f in found["S6"].findings if f.status == "not_met"]
     assert fault.parts == ["body"] and "its solid was invalid" in fault.reason
-    for rule in ("S5", "B3", "B6", "B7"):
+    for rule in ("S10", "S5", "B3", "B6", "B7"):
         assert found[rule].status == "not_checked"
         assert any("its solid was invalid" in (f.reason or "") for f in found[rule].findings), rule
     assert report.missing == [GONE] and [p.name for p in report.parts] == ["frame", "door"]
