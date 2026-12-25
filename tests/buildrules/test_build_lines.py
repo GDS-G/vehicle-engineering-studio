@@ -14,9 +14,8 @@ from ves.buildrules.kernel import (
     _smooth,
     along,
     bends,
-    gaps_along,
-    least_dent,
     seam_width,
+    smooth_edge,
     stretches,
 )
 from ves.buildrules.report import Finding, covers, said
@@ -321,27 +320,21 @@ def test_every_place_with_a_dent_is_named():
     ]
 
 
-class Line:
-    """Stands in for a measured edge of 100 mm. One stretch runs across its start."""
-
-    lengths = (100.0,)
-
-    def measure(self, index, share):
-        at = 100 * share
-        wide = at < 10 or at > 90 or 40 < at < 60
-        return {"at": (at, 0, 0), "gap": 4.0 if wide else 3.0}
-
-
 def test_the_worst_place_belongs_to_its_own_stretch():
     class Stand:
         wrong: dict = {}  # noqa: RUF012
 
     known = {"value": 3.0, "at_mm": (30, 0, 0)}, {"value": 4.0, "at_mm": (1.5, 0, 0)}
     parts = Stand()
-    parts.seams = {
-        "s": {"line": Line(), "spacing_mm": 2.0, "faults": [], "points": 50}
-        | {"gap_smallest": known[0], "gap_largest": known[1]}
-    }
+    line = {"spacing_mm": 2.0, "faults": [], "points": 50}
+    line |= {"gap_smallest": known[0], "gap_largest": known[1]}
+    # An edge of 100 mm. One stretch runs across its start.
+    wide = [at < 10 or at > 90 or 40 < at < 60 for at in range(1, 100, 2)]
+    places = [
+        {"at_mm": (2 * i + 1, 0, 0), "length_mm": 2.0, "gap_mm": 4.0 if w else 3.0}
+        for i, w in enumerate(wide)
+    ]
+    parts.seams = {"s": {"line": line, "places": places}}
     check = {"gap_mm": 3.0, "tolerance_mm": 0.5}
     found = seam_width(parts, ["a"], check, [{"name": "s", "parts": ["a", "b"]}])
     across, middle = sorted(
@@ -350,20 +343,30 @@ def test_the_worst_place_belongs_to_its_own_stretch():
     assert across["at_mm"] == (1.5, 0, 0) and across["length_mm"] == pytest.approx(20)
     assert middle["length_mm"] == pytest.approx(20) and 48 < middle["middle_mm"][0] < 52
     assert not 10 < across["middle_mm"][0] < 90
-    assert len(gaps_along(Line(), 2.0)) == 50
 
 
 @pytest.mark.cad
 @kernel
-def test_a_straight_edge_on_a_curved_skin_has_no_dent(tmp_path):
-    from build123d import Axis, Plane, Pos, Rectangle, Sphere, extrude
+@pytest.mark.parametrize("deep, status", [(0, "met"), (0.3, "not_met")])
+def test_an_edge_on_a_curved_skin_is_seen_along_its_wall(tmp_path, deep, status):
+    from build123d import Axis, Face, Plane, Polyline, Pos, Rectangle, Sphere, Spline, Wire, extrude
 
     def cut(more):
         flat = Plane.XZ * Pos(525, 425) * Rectangle(250 + more, 250 + more)
         return extrude(flat, -2000)
 
+    def outline():
+        """A square whose edge at X = 650 dips in by `deep`, over 120 mm around Z = 425."""
+        if not deep:
+            return cut(0)
+        heights = [365 + 120 * i / 40 for i in range(41)]
+        dip = [(650 - deep / 2 * (1 + math.cos(math.pi * (z - 425) / 60)), z) for z in heights]
+        edge = Spline(*dip, tangents=((0, 1), (0, 1)))
+        rest = Polyline((650, 485), (650, 550), (400, 550), (400, 300), (650, 300), (650, 365))
+        return extrude(Plane.XZ * Face(Wire([edge, *rest.edges()])), -2000)
+
     shell = Sphere(1500) - Sphere(1480)
-    door = (shell & cut(0)).solids().sort_by(Axis.Y)[-1]
+    door = (shell & outline()).solids().sort_by(Axis.Y)[-1]
     body = ((shell & cut(300)) - cut(6)).solids().sort_by(Axis.Y)[-1]
     skin = {
         "minimum_mm": (390, 1200, 290), "maximum_mm": (660, 1500, 560), "facing": (0, 1, 0),
@@ -373,31 +376,9 @@ def test_a_straight_edge_on_a_curved_skin_has_no_dent(tmp_path):
         name="door", source="test", parts=["door", "body"], skin=skin, depth_mm=5, corners=4
     )
     found = check(tmp_path, {"door": door, "body": body}, seam)["S2"]
-    # "not_checked" comes from `least_dent` and goes with it. Once ves.cad looks along the wall of
-    # the part, there is no dent at all, and the answer is "met".
-    assert found.status in ("met", "not_checked"), found.findings
-    unclear = [f for f in found.findings if f.status == "not_checked"]
-    assert bool(unclear) == (found.status == "not_checked")
-    assert all("from another side it is straight" in f.reason for f in unclear)
-
-
-def test_a_dent_is_deep_from_every_side_and_a_straight_cut_is_not():
-    import numpy
-
-    def on_skin(shift):
-        """A line on a skin that bends across it, seen from the side it was cut from."""
-        x = numpy.linspace(-100, 100, 101)
-        up = x**2 / 2000
-        points = numpy.stack([x, shift(x) + 0.5 * up, up], 1)
-        return points, numpy.tile([0.0, 0.0, 1.0], (101, 1))
-
-    points, ups = on_skin(lambda x: 0 * x)
-    assert least_dent(points, ups, 2.5, points[50], 200.0) < 0.05
-    points, ups = on_skin(lambda x: numpy.cos(x / 100 * 3 * numpy.pi))
-    assert least_dent(points, ups, 2.5, points[50], 200.0) > 0.5
-    flat = points * [1, 1, 0]
-    flat[:, 1] = 0.06 * (1 - (flat[:, 0] / 100) ** 2)
-    assert least_dent(flat, ups, 0.06, flat[50], 200.0) == pytest.approx(0.06)
+    assert found.status == status, found.findings
+    dent = next(f for f in found.findings if f.unit == "mm")
+    assert dent.value == pytest.approx(0.14 if deep else 0, abs=0.05)
 
 
 @pytest.mark.parametrize("facet", [4, 6, 8, 10])
@@ -418,3 +399,22 @@ def test_a_lower_panel_is_not_the_ledge(tmp_path):
     ledge = Ledge(name="glass", source="test", parts=["panel", "lower"], down=(0, 0, -1),
                   cuts=[((-20, 0, 805), (1, 0, 0))])  # fmt: skip
     assert check(tmp_path, shape, ledge)["B4"].findings[0].value == pytest.approx(25, abs=0.6)
+
+
+def test_a_dent_without_a_wall_is_not_checked():
+    class Stand:
+        wrong: dict = {}  # noqa: RUF012
+
+    def dent(value, x, no_wall, kind="dent"):
+        return {"value": value, "at_mm": (x, 0, 0), "no_wall": no_wall, "kind": kind}
+
+    dents = [dent(0.2, 0, True), dent(0.01, 200, True), dent(0.3, 400, False)]
+    dents += [dent(9, 600, False, "long_curve"), dent(9, 800, False, "inward_bend")]
+    parts = Stand()
+    parts.seams = {"s": {"line": {"faults": []}, "kinks": [], "dents": dents}}
+    check = {"dent_mm": 0.05, "kink_degrees": 0.5}
+    found = smooth_edge(parts, ["a"], check, [{"name": "s", "parts": ["a", "b"]}])
+    assert [(f["status"], f["value"]) for f in found] == [
+        ("not_met", 0.3), ("met", 0.0), ("not_checked", 0.2),
+    ]  # fmt: skip
+    assert "no wall" in found[-1]["reason"]

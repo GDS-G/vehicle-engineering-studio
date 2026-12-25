@@ -1,0 +1,36 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": [
+    "VES-0036 gets four new files: pictures of a build for an AI client, and the concerns of a client."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 95febf55fcac244058c7a58e35f29c8fc52db1ea",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "None known."
+  ],
+  "next_action": "Take it into main with the sixth combined run.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "2541806c-8851-4123-b51d-12becb7adc07",
+  "timestamp_utc": "2026-12-25T00:36:31.378195+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "8fba7f8cb16c3e062453953f9fce5c11a1530c3b",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/development/register.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

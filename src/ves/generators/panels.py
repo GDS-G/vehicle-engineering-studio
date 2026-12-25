@@ -10,7 +10,7 @@ import math
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 
-from ves.generators import accents, outlines, steps
+from ves.generators import accents, fair, outlines, steps
 from ves.generators.body_shape import PANEL_GAP_MM, WALL, BodyShape
 from ves.generators.curves import offset_inward, spread
 from ves.generators.inputs import Inputs
@@ -320,11 +320,24 @@ def unfolded(ring: Ring) -> Ring:
     return [p for n, p in enumerate(ring) if math.dist(p, ring[n - 1]) > 0.01]
 
 
+def _needed_there(ring: Ring) -> set[Flat]:
+    """The points of a line without those on a straight piece from one corner to the next."""
+    marks = fair.sharp(ring)
+    if not marks:
+        return set(ring)
+    count, kept = len(ring), {ring[i] for i in marks}
+    for a, b in zip(marks, [*marks[1:], marks[0] + count], strict=True):
+        run = [ring[i % count] for i in range(a, b + 1)]
+        if max(_nearest_on(p, [(run[0], run[-1])])[0] for p in run) > UNEVEN_MM:
+            kept |= set(run)
+    return kept
+
+
 def set_back(body: BodyShape, view: str, ring: Ring, distance: float) -> Ring:
     """The line moved inward (or outward, if negative) by a distance along the skin."""
     if area(ring) < 0:
         ring = ring[::-1]
-    corners = set(ring)
+    corners = _needed_there(ring)
     ring = _close_set(ring)
     inner = offset_inward(ring, [1.0] * len(ring))
     ways = [(q[0] - p[0], q[1] - p[1]) for p, q in zip(ring, inner, strict=True)]
@@ -412,8 +425,8 @@ def recipe_steps(inputs: Inputs, body: BodyShape, seam: Seam, side: int) -> list
 
     def tool(name: str, line: Ring) -> dict:
         if seam.view == "plan":
-            return steps.along_z(name, steps.polygon(line), low, traced.high + 100)
-        return steps.along_y(name, line, *sorted((side * MIDDLE_MM, side * far)))
+            return steps.along_z(name, steps.smooth(line), low, traced.high + 100)
+        return steps.smooth_y(name, line, *sorted((side * MIDDLE_MM, side * far)))
 
     made += [
         tool("seam", ring),
@@ -460,7 +473,7 @@ def jamb_steps(inputs: Inputs, body: BodyShape, skin: str) -> tuple[list[dict], 
             name, way = f"step-{seam.part(side)}", ways[side]
             ends = sorted((side * MIDDLE_MM, side * (body.traced.half + 80)))
             made += [
-                steps.along_y(f"{name}-field", ring, *ends),
+                steps.smooth_y(f"{name}-field", ring, *ends),
                 steps.moved(f"{name}-floor", skin, way),
                 steps.combine("cut", name, f"{name}-field", [f"{name}-floor"]),
             ]

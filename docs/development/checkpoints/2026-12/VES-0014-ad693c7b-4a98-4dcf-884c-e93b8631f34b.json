@@ -1,0 +1,36 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": [
+    "The contract files go from VES-0022 to VES-0038, for joint, line, missing parts and replaces. VES-0036 is next."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 95febf55fcac244058c7a58e35f29c8fc52db1ea",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "PR 225 must be in main together with this change, since it still regenerates the contract file."
+  ],
+  "next_action": "Take it into main with the sixth combined run.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "ad693c7b-4a98-4dcf-884c-e93b8631f34b",
+  "timestamp_utc": "2026-12-25T00:38:32.501606+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "458860c5adfb0f614b622add85bdb71451399512",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/development/register.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

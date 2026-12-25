@@ -1,4 +1,4 @@
-// A local drawing shown as a flat picture in one fixed view. It lives in this window's memory only.
+// A drawing shown as a flat picture in one fixed view. kept.ts gives it to the project.
 import { MathUtils } from 'three';
 import type { Vec3 } from './model';
 
@@ -33,8 +33,10 @@ export function axisOf(direction: Vec3): { name: 'X' | 'Y' | 'Z'; sign: number }
 export type Drawing = {
   name: string;
   image: HTMLCanvasElement;
-  /** Digest of the file. It stands for the picture in the project, which never stores it. */
+  /** Digest of the file. Outlines name the picture by it. */
   sha256: string;
+  /** The file itself, if a person loaded it here. Without it, the project has it already. */
+  file?: Blob;
   /** Size in pixels of the original file. Marks use these pixels, from the top left. */
   width: number;
   height: number;
@@ -138,7 +140,7 @@ export function setMark(d: Drawing, index: number, pixel: Point): Drawing {
 const LARGEST = 8192; // Bigger textures fail on some graphics cards.
 
 /** Read a picture inside this window. Nothing is sent anywhere. */
-export async function readDrawing(file: File, box: { low: Point; high: Point } | null): Promise<Drawing> {
+export async function readDrawing(file: Blob, name: string, box: { low: Point; high: Point } | null): Promise<Drawing> {
   const [picture, digest] = await Promise.all([
     createImageBitmap(file),
     file.arrayBuffer().then((bytes) => crypto.subtle.digest('SHA-256', bytes)),
@@ -154,7 +156,7 @@ export async function readDrawing(file: File, box: { low: Point; high: Point } |
   const low = box?.low ?? [-2000, 0];
   const high = box?.high ?? [2000, 1500];
   return {
-    name: file.name,
+    name,
     image,
     sha256: `sha256:${Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('')}`,
     width,

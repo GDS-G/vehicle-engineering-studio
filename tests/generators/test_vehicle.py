@@ -384,14 +384,14 @@ def test_parts_are_named_for_the_build_rules(tmp_path):
 
 
 def test_outline_of_the_project_is_the_curve_that_was_drawn():
-    """Openings are cut along the smooth line of the drawing window."""
+    """Openings are cut along the line of the drawing window, less its smallest waves."""
     from ves.generators.outlines import opening_line
 
     window = next(o for o in project_outlines() if o.slug == "front-window")
     drawn = curve(window.points, True, window.corners)
     cut = opening_line(window)
     for x, z in drawn:
-        assert min(_away((x, z), a, b) for a, b in zip(cut, [*cut[1:], cut[0]], strict=True)) < 0.3
+        assert min(_away((x, z), a, b) for a, b in zip(cut, [*cut[1:], cut[0]], strict=True)) < 0.6
 
 
 def _away(p, a, b):

@@ -1,0 +1,38 @@
+{
+  "task_id": "VES-0038",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "PR 219, finding G219-1 after the retest: the distance of the triangles from the true surface is measured in every piece between the knots, also at the corners that a cut makes, and along the edges in the same way. The knots are read directly, because the kernel's Intervals names none from degree 5 on. Each face has its own allowance. Kinds of surface or curve that cannot be read give no quick answer. Time on the invented car: 22.1 s as built, 29.6 s with parts pushed (before this pull request 93.7 and 101.7 s). Not repeated on the real parts.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md",
+    "docs/vehicle-build-rules.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/buildrules",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "99 rule tests on Linux; six trials with a step switched off each fail a test. 1,013 random skins with uneven pieces, degree 2 to 7: the true distance is at most 0.68 of the bound. 2,611 random pairs of solids with 1,019 overlaps, none wrongly called apart."
+    }
+  ],
+  "risks": [
+    "Not timed on the 47 real parts yet; the lead can do that.",
+    "Two parts with more than 1,000 faces each that touch all over still take minutes.",
+    "Not run on Windows yet; CI does.",
+    "A large overlap is not confirmed by a second method."
+  ],
+  "next_action": "Independent review, CI, merge by the lead. Then S2 with read_line of ves.cad (R210-6), then S7 and S8.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "f35e9b61-4c09-4fa7-b441-6e1fdb59bdc7",
+  "timestamp_utc": "2026-12-24T23:49:00.164279+00:00",
+  "branch": "claude/generators/ves-0038-build-rules",
+  "source_sha": "74e45c4bd6d9b21d9543657051e6879956129cbe",
+  "base_sha": "6b97aa2d597e87db132da9e4eed1c5c92e2ca82e",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

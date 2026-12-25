@@ -48,7 +48,7 @@ async function squares(page: Page) {
   }, shot);
 }
 
-test('a local drawing is scaled by two points, stays put, and is never sent', async ({ page }) => {
+test('a local drawing is scaled by two points, stays put, and goes only to its project', async ({ page }) => {
   const sent: string[] = [];
   page.on('request', (r) => sent.push(`${r.method()} ${r.url()} ${r.postDataBuffer()?.toString('latin1') ?? ''}`));
   await page.goto('/');
@@ -135,11 +135,14 @@ test('a local drawing is scaled by two points, stays put, and is never sent', as
   await page.getByRole('button', { name: 'Left', exact: true }).click();
   await expect(panel.getByText(marker)).toBeVisible();
 
-  // Nothing about the picture left the window, and nothing was written.
+  // The studio's own service was the only one to get the picture. It keeps none below a Git checkout, and the window says so.
+  await expect(panel).toContainText('Not kept. Drawings are not kept in a project folder inside a Git checkout.');
   const after = sent.slice(before);
-  expect(after.filter((r) => !r.startsWith('GET '))).toEqual([]);
-  const secret = buffer.toString('base64').slice(60, 100);
-  expect(after.filter((r) => r.includes('invented') || r.includes(secret) || r.includes('IHDR'))).toEqual([]);
+  const own = `${new URL(page.url()).origin}/v1/projects/${page.url().split('/').pop()}/drawings/sha256:`;
+  const writes = after.filter((r) => !r.startsWith('GET '));
+  expect(writes).toHaveLength(1);
+  expect(writes[0].startsWith(`PUT ${own}`)).toBe(true);
+  expect(after.filter((r) => r !== writes[0] && (r.includes('invented') || r.includes('IHDR')))).toEqual([]);
   const kept = await page.evaluate(async () => [
     JSON.stringify(localStorage) + JSON.stringify(sessionStorage),
     (await indexedDB.databases()).length,

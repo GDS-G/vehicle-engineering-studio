@@ -8,9 +8,11 @@ for local models using a connected host. Standalone manual operation remains off
 Standalone vehicle authoring for human operators, ChatGPT, Claude and other compatible clients.
 Common World is an optional future consumer. The application runs locally without an AI account.
 
-Production has started with a bounded foundation prototype. This is not a finished vehicle editor.
-It supplies a revisioned project store, typed planning and assembly commands, durable jobs, local REST
-and MCP adapters, CAD recipes and a Blender GLB export. CAD and Blender work on synthetic test parts only.
+This is a working prototype, not a finished vehicle editor. It supplies a revisioned project store,
+a desktop window, durable jobs, local REST and MCP adapters, and a first vehicle generator: from outlines
+it builds a simple body with doors, hood and trunk lid as separate CAD parts, writes STEP and GLB files,
+and checks the result against stored build rules. Firewall, pressed sheets, ridges and pillar details
+are not generated yet, and many rules still report "not checked". So far only invented vehicles are tested.
 
 ## Start
 
@@ -40,7 +42,8 @@ uv run ves command path/to/command.json
 Commands use millimetres and the canonical right-handed X-forward, Y-left, Z-up frame.
 `set_vehicle_spec` records a draft specification; `create_checkpoint` preserves a revision pointer.
 The [contracts](contracts/foundation-v1.json) and [operator runbook](docs/runbooks/operators.md)
-describe the actual request format, jobs and rollback. No vehicle generation is available.
+describe the actual request format, jobs and rollback. See the
+[generator runbook](docs/runbooks/generators.md) for building a vehicle and the limits of that step.
 
 ## Connect an operator
 
@@ -51,8 +54,8 @@ There is no public deployment, remote MCP/OAuth integration or verified ChatGPT/
 
 Project databases and generated geometry stay in ignored `Build/`. No credentials, references,
 private worlds or generated CAD belong in Git. The synthetic box is a test fixture, never an
-approved vehicle input. Original approved references or qualifying AI-authored CAD will be required
-before vehicle construction when M04 intake is implemented.
+approved vehicle input. A production vehicle needs original approved references or qualifying
+AI-authored CAD.
 
 ## Continue development
 
