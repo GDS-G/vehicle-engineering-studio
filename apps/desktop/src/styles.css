@@ -90,7 +90,7 @@ input::placeholder { color: #6a7579; }
 :is(.kept, .settings, .rules) .notice button + button { margin-left: 8px; }
 .rules li { grid-template-columns: 40px minmax(0, 1fr) auto; align-items: start; }
 .rules li > b { font-variant-numeric: tabular-nums; }
-.rules li > div { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.rules li > div:not(.notice) { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .rules li > form { grid-column: 2 / -1; }
 .rules .proposed { padding-left: 8px; border-left: 3px solid var(--select); }
 .rules h3 { margin: 18px 0 6px; }
