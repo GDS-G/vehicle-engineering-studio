@@ -595,8 +595,14 @@ counts the sharp corners of the design, and `inward_bends` its rounded bends to 
   place along the outline with its gap, flush, slope across the seam or fault, and all kinks, dents and bends with place, length and turn.
 - **A crease that crosses the gap at a slant** is followed when flush and slope are read next to it. Straight across, the reading would end
   beyond the crease: up to 5 mm out of flush on a perfect pair. With this, the invented door above is flush within 0.002 mm.
+  This holds from 8 degrees between crease and gap on, tried with bends of 4 to 25 degrees and rounds up to 2 mm. Closer to the line of
+  the gap, a crease can still give `no_skin` or `not_flush` on a perfect pair; so can 8 degrees with a bend of 25 and a round of 2 mm.
 - **Walls with a draft** are read right if the draft is the same all round. With a draft on some walls only, a skin that leans 20 degrees can show a false dent of 0.06 mm with rounds of 2 mm and 0.12 mm with 5 mm. With one draft, only a lean of 35 degrees or more with rounds of 5 mm does, about 0.1 mm.
-- **A flaw inside a round is not seen.** The line is the border of the skin, where the round starts. A scoop of 0.5 mm in a round of 2 mm changes neither that border nor the wall at `depth_mm`.
+- **A flaw inside the round of an edge** is `uneven_round`, from 0.05 mm on: how far the round stands out or back against an even one, looked at
+  every 2 mm or so on 6 ways from its middle. A scoop of 0.2 mm in a round of 2 mm reads 0.12 mm; one of 0.1 mm is not seen. Rounds of
+  different sizes and an edge with a chamfer all along are no flaw. In a sharp edge a scoop is a dent or kink, and can be an `uneven_round` as well.
+- **Where a round could not be read, the result says so.** `round_mm` is the usual radius (0 if the edge is sharp for the most part; its round stretches are read all the same) and `round_unread_mm` the length without a
+  reading; no `uneven_round` means nothing there. Next to a crease this is normal, about 8 mm for a round of 2 mm, more at a slant.
 - **Limits:** a wave on a tight curve that only weakens the bend, and never turns it round, is not a dent; if the other side has
   no such wave, the gap shows it. Only B's outline is checked for smoothness: swap the parts for the other side. A burr
   narrower than `step_mm` can be missed.

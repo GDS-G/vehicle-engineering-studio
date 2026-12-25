@@ -740,6 +740,136 @@ def test_a_wall_with_a_draft_under_a_leaning_skin_has_no_dent():
     assert line_of((plate - tool(3)).solid(), door, depth_mm=10).faults == []
 
 
+@pytest.mark.parametrize("deep, seen", [(0, 0), (0.2, 0.124), (0.5, 0.434), (1, 0.8)])
+def test_a_flaw_inside_a_round_is_found(deep, seen):
+    """It changes neither the border of the skin nor the wall further down."""
+    from build123d import Axis, Box, Cylinder, Pos
+
+    door = Box(300, 300, 15)
+    door = door.fillet(2, door.faces().sort_by(Axis.Z)[-1].edges()).solid()
+    if deep:
+        door = (door - Pos(0, 150 - deep + 40, 7.5) * Cylinder(40, 4)).solid()
+    body = (Box(700, 700, 15) - Box(306, 306, 30)).solid()
+    faults = line_of(body, door, corners=4).faults
+    assert [fault.kind for fault in faults] == (["uneven_round"] if deep else [])
+    if deep:
+        assert faults[0].value == pytest.approx(seen, abs=0.05)
+        assert abs(faults[0].at_mm[0]) < 15 and faults[0].at_mm[1] > 145
+
+
+@pytest.mark.parametrize("edges", [1, 3])
+def test_a_flaw_is_found_where_only_some_edges_have_a_round(edges):
+    """With one round edge of four the usual radius is 0, but that edge is still looked at."""
+    from build123d import Axis, Box, Cylinder, Pos
+
+    door = Box(300, 300, 15)
+    top = door.faces().sort_by(Axis.Z)[-1].edges().sort_by(Axis.Y)
+    door = door.fillet(2, top[-edges:]).solid()
+    body = (Box(700, 700, 15) - Box(306, 306, 30)).solid()
+    line = line_of(body, door, corners=4)
+    assert line.faults == []
+    # Where the line has a round for the most part, its sharp edge is named as not read.
+    assert line.round_unread_mm == pytest.approx(296 if edges == 3 else 0, abs=3)
+    scooped = (door - Pos(0, 150 - 1 + 40, 7.5) * Cylinder(40, 4)).solid()
+    faults = line_of(body, scooped, corners=4).faults
+    assert [fault.kind for fault in faults] == ["uneven_round"]
+    assert faults[0].value == pytest.approx(0.8, abs=0.05)
+
+
+def test_rounds_of_two_sizes_are_both_even():
+    from build123d import Axis, Box
+
+    door = Box(300, 300, 15)
+    edges = door.faces().sort_by(Axis.Z)[-1].edges().sort_by(Axis.Y)
+    door = door.fillet(4, [edges[-1]]).solid()
+    edges = door.faces().sort_by(Axis.Z)[-1].edges().sort_by(Axis.Y)
+    door = door.fillet(2, [edges[0]]).solid()
+    body = (Box(700, 700, 15) - Box(306, 306, 30)).solid()
+    assert "uneven_round" not in kinds(line_of(body, door, corners=4))
+
+
+def pair_with_a_crease(bend, angle, rounds=0.0, low=0.0):
+    """Door and body from one skin; its crease meets the long edge at (0, 100) at this angle."""
+    from build123d import Plane, Polyline, Pos, RectangleRounded, Rot, extrude, make_face
+
+    from ves.cad import fit_kernel
+
+    side, fall = 700, 700 * math.tan(math.radians(bend / 2))
+    top = [(-side, -fall), (0, 0), (side, -fall)]
+    section = make_face(Polyline(*top, *((x, z - 15) for x, z in reversed(top)), close=True))
+    skin = Pos(0, 100, 0) * Rot(0, 0, angle - 90) * extrude(Plane.XZ * section, side, both=True)
+
+    def cut(more):
+        outline = RectangleRounded(300 + 2 * more, 200 + 2 * more, 40 + more)
+        return extrude(outline, 300, both=True)
+
+    def skins(solid):
+        return [f for f in solid.faces() if f.normal_at().Z > 0.8 and f.area > 500]
+
+    body = max((skin - cut(3)).solids(), key=lambda solid: solid.volume)
+    door = (skin & cut(0)).solid()
+    if rounds:
+        edges = [edge for face in skins(door) for edge in face.edges()]
+        edges = [e for e in edges if sum(e.is_same(other) for other in edges) == 1]
+        door = door.fillet(rounds, edges).solid()
+    door = Pos(0, 0, -low) * door
+    faces = sorted(skins(door), key=lambda face: -face.area)[:2]
+    everything = {"minimum_mm": (-1e3,) * 3, "maximum_mm": (1e3,) * 3, "expected_count": 2}
+    limits = {"gap_mm": 3, "gap_tolerance_mm": 0.5, "flush_tolerance_mm": 0.5}
+    rule = SeamLine(faces_b=everything, depth_mm=5, **limits)
+    none = {"overlap_mm3": 0, "overlap_bounds": None}
+    return fit_kernel._read_line(faces, [body], [door], rule, none)
+
+
+@pytest.mark.parametrize(
+    "bend, angle, rounds",
+    [(4, 8, 2), (12, 15, 0), (25, 8, 0), (25, 20, 2), (12, 25, 2), (25, 60, 2), (12, 90, 2)],
+)
+def test_a_crease_at_any_angle_to_the_gap_is_no_flaw(bend, angle, rounds):
+    line = pair_with_a_crease(bend, angle, rounds)["line"]
+    assert line["faults"] == []
+    assert line["flush_lowest"]["value"] == pytest.approx(0, abs=0.01)
+    assert line["flush_highest"]["value"] == pytest.approx(0, abs=0.01)
+
+
+def test_a_round_that_cannot_be_read_is_reported():
+    """At a crease the rounds of its two sides meet, so nothing can be said there."""
+    read = pair_with_a_crease(12, 90, rounds=2)
+    assert read["line"]["round_mm"] == pytest.approx(2, abs=0.01)
+    assert [one["reason"] for one in read["unread_rounds"]] == ["crease", "crease"]
+    assert all(abs(one["at_mm"][0]) < 2 for one in read["unread_rounds"])
+    lengths = [one["length_mm"] for one in read["unread_rounds"]]
+    assert lengths == pytest.approx([8, 8], abs=2.1)
+    assert read["line"]["round_unread_mm"] == pytest.approx(sum(lengths))
+    LineMeasurement.model_validate(read["line"])
+    # A sharp edge has no round to read.
+    sharp = pair_with_a_crease(12, 90)
+    assert sharp["line"]["round_mm"] == sharp["line"]["round_unread_mm"] == 0
+    assert sharp["rounds"] == sharp["unread_rounds"] == []
+
+
+def test_a_round_without_a_wall_or_missing_for_a_stretch_is_unread():
+    from ves.cad.fit_kernel import _unread
+
+    places = [(i, 0, 0) for i in range(8)]
+    reasons = ["sharp", "", "", "no_wall", "no_wall", "no_wall", "", "sharp"]
+    found = _unread(reasons, [2.0] * 8, places)
+    assert [(one["reason"], one["points"], one["length_mm"]) for one in found] == [
+        ("no_wall", 3, 6),
+        ("sharp", 2, 4),
+    ]
+    assert found[0]["at_mm"] == (4, 0, 0)
+    assert _unread([""] * 8, [2.0] * 8, places) == []
+    assert _unread(["unclear"] * 8, [2.0] * 8, places)[0]["length_mm"] == 16
+
+
+@pytest.mark.parametrize("angle", [8, 20, 60])
+def test_a_low_door_with_a_slanted_crease_is_not_flush(angle):
+    line = pair_with_a_crease(12, angle, low=0.8)["line"]
+    assert [fault["kind"] for fault in line["faults"]] == ["not_flush"]
+    assert abs(line["flush_highest"]["value"]) == pytest.approx(0.8, abs=0.02)
+
+
 def test_a_kink_with_a_tight_curve_back_keeps_its_size():
     from build123d import Face, Line, Pos, ThreePointArc, Wire, extrude
 
@@ -1149,5 +1279,5 @@ def test_a_crease_across_the_gap_is_no_flaw_but_a_dent_beside_it_is():
     skin = sorted(skin, key=lambda face: face.area)[-5:]
     none = {"overlap_mm3": 0, "overlap_bounds": None}
     found = measure_line(skin, [body[0]], [scooped], rule, none)
-    assert {fault["kind"] for fault in found["faults"]} == {"dent", "kink"}
+    assert {fault["kind"] for fault in found["faults"]} == {"dent", "uneven_round", "kink"}
     assert found["deepest_dent"]["value"] == pytest.approx(0.3, abs=0.05)
