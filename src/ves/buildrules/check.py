@@ -69,12 +69,15 @@ def check_build(
             wrong[part.name] = "Its file is not the one that the build names"
         else:
             files[part.name] = str(path.resolve())
+    for part in subject.missing:
+        wrong[part.name] = f"It was planned but is not in the build: {part.reason}"
+    planned = [*subject.parts, *subject.missing]
     findings: dict[str, list[Finding]] = {}
     asked = []
     for rule in rules:
         if rule.check is None or rule.check.kind not in READY:
             continue
-        roles = {p.name for p in subject.parts if not rule.parts or p.role in rule.parts}
+        roles = {p.name for p in planned if not rule.parts or p.role in rule.parts}
         kind = PLACES.get(rule.check.kind)
         places = [p for p in subject.places if p.kind == kind]
         if kind and not places:
@@ -92,8 +95,9 @@ def check_build(
     request = {
         "parts": [
             {"name": p.name, "role": p.role, "file": files.get(p.name), "wrong": wrong.get(p.name)}
-            for p in subject.parts
+            for p in planned
         ],
+        "missing": [p.name for p in subject.missing],
         "asked": asked,
     }
     if asked:
@@ -108,7 +112,14 @@ def check_build(
             findings[rule_id] = shortened(read(found))
     progress("Done", 2, 2)
     parts = [CheckedPart(name=p.name, role=p.role, sha256=p.sha256) for p in subject.parts]
-    return make_report(subject.vehicle, parts, rules, findings, accepted(book, subject.vehicle))
+    return make_report(
+        subject.vehicle,
+        parts,
+        rules,
+        findings,
+        accepted(book, subject.vehicle),
+        subject.missing,
+    )
 
 
 def read(found: list[dict]) -> list[Finding]:

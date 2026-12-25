@@ -15,6 +15,7 @@ from ves.assembly import Contract, Digest, Finite, Slug, Text, Vec3
 
 from .book import Deviation, in_force
 from .rules import Rule, RuleId, Version
+from .subject import MissingPart
 
 Status = Literal["met", "not_met", "not_checked"]
 SAME = 1e-6  # Share of a value that is not a change for the worse.
@@ -88,6 +89,7 @@ class RuleReport(Contract):
     schema_version: Literal["ves.buildrules.report.v1"] = "ves.buildrules.report.v1"
     vehicle: Slug
     parts: Annotated[list[CheckedPart], Field(max_length=500)]
+    missing: Annotated[list[MissingPart], Field(max_length=500)] = []  # Planned and not built.
     rules_sha256: Digest  # Of all rules that were used, with their versions.
     results: Annotated[list[RuleResult], Field(max_length=6000)]
 
@@ -181,6 +183,7 @@ def make_report(
     rules: Sequence[Rule],
     measured: Mapping[str, Sequence[Finding]],
     deviations: Sequence[Deviation] = (),
+    missing: Sequence[MissingPart] = (),
 ) -> RuleReport:
     """Every rule has a result. One that nobody measured is `not_checked` and says why.
 
@@ -200,6 +203,7 @@ def make_report(
     return RuleReport(
         vehicle=vehicle,
         parts=list(parts),
+        missing=list(missing),
         rules_sha256="sha256:" + hashlib.sha256(used.encode()).hexdigest(),
         results=results,
     )

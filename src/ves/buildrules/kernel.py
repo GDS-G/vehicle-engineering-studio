@@ -24,10 +24,11 @@ FAR = 1e5
 class Parts:
     """The parts that could be read, and why the others could not."""
 
-    def __init__(self, entries: list[dict]):
+    def __init__(self, entries: list[dict], missing: list[str] = ()):
         from build123d import import_brep, import_step
 
         self.shapes, self.wrong, self.roles, self.boxes = {}, {}, {}, {}
+        self.missing = set(missing)
         self.finders: dict = {}
         self.insides: dict = {}
         self.seams: dict = {}
@@ -107,6 +108,9 @@ def unread(parts: Parts, names) -> list[dict]:
 
 def valid_solid(parts: Parts, names: list[str], check: dict, places) -> list[dict]:
     found = unread(parts, names)
+    for finding in found:
+        if finding["parts"][0] in parts.missing:
+            finding["status"] = "not_met"  # What is not there is no valid solid.
     for name in (n for n in names if n in parts.shapes):
         shape = parts.shapes[name]
         solids = shape.solids()
@@ -854,7 +858,7 @@ CHECKS = {
 
 
 def run(request: dict) -> dict:
-    parts, found = Parts(request["parts"]), {}
+    parts, found = Parts(request["parts"], request["missing"]), {}
     for asked in request["asked"]:
         check = asked["check"]
         try:

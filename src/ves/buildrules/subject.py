@@ -37,6 +37,14 @@ class SubjectPart(Contract):
         return self
 
 
+class MissingPart(Contract):
+    """A part that was planned and is not in the build. No rule that needs it can be met."""
+
+    name: Slug
+    role: Slug
+    reason: Text  # Such as: its solid was invalid.
+
+
 class Opening(Contract):
     """An opening seen from above, such as that of the trunk: its edge as X and Y."""
 
@@ -187,17 +195,22 @@ Place = Annotated[
 class Subject(Contract):
     schema_version: Literal["ves.buildrules.subject.v1"] = "ves.buildrules.subject.v1"
     vehicle: Slug
-    parts: Annotated[list[SubjectPart], Field(min_length=1, max_length=500)]
+    parts: Annotated[list[SubjectPart], Field(max_length=500)]
+    # Every planned part is in one of the two lists. Left out of both, nobody would notice it.
+    missing: Annotated[list[MissingPart], Field(max_length=500)] = []
     places: Annotated[list[Place], Field(max_length=200)] = []
 
     @model_validator(mode="after")
     def check_names(self):
-        for items in (self.parts, self.places):
+        planned = [*self.parts, *self.missing]
+        if not planned:
+            raise ValueError("A build has at least one planned part")
+        for items in (planned, self.places):
             names = [item.name for item in items]
             if len(set(names)) != len(names):
                 raise ValueError("Each part and each place needs its own name")
-        known = {part.name for part in self.parts}
-        doors = {p.name for p in self.parts if p.role == "door" or p.role.endswith("-door")}
+        known = {part.name for part in planned}
+        doors = {p.name for p in planned if p.role == "door" or p.role.endswith("-door")}
         for place in self.places:
             if place.kind == "pillar" and (wrong := doors & set(place.parts)):
                 raise ValueError(f"{place.name} is closed without its door: {sorted(wrong)[0]}")
