@@ -59,6 +59,7 @@ Vehicle Engineering Studio builds a draft car from outlines that are traced on d
 4. check_vehicle with plan=true. Tell the person what is missing or assumed.
 5. submit_job vehicle-build, which takes minutes. Poll get_job.
 6. submit_job build-rules-check with the ID of that build. Read get_rule_report and list_concerns.
+   get_job with whole=true lists what the build assumed. Tell the person.
 Frame: X forward, Y left, Z up, in mm. The origin is on the ground, on the centre line, midway
 between the axles.
 A job that succeeded has only run to its end. Whether the car is right stands in report.result, in
@@ -100,6 +101,14 @@ class Server(FastMCP):
                 message = "What is stored cannot be read. It is damaged or from a newer VES"
                 raise ToolError(f"{name}: {message}. Tell the person") from error
             raise ToolError(f"{name}: {reasons(error.__cause__, arguments)}"[:4000]) from error
+
+
+def asked(model, **fields):
+    """A request that a tool puts together. What is wrong with it is not wrong in the store."""
+    try:
+        return model(**fields)
+    except ValidationError as error:
+        raise DomainError("invalid_request", validation_reasons(error)) from error
 
 
 def brief(job: Job) -> Job:
@@ -168,7 +177,7 @@ def create_server(root: Path | None = None) -> FastMCP:
     @server.tool()
     def create_project(name: str, creation_key: str) -> Snapshot:
         """Create draft project; same creation key/input replays revision zero safely."""
-        return service.create_project(CreateProject(name=name, creation_key=creation_key))
+        return service.create_project(asked(CreateProject, name=name, creation_key=creation_key))
 
     @server.tool()
     def list_projects(limit: int = 100, after: str | None = None) -> list[ProjectSummary]:
@@ -310,7 +319,7 @@ def create_server(root: Path | None = None) -> FastMCP:
         when they press the button, which saves space. Tell the person if you change this. It
         deletes nothing. Take expected_version from get_settings.
         """
-        change = SetSettings(keep_drawings=keep_drawings, expected_version=expected_version)
+        change = asked(SetSettings, keep_drawings=keep_drawings, expected_version=expected_version)
         return drawings.change_settings(change)
 
     @server.tool()

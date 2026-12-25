@@ -612,3 +612,21 @@ def test_a_stored_project_that_cannot_be_read_is_not_blamed_on_the_request(tmp_p
     for tool in ("get_project", "check_vehicle"):
         said = called(server, tool, project_id=pid)
         assert "What is stored cannot be read" in said and "nome" not in said
+
+
+@pytest.mark.parametrize(
+    ("tool", "field", "wrong"),
+    [
+        ("create_project", "name", {"name": ""}),
+        ("create_project", "name", {"name": "x" * 500}),
+        ("create_project", "creation_key", {"creation_key": ""}),
+        ("create_project", "creation_key", {"creation_key": "x" * 200}),
+        ("set_keep_drawings", "expected_version", {"expected_version": -5}),
+    ],
+)
+def test_a_wrong_request_is_not_called_damaged_data(tmp_path, tool, field, wrong):
+    right = {"name": "Car", "creation_key": "car"}
+    if tool == "set_keep_drawings":
+        right = {"keep_drawings": "on_request", "expected_version": 0}
+    said = called(create_server(tmp_path), tool, **right | wrong)
+    assert f"{field}: " in said and "stored" not in said and "damaged" not in said
