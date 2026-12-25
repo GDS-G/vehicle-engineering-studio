@@ -573,6 +573,16 @@ def _wall_rays(made: Plan) -> dict[str, list]:
     return rays
 
 
+def _covers(made: Plan, parts) -> dict[str, str]:
+    """The closed door over each place of a flange, which is the skin that its depth counts from."""
+    return {
+        name: part
+        for part, (seam, side) in made.panels.items()
+        if part in parts and seam.view == "side" and side > 0
+        for name in panels.flange_places(made.body, seam)
+    }
+
+
 def _stated_points(made: Plan) -> dict[str, dict]:
     bp, points = made.placed, {}
     if made.body.traced is not None:
@@ -1061,6 +1071,7 @@ def _request(made: Plan, output: Path) -> tuple[dict, dict[str, str]]:
         "overlap_limit_mm3": TOUCH_MM3,
         "lines": _surface_lines(made) if "body" in parts else {},
         "walls": _wall_rays(made) if "body" in parts else {},
+        "covers": _covers(made, parts) if "body" in parts else {},
         "seen": {n: [s.up, s.at] for n, s in _seen_places(made).items()} if "body" in parts else {},
         "seams": _seam_places(made, parts),
         "seam_lines": _seam_lines(made, parts),

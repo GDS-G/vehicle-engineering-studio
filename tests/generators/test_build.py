@@ -136,6 +136,33 @@ def test_skin_is_measured_from_outside(tmp_path):
     assert found["walls"] == {"foil": 0.0, "none": None}
 
 
+@pytest.mark.cad
+def test_depth_of_a_flange_counts_from_the_door_over_it(tmp_path):
+    """The built skin can lie some millimetres off the plan, and then a good flange looked wrong."""
+    from build123d import Box, Pos, export_brep
+
+    from ves.generators.build import measure
+
+    solids = {"body": Box(100, 10, 100), "door": Pos(20, 25, 0) * Box(60, 2, 100)}
+    for name, solid in solids.items():
+        export_brep(solid.solids()[0], tmp_path / f"{name}.brep")
+    out = [0.0, 1.0, 0.0]
+    walls = {
+        "under the door": [[20.0, 34.0, 0.0], out],
+        "beside the door": [[-30.0, 34.0, 0.0], out],
+        "far from its door": [[20.0, 45.0, 0.0], out],
+    }
+    request = {
+        "parts": {name: str(tmp_path / f"{name}.brep") for name in solids},
+        "pairs": [],
+        "walls": walls,
+        "covers": dict.fromkeys(walls, "door"),
+    } | {key: {} for key in ("cylinders", "points", "lines", "skin")}
+    depths = measure(request, tmp_path, 300)["depths"]
+    expected = {"under the door": 21, "beside the door": 29, "far from its door": 40}
+    assert depths == pytest.approx(expected, abs=0.01)
+
+
 def _finds_a_part_on_one_side(file):
     from build123d import Box, Pos, import_brep
 

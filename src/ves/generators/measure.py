@@ -28,6 +28,7 @@ EDGE_MM = 3.0  # A face of a panel narrower than this is an edge of its sheet.
 NO_GAP = ("no_wall", "no_neighbour", "in_round", "no_skin")  # Faults of `read_line`.
 SEAM_MM = 25.0  # Edges further from a panel line do not belong to its gap.
 LOOK_MM = 100.0  # Skin further than this from its place is missing.
+SKIN_OFF_MM = 15.0  # A door further from its planned place is not taken for the skin there.
 WALL_REACH_MM = 200.0  # Rays through a wall run this far to both sides of the skin.
 ENVIRONMENT = {
     "APPDATA", "HOME", "LANG", "LC_ALL", "LD_LIBRARY_PATH", "LOCALAPPDATA", "PATH", "SYSTEMROOT",
@@ -438,6 +439,18 @@ def _whole_edge(shapes: dict, part: str, line: dict, skin: dict) -> dict:
     }
 
 
+def _from_covers(shapes: dict, request: dict, depths: dict) -> None:
+    """Depths under a closed door count from the door's own skin, which can lie some millimetres
+    off the planned one. Where the door has a window or a gap, they stay as they are.
+    """
+    covers = request.get("covers", {})
+    for part in sorted(set(covers.values())):
+        rays = {n: request["walls"][n] for n, p in covers.items() if p == part}
+        for name, off in _walls(shapes[part], rays)[1].items():
+            if off is not None and abs(off) <= SKIN_OFF_MM and depths[name] is not None:
+                depths[name] -= off
+
+
 def _box_corners(shape) -> tuple[list[float], list[float]]:
     box = _box(shape)
     return [low for low, _ in box], [high for _, high in box]
@@ -486,6 +499,7 @@ def run(request: dict) -> dict:
         result["heights"] = _heights(shapes["body"], request["lines"])
     if request["walls"]:
         result["walls"], result["depths"] = _walls(shapes["body"], request["walls"])
+        _from_covers(shapes, request, result["depths"])
     if request["skin"]:
         for part in {spot["part"] for spot in request["skin"].values()}:
             own = {n: s for n, s in request["skin"].items() if s["part"] == part}

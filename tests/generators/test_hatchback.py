@@ -169,14 +169,13 @@ def test_parts_are_measured_without_a_body(car):
     named |= {s["part"] for key in ("points", "skin", "seams") for s in request[key].values()}
     named |= {n for s in request["seams"].values() for n in s["others"]}
     assert "body" not in named and "hood" in named
-    assert not request["seen"] and not request["lines"] and not request["walls"]
+    assert not any(request[k] for k in ("seen", "lines", "walls", "covers"))
 
 
 # Real faults of the finished car, all at edges that are cut straight instead of square to a
 # leaning skin, with what is measured there. The report calls each a failure. The square cut has
 # to empty this list; a value that gets better or worse has to change it too.
 KNOWN = {
-    "body: depth of the flange round the opening front-door, worst place": 30.0,
     "hood: gap to its neighbours, least": 2.2,
     **{
         f"{door}-door-{side}: gap to its neighbours, {what}": value

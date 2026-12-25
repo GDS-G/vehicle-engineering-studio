@@ -459,7 +459,7 @@ beside each size.
 | Those that do not overlap do not touch either | gap above 0 |
 | Gap between a panel and its neighbours, smallest and largest, every 2 mm along the whole edge as in rule S1 | 3 mm, 0.5 mm more or less |
 | Flange round a door opening, every 40 mm, except where an arch or a window takes it | at least 5 mm thick |
-| The same flange, how deep it lies behind the skin | 20 mm, 10 mm more or less |
+| The same flange, how deep it lies behind the skin of the closed door | 20 mm, 10 mm more or less |
 | The same gap 5 mm from each corner of a panel | 3 mm, 1 mm more or less |
 | Step between a panel and its neighbours, along the lines | 0.5 mm |
 | Length, width and height | of the body together with its panels |
