@@ -1,0 +1,64 @@
+{
+  "task_id": "VES-0028",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Second part of VES-0028, on claude/mesh/parent at 3e2c6bdf with the first part (PR 231) merged: a 16-bit depth image for each view, an adjustable light direction, and review finding B231-1: a view in which a part is missing is refused. The owner approved this branch, later commits for the task and both pull requests in the chat of this session on 2026-12-25 UTC. Shared live record ID: VES-0028-Kickoff-20261223.",
+  "design_refs": [
+    "docs/runbooks/blender.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/mesh with Blender 4.5.9 and glTF Validator required",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "121 passed on Linux x64"
+    },
+    {
+      "command": "full suite with this part and local VES-0040 files on parent 95febf55, before the fix of B231-1",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "1893 passed, 1 skipped, on Linux x64"
+    },
+    {
+      "command": "first version of the missing-part check against test_wrong_depth_is_refused",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "It reported a second finding on an unusable depth image; it now runs only on a usable one"
+    },
+    {
+      "command": "14 random scenes of 12 turned round parts, 0.5 to 10 mm per pixel",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "No false alarm"
+    },
+    {
+      "command": "ruff check, ruff format --check, check_contracts.py, ves doctor",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": ".github/workflows/blender.yml on Windows and Linux",
+      "result": "not_run",
+      "exit_code": null
+    }
+  ],
+  "risks": [
+    "Not run on Windows yet",
+    "A part with no triangle over a pixel centre is not covered by the missing-part check",
+    "A full vehicle is not measured"
+  ],
+  "next_action": "Push, open the second pull request into claude/mesh/parent, read CI and ask for a review. Then VES-0040 on its own branch.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "c08538cd-6152-49e8-af20-3d2770af95b9",
+  "timestamp_utc": "2026-12-25T02:22:47.598376+00:00",
+  "branch": "claude/mesh/ves-0028-orthographic-renders",
+  "source_sha": "728d5a4fef7b716326ceca82a4b1c0585773f3e2",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
