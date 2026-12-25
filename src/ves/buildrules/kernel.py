@@ -884,11 +884,9 @@ def smooth_edge(parts: Parts, check: dict, place: dict) -> list[dict]:
         common = {"value": value, "unit": "mm", "limit": limit, "at_mm": at}
         found.append(common | {"status": "not_checked", "reason": reason})
     for fault in seen["line"]["faults"]:
-        if fault["kind"] == "inward_bends" and (gentle := _gentle_bend(seen, fault)):
-            found.append(gentle)
-        elif fault["kind"] in ("corners", "inward_bends"):
-            what = "sharp corners" if fault["kind"] == "corners" else "bends to the inside"
-            reason = f"The edge has {fault['value']:g} {what}; the design has {fault['limit']:g}"
+        if fault["kind"] == "corners":
+            reason = f"The edge has {fault['value']:g} sharp corners; the design has "
+            reason += f"{fault['limit']:g}"
             found.append({"status": "not_met", "reason": reason, "at_mm": fault["at_mm"]})
         elif fault["kind"] == "uneven_round":
             uneven = [f for f in seen.get("rounds", ()) if f["kind"] == "uneven_round"] or [fault]
@@ -896,27 +894,35 @@ def smooth_edge(parts: Parts, check: dict, place: dict) -> list[dict]:
                 reason = "The round of the edge is uneven here"
                 common = {"unit": "mm", "value": value, "limit": fault["limit"], "at_mm": at}
                 found.append(common | {"status": "not_met", "reason": reason})
+    found += inward_bends(seen, place.get("inward_bends", 0))
     return found + unread_rounds(seen) + left_open(seen)
 
 
-def _gentle_bend(seen: dict, fault: dict) -> dict | None:
-    """A drawn bend that shows only as long gentle curves, such as the rear edge of a hood.
+def inward_bends(seen: dict, drawn: int) -> list[dict]:
+    """The bends to the inside against those of the design.
 
-    The drawing is flat and the skin is not, so a bend just above the angle of a bend in one can
-    lie below it in the other. Which of both it is cannot be told here. A bend that is not there
-    at all, such as a wheel arch, leaves no such curves and stays a fault.
+    One turns by 10 degrees or more within 300 mm. The plan of the build counts in the same way. The
+    kernel gives only the turn of a whole stretch, so for a long one it may be open what it is. If
+    the design has a bend for it, it is taken for that one.
     """
-    curves = [d for d in seen["dents"] if d["kind"] == "long_curve"]
-    turn = sum(d["turn_degrees"] for d in curves)
-    if fault["value"] >= fault["limit"] or turn < _seam_kernel().CORNER_DEGREES:
-        return None
-    reason = f"Bends to the inside: {fault['limit']:g} drawn, {fault['value']:g} found here,"
-    reason += f" but {len(curves)} long gentle curves that turn {turn:.0f} degrees together. The "
-    reason += (
-        "bend may be there and only be flatter on the curved skin. Compare it with the drawing"
-    )
-    at = max(curves, key=lambda d: d["value"])["at_mm"]
-    return {"status": "not_checked", "reason": reason, "at_mm": tuple(at)}
+    kernel, sure, unclear = _seam_kernel(), [], []
+    for bend in (d for d in seen["dents"] if d["kind"] == "inward_bend"):
+        pieces = max(math.ceil(bend["length_mm"] / kernel.DENT_LENGTH_MM), 1)
+        # One of the pieces turns at least by the mean.
+        own = sure if bend["turn_degrees"] / pieces >= kernel.CORNER_DEGREES else unclear
+        own.append(bend)
+    if len(sure) + len(unclear) == drawn:
+        return []
+    if len(sure) <= drawn < len(sure) + len(unclear):
+        gentle = max(unclear, key=lambda d: d["turn_degrees"])
+        reason = f"The edge turns inward by {gentle['turn_degrees']:.0f} degrees over "
+        reason += f"{gentle['length_mm']:.0f} mm here. It cannot be told whether that is a gentle "
+        reason += "curve or has a bend in it. Compare it with the drawing"
+        return [{"status": "not_checked", "reason": reason, "at_mm": tuple(gentle["at_mm"])}]
+    reason = f"The edge has {len(sure)} bends to the inside; the design has {drawn}"
+    at = [f["at_mm"] for f in seen["line"]["faults"] if f["kind"] == "inward_bends"]
+    at += [d["at_mm"] for d in sure]
+    return [{"status": "not_met", "reason": reason, "at_mm": tuple(at[0]) if at else None}]
 
 
 def unread_rounds(seen: dict) -> list[dict]:

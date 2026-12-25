@@ -412,10 +412,12 @@ def test_a_dent_without_a_wall_is_not_checked():
 
     dents = [dent(0.2, 0, True), dent(0.01, 200, True), dent(0.3, 400, False)]
     dents += [dent(9, 600, False, "long_curve"), dent(9, 800, False, "inward_bend")]
+    dents[-1] |= {"turn_degrees": 90, "length_mm": 600}
     parts = Stand()
     parts.seams = {"s": {"line": {"faults": [], "length_mm": 1000}, "kinks": [], "dents": dents}}
     check = {"dent_mm": 0.05, "kink_degrees": 0.5}
-    found = smooth_edge(parts, ["a"], check, [{"name": "s", "parts": ["a", "b"]}])
+    place = {"name": "s", "parts": ["a", "b"], "inward_bends": 1}
+    found = smooth_edge(parts, ["a"], check, [place])
     assert [(f["status"], f["value"]) for f in found] == [
         ("not_met", 0.3), ("met", 0.0), ("not_checked", 0.2),
     ]  # fmt: skip
@@ -711,34 +713,26 @@ def test_an_uneven_round_is_found_and_a_leaning_skin_is_none(tmp_path, lean):
 
 
 @pytest.mark.parametrize(
-    ("found", "drawn", "turns", "status"),
+    ("bends", "drawn", "status"),
     [
-        (0, 1, (3.0, 3.6, 3.6, 2.9), "not_checked"),  # The rear edge of a hood, drawn flat.
-        (0, 1, (), "not_met"),  # A wheel arch that is missing.
-        (0, 1, (3.0, 3.0), "not_met"),
-        (1, 0, (6.0, 6.0), "not_met"),  # One that nobody drew.
+        ([], 0, None),
+        ([(12, 200)], 1, None),
+        ([(90, 600)], 1, None),  # A wheel arch: 45 degrees in one half at least.
+        ([], 1, "not_met"),  # A wheel arch that is missing.
+        ([(12, 200)], 0, "not_met"),  # One that nobody drew.
+        ([(12, 200), (22, 1480)], 0, "not_met"),
+        ([(22, 1480)], 0, "not_checked"),  # The rear edge of a hood, or a bend in it.
+        ([(22, 1480)], 1, None),
+        ([(22, 1480)], 2, "not_met"),
     ],
 )
-def test_a_gentle_drawn_bend_is_no_fault_of_the_edge(found, drawn, turns, status):
-    from types import SimpleNamespace
+def test_a_bend_turns_by_ten_degrees_within_300_mm(bends, drawn, status):
+    from ves.buildrules.kernel import inward_bends
 
-    from ves.buildrules.kernel import smooth_edge
-
-    fault = {"kind": "inward_bends", "count": 1, "value": found, "limit": drawn}
-    curves = [
-        {"kind": "long_curve", "value": 3.0, "turn_degrees": t, "at_mm": (i, 0, 0), "no_wall": 0}
-        for i, t in enumerate(turns)
+    dents = [
+        {"kind": "inward_bend", "turn_degrees": t, "length_mm": size, "at_mm": (i, 0, 0)}
+        for i, (t, size) in enumerate(bends)
     ]
-    seen = {
-        "line": {"faults": [fault | {"at_mm": (9, 9, 9)}]},
-        "kinks": [],
-        "dents": curves,
-        "rounds": [],
-        "unread_rounds": [],
-    }
-    parts = SimpleNamespace(seams={"s": seen}, wrong={})
-    place = {"name": "s", "parts": ["hood"]}
-    made = smooth_edge(parts, ["hood"], {"dent_mm": 0.1, "kink_degrees": 0.5}, [place])
-    (bend,) = (f for f in made if "to the inside" in (f.get("reason") or ""))
-    assert bend["status"] == status
-    assert bend["at_mm"] == ((0, 0, 0) if status == "not_checked" else (9, 9, 9))
+    dents.append({"kind": "long_curve", "turn_degrees": 9, "length_mm": 900, "at_mm": (9, 0, 0)})
+    found = inward_bends({"dents": dents, "line": {"faults": []}}, drawn)
+    assert [f["status"] for f in found] == ([status] if status else [])

@@ -113,6 +113,10 @@ S1 and S2 read the edge with `read_line` of `ves.cad`. It sees a bend along the 
 straight through a curved skin has no dent. A dent at a place without a wall is `not_checked`.
 Pieces within 50 mm of a larger one count as one place with it, and one accepted deviation covers one finding. The doors
 cannot be named as parts of a pillar.
+For S2 an edge has a bend to the inside where it turns inward by 10 degrees or more within 300 mm. The generator counts the
+bends of its plan in the same way. What is gentler is no bend, such as the rear edge of a hood. The kernel gives the turn
+of a whole stretch. A long one that may hold a bend is taken for a drawn one, and without a drawn one the edge is
+`not_checked`. That ends when the kernel gives the turn within 300 mm.
 
 The digest of a file is compared before the kernel reads the file again. A program that changes the file in between would
 not be noticed; the studio runs on the user's own computer and accepts that.
