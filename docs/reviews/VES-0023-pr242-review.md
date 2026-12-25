@@ -3,7 +3,7 @@
 Task VES-0023, independent Claude review. PR 242, head `e8f3f6c075ffb60162d1632aa8dbea796186ce90`, base `739e16b`.
 The reviewer shares a model with the author. Owner acceptance is open. All shapes are invented.
 
-**Verdict at `e8f3f6c`: not passed yet** because of P242-1.
+**Verdict at `e8f3f6c`: not passed yet** because of P242-1. **At `3d47d92`: PASS** once CI is green, see the retest below.
 
 **Findings**
 
@@ -25,3 +25,17 @@ The reviewer shares a model with the author. Owner acceptance is open. All shape
 **Not covered**
 
 - Windows, except by CI. The real parts.
+
+## Retest at `3d47d92`
+
+PASS once CI is green. P242-1 is closed: the hollow ball and the box are "not met" with an empty cut too.
+
+- 1,276 random pairs of balls, tubes, cones, bent sheets and boxes, hollow, thin and solid, with fresh solids for each call. The reference counts 3 million
+  points with plain geometry, without the kernel. All 1,154 with more than about 30 mm3 are "not met", and all 95 without a shared volume are "met", with
+  the kernel's cut and with an empty one. Of the other 27, 13 share 0.02 to 6.9 mm3 and are "met", 14 share 12.5 to 30 mm3 and are "not met"; the rule
+  allows 10 mm3. The volume of the 1,154 is 0.82 to 1.1 of the true one, but once 135 instead of 79 mm3.
+- Curved skins of 1 mm that lie 0.03 to 0.5 mm deep in each other are all "not met". The rear door of a generated car is judged right in 7 positions.
+- 125 rule tests and the contract check pass on Linux.
+
+A first repeat of the random pairs was wrong: the test itself cut the solids in a way that spoils them, and the rule then saw spoiled solids. A finding
+that came from it was withdrawn. The program does not cut in this way, because it asks the kernel to leave its input alone.

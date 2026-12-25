@@ -3,7 +3,7 @@
 Task VES-0023, independent Claude review. PR 241, head `a0aeb068ef1fe33b03cb3a25ed264874d2775c75`, base `477485a`.
 The reviewer shares a model with the author. Owner acceptance is open. All shapes are invented.
 
-**Verdict at `a0aeb06`: not passed yet** because of K241-1.
+**Verdict at `a0aeb06`: not passed yet** because of K241-1. **At `b86c6c4`: PASS** once CI is green, see the retest below.
 
 **Findings**
 
@@ -24,3 +24,13 @@ The reviewer shares a model with the author. Owner acceptance is open. All shape
 **Not covered**
 
 - Windows, except by CI. The real parts.
+
+## Retest at `b86c6c4`
+
+PASS once CI is green. K241-1 and K241-2 are closed: with rounds of 0 to 5 mm, a draft of 5 degrees to both sides and creases of 5, 12 and 25 degrees no
+flaw is missed, and none of 216 earlier cases is lost. 80 fit tests, 83 rule tests and the contract check pass on Linux.
+
+- **K241-3, low, new, reproduced: a dent that is not there.** A clean door reads 0.06 to 0.14 mm with a skin that leans 20 degrees, a draft of 5 degrees
+  and rounds, and 0.11 mm at 35 degrees with rounds of 5 mm. The base reads it as clean.
+- **K241-4, low, older than this pull request, reproduced: corners that are not there.** Where a crease crosses the gap 25 degrees from square, with rounds of
+  1 mm or more, steps of 0.09 and 0.14 mm in the border give false corners of 115 degrees.
