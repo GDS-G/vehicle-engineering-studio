@@ -939,6 +939,10 @@ def test_a_crease_along_the_gap_is_no_step(inside, bend, radius, on):
     """The skin was carried on over the gap from beyond the crease: up to 4.4 mm out of flush."""
     for low in (0, 0.8):
         read = pair_with_a_crease_along_the_gap(inside, bend, radius, on, low)
+        if inside <= 2:
+            # So narrow a strip can as well be a flaw of the edge.
+            assert {one["fault"] for one in read if abs(one["at_mm"][0]) < 75} == {"no_skin"}
+            continue
         assert len(read) > 50 and not any(one["fault"] for one in read)
         for one in read:
             assert one["flush_mm"] == pytest.approx(low, abs=0.02)
@@ -1575,11 +1579,26 @@ def test_a_skin_that_sinks_before_the_gap_is_not_its_wall(wide, drop, sheet, dep
     assert place["slope_degrees"] == pytest.approx(math.degrees(math.atan(drop / wide)), abs=0.1)
 
 
-@pytest.mark.parametrize("wide, drop", [(1, 0.5), (2, 1), (1, 1)])
-def test_a_flat_chamfer_beside_the_gap_is_no_sinking_skin(wide, drop):
-    place = beside_a_flat_door(wide, drop)
-    assert (place["fault"], place["flush_mm"]) == (None, pytest.approx(0, abs=1e-6))
-    assert place["slope_degrees"] == pytest.approx(0, abs=1e-6)
+@pytest.mark.parametrize(
+    "wide, drop, depth, fault",
+    [(1, 1, 0.4, None), (1, 0.4, 2, None), (1, 0.5, 0.4, "no_skin"), (2, 1.5, 5, "no_skin")],
+)
+def test_a_narrow_slope_at_the_edge_of_the_neighbour_is_never_its_skin(wide, drop, depth, fault):
+    """A steep or small one is a chamfer. Of any other nothing tells whether it is a flaw."""
+    place = beside_a_flat_door(wide, drop, depth=depth)
+    assert place["fault"] == fault
+    if not fault:
+        assert place["flush_mm"] == pytest.approx(0, abs=1e-6)
+        assert place["slope_degrees"] == pytest.approx(0, abs=1e-6)
+
+
+@pytest.mark.parametrize("wide, angle", [(4, 39), (2.2, 25), (3, 37), (3.5, 39)])
+@pytest.mark.parametrize("depth", [0.4, 2, 5])
+def test_a_wide_slope_at_the_edge_of_the_neighbour_is_told(wide, angle, depth):
+    """The place where the skins are compared lay beyond it, so the parts were flush."""
+    place = beside_a_flat_door(wide, wide * math.tan(math.radians(angle)), depth=depth)
+    assert place["fault"] is None and place["gap_mm"] == pytest.approx(3, abs=0.01)
+    assert place["slope_degrees"] == pytest.approx(angle, abs=0.1)
 
 
 def test_the_normal_at_the_pole_of_a_rounded_corner_points_outwards():
@@ -1603,8 +1622,8 @@ def test_the_normal_at_the_pole_of_a_rounded_corner_points_outwards():
 
 
 @pytest.mark.parametrize("fall", [3, 25, -10])
-@pytest.mark.parametrize("wide", [0.02, 0.2, 1])
-def test_a_flat_strip_too_narrow_to_see_does_not_hide_the_skin_behind_it(fall, wide):
+@pytest.mark.parametrize("wide", [0.02, 0.2, 1, 1.9, 4])
+def test_a_narrow_flat_strip_does_not_hide_the_skin_behind_it(fall, wide):
     """A door whose skin fell away right behind such a strip was flush, without a slope."""
     from build123d import Box, Pos, Rot
 
@@ -1629,7 +1648,5 @@ def test_a_flat_strip_too_narrow_to_see_does_not_hide_the_skin_behind_it(fall, w
     places = fit_kernel._read_line(skins, body, [door], rule, none)["places"]
     near = [p for p in places if abs(p["at_mm"][1] - 100) < 0.01 and abs(p["at_mm"][0]) < 70]
     assert len(near) > 60
-    assert all(place["fault"] is None for place in near)
-    # A strip that can be seen counts, as beside a crease.
-    slope = -fall if wide < 0.3 else 0
-    assert all(place["slope_degrees"] == pytest.approx(slope, abs=0.1) for place in near)
+    # A wide one is a crease along the edge.
+    assert {place["fault"] for place in near} == {"no_skin" if wide < 2 else None}
