@@ -12,16 +12,19 @@ from pathlib import Path
 
 import numpy as np
 from build123d import Compound, Face, Shape, Solid, Vector, import_brep
+from OCP.Bnd import Bnd_Box
 from OCP.BRep import BRep_Tool
-from OCP.BRepAdaptor import BRepAdaptor_Surface
+from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Curve2d, BRepAdaptor_Surface
+from OCP.BRepBndLib import BRepBndLib
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy, BRepBuilderAPI_MakeVertex
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+from OCP.BRepGProp import BRepGProp_Face
 from OCP.BRepMesh import BRepMesh_IncrementalMesh
 from OCP.BRepTools import BRepTools
-from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d
-from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
+from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d, gp_Vec
+from OCP.IntCurvesFace import IntCurvesFace_Intersector
 from OCP.IntTools import IntTools_FClass2d
-from OCP.TopAbs import TopAbs_OUT
+from OCP.TopAbs import TopAbs_OUT, TopAbs_REVERSED
 from OCP.TopLoc import TopLoc_Location
 from scipy.spatial import cKDTree
 
@@ -38,6 +41,7 @@ SEAM_DEVIATION = 1e-3  # of the largest chosen face; the points lie on the exact
 SEAM_POINTS = 1000  # at most; each one costs a search over the whole other part
 SEAM_REACH = 0.25  # of the largest chosen face; sparser points say too little
 SEAM_TRIANGLES = 200_000
+SKIN_STEPS, SKIN_MM = 10, 1e-9  # to find a place on a surface
 LINE_POINTS = 5000
 LINE_EVEN_DEGREES = 0.5  # how far a skin may face otherwise than its heights tell
 LINE_EVEN_PARTS = (1, 0.7, 0.5, 0.35, 0.25, 0.17, 0.12, 0.08, 0.05)  # of the usual way
@@ -463,20 +467,69 @@ def measure_seam(faces: list, others: list[Solid], limit: float | None, overlap:
     }
 
 
+class _Skin:
+    """The outward normal of a face where its place on the surface is known, at least roughly.
+
+    `Face.normal_at` searches the whole face for the nearest place first; for a large one that took
+    most of the time of a measurement.
+    """
+
+    def __init__(self, face: Face):
+        self.face, self.surface = face, BRepAdaptor_Surface(face.wrapped)
+        self.normals = BRepGProp_Face(face.wrapped)
+
+    def normal(self, u: float, v: float) -> Vector:
+        self.normals.Normal(u, v, gp_Pnt(), normal := gp_Vec())
+        return Vector(normal).normalized()
+
+    def normal_near(self, at: Vector, u: float, v: float) -> Vector:
+        """The normal at a place on the face; u and v are roughly there."""
+        goal = np.array(tuple(at))
+        for _ in range(SKIN_STEPS):
+            self.surface.D1(u, v, there := gp_Pnt(), one := gp_Vec(), other := gp_Vec())
+            ways = np.array([kernel._xyz(one), kernel._xyz(other)])
+            off = goal - kernel._xyz(there)
+            square = ways @ ways.T
+            if np.linalg.det(square) <= 1e-12 * square[0, 0] * square[1, 1]:
+                break
+            step = np.linalg.solve(square, ways @ off)
+            u, v = u + float(step[0]), v + float(step[1])
+            if np.linalg.norm(step @ ways) < SKIN_MM:
+                return self.normal(u, v)
+        return self.face.normal_at(at)
+
+
 class _Rays:
-    """Straight lines through a shape, with the outward normal at every hit."""
+    """Straight lines through a shape, with the outward normal at every hit.
+
+    Each line is tried only on the faces whose boxes it crosses.
+    """
 
     def __init__(self, faces: list):
-        self.rays = IntCurvesFace_ShapeIntersector()
-        self.rays.Load(Compound(faces).wrapped, 1e-7)
+        self.faces, boxes = [], []
+        for face in faces:
+            BRepBndLib.Add_s(face.wrapped, box := Bnd_Box(), False)
+            boxes.append((*kernel._xyz(box.CornerMin()), *kernel._xyz(box.CornerMax())))
+            self.faces.append((IntCurvesFace_Intersector(face.wrapped, 1e-7), _Skin(face)))
+        boxes = np.array(boxes).reshape(-1, 6)
+        self.low, self.high = boxes[:, :3] - 1e-3, boxes[:, 3:] + 1e-3
 
     def hits(self, start: Vector, way: Vector, reach: float) -> list[tuple[float, Vector]]:
-        self.rays.Perform(gp_Lin(gp_Pnt(*start), gp_Dir(*way)), 0.0, reach)
-        found = []
-        for i in range(1, self.rays.NbPnt() + 1):
-            at = Vector(*kernel._xyz(self.rays.Pnt(i)))
-            found.append((self.rays.WParameter(i), Face(self.rays.Face(i)).normal_at(at)))
+        line, found = gp_Lin(gp_Pnt(*start), gp_Dir(*way)), []
+        for i in self._near(np.array(kernel._xyz(line.Location())), line.Direction(), reach):
+            one, skin = self.faces[i]
+            one.Perform(line, 0.0, reach)
+            for k in range(1, one.NbPnt() + 1):
+                normal = skin.normal(one.UParameter(k), one.VParameter(k))
+                found.append((one.WParameter(k), normal))
         return sorted(found, key=lambda hit: hit[0])
+
+    def _near(self, start: np.ndarray, way: gp_Dir, reach: float) -> np.ndarray:
+        way = np.array(kernel._xyz(way))
+        way = np.where(np.abs(way) < 1e-12, 1e-12, way)
+        ends = (self.low - start) / way, (self.high - start) / way
+        first, last = np.minimum(*ends).max(axis=1), np.maximum(*ends).min(axis=1)
+        return np.flatnonzero((first <= last) & (last >= 0) & (first <= reach))
 
 
 def _length(edges: list) -> float:
@@ -586,6 +639,15 @@ class _Line:
     def __init__(self, faces: list, first: list[Solid], second: list[Solid], depth: float):
         (self.edges, self.creases, self.missing), self.depth = _outline(faces), depth
         self.lengths = [edge.length for edge, *_ in self.edges]
+        self.skins = [
+            (
+                _Skin(face),
+                BRepAdaptor_Curve(edge.wrapped),
+                BRepAdaptor_Curve2d(edge.wrapped, face.wrapped),
+            )
+            for edge, face, _ in self.edges
+        ]
+        self.frames = {}
         self.skin = _Rays(faces)
         self.a, self.b = (_Rays([f for s in own for f in s.faces()]) for own in (first, second))
         # Outward is to the same side of the line all the way round.
@@ -597,12 +659,20 @@ class _Line:
         self.side = 1 if votes > 0 else -1
 
     def frame(self, index: int, share: float, side: int = 0) -> tuple[Vector, Vector, Vector]:
-        edge, face, forward = self.edges[index]
-        share = share if forward else 1 - share
-        at = edge.position_at(share)
-        along = edge.tangent_at(share) * (1 if forward else -1)
-        up = face.normal_at(at)
-        return at, up, along.cross(up).normalized() * (side or self.side)
+        if (index, share) not in self.frames:
+            edge, _, forward = self.edges[index]
+            skin, curve, border = self.skins[index]
+            # Its length up to there is the slow part, so it is looked for once only.
+            there = edge.param_at(share if forward else 1 - share)
+            curve.D1(there, point := gp_Pnt(), way := gp_Vec())
+            # An edge can run against its curve.
+            against = (edge.wrapped.Orientation() == TopAbs_REVERSED) == forward
+            at, along = Vector(point), Vector(way).normalized() * (-1 if against else 1)
+            place = border.Value(there)
+            up = skin.normal_near(at, place.X(), place.Y())
+            self.frames[index, share] = at, up, along.cross(up).normalized()
+        at, up, out = self.frames[index, share]
+        return at, up, out * (side or self.side)
 
     def measure(self, index: int, share: float) -> dict:
         at, up, out = self.frame(index, share)
