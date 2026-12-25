@@ -142,6 +142,8 @@ async function before(window, shot) {
 
 async function after(window, shot) {
   const was = JSON.parse(readFileSync(NOTES, 'utf8'));
+  // The window exists before its page is loaded.
+  await until('the old project in the list', () => window.text('//button[.="Sample car"]'), 180);
   stillThere(was.state, await everything(window));
   stillThere(was.files, files());
   console.log('The new version reads everything as it was.');
