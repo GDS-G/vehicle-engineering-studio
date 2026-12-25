@@ -48,7 +48,11 @@ test('a loaded drawing is there again with its scale and position', async ({ pag
   await type('Point B Y in pixels', '100');
   await type('Distance from A to B in millimetres', '2500');
   await panel.getByRole('button', { name: 'Set scale' }).click();
-  // Leaving at once must not lose the last move.
+  // Leaving at once must not lose the last move, and opening again must wait until it is saved.
+  await page.route('**/drawing-views/left', async (route) => {
+    await new Promise((done) => setTimeout(done, 500));
+    await route.continue();
+  });
   await type('Point A X in millimetres', '1250');
   await page.goto(`${HOME}/#/`);
   await page.getByRole('button', { name: 'Kept at once' }).click();
