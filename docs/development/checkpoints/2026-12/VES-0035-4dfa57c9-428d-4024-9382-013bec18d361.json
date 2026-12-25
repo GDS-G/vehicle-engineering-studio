@@ -1,0 +1,50 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "The studio saves the side outline and the plan outline in the project with define_outline and remove_outline of schema 1.3, shows them again after a restart, and asks when somebody else saved another version.",
+  "design_refs": [
+    "docs/adr/008-outlines.md",
+    "Lead's order of 2026-12-23: saving, then the size form, then the Build button"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "37 unit tests; the curve is now compared with fixtures/generators/invented-curves.json."
+    },
+    {
+      "command": "npm run build && npx playwright test --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "44 browser tests on Linux, one with a real Blender export."
+    },
+    {
+      "command": "slow save test with its fix taken out",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Expected failure: the window blamed somebody else for its own save. The fix is back in."
+    }
+  ],
+  "risks": [
+    "A first commit changed useProject.ts, which is outside the claim. It is back as it was, and the function is in useOutlines.ts.",
+    "CI and Windows have not run on this change.",
+    "Not tried with a real drawing or in the real desktop window.",
+    "After a restart, typed points count as placed on the drawing."
+  ],
+  "next_action": "Independent review of the pull request. Merge to main after PR 82. Then the size form, once Inspector.tsx is in the claim.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "4dfa57c9-428d-4024-9382-013bec18d361",
+  "timestamp_utc": "2026-12-23T15:12:07.588979+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "47fdb61e0b602a1246d98d91d26761db91357070",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

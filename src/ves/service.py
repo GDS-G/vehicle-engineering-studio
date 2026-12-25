@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import json
 import os
 import re
 import sqlite3
+import sys
 import time
 import zlib
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import BinaryIO
@@ -20,7 +22,6 @@ from pydantic import ValidationError
 
 from ves.assembly import Assembly, Finding, inspect_assembly
 from ves.contracts import (
-    OPERATIONS,
     Artifact,
     Checkpoint,
     Command,
@@ -29,6 +30,7 @@ from ves.contracts import (
     ProjectSummary,
     RevisionSummary,
     Snapshot,
+    content_version,
 )
 from ves.graph import GenerationGraph, GraphStatus, dirty_nodes, fingerprints
 
@@ -47,6 +49,8 @@ def canonical(value) -> str:
 
 
 STORE_VERSION = 3
+# What a rollback restores, in the order of content_version.
+CONTENT = ("vehicle_spec", "assembly", "graph", "outlines")
 LOCK_TIMEOUT_S = 10
 
 TABLES = """
@@ -225,6 +229,64 @@ def edit_assembly(assembly: Assembly, command: Command) -> Assembly:
         return Assembly(**{**fields, **changes})
     except ValidationError as error:
         raise DomainError("invalid_assembly", validation_reasons(error)) from error
+
+
+FORMER_FOLDER = Path("Build/projects")  # The default of older builds, inside the checkout.
+
+
+def user_folder() -> Path:
+    """The project folder of the installed window, see main.rs. It lies outside any checkout."""
+    if sys.platform == "win32":
+        found = ctypes.create_unicode_buffer(260)
+        if ctypes.windll.shell32.SHGetFolderPathW(None, 26, None, 0, found):  # Roaming AppData.
+            raise DomainError("no_data_folder", "Windows names no AppData folder; use --data-dir")
+        base = Path(found.value)
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library/Application Support"
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME", ""))
+        if not base.is_absolute():
+            base = Path.home() / ".local/share"
+    return base / "studio.ves.desktop" / "projects"
+
+
+def has_projects(folder: Path) -> bool:
+    """False without a store, or with one that only a start of VES made. It creates nothing."""
+    file = folder.resolve() / "projects.sqlite"
+    if not file.exists():
+        return False
+    try:
+        with closing(sqlite3.connect(f"{file.as_uri()}?mode=ro", uri=True)) as db:
+            return db.execute("SELECT 1 FROM projects LIMIT 1").fetchone() is not None
+    except sqlite3.Error:
+        return True  # A store that cannot be read may hold projects.
+
+
+def default_folder() -> Path:
+    """Where projects are when nobody names a folder. Projects in the former folder stay in use."""
+    if named := os.environ.get("VES_DATA_DIR"):
+        return Path(named)
+    return FORMER_FOLDER if has_projects(FORMER_FOLDER) else user_folder()
+
+
+def folder_note(folder: Path) -> str | None:
+    """How to leave the former folder, for a person who did not choose it."""
+    if folder != FORMER_FOLDER or os.environ.get("VES_DATA_DIR"):
+        return None
+    old, new = folder.resolve(), user_folder()
+    if has_projects(new):
+        way = f"Other projects are in {new}, the folder of the desktop window. Open them with"
+        way += " --data-dir."
+    else:
+        way = f"The new default is {new}. To change over, stop VES, run `ves backup NEW_FILE`,"
+        if new.is_dir() and any(new.iterdir()):
+            way += " rename that new folder, which holds no projects, run"
+        way += f' `ves restore NEW_FILE "{new}"`, then rename the old folder.'
+    return (
+        f"Your projects are in {old}, the former default folder. VES goes on using them there, but"
+        f" vehicles from real drawings cannot be built inside a Git checkout. {way}"
+        " See docs/runbooks/backup.md."
+    )
 
 
 class ProjectService:
@@ -545,7 +607,7 @@ class ProjectService:
             if args.revision >= current.revision:
                 raise DomainError("rollback_target", "Roll back to an earlier revision")
             target = self._snapshot(db, project_id, args.revision)
-            for name in ("schema_version", "vehicle_spec", "assembly", "graph", "outlines"):
+            for name in CONTENT:
                 changes[name] = getattr(target, name)
         elif command.operation in ("define_node", "remove_node"):
             nodes = current.graph.nodes if current.graph else []
@@ -553,7 +615,10 @@ class ProjectService:
                 nodes = upsert(nodes, args, "node_id")
             else:
                 nodes = remove(nodes, args.node_id, "node_id", "Graph node")
-            changes["graph"] = {"nodes": [n.model_dump() for n in nodes]}
+            try:
+                changes["graph"] = GenerationGraph(nodes=nodes)
+            except ValidationError as error:
+                raise DomainError("invalid_graph", validation_reasons(error)) from error
         elif command.operation == "define_outline":
             changes["outlines"] = upsert(current.outlines or [], args, "outline_id")
         elif command.operation == "remove_outline":
@@ -565,14 +630,12 @@ class ProjectService:
                 self._require_next_revision(db, project_id, args.part_id, args.revision)
                 self._require_artifacts(args)
             changes["assembly"] = edit_assembly(current.assembly or Assembly(), command)
-        if command.operation != "rollback":
-            changes["schema_version"] = max(
-                current.schema_version, OPERATIONS[command.operation][1]
-            )
-        # Outlines go in as they are: checking the lines of a stored outline again takes long.
-        fields = {**current.model_dump(exclude={"outlines"}), "outlines": current.outlines}
+        # Content goes in as it is: checking the lines of a stored outline again takes long.
+        content = {name: changes.pop(name, getattr(current, name)) for name in CONTENT}
+        fields = {**current.model_dump(exclude=set(CONTENT)), **changes, **content}
+        fields["schema_version"] = content_version(*content.values())
         try:
-            return Snapshot.model_validate({**fields, **changes, "revision": current.revision + 1})
+            return Snapshot.model_validate({**fields, "revision": current.revision + 1})
         except ValidationError as error:
             code = "invalid_outline" if command.operation == "define_outline" else "invalid_graph"
             raise DomainError(code, validation_reasons(error)) from error

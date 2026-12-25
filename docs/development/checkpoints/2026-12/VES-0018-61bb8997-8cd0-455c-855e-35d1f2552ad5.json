@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0018",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "PR 89 is merged into claude/cad/parent as 106cad0a14a664f11baf053060a825ff42ce66af.",
+    "The fit check of two parts also reports the largest distance along their seam, so a gap that opens in one place is found."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 94f7fcff0448c626d0699ff785949cbf9a540a16",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "Curved outer edges of large parts can only be measured as far as the check samples them."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "61bb8997-8cd0-455c-855e-35d1f2552ad5",
+  "timestamp_utc": "2026-12-23T15:47:33.822438+00:00",
+  "branch": "claude/cad/parent",
+  "source_sha": "106cad0a14a664f11baf053060a825ff42ce66af",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

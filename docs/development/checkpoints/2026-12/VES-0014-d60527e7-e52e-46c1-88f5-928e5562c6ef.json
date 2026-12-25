@@ -1,0 +1,42 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "VES-0035 may change the job list and the native window test, for the Save button and its CI test.",
+    "The operator runbook states that graph nodes with the new fields need schema 1.4."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base efcc5849e8ec81825c1d4abe0b9e2b0512ae0442",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "Merge after PR 103, which brings schema 1.4 to main."
+  ],
+  "next_action": "Merge into main after PR 103, when review and CI pass.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "d60527e7-e52e-46c1-88f5-928e5562c6ef",
+  "timestamp_utc": "2026-12-23T17:18:49.213858+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "92aad9970e2cd7f6715202d6b5e22027785b52d5",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/development/register.json",
+    "docs/runbooks/operators.md"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

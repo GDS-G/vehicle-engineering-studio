@@ -187,11 +187,15 @@
                   "front_overhang_mm",
                   "rear_overhang_mm",
                   "track_mm",
-                  "rim_diameter_in"
+                  "rim_diameter_in",
+                  "front_track_mm",
+                  "rear_track_mm",
+                  "construction",
+                  "body_type"
                 ],
                 "type": "string"
               },
-              "maxItems": 8,
+              "maxItems": 12,
               "title": "Spec Fields",
               "type": "array"
             }
@@ -1186,6 +1190,40 @@
         "VehicleSpec": {
           "additionalProperties": false,
           "properties": {
+            "body_type": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "three_box",
+                    "two_box",
+                    "van",
+                    "pickup"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Body Type"
+            },
+            "construction": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "ladder",
+                    "unibody"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Construction"
+            },
             "front_overhang_mm": {
               "anyOf": [
                 {
@@ -1199,6 +1237,20 @@
               ],
               "default": null,
               "title": "Front Overhang Mm"
+            },
+            "front_track_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Front Track Mm"
             },
             "height_mm": {
               "anyOf": [
@@ -1253,6 +1305,20 @@
               ],
               "default": null,
               "title": "Rear Overhang Mm"
+            },
+            "rear_track_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Rear Track Mm"
             },
             "rim_diameter_in": {
               "anyOf": [
@@ -1441,7 +1507,8 @@
             "1.0",
             "1.1",
             "1.2",
-            "1.3"
+            "1.3",
+            "1.4"
           ],
           "title": "Schema Version",
           "type": "string"
@@ -1691,11 +1758,15 @@
                   "front_overhang_mm",
                   "rear_overhang_mm",
                   "track_mm",
-                  "rim_diameter_in"
+                  "rim_diameter_in",
+                  "front_track_mm",
+                  "rear_track_mm",
+                  "construction",
+                  "body_type"
                 ],
                 "type": "string"
               },
-              "maxItems": 8,
+              "maxItems": 12,
               "title": "Spec Fields",
               "type": "array"
             }
@@ -2499,7 +2570,8 @@
                 "1.0",
                 "1.1",
                 "1.2",
-                "1.3"
+                "1.3",
+                "1.4"
               ],
               "title": "Schema Version",
               "type": "string"
@@ -2710,6 +2782,40 @@
         "VehicleSpec": {
           "additionalProperties": false,
           "properties": {
+            "body_type": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "three_box",
+                    "two_box",
+                    "van",
+                    "pickup"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Body Type"
+            },
+            "construction": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "ladder",
+                    "unibody"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Construction"
+            },
             "front_overhang_mm": {
               "anyOf": [
                 {
@@ -2723,6 +2829,20 @@
               ],
               "default": null,
               "title": "Front Overhang Mm"
+            },
+            "front_track_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Front Track Mm"
             },
             "height_mm": {
               "anyOf": [
@@ -2777,6 +2897,20 @@
               ],
               "default": null,
               "title": "Rear Overhang Mm"
+            },
+            "rear_track_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Rear Track Mm"
             },
             "rim_diameter_in": {
               "anyOf": [
@@ -3672,11 +3806,15 @@
                   "front_overhang_mm",
                   "rear_overhang_mm",
                   "track_mm",
-                  "rim_diameter_in"
+                  "rim_diameter_in",
+                  "front_track_mm",
+                  "rear_track_mm",
+                  "construction",
+                  "body_type"
                 ],
                 "type": "string"
               },
-              "maxItems": 8,
+              "maxItems": 12,
               "title": "Spec Fields",
               "type": "array"
             }
@@ -4579,6 +4717,40 @@
         "VehicleSpec": {
           "additionalProperties": false,
           "properties": {
+            "body_type": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "three_box",
+                    "two_box",
+                    "van",
+                    "pickup"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Body Type"
+            },
+            "construction": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "ladder",
+                    "unibody"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Construction"
+            },
             "front_overhang_mm": {
               "anyOf": [
                 {
@@ -4592,6 +4764,20 @@
               ],
               "default": null,
               "title": "Front Overhang Mm"
+            },
+            "front_track_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Front Track Mm"
             },
             "height_mm": {
               "anyOf": [
@@ -4646,6 +4832,20 @@
               ],
               "default": null,
               "title": "Rear Overhang Mm"
+            },
+            "rear_track_mm": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "maximum": 100000,
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Rear Track Mm"
             },
             "rim_diameter_in": {
               "anyOf": [
@@ -4814,7 +5014,8 @@
             "1.0",
             "1.1",
             "1.2",
-            "1.3"
+            "1.3",
+            "1.4"
           ],
           "title": "Schema Version",
           "type": "string"
@@ -4848,6 +5049,40 @@
     "VehicleSpec": {
       "additionalProperties": false,
       "properties": {
+        "body_type": {
+          "anyOf": [
+            {
+              "enum": [
+                "three_box",
+                "two_box",
+                "van",
+                "pickup"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Body Type"
+        },
+        "construction": {
+          "anyOf": [
+            {
+              "enum": [
+                "ladder",
+                "unibody"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Construction"
+        },
         "front_overhang_mm": {
           "anyOf": [
             {
@@ -4861,6 +5096,20 @@
           ],
           "default": null,
           "title": "Front Overhang Mm"
+        },
+        "front_track_mm": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 100000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Front Track Mm"
         },
         "height_mm": {
           "anyOf": [
@@ -4915,6 +5164,20 @@
           ],
           "default": null,
           "title": "Rear Overhang Mm"
+        },
+        "rear_track_mm": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0,
+              "maximum": 100000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rear Track Mm"
         },
         "rim_diameter_in": {
           "anyOf": [
@@ -6449,5 +6712,5 @@
       "version": "1"
     }
   },
-  "schema_version": "1.3"
+  "schema_version": "1.4"
 }

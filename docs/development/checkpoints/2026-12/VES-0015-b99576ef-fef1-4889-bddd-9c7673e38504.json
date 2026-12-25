@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0015",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "PR 101 is merged into claude/core/parent as 896c33f43224e971d9354dce5eb24a9900eec882.",
+    "Schema 1.4 adds construction, body type, front and rear track and the 1 mm rule to vehicle specifications."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base efcc5849e8ec81825c1d4abe0b9e2b0512ae0442",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "The desktop size form does not write version 1.4 yet; the service refuses sizes it cannot keep, so nothing is lost."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "b99576ef-fef1-4889-bddd-9c7673e38504",
+  "timestamp_utc": "2026-12-23T17:08:46.343614+00:00",
+  "branch": "claude/core/parent",
+  "source_sha": "896c33f43224e971d9354dce5eb24a9900eec882",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
