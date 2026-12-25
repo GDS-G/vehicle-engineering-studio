@@ -1,5 +1,6 @@
 """Real processes: memory limits, and no process left behind by a crash or a kill."""
 
+import json
 import os
 import subprocess
 import sys
@@ -8,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from ves.process import MEMORY_LIMITED, Worker
+from ves.process import MEMORY_LIMITED, ONE_THREAD_EACH, Worker
 
 MIB = 1024**2
 limited = pytest.mark.skipif(not MEMORY_LIMITED, reason="No memory limit on this system")
@@ -79,6 +80,18 @@ def test_worker_gets_only_what_it_was_given(tmp_path, monkeypatch):
         assert worker.wait(30) == 7
     assert worker.returncode == 7  # Stopping a finished worker keeps its exit code.
     assert output(tmp_path).split()[-2:] == ["True", "False"]
+
+
+def test_a_worker_with_a_memory_limit_reserves_no_memory_per_core(tmp_path):
+    code = f"import json, os; print(json.dumps([os.environ.get(n) for n in {[*ONE_THREAD_EACH]}]))"
+    given = dict(os.environ) | dict.fromkeys(ONE_THREAD_EACH, "24")
+    with start(tmp_path, code, memory_bytes=600 * MIB, env=given) as worker:
+        assert worker.wait(30) == 0, output(tmp_path)
+    assert json.loads(output(tmp_path)) == ["1", "1", "1", "2"]
+    with start(tmp_path, code, env=given) as worker:  # Without a limit nothing is changed.
+        assert worker.wait(30) == 0, output(tmp_path)
+    assert json.loads(output(tmp_path)) == ["24"] * 4
+    assert given["OMP_NUM_THREADS"] == "24"  # Nor is what the caller handed over.
 
 
 def test_timeout_leaves_the_worker_running_until_it_is_stopped(tmp_path):

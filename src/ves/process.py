@@ -10,6 +10,8 @@ Windows uses one job object: the memory limit covers the worker and its children
 closing the last handle ends them all. Linux limits the address space of each process separately,
 and a process that moves itself to another group or session is not stopped. Other systems have the
 clean-up but no memory limit. See ADR-007.
+
+A worker with a memory limit also gets ONE_THREAD_EACH, whatever its env says.
 """
 
 from __future__ import annotations
@@ -24,6 +26,15 @@ from pathlib import Path
 from typing import BinaryIO
 
 MEMORY_LIMITED = sys.platform in ("linux", "win32")
+# The maths library of numpy and OpenMP start a thread for every core, and the C library may keep a
+# memory pool for each thread. Together they reserve so much address space that on many cores a
+# worker failed before its work began: "cannot allocate memory for thread-local data".
+ONE_THREAD_EACH = {
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
+    "MALLOC_ARENA_MAX": "2",
+}
 END_S = 10  # Windows ends a process in the background. Longer than this is not waited for.
 
 # The guard leads the worker's process group, so the group ID stays reserved while it lives. Only
@@ -61,6 +72,10 @@ class Worker:
         log: BinaryIO,
         memory_bytes: int | None = None,
     ):
+        if memory_bytes:
+            # Windows ignores the case of these names, so no other spelling may stay beside them.
+            kept = {k: v for k, v in env.items() if k.upper() not in ONE_THREAD_EACH}
+            env = kept | ONE_THREAD_EACH
         options = {
             "cwd": cwd,
             "env": env,
