@@ -157,6 +157,22 @@ def test_one_process_measures_the_same_as_four(tmp_path, monkeypatch):
     assert found[0]["pairs"]["body/hood"]["gap_mm"] == pytest.approx(3, abs=0.01)
 
 
+def test_a_worker_starts_no_threads_for_each_core(tmp_path, monkeypatch):
+    """With 12 cores and more they reserved more memory than a share may take."""
+    given = []
+
+    class Worker(measuring.Worker):
+        def __init__(self, command, **more):
+            given.append(more["env"])
+            raise CadError("worker_crashed", "seen")
+
+    monkeypatch.setattr(measuring, "Worker", Worker)
+    monkeypatch.setenv("OPENBLAS_NUM_THREADS", "16")
+    with pytest.raises(CadError, match="seen"):
+        measuring.run_worker("m", "look", {}, tmp_path, 9)
+    assert given[0]["OPENBLAS_NUM_THREADS"] == "1"
+
+
 def test_no_process_is_left_when_the_step_is_killed(tmp_path):
     """As when a job is cancelled. Each share writes on until it is stopped."""
     beat = "import time\nwhile True:\n    open('beat', 'a').write('.')\n    time.sleep(0.05)"

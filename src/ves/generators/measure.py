@@ -51,6 +51,10 @@ ENVIRONMENT = {
     "TEMP", "TMP", "TMPDIR", "USERPROFILE", "WINDIR",
 }  # fmt: skip
 
+# numpy reserves about 80 MB for each core of the computer, and with 12 cores that alone is more
+# than a share may take. Nothing here counts with matrices large enough to gain from threads.
+ONE_THREAD = {"OPENBLAS_NUM_THREADS": "1"}
+
 
 def measure(request: dict, folder: Path, timeout_s: float) -> dict:
     """folder must exist. The request names BREP files, cylinders, points and pairs.
@@ -168,7 +172,7 @@ def run_worker(
         worker = Worker(
             [sys.executable, "-I", "-m", module],
             cwd=folder,
-            env={k: v for k, v in os.environ.items() if k.upper() in ENVIRONMENT},
+            env={k: v for k, v in os.environ.items() if k.upper() in ENVIRONMENT} | ONE_THREAD,
             log=log,
             memory_bytes=memory_bytes,
         )
@@ -719,7 +723,7 @@ def run(request: dict) -> dict:
         result["walls"], result["depths"] = _walls(shapes["body"], request["walls"])
         _from_covers(shapes, request, result["depths"])
     if request["skin"]:
-        for part in {spot["part"] for spot in request["skin"].values()}:
+        for part in dict.fromkeys(spot["part"] for spot in request["skin"].values()):
             own = {n: s for n, s in request["skin"].items() if s["part"] == part}
             result["skin"] |= _skin(shapes[part], own)
     result["skins"] = {n: _skin_faces(shapes[n], w) for n, w in request.get("skins", {}).items()}
