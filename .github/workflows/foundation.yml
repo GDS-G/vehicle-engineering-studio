@@ -11,12 +11,52 @@ permissions:
 # A newer run of a pull request replaces the older one. Runs on main are never replaced.
 concurrency:
   group: foundation-${{ github.event.pull_request.number || github.run_id }}
-  # A text edit after the merge must not cancel the last run. No job is skipped by a condition here:
-  # GitHub counts a skipped job as passed.
+  # A text edit after the merge must not cancel the last run.
   cancel-in-progress: ${{ github.event.pull_request.state != 'closed' }}
+env:
+  # The slowest test files, in three parts of about equal time. Part 4 runs every file that is not
+  # named here, so a new or renamed file is never left out.
+  PART_1: tests/generators/test_panels.py tests/generators/test_plan.py
+  PART_2: tests/generators/test_hatchback.py tests/generators/test_ruled.py tests/generators/test_square.py
+  PART_3: tests/generators/test_build.py tests/generators/test_vehicle.py tests/cad/test_cad_operations.py tests/cad/test_cad_fit.py
 jobs:
-  foundation:
-    name: Foundation (${{ matrix.os }})
+  tests:
+    name: Tests ${{ matrix.part }} of 4 (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        part: [1, 2, 3, 4]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - run: python -m pip install uv==0.13.10
+      - run: uv sync --locked --extra cad
+      - name: Run this part of the tests
+        shell: bash
+        run: |
+          case ${{ matrix.part }} in
+            1) files="$PART_1" ;;
+            2) files="$PART_2" ;;
+            3) files="$PART_3" ;;
+            4) files="" ;;
+            *) exit 1 ;;
+          esac
+          select=""
+          for file in $files; do if [ -f "$file" ]; then select="$select $file"; fi; done
+          if [ ${{ matrix.part }} = 4 ]; then
+            for file in $PART_1 $PART_2 $PART_3; do select="$select --ignore=$file"; done
+          fi
+          # Without a selection pytest would run everything, which hides a wrong list.
+          [ -n "$select" ]
+          uv run --locked pytest -n auto --dist worksteal --basetemp=Build/test-tmp $select
+  checks:
+    name: Checks (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -33,7 +73,6 @@ jobs:
       - run: uv sync --locked --extra cad
       - run: uv run --locked ruff check .
       - run: uv run --locked ruff format --check .
-      - run: uv run --locked pytest -n auto --dist worksteal --basetemp=Build/test-tmp
       - run: uv run --locked ves doctor
       - run: uv run --locked ves cad-smoke --output Build/ci-cad-smoke
       - run: uv run --locked python tools/check_contracts.py
@@ -46,3 +85,19 @@ jobs:
             export VES_BASE_SHA="$(git rev-parse HEAD^1)"
           fi
           uv run --locked python tools/coordination.py check
+  # The two names that main requires. A job that fails or is cancelled above must fail this one:
+  # GitHub counts a skipped job as passed, so it always runs and reads the results itself.
+  foundation:
+    name: Foundation (${{ matrix.os }})
+    needs: [tests, checks]
+    if: always()
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every part and every check passed on both systems
+        run: |
+          echo "tests: ${{ needs.tests.result }}, checks: ${{ needs.checks.result }}"
+          [ "${{ needs.tests.result }}" = success ] && [ "${{ needs.checks.result }}" = success ]
