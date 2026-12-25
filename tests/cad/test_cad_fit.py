@@ -1217,11 +1217,11 @@ def test_a_stated_bend_beside_long_straight_sides_is_no_dent():
     assert "dent" not in kinds(line)
 
 
-def read_all(first, second, step=10):
+def read_all(first, second, step=10, depth=5):
     from ves.cad.fit_kernel import _read_line
 
     anywhere = {"minimum_mm": (-1e3,) * 3, "maximum_mm": (1e3,) * 3, "expected_count": 1}
-    line = SeamLine(faces_b=anywhere, depth_mm=5, step_mm=step)
+    line = SeamLine(faces_b=anywhere, depth_mm=depth, step_mm=step)
     skin = [max(second.faces(), key=lambda f: (f.normal_at().Z > 0.8, f.center().Z))]
     none = {"overlap_mm3": 0, "overlap_bounds": None}
     return _read_line(skin, [first], [second], line, none)
@@ -1272,6 +1272,23 @@ def test_slope_across_a_seam_is_the_angle_between_both_skins(turn):
     assert sides["upper"] == pytest.approx([-turn] * len(sides["upper"]), abs=0.01)
     assert sides["lower"] == pytest.approx([turn] * len(sides["lower"]), abs=0.01)
     assert sides["ends"] == pytest.approx([0] * len(sides["ends"]), abs=0.01)
+
+
+def test_the_middle_of_the_gap_and_the_ways_there_can_be_read():
+    from build123d import Vector
+
+    body, door = door_pair(rounds=2)
+    places = [p for p in read_all(body, door)["places"] if p["fault"] is None]
+    assert len(places) > 50
+    for place in places[::10]:
+        middle, up, out = (Vector(*place[key]) for key in ("middle_mm", "up", "out"))
+        assert body.distance_to(middle) == pytest.approx(1.5, abs=0.05)
+        assert door.distance_to(middle) == pytest.approx(1.5, abs=0.05)
+        assert abs(up.dot(out)) < 1e-6 and up.length == pytest.approx(1) and up.Z > 0.9
+        assert (middle - Vector(*place["at_mm"])).dot(out) > 3  # the round and half the gap
+        assert body.distance_to(middle + out) < body.distance_to(middle)
+    blind = [p for p in read_all(body, door, depth=1)["places"] if p["fault"] == "in_round"]
+    assert blind and all(p["middle_mm"] is None and p["up"] and p["out"] for p in blind)
 
 
 def test_everything_along_a_line_can_be_read():
