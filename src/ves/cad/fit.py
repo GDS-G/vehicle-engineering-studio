@@ -51,13 +51,15 @@ class FaceSelector(Contract):
     """Faces of part B lying wholly inside a box in the part's own frame, before its placement.
 
     With facing, only faces that look that way: the outward normal at the middle of the face is
-    within 45 degrees of it. This tells the two sides of a thin sheet apart. expected_count makes
-    a changed part fail instead of silently measuring other faces.
+    within_degrees of it. This tells the two sides of a thin sheet apart. The round of an edge
+    looks about 45 degrees away from the skin beside it, so 30 leaves the rounds out.
+    expected_count makes a changed part fail instead of silently measuring other faces.
     """
 
     minimum_mm: Vec3
     maximum_mm: Vec3
     facing: Vec3 | None = None
+    within_degrees: Annotated[float, Field(gt=0, le=90, allow_inf_nan=False)] = 45.0
     expected_count: Annotated[int, Field(ge=1, le=64, strict=True)]
 
     @model_validator(mode="after")

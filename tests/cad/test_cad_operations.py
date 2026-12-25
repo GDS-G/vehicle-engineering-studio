@@ -3201,3 +3201,62 @@ def test_a_wall_too_low_to_see_is_measured():
         )
     )
     assert solid.volume == pytest.approx((960 * 300 + 1200 * 300) * 700, rel=1e-6)
+
+
+def test_a_gap_in_the_border_of_a_face_counts_only_where_it_is(monkeypatch):
+    """The kernel counts it times the way to one side of the face. Two files of one part with a
+    crease and a door opening then differed by more than the round trip allows."""
+    import numpy as np
+    from build123d import Edge, Face, Vector
+    from OCP.BRep import BRep_Builder
+    from OCP.collections import Array1_double, Array1_gp_Pnt2d, Array1_int
+    from OCP.Geom2d import Geom2d_BSplineCurve
+    from OCP.gp import gp_Pnt2d
+
+    from ves.cad import kernel
+
+    arc = Edge.make_three_point_arc(
+        *(Vector(900 * math.cos(a), 900 * math.sin(a), 0) for a in (0, 0.5, 1))
+    )
+    face = Face.extrude(arc, (0, 0, 500))
+    low = next(edge for edge in face.edges() if edge.center().Z < 1e-9)
+    ends = [kernel.BRepAdaptor_Curve2d(low.wrapped, face.wrapped).Value(at) for at in (0, 1)]
+    poles, knots, times = Array1_gp_Pnt2d(1, 2), Array1_double(1, 2), Array1_int(1, 2)
+    for i, end in enumerate(ends):
+        poles.SetValue(i + 1, gp_Pnt2d(end.X(), end.Y() + 0.01))
+        knots.SetValue(i + 1, float(i))
+        times.SetValue(i + 1, 2)
+    # The face lies below 0 in this direction, so the line now lies 0.01 mm outside of it.
+    line = Geom2d_BSplineCurve(poles, knots, times, 1)
+    BRep_Builder().UpdateEdge(low.wrapped, line, face.wrapped, 0.02)
+    assert kernel._is_simple(face)
+    area, volume, _ = kernel._simple_sums(face, np.zeros(3))
+    assert area == pytest.approx(900 * 500.01, rel=1e-12)
+    assert abs(volume) == pytest.approx(900 * 900 * 500.01 / 3, rel=1e-12)
+    # A border that is really open is not closed in silence.
+    monkeypatch.setattr(kernel, "SIMPLE_GAP_MM", 0.005)
+    assert kernel._simple_sums(face, np.zeros(3)) is None
+
+
+def test_simple_faces_with_splines_around_them_are_measured_exactly():
+    """A cone with a wavy cut through it, in halves: together they are the whole cone."""
+    import numpy as np
+    from build123d import Cone, Location, Plane, Polyline, Pos, Spline, extrude, make_face
+
+    from ves.cad import kernel
+
+    place = Location(Plane(origin=(5, 6, 7), x_dir=(1, 2, 3), z_dir=(3, 0, -1)))
+    cone = Cone(30, 10, 50)
+    wave = Spline(*[(x, 4 * math.sin(x / 7)) for x in range(-40, 41, 2)])
+    block = extrude(
+        Pos(0, 0, -40)
+        * make_face([wave, *Polyline(wave @ 1, (40, 60), (-40, 60), wave @ 0).edges()]),
+        80,
+    )
+    halves = [(place * part).solids()[0] for part in (cone & block, cone - block)]
+    found = [kernel._properties(half) for half in halves]
+    assert any(kernel._is_simple(face) for half in halves for face in half.faces())
+    volume = math.pi * 50 / 3 * (900 + 300 + 100)
+    assert sum(own[0] for own in found) == pytest.approx(volume, rel=1e-9)
+    middle = sum(own[0] * own[1] for own in found) / volume
+    assert np.allclose(middle, kernel._properties((place * cone).solids()[0])[1], atol=1e-6)

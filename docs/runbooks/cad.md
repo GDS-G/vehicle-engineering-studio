@@ -303,7 +303,7 @@ stiffening ridges of pillars, firewalls, frames and floors.
 - **Tried on an invented sheet** of 1,200 x 600 mm with 12 pressings, many crossing, and three holes: on a flat, a curved and a tunnel base the height was within 0.06 mm at 400 random places and the thickness 0.98 to 1.01 mm.
 
 - **Random trial:** of 97 invented sheets with 1 to 9 pressings 68 were built, 0.90 to 1.04 times as thick as stated. 14 of them were more than 0.3 mm off the stated height, all at a sharp panel corner, at most
-  0.96 mm; 4,000 or more other places measured on each never showed over 0.01 mm more than the report. Refused were 21 for a bend too tight for their thickness, 3 for their thickness, 2 for their height and 3 for a hole too close
+  0.96 mm; more than a thousand other places measured on each never showed over 0.01 mm more than the report. Refused were 21 for a bend too tight for their thickness, 3 for their thickness, 2 for their height and 3 for a hole too close
   to an edge.
 - **Time and size:** about 15 s for a sheet of 600 mm. A floor of 1,700 x 1,480 mm with 15 pressings took 90 to 124 s as a complete job and its STEP file 19 MB; **give a sheet of more than one square metre a
   `timeout_s` of 300**. Above that size the grid gets wider, and each ramp must be at least twice as wide as the grid; the refusal gives the width.
@@ -528,7 +528,8 @@ report = measure_fit(shell, sheet, seam=Seam(faces_b=faces, limit_mm=0.05))
 ```
 
 Faces count if they lie wholly in the box, in B's own frame. `facing` keeps those whose outward normal at the middle is
-within 45 degrees of it; use it for thin sheets. Another number of faces than `expected_count` stops with `face_selection`.
+within `within_degrees` (45) of it; use it for thin sheets. The round of an edge looks about 45 degrees
+away from the skin beside it: **30 leaves the rounds out.** Another number of faces than `expected_count` stops with `face_selection`.
 
 | Field of `report.result.seam` | Meaning |
 | --- | --- |
@@ -582,11 +583,17 @@ counts the sharp corners of the design, and `inward_bends` its rounded bends to 
   place that could not be measured, and another number of corners or bends than stated are always faults.
 - `in_round` means that a wall is still curved at `depth_mm`: make it larger. `no_wall` means that B has no wall there: make it
   smaller. `no_neighbour` means that A has no wall within 60 mm, as at the open side of a door over a sill.
+- **A crease across the gap is no flaw.** The rounds start further out where the skin leans more, so the outline of the skin bends
+  there though the wall is straight. This shift is worked out from the lean and the radius of the rounds, and taken off. A flaw in the
+  edge alone, such as a shallow scoop, still counts in full. One radius is used for the whole line, the usual one: where a line has rounds of different sizes,
+  a crease can still show as a small flaw. Choose the skin with `within_degrees=30`; a crease splits it into several faces.
+  An invented door of 950 by 640 mm with a crease across it had a gap of 3.000 mm all round and was flush within 0.09 mm.
 - A bend goes on over straight pieces of up to 100 mm, as traced lines have them. A dent reaches to where the line turns outwards again
   on both sides, if that is less than 300 mm; its depth counts from there, also with a flat bottom. If it is longer, only the part
   that bends inwards is measured.
 - For rules of other modules `ves.cad.fit_kernel.read_line(first, second, rule)` gives everything at once, whatever the limits: each
   place along the outline with its gap, flush, slope across the seam or fault, and all kinks, dents and bends with place, length and turn.
+- **A flaw inside a round is not seen.** The line is the border of the skin, where the round starts. A scoop of 0.5 mm in a round of 2 mm changes neither that border nor the wall at `depth_mm`.
 - **Limits:** a wave on a tight curve that only weakens the bend, and never turns it round, is not a dent; if the other side has
   no such wave, the gap shows it. Only B's outline is checked for smoothness: swap the parts for the other side. A burr
   narrower than `step_mm` can be missed.
