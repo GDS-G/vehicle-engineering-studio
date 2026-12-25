@@ -11,8 +11,9 @@ const WAYS: [Choice['keep_drawings'], string, string][] = [
 ];
 const LISTED = 100;
 const WHO: Record<Activity['by'], string> = { ai: 'An AI', person: 'You, in the window', command_line: 'A command' };
-const DID: Record<Activity['action'], string> = {
+const DID: Record<string, string> = {
   drawing_read: 'looked at a drawing',
+  build_picture_read: 'looked at a picture of a build',
   drawing_deleted: 'deleted a drawing',
   job_files_deleted: 'deleted the files of a failed job',
 };
@@ -205,7 +206,7 @@ function Record({ projects, again }: { projects: Storage['projects']; again: unk
             <li key={i}>
               <div>
                 <span>
-                  <b>{WHO[a.by]}</b> {DID[a.action]}
+                  <b>{WHO[a.by]}</b> {DID[a.action] ?? 'did something that this version of the studio does not know'}
                   {a.name && `: ${a.name}`}
                 </span>
                 <span className="muted">

@@ -305,6 +305,12 @@ Without it, the tab says so.
    file, and adds a number instead. A browser downloads the file as usual.
    Files of other jobs are saved in the **Jobs** tab, under **Save files** in the job's row.
 
+If the build could not make a planned part, the window says **The build is not complete** and lists the **Missing parts** on
+top, each with its reason. It can name only the parts that the report of the build names.
+
+**Noted by an AI** lists what an AI client added to a build. It stands apart from what the studio found, and the studio did
+not check it. Only you can **Close** a note, with a reason if you like. Closed notes stay in a list below.
+
 ### Check the build rules
 
 **Check the build rules** below a finished build compares its parts with the rules of how vehicles are built. The report

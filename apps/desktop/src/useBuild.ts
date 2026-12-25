@@ -112,7 +112,7 @@ function readCheck(value: unknown): Check {
     numbers: words.length ? `${words.join(', ')}${text(unit) ? ` ${unit}` : ''}` : '',
   };
 }
-function readConcern(value: unknown, index: number): Concern {
+export function readConcern(value: unknown, index: number): Concern {
   const { sentence, part, field } = readItem(value);
   const { kind, title, unclear, assumed, settle, value: size, view, box_mm, picture } = record(value);
   const { amount, unit } = record(size);
