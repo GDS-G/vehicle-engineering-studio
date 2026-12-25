@@ -63,10 +63,27 @@ def test_places_without_an_exact_line_are_left_out(car_with_doors):
     data = with_panels(car_with_doors, "front-door")
     made = planned(data)
     found, missing = looked(made, **{"front-door-right": {"faces": 2, "leaning": 1}})
-    assert set(found) == {"seam-front-door-left", "roof-front-edge"}
-    assert "leans too far" in missing["seam-front-door-right"]
+    assert set(found) == {"seam-front-door-left", "seam-front-door-right", "roof-front-edge"}
+    # The check selects two faces and expects three, so it says that it could not look there.
+    assert found["seam-front-door-left"]["skin"]["expected_count"] == 1
+    assert found["seam-front-door-right"]["skin"]["expected_count"] == 3
     assert "No front and rear door" in missing["door-pillar-left"]
     assert "No trunk opening" in missing["trunk-opening"]
+
+
+def test_one_unknown_seam_leaves_out_all(car_with_doors, monkeypatch):
+    """Otherwise a rule would be met for the whole car, and nobody looked at one of its doors."""
+    made, real = planned(with_panels(car_with_doors, "front-door")), places._seam
+
+    def cut_twice(made, measured, part):
+        if part.endswith("-right"):
+            raise places.LeftOut("A wheel arch cuts its line in more than two places")
+        return real(made, measured, part)
+
+    monkeypatch.setattr(places, "_seam", cut_twice)
+    found, missing = looked(made)
+    assert not [p for p in found.values() if p["kind"] == "seam"]
+    assert "seam-front-door-right is not known" in missing["seam-front-door-left"]
 
 
 def test_opening_in_the_pillar_leaves_it_out(car_with_doors):

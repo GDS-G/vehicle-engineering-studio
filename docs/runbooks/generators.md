@@ -398,7 +398,9 @@ says where the rules have to look. Each place comes from a line that the generat
 Corners of a seam are those that the drawing has, and where a wheel arch cuts the panel. A kink that
 only comes from the straight pieces of a curve is a fault, and S2 reports it. Where the generator has no exact
 line, or had to assume it, the place is missing, and `details.places_left_out` in `report.json` gives
-the reason. Slope and ledge at the windshield (B3, B4) have no place yet, because the body has neither.
+the reason. If one seam or one pillar is missing, all of its kind are, so that no rule is met for a car
+of which a part was not looked at. A seam whose skin partly leans too far is stated, and the check
+answers that it could not look there. Slope and ledge at the windshield (B3, B4) have no place yet, because the body has neither.
 
 ## Checks
 

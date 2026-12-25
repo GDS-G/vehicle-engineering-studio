@@ -35,11 +35,15 @@ class LeftOut(Exception):
     """The generator has no exact line for a place."""
 
 
+class NoGap(LeftOut):
+    """The place does not exist, so nothing is missing without it."""
+
+
 def found(made, measured: dict) -> tuple[list[dict], list[dict]]:
     """The places on the built parts, and those left out. `measured` is of `measure`."""
     if made.body is None or "body" not in measured["parts"]:
         return [], []
-    places, missing = [], []
+    places, missing, unknown = [], [], {}
     asked = [
         (f"seam-{part}", "seam", lambda part=part: _seam(made, measured, part))
         for part in made.panels
@@ -59,6 +63,14 @@ def found(made, measured: dict) -> tuple[list[dict], list[dict]]:
             places.append({"kind": kind, "name": name, **look()})
         except LeftOut as error:
             missing.append({"kind": kind, "name": name, "reason": str(error)})
+            if kind in ("seam", "pillar") and not isinstance(error, NoGap):
+                unknown[kind] = name
+    # The rules read only the places. If one of several is not known, they would say for the whole
+    # car what holds at the others.
+    for place in [p for p in places if p["kind"] in unknown]:
+        places.remove(place)
+        reason = f"{unknown[place['kind']]} is not known, and a rule has to look at all of them"
+        missing.append({"kind": place["kind"], "name": place["name"], "reason": reason})
     return places, missing
 
 
@@ -172,10 +184,11 @@ def _near(a: dict, b: dict) -> bool:
 def _seam(made, measured: dict, part: str) -> dict:
     seam, side = made.panels[part]
     if seam.touching:
-        raise LeftOut("It is welded to the body and has no gap")
+        raise NoGap("It is welded to the body and has no gap")
     boxes, skin = measured["parts"], measured["skins"][part]
-    if not skin["faces"] or skin["leaning"]:
-        raise LeftOut("Part of its skin leans too far to be told from its edges")
+    # Faces that lean too far are not told from the edges of the sheet. The check then finds fewer
+    # faces than there are, and says that it could not look there.
+    count = min(max(skin["faces"] + skin["leaning"], 1), 64)
     beside = [n for n in made.panels if n != part and n in boxes and _near(boxes[part], boxes[n])]
     corners, bends = shape_of(made.body, seam, _drawn_corners(made.placed.outlines[seam.name]))
     return {
@@ -185,7 +198,7 @@ def _seam(made, measured: dict, part: str) -> dict:
             "minimum_mm": [v - 1 for v in boxes[part]["minimum_mm"]],
             "maximum_mm": [v + 1 for v in boxes[part]["maximum_mm"]],
             "facing": outward(made.body, seam, side),
-            "expected_count": skin["faces"],
+            "expected_count": count,
         },
         "depth_mm": LOOK_MM,
         "corners": corners,
