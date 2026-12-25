@@ -24,6 +24,7 @@ MIRROR_POINTS = 200
 MEMORY_LIMIT_BYTES = 4 * 1024**3
 NEAR_MM = 50.0  # Parts further apart than this need no exact distance.
 Range = tuple[float, float]
+EDGE_MM = 3.0  # A face of a panel narrower than this is an edge of its sheet.
 SEAM_MM = 25.0  # Edges further from a panel line do not belong to its gap.
 LOOK_MM = 100.0  # Skin further than this from its place is missing.
 WALL_REACH_MM = 200.0  # Rays through a wall run this far to both sides of the skin.
@@ -99,6 +100,24 @@ def _mesh_points(shape) -> list[tuple[float, float, float]]:
             p = mesh.Node(i).Transformed(move)
             points.append((p.X(), p.Y(), p.Z()))
     return points
+
+
+def _skin_faces(solid, facing: list[float]) -> dict[str, int]:
+    """Faces of a sheet that look outward, and those that lean too far to be chosen by that.
+
+    Counted like `ves.cad.fit.FaceSelector` does: up to 45 degrees. The edges of the sheet also
+    look partly outward on a leaning skin, but they are only as wide as the sheet is thick.
+    """
+    from build123d import Vector
+
+    way, found = Vector(*facing).normalized(), {"faces": 0, "leaning": 0}
+    for face in solid.faces():
+        lean = face.normal_at().dot(way)
+        if lean >= math.cos(math.radians(45)):
+            found["faces"] += 1
+        elif lean > 0 and 2 * face.area > EDGE_MM * sum(e.length for e in face.edges()):
+            found["leaning"] += 1
+    return found
 
 
 def _seen(shape, places: dict) -> dict:
@@ -401,6 +420,7 @@ def run(request: dict) -> dict:
         result["walls"], result["depths"] = _walls(shapes["body"], request["walls"])
     if request["skin"]:
         result["skin"] = _skin(shapes["body"], request["skin"])
+    result["skins"] = {n: _skin_faces(shapes[n], w) for n, w in request.get("skins", {}).items()}
     seams = request.get("seams", {})
     named = {n for seam in seams.values() for n in (seam["part"], *seam["others"])}
     edges = {n: _boxed_edges(shapes[n]) for n in named}

@@ -1,0 +1,46 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Review finding P232-1 fixed: a place that was left out did not reach the rule check, so S1, S2 or B7 could be met for the whole car without all seams or pillars. A seam whose skin leans too far is stated with all its faces, and the check answers that it could not look. If another seam or one pillar is not known, all of its kind are left out.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/runbooks/generators.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest -m 'not cad' tests/generators/test_places.py tests/buildrules",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "65 passed"
+    },
+    {
+      "command": "pytest -m cad tests/generators/test_panels.py test_places.py on 32e706a",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "3 passed"
+    }
+  ],
+  "risks": [
+    "S1 and S2 are not met at the front doors of the invented sedan; the square seam cut follows",
+    "B3 and B4 have no place, because the body has no slope and no ledge below the windshield yet"
+  ],
+  "next_action": "Second look by VES_Foundation_Review and CI; the list left_out of VES-0038 replaces the withdrawal once it is in main.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "c2bc1f99-198b-49e6-93fd-bf1c6f8ff965",
+  "timestamp_utc": "2026-12-25T01:54:06.678123+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "32e706a383ce44df54624daba5cd08799d05b072",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/generators.md",
+    "src/ves/generators/places.py",
+    "tests/generators/test_places.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
