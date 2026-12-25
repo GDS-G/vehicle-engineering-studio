@@ -113,6 +113,7 @@ from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Wire
 from scipy.interpolate import BSpline, PchipInterpolator
 from scipy.optimize import linear_sum_assignment
+from scipy.spatial import cKDTree
 
 from ves.cad.recipe import Recipe, has_corner, recipe_digest
 from ves.cad.report import TOLERANCES, CadError
@@ -2985,6 +2986,49 @@ def _sheet(step, notes: dict) -> list[Solid]:
     return [result[0].moved(location(step.placement))]
 
 
+class _SheetSide:
+    """One side of a sheet, to find where a straight line meets it.
+
+    The kernel's own search missed the crest of a rib at most places on a sheet 1.7 m wide, and a
+    good sheet was refused. Seen from above a side covers each place once, so a few Newton steps
+    from the nearest of many known places find it.
+    """
+
+    def __init__(self, face: Face):
+        self.surface = BRepAdaptor_Surface(face.wrapped)
+        self.inside = IntTools_FClass2d(face.wrapped, 1e-7)
+        shape = self.surface.BSpline()
+
+        def some(count, knot):
+            knots = np.array([knot(i + 1) for i in range(count)])
+            return knots[:: max(1, count // 400)]
+
+        across = some(shape.NbVKnots(), shape.VKnot)
+        self.known = [(u, v) for u in some(shape.NbUKnots(), shape.UKnot) for v in across]
+        points = [self.surface.Value(u, v) for u, v in self.known]
+        self.nearest = cKDTree([(p.X(), p.Y()) for p in points])
+
+    def along(self, start: np.ndarray, way: np.ndarray) -> tuple[float, np.ndarray] | None:
+        """How far it is from start along way, of length 1, and the normal there."""
+        (u, v), reach = self.known[self.nearest.query(start[:2])[1]], 0.0
+        for _ in range(30):
+            at, one, other = gp_Pnt(), gp_Vec(), gp_Vec()
+            self.surface.D1(float(u), float(v), at, one, other)
+            off = np.array(_xyz(at)) - start - reach * way
+            one, other = np.array(_xyz(one)), np.array(_xyz(other))
+            if np.linalg.norm(off) < 1e-7:
+                if self.inside.Perform(gp_Pnt2d(float(u), float(v))) != TopAbs_IN:
+                    return None
+                normal = np.cross(one, other)
+                return reach, normal / np.linalg.norm(normal)
+            try:
+                step = np.linalg.solve(np.column_stack([one, other, -way]), -off)
+            except np.linalg.LinAlgError:
+                return None
+            u, v, reach = u + step[0], v + step[1], reach + step[2]
+        return None
+
+
 def _measure_sheet(
     step, heights: _Heights, plan: Face, sheet: Solid, trails: list, suspects: np.ndarray
 ) -> dict:
@@ -3017,30 +3061,26 @@ def _measure_sheet(
             )
     places = np.vstack([places, suspects])
     places = places[_in_plan(places, trails, 2 * step.thickness)]
-    rays = IntCurvesFace_ShapeIntersector()
-    rays.Load(sheet.wrapped, 1e-6)
-    pick = -1 if step.thickness_side == "below" else 0
+    sides = [_SheetSide(side) for side in sides]
+    pick = max if step.thickness_side == "below" else min
     # The largest error and its place: elsewhere, and at the sharp corners of panels.
     worst, thicknesses = [(0.0, None), (0.0, None)], []
     for (x, y), stated, corner in zip(
         places, heights.at(places), heights.by_corners(places).tolist(), strict=True
     ):
-        rays.Perform(gp_Lin(gp_Pnt(float(x), float(y), 0), gp_Dir(0, 0, 1)), -1e7, 1e7)
-        hits = sorted((rays.WParameter(i), i) for i in range(1, rays.NbPnt() + 1))
-        if not hits:
+        found = [side.along(np.array([x, y, 0.0]), np.array([0.0, 0.0, 1.0])) for side in sides]
+        if None in found:
             raise CadError("invalid_sheet", f"The sheet has a gap at ({x:.2f}, {y:.2f})")
-        height, index = hits[pick]
+        drawn = pick((0, 1), key=lambda one: found[one][0])
+        height, normal = found[drawn]
         if abs(height - stated) >= worst[corner][0]:
             worst[corner] = abs(height - stated), (float(x), float(y))
-        surface = BRepAdaptor_Surface(rays.Face(index))
-        point, one, other = gp_Pnt(), gp_Vec(), gp_Vec()
-        surface.D1(rays.UParameter(index), rays.VParameter(index), point, one, other)
-        rays.Perform(gp_Lin(point, gp_Dir(one.Crossed(other))), -1e7, 1e7)
-        across = [abs(rays.WParameter(i)) for i in range(1, rays.NbPnt() + 1)]
-        across = [d for d in across if d > step.thickness / 2]
-        if not across:
-            raise CadError("invalid_sheet", f"The sheet has one side only at ({x:.2f}, {y:.2f})")
-        thicknesses.append(min(across))
+        across = sides[1 - drawn].along(np.array([x, y, height]), normal)
+        if across is None:
+            raise CadError(
+                "invalid_sheet", f"The thickness of the sheet is unclear at ({x:.2f}, {y:.2f})"
+            )
+        thicknesses.append(abs(float(across[0])))
     if not thicknesses:
         raise CadError("invalid_sheet", "The sheet is too small to measure it anywhere")
     for (off, where), limit, cause in (

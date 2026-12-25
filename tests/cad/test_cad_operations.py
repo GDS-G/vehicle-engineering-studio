@@ -3335,6 +3335,21 @@ def test_later_pressings_of_a_sheet_replace_earlier_ones():
     assert found["smallest_radius_mm"] > 1 and found["grid_mm"] == 3.5
 
 
+def test_a_large_sheet_is_found_at_the_crest_of_its_rib():
+    """The kernel's search for a line through the sheet missed one side there: "has a gap"."""
+    half = [(842, 300), (857, 682), (395, 714)]
+    outline = [*half, (0, 716), *((-x, y) for x, y in reversed(half))]
+    (part,), notes = evaluate_with_notes(
+        sheet(
+            outline={"kind": "polygon", "points": outline},
+            pressings=[rib((300, 546), (300, 666), ramp=12)],
+        )
+    )
+    (found,) = notes["sheets"]
+    assert found["largest_error_mm"] < 0.1
+    assert 0.98 < found["thinnest_mm"] <= found["thickest_mm"] < 1.02
+
+
 def test_a_sheet_is_measured_at_the_corners_of_its_panels():
     """The border has a corner there, and the height is furthest off on a spot of a few mm."""
     panel = {
