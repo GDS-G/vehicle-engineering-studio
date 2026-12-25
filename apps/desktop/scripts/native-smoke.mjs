@@ -3,7 +3,7 @@
 // See docs/runbooks/desktop.md.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { glb } from '../e2e/glb.ts';
@@ -150,6 +150,27 @@ async function openSettings(window) {
   await window.click('//summary[.="Settings and disk space"]');
   await until('the open settings', () => window.script("return document.querySelector('details.settings').open"));
   await settled(window);
+}
+/** Ends what `hold` began. */
+let release = () => {};
+/** Stands in for another program that uses a folder, so that nobody can rename it. */
+function hold(folder) {
+  let end;
+  if (windows) {
+    const file = openSync(path.join(folder, 'projects.sqlite'), 'r');
+    end = () => closeSync(file);
+  } else if (process.getuid() === 0) {
+    // Linux has no such rule, and root may write everywhere.
+    execFileSync('chattr', ['+i', folder]);
+    end = () => execFileSync('chattr', ['-i', folder]);
+  } else {
+    chmodSync(path.dirname(folder), 0o555);
+    end = () => chmodSync(path.dirname(folder), 0o755);
+  }
+  release = () => {
+    release = () => {};
+    end();
+  };
 }
 async function stops(how, end) {
   assert.ok(processes(data).length > 0, 'the API is running');
@@ -313,7 +334,7 @@ try {
     if (windows) answerDialog('Choose a backup', path.join(downloads, backup));
     await until('the checked backup', async () => (await section()).includes('has 1 project. The studio has 2 projects now.'));
   };
-  const folders = () => readdirSync(home).filter((name) => name.startsWith('projects')).sort();
+  const folders = () => readdirSync(home).filter((name) => name.startsWith('projects') && !name.endsWith('.lock')).sort();
   const names = async () => (await read('/v1/projects')).map((each) => each.name).sort();
   await choose();
   storeExport(project, file, true);
@@ -331,7 +352,7 @@ try {
   if (!windows) {
     writeFileSync(fail, '');
     await window.click('//button[.="Restore 1 project"]');
-    await until('the failed restore', async () => (await section()).includes('Nothing was restored. Your projects are as before.'), 60);
+    await until('the failed restore', async () => (await section()).includes('Nothing was restored. Your projects are as before: 2 projects.'), 60);
     assert.ok(!existsSync(fail), 'the restored store did not start');
     assert.deepEqual(await names(), ['Made after the backup', 'Native window']);
     assert.deepEqual(folders(), ['projects']);
@@ -352,16 +373,68 @@ try {
   console.log('Restored the backup, and kept the projects from before.');
   await stops('closed', window.close);
 
-  // As if the computer had stopped between the two moves of a restore.
+  // As if the computer had stopped between the two moves of a restore, or after both of them.
+  // Then another program holds the projects from before. The way back must stay, whatever the person tries.
   const work = `${data}.restoring`;
-  mkdirSync(work);
-  renameSync(data, path.join(work, 'projects'));
-  writeFileSync(path.join(work, 'before'), old);
-  window = await start();
-  await window.text('//button[.="Made after the backup"]');
-  assert.deepEqual(await names(), ['Made after the backup', 'Native window']);
-  assert.deepEqual(folders(), ['projects']);
-  console.log('The next start undid a restore that had stopped in the middle.');
+  const earlier = path.join(home, old);
+  const cutOff = (step) => {
+    mkdirSync(work);
+    writeFileSync(path.join(work, 'before'), old);
+    if (step === 1) renameSync(data, path.join(work, 'new-1'));
+  };
+  const both = async () => {
+    await window.text('//button[.="Made after the backup"]');
+    assert.deepEqual(await names(), ['Made after the backup', 'Native window']);
+    await until('the end of the restore', () => folders().length === 1);
+    assert.deepEqual(folders(), ['projects']);
+  };
+  const aside = path.join(home, 'aside');
+  for (const step of [1, 2]) {
+    cpSync(data, aside, { recursive: true });
+    cutOff(step);
+    hold(earlier);
+    window = await start();
+    const page = () => window.script('return document.body.innerText');
+    await until('the message about the folder', async () => (await page()).includes(`safe in ${earlier}`), 60);
+    for (let again = 0; again < 2; again++) {
+      await openSettings(window);
+      await window.click('//button[.="Restore a backup"]');
+      if (windows) answerDialog('Choose a backup', path.join(downloads, backup));
+      await until('the backup', async () => (await section()).includes('has 1 project.'), 60);
+      await window.click('//button[.="Restore 1 project"]');
+      await until('the refusal', async () => (await section()).includes('An earlier restore was not finished.'), 60);
+      assert.ok((await section()).includes(`safe in ${earlier}`), await section());
+      assert.equal(readFileSync(path.join(work, 'before'), 'utf8'), old);
+      assert.ok(existsSync(path.join(earlier, 'projects.sqlite')) && !existsSync(data), 'no empty store was made');
+      await window.click('//dialog//button[.="Close"]');
+      await window.click('//summary[.="Settings and disk space"]');
+    }
+    release();
+    if (step === 1) {
+      // The next try brings them back, and stops there.
+      await openSettings(window);
+      await window.click('//button[.="Restore a backup"]');
+      if (windows) answerDialog('Choose a backup', path.join(downloads, backup));
+      await until('the backup', async () => (await section()).includes('has 1 project.'), 60);
+      await window.click('//button[.="Restore 1 project"]');
+      await until('the way back', async () => (await section()).includes('is in its place again, with 2 projects.'), 60);
+      await window.click('//dialog//button[.="Close"]');
+      await both();
+    }
+    if (step === 2) {
+      await window.close(); // No service runs here.
+      await until('the app to stop', () => !processes(application).length);
+      window = await start();
+      await both();
+    }
+    if (step === 1) await stops('closed', window.close);
+    // For the second round, the projects are as after the restore again.
+    if (step === 1) {
+      renameSync(data, earlier);
+      renameSync(aside, data);
+    } else rmSync(aside, { recursive: true });
+  }
+  console.log('The way back stayed while another program held the projects, and the next start undid the restore.');
   await stops('closed', window.close);
 
   // The projects can be damaged so much that the service does not start. That is when a backup is needed most.
@@ -393,9 +466,11 @@ try {
     await until('the end of both checks', () => !processes(`verify-backup ${downloads}`).length);
     writeFileSync(fail, '');
     await window.click('//button[.="Restore 2 projects"]');
-    await until('the failed restore', async () => (await section()).includes('Nothing was restored. Your projects are as before.'), 60);
+    await until('the failed restore', async () => (await section()).includes('Nothing was restored. The folder of your projects is in its place again, but it cannot be read.'), 60);
     assert.ok(readFileSync(database).equals(damaged));
-    assert.deepEqual(folders(), beside);
+    // Nobody can read them, so the note about the way back stays until the next restore.
+    assert.deepEqual(folders(), [...beside, 'projects.restoring']);
+    assert.ok(existsSync(path.join(work, 'before')));
     await window.click('//dialog//button[.="Close"]');
     await window.click('//button[.="Restore a backup"]');
     await until('the second backup again', async () => (await section()).includes('has 2 projects.'));
@@ -410,6 +485,7 @@ try {
   await stops('killed', () => processes(application).forEach((pid) => process.kill(pid, 'SIGKILL')));
 } finally {
   stop();
+  release();
   rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 }
 process.exit(); // Playwright may still hold its connection to the closed window.

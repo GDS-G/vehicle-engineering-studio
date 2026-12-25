@@ -348,7 +348,11 @@ export function Restore() {
       history.replaceState(null, '', '#/');
       location.reload();
     } catch (e) {
-      if ((e as ApiError).code !== 'present_unreadable') return fail(e);
+      if ((e as ApiError).code !== 'present_unreadable') {
+        // The list behind the dialog loads again, as when a person comes back to the window.
+        window.dispatchEvent(new Event('focus'));
+        return fail(e);
+      }
       // Nothing was changed. Say it and ask again.
       setChosen({ ...chosen!, now: null, unreadable: (e as ApiError).message });
       setStep('asking');

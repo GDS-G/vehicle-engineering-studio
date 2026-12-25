@@ -10,6 +10,7 @@ async function shell(page: Page, answers: unknown[]) {
         const response = await fetch(path, { method, body, headers: body ? { 'content-type': 'application/json' } : undefined });
         return { status: response.status, body: await response.text() };
       }
+      if (command === 'kept_projects') return ['C:\\data\\projects before 2026-12-25 15.30'];
       asked.push({ command, ...args });
       const answer = given[asked.length - 1] as { after?: number; report?: object | string | null; refused?: object; failed?: string };
       await new Promise((done) => setTimeout(done, answer.after ?? 300));
@@ -204,4 +205,17 @@ test('damaged present projects do not stop a restore', async ({ page }) => {
   await expect(dialog.getByRole('alert')).toHaveText('Nothing was restored. Stop here.');
   const restores = (await asked(page)).filter((each) => each.command === 'restore_backup');
   expect(restores.map((each) => each.unreadable)).toEqual([false, true, true]);
+});
+
+test('an empty studio names the projects that a restore has kept', async ({ page }) => {
+  await page.route(/\/v1\/projects(\?|$)/, (route) => route.fulfill({ json: [] }));
+  await shell(page, []);
+  const kept = page.getByRole('region', { name: 'Projects from before a restore' });
+  await expect(kept.getByRole('listitem')).toHaveText(['C:\\data\\projects before 2026-12-25 15.30']);
+  await page.unroute(/\/v1\/projects(\?|$)/);
+  await page.getByLabel('New project').fill('One more');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'All projects' }).click();
+  await expect(page.getByRole('button', { name: 'One more' })).toBeVisible();
+  await expect(kept).toHaveCount(0);
 });

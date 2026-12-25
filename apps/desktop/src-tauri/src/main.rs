@@ -98,13 +98,18 @@ fn python() -> Result<(Command, PathBuf), String> {
     Ok((command, script))
 }
 
-/// Starts the API for the folder with all projects. Requests wait until it is ready.
-fn start_api(data: &'static Path) {
-    start(data, restore::go_back)
+/// Which store the API opens.
+enum Store {
+    /// The present one. A restore that did not get finished is undone first.
+    Present,
+    /// The same, for a restore that holds the lock already.
+    Back(fs::File),
+    /// A restored one that does not count yet.
+    Restored,
 }
 
-/// first runs before the API can open the store, or create one.
-fn start(data: &'static Path, first: fn(&Path) -> Result<(), String>) {
+/// Starts the API for the folder with all projects. Requests wait until it is ready.
+fn start(data: &'static Path, store: Store) {
     let run = {
         let mut api = API.lock().unwrap();
         api.run += 1;
@@ -112,7 +117,16 @@ fn start(data: &'static Path, first: fn(&Path) -> Result<(), String>) {
         api.run
     };
     std::thread::spawn(move || {
-        if let Err(reason) = first(data).and_then(|()| run_sidecar(data, run)) {
+        let undo = || {
+            let lock = match store {
+                Store::Restored => return Ok(None),
+                Store::Back(lock) => lock,
+                Store::Present if !restore::work(data).exists() => return Ok(None),
+                Store::Present => restore::lock(data)?,
+            };
+            restore::go_back(data).map(|()| Some(lock))
+        };
+        if let Err(reason) = undo().and_then(|lock| run_sidecar(data, run, lock)) {
             settle(run, Err(reason));
         }
     });
@@ -132,6 +146,13 @@ fn sidecar() -> Result<Arc<Sidecar>, String> {
     api.state.clone().expect("it has settled")
 }
 
+/// The same during a restore. A service that neither starts nor stops must not hold the projects.
+fn sidecar_soon() -> Result<Arc<Sidecar>, String> {
+    let api = API.lock().unwrap();
+    let (api, _) = SETTLED.wait_timeout_while(api, Duration::from_secs(180), |api| api.state.is_none()).unwrap();
+    api.state.clone().unwrap_or_else(|| Err("The VES API did not start.".into()))
+}
+
 fn stop(child: &Mutex<Option<Child>>) {
     if let Some(mut child) = child.lock().unwrap().take() {
         let _ = child.kill();
@@ -140,8 +161,8 @@ fn stop(child: &Mutex<Option<Child>>) {
 }
 
 /// Starts the API and reports its address once. Then keeps reading its log until it stops,
-/// because a full pipe would block the API.
-fn run_sidecar(data: &Path, run: u64) -> Result<(), String> {
+/// because a full pipe would block the API. With the lock of a restore that was undone, it first reads the projects.
+fn run_sidecar(data: &Path, run: u64, mut lock: Option<fs::File>) -> Result<(), String> {
     let mut secret = [0u8; 32];
     getrandom::fill(&mut secret).map_err(|e| format!("No secure random source: {e}"))?;
     let token: String = secret.iter().map(|b| format!("{b:02x}")).collect();
@@ -172,7 +193,12 @@ fn run_sidecar(data: &Path, run: u64) -> Result<(), String> {
                 .max_redirects(0)
                 .build()
                 .into();
-            settle(run, Ok(Sidecar { url, token: token.clone(), agent }));
+            let api = Sidecar { url, token: token.clone(), agent };
+            if lock.is_some() && projects(&api).is_ok() {
+                let _ = restore::done(data); // If this fails, the next start tries again.
+            }
+            lock = None;
+            settle(run, Ok(api));
         }
         reason = error_message(&line).or(reason);
         last = line;
@@ -194,7 +220,16 @@ enum Body {
 
 /// Sends one request and returns the status and the bytes of the answer. limit replaces the usual 20 seconds.
 fn call(method: &str, path: &str, body: Option<Body>, limit: Option<Duration>) -> Result<(u16, Vec<u8>), String> {
-    let api = sidecar()?;
+    ask(&*sidecar()?, method, path, body, limit)
+}
+
+fn ask(
+    api: &Sidecar,
+    method: &str,
+    path: &str,
+    body: Option<Body>,
+    limit: Option<Duration>,
+) -> Result<(u16, Vec<u8>), String> {
     if !["GET", "POST", "PUT", "DELETE"].contains(&method) {
         return Err("This method is not allowed.".into());
     }
@@ -515,7 +550,6 @@ struct Choice {
 }
 
 static CHOSEN: Mutex<Option<Choice>> = Mutex::new(None);
-static RESTORING: Mutex<()> = Mutex::new(());
 
 #[cfg(windows)]
 fn chosen_backup(window: &tauri::WebviewWindow) -> Result<Option<PathBuf>, String> {
@@ -550,57 +584,81 @@ async fn choose_backup(window: tauri::WebviewWindow, key: String) -> Result<Opti
     .map_err(|e| NoFile::Failed(e.to_string()))?
 }
 
-/// The names of the projects with a job that waits or runs.
-fn open_jobs() -> Result<Vec<String>, NoFile> {
-    let list = |path: &str| -> Result<Vec<serde_json::Value>, NoFile> {
-        match call("GET", path, None, None).map_err(NoFile::Failed)? {
-            (200, bytes) => serde_json::from_slice(&bytes).map_err(|e| NoFile::Failed(e.to_string())),
-            refused => Err(NoFile::Refused(text(refused))),
+const PAGE: usize = 500; // The most the API returns at once.
+
+fn list(api: &Sidecar, path: &str) -> Result<Vec<serde_json::Value>, String> {
+    match ask(api, "GET", path, None, None)? {
+        (200, bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string()),
+        (_, bytes) => {
+            let body = String::from_utf8_lossy(&bytes).into_owned();
+            Err(error_message(&body).unwrap_or(body))
         }
-    };
-    const PAGE: usize = 500;
-    let (mut after, mut open) = (String::new(), Vec::new());
+    }
+}
+
+/// The ID and the name of every project.
+fn projects(api: &Sidecar) -> Result<Vec<(String, String)>, String> {
+    let mut all: Vec<(String, String)> = Vec::new();
     loop {
-        let projects = list(&format!("/v1/projects?limit={PAGE}{after}"))?;
-        for project in &projects {
-            let id = project["project_id"].as_str().unwrap_or_default();
-            let jobs = list(&format!("/v1/projects/{id}/jobs?limit={PAGE}"))?;
-            if jobs.iter().any(|job| matches!(job["status"].as_str(), Some("queued" | "running"))) {
-                open.push(project["name"].as_str().unwrap_or(id).to_string());
-            }
-            after = format!("&after={id}");
+        let after = all.last().map(|(id, _)| format!("&after={id}")).unwrap_or_default();
+        let page = list(api, &format!("/v1/projects?limit={PAGE}{after}"))?;
+        for project in &page {
+            let id = project["project_id"].as_str().ok_or("A project has no ID.")?;
+            all.push((id.into(), project["name"].as_str().unwrap_or(id).into()));
         }
-        if projects.len() < PAGE {
-            return Ok(open);
+        if page.len() < PAGE {
+            return Ok(all);
         }
     }
 }
 
-/// Refuses while a job waits or runs, because it would stop in the middle. Damaged projects may not tell.
-/// Then only a person who knows that (unreadable) can go on, because that is when they need a backup most.
-fn no_open_jobs(unreadable: bool) -> Result<(), NoFile> {
-    match open_jobs() {
-        Ok(open) if open.is_empty() => Ok(()),
-        Ok(open) => {
+/// The names of the projects with a job that waits or runs.
+fn open_jobs(api: &Sidecar, projects: &[(String, String)]) -> Result<Vec<String>, String> {
+    let mut open = Vec::new();
+    for (id, name) in projects {
+        let jobs = list(api, &format!("/v1/projects/{id}/jobs?limit={PAGE}"))?;
+        if jobs.iter().any(|job| matches!(job["status"].as_str(), Some("queued" | "running"))) {
+            open.push(name.clone());
+        }
+    }
+    Ok(open)
+}
+
+fn counted(n: usize) -> String {
+    if n == 1 { "1 project".into() } else { format!("{n} projects") }
+}
+
+/// Counts the present projects, or gives None if they cannot be read. Refuses while a job waits or runs, because it
+/// would stop in the middle. Damaged projects may not tell. Then only a person who knows that (unreadable) can go on,
+/// because that is when they need a backup most.
+fn ready_to_restore(unreadable: bool) -> Result<Option<usize>, NoFile> {
+    let read = || {
+        let api = sidecar()?;
+        let projects = projects(&api)?;
+        let open = open_jobs(&api, &projects);
+        Ok((projects.len(), open))
+    };
+    let (count, reason) = match read() {
+        Ok((count, Ok(open))) if open.is_empty() => return Ok(Some(count)),
+        Ok((_, Ok(open))) => {
             let names = open.join(", ");
-            Err(NoFile::Failed(format!("A job still runs or waits. Let it end, or cancel it in the Jobs tab of: {names}.")))
+            let message = format!("A job still runs or waits. Let it end, or cancel it in the Jobs tab of: {names}.");
+            return Err(NoFile::Failed(message));
         }
-        Err(_) if unreadable => Ok(()),
-        Err(reason) => {
-            let message = match reason {
-                NoFile::Failed(reason) => reason,
-                NoFile::Refused(answer) => error_message(&answer.body).unwrap_or(answer.body),
-            };
-            let error = serde_json::json!({ "error": { "code": "present_unreadable", "message": message } });
-            Err(NoFile::Refused(Answer { status: 409, body: error.to_string() }))
-        }
+        Ok((count, Err(reason))) => (Some(count), reason),
+        Err(reason) => (None, reason),
+    };
+    if unreadable {
+        return Ok(count);
     }
+    let error = serde_json::json!({ "error": { "code": "present_unreadable", "message": reason } });
+    Err(NoFile::Refused(Answer { status: 409, body: error.to_string() }))
 }
 
-/// Unpacks the backup into the work folder with `ves restore`, which checks every file.
-fn unpack(file: &Path, work: &Path, allow_damaged: bool) -> Result<(), NoFile> {
+/// Unpacks the backup with `ves restore`, which checks every file. Returns how many projects it has.
+fn unpack(file: &Path, new: &Path, allow_damaged: bool) -> Result<usize, NoFile> {
     let mut command = ves()?;
-    command.arg("restore").arg(file).arg(work.join("projects"));
+    command.arg("restore").arg(file).arg(new);
     if allow_damaged {
         command.arg("--allow-damaged");
     }
@@ -618,7 +676,10 @@ fn unpack(file: &Path, work: &Path, allow_damaged: bool) -> Result<(), NoFile> {
     if let Some(mut child) = UNPACKING.lock().unwrap().take() {
         let _ = child.wait();
     }
-    report(&bytes, &log).map(|_| ())
+    let report = report(&bytes, &log)?;
+    let report: serde_json::Value = serde_json::from_str(&report).map_err(|e| NoFile::Failed(e.to_string()))?;
+    let projects = report["projects"].as_u64().ok_or_else(|| NoFile::Failed("The backup does not tell its projects.".into()))?;
+    Ok(projects as usize)
 }
 
 /// The present store stays in use until the restored one is complete, and comes back if that one does not work.
@@ -630,49 +691,68 @@ fn run_restore(
     unreadable: bool,
 ) -> Result<String, NoFile> {
     let failed = |e: io::Error| NoFile::Failed(format!("{e}."));
-    no_open_jobs(unreadable)?;
-    let work = restore::work(data).ok_or_else(|| NoFile::Failed("The folder of the projects has no name.".into()))?;
-    if work.exists() {
-        fs::remove_dir_all(&work).map_err(failed)?; // Left by an earlier try. The start has undone that one.
+    let lock = restore::lock(data).map_err(NoFile::Failed)?;
+    // The note of an unfinished restore is the only way back to the projects from before. First, they return.
+    if restore::noted(data).map_err(NoFile::Failed)?.is_some() {
+        stop(&CHILD);
+        let now = back_in_place(data, lock, None);
+        return Err(NoFile::Failed(format!("An earlier restore was not finished. {now}")));
     }
-    fs::create_dir(&work).map_err(failed)?;
-    let ready = unpack(file, &work, allow_damaged).and_then(|()| no_open_jobs(unreadable));
-    if let Err(reason) = ready {
-        let _ = fs::remove_dir_all(&work);
-        return Err(reason);
+    if !data.is_dir() {
+        return Err(NoFile::Failed(format!("The folder {} is not there.", data.display())));
     }
+    ready_to_restore(unreadable)?;
+    let new = restore::prepare(data).map_err(failed)?;
+    let ready = unpack(file, &new, allow_damaged).and_then(|expected| Ok((expected, ready_to_restore(unreadable)?)));
+    let (expected, count) = ready.inspect_err(|_| {
+        let _ = restore::clear(&restore::work(data)); // What stays goes at the next start.
+    })?;
     stop(&CHILD);
-    let done = restore::swap(data, &work, stamp).map_err(|e| e.to_string()).and_then(|before| {
-        start_restored(data)?;
-        restore::keep(&work).map_err(|e| e.to_string())?;
+    let done = restore::swap(data, &new, stamp).map_err(|e| format!("{e}.")).and_then(|before| {
+        start_restored(data, expected)?;
+        restore::done(data).map_err(|e| format!("{e}."))?;
         Ok(before)
     });
     done.map(|before| before.display().to_string()).map_err(|reason| {
         stop(&CHILD);
-        start_api(data); // Goes back first.
-        match sidecar() {
-            Ok(_) => NoFile::Failed(format!("Your projects are as before. {reason}")),
-            // They could not be opened before either.
-            Err(_) if unreadable && !work.join("before").exists() => {
-                NoFile::Failed(format!("Your projects are as before. {reason}"))
-            }
-            Err(worse) => NoFile::Failed(format!("{reason} {worse} Close the window and open it again.")),
-        }
+        NoFile::Failed(format!("{} {reason}", back_in_place(data, lock, count)))
     })
 }
 
-/// Starts the API on the restored store, and makes sure that it can read it.
-fn start_restored(data: &'static Path) -> Result<(), String> {
-    start(data, |_| Ok(()));
-    // A service that neither starts nor stops must not hold the projects from before.
-    let api = API.lock().unwrap();
-    if SETTLED.wait_timeout_while(api, Duration::from_secs(180), |api| api.state.is_none()).unwrap().1.timed_out() {
-        return Err("The VES API did not start with the restored projects.".into());
+/// Undoes a restore, starts the API again, and says what is there now. was is how many projects there were before.
+fn back_in_place(data: &'static Path, lock: fs::File, was: Option<usize>) -> String {
+    start(data, Store::Back(lock));
+    let now = sidecar_soon().and_then(|api| projects(&api)).map(|projects| projects.len());
+    if let (Err(reason), Err(_) | Ok(Some(_))) = (&now, restore::noted(data)) {
+        return reason.clone(); // It names the folder where they are.
     }
-    match call("GET", "/v1/projects?limit=1", None, None)? {
-        (200, _) => Ok(()),
-        (_, bytes) => Err(format!("The restored projects cannot be read. {}", String::from_utf8_lossy(&bytes))),
+    let place = "The folder of your projects is in its place again";
+    match (was, now) {
+        (Some(was), Ok(now)) if was == now => format!("Your projects are as before: {}.", counted(now)),
+        (Some(was), Ok(now)) => format!("{place}. It had {} and has {now} now.", counted(was)),
+        (None, Ok(now)) => format!("{place}, with {}.", counted(now)),
+        (Some(was), Err(reason)) => format!("{place}. It had {}, but cannot be read now. {reason}", counted(was)),
+        (None, Err(reason)) => format!("{place}, but it cannot be read. {reason}"),
     }
+}
+
+/// Starts the API on the restored store, and counts its projects.
+fn start_restored(data: &'static Path, expected: usize) -> Result<(), String> {
+    start(data, Store::Restored);
+    let found = sidecar_soon()
+        .and_then(|api| projects(&api))
+        .map_err(|reason| format!("The restored projects cannot be read. {reason}"))?;
+    if found.len() == expected {
+        return Ok(());
+    }
+    Err(format!("The backup has {}, but {} can be read.", counted(expected), found.len()))
+}
+
+/// The folders with projects from before a restore, newest first.
+#[tauri::command]
+async fn kept_projects() -> Vec<String> {
+    let kept = DATA.get().map(|data| restore::kept(data)).unwrap_or_default();
+    kept.iter().map(|folder| folder.display().to_string()).collect()
 }
 
 /// Puts the chosen backup in the place of the present projects. Returns the folder where those are now.
@@ -682,9 +762,6 @@ async fn restore_backup(key: String, stamp: String, allow_damaged: bool, unreada
         return Err(NoFile::Failed("This is not a name for a folder.".into()));
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let Ok(_one) = RESTORING.try_lock() else {
-            return Err(NoFile::Failed("Another restore is going on.".into()));
-        };
         let data = DATA.get().ok_or_else(|| NoFile::Failed("The folder of the projects is not known.".into()))?;
         let shown = CHOSEN.lock().unwrap().as_ref().filter(|choice| choice.key == key).and_then(|choice| choice.file.clone());
         let file = shown.ok_or_else(|| NoFile::Failed("Choose the backup again.".into()))?;
@@ -711,7 +788,8 @@ fn main() {
             keep_drawing,
             back_up,
             choose_backup,
-            restore_backup
+            restore_backup,
+            kept_projects
         ])
         .setup(|app| {
             let data = match std::env::var_os("VES_DATA_DIR") {
@@ -719,7 +797,7 @@ fn main() {
                 None => app.path().app_data_dir()?.join("projects"),
             };
             let data = DATA.get_or_init(|| data);
-            start_api(data);
+            start(data, Store::Present);
             Ok(())
         })
         .build(tauri::generate_context!())

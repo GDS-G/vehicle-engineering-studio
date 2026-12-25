@@ -235,6 +235,8 @@ const chooseBackup = async (key: string) => reportOf(await shell('choose_backup'
  */
 const restoreBackup = async (choice: { key: string; stamp: string; allowDamaged: boolean; unreadable: boolean }) =>
   (await shell('restore_backup', choice))!;
+/** The folders with projects from before a restore, newest first. */
+const keptProjects = () => (canBackUp ? invoke<string[]>('kept_projects') : Promise.resolve([]));
 
 const PAGE = 500; // The most the API returns at once.
 
@@ -289,6 +291,7 @@ export const api = {
   backUp,
   chooseBackup,
   restoreBackup,
+  keptProjects,
   activity: (limit: number) => request<ActivityList>('GET', `/v1/activity?limit=${limit}`),
   /** What the project keeps, and which drawing lies in which view. */
   drawings: (id: string) => request<DrawingList>('GET', `/v1/projects/${id}/drawings`),
