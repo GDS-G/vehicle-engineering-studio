@@ -169,6 +169,9 @@ RETRY_MM = 0.01
 # The clock is read between two pairs. Four boxes took 0.2 s on a car body.
 MAX_CROSSINGS, PLACES_TRIED, PLACES_S = 4, 20, 10
 EXACT_EDGE_MM = 1e-7  # tolerance of an edge that the kernel holds for exact
+# What drawing the borders of the faces anew may change. The centre is the stricter one on a large
+# part, volume and area on a small one.
+REDRAWN = {**TOLERANCES, "volume_relative": 2e-4, "area_relative": 2e-4, "centroid_mm": 1e-3}
 CHECK_CONFIRM_RAYS = 5  # that show no error of the kernel
 # At 60 bad points clear rays never disagreed, and the others were up to 99% wrong. Clear rays were
 # at least 2.2% of all, or at most 0.15% where the extension of a face runs through the point. This
@@ -3459,7 +3462,7 @@ def measure(shape) -> dict:
     }
 
 
-def compare(source: dict, restored: dict) -> dict:
+def compare(source: dict, restored: dict, limits: dict = TOLERANCES) -> dict:
     """Deviation of a file read back from disk. Raises when a stated tolerance is exceeded."""
     if not restored["valid"]:
         raise CadError("roundtrip_mismatch", "The file read back as an invalid solid")
@@ -3476,9 +3479,9 @@ def compare(source: dict, restored: dict) -> dict:
         "bounds_mm": max(abs(x - y) for k in a for x, y in zip(a[k], b[k], strict=True)),
     }
     for key, value in found.items():
-        if not value <= TOLERANCES[key]:
+        if not value <= limits[key]:
             raise CadError(
-                "roundtrip_mismatch", f"{key} deviates by {value:.3g}; limit {TOLERANCES[key]:.3g}"
+                "roundtrip_mismatch", f"{key} deviates by {value:.3g}; limit {limits[key]:.3g}"
             )
     return found
 
@@ -3536,6 +3539,14 @@ def build(recipe: Recipe, output: Path) -> dict:
         if exact is None:
             raise
         source, artifacts = _write(recipe, exact, output)
+        try:
+            compare(measure(_as_one(solids)), source, REDRAWN)
+        except CadError as change:
+            raise CadError(
+                "roundtrip_mismatch",
+                f"{error.message}. With the borders of its faces drawn anew the part fits its "
+                f"file, but is another one than before: {change.message}",
+            ) from change
     return {
         "recipe_digest": recipe_digest(recipe),
         "purpose": recipe.purpose,
@@ -3547,9 +3558,13 @@ def build(recipe: Recipe, output: Path) -> dict:
     }
 
 
+def _as_one(solids: list[Solid]) -> Shape:
+    return solids[0] if len(solids) == 1 else Compound(solids)
+
+
 def _write(recipe: Recipe, solids: list[Solid], output: Path) -> tuple[dict, list[dict]]:
     """Write the files, read them back and compare. Gives the measured part and its files."""
-    shape = solids[0] if len(solids) == 1 else Compound(solids)
+    shape = _as_one(solids)
     shape.label = recipe.slug
     source = measure(shape)
     artifacts = []

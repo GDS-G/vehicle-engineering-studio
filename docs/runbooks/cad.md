@@ -360,6 +360,8 @@ faces. The STEP reader draws them anew, exactly, so its centre was 0.000176 mm o
 The second time these curves are drawn anew before measuring; no surface and no curve in space changes, and the limits
 stay the same. On that body the centre is then 0.000000002 mm off. If the file really holds another shape, it is still refused. The drawing takes 1.5 s
 there, writing and measuring again about one more minute. A part that passes at once is written as before.
+The redrawn part is also compared with the one before: the same solids and faces, volume and area within 2e-4 relative, the centre
+within 0.001 mm and the bounds within 1e-4 mm. Otherwise it is refused as `roundtrip_mismatch`, and the text says that it is another part than before.
 
 **Measurements:** volume, area and centroid are integrated adaptively, on copies of the faces that are cut at every knot of their
 splines. Without the cuts the kernel takes too few points there: the volume was 2.6% off for an invented plate inside one closed

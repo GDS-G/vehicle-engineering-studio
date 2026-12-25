@@ -2326,6 +2326,22 @@ def test_a_border_drawn_beside_its_edge_is_drawn_anew(tmp_path, monkeypatch):
         kernel.build(load_recipe(recipe(box())), tmp_path / "part")
 
 
+def test_a_redrawn_part_that_is_another_one_is_refused(tmp_path, monkeypatch):
+    from ves.cad import kernel
+
+    spoiled = with_a_border_beside_its_edge(solids(box())[0], 0.004)
+    others = [
+        (solids(box(size=(10, 10, 10.01))), "volume_relative deviates by"),
+        (solids(box(at=(0.01, 0, 0))), "centroid_mm deviates by 0.0095"),
+    ]
+    monkeypatch.setattr(kernel, "evaluate", lambda recipe, notes: [spoiled])
+    for changed, text in others:
+        monkeypatch.setattr(kernel, "_with_exact_borders", lambda _, changed=changed: changed)
+        (tmp_path / text[:8]).mkdir()
+        with pytest.raises(CadError, match=f"is another one than before: {text}"):
+            kernel.build(load_recipe(recipe(box())), tmp_path / text[:8])
+
+
 def test_exact_borders_leave_a_seam_and_good_edges_alone():
     from build123d import Cylinder
     from OCP.BRep import BRep_Builder
