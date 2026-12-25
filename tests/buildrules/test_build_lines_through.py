@@ -1,15 +1,17 @@
 """The second look at two parts, for when the kernel finds nothing although they overlap."""
 
 import importlib.util
+import lzma
 import math
 import random
+from pathlib import Path
 
 import pytest
 
 from ves.buildrules import kernel
 from ves.buildrules.kernel import Parts, _box, no_shared_volume
 from ves.buildrules.lines import WIDE, shared
-from ves.buildrules.near import covered
+from ves.buildrules.near import triangles
 
 pytestmark = [
     pytest.mark.cad,
@@ -19,10 +21,19 @@ pytestmark = [
 ]
 
 
+DATA = Path(__file__).parent / "data"
+
+
 @pytest.fixture
 def blind(monkeypatch):
     """The kernel's cut finds nothing and reports no error, as for some free surfaces."""
     monkeypatch.setattr(kernel, "shared_pieces", lambda *_: [])
+
+
+def inside(shape, at) -> bool:
+    parts = Parts([])
+    parts.shapes = {"p": shape}
+    return parts.holds("p", at)
 
 
 def check(a, b):
@@ -41,7 +52,7 @@ def test_an_overlap_that_the_kernel_does_not_see_is_found(blind):
     assert found["status"] == "not_met" and found["parts"] == ["a", "b"]
     assert found["value"] == pytest.approx(cap, rel=0.15)
     assert found["at_mm"] == pytest.approx((0, 0, 199), abs=3)
-    assert "the kernel finds 0 mm3" in found["reason"]
+    assert "About; the kernel finds 0 mm3" in found["reason"]
     assert [f["status"] for f in rest] == ["met"]
 
 
@@ -70,13 +81,54 @@ def test_a_much_too_small_answer_of_the_kernel_is_not_kept(monkeypatch):
     from build123d import Box, Pos
 
     a, b = Box(50, 50, 50), Pos(48, 0, 0) * Box(50, 50, 50)  # They share 5000 mm3.
-    for said, value in ((20.0, 5000), (4000.0, 4000)):
+    for said, value in ((20.0, 5000), (4000.0, 5000), (5100.0, 5100)):
         monkeypatch.setattr(kernel, "shared_pieces", lambda *_, v=said: [(v, (24, 0, 0))])
-        assert check(a, b)[0]["value"] == pytest.approx(value, rel=0.05)
+        found = check(a, b)[0]
+        assert found["value"] == pytest.approx(value, rel=0.03)
+        assert ("About" in (found.get("reason") or "")) == (said < 5000)
+
+
+def test_a_place_that_the_kernel_loses_is_not_hidden_by_another(monkeypatch):
+    from build123d import Box, Pos
+
+    plate = Box(600, 100, 10)
+    comb = Pos(0, 0, 20) * Box(500, 10, 12)
+    for x, deep in ((-200, 9), (200, 1)):  # 900 and 100 mm3, the second within the 10 percent.
+        comb += Pos(x, 0, 10 - deep) * Box(10, 10, 10)
+    whole = sum(p[0] for p in kernel.shared_pieces(plate, comb))
+    first = max(kernel.shared_pieces(plate, comb))
+    monkeypatch.setattr(kernel, "shared_pieces", lambda *_: [first])
+    places = [f["at_mm"][0] for f in check(plate, comb) if f["status"] == "not_met"]
+    assert whole > first[0] and sorted(round(x, -2) for x in places) == [-200, 200]
+
+
+def test_a_door_in_the_body_that_the_kernel_misses(tmp_path):
+    """Cut out of an invented car, the door pushed 6 mm forward. The kernel finds nothing here."""
+    from build123d import Pos, import_brep
+
+    parts = []
+    for name in ("body", "door"):
+        file = tmp_path / f"{name}.brep"
+        file.write_bytes(lzma.decompress((DATA / f"overlap-{name}.brep.xz").read_bytes()))
+        parts.append(import_brep(file))
+    body, door = parts
+    found = check(body, door)[0]
+    assert found["status"] == "not_met" and found["value"] == pytest.approx(247, rel=0.05)
+    assert [f["status"] for f in check(body, Pos(-6, 0, 0) * door)] == ["met"]
+
+
+def test_a_strip_along_the_lines_has_the_right_volume():
+    from build123d import Box, Pos
+
+    plate = Box(100, 100, 10)
+    for wide in (3.05, 3.5, 3.95):
+        for size in ((80, wide, 10), (wide, 80, 10)):
+            seen = shared(triangles(plate), triangles(Pos(0, 0, 9) * Box(*size)))
+            assert sum(p[0] for p in seen.pieces) == pytest.approx(80 * wide, rel=0.04)
 
 
 def test_parts_that_touch_are_no_false_alarm():
-    from build123d import Box, Cylinder, Pos, Rot, Sphere
+    from build123d import Box, Cylinder, Pos, Rot, Sphere, Torus
 
     turned = Rot(20, 30, 40)
     pin, block = Cylinder(30, 80), Box(120, 120, 80) - Cylinder(30, 80)
@@ -86,6 +138,7 @@ def test_parts_that_touch_are_no_false_alarm():
         (turned * Box(50, 50, 50), turned * (Pos(50, 5, 0) * Box(50, 50, 50))),
         (turned * pin.solid(), turned * block.solid()),
         (ball, Box(330, 330, 330) - ball),
+        (Cylinder(60, 20) - Torus(60, 8), Torus(60, 8)),
     ):
         (found,) = check(a, b)
         assert found["status"] == "met", found
@@ -102,8 +155,9 @@ def test_a_shallow_overlap_at_the_stated_size_is_never_missed(blind):
         by = Pos(*(pick.uniform(-1, 1) for _ in range(3)))
         a = by * turn * Box(40, 40, 40)
         b = by * turn * (Pos(3, 2, 30 - depth) * Box(WIDE, WIDE, 20))
-        seen = shared(covered(a), covered(b))
-        assert seen.depth <= depth and seen.sure.any()
+        seen = shared(triangles(a), triangles(b))
+        assert seen.depth <= depth and len(seen.at)
+        assert any(all(inside(p, at) for p in (a, b)) for at in seen.at.tolist())
 
 
 def test_a_look_that_fails_or_disagrees_is_no_pass(blind, monkeypatch):
@@ -123,14 +177,53 @@ def test_a_look_that_fails_or_disagrees_is_no_pass(blind, monkeypatch):
             "not_checked", "The kernel finds no overlap, but lines through both parts do"
         )  # fmt: skip
     with monkeypatch.context() as change:
-        change.setattr(kernel, "covered", lambda _: None)
+        change.setattr(kernel, "triangles", lambda _: None)
         assert said(touching)[0] == "not_checked"
     with monkeypatch.context() as change:
         change.setattr(kernel, "shared", lambda *_: 1 / 0)
         assert said(touching)[0] == "not_checked"
     with monkeypatch.context() as change:
-        rough = covered(a)[0], covered(a)[1] * 0 + 0.6
-        change.setattr(kernel, "covered", lambda shape: rough if shape is a else covered(shape))
+        rough = triangles(a)[0], triangles(a)[1] * 0 + 0.6
+        change.setattr(kernel, "triangles", lambda shape: rough if shape is a else triangles(shape))
         assert said(touching)[0] == "met"
         change.setattr(kernel, "UNSEEN_MM", 0.7)
         assert "too uneven" in said(touching)[1]
+
+
+def test_a_little_that_only_the_lines_find_is_met_with_its_volume(blind, monkeypatch):
+    from build123d import Box, Pos
+
+    monkeypatch.setattr(Parts, "holds", lambda *_: False)  # The solids say that it is not shared.
+    for deep, status in ((0.6, "met"), (1.6, "not_checked")):  # 5.4 and 14.4 mm3.
+        found = check(Box(50, 50, 50), Pos(35 - deep, 0, 0) * Box(20, 3, 3))[0]
+        assert found["status"] == status
+    assert check(Box(50, 50, 50), Pos(34.4, 0, 0) * Box(20, 3, 3))[0]["value"] > 3
+
+
+def test_an_error_is_named_in_the_log_and_the_result(monkeypatch, capsys):
+    from build123d import Box, Pos
+
+    def fails(*_):
+        raise MemoryError("no room")
+
+    monkeypatch.setattr(kernel, "shared_pieces", fails)
+    found = check(Box(50, 50, 50), Pos(49, 0, 0) * Box(50, 50, 50))[0]
+    assert found["reason"].endswith("there was not enough memory")
+    assert "a / b: stopped, MemoryError: no room" in capsys.readouterr().out
+
+
+def test_a_part_that_needs_too_much_memory_is_named(blind, monkeypatch, capsys):
+    from build123d import Box, Pos
+
+    a, b = Box(50, 50, 50), Pos(50, 0, 0) * Box(50, 50, 50)
+
+    def fails(shape):
+        if shape is b:
+            raise MemoryError("no room")
+        return triangles(shape)
+
+    monkeypatch.setattr(kernel, "triangles", fails)
+    found = check(a, b)[0]
+    assert found["status"] == "not_checked"
+    assert found["reason"].endswith("b could not be measured, there was not enough memory")
+    assert "b: no triangles, MemoryError: no room" in capsys.readouterr().out

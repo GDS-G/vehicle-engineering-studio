@@ -11,12 +11,13 @@ from pathlib import Path
 from ves.generators.measure import SLACK_MM, _box, _boxes_apart, work
 
 from .lines import WIDE, shared
-from .near import covered, surfaces_apart
+from .near import surfaces_apart, triangles
 from .report import MOST_PARTS, NEAR_MM
 from .subject import STEP_FILES
 
 ASKED = 8  # Places at which both solids are asked whether it lies in them. Each takes a moment.
 UNSEEN_MM = 1.0  # If an overlap this deep can be missed, nothing is said about the pair.
+ALIKE = 0.1  # Volumes from both looks that differ by a larger share are given as "about".
 LOST = 0.001  # The same if more than this share of the lines goes wrong.
 MOST_SHOWN = 20  # Wrong faces of one part, each as a finding of its own.
 BESIDE = 0.05  # Lines this far beside one that met nothing have to meet nothing either.
@@ -35,6 +36,7 @@ class Parts:
         self.insides: dict = {}
         self.seams: dict = {}
         self.meshes: dict = {}
+        self.unmeshed: dict = {}  # Why a part has no triangles.
         for entry in entries:
             name = entry["name"]
             self.roles[name] = entry["role"]
@@ -82,8 +84,13 @@ class Parts:
         """Whether two parts certainly share nothing. False means that the kernel has to look."""
         for name in (a, b):
             if name not in self.meshes:
-                self.meshes[name] = covered(self.shapes[name])
-        if any(self.meshes[n] is None or math.isinf(self.meshes[n][1].max()) for n in (a, b)):
+                self.meshes[name] = None  # So that a part that fails is not tried for each pair.
+                try:
+                    self.meshes[name] = triangles(self.shapes[name])
+                except Exception as error:
+                    print(f"{name}: no triangles, {_said(error)}", flush=True)
+                    self.unmeshed[name] = _why(error)
+        if self.meshes[a] is None or self.meshes[b] is None:
             return False
         if not surfaces_apart(self.meshes[a], self.meshes[b]):
             return False
@@ -94,6 +101,18 @@ class Parts:
                 if not corners or self.holds(other, tuple(corners[0])):
                     return False
         return True
+
+
+def _said(error: Exception) -> str:
+    """Type and text of an error, for the log."""
+    return " ".join(f"{type(error).__name__}: {error}".split())[:300]
+
+
+def _why(error: Exception) -> str:
+    """The same in short, for a result."""
+    if isinstance(error, MemoryError):
+        return "there was not enough memory"
+    return f"it stopped with {type(error).__name__}"
 
 
 def first(items):
@@ -174,13 +193,14 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
                 print(f"{a} / {b}: apart, {time.perf_counter() - start:.1f} s", flush=True)
                 continue
             shared = [p for x in solids[a] for y in solids[b] for p in shared_pieces(x, y)]
-        except Exception:
-            reason = "The kernel could not intersect them"
+        except Exception as error:
+            print(f"{a} / {b}: stopped, {_said(error)}", flush=True)
+            reason = f"The look for a shared volume gave nothing: {_why(error)}"
             found.append({"status": "not_checked", "parts": [a, b], "reason": reason})
             continue
         compared += 1
         volume, took = sum(p[0] for p in shared), time.perf_counter() - start
-        by_lines, depth, doubt = second_look(parts, a, b)
+        by_lines, rough, depth, doubt = second_look(parts, a, b, limit)
         seen = sum(p[0] for p in by_lines)
         print(
             f"{a} / {b}: {volume:.0f} mm3, {took:.1f} s; by lines {seen:.0f} mm3, "
@@ -188,16 +208,18 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
             flush=True,
         )
         how = None
-        if seen > limit and not seen / 2 <= volume <= seen * 2:
-            how = (
-                f"Measured with lines through both parts, because the kernel finds {volume:.0f} mm3"
-            )
-            shared, volume = by_lines, seen
+        apart_by = abs(volume - seen) > (ALIKE + rough) * max(volume, seen)
+        more = sum(p[0] > limit for p in by_lines) > len(shared)  # The kernel lost a place.
+        if not doubt and max(volume, seen) > limit and (apart_by or more):
+            how = f"About; the kernel finds {volume:.0f} mm3, lines through both parts {seen:.0f}"
+            if seen > limit:  # Where both answer and differ, the kernel was the one in error.
+                shared, volume = by_lines, seen
         if volume <= limit:
             if doubt:
                 found.append({"status": "not_checked", "parts": [a, b], "reason": doubt})
             else:
-                most, unseen = max(most, volume, seen), max(unseen, depth)
+                most = max(most, min(max(volume, seen), limit))
+                unseen = max(unseen, depth)
             continue
         groups = by_place(shared)
         large = [(value, at, how) for value, at in groups if value > limit]
@@ -228,29 +250,52 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
     return found
 
 
-def second_look(parts: Parts, a: str, b: str) -> tuple[list, float, str | None]:
-    """What two parts share by lines through them, how deep an overlap can be missed, and a doubt.
+def second_look(
+    parts: Parts, a: str, b: str, limit: float
+) -> tuple[list, float, float, str | None]:
+    """What two parts share by lines, how rough that is, how deep one can be missed, and a doubt.
 
     The kernel's cut at times gives nothing where solids overlap, without an error. So nothing
     found by it is no answer yet. The triangles only show where to look: that a place lies in both
     parts is said by the solids themselves.
     """
     one, two = parts.meshes[a], parts.meshes[b]
+    why = [f"{n} could not be measured, {parts.unmeshed[n]}" for n in (a, b) if n in parts.unmeshed]
     try:
         seen = shared(one, two) if one is not None and two is not None else None
-    except Exception:  # Then nothing is known, which must not read as a pass.
+    except Exception as error:  # Then nothing is known, which must not read as a pass.
+        print(f"{a} / {b}: no second look, {_said(error)}", flush=True)
+        why = [_why(error)]
         seen = None
     if seen is None:
-        return [], 0.0, "The kernel finds no overlap, and a second look was not possible"
-    longest = (-seen.length).argsort()[:ASKED]
-    if any(all(parts.holds(n, seen.at[i].tolist()) for n in (a, b)) for i in longest):
-        return seen.pieces, seen.depth, None
-    if seen.sure.any():
-        return [], seen.depth, "The kernel finds no overlap, but lines through both parts do"
+        reason = "The kernel finds no overlap, and a second look was not possible"
+        return [], 0.0, 0.0, ": ".join([reason, *why[:1]])
+
+    def both(place) -> bool:
+        return all(parts.holds(n, place) for n in (a, b))
+
+    large = sorted(seen.pieces, reverse=True)
+    pieces = [p for p in large[:ASKED] if both(p[1])]
+    if pieces or any(both(seen.at[i].tolist()) for i in (-seen.thick).argsort()[:ASKED]):
+        return (pieces or large[:ASKED]) + large[ASKED:], seen.rough, seen.depth, None
+    print(
+        f"{a} / {b}: no place in both; {len(seen.at)} stretches, {int(seen.sure.sum())} sure, "
+        f"{sum(p[0] for p in large):.1f} mm3, {seen.depth:.2f} mm can hide, {seen.lost:.4f} lost",
+        flush=True,
+    )
+    # Lines also find a little where two uneven surfaces touch. Below the limit that is no doubt.
+    small = sum(p[0] for p in large) * (1 + ALIKE + seen.rough) <= limit
+    if seen.sure.any() and not small:
+        return [], 0.0, seen.depth, "The kernel finds no overlap, but lines through both parts do"
     if seen.depth > UNSEEN_MM or seen.lost > LOST:
         reason = "The kernel finds no overlap, but a surface is too uneven to be sure"
-        return [], seen.depth, reason
-    return [], seen.depth, None
+        return [], 0.0, seen.depth, reason
+    for one, other in ((a, b), (b, a)):  # A small solid wholly in the other part.
+        for solid in parts.shapes[one].solids():
+            if (corners := solid.vertices()) and parts.holds(other, tuple(corners[0])):
+                reason = "The kernel finds no overlap, but a corner of one part lies in the other"
+                return [], 0.0, seen.depth, reason
+    return large if small else [], seen.rough, seen.depth, None
 
 
 def shared_pieces(a, b) -> list[tuple[float, tuple[float, float, float]]]:
