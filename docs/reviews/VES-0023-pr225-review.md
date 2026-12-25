@@ -24,3 +24,9 @@ The reviewer shares a model with the author. Owner acceptance is open. All shape
 **Not covered**
 
 - Windows. A sheet as large as a real floor.
+
+## CI at `eb345ff`
+
+Both Foundation jobs are red, each through one test: `test_a_straight_edge_on_a_curved_skin_has_no_dent` accepts only "not_checked", while "met" is right.
+1,847 tests pass on Ubuntu and 1,838 on Windows; the steps after the tests did not run. With the corrected test it passes here on Linux.
+The change is not merged red. It waits until the corrected test is in main, and the verdict stays "PASS once CI is green".

@@ -4,6 +4,7 @@ Task VES-0023, independent Claude review. PR 219, head `4c78112dee4fb21b925f8cf3
 The reviewer shares a model with the author. Owner acceptance is open. All shapes are invented.
 
 **Verdict: not passed yet** because of G219-1, also at `fcb841c`, see the retest below. The first source was tested at `037319b`; it is the same at this head.
+**At `36bda52`: PASS** once CI is green, see the last retest.
 
 **Findings**, reproduced
 
@@ -33,3 +34,12 @@ The reviewer shares a model with the author. Owner acceptance is open. All shape
   falls on its bump. A plate 0.75 mm above the skin over a bump 1.33 mm high shares 35.7, 142.7 and 571 mm3 with it (bumps 40, 80 and 160 mm wide);
   rule S5 says "met". Remedy: look at the surface in every span of its spline.
 - The place of a bad face now lies on its edge. 91 rule tests pass on Linux.
+
+## Retest at `36bda52aa88538551f658f083bff83fde3047a7b`
+
+- **G219-1 is closed.** Each triangle is cut along the knots of its surface and measured in every piece. The bumps under a plate that were called
+  "met" are now reported with 35.7, 142.7 and 571 mm3. What stays "met" shares at most 0.9 mm3, below the limit of 10 mm3.
+- True distance over the assumed one: at most 0.74 on 54 hard skins, 0.11 on 41 rational surfaces with weights up to 1000 to 1, and 0.68 on 20
+  faces trimmed through or beside a narrow piece.
+- On a whole built car S5 is met as built. The same car with a door moved by 3.4 mm is reported with 229 mm3.
+- 99 rule tests pass on Linux. Not covered: Windows, and faces that fold over themselves.
