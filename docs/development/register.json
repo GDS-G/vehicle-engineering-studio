@@ -1750,7 +1750,9 @@
         "src/ves/concern_store.py",
         "tests/test_pictures.py",
         "tests/test_concern_store.py",
-        "tests/test_outlines.py"
+        "tests/test_outlines.py",
+        "src/ves/compare.py",
+        "tests/test_compare.py"
       ],
       "protected_paths": [
         "uv.lock",
