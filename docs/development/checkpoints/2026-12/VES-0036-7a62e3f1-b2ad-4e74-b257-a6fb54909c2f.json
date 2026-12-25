@@ -1,0 +1,45 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Finding K275-1: with 24 cores the worker for a car body failed after seconds, because the maths library and the C library reserve address space per core inside the worker's 4 GiB. ves.process now sets OPENBLAS_NUM_THREADS, OMP_NUM_THREADS and MKL_NUM_THREADS to 1 and MALLOC_ARENA_MAX to 2 for every worker with a memory limit, over whatever is set outside.",
+  "design_refs": [
+    "docs/adr/007-durable-jobs.md"
+  ],
+  "changed_interfaces": [
+    "ves.process.Worker sets four environment variables when memory_bytes is given"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/test_process.py tests/test_jobs.py tests/mesh tests/test_vehicle_job.py, real Blender required",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux: 245 passed"
+    },
+    {
+      "command": "Invented hatchback body through the CAD worker with simulated cores",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "24 cores before: fails, 3.99 GiB. After: 24 cores 2.32 GiB, 32 cores 2.50 GiB, both built to the end. 4 cores: 277 s before, 269 s after. The same STEP file in all four finished runs"
+    }
+  ],
+  "risks": [
+    "The cores were simulated; a real computer with 24 cores was not tried",
+    "Not run on Windows or in full at this head",
+    "The thread pool of the CAD kernel still grows with the cores, about 10 MB of address space each"
+  ],
+  "next_action": "Independent review and CI. The third rehearsal starts on the merged state.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "7a62e3f1-b2ad-4e74-b257-a6fb54909c2f",
+  "timestamp_utc": "2026-12-25T18:06:22.587506+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "ab23c5cf860e3ccceab703e67f78e84f930effe5",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

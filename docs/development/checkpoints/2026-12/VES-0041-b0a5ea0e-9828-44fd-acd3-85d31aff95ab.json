@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0041",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "Merged into the integration branch: PR 267 (the generator takes confirmed rules, square cut), 268 and 279 (rules S4, S7, B2, B9 and others, hints for the job limit), 275 (measuring in several processes), 270, 273, 280 and 282 (lost bodies, false steps, faster reading, narrow faces), 269, 271 and 276 (rule screens, reopening a project), 277 (no memory per core), 265, 272 and 278 (review reports).",
+    "Tooling: PR 281, register, folders in the test lists, ADR-013 (provisional)."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base bd1e5ff19fdf119859f3bec209f7185e4807f1a3",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "The builder can still make an unwanted groove behind a drawn hood section, which no check names yet."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "b0a5ea0e-9828-44fd-acd3-85d31aff95ab",
+  "timestamp_utc": "2026-12-25T20:24:15.576347+00:00",
+  "branch": "claude/tooling/integration",
+  "source_sha": "178adda078cc19f6926c927a7cb5c0e5d2b7dff0",
+  "base_sha": "2bc5c9b75e1e78038cf967be3f79410b0c631c12",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -13,8 +13,9 @@ from this same master.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from ves.generators.blueprint import FEATURE_LINES
 from ves.generators.curves import Curve, Knot, interpolate, spread, through
@@ -41,6 +42,17 @@ SWELL = {
 }
 ARCH_MM = 40.0  # Room between a tyre and its arch.
 PANEL_GAP_MM = 3.0  # Between two parts, measured along the skin.
+GAP_TOLERANCE_MM = 0.5
+
+
+class Gap(NamedTuple):
+    """Between a panel and its neighbours. `rule` is the build rule that says so."""
+
+    width: float = PANEL_GAP_MM
+    tolerance: float = GAP_TOLERANCE_MM
+    rule: str | None = None
+
+
 WALL = 30.0  # The floor structure must fit inside it, so both generators use this value.
 # A loft through few, evenly spaced sections stays closest to the lines; many make it wobble.
 SPACING = 300.0
@@ -91,6 +103,8 @@ class BodyShape:
     )
     # Height and slopes of the built skin at places of the panel lines, once somebody looked.
     relief: dict[str, tuple[float, float, float]] = field(default_factory=dict)
+    # Cuts square to the skin, by the ID of their step: how to make each with fewer points.
+    coarser: dict[str, Callable[[float], dict]] = field(default_factory=dict)
     seams: list = field(default_factory=list)  # Panels that are parts of their own.
     closed_by: dict[str, str] = field(default_factory=dict)  # Opening to the panel that counts.
     twice: dict[str, tuple] = field(default_factory=dict)  # Unused line to the one used, itself.

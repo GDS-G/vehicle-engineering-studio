@@ -823,7 +823,8 @@
         "codex.md",
         "CLAUDE.md",
         "pyproject.toml",
-        "uv.lock"
+        "uv.lock",
+        "docs/adr/013-shape-guide.md"
       ],
       "protected_paths": [],
       "next_action": "Keep shared documents and the register current, then merge to main."
@@ -1750,7 +1751,9 @@
         "tests/test_concern_store.py",
         "tests/test_outlines.py",
         "src/ves/compare.py",
-        "tests/test_compare.py"
+        "tests/test_compare.py",
+        "src/ves/contracts.py",
+        "tests/test_jobs.py"
       ],
       "protected_paths": [
         "uv.lock",
@@ -1831,9 +1834,7 @@
         "tests/buildrules/",
         "docs/adr/012-build-rules.md",
         "contracts/foundation-v1.json",
-        "apps/desktop/src/contracts.gen.ts",
-        "src/ves/contracts.py",
-        "tests/test_jobs.py"
+        "apps/desktop/src/contracts.gen.ts"
       ],
       "protected_paths": [
         "uv.lock",

@@ -13,11 +13,12 @@ from pathlib import Path
 from typing import get_args
 from uuid import UUID, uuid5
 
+from ves.buildrules.rules import Rule
 from ves.cad.recipe import Recipe
 from ves.cad.report import CadError
 from ves.cad.worker import load_recipe, run_recipe
 from ves.generators import body as body_generator
-from ves.generators import body_shape, outlines, panels, skin
+from ves.generators import body_shape, outlines, panels, skin, square
 from ves.generators import frame as frame_generator
 from ves.generators import places as rule_places
 from ves.generators.accents import outward
@@ -32,8 +33,9 @@ from ves.generators.blueprint import (
 from ves.generators.body_shape import ARCH_MM
 from ves.generators.concerns import concerns
 from ves.generators.fit import WRITTEN, Moved, fitted
-from ves.generators.inputs import Inputs, MissingInput
+from ves.generators.inputs import GeneratorError, Inputs, MissingInput
 from ves.generators.measure import LOOK_MM, MESH_MM, NO_GAP, measure
+from ves.generators.ruled import Rules, role
 from ves.generators.tilt import Straightened, straightened
 
 REPORT_VERSION = "ves.generators.report.v1"
@@ -45,10 +47,12 @@ WRITTEN_TOLERANCE_MM = 1.0  # Of a traced body against a written size.
 SURFACE_TOLERANCE_MM = 5.0  # Between sections, a loft may leave the feature lines this far.
 WAVE_MM = 3.0  # Highest wave between stations that the blueprint does not have.
 MIRROR_MM = 0.05
-GAP_TOLERANCE_MM = 0.5
 LEAST_FLANGE_MM = 5.0  # Of the 10 mm that are planned.
 FLANGE_DEPTH_MM = 10.0  # The built skin runs up to a few millimetres beside the planned one.
 CORNER_TOLERANCE_MM = 1.0
+SHEET_TOLERANCE_MM = 0.1
+# The thin sheet of a leaning skin, or a crease beside the edge. Said for those who read only this.
+BUILDER = "This is a known limit of the builder, not a fault of the design"
 TYRES = tuple(f"tyre-{end}-{side}" for end in ("front", "rear") for side in ("left", "right"))
 TOUCH_MM = 0.05  # Parts that belong together lie no further apart than this,
 TOUCH_MM3 = 10.0  # and share no more than the rounding of the kernel.
@@ -67,7 +71,6 @@ MINIMUM_OVERLAP_MM3 = 1000.0  # A control must find at least this much.
 
 
 REASONS = {
-    "roundtrip_mismatch": "its shape came out broken",
     "invalid_solid": "its shape came out broken",
     "self_intersection": "its surfaces cross each other",
     "empty_result": "nothing was left of it after the cuts",
@@ -80,6 +83,27 @@ REASONS = {
 OWN_FAULTS = {"invalid_recipe", "invalid_request", "invalid_report", "output_exists"}
 
 
+CHANGED = {
+    "centroid_mm": ("its centre moved by", " mm"),
+    "bounds_mm": ("its size changed by", " mm"),
+    "volume_relative": ("its volume changed by a share of", ""),
+    "area_relative": ("its surface changed by a share of", ""),
+}
+
+
+def _changed_by_its_file(message: str) -> str:
+    key, _, rest = message.partition(" deviates by ")
+    value, _, limit = rest.partition("; limit ")
+    how = ""
+    if key in CHANGED and limit:
+        what, unit = CHANGED[key]
+        how = f": {what} {float(value):.6f}{unit}, limit {float(limit):.6f}{unit}"
+    return (
+        f"writing it to its file and reading it back changed it{how}. This is a fault of the "
+        "program that makes the shapes. Another design can avoid it, but none is sure to"
+    )
+
+
 def in_words(error: CadError) -> str:
     """Why a part is missing, for a person who does not know the kernel. The plan keeps its own
     message. A line or profile that cannot be used is said by the kernel in plain words already."""
@@ -89,15 +113,11 @@ def in_words(error: CadError) -> str:
             "the program asked for a shape in a way that cannot work. That is a fault of the "
             f"program, not of the drawings ({error.code}{at})"
         )
+    if error.code == "roundtrip_mismatch":
+        return _changed_by_its_file(error.message)
     if error.code.startswith("invalid_") and error.code != "invalid_solid":
         return "one of its lines or profiles cannot be used"
     return REASONS.get(error.code, "the program that makes the shapes could not finish it")
-
-
-class GeneratorError(RuntimeError):
-    def __init__(self, code: str, message: str):
-        super().__init__(message)
-        self.code, self.message = code, message
 
 
 @dataclass
@@ -115,6 +135,7 @@ class Plan:
     panels: dict[str, tuple[panels.Seam, int]] = field(default_factory=dict)  # Part to line, side.
     straight: Blueprint | None = None  # As given, with a tilted side view corrected.
     tilt: Straightened | None = None
+    rules: Rules = field(default_factory=Rules)
 
     def left_out(self) -> dict[str, list[str]]:
         """Parts and steps that a complete vehicle needs, with what is missing for each."""
@@ -181,6 +202,8 @@ class Plan:
                 }
                 for part, (seam, side) in self.panels.items()
             },
+            "rules_used": self.rules.used(),
+            "rules_not_followed": self.rules.not_followed(),
             "side_view_tilt": self.tilt and asdict(self.tilt),
             "left_out": self.left_out(),
             "parts": parts,
@@ -219,27 +242,32 @@ def _traced(fit: Blueprint):
     return body.traced and (body.traced, there)
 
 
-def plan(blueprint: Blueprint, relief: dict | None = None) -> Plan:
+def plan(blueprint: Blueprint, relief: dict | None = None, rules: Iterable[Rule] = ()) -> Plan:
     """Pure Python. A part whose inputs are missing is left out and says what it needs.
 
-    `relief` is what `looked` found of the built skin along the panel lines.
+    `relief` is what `looked` found of the built skin along the panel lines, `rules` are the build
+    rules that count, as `ves.buildrules.book.present` gives them.
     """
+    active = Rules(rules, str(blueprint.vehicle_id or blueprint.slug))
     straight, tilt = blueprint, None
     try:
         straight, tilt = straightened(blueprint, _traced)
         fit, moved = fitted(straight)
     except ValueError:
         fit, moved = straight, []  # The outline cannot be read; planning the body says why.
-    result = Plan(blueprint, placed(fit), moved, straight=straight, tilt=tilt)
+    result = Plan(blueprint, placed(fit), moved, straight=straight, tilt=tilt, rules=active)
     for part in ("frame", "body"):
         inputs = result.inputs[part] = Inputs(result.placed)
-        inputs.relief = relief or {}
+        inputs.relief, inputs.rules = relief or {}, active
         try:
             inputs.axles(part)  # Without the wheelbase nothing can be placed in a project.
             if part == "frame":
                 result.frame, steps = frame_generator.recipe_steps(inputs)
             else:
                 result.body, steps = body_generator.recipe_steps(inputs)
+                if (missed := square.fit(result.body, steps)) > square.MISSED_MM[0]:
+                    why = "The body needs so many points that its cuts leave their lines this far"
+                    inputs.assume("cuts_leave_their_lines_by", missed, why)
         except MissingInput as error:
             result.failed[part] = error.missing
             inputs.skip(error.step, error.missing)
@@ -259,6 +287,7 @@ def plan(blueprint: Blueprint, relief: dict | None = None) -> Plan:
             steps = panels.recipe_steps(inputs, result.body, seam, side)
             result.panels[part] = seam, side
             result.recipes[part] = _recipe(blueprint, part, inputs, steps)
+    active.built({role(seam.kind) for seam in seams})
     return result
 
 
@@ -892,6 +921,9 @@ def _fit_checks(made: Plan, found: dict, request: dict, controls: dict[str, str]
         checks.append({**largest, "at": place, "body_is": _side(values[worst]), **share})
     checks += _seen_checks(made, found.get("seen", {}))
     checks += _seam_checks(made, found.get("seams", {}), found.get("seam_lines", {}))
+    # A welded part goes on from the wall of the body and is as thick as that.
+    single = {p: s for p, s in found.get("skins", {}).items() if not made.panels[p][0].touching}
+    checks += _sheet_checks(single)
     guessed = {f"body: distance to the {name} outline" for name in _proposed(made)}
     for check in checks:
         if check["check"].partition(",")[0] in guessed:
@@ -958,7 +990,7 @@ def _seam_lines(made: Plan, parts: dict) -> dict[str, dict]:
     return found
 
 
-def _whole_gap(part: str, line: dict) -> list[dict]:
+def _whole_gap(part: str, line: dict, gap: body_shape.Gap, seam=None) -> list[dict]:
     """Narrowest and widest gap along the whole edge, measured and limited as in rule S1."""
     checks = []
     for word in ("least", "largest"):
@@ -967,10 +999,17 @@ def _whole_gap(part: str, line: dict) -> list[dict]:
             reason = line.get("reason", "Nowhere along the edge a gap was found")
             checks.append({"check": name, "result": "not_measured", "part": part, "reason": reason})
             continue
-        found = _near(name, worst["value"], body_shape.PANEL_GAP_MM, GAP_TOLERANCE_MM)
+        found = _near(name, worst["value"], gap.width, gap.tolerance)
         share = {"places": line["places"], "places_measured": line["places_measured"]}
         at = [round(v, 1) for v in worst["at_mm"]]
         checks.append({**found, **share, "part": part, "seam": "gap", "seam_at": at})
+        if found["result"] == "fail" and seam and seam.beside:
+            planned = panels.gap_at(seam, (at[0], abs(at[1]) if seam.view == "plan" else at[2]))
+            if abs(planned - gap.width) > gap.tolerance:
+                checks[-1]["reason"] = (
+                    f"The rule of its neighbour wants another gap than the {gap.width:g} mm of its "
+                    f"own. Between the two there is only one, so {planned:.2g} mm was planned here"
+                )
         if found["result"] == "pass" and (lost := line["lost"]):
             # A gap that is right where it could be read says nothing about the rest.
             why = (
@@ -978,7 +1017,7 @@ def _whole_gap(part: str, line: dict) -> list[dict]:
                 + ", ".join(f"{a} {v:.0f}" for a, v in zip("xyz", f["at_mm"], strict=True))
                 for f in lost
             )
-            checks[-1] |= {"result": "not_measured", "reason": ". ".join(why)}
+            checks[-1] |= {"result": "not_measured", "reason": ". ".join([*why, BUILDER])}
             checks[-1]["seam_at"] = [round(v, 1) for v in lost[0]["at_mm"]]
     return checks
 
@@ -994,7 +1033,8 @@ def _seam_checks(made: Plan, found: dict[str, dict], lines: dict[str, dict]) -> 
             continue
         share = {"places": len(looked), "places_measured": len(values), "part": part}
         touches = bool(made.panels[part][0].touching)
-        gap = 0.0 if touches else body_shape.PANEL_GAP_MM
+        own = made.panels[part][0].gap
+        gap, spare = (0.0, body_shape.GAP_TOLERANCE_MM) if touches else (own.width, own.tolerance)
         places = _seam_places(made, {part: "", "body": ""})
         # In a corner two gaps meet, so the shortest way across it differs a little.
         corners = {k: values.pop(k) for k in list(values) if "@corner-" in k}
@@ -1002,10 +1042,10 @@ def _seam_checks(made: Plan, found: dict[str, dict], lines: dict[str, dict]) -> 
         share |= {"places_measured": len(values)}
         whole = lines.get(part)
         if whole is not None:
-            checks += _whole_gap(part, whole)
+            checks += _whole_gap(part, whole, own, made.panels[part][0])
         for seam, word, size, pick, wanted, limit, those in (
-            ("gap", "least", "gap_mm", min, gap, GAP_TOLERANCE_MM, values),
-            ("gap", "largest", "gap_mm", max, gap, GAP_TOLERANCE_MM, values),
+            ("gap", "least", "gap_mm", min, gap, spare, values),
+            ("gap", "largest", "gap_mm", max, gap, spare, values),
             ("step", "largest", "step_mm", max, 0.0, STEP_TOLERANCE_MM, values),
             ("gap", "least in a corner", "gap_mm", min, gap, CORNER_TOLERANCE_MM, corners),
             ("gap", "largest in a corner", "gap_mm", max, gap, CORNER_TOLERANCE_MM, corners),
@@ -1028,6 +1068,27 @@ def _seam_checks(made: Plan, found: dict[str, dict], lines: dict[str, dict]) -> 
             if unread and found_here["result"] == "pass":
                 reason = f"At {unread} places nothing lies beside the edge"
                 checks[-1] |= {"result": "not_measured", "reason": reason}
+    return checks
+
+
+def _sheet_checks(skins: dict[str, dict]) -> list[dict]:
+    """The outer sheet of each panel, straight through it at its thinnest and thickest place."""
+    checks = []
+    for part, found in skins.items():
+        for word in ("least", "largest"):
+            name, sheet = f"{part}: thickness of its sheet, {word}", found["sheet"]
+            if not sheet:
+                reason = "Nowhere its inner side lies about 1 mm behind the skin"
+                check = {"check": name, "result": "not_measured", "reason": reason}
+                checks.append({**check, "part": part})
+                continue
+            check = _near(name, sheet[word]["value"], panels.SHEET_MM, SHEET_TOLERANCE_MM)
+            check |= {k: sheet[k] for k in ("places", "places_measured")}
+            check |= {"part": part, "at": [round(v, 1) for v in sheet[word]["at"]]}
+            if (unread := sheet["places"] - sheet["places_measured"]) and check["result"] == "pass":
+                reason = f"At {unread} places no inner side lies behind the skin"
+                check |= {"result": "not_measured", "reason": reason}
+            checks.append(check)
     return checks
 
 
@@ -1124,6 +1185,7 @@ def build(
     output: Path,
     timeout_s: float = DEFAULT_TIMEOUT_S,
     *,
+    rules: Iterable[Rule] = (),
     one_by_one: bool = False,
     deadline: float = math.inf,
     progress: Callable[[str, int, int], None] = _silent,
@@ -1134,10 +1196,11 @@ def build(
     `one_by_one` keeps the memory of a small computer free.
     """
     check_purpose(blueprint)
-    made = plan(blueprint)
+    rules = list(rules)
+    made = plan(blueprint, rules=rules)
     if made.panels:
         progress("Looking at the skin along the panel lines", 0, len(made.recipes) + 3)
-        made = plan(blueprint, looked(made, min(timeout_s, deadline - time.monotonic())))
+        made = plan(blueprint, looked(made, min(timeout_s, deadline - time.monotonic())), rules)
     recipes = {name: load_recipe(data) for name, data in made.recipes.items()}
     record = write_plan(made, output)
     if not recipes:
@@ -1172,6 +1235,14 @@ def build(
     # A part that failed is missing from the vehicle, and nothing below measures it.
     record["left_out"] |= {f"build: {name}": [why] for name, why in failed.items()}
     made.recipes = {n: r for n, r in made.recipes.items() if n in built}
+    # A gap lies between a panel and the body, so without one of them no rule shaped it.
+    made.rules.built(
+        {role(s.kind) for n, (s, _) in made.panels.items() if n in built and "body" in built}
+    )
+    record |= {
+        "rules_used": made.rules.used(),
+        "rules_not_followed": made.rules.not_followed(),
+    }
     record["checks"] = _change_checks(made)
     if "body" in built:
         # A check without anything to measure must not read as passed.

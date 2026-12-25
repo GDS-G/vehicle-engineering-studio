@@ -2175,6 +2175,67 @@ def test_build_compares_the_file_it_wrote(tmp_path, monkeypatch):
         kernel.build(load_recipe(recipe(box())), tmp_path)
 
 
+def with_a_border_beside_its_edge(solid, off):
+    """As cuts and unions of a large body leave it: on one face an edge is drawn off its place."""
+    from build123d import Axis
+    from OCP.BRep import BRep_Builder, BRep_Tool
+    from OCP.gp import gp_Vec2d
+
+    face = solid.faces().sort_by(Axis.Z)[-1]
+    edge = face.edges().sort_by(Axis.X)[-1].wrapped
+    curve = BRep_Tool.CurveOnSurface_s(edge, face.wrapped, 0.0, 0.0)
+    way = gp_Vec2d(curve.Value(0), curve.Value(1)).GetNormal() * off
+    BRep_Builder().UpdateEdge(edge, curve.Translated(way), face.wrapped, 1.1 * off)
+    return solid
+
+
+def test_a_border_drawn_beside_its_edge_is_drawn_anew(tmp_path, monkeypatch):
+    """Such a body is right, but was refused: its centre was 1.8e-4 mm off that of the file."""
+    from ves.cad import kernel
+
+    good = kernel.measure(solids(box())[0])
+    spoiled = with_a_border_beside_its_edge(solids(box())[0], 0.004)
+    monkeypatch.setattr(kernel, "evaluate", lambda recipe, notes: [spoiled])
+    (tmp_path / "part").mkdir()
+    with monkeypatch.context() as as_before:
+        as_before.setattr(kernel, "_with_exact_borders", lambda solids: None)
+        with pytest.raises(CadError, match="deviates"):
+            kernel.build(load_recipe(recipe(box())), tmp_path / "part")
+    made = kernel.build(load_recipe(recipe(box())), tmp_path / "part")
+    assert made["measured"]["volume_mm3"] == pytest.approx(good["volume_mm3"], rel=1e-9)
+    for one in made["artifacts"]:
+        kernel.compare(good, one["measured"])
+    # A file with another shape is still refused.
+    write = kernel.export_step
+    monkeypatch.setattr(
+        kernel, "export_step", lambda shape, *a, **k: write(shape.scale(1.00001), *a, **k)
+    )
+    with pytest.raises(CadError, match="deviates"):
+        kernel.build(load_recipe(recipe(box())), tmp_path / "part")
+
+
+def test_exact_borders_leave_a_seam_and_good_edges_alone():
+    from build123d import Cylinder
+    from OCP.BRep import BRep_Builder
+
+    from ves.cad import kernel
+
+    # The seam of a cylinder has two curves on its face.
+    body = (solids(box())[0] - Cylinder(3, 400)).solid()
+    before = kernel.measure(body)
+    seam = body.faces().filter_by(lambda face: face.geom_type.name == "CYLINDER")[0].edges()
+    for edge in seam:
+        BRep_Builder().UpdateEdge(edge.wrapped, 0.001)
+    (again,) = kernel._with_exact_borders([with_a_border_beside_its_edge(body, 0.004)])
+    assert kernel.compare(before, kernel.measure(again))["centroid_mm"] < 1e-7
+    # A good solid beside a spoiled one stays as it is.
+    clean = solids(box())[0]
+    pair = kernel._with_exact_borders([with_a_border_beside_its_edge(body, 0.004), clean])
+    assert kernel.compare(before, kernel.measure(pair[0])) and pair[1] is clean
+    # Nothing to draw anew: the first answer counts.
+    assert kernel._with_exact_borders(solids(box())) is None
+
+
 @pytest.mark.skipif(not MEMORY_LIMITED, reason="No memory limit on this system")
 def test_memory_limit_is_applied_and_enforced(tmp_path, monkeypatch, built):
     from ves.cad import worker

@@ -1,0 +1,87 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 271 merged. PR 273 at cd7e820, 274 at 6813548, 275 at dc3ff85, 276 at b8a56d6 and 277 at e7857fd pass the review once CI is green. Closed: K273-1, M275-1 and K275-1 high, K268-1 and K273-2 medium, D269-1 low. Open and new: K273-3, T274-1 and D276-1 low."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr271-review.md",
+    "docs/reviews/VES-0023-pr273-review.md",
+    "docs/reviews/VES-0023-pr274-review.md",
+    "docs/reviews/VES-0023-pr275-review.md",
+    "docs/reviews/VES-0023-pr276-review.md",
+    "docs/reviews/VES-0023-pr277-review.md"
+  ],
+  "tests": [
+    {
+      "command": "Rule S7 at b6c5d65 on the built hatchback: false slope of 3.72 degrees at the hood corners",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "Rule S7 at cd7e820 on two built hatchbacks: nothing not met",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest of CAD fit and build rules at cd7e820 with 6e073b9: 364 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Collected tests of the four parts at 6813548: 2229 of 2229, none twice",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Measuring at ebcc8e5 with 12 simulated cores and at 8ddc778 with 20 and 24: crash",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "Measuring of a whole hatchback at dc3ff85 with 24 simulated cores: all values equal to one process",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "CAD worker before e7857fd, a body with 24 simulated cores: crash after 5 s",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "Whole hatchback with 24 simulated cores, dc3ff85 and e7857fd merged: all parts built",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Browser tests at f88c98e and b8a56d6: 103 passed, 1 skipped each",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Changed browser test of PR 276 without its fix: fails 4 of 4 times",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "Computers with many cores were simulated. Windows was not tried by hand.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the next pull requests",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "73db6369-210a-4f50-a384-a11e1af5352d",
+  "timestamp_utc": "2026-12-25T18:30:15.177331+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "660ab8a1838e33fcba4db132b67e316c99b14101",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

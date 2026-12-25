@@ -1,0 +1,49 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "read_line could measure a scrap of 0.4 mm in place of the outline of a door and show no fault, if a flaw tore the outline open. The longest edge now starts the line, an outline with more than 1% left open is refused, and read_line says which share was read. K270-1: a good solid beside a spoiled one no longer stops the borders from being drawn anew.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad/test_cad_fit.py (Linux)",
+      "evidence": "112 passed"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad/test_cad_operations.py tests/cad/test_cad_recipes.py tests/cad/test_cad_jobs.py tests/test_cad.py (Linux)",
+      "evidence": "282 passed with the borders drawn anew, before K270-1; the border tests again after it"
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "uv run pytest (whole suite), and Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "A face selection of a door that falls apart into separate patches is still measured along the longest one; read_line shows it as a share below 1, the report of measure_fit does not yet."
+  ],
+  "next_action": "VES_Foundation_Review: review. VES_CAD_Kernel: reading of rounds where a crease crosses them.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "23b4d574-80dc-42d5-ac08-c61a27a19de9",
+  "timestamp_utc": "2026-12-25T14:28:16.604787+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "fa9e08531593997c458da5936bd15bb6f61fe8a1",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "src/ves/cad/kernel.py",
+    "tests/cad/test_cad_operations.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

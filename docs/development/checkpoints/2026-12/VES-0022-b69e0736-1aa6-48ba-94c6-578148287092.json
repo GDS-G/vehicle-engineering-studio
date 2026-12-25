@@ -1,0 +1,52 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "A build with a falling hood called itself incomplete since PR 273: 2 of 2333 places had no even strip of skin, because a face ends in a point at the edge there. The slope at the edge itself counts there now. On PR 280, beside the faster reading of an outline.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad/test_cad_fit.py (Linux)",
+      "evidence": "135 passed; the 2 new ones fail without the change"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/generators/test_square.py with claude/generators/parent merged locally",
+      "evidence": "11 passed; test_car_with_a_falling_hood_keeps_its_gap failed there before the change"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Every value of six readings of the traced hatchback before and after",
+      "evidence": "No value differs by more than 1e-9"
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "uv run pytest (whole suite), build rule tests on this head, and Windows",
+      "evidence": "Left to CI"
+    }
+  ],
+  "risks": [
+    "Where no strip fits and the slopes differ by more than 2 degrees, the place stays unread as before."
+  ],
+  "next_action": "VES_Foundation_Review: look at the new commit. VES_CAD_Kernel: K273-3 with K280-1.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "b69e0736-1aa6-48ba-94c6-578148287092",
+  "timestamp_utc": "2026-12-25T19:43:53.193272+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "e06b3a3ddbc27ffa95d8be09c1b76d568a35f684",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -789,19 +789,40 @@ def test_rounds_of_two_sizes_are_both_even():
     assert "uneven_round" not in kinds(line_of(body, door, corners=4))
 
 
-def pair_with_a_crease(bend, angle, rounds=0.0, low=0.0, pad=None, depth=5):
+def pair_with_a_crease(
+    bend, angle, rounds=0.0, low=0.0, pad=None, depth=5, change=None, curve=None, notch=None
+):
     """Door and body from one skin; its crease meets the long edge at (0, 100) at this angle.
 
-    pad: from x to x at that edge the body stands 1.5 mm higher.
+    pad: from x to x at that edge the body stands 1.5 mm higher. change: for a flaw in the door.
+    curve: the radius of the skin along the crease, which is straight without it.
+    notch: from x to x the body ends 12 mm further back, above a floor 23 mm below the skin.
     """
-    from build123d import Box, Plane, Polyline, Pos, RectangleRounded, Rot, extrude, make_face
+    from build123d import (
+        Axis,
+        Box,
+        Compound,
+        Plane,
+        Polyline,
+        Pos,
+        RectangleRounded,
+        Rot,
+        extrude,
+        make_face,
+        revolve,
+    )
 
     from ves.cad import fit_kernel
 
     side, fall = 700, 700 * math.tan(math.radians(bend / 2))
     top = [(-side, -fall), (0, 0), (side, -fall)]
     section = make_face(Polyline(*top, *((x, z - 15) for x, z in reversed(top)), close=True))
-    skin = Pos(0, 100, 0) * Rot(0, 0, angle - 90) * extrude(Plane.XZ * section, side, both=True)
+    section = Plane.XZ * section
+    if curve:
+        skin = revolve(section, Axis((0, 0, -curve), (1, 0, 0)))
+    else:
+        skin = extrude(section, side, both=True)
+    skin = Pos(0, 100, 0) * Rot(0, 0, angle - 90) * skin
 
     def cut(more):
         outline = RectangleRounded(300 + 2 * more, 200 + 2 * more, 40 + more)
@@ -814,18 +835,22 @@ def pair_with_a_crease(bend, angle, rounds=0.0, low=0.0, pad=None, depth=5):
     if pad:
         block = Pos(sum(pad) / 2, 120, 0) * Box(pad[1] - pad[0], 40, 400)
         body = (body + ((Pos(0, 0, 1.5) * skin & block) - cut(3))).solid()
+    if notch:
+        middle, wide = sum(notch) / 2, notch[1] - notch[0]
+        body = (body - Pos(middle, 109, 0) * Box(wide, 12, 400)).solid()
+        body = Compound([body, Pos(middle, 109, -23) * Box(wide + 40, 40, 1)])
     door = (skin & cut(0)).solid()
     if rounds:
         edges = [edge for face in skins(door) for edge in face.edges()]
         edges = [e for e in edges if sum(e.is_same(other) for other in edges) == 1]
         door = door.fillet(rounds, edges).solid()
-    door = Pos(0, 0, -low) * door
+    door = Pos(0, 0, -low) * (change(door) if change else door)
     faces = sorted(skins(door), key=lambda face: -face.area)[:2]
     everything = {"minimum_mm": (-1e3,) * 3, "maximum_mm": (1e3,) * 3, "expected_count": 2}
     limits = {"gap_mm": 3, "gap_tolerance_mm": 0.5, "flush_tolerance_mm": 0.5}
     rule = SeamLine(faces_b=everything, depth_mm=depth, **limits)
     none = {"overlap_mm3": 0, "overlap_bounds": None}
-    return fit_kernel._read_line(faces, [body], [door], rule, none)
+    return fit_kernel._read_line(faces, body.solids(), [door], rule, none)
 
 
 @pytest.mark.parametrize(
@@ -839,12 +864,90 @@ def test_a_crease_at_any_angle_to_the_gap_is_no_flaw(bend, angle, rounds):
     assert line["flush_highest"]["value"] == pytest.approx(0, abs=0.01)
 
 
+@pytest.mark.parametrize(
+    "bend, angle, depth", [(4, 8, 5), (12, 15, 5), (12, 8, 0.4), (25, 15, 0.4)]
+)
+def test_a_slanted_crease_on_a_curved_skin_is_no_slope(bend, angle, depth):
+    """The way over the gap follows the crease, so it is up to 8 mm long for 1 mm over the gap."""
+    read = pair_with_a_crease(bend, angle, depth=depth, curve=1200)
+    places = [one for one in read["places"] if one["fault"] is None]
+    assert len(places) > 460
+    assert max(abs(one["slope_degrees"]) for one in places) < 0.5  # up to 7 degrees before
+    assert max(abs(one["flush_mm"]) for one in places) < 0.05
+
+
+@pytest.mark.parametrize("bend, angle, depth", [(4, 8, 5), (12, 20, 5), (4, 8, 0.4)])
+def test_what_lies_in_a_wider_gap_is_not_taken_for_the_skin(bend, angle, depth):
+    """A slanted way can end in a stretch where the gap is wider, above the frame or a floor."""
+    read = pair_with_a_crease(bend, angle, depth=depth, notch=(10, 60))
+    kinds = {fault["kind"]: fault for fault in read["line"]["faults"]}
+    assert kinds["no_skin"]["count"] < 20
+    assert "not_flush" not in kinds  # 22 mm before
+    assert {place["fault"] for place in read["places"]} <= {None, "no_skin", "no_neighbour"}
+
+
 @pytest.mark.parametrize("angle, pad", [(35, (-29, -10)), (45, (-29, -16)), (60, (-29, -22))])
 def test_a_step_of_the_body_beside_a_crease_is_found(angle, pad):
     """Every stretch of the body near the crease is compared, from some place of the door."""
     line = pair_with_a_crease(4, angle, pad=pad, depth=10)["line"]
     assert [fault["kind"] for fault in line["faults"]] == ["not_flush"]
     assert line["flush_highest"]["value"] == pytest.approx(1.5, abs=0.02)
+
+
+def pair_with_a_crease_along_the_gap(inside, bend, radius=0.0, on="door", low=0.0, turned=0.0):
+    """A flat door and body; one skin bends away from this far inside its edge on.
+
+    low: the whole door lies lower. turned: the body's skin rises by so many degrees from its edge.
+    """
+    from build123d import Axis, Box, Line, Plane, Pos, ThreePointArc, extrude, make_face
+
+    from ves.cad import fit_kernel
+
+    turn = math.radians(bend)
+    begin = 100 - inside if on == "door" else 103 + inside
+    way = -1 if on == "door" else 1
+
+    def round_at(angle):
+        return begin + way * radius * math.sin(angle), -radius * (1 - math.cos(angle))
+
+    end = round_at(turn) if radius else (begin, 0)
+    last = (way * 300, end[1] - abs(way * 300 - end[0]) * math.tan(turn))
+    skin = [Line(end, last), Line((-way * 300, 0), (begin, 0))]
+    if radius:
+        skin.append(ThreePointArc((begin, 0), round_at(turn / 2), end))
+    below = [(last[0], -200), (-way * 300, -200)]
+    skin += [Line(last, below[0]), Line(*below), Line(below[1], (-way * 300, 0))]
+    plate = extrude(Plane.YZ * make_face(skin), 150, both=True)
+    door = Pos(0, 0, -low) * (plate & Pos(0, 50, 0) * Box(200, 100, 600)).solid()
+    # The body stands beside this one edge only.
+    body = (plate & Pos(0, 153, 0) * Box(300, 100, 600)).solid()
+    body = body.rotate(Axis((0, 103, 0), (1, 0, 0)), turned)
+    top = [face for face in door.faces() if face.normal_at().Z > 0.8]
+    skins = {"minimum_mm": (-1e3,) * 3, "maximum_mm": (1e3,) * 3, "expected_count": len(top)}
+    rule = SeamLine(faces_b=skins, depth_mm=5, corners=4)
+    none = {"overlap_mm3": 0, "overlap_bounds": None}
+    read = fit_kernel._read_line(top, [body], [door], rule, none)["places"]
+    return [one for one in read if abs(one["at_mm"][0]) < 95 and one["at_mm"][1] > 99.9]
+
+
+@pytest.mark.parametrize(
+    "inside, bend, radius",
+    [(1, 20, 0), (3, 20, 0), (5, 30, 0), (3, -20, 0), (5, 20, 10), (7, 20, 0)],
+)
+@pytest.mark.parametrize("on", ["door", "body"])
+def test_a_crease_along_the_gap_is_no_step(inside, bend, radius, on):
+    """The skin was carried on over the gap from beyond the crease: up to 4.4 mm out of flush."""
+    for low in (0, 0.8):
+        read = pair_with_a_crease_along_the_gap(inside, bend, radius, on, low)
+        assert len(read) > 50 and not any(one["fault"] for one in read)
+        for one in read:
+            assert one["flush_mm"] == pytest.approx(low, abs=0.02)
+            assert one["slope_degrees"] == pytest.approx(0, abs=0.2)
+
+
+def test_a_slope_over_the_gap_beside_a_crease_is_still_read():
+    for one in pair_with_a_crease_along_the_gap(3, 20, turned=4):
+        assert one["slope_degrees"] == pytest.approx(4, abs=0.1)
 
 
 def test_the_way_over_the_gap_stays_between_two_creases():
@@ -916,6 +1019,66 @@ def test_a_round_that_cannot_be_read_is_reported():
     sharp = pair_with_a_crease(12, 90)
     assert sharp["line"]["round_mm"] == sharp["line"]["round_unread_mm"] == 0
     assert sharp["rounds"] == sharp["unread_rounds"] == []
+
+
+def test_a_scrap_does_not_stand_for_the_outline(monkeypatch):
+    from build123d import Pos, Sphere
+
+    from ves.cad import fit_kernel
+
+    # Beside the bump an edge of 0.4 mm is left, whose ends lie as close as other joints.
+    aside = 100 - 2 + math.sqrt(0.5) * (2 + 0.4 - 3)
+    bump, outline = Pos(1, aside, aside - 100) * Sphere(3), fit_kernel._outline
+    for order in (1, -1):
+        monkeypatch.setattr(fit_kernel, "_outline", lambda faces, o=order: outline(faces[::o]))
+        read = pair_with_a_crease(25, 60, 2, change=lambda door: (door + bump).solid())
+        assert read["line"]["length_mm"] == pytest.approx(937, abs=2)
+        assert read["line"]["faults"]
+        assert read["outline"]["share"] == pytest.approx(1, abs=1e-3)
+
+
+def test_the_share_of_the_outline_that_was_read():
+    from types import SimpleNamespace
+
+    from build123d import Box, Circle, Cylinder, Line, Pos
+
+    from ves.cad.fit_kernel import _outline
+
+    def top(solid):
+        return max(solid.faces(), key=lambda face: face.center().Z)
+
+    plate = top((Box(100, 100, 10) - Cylinder(5, 20)).solid())
+    assert _outline([plate])[2] == []  # An opening is no part of the outline.
+    loop, _, missing = _outline([plate, top(Pos(200, 0, 0) * Box(50, 50, 10))])
+    assert sum(edge.length for edge, *_ in loop) == pytest.approx(400)
+    assert sum(edge.length for edge in missing) == pytest.approx(200)
+    # Most of this one is open, and a scrap is closed.
+    lines = [Line((0, 0), (100, 0)), Line((100, 0), (100, 50)), *Circle(2).edges()]
+    with pytest.raises(CadError, match="150 mm of 163 mm stay open"):
+        _outline([SimpleNamespace(edges=lambda: lines)])
+
+
+def test_a_skin_in_two_pieces_is_not_measured_in_full():
+    """Only the longer outline is read. The other one must not pass as good."""
+    from build123d import Axis, Box
+
+    from ves.cad.fit_kernel import read_line
+
+    whole = Box(300, 200, 20)
+    door = (whole.fillet(2, whole.faces().sort_by(Axis.Z)[-1].edges()) - Box(4, 300, 60)).solids()
+    body = (Box(600, 500, 20) - Box(306, 206, 60)).solid()
+    skin = {"minimum_mm": (-200,) * 3, "maximum_mm": (200,) * 3, "facing": (0, 0, 1)}
+    skin["within_degrees"] = 30
+    limits = {"gap_mm": 3, "gap_tolerance_mm": 0.5, "corners": 4}
+    rule = SeamLine(faces_b={**skin, "expected_count": 2}, depth_mm=5, **limits)
+    read = read_line([body], list(door), rule)
+    assert read["outline"]["share"] == pytest.approx(0.5, abs=0.01)
+    unseen = [one for one in read["places"] if one["fault"] == "no_skin" and one["gap_mm"] is None]
+    assert sum(one["length_mm"] for one in unseen) == pytest.approx(read["line"]["length_mm"])
+    fault = next(one for one in read["line"]["faults"] if one["kind"] == "no_skin")
+    assert fault["count"] == len(unseen) < read["line"]["points"] == len(read["places"])
+    assert read["line"]["round_unread_mm"] >= read["line"]["length_mm"] * 0.99
+    LineMeasurement.model_validate(read["line"])
 
 
 def test_a_round_without_a_wall_or_missing_for_a_stretch_is_unread():
@@ -1351,3 +1514,29 @@ def test_a_crease_across_the_gap_is_no_flaw_but_a_dent_beside_it_is():
     found = measure_line(skin, [body[0]], [scooped], rule, none)
     assert {fault["kind"] for fault in found["faults"]} == {"dent", "uneven_round", "kink"}
     assert found["deepest_dent"]["value"] == pytest.approx(0.3, abs=0.05)
+
+
+@pytest.mark.parametrize("low", [0, 0.3])
+def test_a_face_that_ends_in_a_point_at_the_line_is_read(low):
+    """At the nose of a hood a strip of skin, 218 mm long, narrowed to nothing at its ends."""
+    from build123d import Box, Pos, Rot
+
+    from ves.cad import fit_kernel
+
+    # The crease leaves the edge of the door at y = 0, by 1.5 degrees. The skin falls beyond it.
+    falling = Rot(0, 0, 1.5) * Rot(0, 5, 0) * Pos(0, 0, -200) * Box(900, 900, 400)
+    flat = Pos(0, 0, -200) * Box(900, 900, 400)
+    door = (Pos(-100, 100, -10) * Box(200, 200, 40)) & falling & flat
+    body = Pos(0, 0, -low) * ((Pos(103, 100, -10) * Box(200, 260, 40)) & falling)
+    skins = [face for face in door.faces() if face.normal_at().Z > 0.9]
+    assert len(skins) == 2
+    everything = {"minimum_mm": (-1e3,) * 3, "maximum_mm": (1e3,) * 3, "expected_count": 2}
+    limits = {"gap_mm": 3, "gap_tolerance_mm": 0.5, "flush_tolerance_mm": 0.5}
+    rule = SeamLine(faces_b=everything, depth_mm=0.4, step_mm=1, **limits)
+    none = {"overlap_mm3": 0, "overlap_bounds": None}
+    places = fit_kernel._read_line(skins, body.solids(), door.solids(), rule, none)["places"]
+    beside = [p for p in places if abs(p["at_mm"][0]) < 0.1 and 0.2 < p["at_mm"][1] < 150]
+    assert len(beside) > 120
+    assert {place["fault"] for place in beside} == {None}  # the first few were no_skin
+    assert all(place["flush_mm"] == pytest.approx(-low, abs=0.02) for place in beside)
+    assert all(abs(place["slope_degrees"]) < 0.2 for place in beside)
