@@ -661,6 +661,55 @@ def test_line_cut_straight_through_a_leaning_skin_has_no_dent(lean):
 
 
 @pytest.mark.parametrize("lean", [0, 20, -35])
+def test_a_round_neither_hides_nor_adds_a_kink(lean):
+    """The bulging edge meets its corners at 1.56 degrees, on a leaning skin at a bit more."""
+    sharp, rounded = (
+        line_of(*leaning_door(lean, bow=1.5, rounds=size), step_mm=20) for size in (0, 2)
+    )
+    assert sharp.sharpest_kink.value > 1.5
+    assert rounded.sharpest_kink.value == pytest.approx(sharp.sharpest_kink.value, abs=0.2)
+    assert line_of(*leaning_door(lean, rounds=2), step_mm=20).sharpest_kink.value < 0.2
+
+
+@pytest.mark.parametrize("length, deep, high", [(8, 0.2, 1), (18, 1, 4.5), (190, 1, 3)])
+def test_a_flaw_in_the_edge_alone_is_found(length, deep, high):
+    """A scoop that ends above depth_mm: the wall is straight there, but everybody sees the edge."""
+    from build123d import Box, Cylinder, Pos
+
+    radius = (length**2 / 4 + deep**2) / 2 / deep
+    door = Box(300, 300, 15) - Pos(0, 150 - deep + radius, 7.5) * Cylinder(radius, 2 * high)
+    body = (Box(700, 700, 15) - Box(306, 306, 30)).solid()
+    line = line_of(body, door.solid(), corners=4)
+    assert kinds(line) & {"dent", "corners"}
+    if "dent" in kinds(line):
+        assert 0.75 * deep < line.deepest_dent.value < 1.01 * deep
+
+
+def test_a_kink_with_a_tight_curve_back_keeps_its_size():
+    from build123d import Face, Line, Pos, ThreePointArc, Wire, extrude
+
+    turn, radius = math.radians(6), 20
+
+    def shape(off):
+        def back(angle):
+            aside = math.sin(turn) - math.sin(angle)
+            return 20 - radius * aside, 100 + off - radius * (math.cos(angle) - math.cos(turn))
+
+        w = 100 + off
+        corners = [back(0), (-w, back(0)[1]), (-w, -w), (w, -w), (w, w), back(turn)]
+        edges = [Line(*ends) for ends in zip(corners, corners[1:], strict=False)]
+        edges.append(ThreePointArc(back(turn), back(turn / 2), back(0)))
+        return Pos(0, 0, -20) * extrude(Face(Wire(edges)), 40)
+
+    from build123d import Box
+
+    plate = Box(400, 400, 15)
+    line = line_of((plate - shape(3)).solid(), (plate & shape(0)).solid(), corners=4)
+    assert "kink" in kinds(line)
+    assert line.sharpest_kink.value == pytest.approx(6, abs=0.01)
+
+
+@pytest.mark.parametrize("lean", [0, 20, -35])
 def test_dent_in_a_line_is_found_however_the_skin_leans(lean):
     line = line_of(*leaning_door(lean, dent=0.2), step_mm=20)
     assert "dent" in kinds(line)
@@ -1011,7 +1060,7 @@ def creased_pair(dent=0.0):
 
 def test_a_crease_across_the_gap_is_no_flaw_but_a_dent_beside_it_is():
     """The rounds start further out where the skin leans, so their border bends at a crease."""
-    from ves.cad.fit_kernel import read_line
+    from ves.cad.fit_kernel import measure_line, read_line
     from ves.cad.kernel import evaluate
 
     def built(steps):
@@ -1036,3 +1085,14 @@ def test_a_crease_across_the_gap_is_no_flaw_but_a_dent_beside_it_is():
     assert [fault["kind"] for fault in dented["faults"]] == ["dent"]
     assert 0.1 < dented["deepest_dent"]["value"] < 0.4
     assert abs(dented["deepest_dent"]["at_mm"][2] - 566) < 10
+    # A scoop in the edge alone. It ends above the depth where the wall is read.
+    from build123d import Cylinder, Pos, Rot
+
+    scoop = Pos(120 - 2.3 + 40, 894, 640) * Rot(90, 0, 0) * Cylinder(40, 6)
+    scooped = (door[0] - scoop).solid()
+    skin = [face for face in scooped.faces() if face.normal_at().Y > 0.85]
+    skin = sorted(skin, key=lambda face: face.area)[-5:]
+    none = {"overlap_mm3": 0, "overlap_bounds": None}
+    found = measure_line(skin, [body[0]], [scooped], rule, none)
+    assert {fault["kind"] for fault in found["faults"]} == {"dent", "kink"}
+    assert found["deepest_dent"]["value"] == pytest.approx(0.3, abs=0.05)
