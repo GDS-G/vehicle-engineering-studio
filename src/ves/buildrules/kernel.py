@@ -8,10 +8,10 @@ import math
 import time
 from pathlib import Path
 
-from ves.generators.measure import SLACK_MM, _box, _boxes_apart, work
+from ves.generators.measure import SLACK_MM, _boxes_apart, work
 
 from .lines import ALIKE, WIDE, Inside, Look, said, second_look_with, why_not
-from .near import both_views, surfaces_apart
+from .near import both_views, box_of, surfaces_apart
 from .report import MOST_PARTS, NEAR_MM
 from .subject import STEP_FILES
 
@@ -20,6 +20,11 @@ TOUCH_MM = 0.05  # Parts this near touch.
 BESIDE = 0.05  # Lines this far beside one that met nothing have to meet nothing either.
 LONGEST = 20_000  # Lines for one place. Beyond that they stand further apart, and it says so.
 FAR = 1e5
+
+
+def _box(shape) -> list[tuple[float, float]]:
+    """A box that surely holds the shape. The tight one of the kernel at times cuts off a bump."""
+    return [(float(low), float(high)) for low, high in zip(*box_of(shape), strict=True)]
 
 
 class Parts:
@@ -190,6 +195,13 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
             flush=True,
         )
         open_place = {"status": "not_checked", "parts": [a, b], "reason": look.doubt}
+        if volume > limit >= seen and (at := _wrongly_whole(parts, a, b, shared, solids)):
+            reason = (
+                "The kernel says that a whole solid of one part lies in the other, but neither "
+            )
+            reason += "lines through both nor its corners confirm that"
+            found.append(open_place | {"reason": reason, "at_mm": at})
+            continue
         how = None
         differ = abs(volume - seen) > (ALIKE + look.rough) * max(volume, seen)
         more = sum(p[0] > limit for p in by_lines) > len(shared)  # The kernel lost a place.
@@ -229,7 +241,8 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
         reason += f"{apart} of them do not touch"
         if unseen:
             reason += f". An overlap less than {math.ceil(unseen * 10) / 10:g} mm deep or less "
-            reason += f"than {WIDE:g} mm wide can be missed"
+            reason += f"than {WIDE:g} mm wide can be missed, and a bump of a surface between the "
+            reason += "places where its distance from the triangles was measured"
         if denied > limit:
             reason += f". Lines find up to {denied:.0f} mm3 between two parts, within the error of "
             reason += "their triangles; the solids deny it"
@@ -237,6 +250,22 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
             {"status": "met", "reason": reason, "value": most, "unit": "mm3", "limit": limit}
         )
     return found
+
+
+def _wrongly_whole(parts: Parts, a: str, b: str, shared, solids):
+    """The place, if the kernel names a whole solid of one part, but not all its corners are inside.
+
+    That happens with free surfaces: a small plate with one corner in a bump came back in whole.
+    """
+    for one, other in ((a, b), (b, a)):
+        for solid in solids[one]:
+            at = next(
+                (at for v, at in shared if abs(v - solid.volume) <= 1e-3 * solid.volume), None
+            )
+            corners = [tuple(c) for c in solid.vertices()]
+            if at and corners and not all(parts.holds(other, c) for c in corners):
+                return at
+    return None
 
 
 def second_look(parts: Parts, a: str, b: str, limit: float) -> Look:

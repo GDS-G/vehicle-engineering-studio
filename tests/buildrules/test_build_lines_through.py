@@ -400,3 +400,33 @@ def test_a_surface_with_a_gap_is_named_as_the_reason(blind, monkeypatch):
     monkeypatch.setattr(lines, "shared", lambda *two: real(*two)._replace(lost=0.04))
     found = check(Box(50, 50, 50), Pos(50, 0, 0) * Box(50, 50, 50))[0]
     assert found["status"] == "not_checked" and "has a gap" in found["reason"]
+
+
+def test_a_whole_part_that_only_the_kernel_puts_in_the_other_is_left_open(monkeypatch):
+    from build123d import Box, Pos
+
+    block, plate = Box(50, 50, 50).solid(), (Pos(0, 0, 30.5) * Box(20, 10, 11)).solid()
+    beside = (Pos(0, 0, 30.5) * Box(20, 10, 11)).solid()  # It stands on the block.
+    real, whole = kernel.shared_pieces, [(20 * 10 * 11, (0, 0, 30.5))]
+    monkeypatch.setattr(kernel, "shared_pieces", lambda *_: whole)
+    found = check(block, beside)[0]
+    assert found["status"] == "not_checked" and "whole solid" in found["reason"]
+    assert found["at_mm"] == (0, 0, 30.5)
+    monkeypatch.setattr(kernel, "shared_pieces", real)
+    assert check(block, plate)[0]["status"] == "met"
+    for wide in (20, 1.2):  # Really inside. The second is thin for the lines.
+        inside = (Pos(0.2, 0.2, 0.2) * Box(wide, wide, 11)).solid()
+        assert check(block, inside)[0]["status"] == "not_met"
+
+
+def test_a_bump_that_the_tight_box_cuts_off_does_not_skip_the_pair():
+    """The tight box of the kernel ends far below the bump, so the parts looked far apart."""
+    from build123d import Box, Pos, Solid, Vector
+    from test_build_near import uneven_skin
+
+    skin = uneven_skin(3.3, 12, 2)
+    body = Solid.extrude(skin, Vector(0, 0, -20))
+    top = max(skin.position_at(0.5 + i / 9000, 0.5 + i / 9000).Z for i in range(900))
+    assert _box(body)[2][1] >= top > body.bounding_box().max.Z + 1
+    plate = (Pos(159, 159, top - 5 + 5) * Box(20, 20, 10)).solid()
+    assert check(body, plate)[0]["status"] != "met"

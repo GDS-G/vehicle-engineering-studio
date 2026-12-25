@@ -130,11 +130,12 @@ def _dots(middle):
 
 
 def _width(face) -> float:
-    box = _box_of(face)
+    box = box_of(face)
     return float(((box[1] - box[0]) ** 2).sum() ** 0.5)
 
 
-def _box_of(face):
+def box_of(face):
+    """The corners of a box that surely holds it, because it follows the poles of free surfaces."""
     import numpy
     from OCP.Bnd import Bnd_Box
     from OCP.BRepBndLib import BRepBndLib
@@ -276,7 +277,7 @@ def _balls_around(face, sheet=None, tris=None):
     made = surface and _balls_on(surface, sheet, tris)
     if made:
         return made
-    low, high = _box_of(face)
+    low, high = box_of(face)
     return (low + high)[None] / 2, numpy.linalg.norm(high - low)[None] / 2, None
 
 
