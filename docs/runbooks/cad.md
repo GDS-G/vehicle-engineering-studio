@@ -595,7 +595,7 @@ counts the sharp corners of the design, and `inward_bends` its rounded bends to 
   place along the outline with its gap, flush, slope across the seam or fault, and all kinks, dents and bends with place, length and turn.
 - **A crease that crosses the gap at a slant** is followed when flush and slope are read next to it. Straight across, the reading would end
   beyond the crease: up to 5 mm out of flush on a perfect pair. With this, the invented door above is flush within 0.002 mm.
-- **Walls with a draft** are read right if the draft is the same all round. On a skin that leans 35 degrees or more, rounds of 5 mm can still show a false dent of about 0.1 mm.
+- **Walls with a draft** are read right if the draft is the same all round. With a draft on some walls only, a skin that leans 20 degrees can show a false dent of 0.06 mm with rounds of 2 mm and 0.12 mm with 5 mm. With one draft, only a lean of 35 degrees or more with rounds of 5 mm does, about 0.1 mm.
 - **A flaw inside a round is not seen.** The line is the border of the skin, where the round starts. A scoop of 0.5 mm in a round of 2 mm changes neither that border nor the wall at `depth_mm`.
 - **Limits:** a wave on a tight curve that only weakens the bend, and never turns it round, is not a dent; if the other side has
   no such wave, the gap shows it. Only B's outline is checked for smoothness: swap the parts for the other side. A burr
