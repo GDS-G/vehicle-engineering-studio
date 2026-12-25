@@ -1,0 +1,42 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "Along a door gap, three false warnings are gone: a perfect pair up to 5 mm out of flush next to a slanted crease, an outline that ran along such a crease (K241-4), and a small dent on walls with a draft under a leaning skin (K241-3).",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad/test_cad_fit.py tests/buildrules tests/test_coordination.py (Linux)",
+      "evidence": "222 passed; the three new ones fail on the version before"
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "uv run pytest (whole suite), and Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "On a skin that leans 35 degrees or more, rounds of 5 mm can still show a false dent of about 0.1 mm.",
+    "Walls whose draft changes along the line are read as before, some mm further along.",
+    "A flaw that stays inside a round is not seen, as before."
+  ],
+  "next_action": "VES_Foundation_Review: review. VES_CAD_Kernel: rounded crease edges wait for the contract file.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "d1acdf7a-9bdd-467a-90e7-6674fb9e416c",
+  "timestamp_utc": "2026-12-25T06:29:07.803590+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "ca0e9e49ec130d6377c902631d33af8c45e8ef53",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
