@@ -11,6 +11,9 @@ BESIDE = 2.0  # Two places lie together up to this many times the distance betwe
 SURE = 10.0  # With so many places on an area, chance leaves fewer than PATCH once in 350 times.
 ENOUGH = 200  # Wrong places after which a part is certainly wrong and nobody needs more.
 OPEN = 0.01  # Share of the places that can stay without an answer.
+SQUARE = 15.0  # Degrees. Sheet whose faces lean more ends in an edge within 4 mm of here.
+CLOSE, STEP = 10.0, 2.5  # How far round a single thin place to look again, and how closely.
+AGAIN = 50  # So many single places are looked at again, the thinnest first.
 TURNS, SLANT = 16, math.sqrt(0.5)  # Slanted lines all round, at 45 degrees.
 
 
@@ -21,6 +24,10 @@ def thicknesses(hits, tris, wanted: float, tolerance: float, thicker: bool = Fal
     the metal. That is the width of the sheet on its rim, and the height of a wall at a corner, so
     places that are too thick are also measured on slanted lines all round, as deep as these reach.
     Those come out too small beside an edge, so they show only what is too thick.
+
+    A line that comes out through a slanted rim cuts off a corner. That is no thin sheet, so such
+    places are left out and counted. Around a single thin place more lines are measured, because
+    a narrow strip has room for one only.
     """
     import numpy
 
@@ -37,6 +44,31 @@ def thicknesses(hits, tris, wanted: float, tolerance: float, thicker: bool = Fal
         found.append({"status": "not_checked", "reason": reason})
     if unknown == len(points):
         return found
+
+    def thinnest(limit) -> list[dict]:
+        thin = numpy.flatnonzero(thick < limit - 1e-9)
+        rim = [i for i in thin if not metal.square(tris, points[i], normals[i], own[i])]
+        least = thick.copy()
+        least[rim] = math.nan
+        one = judged(least, limit, -1, len(points) - unknown - len(rim))
+        single = numpy.flatnonzero(least < limit - 1e-9)
+        if one["status"] == "not_met":
+            single = single[least[single] < one["value"] - 1e-9]
+        for i in single[least[single].argsort()][:AGAIN]:
+            near = metal.around(tris, points[i], normals[i], limit - 1e-9)
+            if near is not None and (one["status"] != "not_met" or near[0] < one["value"]):
+                reason = f"A narrow place is thinner than {limit:g} mm"
+                if one["status"] == "not_met":  # There is more of it than this place.
+                    reason = one["reason"]
+                here = {"value": near[0], "at_mm": near[1], "reason": reason}
+                one = common | {"limit": limit, "worse": "lower", "status": "not_met"} | here
+                break
+        if rim:
+            text = f"Places left out at a slanted rim: {len(rim)}"
+            one["reason"] += f". {text}"
+            if len(rim) > OPEN * len(points):
+                return [{"status": "not_checked", "reason": f"{text}, too many to be sure"}, one]
+        return [one]
 
     def judged(values, limit, way, looked) -> dict:
         """The worst place of those that lie together, or the worst that is right."""
@@ -74,8 +106,8 @@ def thicknesses(hits, tris, wanted: float, tolerance: float, thicker: bool = Fal
         return same | {"status": status, "value": value, "at_mm": at, "reason": reason}
 
     if thicker:
-        return [*found, judged(thick, wanted + tolerance, -1, len(points) - unknown)]
-    found.append(judged(thick, wanted - tolerance, -1, len(points) - unknown))
+        return [*found, *thinnest(wanted + tolerance)]
+    found += thinnest(wanted - tolerance)
     # In a mixed order, so that a part that is too thick everywhere is known after a few.
     high, over = wanted + tolerance, 0
     asked = numpy.flatnonzero(thick > high + 1e-9)
@@ -143,6 +175,54 @@ class _Metal:
             return None  # The line ran along a face or exactly through an edge.
         pairs = list(zip(ends[::2], ends[1::2], strict=True))
         return min(pairs, key=lambda e: max(e[0], -e[1]), default=None)
+
+    def square(self, tris, point, way, ends) -> bool:
+        """Whether the line runs square through the surface at both ends of the metal."""
+        import numpy
+
+        a, b, c = tris[:, 0], tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]
+        across = numpy.cross(way, c)
+        size = numpy.einsum("ij,ij->i", b, across)
+        start = point - a
+        turned = numpy.cross(start, b)
+        with numpy.errstate(divide="ignore", invalid="ignore"):
+            s = numpy.einsum("ij,ij->i", start, across) / size
+            t = turned @ way / size
+            far = numpy.einsum("ij,ij->i", c, turned) / size
+            met = (abs(size) > 1e-12) & (s >= -1e-6) & (t >= -1e-6) & (s + t <= 1 + 1e-6)
+        met = numpy.flatnonzero(met)
+        if not len(met):
+            return True  # Nothing says that it is a rim, so the place counts.
+        for end in ends:
+            one = met[abs(far[met] - end).argmin()]
+            normal = numpy.cross(b[one], c[one])
+            if abs(normal @ way) < math.cos(math.radians(SQUARE)) * numpy.linalg.norm(normal):
+                return False
+        return True
+
+    def around(self, tris, point, normal, limit: float):
+        """The least that PATCH places near this one share, if they are all under the limit."""
+        import numpy
+
+        first = numpy.cross(normal, numpy.eye(3)[abs(normal).argmin()])
+        first /= numpy.linalg.norm(first)
+        second = numpy.cross(normal, first)
+        steps, thin, at = numpy.arange(-CLOSE, CLOSE + STEP / 2, STEP), [], []
+        for u in steps:
+            for v in steps:
+                spot = point + u * first + v * second
+                ends = self(spot, normal)
+                # Beside the sheet the line meets other metal, or none.
+                if ends is None or min(map(abs, ends)) > 1 or ends[1] - ends[0] >= limit:
+                    continue
+                if self.square(tris, spot, normal, ends):
+                    thin.append(ends[1] - ends[0])
+                    at.append(spot + normal * ends[1])
+        order = numpy.argsort(thin)
+        for count in range(PATCH, len(order) + 1):
+            if _together(numpy.array(at)[order[:count]], BESIDE * STEP).any():
+                return float(thin[order[count - 1]]), tuple(map(float, at[order[count - 1]]))
+        return None
 
     def slanted(self, point, normal, own, wanted: float, enough: float) -> float:
         """The least depth on slanted lines all round. Below `enough` it need not be exact."""

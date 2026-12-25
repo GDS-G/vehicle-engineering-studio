@@ -1287,8 +1287,8 @@ def no_hollow(parts: Parts, names: list[str], check: dict, ridges) -> list[dict]
         hollow.add(one.part)
     for name, there in inside.items():
         reason = f"Places that lie very deep, or where most ways out are blocked: {len(there)}, "
-        reason += f"the deepest with {there[0].depth:.0f} mm here. It can be an opening through "
-        reason += "which the inside shows, or a deep fold. Look at it"
+        reason += "the deepest one here. It can be an opening through which the inside shows, or a "
+        reason += "deep fold. Look at it"
         common = {"status": "not_checked", "parts": [name], "reason": reason}
         found.append(common | {"at_mm": there[0].at})
         hollow.add(name)

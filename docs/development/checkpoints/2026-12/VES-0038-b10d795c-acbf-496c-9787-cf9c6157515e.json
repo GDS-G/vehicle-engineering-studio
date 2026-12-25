@@ -1,0 +1,47 @@
+{
+  "task_id": "VES-0038",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "S4: a line that comes out through a slanted rim cuts off a corner and is no thin sheet. Such places are left out and counted; more than one percent of them is not_checked. A single thin place is looked at again within 10 mm, so a narrow thin strip is found. S10 no longer names a depth where one looks right through the vehicle. Cause: a false 0.56 mm on a door of an invented hatchback.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md",
+    "docs/vehicle-build-rules.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/buildrules tests/test_rule_job.py tests/test_rule_store.py tests/test_vehicle_job.py tests/generators/test_measure.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "396 passed on Linux, five of them new; those five fail on the code before"
+    },
+    {
+      "command": "ruff check, ruff format --check, tools/check_contracts.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "no difference"
+    }
+  ],
+  "risks": [
+    "A thin strip on which no place fell at all is still missed; the result says how large an area that can be.",
+    "The whole Python suite was not run locally; CI does."
+  ],
+  "next_action": "Independent review by VES_Foundation_Review, then merge by VES_Integration. Next rule: S8.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "b10d795c-acbf-496c-9787-cf9c6157515e",
+  "timestamp_utc": "2026-12-25T22:52:02.551561+00:00",
+  "branch": "claude/generators/ves-0038-build-rules",
+  "source_sha": "770bb5428e319b75b8e24f77e262b56570b7aecd",
+  "base_sha": "6b97aa2d597e87db132da9e4eed1c5c92e2ca82e",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/adr/012-build-rules.md",
+    "src/ves/buildrules/kernel.py",
+    "src/ves/buildrules/thickness.py",
+    "tests/buildrules/test_build_thickness.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
