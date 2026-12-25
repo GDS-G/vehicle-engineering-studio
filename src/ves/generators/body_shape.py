@@ -39,12 +39,13 @@ SWELL = {
     "shoulder_band": 0.07,
     "side_glass_band": 0.03,
 }
+PANEL_GAP_MM = 3.0  # Between two parts, measured along the skin.
 WALL = 30.0  # The floor structure must fit inside it, so both generators use this value.
 # A loft through few, evenly spaced sections stays closest to the lines; many make it wobble.
 SPACING = 300.0
 LONGEST = 2400.0  # Nine sections cannot hold the lines of a longer loft closely enough.
 OVERRUN = 25.0  # The lofts reach past the ends, so that the rounded end surface cuts them whole.
-SHAPE = "No drawing has been traced yet; a plain proportion is used"
+SHAPE = "No drawing shows it; a plain proportion is used"
 DESIGN = "Generator design value; no blueprint field covers it"
 
 
@@ -74,8 +75,31 @@ class BodyShape:
     )  # On the skin.
     accents: dict[str, list[tuple[float, float, float]]] = field(default_factory=dict)  # Crests.
     cuts: list[Cut] = field(default_factory=list)  # Traced openings.
+    joined: dict[tuple[str, str], float] = field(default_factory=dict)
     room: dict[str, float] = field(default_factory=dict)  # From their middle to their edge.
     uneven: dict[str, float] = field(default_factory=dict)  # Openings traced across the centre.
+    halves: dict[str, float] = field(default_factory=dict)  # Where a half ends beside the centre.
+    # Openings drawn in two views: the largest distance between both edges, and where that is.
+    apart: dict[str, tuple[float, tuple[float, float, float]]] = field(default_factory=dict)
+    # Openings in the tail that were joined to one from above: its name, the width of the bar left
+    # out, how much wider the opening in the tail is on each side, and where.
+    bars: dict[str, tuple[str, float, float, tuple[float, float, float]]] = field(
+        default_factory=dict
+    )
+    # Height and slopes of the built skin at places of the panel lines, once somebody looked.
+    relief: dict[str, tuple[float, float, float]] = field(default_factory=dict)
+    seams: list = field(default_factory=list)  # Panels that are parts of their own.
+    closed_by: dict[str, str] = field(default_factory=dict)  # Opening to the panel that counts.
+    twice: dict[str, tuple] = field(default_factory=dict)  # Unused line to the one used, itself.
+    overlap: dict[tuple[str, str], tuple] = field(default_factory=dict)  # Depth and place.
+    unusable: list = field(default_factory=list)  # Panel lines that nothing can be cut along.
+    narrow: dict[tuple[str, str], float] = field(default_factory=dict)  # Skin between two panels.
+    added: list = field(default_factory=list)  # Pieces of skin that are welded to the body.
+    arches: dict[str, tuple[float, float, float]] = field(default_factory=dict)  # x, z, radius.
+    inside: dict[str, tuple[float, float, float]] = field(
+        default_factory=dict
+    )  # Places on floor and wheel housings that an opening from above must leave alone.
+    floors: list[Curve] = field(default_factory=list)  # Upper side of the body's own floor.
     traced: Traced | None = None  # Set when a side outline shapes the body.
 
     def at(self, name: str, x: float) -> tuple[float, float]:
@@ -166,8 +190,8 @@ def shape(inputs: Inputs) -> BodyShape:
             foot = (end_x - inputs.assume("cab_back_slope", 130.0, SHAPE), hinge_z)
         else:
             foot = (
-                inputs.assume("backlight_foot_x", end_x + 0.5 * (hinge_x - end_x), SHAPE),
-                inputs.assume("backlight_foot_z", hinge_z + 25, SHAPE),
+                inputs.get("backlight_base.x", end_x + 0.5 * (hinge_x - end_x), SHAPE),
+                inputs.get("backlight_base.z", hinge_z + 25, SHAPE),
             )
         top += [(end_x, end_z, True), (*foot, True), (hinge_x, hinge_z, False)]
         tail_z = hinge_z if bp.body_type == "pickup" else hinge_z - 25

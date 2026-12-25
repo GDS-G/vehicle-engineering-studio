@@ -1,0 +1,61 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "crease_line now counts its depth from the skin at each place, so the hollow follows a skin that turns away or is hollow itself. Before, a trial by the lead on the pilot body refused two of four lines. Straight walls remain as a later try where the crease crosses a line at which the skin bends; report.json then says follows_skin false. A wrong reading of a ray beside an edge is measured a second time as a distance. claude/cad/parent is merged in. contracts/foundation-v1.json is not regenerated, by agreement: it waits for PR 177.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad/test_cad_operations.py -k crease (Linux)",
+      "evidence": "11 passed"
+    },
+    {
+      "result": "fail",
+      "exit_code": 1,
+      "command": "uv run python tools/check_contracts.py",
+      "evidence": "Contract drift, expected until the snapshot is regenerated."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "uv run pytest tests (Linux, whole suite)",
+      "evidence": "Started after this record."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local: random creases on five invented skins",
+      "evidence": "240 of 240 passed all checks. 63 of 63 across or along seams at 0 to 10 degrees passed with the version before the second measurement."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "Windows",
+      "evidence": "Not run; no pull request yet."
+    }
+  ],
+  "risks": [
+    "Where the crease crosses a line at which the skin bends it can be up to a quarter deeper than stated; the report gives the depth.",
+    "Crossing a line of 23 degrees or more is refused.",
+    "Rounding the edge at the line afterwards has not been tried.",
+    "All skins tried with this version are invented."
+  ],
+  "next_action": "Whole suite; the lead tries the two refused lines again; after PR 177 merges and the contract file is moved to VES-0022, regenerate it and open the pull request.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "d9e0363d-3e73-4686-bcd9-d42ca6f8c7ea",
+  "timestamp_utc": "2026-12-24T11:26:36.709281+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "685cac6d379cb4eebcebdaa4facd4cdaf77622cd",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

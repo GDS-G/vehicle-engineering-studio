@@ -28,7 +28,24 @@ ADR-006 under "Compatibility". Its schema 1.0 and 1.1 rules still hold.
   failure retryable.
 - Cancel wins until the success transaction commits.
 - Output files become digest-addressed artifacts. Failed attempts keep their request, log and
-  partial output under `jobs/<job>/<attempt>/`. Successful and cancelled attempts are removed.
+  partial output under `jobs/<job>/<attempt>/`. The successful attempt is removed. A cancelled job
+  keeps nothing, not even its earlier failed attempts.
+  If a folder cannot be deleted, for example because another program holds a file open on Windows, the
+  runner tries again for a few seconds, says so in its output and leaves the note
+  `jobs/<job>/<attempt>.remove`. Each start of a runner deletes the noted folders,
+  everything of cancelled jobs, and finished attempts of jobs that succeeded. It only looks into the
+  folders of jobs that are in the store.
+- The folders of failed attempts can hold a copy of a person's model, and they never go by themselves.
+  `GET /v1/kept-files` lists them for all projects, one entry per ended job, and
+  `DELETE /v1/jobs/{job_id}/kept-files` deletes those of one job. The job stays in the history. A job that
+  is queued or running is neither listed nor deleted. "All" is one delete for each listed job, so nothing
+  goes that the person has not seen. What another program holds open stays listed as `delete_pending`
+  until the next start. If even the note for that cannot be written, the answer is the error
+  `files_in_use`. A damaged job record hides no other job: what cannot be read in it is null, and its
+  files can still be deleted. MCP can list but not delete: that is for a person.
+- Deleting only takes folders at `jobs/<job>/<attempt>/` of a job in the store and never follows a link.
+  If someone replaces `jobs` or a folder in it with a link, VES neither lists nor deletes what is there,
+  not even for a cancelled job.
 
 ### Adding a job type
 
@@ -135,7 +152,7 @@ so that one part ID and revision can mean only one recipe. See docs/runbooks/cad
 
 `GET /v1/jobs/{job_id}/artifacts/{name}` returns one output file of a job, with the same bearer token as
 every other route. `name` is only compared with the files in the job record, so a request can never give
-a path. The whole file is read and checked against its digest and the 16 MiB limit before the first byte
+a path. The whole file is read and checked against its digest and the 64 MiB limit before the first byte
 is sent.
 
 The file is then sent in blocks of 64 KiB, so a slow or stalled download does not hold all of it in
@@ -186,9 +203,14 @@ no time limit. On Windows an open file cannot be deleted.
   Isolation protects the service from crashes. It is not a security sandbox.
 - Workers receive only the environment variables listed in `PASSED_ENVIRONMENT`. A job type that needs
   another one must add it there. Files the OS user can read are still readable.
-- Output is limited to 64 files of 16 MiB each, directly in the output directory.
+- Output is limited to 64 files, directly in the output directory. Each may have 16 MiB, or what the job type
+  allows with `JobType.artifact_bytes`, 64 MiB at most. Download, backup and restore accept files up to
+  64 MiB. Builds from before VES-0036 refuse files over 16 MiB, also in a backup.
+- A request without `timeout_s` gets the time limit of its job type, `JobType.timeout_s`, 120 s by default.
+- `ves capabilities` shows both limits for each job type, and in `missing` why a type is not available.
 - A killed process or a crash of the operating system during a backup can leave `.backup-*` files,
   which are safe to delete.
 - Leases use the wall clock. A large clock change can cause an extra attempt, but not a second
   result.
-- Failed attempt directories, old jobs and unreferenced artifacts are not cleaned up.
+- Old jobs and unreferenced artifacts are not cleaned up. Files of failed attempts go only when a
+  person deletes them.

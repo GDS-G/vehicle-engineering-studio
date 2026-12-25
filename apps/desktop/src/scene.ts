@@ -5,7 +5,7 @@ import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import type { AssemblyData, Instance } from './api';
-import { PLANES, raise, toPlane, type Drawing, type FixedView, type Point } from './drawing';
+import { PLANES, raise, toPlane, type Drawing, type FixedView, type Frame, type Point } from './drawing';
 import { SHARP, shapeOf, type Shape, type Shapes } from './exported';
 import { localMatrix, partOf, worldMatrices, type Vec3 } from './model';
 
@@ -27,6 +27,8 @@ export type SceneState = {
   /** A picture for the current fixed view. While it is shown, the view cannot rotate. */
   drawing?: { view: FixedView; sheet: Drawing; marking: boolean };
   outline?: TracedLine;
+  /** A place to look at, by its lowest and its highest corner. */
+  spot?: number[];
 };
 /** An outline in a fixed view. All points are millimetres right and up in that view. */
 export type TracedLine = {
@@ -36,8 +38,10 @@ export type TracedLine = {
   /** The line is finished, so a press beside it adds nothing. */
   done: boolean;
   line: Point[];
-  /** The other half of a plan outline. It is only shown. */
+  /** The other half of the line. It is only shown. */
   mirror: Point[];
+  /** Other lines in the same plane. They are only shown. */
+  others: Point[][];
   /** Where the line crosses itself, or two points coincide. */
   wrong?: Point;
   /** Places where a point is missing. */
@@ -58,6 +62,8 @@ const EDGE = 0x3b4246;
 const MARK = 0xa3123f;
 const TRACE = 0x6b2fb3;
 const DOUBT = 0xd99000;
+/** As in the pictures beside a concern. */
+const SPOT = 0xb36b00;
 const WRONG = 0xb3261e;
 /** How near a press must be to a point or line of the outline, in screen pixels. */
 const REACH = 9;
@@ -318,7 +324,15 @@ export class StudioScene {
         box.expandByPoint(new THREE.Vector3(...raise(view, toPlane(sheet, corner as Point))));
       }
     }
-    if (box.isEmpty()) return;
+    if (!box.isEmpty()) this.frame(box);
+  }
+
+  /** Frame a place, given by two corners. */
+  show(corners: number[]) {
+    this.frame(new THREE.Box3().setFromArray(corners).expandByScalar(150));
+  }
+
+  private frame(box: THREE.Box3) {
     const center = box.getCenter(new THREE.Vector3());
     const half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
     const direction = this.camera.position.clone().sub(this.controls.target).normalize();
@@ -600,7 +614,7 @@ export class StudioScene {
     this.free(this.overlay);
     this.overlay.clear();
     this.letters = [];
-    const { assembly, selectedId, moved, points, drawing } = this.state!;
+    const { assembly, selectedId, moved, points, drawing, spot, explode } = this.state!;
     const outline = (solid: Solid, matrix: THREE.Matrix4, color: number, dashed: boolean) => {
       const line = this.fat(
         Array.from(solid.edges.geometry.getAttribute('position').array),
@@ -622,6 +636,15 @@ export class StudioScene {
       this.overlay.add(mark);
     };
 
+    if (spot && !explode) {
+      const box = new THREE.Box3().setFromArray(spot);
+      const size = box.getSize(new THREE.Vector3());
+      const edges = new THREE.EdgesGeometry(new THREE.BoxGeometry(...size.toArray()));
+      const { x, y, z } = box.getCenter(new THREE.Vector3());
+      edges.translate(x, y, z);
+      this.overlay.add(this.fat(Array.from(edges.getAttribute('position').array), SPOT, 2));
+      edges.dispose();
+    }
     const ghost = moved && this.solids.get(moved.id);
     if (moved && ghost) {
       const saved = worldMatrices(assembly.instances).get(moved.id)!;
@@ -673,9 +696,9 @@ export class StudioScene {
   }
 
   /** The traced outline. Corners are square, smooth points are round. */
-  private trace({ view, points, corners, line, mirror, wrong, doubts, selected }: TracedLine) {
+  private trace({ view, points, corners, line, mirror, others, wrong, doubts, selected }: TracedLine) {
     const place = (p: Point) => new THREE.Vector3(...raise(view, p));
-    for (const [flat, width] of [[mirror, 1], [line, 2]] as const) {
+    for (const [flat, width] of [...[...others, mirror].map((each) => [each, 1] as const), [line, 2] as const]) {
       const path = flat.map((p) => raise(view, p));
       if (path.length > 1) this.overlay.add(this.fat(path.slice(1).flatMap((p, i) => [...path[i], ...p]), TRACE, width));
     }
@@ -796,6 +819,36 @@ export class StudioScene {
     // Remove the explode offset, so distances are always those of the assembled vehicle.
     const assembled = point.clone().sub(offset).toArray() as Vec3;
     return { instanceId: found.id, point: assembled, snapped: nearest < 12 };
+  }
+
+  /** Draw a part of a fixed view into another canvas: all parts as assembled, and nothing else. */
+  picture(view: FixedView, { low, high }: Frame, into: HTMLCanvasElement) {
+    const [wide, tall] = [high[0] - low[0], high[1] - low[1]];
+    const camera = new THREE.OrthographicCamera(-wide / 2, wide / 2, tall / 2, -tall / 2, -50_000, 50_000);
+    camera.up.set(0, 0, 1);
+    camera.position.set(...raise(view, [(low[0] + high[0]) / 2, (low[1] + high[1]) / 2]));
+    camera.lookAt(camera.position.clone().sub(new THREE.Vector3(...DIRECTION[view])));
+    const parts = new Set<THREE.Object3D>([...this.solids.values()].map(({ mesh }) => mesh));
+    const others = this.scene.children.filter((o) => o.visible && !parts.has(o) && !(o as THREE.Light).isLight);
+    for (const other of others) other.visible = false;
+    for (const { mesh, offset } of this.solids.values()) {
+      const at = new THREE.Vector3().setFromMatrixPosition(mesh.matrix).sub(offset);
+      mesh.matrix.setPosition(at);
+      mesh.updateMatrixWorld(true);
+      mesh.visible = true;
+    }
+    // The window's own canvas is borrowed and drawn again before the browser can show it.
+    try {
+      this.renderer.setSize(into.width, into.height, false);
+      this.renderer.clear();
+      this.renderer.render(this.scene, camera);
+      into.getContext('2d')!.drawImage(this.canvas, 0, 0, into.width, into.height);
+    } finally {
+      for (const other of others) other.visible = true;
+      this.place();
+      this.renderer.setSize(this.size.width, this.size.height, false);
+      this.render();
+    }
   }
 
   private render() {

@@ -8,7 +8,7 @@ import pytest
 from ves.cad.worker import run_recipe
 from ves.generators.blueprint import Blueprint, load_blueprint
 from ves.generators.build import _frame_checks, _request, build, plan
-from ves.generators.measure import measure
+from ves.generators.measure import _mesh_points, _mirror_error, measure
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures/generators"
 pytestmark = [
@@ -20,29 +20,36 @@ pytestmark = [
 
 
 # One of each construction; the body types share their code and are planned in test_plan.py.
-@pytest.mark.parametrize("name", ["unibody-sedan", "ladder-pickup", "traced-doors"])
-def test_frame_and_body_match_the_blueprint_and_clear_each_other(name, tmp_path, car_with_doors):
-    if name == "traced-doors":
-        blueprint = Blueprint.model_validate(car_with_doors)
+@pytest.mark.parametrize("name", ["unibody-sedan", "ladder-pickup", "traced-sedan", "open-bays"])
+def test_frame_and_body_match_the_blueprint_and_clear_each_other(name, tmp_path, open_car):
+    if name == "open-bays":
+        blueprint = Blueprint.model_validate(open_car)
     else:
         blueprint = load_blueprint(FIXTURES / f"invented-{name}.json")
     report = build(blueprint, tmp_path / "out")
-    assert {k: v["result"] for k, v in report["build"].items()} == {"frame": "pass", "body": "pass"}
+    # One opening for rear window and trunk leaves no skin between them, so the bar is a part.
+    parts = {"frame", "body"} | ({"rear-window-bar"} if name == "open-bays" else set())
+    assert {k: v["result"] for k, v in report["build"].items()} == dict.fromkeys(parts, "pass")
     left = [c["check"] for c in report["checks"] if c["result"] != "pass"]
     assert left == []
     names = {c["check"] for c in report["checks"]}
     assert {"body: length", "body: height", "no overlap: frame/body"} <= names
-    assert sum(n.startswith("no overlap") for n in names) == 9
+    # The bar belongs to the body and touches it, but neither the frame nor a tyre.
+    assert sum(n.startswith("no overlap") for n in names) == (14 if name == "open-bays" else 9)
+    assert ("touch: body/rear-window-bar" in names) == (name == "open-bays")
     assert sum(n.startswith("control") for n in names) == 3
     assert {"frame: left and right mirror", "body: left and right mirror"} <= names
     assert any(n.startswith("body: wall thickness") for n in names)
     assert any(n.startswith("body: no waves") for n in names)
     assert sum(n.endswith("is open") for n in names) >= 4
     assert report["result"] == "pass"
-    if name == "traced-doors":
+    if name in ("traced-sedan", "open-bays"):
         assert "body: distance to the side outline, average" in names
         assert "body: distance to the plan outline, average" in names
-        assert "body: distance to the trunk outline, average" in names
+        for section in ("cabin", "hood") if name == "traced-sedan" else ("cabin", "hood", "trunk"):
+            assert f"body: distance to the {section} outline, average" in names
+        if name == "traced-sedan":
+            _finds_a_part_on_one_side(tmp_path / "out/body/part.brep")
         return  # Its frame differs from the first sedan's only in width.
 
     # Damaged frames, measured with the same request, must not pass.
@@ -125,6 +132,15 @@ def test_skin_is_measured_from_outside(tmp_path):
     walls = {"foil": [[600.0, 0.0, 0.0], [0.0, 0.0, 1.0]], "none": [[0.0, 0.0, 0.0], out]}
     found = measure(request | {"skin": {}, "walls": walls}, tmp_path, 300)
     assert found["walls"] == {"foil": 0.0, "none": None}
+
+
+def _finds_a_part_on_one_side(file):
+    from build123d import Box, Pos, import_brep
+
+    body = import_brep(file).solids()[0]
+    box = body + Pos(-1600, -890, 700) * Box(300, 80, 60)
+    assert _mirror_error(body, _mesh_points(body)) < 0.1
+    assert _mirror_error(box.solids()[0], _mesh_points(box.solids()[0])) > 20
 
 
 def _without_bores(made, output):

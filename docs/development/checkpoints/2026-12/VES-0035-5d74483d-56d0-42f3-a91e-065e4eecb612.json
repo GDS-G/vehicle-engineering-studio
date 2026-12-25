@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "The browser tests turn off a Chromium feature that picks random local ports, because on newer Windows it now and then fails a connection with ERR_NO_BUFFER_SPACE. This is the fault behind the lost requests of VES-0032 and the failed Windows job of PR 119. No product code changed. The rest of PR 120 is unchanged.",
+  "design_refs": [
+    "Lead, 2026-12-23: find what remains of ERR_NO_BUFFER_SPACE on Windows and fix it",
+    "Chromium issue 572515601; Playwright pull request 43605, in Playwright 1.65.0"
+  ],
+  "tests": [
+    {
+      "command": "npm run build && npx playwright test --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "61 browser tests on Linux, one with a real Blender export. The running browser receives the 15 features that Playwright turns off, and this one."
+    },
+    {
+      "command": "count of connections during the whole run",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "166 connections from the browser and 1877 from the page server to the service, at most 1350 waiting to close, so ports do not run out."
+    }
+  ],
+  "risks": [
+    "The fault is rare and appears only on Windows, so a green Windows job does not prove the fix.",
+    "The list of features repeats that of Playwright 1.63 and must go when Playwright is updated to 1.65 or later.",
+    "The concerns list was tried with invented entries only."
+  ],
+  "next_action": "Independent review and CI. Then the tyre fields of schema 1.5, once it is in claude/core/parent.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "5d74483d-56d0-42f3-a91e-065e4eecb612",
+  "timestamp_utc": "2026-12-23T19:11:59.267411+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "67b6bfbea0e23373cd0d6acded7bbaa6327b9859",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

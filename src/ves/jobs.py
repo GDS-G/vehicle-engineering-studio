@@ -10,6 +10,7 @@ Add a job type with one register() call at the end of the job type section below
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib
 import json
 import os
@@ -18,8 +19,9 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import Annotated, Any
@@ -27,9 +29,25 @@ from uuid import UUID, uuid4
 
 from pydantic import Field, StrictBool, ValidationError
 
+from ves import rule_job, vehicle_job
 from ves.assembly import Assembly, Contract
 from ves.cad import CadReport, Recipe, part_definition, part_provenance
-from ves.contracts import Command, GraphNode, Job, JobArtifact, JobRequest, Label, Snapshot
+from ves.contracts import (
+    Asker,
+    Command,
+    GraphNode,
+    Job,
+    JobArtifact,
+    JobError,
+    JobProgress,
+    JobRequest,
+    KeptFiles,
+    KeptFilesCleared,
+    KeptFilesDeleted,
+    KeptFilesList,
+    Label,
+    Snapshot,
+)
 from ves.mesh import job_type as blender
 from ves.process import Worker
 from ves.service import (
@@ -40,13 +58,18 @@ from ves.service import (
     canonical,
     dirty_nodes,
     now,
+    older_than_a_day,
     page_size,
+    record_activity,
+    stored_name,
     validation_reasons,
 )
 
 MAX_OUTPUT_FILES = 64
 MAX_REPORT_BYTES = 256 * 1024
 GIB = 1024**3
+REMOVE = ".remove"  # Added to the name of a work folder for a note that it must go.
+PROGRESS = "progress.json"  # In the work folder of the attempt, so it goes with the attempt.
 
 
 class JobFailure(Exception):
@@ -70,9 +93,26 @@ class JobContext:
     artifact_root: Path | None = None
     assembly: Assembly | None = None
     base_revision: int | None = None
+    project: Snapshot | None = None
+    timeout_s: int | None = None
+    frozen: dict = field(default_factory=dict)
 
     def artifact(self, artifact_id: str) -> bytes:
         return ArtifactStore(self.artifact_root).get(artifact_id)
+
+    def progress(self, step: str, done: int, total: int):
+        """Say what the job does now. Never worth a failed job, so a bad or lost update is fine."""
+        try:
+            shown = JobProgress(step=step[:200], done=done, total=total)
+        except (TypeError, ValidationError) as error:
+            print(f"progress ignored: {error}", file=sys.stderr)  # Goes to worker.log.
+            return
+        staging = self.output.with_name("progress.staging")
+        try:
+            staging.write_text(shown.model_dump_json(), encoding="utf-8")
+            os.replace(staging, self.output.with_name(PROGRESS))
+        except OSError:  # Windows refuses the change while the service reads the file.
+            pass
 
 
 @dataclass(frozen=True)
@@ -86,6 +126,10 @@ class JobType:
     the project already holds the result, and raises DomainError when the job can never commit.
     With uses_assembly the worker gets the assembly of the job's base revision, and check_assembly
     may refuse it at submission. check_ready names what this computer lacks, beyond requires.
+    With uses_project the worker gets the whole project at that revision, and check_project gets it
+    with the store folder. reports_checks takes Job.checks from "result" in the report.
+    freeze gives the worker more input from the store, as it is at submission.
+    timeout_s applies when the request names none. artifact_bytes limits each output file.
     """
 
     name: str
@@ -95,11 +139,17 @@ class JobType:
     summary: str
     requires: str | None = None
     memory_bytes: int = 4 * GIB
+    timeout_s: int = 120
+    artifact_bytes: int = ArtifactStore.LIMIT
     commit: Callable[[Any, dict, list[JobArtifact]], tuple[str, dict] | None] | None = None
     needs_commit: Callable[[Any, Any, Snapshot], bool] | None = None
     uses_assembly: bool = False
     check_assembly: Callable[[Assembly | None], None] | None = None
     check_ready: Callable[[], str | None] | None = None
+    uses_project: bool = False
+    check_project: Callable[[Snapshot, Path], None] | None = None
+    reports_checks: bool = False
+    freeze: Callable[[Any, Any, str], dict] | None = None
 
     def missing(self) -> str | None:
         if self.requires is not None:
@@ -108,9 +158,6 @@ class JobType:
             except PackageNotFoundError:
                 return f"Install {self.requires}"
         return self.check_ready() if self.check_ready else None
-
-    def available(self) -> bool:
-        return self.missing() is None
 
 
 JOB_TYPES: dict[str, JobType] = {}
@@ -246,6 +293,37 @@ register(
     )
 )
 
+register(
+    JobType(
+        "vehicle-build",
+        "1",
+        NoParams,
+        "ves.vehicle_job:build",
+        "Build and check the vehicle of one project revision from its sizes and outlines",
+        requires="build123d",
+        memory_bytes=5 * GIB,  # The parts are built one after the other, each with up to 4 GiB.
+        timeout_s=1800,
+        artifact_bytes=ArtifactStore.MAX,
+        check_ready=vehicle_job.check_ready,
+        uses_project=True,
+        check_project=vehicle_job.check_project,
+        reports_checks=True,
+    )
+)
+register(
+    JobType(
+        rule_job.JOB_TYPE,
+        "1",
+        rule_job.BuildRulesParams,
+        "ves.rule_job:check",
+        "Check the parts of a finished vehicle build against the build rules",
+        requires="build123d",
+        memory_bytes=5 * GIB,
+        timeout_s=1800,
+        freeze=rule_job.freeze,
+    )
+)
+
 
 # --- Requests ------------------------------------------------------------------------------------
 
@@ -267,6 +345,7 @@ class JobService:
         def load(value):
             return None if value is None else json.loads(value)
 
+        report, kind = load(row[16]), JOB_TYPES.get(row[3])
         return Job(
             job_id=row[0],
             project_id=row[1],
@@ -284,10 +363,11 @@ class JobService:
             started_at=row[13],
             finished_at=row[14],
             error=load(row[15]),
-            report=load(row[16]),
+            report=report,
             artifacts=load(row[17]) or [],
             new_revision=row[18],
             replayed=replayed,
+            checks=report.get("result") if report and kind and kind.reports_checks else None,
         )
 
     def _get(self, db, job_id: UUID, replayed=False) -> Job:
@@ -298,7 +378,18 @@ class JobService:
 
     def get(self, job_id: UUID) -> Job:
         with self.projects._connect() as db:
-            return self._get(db, job_id)
+            return self._progress(db, self._get(db, job_id))
+
+    def _progress(self, db, job: Job) -> Job:
+        if job.status != "running":
+            return job
+        row = db.execute("SELECT lease FROM jobs WHERE id=?", (str(job.job_id),)).fetchone()
+        path = self.projects.root / "jobs" / str(job.job_id) / str(row[0]) / PROGRESS
+        try:
+            shown = JobProgress.model_validate_json(path.read_bytes())
+        except (OSError, ValidationError):  # Nothing said yet, or the attempt has just ended.
+            return job
+        return job.model_copy(update={"progress": shown})
 
     def artifact(self, job_id: UUID, name: str) -> CheckedFile:
         """One checked output file of a job, to be closed by the caller.
@@ -329,50 +420,29 @@ class JobService:
                 "ORDER BY created_at DESC,id LIMIT ?",
                 (str(project_id), page_size(limit)),
             ).fetchall()
-        return [self._view(row) for row in rows]
+            return [self._progress(db, self._view(row)) for row in rows]
 
     def submit(self, request: JobRequest) -> Job:
         encoded = canonical(request.model_dump(mode="json"))
         project_id = str(request.project_id)
+        early = JOB_TYPES.get(request.job_type)
+        if early and early.check_project:
+            # This check can take a while, so it runs before the lock that keeps others from saving.
+            # A revision never changes. The lock below still finds a newer one.
+            with self.projects._connect() as db:
+                db.execute("BEGIN")
+                prior, found = self._admit(db, request, encoded)
+            if prior:
+                return prior
+            early.check_project(found[0], self.projects.root)
         with self.projects._connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            prior = db.execute(
-                "SELECT id,request FROM jobs WHERE project_id=? AND key=?",
-                (project_id, request.idempotency_key),
-            ).fetchone()
+            prior, found = self._admit(db, request, encoded)
             if prior:
-                if prior[1] != encoded:
-                    raise DomainError("idempotency_conflict", "Key reused with different job", 409)
-                return self._get(db, prior[0], replayed=True)
-            current = self.projects._snapshot(db, project_id)
-            if current.revision != request.base_revision:
-                raise DomainError("stale_revision", f"Current revision is {current.revision}", 409)
-            job_type, params, fingerprint, inputs = request.job_type, request.params, None, {}
-            if request.node_id is not None:
-                node, fingerprint, inputs = self._node_inputs(db, current, request.node_id)
-                job_type, params = node.generator, node.parameters
-            kind = JOB_TYPES.get(job_type)
-            if kind is None:
-                raise DomainError("unsupported_job", f"{job_type} is not an allowed job type")
-            if request.node_id is not None and kind.uses_assembly:
-                # A node's fingerprint does not cover the assembly, so it would stay clean too long.
-                raise DomainError("unsupported_job", f"{job_type} cannot build a graph node")
-            if request.node_id is not None and node.generator_version != kind.version:
-                raise DomainError(
-                    "generator_version", f"{job_type} is at version {kind.version}", 409
-                )
-            try:
-                typed = kind.params.model_validate(params)
-            except ValidationError as error:
-                raise DomainError("invalid_params", validation_reasons(error)) from error
-            params = typed.model_dump(mode="json")
-            if kind.needs_commit:
-                kind.needs_commit(typed, db, current)
-            if kind.check_assembly:
-                kind.check_assembly(current.assembly)
-            missing = kind.missing()
-            if missing:
-                raise DomainError("adapter_unavailable", missing, 503)
+                return prior
+            _current, kind, job_type, params, fingerprint, inputs = found
+            chosen = "timeout_s" in request.model_fields_set
+            timeout_s = request.timeout_s if chosen else kind.timeout_s
             job_id = str(uuid4())
             db.execute(
                 """INSERT INTO jobs (id,project_id,key,request,job_type,params,inputs,node_id,
@@ -390,12 +460,54 @@ class JobService:
                     fingerprint,
                     request.base_revision,
                     request.max_attempts,
-                    request.timeout_s,
+                    timeout_s,
                     time.time(),
                     now(),
                 ),
             )
             return self._get(db, job_id)
+
+    def _admit(self, db, request: JobRequest, encoded: str) -> tuple[Job | None, tuple | None]:
+        """The job that this request already has, or what a new one needs. Refuses bad requests."""
+        project_id = str(request.project_id)
+        prior = db.execute(
+            "SELECT id,request FROM jobs WHERE project_id=? AND key=?",
+            (project_id, request.idempotency_key),
+        ).fetchone()
+        if prior:
+            if prior[1] != encoded:
+                raise DomainError("idempotency_conflict", "Key reused with different job", 409)
+            return self._get(db, prior[0], replayed=True), None
+        current = self.projects._snapshot(db, project_id)
+        if current.revision != request.base_revision:
+            raise DomainError("stale_revision", f"Current revision is {current.revision}", 409)
+        job_type, params, fingerprint, inputs = request.job_type, request.params, None, {}
+        if request.node_id is not None:
+            node, fingerprint, inputs = self._node_inputs(db, current, request.node_id)
+            job_type, params = node.generator, node.parameters
+        kind = JOB_TYPES.get(job_type)
+        if kind is None:
+            raise DomainError("unsupported_job", f"{job_type} is not an allowed job type")
+        if request.node_id is not None and (kind.uses_assembly or kind.uses_project or kind.freeze):
+            # A node's fingerprint does not cover the project, so it would stay clean too long.
+            raise DomainError("unsupported_job", f"{job_type} cannot build a graph node")
+        if request.node_id is not None and node.generator_version != kind.version:
+            raise DomainError("generator_version", f"{job_type} is at version {kind.version}", 409)
+        try:
+            typed = kind.params.model_validate(params)
+        except ValidationError as error:
+            raise DomainError("invalid_params", validation_reasons(error)) from error
+        params = typed.model_dump(mode="json")
+        if kind.needs_commit:
+            kind.needs_commit(typed, db, current)
+        if kind.check_assembly:
+            kind.check_assembly(current.assembly)
+        missing = kind.missing()
+        if missing:
+            raise DomainError("adapter_unavailable", missing, 503)
+        if kind.freeze:
+            inputs = {**inputs, "frozen": kind.freeze(typed, db, project_id)}
+        return None, (current, kind, job_type, params, fingerprint, inputs)
 
     def _node_inputs(self, db, snapshot, node_id: str) -> tuple[GraphNode, str, dict]:
         """Freeze everything the node reads, so later edits cannot change a queued job."""
@@ -437,7 +549,190 @@ class JobService:
                 "UPDATE jobs SET status='cancelled',finished_at=? WHERE id=? AND status='queued'",
                 (now(), str(job_id)),
             )
-            return self._get(db, job_id)
+            job = self._get(db, job_id)
+        if job.status == "cancelled":  # Earlier attempts may have left files. No runner comes by.
+            for directory in attempt_folders(self.projects.root / "jobs", str(job_id)):
+                remove_folder(directory)
+        return job
+
+    def all_kept_files(self) -> list[KeptFiles]:
+        """What ended jobs of all projects left on the disk, newest first. Never an active job.
+
+        A damaged record must not hide the others, so its unreadable fields are null.
+        """
+        with self.projects._connect() as db:
+            rows = db.execute(
+                """SELECT CAST(jobs.id AS BLOB),CAST(status AS BLOB),CAST(project_id AS BLOB),
+                   CAST(job_type AS BLOB),CAST(base_revision AS BLOB),CAST(finished_at AS BLOB),
+                   CAST(error AS BLOB),CAST(create_request AS BLOB) FROM jobs
+                   LEFT JOIN projects ON projects.id=project_id
+                   WHERE typeof(jobs.id)='text' AND status NOT IN ('queued','running')
+                   ORDER BY finished_at DESC,jobs.id"""
+            ).fetchall()
+        found = []
+        for *texts, request in rows:
+            job_id, status, project_id, job_type, revision, finished, error = map(as_text, texts)
+            # A job that has just succeeded is still deleting the folder with its report.
+            folders = [
+                f
+                for f in attempt_folders(self.projects.root / "jobs", job_id)
+                if status != "succeeded" or removal_note(f).exists() or not has_report(f)
+            ]
+            if not folders:
+                continue
+            fields = {
+                "job_id": job_id,
+                "project_id": project_id,
+                "project_name": stored_name(request or b""),
+                "job_type": job_type,
+                "status": status,
+                "base_revision": revision,
+                "finished_at": None,
+                "error": None,
+                "attempts": len(folders),
+                "size_bytes": sum(map(folder_size, folders)),
+                "delete_pending": any(goes_at_start(status, f) for f in folders),
+            }
+            with contextlib.suppress(ValueError):
+                fields["finished_at"] = finished and datetime.fromisoformat(finished) and finished
+            with contextlib.suppress(ValidationError):
+                fields["error"] = error and JobError.model_validate_json(error)
+            try:
+                found.append(KeptFiles(**fields))
+            except ValidationError as damaged:
+                unreadable = {str(e["loc"][0]): None for e in damaged.errors()}
+                found.append(KeptFiles(**fields | unreadable))
+        return found
+
+    def kept_files(self, limit: int = 500) -> KeptFilesList:
+        found, limit = self.all_kept_files(), page_size(limit)
+        return KeptFilesList(
+            jobs=found[:limit],
+            total_jobs=len(found),
+            total_bytes=sum(job.size_bytes for job in found),
+        )
+
+    def clear_old_kept_files(self, by: Asker = "person") -> KeptFilesCleared:
+        """What an AI client may delete: files of jobs that failed or were cancelled, once they
+        ended more than a day ago. Files of a job that succeeded stay."""
+        done, failed, freed = [], [], 0
+        for job in self.all_kept_files():
+            if job.status not in ("failed", "cancelled") or not older_than_a_day(job.finished_at):
+                continue
+            try:
+                done.append(self.delete_kept_files(job.job_id, by))
+                freed += max(0, job.size_bytes - done[-1].left_bytes)
+            except DomainError:  # The other jobs must still get their turn.
+                failed.append(job.job_id)
+        return KeptFilesCleared(jobs=done, freed_bytes=freed, failed_jobs=failed)
+
+    def delete_kept_files(self, job_id: UUID, by: Asker = "person") -> KeptFilesDeleted:
+        """Delete what the attempts of one ended job left. The job itself stays in the history."""
+        with self.projects._connect() as db:  # Only the status: the rest may be damaged.
+            row = db.execute(
+                "SELECT CAST(status AS BLOB),project_id FROM jobs WHERE id=?", (str(job_id),)
+            ).fetchone()
+        if not row:
+            raise DomainError("not_found", "Job does not exist", 404)
+        status = as_text(row[0])
+        if status in ("queued", "running"):
+            message = "The job has not ended. Cancel it first, or wait"
+            raise DomainError("job_active", message, 409)
+        work = self.projects.root / "jobs"
+        before = sum(map(folder_size, attempt_folders(work, str(job_id))))
+        for directory in attempt_folders(work, str(job_id)):
+            remove_folder(directory, pauses=(0.1, 0.5))
+        kept = attempt_folders(work, str(job_id))
+        pending = [goes_at_start(status, path) for path in kept]
+        # Another request may have deleted a folder a moment ago.
+        left = [path for path in kept if path.exists()]
+        left_bytes = sum(map(folder_size, left))
+        if before > left_bytes:
+            freed = before - left_bytes
+            with self.projects._connect() as db:
+                record_activity(db, "job_files_deleted", by, row[1], str(job_id), freed)
+        if not all(goes or path not in left for goes, path in zip(pending, kept, strict=True)):
+            message = "Another program uses files of this job, and the disk may be full. Try again"
+            raise DomainError("files_in_use", message, 503)
+        return KeptFilesDeleted(job_id=job_id, left_bytes=left_bytes, delete_pending=bool(left))
+
+
+# --- Work folders --------------------------------------------------------------------------------
+
+
+def as_text(stored: bytes | None) -> str | None:
+    """Text that was read as a BLOB, so that damage does not stop the query."""
+    return stored if stored is None else stored.decode("utf-8", "replace")
+
+
+def is_link(path: Path) -> bool:
+    return path.is_symlink() or path.is_junction()
+
+
+def job_folder(work: Path, job_id: str) -> Path | None:
+    """The folder of a job in the store. A link is never followed: it may lead anywhere."""
+    try:
+        if str(UUID(job_id)) != job_id:  # A damaged ID must not name another place.
+            return None
+    except ValueError:
+        return None
+    job = work / job_id
+    return job if job.is_dir() and not is_link(work) and not is_link(job) else None
+
+
+def attempt_folders(work: Path, job_id: str) -> list[Path]:
+    if (job := job_folder(work, job_id)) is None:
+        return []
+    return [path for path in job.glob("*") if path.is_dir() and not is_link(path)]
+
+
+def folder_size(directory: Path) -> int:
+    size = 0
+    for folder, _, names in os.walk(directory):
+        for name in names:
+            with contextlib.suppress(OSError):  # Deleted a moment ago.
+                size += os.lstat(os.path.join(folder, name)).st_size
+    return size
+
+
+def removal_note(directory: Path) -> Path:
+    return directory.with_name(directory.name + REMOVE)
+
+
+def goes_at_start(status: str | None, directory: Path) -> bool:
+    """Whether the next start deletes this folder. All other folders are kept for the person."""
+    done = status == "succeeded" and has_report(directory)
+    return status == "cancelled" or done or removal_note(directory).exists()
+
+
+def has_report(directory: Path) -> bool:
+    try:
+        return "report" in json.loads((directory / "result.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return False
+
+
+def remove_folder(directory: Path, pauses: Sequence[float] = (), wait: Callable = time.sleep):
+    """Delete the folder of an attempt, which can hold a copy of a person's model.
+
+    The note beside it stays until the folder is gone, so the next start tries again.
+    """
+    if not directory.exists():
+        return
+    note = removal_note(directory)
+    with contextlib.suppress(OSError):  # A full disk must not keep the folder.
+        note.touch()
+    errors: list[BaseException] = []
+    for pause in (*pauses, None):
+        errors.clear()
+        shutil.rmtree(directory, onexc=lambda _call, _path, error: errors.append(error))
+        if not directory.exists():
+            with contextlib.suppress(OSError):
+                note.unlink(missing_ok=True)
+            return
+        if pause is not None:
+            wait(pause)
+    print(f"ves jobs: {directory} is not deleted yet: {errors[:1]}", file=sys.stderr)
 
 
 # --- Runner --------------------------------------------------------------------------------------
@@ -490,6 +785,7 @@ class JobRunner:
 
     def start(self):
         self._stop.clear()
+        self._remove_left()
         self._threads = [
             threading.Thread(target=self._loop, name=f"ves-job-{i}", daemon=True)
             for i in range(self.workers)
@@ -515,6 +811,7 @@ class JobRunner:
 
     def run_until_idle(self):
         """Finish all queued work, including retries and jobs whose runner died."""
+        self._remove_left()
         while not self._stop.is_set():
             if self.step():
                 continue
@@ -526,13 +823,49 @@ class JobRunner:
 
     def step(self) -> bool:
         """Run at most one job to the end of one attempt."""
-        job = self._claim_next()
+        lost: list[str] = []
+        job = self._claim_next(lost)
+        for job_id in lost:
+            self._remove_cancelled(job_id)
         if job is None:
             return False
         self._run(job)
+        self._remove_cancelled(job.job_id)
         return True
 
-    def _claim_next(self) -> Claimed | None:
+    def _remove(self, directory: Path, pauses: Sequence[float] = (0.1, 0.5, 2)):
+        remove_folder(directory, pauses, self._stop.wait)
+
+    def _remove_cancelled(self, job_id: str):
+        """A cancelled job keeps nothing, not even the folders of its earlier attempts."""
+        with self.projects._connect() as db:
+            query = "SELECT 1 FROM jobs WHERE id=? AND status='cancelled'"
+            if not db.execute(query, (job_id,)).fetchone():
+                return
+        for directory in attempt_folders(self.work, job_id):
+            self._remove(directory)
+
+    def _remove_left(self):
+        """Delete at the start what an earlier runner could not delete before it ended.
+
+        Only below the folders of jobs in the store. Anything else in the work folder stays.
+        """
+        with self.projects._connect() as db:
+            jobs = db.execute(
+                """SELECT CAST(id AS BLOB),CAST(status AS BLOB) FROM jobs
+                   WHERE typeof(id)='text'"""
+            ).fetchall()
+        for job_id, status in (map(as_text, row) for row in jobs):
+            for directory in attempt_folders(self.work, job_id):
+                if goes_at_start(status, directory):
+                    self._remove(directory, pauses=())
+            if folder := job_folder(self.work, job_id):
+                for note in folder.glob(f"?*{REMOVE}"):
+                    if note.is_file() and not (folder / note.stem).exists():
+                        with contextlib.suppress(OSError):
+                            note.unlink(missing_ok=True)
+
+    def _claim_next(self, lost: list[str] | None = None) -> Claimed | None:
         with self.projects._connect() as db:
             due = "(status='queued' AND next_run<=:t) OR (status='running' AND lease_expires<:t)"
             # Checked without the write lock first, so idle polling never blocks an editor.
@@ -542,7 +875,9 @@ class JobRunner:
                 return None
             db.commit()
             db.execute("BEGIN IMMEDIATE")
-            self._recover(db)
+            found = self._recover(db)
+            if lost is not None:
+                lost += found
             row = db.execute(
                 """SELECT id,project_id,key,job_type,params,inputs,fingerprint,base_revision,
                    attempts+1,max_attempts,timeout_s FROM jobs
@@ -559,8 +894,9 @@ class JobRunner:
             )
             return job
 
-    def _recover(self, db):
-        """Requeue, fail or cancel jobs whose runner stopped renewing its lease."""
+    def _recover(self, db) -> list[str]:
+        """Requeue, fail or cancel jobs whose runner stopped renewing its lease.
+        Returns their IDs."""
         rows = db.execute(
             """SELECT id,lease,attempts,max_attempts FROM jobs
                WHERE status='running' AND lease_expires<?""",
@@ -569,6 +905,7 @@ class JobRunner:
         error = ("worker_lost", "The service stopped while this job was running")
         for job_id, lease, attempts, limit in rows:
             self._retry_or_fail(db, job_id, lease, attempts, limit, error)
+        return [row[0] for row in rows]
 
     @staticmethod
     def _finish(db, job_id: str, lease: str, status: str, error: tuple | None = None):
@@ -609,12 +946,17 @@ class JobRunner:
             "params": json.loads(job.params),
             "attempt": job.attempts,
             "base_revision": job.base_revision,
+            "timeout_s": job.timeout_s,
             "artifact_root": str(self.projects.artifacts.root),
             **inputs,
         }
-        if kind.uses_assembly:  # Revisions never change, so this is what the job was queued for.
+        if kind.uses_assembly or kind.uses_project:
+            # Revisions never change, so this is what the job was queued for.
             source = self.projects.get_project(UUID(job.project_id), job.base_revision)
-            request["assembly"] = source.assembly and source.assembly.model_dump(mode="json")
+            if kind.uses_project:
+                request["project"] = source.model_dump(mode="json")
+            else:
+                request["assembly"] = source.assembly and source.assembly.model_dump(mode="json")
         (directory / "request.json").write_text(canonical(request), encoding="utf-8")
         try:
             with (directory / "worker.log").open("wb") as log:
@@ -636,9 +978,7 @@ class JobRunner:
             with self.projects._connect() as db:
                 self._finish(db, job.job_id, job.lease, "cancelled")
         elif outcome == "timeout":
-            with self.projects._connect() as db:
-                message = f"Stopped after {job.timeout_s} s"
-                self._finish(db, job.job_id, job.lease, "failed", ("timeout", message))
+            self._fail(job, JobFailure("timeout", f"Stopped after {job.timeout_s} s"))
         elif outcome == "stopping":
             with self.projects._connect() as db:
                 db.execute("BEGIN IMMEDIATE")
@@ -650,8 +990,8 @@ class JobRunner:
                        lease_expires=NULL WHERE id=? AND lease=? AND status='running'""",
                     (time.time(), job.job_id, job.lease),
                 )
-        if outcome in ("cancelled", "stopping"):
-            shutil.rmtree(directory, ignore_errors=True)
+        if outcome == "stopping":
+            self._remove(directory)
 
     def _watch(self, job: Claimed, worker: Worker) -> str:
         deadline = time.monotonic() + job.timeout_s
@@ -686,12 +1026,18 @@ class JobRunner:
         """Record the end of an attempt. Success and any project change commit together."""
         try:
             report = self._read_result(directory, returncode)
-            artifacts = self._collect(directory / "output")
+            artifacts = self._collect(directory / "output", JOB_TYPES[job.job_type].artifact_bytes)
             self._succeed(job, report, artifacts)
         except JobFailure as error:
             self._fail(job, error)
+        except OSError:
+            with self.projects._connect() as db:
+                query = "SELECT 1 FROM jobs WHERE id=? AND lease=?"
+                if db.execute(query, (job.job_id, job.lease)).fetchone():
+                    raise
+            # Another runner took the job over and may have deleted this folder already.
         else:
-            shutil.rmtree(directory, ignore_errors=True)
+            self._remove(directory)
 
     def _fail(self, job: Claimed, error: JobFailure):
         detail = (error.code, error.message)
@@ -717,7 +1063,7 @@ class JobRunner:
             raise JobFailure("invalid_report", "The worker report must be a JSON object")
         return result["report"]
 
-    def _collect(self, output: Path) -> list[JobArtifact]:
+    def _collect(self, output: Path, limit: int) -> list[JobArtifact]:
         files = sorted(output.iterdir()) if output.is_dir() else []
         if len(files) > MAX_OUTPUT_FILES:
             raise JobFailure("output_limit", f"More than {MAX_OUTPUT_FILES} output files")
@@ -725,10 +1071,10 @@ class JobRunner:
         for path in files:
             if path.is_symlink() or not path.is_file():
                 raise JobFailure("invalid_output", f"{path.name} is not a regular file")
-            if path.stat().st_size > ArtifactStore.LIMIT:
+            if path.stat().st_size > limit:
                 raise JobFailure("artifact_limit", f"{path.name} is over the artifact size limit")
             try:
-                stored = self.projects.artifacts.put(path.read_bytes())
+                stored = self.projects.artifacts.put(path.read_bytes(), limit)
             except DomainError as error:
                 raise JobFailure(error.code, error.message) from error
             artifacts.append(
@@ -813,6 +1159,9 @@ def work(directory: Path) -> dict:
             artifact_root=Path(request["artifact_root"]),
             base_revision=request.get("base_revision"),
             assembly=(a := request.get("assembly")) and Assembly.model_validate(a),
+            project=(p := request.get("project")) and Snapshot.model_validate(p),
+            timeout_s=request.get("timeout_s"),
+            frozen=request.get("frozen", {}),
         )
         return {"report": getattr(importlib.import_module(module), function)(context)}
     except JobFailure as error:

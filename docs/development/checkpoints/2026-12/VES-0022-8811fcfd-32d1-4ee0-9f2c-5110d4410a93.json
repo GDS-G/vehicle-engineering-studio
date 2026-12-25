@@ -1,0 +1,54 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "K127-5: while a face is cut at its knots to measure it, the kernel can lose pieces without an error, depending on the edge at which its border starts. On an invented car body (dp_20_n_3) 5% of one small face was lost, the volume was 0.1% off and the correct file was refused with roundtrip_mismatch. The pieces must now fill the same area in the parameters of the surface; if not, the face is cut in another way, up to six.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests (Linux, whole suite, on the current parent)",
+      "evidence": "996 passed, 52 skipped in 30 min"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local: dp_20_n_3 body written to STEP and read back",
+      "evidence": "Volume differs by 3.5e-9 relative, before 1.05e-3; limit 1e-6. Area 5.8e-10."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local: time to measure two car bodies",
+      "evidence": "14.5 and 5.2 s, before 15.1 and 5.6 s."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "A face where all six ways lose a piece is refused with kernel_error; none was seen.",
+    "The new test makes the kernel lose pieces artificially; the real case is a local check with a recipe of the generator branch.",
+    "A fillet or chamfer of an edge that bends by less than about 6 degrees is skipped without a word; fixed in the next pull request."
+  ],
+  "next_action": "CI, independent review and merge; then rounds across the line between two lofts, body creases, the sheet step and a body and door recipe pair as a test.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "8811fcfd-32d1-4ee0-9f2c-5110d4410a93",
+  "timestamp_utc": "2026-12-24T02:36:36.759296+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "815a22509dcce556b2cc150a42661d373081de53",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

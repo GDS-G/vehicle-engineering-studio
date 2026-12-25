@@ -1,0 +1,50 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 186 merged. PR 189 at 5363f1f, PR 193 at b124a87, PR 194 at c62fbe7 and PR 196 at ef7b1ed pass once CI is green.",
+    "PR 197 at dce5ac3 not passed yet: W197-1 and W197-2."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr189-review.md",
+    "docs/reviews/VES-0023-pr193-review.md",
+    "docs/reviews/VES-0023-pr194-review.md",
+    "docs/reviews/VES-0023-pr196-review.md",
+    "docs/reviews/VES-0023-pr197-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/test_drawings.py test_backup.py test_jobs.py test_core.py test_data_folder.py (272) at c62fbe7",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/buildrules (31) at b124a87",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/generators at 5363f1f, still running",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Retest PR 197 at its next head",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "e3aeb96e-6e53-43af-9d6c-388d1611aa13",
+  "timestamp_utc": "2026-12-24T17:14:00.600814+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "f6f97d8ed9b1b257941195d7fd07482055dd5de9",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -41,9 +41,12 @@ def capabilities() -> dict:
                 "name": kind.name,
                 "version": kind.version,
                 "summary": kind.summary,
-                "available": kind.available(),
+                "available": (missing := kind.missing()) is None,
+                "missing": missing,
                 "requires": kind.requires,
                 "memory_limit_bytes": applied_memory_limit(kind.memory_bytes),
+                "timeout_s": kind.timeout_s,
+                "file_limit_bytes": kind.artifact_bytes,
                 "params": kind.params.model_json_schema(),
             }
             for kind in JOB_TYPES.values()
@@ -77,7 +80,7 @@ def capabilities() -> dict:
             "desktop_viewport": "M07 not implemented",
             "blender": "GLB export of the rest pose only. No renders, textures or LODs",
             "job_limits": "No CPU cap on workers. Memory caps on Windows and Linux only",
-            "artifact_transfer": "REST downloads the files of a job. Upload is not exposed",
+            "artifact_transfer": "REST downloads the files of a job. Only drawings can be uploaded",
             "publication": "Human approval and G0-G6 validation not implemented",
             "engine_adapters": "Neutral/engine/Common World export qualification pending",
             "remote_mcp": "HTTPS/OAuth/project ACL deployment not implemented",

@@ -8,7 +8,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from ves.generators import accents, outlines, steps
+from ves.generators import accents, outlines, panels, steps
 from ves.generators.blueprint import FEATURE_LINES
 from ves.generators.body_shape import (
     DESIGN,
@@ -23,6 +23,7 @@ from ves.generators.body_shape import (
 )
 from ves.generators.curves import Curve, interpolate, offset_inward, spread
 from ves.generators.inputs import Inputs, MissingInput
+from ves.generators.ladder import rail_points, rail_size
 
 
 def _profile(body: BodyShape, points: list[tuple[float, float]]) -> dict:
@@ -152,10 +153,13 @@ def wheels(inputs: Inputs) -> list[Wheel]:
 
 
 def rail_top(inputs: Inputs) -> Curve | None:
-    path, height = inputs.blueprint.rail_path, inputs.find("rail_height")
-    if path is None or height is None:
+    if inputs.blueprint.construction != "ladder" and inputs.blueprint.rail_path is None:
         return None
-    points = path.points[::-1]
+    try:
+        points = rail_points(inputs)
+    except MissingInput:
+        return None  # The frame says what it needs.
+    _, height = rail_size(inputs)
     xs, zs = [p[0] for p in points], [p[2] + height / 2 for p in points]
     return lambda x: interpolate(xs, zs, x)
 
@@ -203,6 +207,7 @@ def _partition(inputs: Inputs, body: BodyShape, half: float) -> tuple[list[dict]
     """Floor and firewall in one plate. In a pickup it also fills the bed sides."""
     thickness = inputs.assume("floor_thickness", 25.0, DESIGN)
     under = _floor(inputs, body, thickness)
+    body.floors.append(lambda x: under(x) + thickness)
     wall = inputs.get("firewall.x", body.windshield[0][0] + 110, SHAPE)
     pickup = inputs.blueprint.body_type == "pickup"
     end = body.tail - 50
@@ -224,11 +229,11 @@ def _partition(inputs: Inputs, body: BodyShape, half: float) -> tuple[list[dict]
     return [steps.along_y("partition", low + upper, -half - 50, half + 50)], bed
 
 
-def _windows(inputs: Inputs, body: BodyShape, half: float) -> list[dict]:
-    """Openings that meet no other part of the body than the skin they pass through."""
-    made, done = [], set()
+def _windows(inputs: Inputs, body: BodyShape, half: float) -> tuple[list[dict], set[str]]:
+    """Openings, and the names of those that may only cut the skin and nothing behind it."""
+    made, done, alone = [], set(), set()
     if body.traced is not None:
-        made, done = outlines.cut_openings(inputs, body)
+        made, done, alone = outlines.cut_openings(inputs, body)
     pillar = inputs.assume("pillar_width", 75.0, SHAPE)
     edge = inputs.assume("glass_edge_margin", 60.0, SHAPE)
     for name, plate in (("windshield", body.windshield), ("backlight", body.backlight)):
@@ -253,12 +258,13 @@ def _windows(inputs: Inputs, body: BodyShape, half: float) -> list[dict]:
         outline = [(-y0, a), (y0, a), (y1, b), (-y1, b)]
         made.append(steps.through_plate(f"{name}-opening", *plate, outline, 100))
         ring = [(y, z0 + (z1 - z0) * up / size) for y, up in outline]
-        body.cuts.append(outlines.Cut("front", ring, min(x0, x1) - 100, max(x0, x1) + 100))
+        ends = min(x0, x1) - 100, max(x0, x1) + 100
+        body.cuts.append(outlines.Cut("front", ring, *ends, f"{name}-opening", glass=True))
         t = (a + b) / 2 / size
         body.openings[f"{name}-opening"] = (x0 + (x1 - x0) * t, 0.0, z0 + (z1 - z0) * t)
 
     if "side" in done:
-        return made
+        return made, alone
     foot, head = body.windshield
     belt = body.at("glass_base", head[0])[1] + 30
 
@@ -272,7 +278,7 @@ def _windows(inputs: Inputs, body: BodyShape, half: float) -> list[dict]:
     first, second = inputs.find("front_door_rear.x"), inputs.find("rear_door_rear.x")
     if first is None:
         inputs.skip("side-openings", ["front_door_rear.x"])
-        return made
+        return made, alone
     rear_line = body.backlight or ((body.tail, 0), (body.tail, 1))
 
     def behind(z):
@@ -301,10 +307,24 @@ def _windows(inputs: Inputs, body: BodyShape, half: float) -> list[dict]:
         r_top = min(upper(r1), top)
         points = [(f0, belt), (f1, top), *crest, (r1, r_top), (r0, belt)]
         made.append(steps.along_y(f"side-opening-{i}", points, -half - 80, half + 80))
-        body.cuts.append(outlines.Cut("side", points, body.tail, body.nose))
+        body.cuts.append(outlines.Cut("side", points, body.tail, body.nose, f"side-opening-{i}"))
         x, z = (f0 + f1 + r0 + r1) / 4, (belt + min(top, r_top)) / 2
         body.openings[f"side-opening-{i}"] = (x, skin_y(body, x, z), z)
-    return made
+    return made, alone
+
+
+def _behind_openings(body: BodyShape, found: list[Wheel], housing: float, inner: float):
+    """Places on floor and wheel housings below the openings from above, for the checks."""
+    for cut in (c for c in body.cuts if c.view == "plan" and not c.name.endswith("-right")):
+        middle = (cut.rear + cut.front) / 2
+        for floor in body.floors:
+            if middle < body.windshield[0][0] - 200:
+                body.inside[f"floor below {cut.name}"] = (middle, 0.0, floor(middle))
+    for w in (w for w in found if w.side > 0):
+        y = w.centre_y - w.width / 2 - inner + 10
+        top = w.radius + w.radius + housing
+        if top + WALL + 10 < body.traced.upper(w.x, y):
+            body.inside[f"housing {w.name}"] = (w.x, y, top)
 
 
 def _joined(name: str, tools: list[str], made: list[dict]) -> list[str]:
@@ -340,6 +360,7 @@ def recipe_steps(inputs: Inputs) -> tuple[BodyShape, list[dict]]:
         bow, lean = max(f(half) for f in body.traced.setbacks), 0.0
         made = outlines.volumes(body.traced, "skin")
         extra, outer = accents.recipe_steps(inputs, body, "skin")
+        whole_skin = outer
         made += extra + outlines.volumes(body.traced, "room", wall)
     else:
         bow = inputs.assume("end_bow", 110.0, SHAPE)
@@ -369,23 +390,35 @@ def recipe_steps(inputs: Inputs) -> tuple[BodyShape, list[dict]]:
                 )
             )
             kept.append(name)
+            if w.side > 0:
+                body.arches[w.name.removesuffix("-left")] = w.x, w.radius, radius
             arches.append(
                 steps.axle_cylinder(f"arch-{w.name}", w.x, w.radius, radius, w.side * inner, far)
             )
+    openings, alone = _windows(inputs, body, half)
+    if body.traced is not None and found:
+        _behind_openings(body, found, room + lining, room + lining)
     whole = "cavity" if kept else "room"
     if body.traced is not None:
         # Carving the housings out of the room leaves imprecise seams on its curved wall. Adding
         # them to the hollow shell does not.
         made.append(steps.combine("cut", "shell", outer, ["room"]))
         outer = "shell"
+        if alone:
+            # Before anything is put inside, so that no such opening can reach it.
+            bays = [s for s in openings if s["id"] in alone]
+            made += bays
+            joined = _joined("bays", [s["id"] for s in bays], made)
+            made.append(steps.combine("cut", "open-shell", "shell", joined))
+            outer = "open-shell"
         if kept:
             (inner,) = _joined("kept", kept, made)
             made.append(steps.combine("intersect", "kept-inside", inner, ["skin"]))
-            made.append(steps.combine("union", "lined", "shell", ["kept-inside"]))
+            made.append(steps.combine("union", "lined", outer, ["kept-inside"]))
             outer = "lined"
     elif kept:
         made.append(steps.combine("cut", "cavity", "room", _joined("kept", kept, made)))
-    cutters = arches + _windows(inputs, body, half)
+    cutters = arches + [s for s in openings if s["id"] not in alone]
     if bed is not None:
         across = inputs.assume("bed_half_width", 0.74 * half, SHAPE)
         cutters.append(
@@ -396,10 +429,15 @@ def recipe_steps(inputs: Inputs) -> tuple[BodyShape, list[dict]]:
                 (bed, height + 100),
             )
         )
+    ids = [c["id"] for c in cutters]
+    if body.traced is not None:
+        jambs, more = panels.jamb_steps(inputs, body, whole_skin)
+        made += jambs
+        ids += more
     made += cutters
     last = "body" if body.traced is not None else "opened"
-    if cutters:
-        joined = _joined("openings", [c["id"] for c in cutters], made)
+    if ids:
+        joined = _joined("openings", ids, made)
         made.append(steps.combine("cut", last, outer, joined))
         outer = last
     if body.traced is None:

@@ -1,0 +1,55 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "PR #177, review findings J177-1 (medium) and J177-2 (low) fixed. A damaged job record no longer hides the kept files of other jobs: its unreadable fields are null and its files can still be deleted. If a file is held open and the note for the next start cannot be written, the answer is the error files_in_use instead of a wrong promise.",
+  "design_refs": [
+    "docs/adr/007-durable-jobs.md"
+  ],
+  "changed_interfaces": [
+    "KeptFiles: project_id, job_type, status and base_revision can be null",
+    "DELETE /v1/jobs/{job_id}/kept-files: error files_in_use",
+    "ves delete-kept-files --all: failed jobs in the answer and exit code 1",
+    "contracts/foundation-v1.json",
+    "apps/desktop/src/contracts.gen.ts"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/test_jobs.py tests/test_adapters.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "87 passed on Linux, final source"
+    },
+    {
+      "command": "pytest of jobs, adapters, core, backup and vehicle job",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "279 passed on Linux, before the handling of two deletes at the same time was added"
+    },
+    {
+      "command": "The new tests against the source of 3a0dae0",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "12 failed as expected, which reproduces both findings"
+    }
+  ],
+  "risks": [
+    "Windows and the CAD tests run only in CI for this change",
+    "If a person replaces the jobs folder in the store with a link, VES no longer deletes files of cancelled jobs there",
+    "docs/runbooks/operators.md does not name the two new commands until the register permits the path"
+  ],
+  "next_action": "CI and review of this head. After the register change the two commands go into docs/runbooks/operators.md; only then the merge.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "6fc86a1d-1b3b-429e-9df8-be9e7e9c11f9",
+  "timestamp_utc": "2026-12-24T10:09:34.464961+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "468c6bac37127b2e953d4c13d4865486fda57d55",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

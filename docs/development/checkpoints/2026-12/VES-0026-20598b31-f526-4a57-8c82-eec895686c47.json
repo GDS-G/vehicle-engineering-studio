@@ -1,0 +1,61 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "The flange check reads how deep the flange of a door lies behind the skin, so a thicker wall no longer fails a sound body. Openings taken as a half beside the centre, or with unequal sides, are listed under concerns.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "ruff check, ruff format --check, check_contracts",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "no findings"
+    },
+    {
+      "command": "pytest tests/generators/test_panels.py -k flange_that_is",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "1 passed: thicker wall and rough door pass, a step that was not cut fails"
+    },
+    {
+      "command": "pytest -m 'not cad' tests/generators/test_build.py test_fit.py test_plan.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "166 passed, before one constant was renamed"
+    }
+  ],
+  "risks": [
+    "The full generator tests and a build of the reviewer's roughly drawn car were still running at this checkpoint",
+    "A half window that ends more than 10 mm past the middle still becomes too narrow; it is only listed"
+  ],
+  "next_action": "Result of the running tests and of the rough car, then a new review by VES_Foundation_Review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "20598b31-f526-4a57-8c82-eec895686c47",
+  "timestamp_utc": "2026-12-24T16:36:09.755702+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "9a311133ae3f173770b1011a6375aab9e9ac50e0",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/generators.md",
+    "src/ves/generators/body_shape.py",
+    "src/ves/generators/build.py",
+    "src/ves/generators/concerns.py",
+    "src/ves/generators/measure.py",
+    "src/ves/generators/outlines.py",
+    "src/ves/generators/panels.py",
+    "tests/generators/test_fit.py",
+    "tests/generators/test_panels.py",
+    "tests/generators/test_plan.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0017",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "PR 150 is merged into claude/desktop/parent as e02ee074d974260c354e4adaa08d3c0fd9dbdce4.",
+    "The window takes tyre sizes and openings (also #143 and #147) and shows the quality concerns of a build beside the drawing."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 87baa322a1593ea7d5cd83f0923baede71f4a3a9",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "The generators write no picture place for a concern yet; tried with invented reports only."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "bc089ed9-6a86-43a6-9c06-3abb53ddf9b8",
+  "timestamp_utc": "2026-12-24T03:35:20.917479+00:00",
+  "branch": "claude/desktop/parent",
+  "source_sha": "999334ea84311fec831026494ca015adcf2212a7",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

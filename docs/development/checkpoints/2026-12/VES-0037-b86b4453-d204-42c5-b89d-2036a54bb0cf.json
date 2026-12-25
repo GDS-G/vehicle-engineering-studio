@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Only a line with nothing but paper farther out counts as the outer edge of the vehicle, so the back edge of a white lamp no longer does. Such a line beside an outer edge is a concern.",
+  "design_refs": [
+    "docs/runbooks/depth.md",
+    "Review of PR 152, findings D152-1 to D152-3, 2026-12-24 03:10 UTC"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "158 passed on Linux, run in three parts"
+    },
+    {
+      "command": "The two new tests on the code of 372694c",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Both fail there"
+    }
+  ],
+  "risks": [
+    "Not tried on real art.",
+    "Dimension lines or other drawing beside the vehicle hide that an edge is the outer one.",
+    "A lamp that lies deeper than the skin does not show."
+  ],
+  "next_action": "Second look by the reviewer; trial by the lead on nose and tail; then the smoothness rule for closed outlines.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "b86b4453-d204-42c5-b89d-2036a54bb0cf",
+  "timestamp_utc": "2026-12-24T03:13:28.801497+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "e2242496aded1a90ea1f57964fd2d213e2fe63ba",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

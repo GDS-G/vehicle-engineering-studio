@@ -1,0 +1,38 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "VES-0036 already has src/ves/outline.py in its permitted paths, but the file also stood in its protected paths, so the coordination check refused its checkpoint. The leftover entry is removed."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 2fb37125e866f3379ad3b8f55db234543a587c9a",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "The file goes back to VES-0026 after schema 1.6."
+  ],
+  "next_action": "Merge into main when CI is green, then bring main into claude/core/parent.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "bbbaf04a-9d13-4637-8ed1-881cf8f91f77",
+  "timestamp_utc": "2026-12-24T07:29:16.923754+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "2fb37125e866f3379ad3b8f55db234543a587c9a",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

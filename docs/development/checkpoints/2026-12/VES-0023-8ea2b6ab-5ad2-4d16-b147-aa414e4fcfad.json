@@ -1,0 +1,55 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 151 at 1cb0c1a: not passed. K151-1 (medium) refuses a body that the base accepts; K151-2 (medium) and K151-3 (low) are older.",
+    "PR 152 at 372694c: not passed. D152-1 (medium): a line beside a white area inside the vehicle counts as an outer edge.",
+    "PR 154 at 795f533: not passed. R154-1 and R154-2 (medium), R154-3 to R154-5 (low)."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr151-review.md",
+    "docs/reviews/VES-0023-pr152-review.md",
+    "docs/reviews/VES-0023-pr154-review.md"
+  ],
+  "tests": [
+    {
+      "command": "full build of dp_20_n_3 with a1ff6f9 and 1cb0c1a merged",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "pytest tests/cad at 1cb0c1a",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/depth at 372694c",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/references at 795f533",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Retest PR 152, then PR 151 and 154 at their next heads",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "8ea2b6ab-5ad2-4d16-b147-aa414e4fcfad",
+  "timestamp_utc": "2026-12-24T03:15:14.557063+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "a261f72c14f5dab774bd8e4c99969d507d579df1",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

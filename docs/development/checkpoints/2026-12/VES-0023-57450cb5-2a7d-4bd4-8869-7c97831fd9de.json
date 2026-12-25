@@ -1,0 +1,50 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "The pass of PR 173 at bd7f116 is withdrawn: closed outlines that were right before are drawn to a line beside them (G173-6), named but wrong.",
+    "PR 176 at 804427d passes without findings.",
+    "PR 177 at 3a0dae0 does not pass: one damaged job row makes the list and delete-all fail for every job (J177-1)."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr173-review.md",
+    "docs/reviews/VES-0023-pr176-review.md",
+    "docs/reviews/VES-0023-pr177-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/test_jobs.py tests/test_adapters.py at 3a0dae0",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "probe: damaged job rows and the list of kept files at 3a0dae0",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "probe: closed outline with a seal and a shifted mark at bd7f116",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Finish PR 175, then retest PR 173 and PR 177 at their new heads",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "57450cb5-2a7d-4bd4-8869-7c97831fd9de",
+  "timestamp_utc": "2026-12-24T10:03:27.077822+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "e87fc899b8dc90520175fa82a07dd14ded33a585",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

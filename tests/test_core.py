@@ -170,13 +170,6 @@ def test_vehicle_id_preserved_and_no_construction_status(service):
         {"width_mm": float("inf")},
         {"height_mm": -1},
         {"length_mm": 100, "wheelbase_mm": 101},
-        {
-            "length_mm": 4600,
-            "wheelbase_mm": 2700,
-            "front_overhang_mm": 900,
-            "rear_overhang_mm": 900,
-        },
-        {"width_mm": 1800, "track_mm": 1900},
         {"unknown_reasons": {}},
         {"made_up": 1},
     ],
@@ -248,9 +241,42 @@ def test_new_vehicle_details_need_schema_1_4(service, change):
     assert restored.schema_version == "1.4" and restored.vehicle_spec == saved.vehicle_spec
 
 
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"tyre_diameter_mm": 640},
+        {"tyre_width_mm": 205, "construction": "unibody"},
+        # Sizes that do not fit together are saved. The check of the vehicle reports them.
+        sizes(4601.1),
+        sizes(4598.9),
+        {"width_mm": 1510, **TRACKS},
+        {"width_mm": 1510, "track_mm": 1520},
+    ],
+)
+def test_tyres_and_sizes_that_disagree_need_schema_1_5(service, change):
+    initial = project(service)
+
+    def save(version, base, key, args):
+        fields = {"operation": "set_vehicle_spec", "schema_version": version, "args": args}
+        return service.submit(checkpoint(initial.project_id, base, key, **fields)).snapshot
+
+    detailed = spec(**change).model_dump(mode="json")
+    with pytest.raises(ValidationError, match="need schema_version 1.5"):
+        save("1.4", 0, "old", detailed)
+    saved = save("1.5", 0, "new", detailed)
+    assert saved.schema_version == "1.5"
+    assert service.get_project(initial.project_id) == saved
+    assert saved.vehicle_spec.model_dump(mode="json") == detailed
+    # Without them, older builds can read the project again.
+    plain = spec(vehicle_id=detailed["vehicle_id"]).model_dump(mode="json")
+    assert save("1.5", 1, "plain", plain).schema_version == "1.0"
+
+
 def test_older_specs_keep_their_exact_content(service):
     old = spec(**sizes(4600.005), track_mm=1500).model_dump(mode="json")
-    assert not {"construction", "body_type", *TRACKS} & set(old)
+    assert not {"construction", "body_type", "tyre_diameter_mm", "tyre_width_mm", *TRACKS} & set(
+        old
+    )
     initial = project(service)
     fields = {"operation": "set_vehicle_spec", "args": old}
     command = checkpoint(initial.project_id, **fields)
@@ -265,10 +291,10 @@ def test_older_specs_keep_their_exact_content(service):
         {"body_type": "sedan"},
         {"track_mm": 1500, **TRACKS},
         {"track_mm": 1500, "front_track_mm": 1500},
-        {"width_mm": 1510, **TRACKS},
         {"front_track_mm": 0},
-        sizes(4601.1),
-        sizes(4598.9),
+        {"tyre_width_mm": 0},
+        {"tyre_diameter_mm": 406.4, "rim_diameter_in": 16},
+        {"length_mm": 2700, "wheelbase_mm": 2700},
     ],
 )
 def test_wrong_vehicle_details_are_refused(change):
@@ -925,11 +951,13 @@ def test_an_opened_artifact_is_checked_and_read_in_blocks(service):
 
 
 def test_an_opened_artifact_does_not_fill_the_memory(service):
-    artifact = service.artifacts.put(os.urandom(service.artifacts.LIMIT)).artifact_id
+    artifact = service.artifacts.put(
+        os.urandom(service.artifacts.MAX), service.artifacts.MAX
+    ).artifact_id
     tracemalloc.start()
     try:
         file = service.artifacts.open(artifact)
-        assert sum(len(part) for part in file) == service.artifacts.LIMIT
+        assert sum(len(part) for part in file) == service.artifacts.MAX
         peak = tracemalloc.get_traced_memory()[1]
     finally:
         tracemalloc.stop()
@@ -959,12 +987,25 @@ def test_a_block_that_changed_after_the_check_is_never_handed_out(service, chang
     file.close()
 
 
+def test_a_new_file_over_its_limit_is_refused(service):
+    store = service.artifacts
+    for size, limit in (
+        (store.LIMIT + 1, {}),
+        (4, {"limit": 3}),
+        (store.MAX + 1, {"limit": 2**40}),
+    ):
+        with pytest.raises(DomainError) as error:
+            store.put(bytes(size), **limit)
+        assert error.value.code == "artifact_limit"
+    assert not list(store.root.iterdir())
+
+
 def test_a_refused_artifact_is_not_left_open(service):
     artifact = service.artifacts.put(b"data")
     path = service.artifacts.root / artifact.sha256
     for content, code in (
         (b"Data", "artifact_corrupt"),
-        (b"x" * (service.artifacts.LIMIT + 1), "artifact_limit"),
+        (b"x" * (service.artifacts.MAX + 1), "artifact_limit"),
     ):
         path.write_bytes(content)
         for read in (service.artifacts.open, service.artifacts.get):

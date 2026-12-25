@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import subprocess
 import sys
@@ -17,9 +18,13 @@ from pathlib import Path
 from ves.cad.report import CadError
 from ves.process import Worker
 
+SLACK_MM = 0.001  # Of the second look for an overlap.
 MESH_MM = 0.2  # Largest distance between the measuring mesh and the surface.
 MIRROR_POINTS = 200
 MEMORY_LIMIT_BYTES = 4 * 1024**3
+NEAR_MM = 50.0  # Parts further apart than this need no exact distance.
+Range = tuple[float, float]
+SEAM_MM = 25.0  # Edges further from a panel line do not belong to its gap.
 LOOK_MM = 100.0  # Skin further than this from its place is missing.
 WALL_REACH_MM = 200.0  # Rays through a wall run this far to both sides of the skin.
 ENVIRONMENT = {
@@ -30,11 +35,16 @@ ENVIRONMENT = {
 
 def measure(request: dict, folder: Path, timeout_s: float) -> dict:
     """folder must exist. The request names BREP files, cylinders, points and pairs."""
-    (folder / "measure-request.json").write_text(json.dumps(request, indent=1), "utf-8")
-    log_path = folder / "measure.log"
+    return run_worker("ves.generators.measure", "measure", request, folder, timeout_s)
+
+
+def run_worker(module: str, name: str, request: dict, folder: Path, timeout_s: float) -> dict:
+    """Runs a module on `{name}-request.json` and returns its `{name}-result.json`."""
+    (folder / f"{name}-request.json").write_text(json.dumps(request, indent=1), "utf-8")
+    log_path = folder / f"{name}.log"
     with log_path.open("wb") as log:
         worker = Worker(
-            [sys.executable, "-I", "-m", "ves.generators.measure"],
+            [sys.executable, "-I", "-m", module],
             cwd=folder,
             env={k: v for k, v in os.environ.items() if k.upper() in ENVIRONMENT},
             log=log,
@@ -44,18 +54,27 @@ def measure(request: dict, folder: Path, timeout_s: float) -> dict:
             try:
                 code = worker.wait(timeout_s)
             except subprocess.TimeoutExpired:
-                raise CadError("timeout", f"Measuring took over {timeout_s:g} seconds") from None
+                raise CadError("timeout", f"The {name} step took over {timeout_s:g} s") from None
     if code != 0:
         tail = log_path.read_text("utf-8", "replace").strip().splitlines()[-1:]
-        raise CadError("worker_crashed", f"Measuring failed: {tail[0] if tail else 'no output'}")
-    result = json.loads((folder / "measure-result.json").read_text("utf-8"))
+        why = tail[0] if tail else "no output"
+        raise CadError("worker_crashed", f"The {name} step failed: {why}")
+    result = json.loads((folder / f"{name}-result.json").read_text("utf-8"))
     if result.get("program") != _program():
         raise CadError(
             "wrong_program",
-            "The measuring process ran another copy of this program. It starts without PYTHONPATH, "
+            "The working process ran another copy of this program. It starts without PYTHONPATH, "
             "so install this copy in the Python environment that you use",
         )
     return result
+
+
+def work(name: str, run) -> int:
+    """The other side of `run_worker`, inside the process."""
+    request = json.loads(Path(f"{name}-request.json").read_text("utf-8"))
+    result = run(request) | {"program": _program()}
+    Path(f"{name}-result.json").write_text(json.dumps(result, indent=1), "utf-8")
+    return 0
 
 
 def _program() -> str:
@@ -82,13 +101,58 @@ def _mesh_points(shape) -> list[tuple[float, float, float]]:
     return points
 
 
-def _mirror_error(shape, points) -> float:
-    """Largest distance from the part to the mirror image of points spread over it."""
-    from build123d import Vertex
+def _seen(shape, places: dict) -> dict:
+    """The largest half width of a part at a height, or its highest place at a half width.
 
+    Taken from the mesh over the whole length, so a bulge is found wherever it is.
+    """
+    import numpy
+    from OCP.BRep import BRep_Tool
+    from OCP.TopLoc import TopLoc_Location
+
+    edges = []
+    for face in shape.faces():
+        where = TopLoc_Location()
+        mesh = BRep_Tool.Triangulation_s(face.wrapped, where)  # Made by _mesh_points.
+        move = where.Transformation()
+        nodes = [mesh.Node(i).Transformed(move) for i in range(1, mesh.NbNodes() + 1)]
+        nodes = numpy.array([(p.Y(), p.Z()) for p in nodes])
+        corners = [mesh.Triangle(i).Get() for i in range(1, mesh.NbTriangles() + 1)]
+        corners = numpy.array(corners) - 1
+        for a, b in ((0, 1), (1, 2), (2, 0)):
+            edges.append(numpy.hstack([nodes[corners[:, a]], nodes[corners[:, b]]]))
+    edges = numpy.vstack(edges)
+    result = {}
+    for name, (up, at) in places.items():
+        # Columns: y and z of both ends of an edge. `first` is the one that is held.
+        first, other = (0, 1) if up else (1, 0)
+        a, b = edges[:, first], edges[:, first + 2]
+        crossing = edges[(numpy.minimum(a, b) <= at) & (numpy.maximum(a, b) >= at) & (a != b)]
+        if not len(crossing):
+            result[name] = None
+            continue
+        a, b = crossing[:, first], crossing[:, first + 2]
+        c, d = crossing[:, other], crossing[:, other + 2]
+        result[name] = float(numpy.max(c + (d - c) * (at - a) / (b - a)))
+    return result
+
+
+def _mirror_error(shape, points) -> float:
+    """Largest distance from the part to the mirror image of its own mesh points.
+
+    Measured at points spread over the part and at those whose mirror image has no mesh point near
+    it, so that a small part on one side only is found.
+    """
+    import numpy
+    from build123d import Vertex
+    from scipy.spatial import KDTree
+
+    found = numpy.unique(numpy.round(points, 4), axis=0)
+    mirrored = found * [1, -1, 1]
+    lonely = numpy.argsort(-KDTree(found).query(mirrored)[0])[:MIRROR_POINTS]
+    spread = range(0, len(found), max(1, len(found) // MIRROR_POINTS))
     shell = shape.shell()
-    chosen = points[:: max(1, len(points) // MIRROR_POINTS)]
-    return max(_gap(shell, Vertex(x, -y, z)) for x, y, z in chosen)
+    return max(_gap(shell, Vertex(*mirrored[i].tolist())) for i in {*spread, *lonely.tolist()})
 
 
 def _heights(shape, lines: dict) -> dict:
@@ -148,8 +212,8 @@ def _skin(shape, spots: dict) -> dict:
     return result
 
 
-def _walls(shape, rays: dict) -> dict:
-    """Thickness of the first wall that a ray meets when it comes from outside."""
+def _walls(shape, rays: dict) -> tuple[dict, dict]:
+    """Thickness of the first wall that a ray meets from outside, and how far in it begins."""
     from OCP.BRepClass3d import BRepClass3d_SolidClassifier
     from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
     from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
@@ -157,7 +221,7 @@ def _walls(shape, rays: dict) -> dict:
 
     finder = IntCurvesFace_ShapeIntersector()
     finder.Load(shape.wrapped, 1e-6)
-    result = {}
+    result, depths = {}, {}
     for name, (at, outward) in rays.items():
         finder.Perform(gp_Lin(gp_Pnt(*at), gp_Dir(*outward)), -WALL_REACH_MM, WALL_REACH_MM)
         hits = []
@@ -165,6 +229,7 @@ def _walls(shape, rays: dict) -> dict:
             # A ray through an edge meets both faces beside it.
             if not hits or place - hits[-1] > 0.01:
                 hits.append(place)
+        depths[name] = -hits[-1] if hits else None
         if not hits:
             result[name] = None
             continue
@@ -174,7 +239,7 @@ def _walls(shape, rays: dict) -> dict:
         behind = gp_Pnt(*(a + middle * o for a, o in zip(at, outward, strict=True)))
         solid = BRepClass3d_SolidClassifier(shape.wrapped, behind, 1e-6)
         result[name] = hits[-1] - inner if solid.State() == TopAbs_State.TopAbs_IN else 0.0
-    return result
+    return result, depths
 
 
 def _gap(a, b) -> float:
@@ -186,17 +251,113 @@ def _gap(a, b) -> float:
     return found.Value()
 
 
+class _Part:
+    """A part with the boxes of its faces, so that only what lies close by is measured."""
+
+    def __init__(self, shape):
+        self.shape, self.box = shape, _box(shape)
+        self.faces = [(_box(face), face) for face in shape.faces()]
+
+    def close_to(self, box: list[Range]):
+        from build123d import Compound
+
+        found = [face for own, face in self.faces if _boxes_apart(own, box) < NEAR_MM]
+        return Compound(found) if found else None
+
+
+def _box(shape) -> list[Range]:
+    found = shape.bounding_box()
+    return list(zip(tuple(found.min), tuple(found.max), strict=True))
+
+
+def _boxes_apart(one: list[Range], two: list[Range]) -> float:
+    return math.hypot(*(max(a[0] - b[1], b[0] - a[1], 0.0) for a, b in zip(one, two, strict=True)))
+
+
+def _parts_gap(a: _Part, b: _Part) -> float:
+    """Distance between two parts. From NEAR_MM on it is only known to be at least the result."""
+    apart = _boxes_apart(a.box, b.box)
+    if apart >= NEAR_MM:
+        return apart
+    one, two = a.close_to(b.box), b.close_to(a.box)
+    gap = NEAR_MM if one is None or two is None else min(_gap(one, two), NEAR_MM)
+    # Surfaces say nothing about a part that lies wholly inside the other.
+    inside = any(
+        p.shape.is_inside(q.shape.vertices()[0].center(), 1e-6) for p, q in ((a, b), (b, a))
+    )
+    return 0.0 if inside else gap
+
+
 def _shared_volume(a, b) -> float:
+    """Volume in both of two parts that touch.
+
+    The kernel at times finds nothing where they clearly overlap, and reports success. With a small
+    tolerance it finds it, so nothing is believed only when both say so.
+    """
+    return _common(a, b, 0.0) or _common(a, b, SLACK_MM)
+
+
+def _common(a, b, slack: float) -> float:
     from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
+    from OCP.collections import List_TopoDS_Shape
+
+    call = BRepAlgoAPI_Common()
+    for shape, use in ((a, call.SetArguments), (b, call.SetTools)):
+        shapes = List_TopoDS_Shape()
+        shapes.Append(shape.wrapped)
+        use(shapes)
+    call.SetFuzzyValue(slack)
+    call.SetNonDestructive(True)
+    call.Build()
+    if not call.IsDone():
+        raise RuntimeError("The kernel could not intersect the parts")
+    return _volume(call.Shape())
+
+
+def _volume(shape) -> float:
     from OCP.BRepGProp import BRepGProp
     from OCP.GProp import GProp_GProps
 
-    common = BRepAlgoAPI_Common(a.wrapped, b.wrapped)
-    if not common.IsDone():
-        raise RuntimeError("The kernel could not intersect the parts")
     properties = GProp_GProps()
-    BRepGProp.VolumeProperties_s(common.Shape(), properties)
+    BRepGProp.VolumeProperties_s(shape, properties)
     return abs(properties.Mass())
+
+
+def _seam(edges: dict, seam: dict) -> dict:
+    """Distance between the two edges that are nearest to a place on their shared line.
+
+    The place may lie a little off the skin; only the edges count. `step_mm` is how much the
+    neighbour stands out.
+    """
+    from build123d import Vertex
+
+    place = Vertex(*seam["at"])
+
+    def nearest(part: str):
+        """Only edges close by are measured, because a whole body takes a second each time."""
+        found = None
+        for low, high, edge in edges[part]:
+            if all(
+                a - SEAM_MM <= v <= b + SEAM_MM for a, v, b in zip(low, place, high, strict=True)
+            ):
+                away, at, _ = edge.distance_to_with_closest_points(place)
+                if found is None or away < found[0]:
+                    found = away, tuple(at)
+        return found
+
+    here = nearest(seam["part"])
+    near = {n: v for n in seam["others"] if (v := nearest(n)) is not None}
+    if here is None or not near:
+        return {"to": None, "gap_mm": None, "step_mm": None}
+    other = min(near, key=lambda n: near[n][0])
+    between = [b - a for a, b in zip(here[1], near[other][1], strict=True)]
+    step = sum(a * b for a, b in zip(between, seam["out"], strict=True))
+    return {"to": other, "gap_mm": math.hypot(*between), "step_mm": step}
+
+
+def _boxed_edges(solid) -> list[tuple]:
+    boxes = [(edge.bounding_box(), edge) for edge in solid.edges()]
+    return [(tuple(b.min), tuple(b.max), edge) for b, edge in boxes]
 
 
 def run(request: dict) -> dict:
@@ -204,7 +365,17 @@ def run(request: dict) -> dict:
 
     shapes, result = (
         {},
-        {"points": {}, "pairs": {}, "parts": {}, "heights": {}, "walls": {}, "skin": {}},
+        {
+            "points": {},
+            "pairs": {},
+            "parts": {},
+            "heights": {},
+            "walls": {},
+            "depths": {},
+            "skin": {},
+            "seen": {},
+            "seams": {},
+        },
     )
     for name, file in request["parts"].items():
         solids = import_brep(Path(file)).solids()
@@ -227,25 +398,24 @@ def run(request: dict) -> dict:
     if request["lines"]:
         result["heights"] = _heights(shapes["body"], request["lines"])
     if request["walls"]:
-        result["walls"] = _walls(shapes["body"], request["walls"])
+        result["walls"], result["depths"] = _walls(shapes["body"], request["walls"])
     if request["skin"]:
         result["skin"] = _skin(shapes["body"], request["skin"])
+    seams = request.get("seams", {})
+    named = {n for seam in seams.values() for n in (seam["part"], *seam["others"])}
+    edges = {n: _boxed_edges(shapes[n]) for n in named}
+    for name, seam in seams.items():
+        result["seams"][name] = _seam(edges, seam)
+    if request.get("seen"):
+        result["seen"] = _seen(shapes["body"], request["seen"])
+    whole = {n: _Part(shapes[n]) for n in {n for pair in request["pairs"] for n in pair}}
     for a, b in request["pairs"]:
-        gap = _gap(shapes[a], shapes[b])
+        gap = _parts_gap(whole[a], whole[b])
         # The distance does not depend on the kernel's intersections, which have failed before.
         volume = _shared_volume(shapes[a], shapes[b]) if gap < 1e-6 else 0.0
         result["pairs"][f"{a}/{b}"] = {"gap_mm": gap, "overlap_mm3": volume}
     return result
 
 
-def main() -> int:
-    folder = Path.cwd()
-    request = json.loads((folder / "measure-request.json").read_text("utf-8"))
-    (folder / "measure-result.json").write_text(
-        json.dumps(run(request) | {"program": _program()}, indent=1), "utf-8"
-    )
-    return 0
-
-
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(work("measure", run))

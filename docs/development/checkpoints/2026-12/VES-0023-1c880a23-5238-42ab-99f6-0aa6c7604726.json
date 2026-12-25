@@ -1,0 +1,48 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 110 (88bd70c) passes when CI is green: D110-1 and D110-2 are closed, D110-3 is low and optional.",
+    "PR 114 (0162e6c) passes when CI is green: T114-1 is closed."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr110-review.md",
+    "docs/reviews/VES-0023-pr114-review.md"
+  ],
+  "tests": [
+    {
+      "command": "verdict with 1,420 damaged reports (PR 110)",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "npm test and npm run e2e (PR 110): 56 and 59 passed, 1 skipped",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "npm run types:check with an added CAD operation (PR 114)",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "No real build was tried, because no generator is connected.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Check the next head of PR 109, and the fixes after PR 111",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "1c880a23-5238-42ab-99f6-0aa6c7604726",
+  "timestamp_utc": "2026-12-23T18:14:09.685991+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "a91cf8fc173cd7f4fa66d28100a6ed95339c49ed",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

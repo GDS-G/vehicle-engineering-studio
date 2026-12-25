@@ -1,0 +1,34 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "Fix of one browser test of PR 150, no change of the app. CI on Linux counted 21 amber pixels after the mark was removed. They came from the brown text of the notice that lies over the 3D view, whose smoothed letters differ with the fonts of the machine. The test now takes the picture without the notice.",
+  "design_refs": [
+    "CI of PR 150 at f56f134, Studio in Chromium (ubuntu-latest)"
+  ],
+  "tests": [
+    {
+      "command": "npx playwright test e2e/build.spec.ts --repeat-each 3 --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "All build tests, three times each, on Linux. With a wider colour range 397 pixels are near amber with the notice and none without it."
+    }
+  ],
+  "risks": [
+    "The failure of CI did not appear on this machine; the cause was shown with a wider colour range."
+  ],
+  "next_action": "Independent review and CI. Then panel lines after schema 1.6; kept drawings wait for two answers of the owner.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "661aa22d-77e3-4ada-a1d2-a62fd7fe4b07",
+  "timestamp_utc": "2026-12-24T02:24:43.434629+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "36fc8908099db285e9479cb4de96c22dc95c079d",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -4,6 +4,8 @@ import type { RevisionSummary } from './contracts.gen';
 import { Generation } from './Generation';
 import { Jobs } from './Jobs';
 import { concerns, describeChange, EMPTY, findingKey, measured, when } from './model';
+import { BuildPanel, type Compare } from './BuildPanel';
+import type { BuildState } from './useBuild';
 import type { ExportState } from './useExport';
 import { useJobs } from './useJobs';
 import { usePolled } from './usePolled';
@@ -38,17 +40,24 @@ const TABS = [
   ['findings', 'Findings'],
   ['revisions', 'Revisions'],
   ['generation', 'Generation'],
+  ['build', 'Build'],
   ['jobs', 'Jobs'],
 ] as const;
+export type Tab = (typeof TABS)[number][0];
 
-export function Dock({ state, selectedId, onSelect, onPlaced, exports }: {
+export function Dock({ tab, setTab, state, selectedId, onSelect, onPlaced, exports, build, unsaved, onField, compare }: {
+  tab: Tab;
+  setTab: (tab: Tab) => void;
   state: ProjectState;
   selectedId: string | null;
   onSelect: (id: string) => void;
   onPlaced: () => void;
   exports: ExportState;
+  build: BuildState;
+  unsaved: number;
+  onField: (field: string) => void;
+  compare: Compare;
 }) {
-  const [tab, setTab] = useState<(typeof TABS)[number][0]>('findings');
   const form = useJobs(state);
   const { findings } = state.shown!;
   const errors = findings.filter((f) => f.severity === 'error').length;
@@ -88,7 +97,8 @@ export function Dock({ state, selectedId, onSelect, onPlaced, exports }: {
         {tab === 'findings' && <Findings state={state} selectedId={selectedId} onSelect={onSelect} />}
         {tab === 'revisions' && <Revisions state={state} />}
         {tab === 'generation' && <Generation state={state} />}
-        {tab === 'jobs' && <Jobs state={state} form={form} onPlaced={onPlaced} exports={exports} />}
+        {tab === 'build' && <BuildPanel {...{ state, build, selectedId, onSelect, unsaved, onField, compare }} />}
+        {tab === 'jobs' && <Jobs state={state} form={form} onPlaced={onPlaced} exports={exports} files={build} />}
       </div>
     </section>
   );

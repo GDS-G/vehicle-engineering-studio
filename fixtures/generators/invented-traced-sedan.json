@@ -258,6 +258,7 @@
    "drawing": "side-view",
    "closed": true,
    "x": null,
+   "depth": null,
    "corners": null,
    "points": [
     [
@@ -1238,6 +1239,7 @@
    "drawing": "top-view",
    "closed": false,
    "x": null,
+   "depth": null,
    "corners": null,
    "points": [
     [
@@ -1639,13 +1641,14 @@
    "width_basis": null,
    "height_basis": null,
    "source": "invented",
-   "basis": "proposed",
+   "basis": "traced",
    "reason": null,
    "view": "front",
    "use": "section",
    "drawing": "front-view",
    "closed": false,
    "x": -1700.0,
+   "depth": null,
    "corners": null,
    "points": [
     [
@@ -1815,13 +1818,14 @@
    "width_basis": null,
    "height_basis": null,
    "source": "invented",
-   "basis": "proposed",
+   "basis": "traced",
    "reason": null,
    "view": "front",
    "use": "section",
    "drawing": "front-view",
    "closed": false,
    "x": 300.0,
+   "depth": null,
    "corners": null,
    "points": [
     [
@@ -1962,6 +1966,7 @@
    "drawing": "side-view",
    "closed": true,
    "x": null,
+   "depth": null,
    "corners": null,
    "points": [
     [
@@ -1998,6 +2003,7 @@
    "drawing": "side-view",
    "closed": true,
    "x": null,
+   "depth": null,
    "corners": null,
    "points": [
     [
@@ -2030,6 +2036,7 @@
    "drawing": "front-view",
    "closed": true,
    "x": null,
+   "depth": null,
    "corners": null,
    "points": [
     [
@@ -2062,6 +2069,7 @@
    "drawing": "side-view",
    "closed": false,
    "x": null,
+   "depth": null,
    "corners": null,
    "points": [
     [

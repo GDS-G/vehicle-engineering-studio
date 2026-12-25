@@ -1,0 +1,48 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "The Build tab lists the quality concerns of a report: what was unclear, what was assumed, what could settle it, and design notes. Each entry with a place shows the same place in the loaded drawing and in the built model at one scale. Concerns are counted but never change the result. The window test removes only files it proved to be its own (N116-1).",
+  "design_refs": [
+    "Owner, via the lead, 2026-12-23: a Quality concerns list with a crop of the concept art beside a crop of the model; the app reports design flaws and never rejects a design",
+    "List format accepted by the lead, 2026-12-23"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "58 unit tests."
+    },
+    {
+      "command": "npm run build && npx playwright test --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "61 browser tests on Linux, one new, one with a real Blender export."
+    },
+    {
+      "command": "npm run native:build && xvfb-run -a npm run native:smoke",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "The real window on Linux. It does not open the concerns list."
+    }
+  ],
+  "risks": [
+    "Tried with invented entries only. The service does not send concerns yet.",
+    "Perspective pictures (picture.box_px, camera) are not cropped yet."
+  ],
+  "next_action": "Independent review and CI. Then the tyre fields of schema 1.5, once it is in claude/core/parent.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "26e1817a-abf8-488a-9173-fead0cd2671b",
+  "timestamp_utc": "2026-12-23T19:01:31.454723+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "64cd7fa1c7c760dac781aae86c49f412ca7121e3",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -1,0 +1,65 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 157 at bb62946: pass once CI is green; G157-5 and G157-6 closed.",
+    "PR 159 at a6d109b: pass once CI is green; D159-1 closed. D159-2 (low). D159-3 (medium, older than the change): a dark line all around, just outside a faint edge, draws the outline out.",
+    "PR 161 at b24b2d2: pass once CI is green; only the merge of main and a checkpoint since 4db3f75."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr157-review.md",
+    "docs/reviews/VES-0023-pr159-review.md",
+    "docs/reviews/VES-0023-pr160-161-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/generators at 2edcd76",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/generators/test_plan.py tests/generators/test_concerns.py at bb62946",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "section of the finished body with a joined trunk at bb62946",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/depth at d0dce5c",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/depth/test_smooth.py test_guided.py test_steps.py at a6d109b",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "probe: dark line all around, 4 to 6 pixels outside a faint edge",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the next pull requests; retest D159-2 and D159-3 when they are fixed",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "df762142-53bd-4b33-9ce4-603f68cbc7d3",
+  "timestamp_utc": "2026-12-24T05:33:29.022303+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "5c99de6cff2437ca1036ff291b8e9c98865fa9ba",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -1,0 +1,45 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Openings from above: a closed line in the plan view opens the engine bay or the trunk, down to a stated depth. One opening may take the rear window and the trunk together; a traced rear window is then not cut again. Openings in nose and tail (grille, lamps, tail panel) cut the skin alone, before floor and wheel housings are added. The report names hood or trunk that stay closed over, and checks the rim, the skin between openings, and floor and housings below. Behind a rounded nose corner the hood keeps its height; it was up to 8.9 mm low. Planning a traced car takes 4 s instead of 25 s.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "779 passed, 52 skipped on Linux in 17.5 minutes, with three complete builds; largest distance to an outline of the car with open bays 5.1 mm, limit 10"
+    },
+    {
+      "command": "ruff check, check_contracts, coordination check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux"
+    }
+  ],
+  "risks": [
+    "Beside doors and glass the body is compared with the width of the section and the fallen roof, not with the outline itself; there the real car was up to 40 mm off in the lead's private run. Next change",
+    "The private run has not been done on this head",
+    "Openings are plain cuts without flanges"
+  ],
+  "next_action": "CI, review by VES_Foundation_Review, private run by the lead. Then sills, pillars and roof rails that follow the outline where doors and glass are off.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "2a7400a1-c1f6-46cb-bd96-ae08b9e75c01",
+  "timestamp_utc": "2026-12-23T17:33:04.622038+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "8536dd972da88efc4875d3cea977e07c4668ddeb",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

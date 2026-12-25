@@ -9,12 +9,15 @@ from pathlib import Path
 import pytest
 
 from ves.cad.recipe import Recipe
+from ves.contracts import VehicleConcern
 from ves.generators import body_shape, build, frame, outlines, steps
 from ves.generators.__main__ import main
 from ves.generators.blueprint import FEATURE_LINES, Blueprint, _shifted, load_blueprint, placed
+from ves.generators.concerns import concerns
 from ves.generators.curves import (
     Knot,
     corners,
+    fair,
     interpolate,
     offset_inward,
     running_median,
@@ -163,6 +166,7 @@ def test_checks_fail_on_wrong_sizes_and_overlaps():
     found = {
         "heights": {"top-3": [0.0, 0.4, 5.0, 0.2, 0.1], "side_panel-3": [0.0, 1.0, 2.0, 3.0, 4.0]},
         "walls": {},
+        "depths": {},
         "points": {"windshield_base": 0.1, "windshield-opening": 2.0},
         "skin": {"roof@-1500": -9.0},
         "pairs": {"frame/body": touching, "body/tyre": deep, "body/ok": clear, "body/moved": clear},
@@ -327,8 +331,10 @@ def test_vehicle_with_a_part_left_out_is_not_complete():
     whole = build.plan(load_blueprint(FIXTURES / "invented-unibody-van.json"))
     assert whole.left_out() == {}  # A van has no rear window; that is not missing data.
     ladder = read("ladder-pickup") | {"members": []}
-    steps = build.plan(Blueprint.model_validate(ladder)).left_out()
-    assert set(steps) == {"frame: crossmembers", "frame: body-mounts"}
+    made = build.plan(Blueprint.model_validate(ladder))
+    assert made.left_out() == {}  # Nobody drew them, so usual ones are assumed.
+    assumed = {a.name for a in made.inputs["frame"].assumptions}
+    assert {"crossmembers", "body_mounts"} <= assumed and "rail_path" not in assumed
 
 
 def test_frame_marks_notice_a_missing_place():
@@ -582,9 +588,10 @@ def test_rising_underside_belongs_to_the_open_underside(car_with_doors):
 def test_message_names_the_cavity_when_only_that_folds(monkeypatch, car_with_doors):
     real = outlines.crossing
     count = iter(range(100))
-    monkeypatch.setattr(outlines, "ACROSS", (9,))
     monkeypatch.setattr(
-        outlines, "crossing", lambda *a: (0.0, 0.0) if next(count) >= 9 else real(*a)
+        outlines,
+        "crossing",
+        lambda *a: (0.0, 0.0) if next(count) >= outlines.SKIN_SLICES else real(*a),
     )
     made = build.plan(Blueprint.model_validate(car_with_doors))
     assert "cavity 30 mm inside the skin folds" in str(made.record()["left_out"]["body"])
@@ -606,10 +613,10 @@ def test_hood_and_trunk_sections_leave_the_roof_alone():
     assert shape.width(1900, 600) < shape.width(-300, 600) - 40
 
 
-def test_wide_gap_with_a_sagging_line_is_named():
+def test_underside_between_points_far_apart_is_straight_and_named():
     def names(made):
         found = made.record()["parts"]["body"]["assumptions"]
-        return [a for a in found if a["name"].startswith("side_line_near")]
+        return [a for a in found if a["name"] == "underside_straight"]
 
     def change(lines):
         # A person traced nothing of the underside and marked only two corners.
@@ -618,8 +625,10 @@ def test_wide_gap_with_a_sagging_line_is_named():
         lines["side"] |= {"points": points, "corners": sorted(map(points.index, marks))}
 
     assert names(traced()) == []
-    (found,) = names(traced(change))
-    assert found["value"] > outlines.SAG_MM and "add points there" in found["reason"]
+    made = traced(change)
+    (found,) = names(made)
+    assert found["value"] > outlines.SAG_MM and "straight there" in found["reason"]
+    assert made.body.traced.low == pytest.approx(145, abs=0.1)
 
 
 def test_doors_down_to_the_sill_are_not_measured_as_skin(car_with_doors):
@@ -651,7 +660,7 @@ def test_outline_without_places_does_not_read_as_passed(monkeypatch, car_with_do
     monkeypatch.setattr(build, "_outline_spots", lambda made: spots)
     request, controls = build._request(made, Path("unused"))
     # As if every place were met exactly.
-    found = {"heights": {}, "walls": {"side": 30.0}, "pairs": {}}
+    found = {"heights": {}, "walls": {"side": 30.0}, "depths": {}, "pairs": {}}
     found["points"] = {n: 99.0 if n.startswith("opening") else 0.0 for n in request["points"]}
     found["skin"] = dict.fromkeys(request["skin"], 0.0)
     checks = {c["check"]: c for c in build._fit_checks(made, found, request, controls)}
@@ -659,13 +668,16 @@ def test_outline_without_places_does_not_read_as_passed(monkeypatch, car_with_do
     assert "body: distance to the cabin outline, largest" not in checks
     plan = checks["body: distance to the plan outline, largest"]
     assert plan["places"] == plan["places_measured"] == 92
+    # Beside doors and arches the drawn width itself is cut away. The line says how often.
+    assert 20 < plan["places_beside_openings"] < 92
     side = checks["body: distance to the side outline, largest"]
     assert 0.8 * side["places"] < side["places_measured"] < side["places"]
+    assert 0 < side["places_beside_openings"] < side["places_measured"]
     assert checks["body: distance to the plan outline, average"]["result"] == "pass"
     assert {c["result"] for c in checks.values()} == {"pass", "not_measured"}
 
 
-def test_view_with_another_height_is_a_conflict_and_not_a_fault_of_the_body(car_with_doors):
+def test_view_with_another_height_is_a_conflict_and_the_written_one_is_built(car_with_doors):
     lines = car_with_doors["outlines"]
     lines["side"]["points"] = [
         [x, z if z < 1000 else z - 15 * (z - 1000) / 440] for x, z in lines["side"]["points"]
@@ -675,13 +687,16 @@ def test_view_with_another_height_is_a_conflict_and_not_a_fault_of_the_body(car_
     assert "1425.0 mm in the side outline" in found["drawing-height"]
     assert "1440.0 mm in side-view" in found["drawing-height"]
     assert "the side outline is used" in found["section-cabin-side"]
-    body = {"minimum_mm": [-2455, -905, 145], "maximum_mm": [2325, 905, 1425], "mirror_mm": 0}
-    checks = build._size_checks(made.blueprint, {"body": body})
+    body = {"minimum_mm": [-2455, -905, 145], "maximum_mm": [2325, 905, 1440], "mirror_mm": 0}
+    checks = build._size_checks(made.placed, {"body": body})
     assert {"body: height", "body: length", "body: body_width"} <= {c["check"] for c in checks}
     assert [c for c in checks if c["result"] != "pass"] == []
-    # The roof is compared where the side outline puts it.
+    low = {"body": body | {"maximum_mm": [2325, 905, 1425]}}
+    failed = [c["check"] for c in build._size_checks(made.placed, low) if c["result"] == "fail"]
+    assert failed == ["body: height"]
+    # The roof is compared where the moved side outline puts it.
     top = max(s.at[2] for n, s in build._outline_spots(made).items() if "cabin" in n and not s.why)
-    assert top == pytest.approx(1425, abs=1)
+    assert top == pytest.approx(1440, abs=1)
 
 
 def test_roof_follows_the_section_and_not_a_plain_curve(car_with_doors):
@@ -705,6 +720,146 @@ def test_windows_across_the_centre_are_made_even(car_with_doors):
     assert made.body.uneven["opening-windshield"] < build.UNEVEN_MM
     car_with_doors["outlines"]["windshield"]["points"][1][0] += 30
     assert even(car_with_doors)[0].body.uneven["opening-windshield"] > build.UNEVEN_MM
+
+
+@pytest.mark.parametrize("front", [False, True])
+def test_sides_follow_the_drawings_between_the_drawn_sections(front, car_with_doors):
+    for data in (read("traced-sedan"), car_with_doors):
+        if front:
+            seen = {k: v for k, v in data["outlines"]["cabin"].items() if k != "x"}
+            data["outlines"]["ahead"] = seen | {"use": "silhouette", "view": "front"}
+        shape = build.plan(Blueprint.model_validate(data)).body.traced
+        for x in shape.xs[2:-2]:
+            for z in range(int(shape.bottom(x)) + 20, int(shape.top(x)) - 20, 10):
+                assert shape.width(x, z) == pytest.approx(shape.wanted(x, z), abs=6), (x, z)
+
+
+def test_width_between_the_sections_is_measured_on_the_finished_body():
+    made = traced()
+    name = "outline planned width@"
+    spots = {n: s for n, s in build._outline_spots(made).items() if n.startswith(name)}
+    assert len(spots) > 60
+    assert {round(s.at[0]) for s in spots.values()}.isdisjoint(w.x for w in made.body.traced.walls)
+    for spot in spots.values():
+        x, y, z = spot.at
+        assert made.body.traced.width(x, z) == pytest.approx(y, abs=6)
+        assert math.hypot(*spot.out) == pytest.approx(1)
+
+
+@pytest.mark.parametrize("side", [1, -1])
+@pytest.mark.parametrize("inner", [(0, 0), (6, 6), (-6, -6), (-9, 4)])
+def test_left_half_of_a_window_is_one_opening(inner, side, car_with_doors):
+    line = car_with_doors["outlines"]["windshield"]
+    points = [[inner[0], 960], [560, 960], [500, 1330], [inner[1], 1330]]
+    line["points"] = [[side * y, z] for y, z in points]
+    made = build.plan(Blueprint.model_validate(car_with_doors))
+    (ring,) = (c.ring for c in made.body.cuts if c.name == "opening-windshield")
+    assert min(y for y, _ in ring) == -max(y for y, _ in ring) == pytest.approx(-560, abs=5)
+    assert "opening-windshield-right" not in {s["id"] for s in made.recipes["body"]["steps"]}
+
+
+@pytest.mark.parametrize("side", [1, -1])
+@pytest.mark.parametrize("inner", [0, 6, -6])
+def test_left_half_seen_from_above_is_one_opening(inner, side, car_with_doors):
+    lines = car_with_doors["outlines"]
+    points = [[700, inner], [700, 300], [400, 300], [400, inner]]
+    lines["hatch"] = lines["windshield"] | {
+        "view": "plan",
+        "drawing": lines["plan"]["drawing"],
+        "points": [[x, side * y] for x, y in points],
+    }
+    made = build.plan(Blueprint.model_validate(car_with_doors))
+    (ring,) = (c.ring for c in made.body.cuts if c.name == "opening-hatch")
+    assert min(y for _, y in ring) == -max(y for _, y in ring) == pytest.approx(-300, abs=5)
+
+
+@pytest.mark.parametrize(
+    "inner, code, amount",
+    [
+        ((0, 0), None, 0),
+        ((-6, -6), "opening_half", 6),
+        ((4, 0), "opening_half", 4),
+        ((-12, -12), "opening_uneven", 548),
+        ((-6, 14), "opening_uneven", 554),
+    ],
+)
+@pytest.mark.parametrize("side", [1, -1])
+def test_opening_taken_as_a_half_or_evened_is_listed(side, inner, code, amount, car_with_doors):
+    line = car_with_doors["outlines"]["windshield"]
+    points = [[inner[0], 960], [560, 960], [500, 1330], [inner[1], 1330]]
+    line["points"] = [[side * y, z] for y, z in points]
+    made = build.plan(Blueprint.model_validate(car_with_doors))
+    found = [c for c in concerns(made) if c["id"] == "sides-opening-windshield"]
+    assert [c["code"] for c in found] == ([code] if code else [])
+    for c in found:
+        VehicleConcern.model_validate(c)
+        assert c["value"]["amount"] == pytest.approx(amount, abs=12)
+
+
+def test_half_window_far_past_the_middle_is_as_wide_on_both_sides(car_with_doors):
+    wide = []
+    for side in (1, -1):
+        points = [[side * y, z] for y, z in ((-12, 960), (560, 960), (500, 1330), (-12, 1330))]
+        car_with_doors["outlines"]["windshield"]["points"] = points
+        made = build.plan(Blueprint.model_validate(car_with_doors))
+        [cut] = [c for c in made.body.cuts if c.name == "opening-windshield"]
+        wide.append(max(y for y, _ in cut.ring) - min(y for y, _ in cut.ring))
+        [found] = [c for c in concerns(made) if c["id"] == "sides-opening-windshield"]
+        assert f"{wide[-1]:.0f} mm wide" in found["assumed"]
+    assert wide[0] == pytest.approx(572, abs=2) and wide[1] == pytest.approx(wide[0], abs=0.1)
+
+
+@pytest.mark.parametrize("low, high", [(-6, 6), (-8, 20)])
+def test_small_opening_in_the_middle_is_not_a_half(low, high):
+    assert outlines._both_halves([(low, 0), (high, 0), (high, 30), (low, 30)]) is None
+
+
+def with_window_from_above(data, wider=0.0, longer=(0.0, 0.0)):
+    """The windshield a second time, as seen from above; `longer` at its foot and its head."""
+    lines = data["outlines"]
+    before = build.plan(Blueprint.model_validate(data))
+    traced, (foot, head) = before.body.traced, sorted(p[0] for p in before.body.windshield)
+    (ring,) = (c.ring for c in before.body.cuts if c.name == "opening-windshield")
+    seen = []
+    for y, z in outlines._dense(ring):
+        if y >= 0:
+            spots = [foot + (head - foot) * i / 400 for i in range(401)]
+            x = min(spots, key=lambda x: abs(traced.upper(x, y) - z))
+            x += longer[0] if z < 1100 else -longer[1]
+            seen.append([x - before.placed.size("wheelbase") / 2, y + wider])
+    seen += [[x, -y] for x, y in reversed(seen[1:-1])]
+    lines["glass-above"] = lines["windshield"] | {"view": "plan", "points": seen}
+    lines["glass-above"]["drawing"] = lines["plan"]["drawing"]
+    return before
+
+
+@pytest.mark.parametrize(
+    "wider, longer, off",
+    [(0, (0, 0), 0), (60, (0, 0), 60), (0, (-100, 0), 100), (0, (0, -100), 100)],
+)
+def test_window_drawn_in_two_views_is_cut_once_as_seen_from_the_front(
+    wider, longer, off, car_with_doors
+):
+    before = with_window_from_above(car_with_doors, wider, longer)
+    made = build.plan(Blueprint.model_validate(car_with_doors))
+    assert [c.ring for c in made.body.cuts] == [c.ring for c in before.body.cuts]
+    found, _ = made.body.apart["opening-glass-above"]
+    assert found == pytest.approx(off, abs=9)
+    listed = [c for c in concerns(made) if c["id"] == "views-opening-glass-above"]
+    assert len(listed) == (off > 0)
+    names = {a["name"] for a in made.record()["parts"]["body"]["assumptions"]}
+    assert "opening-glass-above_same_as" in names
+
+
+@pytest.mark.parametrize("beside", [False, True])
+def test_small_hole_or_a_line_off_the_body_is_not_the_window_from_above(beside, car_with_doors):
+    with_window_from_above(car_with_doors)
+    line = car_with_doors["outlines"]["windshield"]
+    y, z = (1500, 1100) if beside else (0, 1250)
+    line["points"] = [[y + a, z + b] for a, b in ((-60, -30), (60, -30), (60, 30), (-60, 30))]
+    made = build.plan(Blueprint.model_validate(car_with_doors))
+    assert "opening-glass-above" in {c.name for c in made.body.cuts}
+    assert not made.body.apart
 
 
 def test_low_rear_window_leaves_the_trunk_whole(car_with_doors):
@@ -815,6 +970,167 @@ def test_side_and_plan_need_enough_measured_places(car_with_doors, monkeypatch):
     monkeypatch.setattr(build, "_outline_spots", lambda made: spots)
     # So the vehicle is incomplete, while a section with few places left is only named.
     assert list(build._missing_checks(build._unmeasured(made))) == ["check: outline plan"]
+
+
+def test_rear_window_and_trunk_are_one_opening(open_car):
+    made = build.plan(Blueprint.model_validate(open_car))
+    names = {s["id"] for s in made.recipes["body"]["steps"]}
+    assert {
+        "opening-rear-bay",
+        "opening-engine-bay",
+        "opening-grille",
+        "opening-lamp-right",
+    } <= names
+    # Neither the traced rear window nor an assumed one is cut as well.
+    assert not names & {"opening-backlight", "backlight-opening"}
+    body = made.record()["parts"]["body"]
+    assert body["closed_over"] == []
+    (found,) = (a for a in body["assumptions"] if a["name"] == "opening-backlight_part_of")
+    assert 0 < found["value"] < 150
+    checks = {c["check"]: c for c in build._strip_checks(made)}
+    assert {c["result"] for c in checks.values()} == {"pass"}
+    assert any("pillar beside the backlight" in name for name in checks)
+    assert any("rim around opening-rear-bay" in name for name in checks)
+    assert not build._missing_checks(
+        {n: c for n, c in build._unmeasured(made).items() if not build._cut_away(made, n)}
+    )
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_bodies_without_outlines_have_their_pillars_checked(name):
+    checks = build._strip_checks(build.plan(Blueprint.model_validate(read(name))))
+    assert any("pillar beside the windshield" in c["check"] for c in checks)
+    assert {c["result"] for c in checks} == {"pass"}
+
+
+def test_opening_drawn_on_the_right_side_is_mirrored(car_with_doors):
+    kept = {k: v for k, v in car_with_doors["outlines"]["windshield"].items() if k != "drawing"}
+    left = {
+        "vent": ("plan", [[300, 200], [300, 500], [500, 480], [500, 220]]),
+        "lamp": ("front", [[540, 480], [680, 480], [670, 590], [540, 590]]),
+    }
+    found = []
+    for sign in (1, -1):
+        for name, (view, points) in left.items():
+            points = [[a, sign * b] if view == "plan" else [sign * a, b] for a, b in points]
+            car_with_doors["outlines"][name] = kept | {"view": view, "points": points}
+        made = build.plan(Blueprint.model_validate(car_with_doors))
+        cuts = [c for c in made.body.cuts if c.name in ("opening-vent", "opening-lamp")]
+        found.append([(c.name, c.low, {(p[0], p[1]) for p in c.ring}) for c in cuts])
+    assert len(found[0]) == 4 and found[0] == found[1]
+
+
+def test_deep_opening_does_not_cut_through_a_nose_that_draws_in_below(open_car):
+    open_car["outlines"]["engine-bay"]["depth"] = 550
+    side = open_car["outlines"]["side"]
+    side["points"] = [
+        [min(x, 560 + 1.25 * (z - 145)) if x > 500 and z < 440 else x, z] for x, z in side["points"]
+    ]
+    made = build.plan(Blueprint.model_validate(open_car))
+    [changed] = [c for c in made.inputs["body"].changed if c.name == "opening-engine-bay_depth"]
+    assert changed.given == 550 and 350 < changed.used < 440
+    checks = {c["check"]: c for c in build._strip_checks(made)}
+    [rim] = [c for n, c in checks.items() if n.startswith("body: rim around opening-engine-bay")]
+    assert rim["result"] == "pass" and rim["measured"] >= 30
+    assert not [c for c in build._change_checks(made) if "engine-bay" in c["check"]]
+    line = checks["body: opening-engine-bay is cut less deep than the drawing asks"]
+    assert (line["asked"], line["used"]) == (550, changed.used)
+    # The rear window lies in the opening from above, which has a line of its own.
+    joined = checks["body: opening-rear-bay and opening-backlight are one opening"]
+    assert joined["joined"] and 0 < joined["largest_sideways_distance"] < 100
+
+
+def test_opening_from_above_stops_at_its_depth(open_car):
+    made = build.plan(Blueprint.model_validate(open_car))
+    cuts = {c.name: c for c in made.body.cuts}
+    bay, rear = cuts["opening-engine-bay"], cuts["opening-rear-bay"]
+    edge = min(made.body.traced.upper(x, abs(y)) for x, y in bay.ring)
+    assert edge - 460 < bay.low < edge - 440
+    assert rear.near((-2000, 0, rear.low + 1), 0) and not rear.near((-2000, 0, rear.low - 1), 0)
+    # Floor and housings come after the cut, so it cannot reach them.
+    order = [s["id"] for s in made.recipes["body"]["steps"]]
+    assert order.index("open-shell") < order.index("lined")
+
+
+def test_hood_and_trunk_without_an_opening_are_named(car_with_doors):
+    made = build.plan(Blueprint.model_validate(car_with_doors))
+    assert made.record()["parts"]["body"]["closed_over"] == ["hood", "trunk"]
+
+
+@pytest.mark.parametrize(
+    "points, joined",
+    [
+        ([[-560, 420], [560, 420], [560, 820], [-560, 820]], True),
+        ([[-90, 420], [90, 420], [90, 820], [-90, 820]], False),
+        ([[-560, 420], [560, 420], [560, 640], [-560, 640]], False),
+        # A strip of lamps, less high than the skin above it.
+        ([[-640, 700], [640, 700], [640, 740], [-640, 740]], False),
+        # Wide below, narrow above: the skin beside its upper edge stays, and so does the bar.
+        ([[-600, 420], [600, 420], [300, 820], [-300, 820]], False),
+        # An edge that falls towards the sides, with more than 250 mm of skin above it there.
+        ([[-300, 420], [300, 420], [600, 600], [300, 820], [-300, 820], [-600, 600]], False),
+    ],
+)
+def test_trunk_is_open_down_to_the_rear_sill(points, joined, car_with_trunk_open):
+    data = car_with_trunk_open
+    data["outlines"]["rear-panel"]["points"] = points
+    made = build.plan(Blueprint.model_validate(data))
+    steps_made = {s["id"] for s in made.recipes["body"]["steps"]}
+    assert ("opening-rear-panel-up" in steps_made) == joined
+    traced = made.body.traced
+    middle = (traced.tail + 30, 0, traced.top(traced.tail + 30) - 20)
+    assert any(c.near(middle, 0) for c in made.body.cuts) == joined
+    checks = {c["check"]: c for c in build._strip_checks(made)}
+    assert {c["result"] for c in checks.values()} == {"pass"}, checks
+    listed = [c for c in concerns(made) if c["id"] == "bar-opening-rear-panel"]
+    # The rear edge of the trunk is bowed; nothing of the bar stays beside the middle either.
+    for y in range(0, 550, 25) if joined else ():
+        for x in range(int(traced.tail + traced.setbacks[1](y)) + 5, int(traced.tail) + 400, 5):
+            place = (x, y, traced.upper(x, y) - 3)
+            assert place[2] < 815 or any(c.near(place, 0) for c in made.body.cuts), place
+    assert len(listed) == joined
+    for c in listed:
+        assert "was left out" in c["title"] and 50 < c["value"]["amount"] < 250
+
+
+@pytest.mark.parametrize("top", [450, 560])
+def test_bar_is_taken_away_only_above_the_upper_edge(top, car_with_trunk_open):
+    data = car_with_trunk_open
+    points = [[-620, 420], [620, 420], [620, 520], [top, 820], [-top, 820], [-620, 520]]
+    data["outlines"]["rear-panel"]["points"] = points
+    made = build.plan(Blueprint.model_validate(data))
+    (bar,) = (c for c in made.body.cuts if max(z for _, z in c.ring) > 1500)
+    assert max(y for y, _ in bar.ring) == pytest.approx(top, abs=6)
+    assert min(z for _, z in bar.ring) == pytest.approx(815, abs=6)
+    # The skin beside the narrow upper part stays, as it is drawn.
+    x = made.body.traced.tail + 30
+    assert not any(c.near((x, 600, 780), 0) for c in made.body.cuts)
+
+
+def test_opening_into_the_windshield_is_reported(open_car):
+    bay = open_car["outlines"]["engine-bay"]
+    bay["points"] = [[-900 if x == -480 else x, y] for x, y in bay["points"]]
+    checks = build._strip_checks(build.plan(Blueprint.model_validate(open_car)))
+    (found,) = (c for c in checks if "engine-bay and opening-windshield" in c["check"])
+    assert found["result"] == "fail"
+
+
+def test_opening_in_the_tail_does_not_add_a_rear_window(car_with_doors):
+    lines = car_with_doors["outlines"]
+    lines["rear-panel"] = lines["backlight"] | {
+        "points": [[-420, 480], [420, 480], [420, 640], [-420, 640]]
+    }
+    made = build.plan(Blueprint.model_validate(car_with_doors))
+    names = {s["id"] for s in made.recipes["body"]["steps"]}
+    assert "opening-backlight" in names and "backlight-opening" not in names
+
+
+def test_rounded_nose_does_not_pull_the_hood_along(car_with_doors):
+    """Behind the corner the hood keeps the height that its section shows."""
+    shape = build.plan(Blueprint.model_validate(car_with_doors)).body.traced
+    for x in (1500, 1600, 1695):
+        for y in (300, 600, 750):
+            assert shape.upper(x, y) == pytest.approx(shape.top(x) - shape.fall(x, y), abs=3)
 
 
 def test_sections_share_the_places_of_their_points():
@@ -1005,3 +1321,22 @@ def test_windows_that_almost_meet_are_reported():
 
     (found,) = (c for c in build._strip_checks(traced(closer)) if c["result"] == "fail")
     assert found["check"] == "body: material between front-window and rear-window"
+
+
+def test_fair_line_loses_small_waves_and_keeps_its_shape():
+    arc = [(3000 * math.sin(a / 60), 3000 * math.cos(a / 60)) for a in range(-40, 41)]
+    wavy = [(x, z + 1.5 * (-1) ** (i // 2)) for i, (x, z) in enumerate(arc)]
+    wavy[0], wavy[-1] = arc[0], arc[-1]
+    smooth = fair(wavy, 3.0)
+    assert len(smooth) == len(wavy) and (smooth[0], smooth[-1]) == (arc[0], arc[-1])
+    assert max(map(math.dist, smooth, wavy)) <= 3.0
+
+    def bends(line):
+        steps = [(b[1] - a[1]) / (b[0] - a[0]) for a, b in zip(line, line[1:], strict=False)]
+        return sum(b > a for a, b in zip(steps, steps[1:], strict=False))
+
+    assert bends(wavy) > 20 and bends(smooth) == 0
+    # A tight bend is held, and a line that is already even stays.
+    bend = [(x, 0.0) for x in range(0, 900, 45)] + [(900.0, z) for z in range(0, 900, 45)]
+    assert max(map(math.dist, fair(bend, 3.0), bend)) <= 3.0
+    assert max(map(math.dist, fair(arc, 3.0), arc)) < 0.2

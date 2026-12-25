@@ -1,0 +1,47 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Job runner, review findings J153-1 to J153-3: a cancelled job keeps nothing, not even its earlier attempts. A start also deletes what a service left that ended before the delete, only below folders of jobs in the store. A late worker whose folder is gone no longer stops the runner. Cancel wins over the time limit.",
+  "design_refs": [
+    "docs/adr/007-durable-jobs.md"
+  ],
+  "changed_interfaces": [],
+  "tests": [
+    {
+      "command": "Foundation on windows-latest at 1edc04d, CI job 159162017676",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "1097 passed, 60 skipped: the Windows fix works, before the review findings were fixed"
+    },
+    {
+      "command": "pytest tests without tests/cad and tests/generators, with Blender 4.5.9",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "703 passed, 1 skipped on Linux at 93497c2, before the limit to jobs in the store and the merge of core"
+    },
+    {
+      "command": "pytest test_jobs, test_process, test_backup, test_vehicle_job and test_core",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "241 passed on Linux, final source; the four new tests fail with the old jobs.py"
+    }
+  ],
+  "risks": [
+    "The changes for the review findings have not run on Windows yet"
+  ],
+  "next_action": "Review and CI of this head. Then schema 1.6 when src/ves/outline.py is moved to VES-0036.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "46448c30-a310-42fb-8b75-7b7dd512784e",
+  "timestamp_utc": "2026-12-24T04:25:11.865867+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "020e3bfdaf989f69f93a5c66b8a06755a94656f6",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

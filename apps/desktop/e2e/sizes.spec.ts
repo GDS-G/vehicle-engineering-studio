@@ -39,9 +39,9 @@ test('sizes are entered, corrected and saved, and unknown ones keep their reason
   await expect(spec.getByRole('textbox', { name: 'Where the sizes come from' })).toHaveValue(
     'Invented for a test. Rear overhang calculated from the other lengths.',
   );
-  // A contradiction stands at its field and blocks saving.
-  await size(page, 'Length').fill('4203.5');
-  await expect(spec).toContainText('3.5 mm more than wheelbase plus overhangs.');
+  // Only what the service refuses blocks saving.
+  await size(page, 'Length').fill('2400');
+  await expect(spec).toContainText('The wheelbase must be shorter than the length.');
   await expect(save).toBeDisabled();
   await size(page, 'Length').fill('4200');
   await spec.getByLabel('Why height is unknown').fill('Not measured');
@@ -70,6 +70,40 @@ test('sizes are entered, corrected and saved, and unknown ones keep their reason
   await page.getByRole('button', { name: 'View revision 1' }).click();
   await expect(spec).toContainText('Unknown. Not measured');
   await expect(spec.getByRole('button')).toHaveCount(0);
+});
+
+test('sizes that do not fit together are saved with a warning, and tyre sizes may stay empty', async ({ page }) => {
+  const spec = await open(page, 'Tyres');
+  await spec.getByRole('button', { name: 'Set sizes' }).click();
+  await spec.getByRole('textbox', { name: 'Name' }).fill('Invented');
+  await spec.getByRole('textbox', { name: 'Where the sizes come from' }).fill('Test');
+  for (const [name, value] of [['Length', 4203.5], ['Wheelbase', 2500], ['Front overhang', 800], ['Rear overhang', 900], ['Width', 1700], ['Front track', 1720]]) {
+    await size(page, String(name)).fill(String(value));
+  }
+  const length = 'The length is 4203.5 mm, but wheelbase plus overhangs are 4200 mm: 3.5 mm less.';
+  const track = 'The track is 1720 mm, wider than the vehicle with 1700 mm.';
+  for (const words of [length, track]) await expect(spec).toContainText(`${words} You can save it like this.`);
+  await expect(spec.getByLabel('Why tyre width is unknown')).toHaveCount(0);
+  await expect(spec.getByText('Not given. A build then leaves out the wheel openings and the frame.')).toHaveCount(2);
+  await spec.getByRole('combobox', { name: 'Construction' }).selectOption('Ladder frame');
+  await expect(spec.getByText('Not given. A build then leaves out the wheel openings.')).toHaveCount(2);
+  const save = spec.getByRole('button', { name: 'Save sizes' });
+  await save.click();
+  await revision(page, 1);
+  for (const words of [length, track, 'Tyre widthNot given']) await expect(spec).toContainText(words);
+
+  await spec.getByRole('button', { name: 'Edit sizes' }).click();
+  await spec.getByRole('textbox', { name: 'Rim diameter in inches' }).fill('20');
+  await size(page, 'Tyre diameter').fill('508');
+  await expect(spec).toContainText('The tyre must be larger than the rim, which is 508 mm.');
+  await expect(save).toBeDisabled();
+  await size(page, 'Tyre diameter').fill('640');
+  await size(page, 'Tyre width').fill('205');
+  await save.click();
+  await revision(page, 2);
+  const saved = await snapshot(page);
+  expect(saved).toMatchObject({ schema_version: '1.5', vehicle_spec: { tyre_diameter_mm: 640, tyre_width_mm: 205, length_mm: 4203.5, front_track_mm: 1720 } });
+  await expect(spec).toContainText('Tyre width205 mm');
 });
 
 test('typed sizes survive another selection, and leaving asks first', async ({ page }) => {

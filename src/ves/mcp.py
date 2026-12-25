@@ -5,31 +5,53 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp import FastMCP, Image
 
+from ves import rule_job
 from ves.assembly import Finding
+from ves.buildrules.rules import Rule
 from ves.capabilities import capabilities
 from ves.contracts import (
+    BuildRules,
+    BuildRulesReport,
     Command,
     CommandResult,
     CreateProject,
+    Deviations,
+    DrawingsDeleted,
     GraphStatus,
     Job,
     JobRequest,
+    KeepDrawings,
+    KeptFilesCleared,
+    KeptFilesList,
     ProjectSummary,
+    ProposeRule,
     RevisionSummary,
+    RuleFindings,
+    SetSettings,
+    Settings,
+    SharedDrawings,
     Snapshot,
+    Storage,
+    VehicleCheck,
+    VehicleConcerns,
 )
+from ves.drawings import DrawingService
 from ves.jobs import JobRunner, JobService
+from ves.rule_store import RuleStore
 from ves.service import ProjectService, default_folder
+from ves.vehicle_job import concerns, vehicle_check
 
 
 def create_server(root: Path | None = None) -> FastMCP:
     service = ProjectService(root or default_folder())
-    jobs, runner = JobService(service), JobRunner(service)
+    jobs, runner, drawings = JobService(service), JobRunner(service), DrawingService(service)
+    rules = RuleStore(service)
 
     @asynccontextmanager
     async def lifespan(_server):
+        drawings.clear_left()
         runner.start()
         try:
             yield
@@ -77,8 +99,10 @@ def create_server(root: Path | None = None) -> FastMCP:
 
         Needs the base revision and a unique replay key. Units are mm, kg and rad. Assembly
         operations need schema_version 1.1; graph and rollback need 1.2; outlines need 1.3;
-        construction, body type, separate tracks and a rounded length need 1.4. Rollback restores
-        an earlier design as a new revision and keeps all history.
+        construction, body type, separate tracks and a rounded length need 1.4; tyre
+        sizes, and sizes that do not fit together, need 1.5; a front or rear silhouette, a closed
+        or named panel line, and the size or tilt of a drawing need 1.6. Rollback restores an
+        earlier design as a new revision and keeps all history.
 
         Rejects stale writes. No vehicle generation, source upload, approval or shell access.
         """
@@ -96,6 +120,16 @@ def create_server(root: Path | None = None) -> FastMCP:
     def get_graph_status(project_id: str, revision: int | None = None) -> GraphStatus:
         """List generation graph nodes and which are dirty, both in build order."""
         return service.graph_status(UUID(project_id), revision)
+
+    @server.tool()
+    def check_vehicle(
+        project_id: str, revision: int | None = None, plan: bool = False
+    ) -> VehicleCheck:
+        """What a vehicle build of a saved revision would lack or assume, without building it.
+
+        The quick answer is not complete. plan=true finds more and takes seconds.
+        """
+        return vehicle_check(service, UUID(project_id), revision, plan)
 
     @server.tool()
     def submit_job(request: JobRequest) -> Job:
@@ -120,6 +154,131 @@ def create_server(root: Path | None = None) -> FastMCP:
     def cancel_job(job_id: str) -> Job:
         """Cancel a queued or running job. A finished job is returned unchanged."""
         return jobs.cancel(UUID(job_id))
+
+    @server.tool()
+    def list_concerns(job_id: str) -> VehicleConcerns:
+        """List what a person should look at in a finished vehicle build, without the whole report.
+
+        Each entry is a place that was built with an assumption (unclear) or a flaw of the design.
+        High ones come first. They never change the result of the checks.
+        """
+        return concerns(jobs.get(UUID(job_id)))
+
+    @server.tool()
+    def list_kept_files(limit: int = 100) -> KeptFilesList:
+        """List files that failed attempts of ended jobs left on the disk, for all projects.
+
+        A person can delete each of them, in the studio or on the command line. For the older
+        ones there is delete_old_kept_files.
+        """
+        return jobs.kept_files(limit)
+
+    @server.tool()
+    def get_storage() -> Storage:
+        """Report disk space by use, for all projects, and the free space.
+
+        If space runs short, drawings often pile up because keep_drawings is on_load. Tell the
+        person what you found. Then set_keep_drawings to on_request and call
+        delete_unused_drawings and delete_old_kept_files, which take only what is not needed.
+        """
+        return drawings.storage(jobs)
+
+    @server.tool()
+    def get_settings() -> Settings:
+        """Read the settings of the studio, such as when it keeps a drawing."""
+        return drawings.settings()
+
+    @server.tool()
+    def set_keep_drawings(keep_drawings: KeepDrawings, expected_version: int) -> Settings:
+        """Choose when the studio keeps a drawing with its project.
+
+        on_load, the default, keeps it as soon as the person loads it. on_request keeps it only
+        when they press the button, which saves space. Tell the person if you change this. It
+        deletes nothing. Take expected_version from get_settings.
+        """
+        change = SetSettings(keep_drawings=keep_drawings, expected_version=expected_version)
+        return drawings.change_settings(change)
+
+    @server.tool()
+    def list_drawings(project_id: str) -> SharedDrawings:
+        """List the kept drawings of a project with size, dates and whether they are in use.
+
+        Names, views and outlines are in details, which is null until the person shares the
+        drawings of this project in the studio window.
+        """
+        return drawings.shared(UUID(project_id))
+
+    @server.tool(structured_output=False)
+    def get_drawing(project_id: str, sha256: str) -> Image:
+        """Show one kept drawing, if the person shares the drawings of this project.
+
+        The studio records for the person that you read it.
+        """
+        data, kind = drawings.show(UUID(project_id), sha256)
+        return Image(data=data, format=kind.removeprefix("image/"))
+
+    @server.tool()
+    def delete_unused_drawings(project_id: str | None = None) -> DrawingsDeleted:
+        """Delete unused drawings of one project, or of all without project_id. This is final.
+
+        It takes only drawings that lie in no view, that no outline of any saved revision names
+        and that were not used in the last 24 hours. Tell the person what was deleted.
+        """
+        project = UUID(project_id) if project_id is not None else None
+        return drawings.delete_unused(project, "ai")
+
+    @server.tool()
+    def delete_old_kept_files() -> KeptFilesCleared:
+        """Delete the leftover files of jobs that failed or were cancelled over 24 hours ago.
+
+        This is final. The jobs stay in the history, and results of jobs that succeeded are never
+        touched. Tell the person what was deleted.
+        """
+        return jobs.clear_old_kept_files("ai")
+
+    @server.tool()
+    def list_build_rules() -> BuildRules:
+        """Read how vehicles are built here. Read this before you build or change a vehicle.
+
+        It has the public rules and those that this data folder added. A proposed rule is not yet
+        confirmed by a person.
+        """
+        return rules.rules()
+
+    @server.tool()
+    def propose_build_rule(request: ProposeRule) -> Rule:
+        """Propose a rule when the person corrects something that could happen again.
+
+        First read list_build_rules, so that no rule is there twice. Say in one or two sentences
+        what must be so on every vehicle, without names of people or private designs. Give a check
+        with its limits, or say in unchecked why the studio cannot check it. The rule stays
+        proposed until the person confirms it in the studio window; tell them.
+        """
+        return rules.propose("ai", request)
+
+    @server.tool()
+    def get_rule_report(job_id: str) -> BuildRulesReport:
+        """Read what a build does about each build rule.
+
+        After every vehicle-build job that succeeded, submit a build-rules-check job with
+        {"build_job_id": ...} and read this. Tell the person which rules are not met, which could
+        not be checked and which are only proposed. Do not call a vehicle right because nothing
+        was found: not_checked means that nobody looked.
+        """
+        return rule_job.overview(jobs, UUID(job_id))
+
+    @server.tool()
+    def get_rule_findings(job_id: str, rule_id: str, limit: int = 50) -> RuleFindings:
+        """List the places where a build does or does not meet one rule, open ones first."""
+        return rule_job.findings(jobs, UUID(job_id), rule_id, min(max(limit, 1), 500))
+
+    @server.tool()
+    def list_deviations(project_id: str) -> Deviations:
+        """List what a person accepted for the vehicle of a project although it breaks a rule.
+
+        Only a person can accept or withdraw one, in the studio window.
+        """
+        return rules.deviations(UUID(project_id))
 
     return server
 

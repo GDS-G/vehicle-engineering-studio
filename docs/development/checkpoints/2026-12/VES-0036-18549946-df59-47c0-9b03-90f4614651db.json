@@ -1,0 +1,52 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "The job build-rules-check measures the parts of a finished vehicle build against the build rules and keeps the report; a person can accept a finding for one vehicle. The store records each drawing that an AI client read and each deletion. Review finding R208-6 is fixed. The contract snapshot is regenerated on PR #208 and #199, without PR #210.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md",
+    "docs/adr/009-vehicle-build.md",
+    "docs/runbooks/operators.md"
+  ],
+  "changed_interfaces": [
+    "Job type build-rules-check with build_job_id",
+    "REST GET /v1/jobs/{id}/build-rules and /build-rules/{rule_id}, POST /v1/projects/{id}/deviations, GET /v1/activity",
+    "MCP get_rule_report and get_rule_findings",
+    "ves rule-report and ves activity",
+    "JobType.freeze gives a worker input as it is at submission",
+    "New table activity; older builds ignore it"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/test_rule_job.py tests/test_rule_store.py tests/test_adapters.py tests/test_drawings.py tests/test_backup.py tests/test_jobs.py tests/test_core.py tests/test_vehicle_job.py tests/buildrules",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux: 445 passed at fdbcc0c"
+    },
+    {
+      "command": "npm run types:check, npm run build and npm test in apps/desktop",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "68 unit tests"
+    }
+  ],
+  "risks": [
+    "Real builds are refused until the vehicle generator writes subject.json",
+    "Not yet run on Windows",
+    "No full run on Linux at this head; the state before the review fixes passed 1461 tests"
+  ],
+  "next_action": "Independent review and CI. Then the progress of a check, after PR #210.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "18549946-df59-47c0-9b03-90f4614651db",
+  "timestamp_utc": "2026-12-24T20:28:01.478421+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "fdbcc0c29dc05dcc582d91ea474605b6ddf7bd4c",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

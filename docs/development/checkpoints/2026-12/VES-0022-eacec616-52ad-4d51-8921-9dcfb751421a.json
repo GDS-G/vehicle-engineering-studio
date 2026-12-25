@@ -1,0 +1,54 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "Fix for PR 119: correct recesses were refused on a body as large as a vehicle, because the check compared volumes whose error is about 2 millionths of the whole. The depth is now measured along 600 lines inside and around the outline and beside every wall, within 0.001 mm. A floor that opens into a hole of the part is refused (K119-1), and K119-2 and K119-3 now give the real reason.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad (Linux)",
+      "evidence": "247 passed, among them a recess in an invented body of 4.6 m."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests --ignore=tests/cad (Linux)",
+      "evidence": "567 passed, 52 skipped (no Blender, one Windows test), at 333c1e9; only CAD files changed since."
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Local: volume of that invented body against a fine mesh",
+      "evidence": "9.151212e9 against 9.151229e9 mm3, 1.8 millionths apart; the quick kernel volume is 3e-4 off."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "A wrong spot smaller than the space between the measured lines can escape the depth check, about 50 mm on a field of 1500 x 700 mm.",
+    "A rim or foot across a sharp crease can often not be rounded; that is the normal case on real bodies and needs its own step.",
+    "Time for a whole body with several openings has not been measured."
+  ],
+  "next_action": "CI, independent review and merge; then the step for pressed ridges, the seam check with edge smoothness, then the sheet step.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "eacec616-52ad-4d51-8921-9dcfb751421a",
+  "timestamp_utc": "2026-12-23T19:30:22.045391+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "1920071050b90b61b44f1357477d29485d80ceb0",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

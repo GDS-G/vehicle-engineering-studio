@@ -1,0 +1,127 @@
+# ADR 012: Build rules that the studio stores and checks
+
+Status: proposed. Work: VES-0038. Date: 2026-12-24.
+
+## Decision
+
+`docs/vehicle-build-rules.md` says how vehicles are built. `ves.buildrules` holds the same rules as data, checks
+finished parts against them and keeps what a person adds or accepts. It reports. It never rejects a design, changes a
+part or decides whether a build passes: `checks` of ADR 009 stays as it is.
+
+## Rules
+
+`src/ves/buildrules/rules.json` holds the public rules. A test compares ID, text, check and the mark (owner) with the page,
+so neither can change alone. It also keeps the digest of every version, so a public rule cannot change under its old
+version unnoticed. Somebody who replaces the digest as well gets past the test; the review of the change has to see that.
+
+| Field | Meaning |
+| --- | --- |
+| `rule_id` | `T1`, `B3`; never used twice. Rules of the data folder have `L1`, `L2` and so on |
+| `version` | A change of the rule makes a new version. The old ones are kept |
+| `text`, `check_text` | As on the page |
+| `decided_by` | `owner` or `team`. No names |
+| `state` | `active`, `proposed`, `withdrawn` or `replaced` with `replaced_by` |
+| `parts` | Roles of the parts it is about, such as `body`, `front-door`, `trunk-lid`. Empty: all |
+| `check` | A kind from the list below with its limits, or null: a person looks |
+| `limits_basis` | `decided` or `proposed`. A proposed limit is shown as such in every result |
+
+A check is a kind from a fixed list with numbers. A rule can never bring code, a formula or a command.
+
+## What is checked
+
+A build is described by a `Subject`: its parts with role, STEP or BREP file and digest, and its named places. Every part
+lies where it belongs in the vehicle. A place says where to look, such as an outline in one view, with its source. The vehicle
+generator can fill in places from the blueprint. For parts that were made in another way a person or an AI states them.
+Without its place a rule is `not_checked`. Places are never guessed.
+
+| Rule | Kind | Measured | Needs |
+| --- | --- | --- | --- |
+| B3 | `falls_between` | Height of the panel from the glass to the firewall, in several planes across the vehicle | Lines from the foot of the glass to the firewall |
+| B4 | `ledge_width` | Width from the edge of the opening to where the metal leaves the plane of the ledge | Cuts across the ledge |
+| B5 | `bends_one_way` | Direction of the bend along the edge seen from above, dents and kinks | A line drawn near the front edge of the roof |
+| B6 | `free_opening` | Lines straight down through the opening that meet a part above a stated height; the trunk lid does not count | Trunk opening, height |
+| B7 | `no_way_through` | Lines from the side that meet no part of the pillar | Outline of the pillar from the side, its parts |
+| B8 | `hidden_by` | Places where the pillar is pressed in or out, against the outline of the closed doors | Pillar, door outlines |
+| S1 | `seam_width` | Gap along the whole edge, with `measure_fit` | The part, those around it, its visible skin |
+| S2 | `smooth_edge` | Dents and kinks along the edge, with `measure_fit` | The same |
+| S5 | `no_shared_volume` | Shared volume of each pair whose boxes meet | Nothing more |
+| S6 | `valid_solid` | One closed, valid solid for each part | Nothing more |
+
+Parts that overlap in several places have a finding for each place, so that an accepted overlap cannot hide a new one.
+The same goes for each stretch of a seam that is too narrow or too wide, with its length, and for each dent or kink of an
+edge. A stretch that has grown by more than 50 mm is reported again. A stretch is known by its middle and
+its length, because its worst place can jump to the other end after a tiny change.
+
+An edge on a skin that curves bends in space even if it was cut straight. S2 therefore looks at each dent from up to 45
+degrees to both sides. If the edge is straight within the limit from one of them, the dent is `not_checked` with its value
+and its place. A dent that shows from every side is `not_met`. The limit stays as it is.
+Pieces within 50 mm of a larger one count as one place with it, and one accepted deviation covers one finding. The doors
+cannot be named as parts of a pillar.
+
+The digest of a file is compared before the kernel reads the file again. A program that changes the file in between would
+not be noticed; the studio runs on the user's own computer and accepts that.
+
+The kernel runs in a worker process, as for `ves.generators.measure` and `ves.cad.fit`, and their measurements are used
+where they fit. Lines through a part have a stated spacing. A hole smaller than that can be missed, so the spacing is part
+of the result.
+
+All other rules are listed as `not_checked` with the reason, such as "needs the front view" or "a person looks".
+
+## Result
+
+One entry for each rule, and within it one finding for each place:
+
+- `status`: `met`, `not_met` or `not_checked` with a `reason`. A rule is `met` only if every place it names was measured.
+- `value`, `limit`, `unit`, `limits_basis`, `at_mm` (the worst place, in the frame of ADR 002), `parts` and `spacing_mm`.
+- A value without a decided or proposed limit is reported, and the rule is `not_checked`: "no limit is decided".
+- A rule lists at most 500 findings, the worst first. One more for each status says how many were left out.
+- `accepted`: the accepted deviation that covers the finding. The status stays `not_met`.
+
+The report holds the version and the text of each rule and the version of each accepted deviation, so an old report stays
+readable after a rule changes. It also names the digest of each part and of the set of rules.
+
+## Accepted deviations
+
+For one vehicle and one rule: the place, the reason, `decided_by`, the date and the value that was accepted. It also keeps where the
+fault was. If a later build is worse than that value, the fault lies elsewhere or more than 50 mm away, or the rule has a
+new version, it is reported again. A fault without a value has to read the same, and if nothing says where it is, the
+files of the parts have to be the same. A deviation has
+versions like a rule. It can be withdrawn, not deleted. What an AI enters covers nothing until a person confirms it.
+Who confirms a rule or a deviation names the version they have read.
+
+## Adding a rule
+
+A person's correction becomes a rule in the data folder, never in the repository: the writer refuses a folder inside a Git
+checkout. What an AI adds is `proposed` until a person confirms it. A proposed rule is checked and shown as proposed.
+A person can withdraw a rule of the data folder. It is then no longer checked or shown, and its number is not used again.
+A rule keeps its kind of check; another kind is another rule.
+To publish one, the owner of the page adds it there with a public ID, and the local rule becomes `replaced`.
+
+## Left to VES_Job_Engine
+
+Storing local rules and deviations in the project store, REST, MCP and the window: list rules, add or confirm a rule, accept a
+deviation, report of a build. This task gives them as values: a `Book` holds the local rules and deviations, and
+`add_rule`, `change_rule`, `confirm_rule`, `replace_rule`, `withdraw_rule`, `accept` and `settle` return a new one. Each takes `by`, a person
+or an AI; whoever offers access has to know which: the window is a person, MCP and the command line are an AI.
+`decided_by` is kept as stated, not as proven. An AI with a shell or the token of the REST interface can get around this.
+The functions never read the clock. A store that cannot read the newest version of an entry leaves out all its versions,
+so that nothing withdrawn applies again. `load` and `save` keep a book in a file for use without the store.
+
+## Order of work
+
+1. Rules as data, the test against the page, results, deviations and local rules.
+2. S5, S6, B6 and B7: they need the fewest places.
+3. S1 and S2 with `measure_fit`; B3, B4 and B5.
+4. B8, then the places that the vehicle generator can fill in.
+
+Each check is proved on invented parts: one that keeps the rule, one that breaks it by a known amount, and one just inside
+the limit.
+
+## Open
+
+| Question | Proposal |
+| --- | --- |
+| S1: tolerance of the 3 mm | 0.5 mm, as on the page, `proposed` |
+| B4: how wide may the ledge be | The width is reported without a verdict. The pilot car gives a proposed limit once it is accepted |
+| B3: what is short and steep | The same for length and angle. Only "falls all the way" is judged |
+| S2, B5: what is smooth | The limits of `measure_fit`: no dent over 0.05 mm within 300 mm, no kink over 0.5 degrees |

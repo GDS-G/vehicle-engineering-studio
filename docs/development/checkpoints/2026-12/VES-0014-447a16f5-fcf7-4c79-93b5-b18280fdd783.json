@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "VES-0036 may change src/ves/process.py and tests/test_process.py, for the fix of files that a cancelled job leaves behind on Windows."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base e064fb3086b6a83d15db28d4d6d8fab9b91d2fc3",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "None known: VES-0012, which held these files, is merged and closed."
+  ],
+  "next_action": "Merge, then VES-0036 opens the fix.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "447a16f5-fcf7-4c79-93b5-b18280fdd783",
+  "timestamp_utc": "2026-12-24T01:56:44.121482+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "e064fb3086b6a83d15db28d4d6d8fab9b91d2fc3",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/development/register.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

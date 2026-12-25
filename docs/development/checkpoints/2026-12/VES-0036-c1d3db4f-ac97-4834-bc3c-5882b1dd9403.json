@@ -1,0 +1,47 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "PR #194 after the first review: all six findings C194-1 to C194-6 are fixed at ddf150a. A damaged project ID never leads to a file; name, digest and view are checked before anything is saved; deleted names do not stay in the store or a backup; a picture that changes during a backup counts as missing; the clean-up passes over unknown projects.",
+  "design_refs": [
+    "docs/adr/011-kept-drawings.md",
+    "docs/runbooks/backup.md"
+  ],
+  "changed_interfaces": [
+    "Error invalid_drawing for a bad name, digest or view",
+    "Every connection of the store uses secure_delete",
+    "A restore drops drawing records of unknown projects and of deletions that did not finish"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/test_drawings.py tests/test_backup.py tests/test_jobs.py tests/test_core.py tests/test_adapters.py tests/test_process.py tests/test_data_folder.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux: 300 passed, 1 skipped (Windows folder)"
+    },
+    {
+      "command": "Each fix taken out once, with the affected tests",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "A test failed each time. Two gaps found on the way: one got a test, the other was a line without need and is gone"
+    }
+  ],
+  "risks": [
+    "No full run on Linux for this head; CI does that. After the merge of fe35b37 (records and rules text only) 251 affected tests passed",
+    "Not yet run on Windows"
+  ],
+  "next_action": "Retest by the reviewer and CI of the new head of PR #194.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "c1d3db4f-ac97-4834-bc3c-5882b1dd9403",
+  "timestamp_utc": "2026-12-24T16:46:45.653516+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "34d33a20c1b10bcb79dd076721534545b553396e",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

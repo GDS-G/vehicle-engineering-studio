@@ -1,0 +1,38 @@
+{
+  "task_id": "VES-0038",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "PR 199: the five findings of the review at a75821e are fixed (B199-1 to B199-5). A finding names at most 32 parts, a line that starts in metal counts as closed, and each place where two parts overlap is a finding of its own.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md",
+    "docs/vehicle-build-rules.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/buildrules",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "61 on Linux; with each of the five fixes switched off, its test fails"
+    }
+  ],
+  "risks": [
+    "Tried on invented parts only, not on a real vehicle.",
+    "Not run on Windows yet; CI does.",
+    "Lines have a stated spacing: a hole in a pillar under 4 mm can be missed.",
+    "The size of a report is limited for each rule, not as a whole: many own rules, all full, could pass 16 MiB."
+  ],
+  "next_action": "CI, independent review, merge by the lead. Then S1, S2, B3, B4 and B5, then B8.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "f95a491d-8763-42c5-bc18-db3bb0a16230",
+  "timestamp_utc": "2026-12-24T17:50:24.705646+00:00",
+  "branch": "claude/generators/ves-0038-build-rules",
+  "source_sha": "3ed87af4dfadfb86a88997c2029da915ac644996",
+  "base_sha": "6b97aa2d597e87db132da9e4eed1c5c92e2ca82e",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

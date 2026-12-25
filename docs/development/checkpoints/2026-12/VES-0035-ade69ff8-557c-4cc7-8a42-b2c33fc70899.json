@@ -1,0 +1,47 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "The Jobs tab saves every file of a job. The test of the real window saves one file twice and compares both with the original. A build whose report lists missing input is not called passed (D110-3).",
+  "design_refs": [
+    "Lead, 2026-12-23: save into the Downloads folder, never overwrite, show the full path; saving for every job after PR 110"
+  ],
+  "tests": [
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "56 unit tests."
+    },
+    {
+      "command": "npm run build && npx playwright test --trace off",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "60 browser tests on Linux, one extended, one with a real Blender export."
+    },
+    {
+      "command": "npm run native:build && xvfb-run -a npm run native:smoke",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "The real window on Linux, with the new saving step."
+    }
+  ],
+  "risks": [
+    "Saving in the real window on Windows runs for the first time in CI.",
+    "No real generator exists yet, so no real build was tried."
+  ],
+  "next_action": "Independent review and CI. Then the tyre fields of schema 1.5, once it is in claude/core/parent.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "ade69ff8-557c-4cc7-8a42-b2c33fc70899",
+  "timestamp_utc": "2026-12-23T18:36:28.964936+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "c998dfbff9ff3642eba463b75423aa5574976125",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

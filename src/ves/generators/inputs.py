@@ -54,6 +54,7 @@ class Inputs:
             raise TypeError("Generators work in the project frame; use placed(blueprint)")
         self.blueprint = blueprint
         self.used: dict[str, float] = {}
+        self.relief: dict[str, tuple[float, float, float]] = {}  # Of the built skin.
         self._assumed: dict[str, Assumption] = {}
         self._changed: dict[str, Changed] = {}
         self.skipped: list[Skipped] = []

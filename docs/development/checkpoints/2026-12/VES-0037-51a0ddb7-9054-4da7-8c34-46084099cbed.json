@@ -1,0 +1,44 @@
+{
+  "task_id": "VES-0037",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "A label wider than the check picture no longer stops the run, and small outlines are checked for a second edge as well.",
+  "design_refs": [
+    "docs/runbooks/depth.md",
+    "Review findings G167-1 and G167-2 on PR 167"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/depth",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "232 on Linux in four parts"
+    },
+    {
+      "command": "The new tests on the code of b77ef6d",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "5 of 7 fail there"
+    }
+  ],
+  "risks": [
+    "A mark about 3 pixels off may pick the wrong one of two edges; the outline is named then.",
+    "A thick line 3 to 4 pixels outside a very faint edge may pull a small opening out without a word.",
+    "A notch about 12 pixels wide and 10 deep is still cut off without a word.",
+    "Not tried on real art."
+  ],
+  "next_action": "Second look by the reviewer; trial on real art by the lead; then seams as one middle line with their drawn width.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "51a0ddb7-9054-4da7-8c34-46084099cbed",
+  "timestamp_utc": "2026-12-24T07:24:40.198114+00:00",
+  "branch": "claude/generators/ves-0037-depth-from-pictures",
+  "source_sha": "3caa18186f881ad007b839d07b54769c443b0249",
+  "base_sha": "94f7fcff0448c626d0699ff785949cbf9a540a16",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

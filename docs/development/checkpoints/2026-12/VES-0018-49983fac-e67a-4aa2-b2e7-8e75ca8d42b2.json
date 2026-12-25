@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0018",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "PR 119 is merged into claude/cad/parent as bf5d786c629a63c820e6de4ed66f52ff0fe58220.",
+    "CAD programs can press stepped recesses along an outline, sketch on a surface and round creases; every recess is measured for its depth before it is accepted."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base ea200d4f50e92427dbc735d5d8f7026725f91287",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "Rounds across the joint of two lofts and rounds on a full-size door outline are refused, not made."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "49983fac-e67a-4aa2-b2e7-8e75ca8d42b2",
+  "timestamp_utc": "2026-12-23T19:53:56.012894+00:00",
+  "branch": "claude/cad/parent",
+  "source_sha": "bf5d786c629a63c820e6de4ed66f52ff0fe58220",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

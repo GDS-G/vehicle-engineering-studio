@@ -1,0 +1,55 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Storage part of the kept drawings: DrawingService with settings, places in views, deletion rules and the storage report, and drawings in backup and restore. REST, MCP and the command line for it follow in a second PR with the contract snapshot. Only backup --without-drawings is new on the command line.",
+  "design_refs": [
+    "docs/adr/011-kept-drawings.md",
+    "docs/runbooks/backup.md"
+  ],
+  "changed_interfaces": [
+    "Store tables settings, drawings and drawing_views, added on opening; the store version stays 3",
+    "Backup format version 2, written only if the backup has drawings",
+    "ves backup --without-drawings",
+    "New models in contracts.py, not yet in the contract snapshot"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/test_drawings.py tests/test_backup.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "81 passed on Linux at d98d81b"
+    },
+    {
+      "command": "pytest tests/test_drawings.py tests/test_backup.py tests/test_jobs.py tests/test_adapters.py tests/test_core.py without the CAD extra",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "274 passed, 1 skipped, 1 failed: test_capabilities_say_why_a_job_type_is_unavailable needs the CAD extra. With it, tests/test_jobs.py passed with 69"
+    },
+    {
+      "command": "pytest --ignore=tests/cad with Blender at local d5063e7, the undivided work before the split",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "1077 passed, 1 skipped (Windows folder)"
+    }
+  ],
+  "risks": [
+    "Not yet run on Windows; CI does that",
+    "check_contracts says nothing about the new models until they are in the snapshot",
+    "An older build that makes a backup leaves the pictures out without a word"
+  ],
+  "next_action": "Independent review and CI. Then quality concerns 6205449 when contracts/foundation-v1.json is with VES-0036, and after it REST, MCP and command line for the drawings.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "dbb95b94-4013-4595-839d-565d40e70db0",
+  "timestamp_utc": "2026-12-24T16:37:44.322892+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "d98d81b29224e485384f68e31104b7f38ffcd116",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -12,16 +12,23 @@ import {
   fromFlat,
   halfWidths,
   halfway,
+  freeName,
   insertPoint,
+  mirrored,
+  pastMiddle,
+  nameProblem,
   nearest,
   outdated,
   pieces,
+  panelProblem,
   planProblem,
   problem,
   removePoint,
+  sameShape,
   storedOutlines,
   toggleCorner,
   toFlat,
+  tiltFrom,
   toStored,
   type Outline,
 } from './outline';
@@ -227,4 +234,87 @@ it('reads both plan views into one frame', () => {
   expect(toFlat('top', [-800, 1900])).toEqual([1900, 800]); // The left half is on the left, the nose is up.
   expect(toFlat('under', [800, 1900])).toEqual([1900, 800]);
   expect(fromFlat('top', [1900, 800])).toEqual([-800, 1900]);
+});
+
+it('knows which openings stand for their mirror image', () => {
+  const box = (low: number, high: number): Point[] => [[low, 500], [high, 500], [high, 700]];
+  expect(mirrored('front', box(-600, 600))).toBeNull();
+  expect(mirrored('front', box(500, 700))).toBe('apart');
+  expect(mirrored('rear', box(-700, -500))).toBe('apart');
+  expect(mirrored('front', box(0, 600))).toBe('half');
+  expect(mirrored('front', box(-10, 600))).toBe('half');
+  expect(mirrored('front', box(-600, 10))).toBe('half');
+  expect(mirrored('front', box(-12, 600))).toBeNull();
+  expect(mirrored('front', box(-9, 9))).toBeNull(); // A small opening in the middle.
+  expect(mirrored('front', box(-9, 30))).toBeNull();
+  expect(mirrored('front', box(0, 9))).toBe('half');
+  expect(mirrored('side', box(500, 700))).toBeNull();
+  expect(mirrored('plan', [[1500, 4], [1500, 600], [700, 600], [700, 0]])).toBe('half');
+});
+
+it('finds the point of a half opening that lies too far past the middle', () => {
+  const half = (y: number): Point[] => [[0, 960], [560, 960], [500, 1330], [y, 1330]];
+  for (const y of [0, 6, -6, -10]) expect(pastMiddle('front', half(y))).toBeNull(); // A build moves these ends.
+  expect(pastMiddle('front', half(-12))).toEqual({ index: 3, by: 12 });
+  expect(pastMiddle('rear', half(-12).map(([y, z]) => [-y, z]))).toEqual({ index: 3, by: 12 });
+  expect(pastMiddle('plan', half(-12).map(([y, x]) => [x, y]))).toEqual({ index: 3, by: 12 });
+  expect(pastMiddle('front', half(-600))).toBeNull(); // The whole opening.
+  expect(pastMiddle('front', half(-400))).toBeNull(); // Drawn whole, with two different sides.
+  expect(pastMiddle('side', half(-12))).toBeNull();
+});
+
+it('stores an opening in its own plane, with the name it was given', () => {
+  const line = { points: [[-600, 900], [600, 900], [450, 1300]] as Point[], corners: [0], on: [null, null, null] };
+  const saved = toStored('opening', line, null, [], 'new-id', { plane: 'front', name: 'windshield' });
+  expect(saved).toMatchObject({ outline_id: 'new-id', slug: 'windshield', view: 'front', use: 'opening', closed: true, x: null, drawing: null });
+  expect([storedOutlines([saved], 'opening'), storedOutlines([saved], 'side')]).toEqual([[saved], []]);
+  expect(freeName('opening', ['opening', 'opening-2'])).toBe('opening-3');
+  expect(nameProblem('rear-window.2', ['other'])).toBeNull();
+  for (const bad of ['', 'a b', 'Ä', '-a', 'a--b', 'other', 'x'.repeat(97)]) expect(nameProblem(bad, ['other'])).not.toBeNull();
+  for (const view of ['front', 'rear', 'left', 'right', 'top', 'under'] as const) {
+    const back = fromFlat(view, toFlat(view, [12, 34]));
+    expect(back.map((v) => v + 0)).toEqual([12, 34]);
+  }
+});
+
+it('keeps what a picture says about itself, and only for that picture', () => {
+  const sheet = { sha256: `sha256:${'a'.repeat(64)}`, turns: 0, scale: 4, at: [0, 0], width: 1200, height: 800 } as Drawing;
+  const points: Point[] = [[0, 400], [900, 400], [900, 900]];
+  const place = basisOf('left', sheet);
+  const line = { points, corners: [], closed: true, on: points.map(() => place), panel: 'front_door' as const };
+  const own = { plane: 'side' as const, name: 'door' };
+  const save = (more: object, old: Parameters<typeof toStored>[2] = null) => toStored('panel', { ...line, ...more }, old, [], 'id', own);
+  const plain = save({});
+  expect(plain).toMatchObject({ use: 'panel', panel: 'front_door', closed: true, view: 'side', drawing: { size_px: [1200, 800] } });
+  expect(plain.drawing).not.toHaveProperty('tilt_degrees');
+  expect(save({ panel: null, closed: false })).not.toHaveProperty('panel');
+  expect(save({ closed: false }).closed).toBe(false);
+  const tilt = { sha256: sheet.sha256, view: 'left' as const, degrees: 0, error: null };
+  const level = save({ tilt });
+  expect(level.drawing).toMatchObject({ tilt_degrees: 0 }); // Zero is an answer.
+  expect(level.drawing).not.toHaveProperty('tilt_error_degrees');
+  expect(tiltFrom(level.drawing)).toEqual(tilt);
+  expect(save({ tilt: { ...tilt, sha256: 'sha256:other' } }).drawing).toEqual(plain.drawing);
+  for (const other of [level, save({ panel: 'hood' }), save({ closed: false })]) expect(sameShape(plain, other)).toBe(false);
+  // An outline from before schema 1.6 stays as it was until a point is placed anew.
+  const { size_px: _, ...older } = plain.drawing!;
+  const was = { ...plain, drawing: older, accuracy_mm: 2 };
+  const on = points.map(() => basisFrom(older));
+  expect(save({ on }, was)).toEqual(was);
+  expect(save({ on: on.with(1, place), points: points.with(1, [910, 400]) }, was)).toMatchObject({ accuracy_mm: null, drawing: { size_px: [1200, 800] } });
+});
+
+it('names what is wrong with a panel line', () => {
+  const check = (points: Point[], plane: 'side' | 'front' | 'plan', closed = false, done = true) => {
+    const each = outline(points, [], closed);
+    return panelProblem(each, curve(each), plane, done)?.text ?? null;
+  };
+  const line: Point[] = [[0, 400], [500, 420], [700, 600]];
+  expect([check(line, 'side'), check(line, 'front'), check(line, 'front', true)]).toEqual([null, null, null]);
+  expect(check(line, 'front', false, false)).toBe('The line is not finished yet.');
+  expect(check([[-900, 400], [-500, 420]], 'side')).toBeNull();
+  expect(check([[-5, 400], [500, 420]], 'front')).toContain('Point 1 is on the right half');
+  expect(check([[900, 100], [500, -5]], 'plan')).toContain('Point 2 is on the right half');
+  expect(check([[400, 100], [0, 300], [0, 600], [400, 800]], 'front')).toContain('crosses the middle');
+  expect(check([[0, 0], [100, 100], [100, 0], [0, 100]], 'side')).toContain('crosses itself');
 });

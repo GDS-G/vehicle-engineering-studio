@@ -125,3 +125,10 @@ def combine_all(op: str, name: str, target: str, tools: list[str]) -> list[dict]
         made.append(combine(op, f"{name}-{len(made) + 1}", target, tools[:MOST_TOOLS]))
         target, tools = made[-1]["id"], tools[MOST_TOOLS:]
     return [*made, combine(op, name, target, tools)]
+
+
+def moved(step: str, target: str, by) -> dict:
+    """A copy of an earlier step, moved in a straight line."""
+    turned = [0, 0, 0, 1]
+    transform = {"translation_mm": [round(v, 6) for v in by], "rotation_xyzw": turned}
+    return {"op": "place", "id": step, "target": target, "transform": transform}

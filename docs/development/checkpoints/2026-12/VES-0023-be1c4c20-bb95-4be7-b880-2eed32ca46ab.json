@@ -1,0 +1,50 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 173 at e90e85e passes: G173-6 is reproduced with invented outlines at bd7f116 and gone at this head.",
+    "PR 177 at c7deebd passes: J177-1 and J177-2 are closed.",
+    "PR 175 at c6748ad does not pass: line names that replace body or frame (G175-1), an unnamed sliver of body between two doors (G175-2), body width measured without the doors (G175-3)."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr173-review.md",
+    "docs/reviews/VES-0023-pr175-review.md",
+    "docs/reviews/VES-0023-pr177-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/depth at e90e85e",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/test_jobs.py tests/test_adapters.py at c7deebd",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "probe: panel names, near door lines and a door at the widest place at c6748ad",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Retest PR 175 at its new head; check the last head of PR 177",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "be1c4c20-bb95-4be7-b880-2eed32ca46ab",
+  "timestamp_utc": "2026-12-24T10:35:42.848860+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "cd0eb3f1706bd0b446555618624fd941f116ee29",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

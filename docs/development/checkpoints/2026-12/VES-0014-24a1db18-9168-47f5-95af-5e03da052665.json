@@ -1,0 +1,36 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": [
+    "The runbook allows one mechanical step on the integration branch: regenerating the contract files when two parents both change contracts."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 4d8ffa1d74473144185771b7171552da883e8134",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "None known."
+  ],
+  "next_action": "Take it into main with the next combined run.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "24a1db18-9168-47f5-95af-5e03da052665",
+  "timestamp_utc": "2026-12-24T20:23:09.888994+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "61d6e7dbafb32e84afed953aaf80353637fe944d",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
