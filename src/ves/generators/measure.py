@@ -51,9 +51,15 @@ ENVIRONMENT = {
     "TEMP", "TMP", "TMPDIR", "USERPROFILE", "WINDIR",
 }  # fmt: skip
 
-# numpy reserves about 80 MB for each core of the computer, and with 12 cores that alone is more
-# than a share may take. Nothing here counts with matrices large enough to gain from threads.
-ONE_THREAD = dict.fromkeys(("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"), "1")
+# Otherwise a process reserves memory for each core of the computer, and with 12 cores that alone
+# is more than a share may take: numpy about 80 MB, and glibc 64 MB for each thread that the CAD
+# kernel starts. Nothing here counts with matrices large enough to gain from threads.
+FOR_MANY_CORES = {
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
+    "MALLOC_ARENA_MAX": "2",
+}
 
 
 def measure(request: dict, folder: Path, timeout_s: float) -> dict:
@@ -67,15 +73,22 @@ def measure(request: dict, folder: Path, timeout_s: float) -> dict:
 
 
 def run_shares(
-    module: str, name: str, shares: list[dict], folder: Path, timeout_s: float
+    module: str,
+    name: str,
+    shares: list[dict],
+    folder: Path,
+    timeout_s: float,
+    memory_bytes: int | None = None,
 ) -> list[dict]:
     """The answers of `run_worker` to several requests, in their order, some at the same time.
 
     With more shares than processes the next one starts as soon as one is free. timeout_s is for
     all of them together. After an error no other share starts, and the first error is raised.
+    memory_bytes limits each process, however many run at the same time. Without it each of several
+    gets less than a single one.
     """
     count = max(1, min(PROCESSES, _cores(), len(shares)))
-    memory = MEMORY_LIMIT_BYTES if count == 1 else SHARE_LIMIT_BYTES
+    memory = memory_bytes or (MEMORY_LIMIT_BYTES if count == 1 else SHARE_LIMIT_BYTES)
     end, failed = time.monotonic() + timeout_s, []
 
     def one(number: int) -> dict | None:
@@ -172,7 +185,7 @@ def run_worker(
         worker = Worker(
             [sys.executable, "-I", "-m", module],
             cwd=folder,
-            env={k: v for k, v in os.environ.items() if k.upper() in ENVIRONMENT} | ONE_THREAD,
+            env={k: v for k, v in os.environ.items() if k.upper() in ENVIRONMENT} | FOR_MANY_CORES,
             log=log,
             memory_bytes=memory_bytes,
         )

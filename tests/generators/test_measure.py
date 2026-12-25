@@ -100,6 +100,11 @@ def test_shares_start_one_after_the_other_and_answer_in_order(tmp_path, monkeypa
     run_shares("m", "look", shares[:1], tmp_path, 9)
     assert seen == [("look-1", measuring.MEMORY_LIMIT_BYTES)]
 
+    for few in shares[:1], shares:  # A given limit is the same for one process and for several.
+        seen.clear()
+        run_shares("m", "look", few, tmp_path, 9, 3 * 1024**3)
+        assert {m for _, m in seen} == {3 * 1024**3}
+
     seen.clear()
     bad = 0
     with pytest.raises(CadError, match="no memory"):
@@ -157,8 +162,8 @@ def test_one_process_measures_the_same_as_four(tmp_path, monkeypatch):
     assert found[0]["pairs"]["body/hood"]["gap_mm"] == pytest.approx(3, abs=0.01)
 
 
-def test_a_worker_starts_no_threads_for_each_core(tmp_path, monkeypatch):
-    """With 12 cores and more they reserved more memory than a share may take."""
+def test_a_worker_reserves_no_memory_for_each_core(tmp_path, monkeypatch):
+    """With 12 cores and more that was more than a share may take."""
     given = []
 
     class Worker(measuring.Worker):
@@ -167,12 +172,12 @@ def test_a_worker_starts_no_threads_for_each_core(tmp_path, monkeypatch):
             raise CadError("worker_crashed", "seen")
 
     monkeypatch.setattr(measuring, "Worker", Worker)
-    libraries = "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"
-    for name in libraries:
+    names = "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "MALLOC_ARENA_MAX"
+    for name in names:
         monkeypatch.setenv(name, "16")
     with pytest.raises(CadError, match="seen"):
         run_shares("m", "look", [{}], tmp_path, 9)
-    assert [given[0][name] for name in libraries] == ["1", "1", "1"]
+    assert [given[0][name] for name in names] == ["1", "1", "1", "2"]
 
 
 def test_no_process_is_left_when_the_step_is_killed(tmp_path):
