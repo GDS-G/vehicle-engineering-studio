@@ -1,0 +1,56 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "The vehicle build states in subject.json where the build rules have to look: panel seams, the trunk opening, the pillar between the doors and the front edge of the roof. Each place comes from a line that the generator cut along. A place without an exact line is left out with its reason.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/runbooks/generators.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest -m 'not cad' tests/generators",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "390 passed"
+    },
+    {
+      "command": "pytest -m 'not cad' tests/generators/test_places.py tests/buildrules",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "64 passed"
+    },
+    {
+      "command": "All 17 CAD tests before the last merge of the parent",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "17 passed; they are repeated by CI on this head"
+    }
+  ],
+  "risks": [
+    "S1 and S2 are not met at the front doors of the invented sedan; the square seam cut follows",
+    "B3 and B4 have no place, because the body has no slope and no ledge below the windshield yet"
+  ],
+  "next_action": "CI and review by VES_Foundation_Review; then the findings of the rehearsal as the next pull request.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "82b6e360-b0e7-4cd2-8114-e4ad19a41b45",
+  "timestamp_utc": "2026-12-25T01:24:07.426255+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "5431c746bcbc1fccfdf9b76a7b799ed80aceaf72",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/generators.md",
+    "src/ves/generators/build.py",
+    "src/ves/generators/measure.py",
+    "src/ves/generators/places.py",
+    "src/ves/generators/vehicle.py",
+    "tests/generators/test_panels.py",
+    "tests/generators/test_places.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
