@@ -181,7 +181,8 @@ def _moved(made, whole: Box | None, conflicts: Iterable) -> list[dict]:
     """Outlines that had to be moved further than the art may be off."""
     found, ids = [], {i for i, _ in conflict_ids(list(conflicts))}
     for m in made.moved:
-        off = m.used_mm - m.drawn_mm
+        wanted = m.used_mm if m.asked_mm is None else m.asked_mm
+        off = wanted - m.drawn_mm
         if abs(off) <= OUTLINE_CLOSE_MM or whole is None:
             continue
         x0, y0, z0, x1, y1, z1 = whole
@@ -215,8 +216,13 @@ def _moved(made, whole: Box | None, conflicts: Iterable) -> list[dict]:
                 else f"The {m.place} is drawn {abs(off):.0f} mm away from the "
                 f"{'written size' if written else 'height in the front view'}",
                 assumed=f"The {'written size' if written else size} counts, and the drawn line was "
-                "moved to it",
-                settle=f"A {m.view} drawing at the written size, or another {size}",
+                "moved to it"
+                if m.asked_mm is None
+                else f"The section is {2 * m.asked_mm:.0f} mm wide, more than the whole vehicle. "
+                f"There the body gets the full width of the vehicle, {2 * m.used_mm:.0f} mm",
+                settle=f"A {m.view} drawing at the written size, or another {size}"
+                if m.asked_mm is None
+                else "The outline of the body alone, without mirrors, at the scale of the vehicle",
                 value=_mm(off),
                 conflict=same if same in ids else None,
                 field=f"outline:{m.view}",
@@ -574,18 +580,23 @@ def _bars(made, whole: Box | None) -> list[dict]:
     return found
 
 
+def _is_off(check: dict, whole: Box | None) -> bool:
+    """Whether this is the worst place of a drawn line and further off than the art allows."""
+    return (
+        whole is not None
+        and check.get("at") is not None
+        and "distance to the" in check["check"]
+        and abs(check["measured"]) > OUTLINE_CLOSE_MM
+    )
+
+
 def _off(made, whole: Box | None, checks: list[dict]) -> list[dict]:
     """Where the finished body is further from a drawn line than the art allows."""
     found = []
     for c in checks:
-        at, off = c.get("at"), c.get("measured")
-        if (
-            at is None
-            or "distance to the" not in c["check"]
-            or whole is None
-            or abs(off) <= OUTLINE_CLOSE_MM
-        ):
+        if not _is_off(c, whole):
             continue
+        at, off = c["at"], c["measured"]
         line = c["check"].removeprefix("body: distance to the ").removesuffix(" outline, largest")
         view = getattr(made.placed.outlines.get(line), "view", None)
         view = line if line in ("side", "plan") else view
@@ -934,11 +945,13 @@ def _overlaps(made, checks: list[dict]) -> list[dict]:
 
 def _failed(made, whole: Box | None, checks: list[dict]) -> list[dict]:
     """Checks that failed and that no concern with a place of its own names."""
-    found = []
+    found, listed = [], {c["check"] for c in checks if _is_off(c, whole)}
     for c in checks:
         name = c["check"]
-        if c["result"] != "fail" or "seam_at" in c or "distance to the" in name:
+        if c["result"] != "fail" or "seam_at" in c:
             continue
+        if name in listed or name.replace(", average", ", largest") in listed:
+            continue  # `_off` names the worst place of this line.
         if name.startswith(("touch: ", "no overlap: ", "does not touch: ")):
             continue
         part, colon, text = name.partition(": ")
@@ -949,6 +962,7 @@ def _failed(made, whole: Box | None, checks: list[dict]) -> list[dict]:
                 ("measured", "It is"),
                 ("expected", "not"),
                 ("at_least", "not at least"),
+                ("tolerance", "with a limit of"),
             )
             if isinstance(c.get(key), int | float)
         ]

@@ -822,6 +822,11 @@ def _report(blueprint: Blueprint, record: dict) -> dict:
             f"{_number(m['drawn_mm'] + shift)} mm, moved to {_number(m['used_mm'] + shift)} mm "
             f"to meet the {size} (scale {m['scale']:.4f})"
         )
+        if m["asked_mm"] is not None:
+            text += (
+                f". It shows {_number(m['asked_mm'])} mm there, more than the vehicle has; the "
+                "full width of the vehicle limits it"
+            )
         field = {"plan": PLAN, "side": SIDE}.get(m["view"])
         changed.append(_item("moved_to_written_size", text, field, "body").model_dump())
     seen = record["side_view_tilt"]

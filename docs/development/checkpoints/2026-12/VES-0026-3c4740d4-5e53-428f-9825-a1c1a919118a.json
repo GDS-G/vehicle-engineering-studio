@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Review of PR 244, G244-1 to G244-3: a section wider than the vehicle is named with its own width and as limited by the full width; a drawn line that is off only on average gives a concern; a fault of the program is not blamed on the drawing and keeps its code and step in the report.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/runbooks/generators.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest -m 'not cad' tests/generators tests/buildrules tests/test_outline.py tests/test_outlines.py, in three runs",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "0 failed; the first run was stopped by its time limit after test_panels and the rest was run again: 150 and 249 passed"
+    }
+  ],
+  "risks": [
+    "S1 and S2 are not met at the front doors of the invented sedan; the square seam cut follows",
+    "B3 and B4 have no place, because the body has no slope and no ledge below the windshield yet"
+  ],
+  "next_action": "Second look by VES_Foundation_Review; then the findings of the second rehearsal, the active rules, the second look at overlaps and the square seam cut.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "3c4740d4-5e53-428f-9825-a1c1a919118a",
+  "timestamp_utc": "2026-12-25T06:38:55.438163+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "281a3b71cc0a4edd38fb9aec6df918136f50d1db",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "src/ves/generators/blueprint.py",
+    "src/ves/generators/build.py",
+    "src/ves/generators/concerns.py",
+    "src/ves/generators/fit.py",
+    "src/ves/generators/vehicle.py",
+    "tests/generators/test_concerns.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

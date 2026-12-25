@@ -2,14 +2,17 @@
 
 import json
 import math
+import re
 from pathlib import Path
 
 import pytest
 
+from ves.cad.report import CadError
 from ves.contracts import VehicleConcern
 from ves.generators import build
 from ves.generators.blueprint import Blueprint, Conflict, conflict_ids, find_conflicts
 from ves.generators.concerns import _concern, concerns
+from ves.generators.curves import interpolate
 
 FIXTURE = Path(__file__).resolve().parents[2] / "fixtures/generators/invented-traced-sedan.json"
 KEYS = {
@@ -288,3 +291,44 @@ def test_every_failed_check_is_named(car):
     assert (pillar["part"], pillar["severity"]) == ("body", "high")
     assert pillar["title"] == "Pillar, least"
     assert pillar["unclear"] == "It is 0 mm, not at least 20 mm"
+
+
+@pytest.mark.parametrize("factor", [1.1, 1.3])
+def test_section_wider_than_the_vehicle_is_named_with_its_own_width(car, factor):
+    """For example a front drawing with its mirrors. The body cannot follow it."""
+    drawn = max(p[0] for p in car["outlines"]["hood"]["points"]) * factor
+    for p in car["outlines"]["hood"]["points"]:
+        p[0] *= factor
+    conflicts = find_conflicts(Blueprint.model_validate(car))
+    listed = found(car, conflicts=conflicts)
+    [moved] = [c for c in listed.values() if c["conflict"] == "section-hood-plan"]
+    xs, ys = zip(*sorted(car["outlines"]["plan"]["points"]), strict=True)
+    plan = interpolate(xs, ys, car["outlines"]["hood"]["x"])
+    assert moved["value"]["amount"] == pytest.approx(drawn - plan, abs=3)
+    assert moved["severity"] == "high"
+    wide = re.search(r"The section is (\d+) mm wide, more than the whole", moved["assumed"])
+    assert float(wide[1]) == pytest.approx(2 * drawn, abs=2)  # The smooth line is measured.
+    assert "1810 mm" in moved["assumed"]
+    [conflict] = [c for c in conflicts if c.subject == "section-hood-plan"]
+    assert "1810.0 mm is used" in conflict.detail and "section is used" not in conflict.detail
+
+
+def test_line_that_is_off_only_on_average_is_named_too(car):
+    line = "body: distance to the cabin outline"
+    average = {"check": f"{line}, average", "measured": 3.9, "expected": 0.0, "tolerance": 2.0}
+    largest = {"check": f"{line}, largest", "expected": 0.0, "tolerance": 10.0, "at": [0, 0, 900]}
+    near = [average | {"result": "fail"}, largest | {"result": "pass", "measured": 6.0}]
+    [failed] = [c for c in found(car, checks=near).values() if c["code"] == "check_failed"]
+    assert failed["unclear"] == "It is 3.9 mm, not 0 mm, with a limit of 2 mm"
+    more = {"measured": 14.0, "body_is": "too large there"}
+    far = [average | {"result": "fail"}, largest | {"result": "fail"} | more]
+    listed = found(car, checks=far)
+    assert "off-cabin" in listed  # Named once, with its worst place.
+    assert not [c for c in listed.values() if c["code"] == "check_failed"]
+
+
+def test_fault_of_the_program_is_not_blamed_on_the_drawing():
+    own = build.in_words(CadError("invalid_report", "No solid", "skin"))
+    assert "not of the drawings (invalid_report, step skin)" in own
+    drawn = build.in_words(CadError("invalid_profile", "Crosses itself", "skin"))
+    assert drawn == "one of its lines or profiles cannot be used"

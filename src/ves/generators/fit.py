@@ -35,6 +35,7 @@ class Moved:
     drawn_mm: float
     used_mm: float
     scale: float  # Of the stretch between the fixed place and this one.
+    asked_mm: float | None = None  # What the section shows, if the vehicle is not that wide.
 
 
 def _written(bp: Blueprint, name: str) -> float | None:
@@ -117,10 +118,10 @@ def _to_sections(bp: Blueprint) -> tuple[Blueprint, list[Moved]]:
     most = max(ys)
     drawn = {}
     for section, o in sections.items():
-        own = min(max(y for y, _ in section_line(o)), most)
-        if xs[0] < o.x < xs[-1] and own > drawn.get(o.x, (0.0,))[0]:
-            drawn[o.x] = own, interpolate(xs, ys, o.x), section
-    if all(abs(own - given) <= SUM_TOLERANCE_MM / 2 for own, given, _ in drawn.values()):
+        asked = max(y for y, _ in section_line(o))
+        if xs[0] < o.x < xs[-1] and asked > drawn.get(o.x, (0.0,) * 4)[3]:
+            drawn[o.x] = min(asked, most), interpolate(xs, ys, o.x), section, asked
+    if all(abs(asked - given) <= SUM_TOLERANCE_MM / 2 for _, given, _, asked in drawn.values()):
         return bp, []
     stations = sorted(drawn)
     away = {x: 0.0 for x in stations}
@@ -140,9 +141,18 @@ def _to_sections(bp: Blueprint) -> tuple[Blueprint, list[Moved]]:
         first = bp.outlines[name]
         plan = first.model_copy(update={"points": [wider(p) for p in first.points]})
     moved = [
-        Moved(name, "plan", FRONT, f"{BESIDE}{at}", round(given, 2), round(own, 2), 1.0)
-        for own, given, at in drawn.values()
-        if abs(own - given) > LEAST_MOVE_MM
+        Moved(
+            name,
+            "plan",
+            FRONT,
+            f"{BESIDE}{at}",
+            round(given, 2),
+            round(own, 2),
+            1.0,
+            round(asked, 2) if asked > most + LEAST_MOVE_MM else None,
+        )
+        for own, given, at, asked in drawn.values()
+        if abs(asked - given) > LEAST_MOVE_MM
     ]
     return bp.model_copy(update={"outlines": {**bp.outlines, name: plan}}), moved
 

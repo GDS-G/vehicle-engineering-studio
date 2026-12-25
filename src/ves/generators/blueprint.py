@@ -428,12 +428,15 @@ def _section_conflicts(blueprint: Blueprint, name: str, line: Outline) -> list[C
             if abs(own - given) > SUM_TOLERANCE_MM:
                 # A front view stands above a plan, if somebody drew it.
                 drawn = view == "plan" and line.basis != "proposed"
-                used = "section" if drawn else f"{view} outline"
+                used = f"the {'section' if drawn else f'{view} outline'} is used"
+                full = blueprint.size("body_width") or share * max(p[1] for p in other.points)
+                if drawn and own > full + SUM_TOLERANCE_MM:
+                    used = f"the section is wider than the whole vehicle, so {full:.1f} mm is used"
                 found.append(
                     Conflict(
                         subject=f"section-{name}-{view}",
                         detail=f"At its {what} place the section {name} says {own:.1f} mm, the "
-                        f"{view} outline says {given:.1f} mm; the {used} is used",
+                        f"{view} outline says {given:.1f} mm; {used}",
                         apart_mm=abs(own - given),
                     )
                 )

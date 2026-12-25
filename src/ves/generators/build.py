@@ -76,10 +76,19 @@ REASONS = {
     "cancelled": "the build was stopped",
 }
 
+# A drawing cannot cause these.
+OWN_FAULTS = {"invalid_recipe", "invalid_request", "invalid_report", "output_exists"}
+
 
 def in_words(error: CadError) -> str:
     """Why a part is missing, for a person who does not know the kernel. The plan keeps its own
     message. A line or profile that cannot be used is said by the kernel in plain words already."""
+    if error.code in OWN_FAULTS:
+        at = f", step {error.step_id}" if error.step_id else ""
+        return (
+            "the program asked for a shape in a way that cannot work. That is a fault of the "
+            f"program, not of the drawings ({error.code}{at})"
+        )
     if error.code.startswith("invalid_") and error.code != "invalid_solid":
         return "one of its lines or profiles cannot be used"
     return REASONS.get(error.code, "the program that makes the shapes could not finish it")
