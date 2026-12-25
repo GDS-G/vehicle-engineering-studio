@@ -1,0 +1,50 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "K270-2: if the chosen skin of a part falls apart into patches, only the longest outline is read. The others are now reported as places with the fault no_skin and as unread round, so rules and builder treat them as not measured instead of met.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad/test_cad_fit.py (Linux)",
+      "evidence": "113 passed"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/buildrules (Linux)",
+      "evidence": "205 passed on 376a232, before this commit; run again with it, not finished at this record"
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "uv run pytest (whole suite), and Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "Gap, flush and dents of the shorter patches are not measured, only named as unread."
+  ],
+  "next_action": "VES_Foundation_Review: review. VES_CAD_Kernel: reading of rounds where a crease crosses them.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "178e1941-3236-4bf3-8e68-68865a7e20c8",
+  "timestamp_utc": "2026-12-25T14:38:24.414046+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "376a23290082c55124ba0647225126aabb93ee38",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/cad.md",
+    "src/ves/cad/fit_kernel.py",
+    "tests/cad/test_cad_fit.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

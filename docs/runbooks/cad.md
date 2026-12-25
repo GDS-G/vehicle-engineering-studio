@@ -354,6 +354,13 @@ Each file is read back and must keep the same solid and face counts, within thes
 | Volume and area | 1e-6 relative |
 | Centroid and bounds | 1e-4 mm |
 
+**If this comparison fails, the part is written once more with exact borders.** Each edge has a curve in space and one on
+each of its two faces. After cuts and unions the ones on the faces can lie a little beside it: 0.004 mm on an invented car body of 244
+faces. The STEP reader draws them anew, exactly, so its centre was 0.000176 mm off that of the right body, and the part was refused.
+The second time these curves are drawn anew before measuring; no surface and no curve in space changes, and the limits
+stay the same. On that body the centre is then 0.000000002 mm off. If the file really holds another shape, it is still refused. The drawing takes 1.5 s
+there, writing and measuring again about one more minute. A part that passes at once is written as before.
+
 **Measurements:** volume, area and centroid are integrated adaptively, on copies of the faces that are cut at every knot of their
 splines. Without the cuts the kernel takes too few points there: the volume was 2.6% off for an invented plate inside one closed
 spline, 14% for a plate cut by a box, and 62% for a closed spline with strong waves. With them it is within 1e-6 relative of the area found
@@ -593,6 +600,9 @@ counts the sharp corners of the design, and `inward_bends` its rounded bends to 
   that bends inwards is measured.
 - For rules of other modules `ves.cad.fit_kernel.read_line(first, second, rule)` gives everything at once, whatever the limits: each
   place along the outline with its gap, flush, slope across the seam or fault, and all kinks, dents and bends with place, length and turn.
+  `outline` there says which share of the outline of the chosen faces that was. If the faces fall apart into pieces, only the longest
+  outline is read; the others count as places with the fault `no_skin` and as unread round. If more than 1% of it closes no line, the measurement is
+  refused with `face_selection`. Before, a scrap of 0.4 mm could stand for a door with a bump that tore its outline open, and show no fault.
 - **A crease that crosses the gap at a slant** is followed when flush and slope are read next to it. Straight across, the reading would end
   beyond the crease: up to 5 mm out of flush on a perfect pair. With this, the invented door above is flush within 0.002 mm.
   This holds from 8 degrees between crease and gap on, tried with bends of 4 to 25 degrees and rounds up to 2 mm. Closer to the line of
