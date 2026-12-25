@@ -238,6 +238,7 @@ test('a report in the form of the generator is read part by part', async ({ page
       rules_used: [{ rule_id: 'S1', version: 1 }, { rule_id: 'L1', version: 2 }],
       rules_not_followed: [{ rule_id: 'B8', version: 1, reason: 'It makes no ribs yet' }, { rule_id: 'B9', version: 1 }, { rule_id: 'B12', version: 1, reason: 'It makes no ribs yet' }],
       rules_unreadable: ['L7'],
+      rules_not_listed: 2,
     },
   });
   const rows = panel.getByRole('table', { name: 'Built parts' }).getByRole('row');
@@ -250,6 +251,7 @@ test('a report in the form of the generator is read part by part', async ({ page
   await expect(panel).toContainText('This build followed the rules S1, L1.');
   await expect(panel.getByRole('region', { name: 'Rules that this build did not follow' }).getByRole('listitem')).toHaveText(['It makes no ribs yet: B8, B12', 'The build gives no reason: B9']);
   await expect(panel).toContainText('1 build rule was damaged, so this build did not get it.');
+  await expect(panel).toContainText('What this build says about 2 more rules cannot be shown.');
 });
 
 const near = (canvas: ReturnType<Page['locator']>, x: number, y: number) =>
@@ -280,6 +282,7 @@ test('what an AI noted stands apart, and only a person closes it', async ({ page
   const ai = panel.getByRole('region', { name: 'Noted by an AI' });
   await expect(own.getByRole('listitem')).toHaveCount(1);
   await expect(own).not.toContainText('Thin pillar');
+  await expect(panel).toContainText('This build does not say which build rules it followed.');
   await expect(ai).toHaveText('Noted by an AIWhether an AI noted anything could not be read. It broke. The studio tries again.');
   answers = true;
   await expect(ai.getByRole('heading')).toHaveText('Noted by an AI (2)', { timeout: 10_000 });

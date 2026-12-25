@@ -436,7 +436,7 @@ test('a rule whose places were not all measured is never shown as good, and the 
   known = false;
   await page.reload();
   await page.getByRole('tab', { name: 'Build' }).click();
-  await expect(report).toContainText('This report does not say how many places were measured.');
+  await expect(report).toContainText('This report does not say how many places were measured, or whether a planned part was not built.');
 });
 
 test('a note that an AI client adds through the service is closed by the person', async ({ page }) => {

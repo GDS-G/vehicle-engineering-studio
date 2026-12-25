@@ -192,7 +192,7 @@ function Report({ job, projectId, shapes, compare }: { job: JobData; projectId: 
           Not all places were measured: {openIn(places)} of {planned} {openIn(places) === 1 ? 'is' : 'are'} open.
         </p>
       )}
-      {!places && <p className="hint">This report does not say how many places were measured.</p>}
+      {!places && <p className="hint">This report does not say how many places were measured{!missing.length && ', or whether a planned part was not built'}.</p>}
       <p>
         {groups.filter(([, some]) => some.length).map(([name, some]) => `${name}: ${some.length}`).join('. ')}. A rule that is not met does not stop
         anything. You decide what to do about it.

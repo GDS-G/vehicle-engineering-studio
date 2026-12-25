@@ -6,7 +6,7 @@ import { cutOut, frameOf, framePixels, type Drawing, type FixedView, type Frame 
 import { Mark } from './Jobs';
 import { number, when } from './model';
 import type { Shapes } from './exported';
-import { absentFrom, filesOf, progressOf, readConcern, readReport, resultOf, useQuickCheck, verdict, BUILD, type BuildState, type Check, type Concern, type Item, type Lists, type Report, type Result } from './useBuild';
+import { absentFrom, filesOf, progressOf, readConcern, readReport, resultOf, useQuickCheck, verdict, BUILD, type BuildState, type Check, type Concern, type Item, type Lists, type Report, type Result, type RulesUsed } from './useBuild';
 import { RulesReport } from './RulesReport';
 import type { StudioScene } from './scene';
 import { usePolled } from './usePolled';
@@ -298,28 +298,7 @@ function BuildResult({ state, jobs, reload, outlines, compare, job, build, selec
         </section>
       )}
       <Items lists={report.lists} shortened={report.shortened} names={['missing', 'left_out']} onField={onField} />
-      {report.unreadRules > 0 && (
-        <p className="warn">
-          {report.unreadRules === 1 ? '1 build rule was damaged, so this build did not get it.' : `${report.unreadRules} build rules were damaged, so this build did not get them.`}
-        </p>
-      )}
-      {report.used.length > 0 && (
-        <p className="hint">
-          {report.used.length === 1 ? 'This build followed rule' : 'This build followed the rules'} {report.used.join(', ')}. Whether the parts meet them is in the check of the build rules.
-        </p>
-      )}
-      {report.notFollowed.length > 0 && (
-        <section aria-label="Rules that this build did not follow" className="build-more">
-          <h4>Rules that this build did not follow</h4>
-          <ul>
-            {[...new Set(report.notFollowed.map(({ reason }) => reason))].map((reason) => (
-              <li key={reason}>
-                {(reason ?? 'The build gives no reason').replace(/\.?$/, ':')} <b>{report.notFollowed.filter((each) => each.reason === reason).map(({ rule }) => rule).join(', ')}</b>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <RulesUsedBy rules={report.rules} />
       <Concerns concerns={report.concerns} build={shown ? build : null} compare={compare} onField={onField} />
       <Shortened by={report.shortened.concerns} what="quality concerns" />
       <FromAi key={`ai ${job.job_id}`} jobId={job.job_id} build={shown ? build : null} compare={compare} onField={onField} />
@@ -459,6 +438,40 @@ function Concerns({ concerns, build, compare, onField }: {
       </section>
     );
   });
+}
+
+/** Which build rules the build followed. What it does not say, or what cannot be read, never looks like "none". */
+function RulesUsedBy({ rules: { used, notFollowed, damaged, notShown } }: { rules: RulesUsed }) {
+  return (
+    <>
+      <p className="hint">
+        {!used
+          ? 'This build does not say which build rules it followed.'
+          : !used.length
+            ? `This build followed no build rule${notShown ? ' that can be named here' : ''}.`
+            : `This build followed ${used.length === 1 ? 'rule' : 'the rules'} ${used.join(', ')}. Whether the parts meet them is in the check of the build rules.`}
+        {used && !notFollowed && ' It does not say which rules it did not follow.'}
+      </p>
+      {damaged > 0 && (
+        <p className="warn">
+          {damaged === 1 ? '1 build rule was damaged, so this build did not get it.' : `${damaged} build rules were damaged, so this build did not get them.`}
+        </p>
+      )}
+      {notShown > 0 && <p className="warn">What this build says about {notShown === 1 ? '1 more rule' : `${notShown} more rules`} cannot be shown.</p>}
+      {notFollowed && notFollowed.length > 0 && (
+        <section aria-label="Rules that this build did not follow" className="build-more">
+          <h4>Rules that this build did not follow</h4>
+          <ul>
+            {[...new Set(notFollowed.map(({ reason }) => reason))].map((reason) => (
+              <li key={reason}>
+                {(reason ?? 'The build gives no reason').replace(/\.?$/, ':')} <b>{notFollowed.filter((each) => each.reason === reason).map(({ rule }) => rule).join(', ')}</b>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  );
 }
 
 /** One quality concern, with what a person can do about it as `children`. */
