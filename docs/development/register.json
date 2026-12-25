@@ -1235,8 +1235,7 @@
         "fixtures/generators/",
         "src/ves/outline.py",
         "tests/test_outline.py",
-        "docs/adr/008-outlines.md",
-        "tests/test_outlines.py"
+        "docs/adr/008-outlines.md"
       ],
       "protected_paths": [
         "uv.lock",
@@ -1750,7 +1749,8 @@
         "src/ves/pictures.py",
         "src/ves/concern_store.py",
         "tests/test_pictures.py",
-        "tests/test_concern_store.py"
+        "tests/test_concern_store.py",
+        "tests/test_outlines.py"
       ],
       "protected_paths": [
         "uv.lock",
