@@ -1,0 +1,313 @@
+"""The second look at two parts, for when the kernel finds nothing although they overlap."""
+
+import importlib.util
+import lzma
+import math
+import random
+from pathlib import Path
+
+import pytest
+
+from ves.buildrules import kernel, lines
+from ves.buildrules.kernel import Parts, _box, no_shared_volume
+from ves.buildrules.lines import WIDE, second_look, shared
+from ves.buildrules.near import triangles
+
+pytestmark = [
+    pytest.mark.cad,
+    pytest.mark.skipif(
+        importlib.util.find_spec("build123d") is None, reason="Optional CAD extra absent"
+    ),
+]
+
+
+DATA = Path(__file__).parent / "data"
+
+
+@pytest.fixture
+def blind(monkeypatch):
+    """The kernel's cut finds nothing and reports no error, as for some free surfaces."""
+    monkeypatch.setattr(kernel, "shared_pieces", lambda *_: [])
+
+
+def inside(shape, at) -> bool:
+    parts = Parts([])
+    parts.shapes = {"p": shape}
+    return parts.holds("p", at)
+
+
+def check(a, b):
+    parts = Parts([])
+    parts.shapes = {"a": a, "b": b}
+    parts.boxes = {name: _box(shape) for name, shape in parts.shapes.items()}
+    return no_shared_volume(parts, ["a", "b"], {"noise_mm3": 10}, [])
+
+
+def test_an_overlap_that_the_kernel_does_not_see_is_found(blind):
+    from build123d import Box, Pos, Sphere
+
+    ball, plate = Sphere(200).solid(), Pos(0, 0, 208) * Box(300, 300, 20)
+    found, *rest = check(ball, plate)
+    cap = math.pi * 2**2 * (3 * 200 - 2) / 3
+    assert found["status"] == "not_met" and found["parts"] == ["a", "b"]
+    assert found["value"] == pytest.approx(cap, rel=0.15)
+    assert found["at_mm"] == pytest.approx((0, 0, 199), abs=3)
+    assert "About; the kernel finds 0 mm3" in found["reason"]
+    assert [f["status"] for f in rest] == ["met"]
+
+
+def test_a_part_wholly_in_another_is_found_where_it_touches_its_skin(blind):
+    from build123d import Box, Pos
+
+    found = check(Box(60, 60, 60), Pos(20, 0, 0) * Box(20, 20, 20))
+    assert found[0]["value"] == pytest.approx(8000, rel=0.1)
+
+
+def test_a_long_overlap_is_one_place_and_two_are_two(blind):
+    from build123d import Box, Pos
+
+    plate, bar = Box(600, 100, 10), Pos(0, 0, 9.5) * Box(500, 6, 10)  # 0.5 mm deep.
+    (found, _) = check(plate, bar)
+    assert found["value"] == pytest.approx(1500, rel=0.05)
+    posts = [Pos(x, 0, 9) * Box(10, 10, 10) for x in (-200, 200)]
+    two = check(plate, posts[0] + posts[1] + Pos(0, 0, 20) * Box(410, 10, 12.1))
+    assert [round(f["at_mm"][0], -2) for f in sorted(two[:2], key=lambda f: f["at_mm"])] == [
+        -200,
+        200,
+    ]
+
+
+def test_a_much_too_small_answer_of_the_kernel_is_not_kept(monkeypatch):
+    from build123d import Box, Pos
+
+    a, b = Box(50, 50, 50), Pos(48, 0, 0) * Box(50, 50, 50)  # They share 5000 mm3.
+    for said, value in ((20.0, 5000), (4000.0, 5000), (5100.0, 5100)):
+        monkeypatch.setattr(kernel, "shared_pieces", lambda *_, v=said: [(v, (24, 0, 0))])
+        found = check(a, b)[0]
+        assert found["value"] == pytest.approx(value, rel=0.03)
+        assert ("About" in (found.get("reason") or "")) == (said < 5000)
+
+
+def test_a_place_that_the_kernel_loses_is_not_hidden_by_another(monkeypatch):
+    from build123d import Box, Pos
+
+    plate = Box(600, 100, 10)
+    comb = Pos(0, 0, 20) * Box(500, 10, 12)
+    for x, deep in ((-200, 9), (200, 1)):  # 900 and 100 mm3, so the volumes differ by a tenth.
+        comb += Pos(x, 0, 12.5 - deep / 2) * Box(10, 10, 15 + deep)
+    assert len(comb.solids()) == 1
+    whole = sum(p[0] for p in kernel.shared_pieces(plate, comb))
+    first = max(kernel.shared_pieces(plate, comb))
+    monkeypatch.setattr(kernel, "shared_pieces", lambda *_: [first])
+    places = [f["at_mm"][0] for f in check(plate, comb) if f["status"] == "not_met"]
+    assert whole > first[0] and sorted(round(x, -2) for x in places) == [-200, 200]
+
+
+def test_a_door_in_the_body_that_the_kernel_misses(tmp_path):
+    """Cut out of an invented car, the door pushed 6 mm forward. The kernel finds nothing here."""
+    from build123d import Pos, import_brep
+
+    parts = []
+    for name in ("body", "door"):
+        file = tmp_path / f"{name}.brep"
+        file.write_bytes(lzma.decompress((DATA / f"overlap-{name}.brep.xz").read_bytes()))
+        parts.append(import_brep(file))
+    body, door = parts
+    found = check(body, door)[0]
+    assert found["status"] == "not_met" and found["value"] == pytest.approx(247, rel=0.05)
+    assert [f["status"] for f in check(body, Pos(-6, 0, 0) * door)] == ["met"]
+
+
+def test_a_strip_along_the_lines_has_the_right_volume():
+    from build123d import Box, Pos
+
+    plate = Box(100, 100, 10)
+    for wide in (3.05, 3.5, 3.95):
+        for size in ((80, wide, 10), (wide, 80, 10)):
+            seen = shared(triangles(plate), triangles(Pos(0, 0, 9) * Box(*size)))
+            assert sum(p.volume for p in seen.pieces) == pytest.approx(80 * wide, rel=0.04)
+
+
+def test_parts_that_touch_are_no_false_alarm():
+    from build123d import Box, Cylinder, Pos, Rot, Sphere, Torus
+
+    turned = Rot(20, 30, 40)
+    pin, block = Cylinder(30, 80), Box(120, 120, 80) - Cylinder(30, 80)
+    ball = Sphere(150)
+    for a, b in (
+        (Box(50, 50, 50), Pos(50, 5, 0) * Box(50, 50, 50)),
+        (turned * Box(50, 50, 50), turned * (Pos(50, 5, 0) * Box(50, 50, 50))),
+        (turned * pin.solid(), turned * block.solid()),
+        (ball, Box(330, 330, 330) - ball),
+        (Cylinder(60, 20) - Torus(60, 8), Torus(60, 8)),
+    ):
+        (found,) = check(a, b)
+        assert found["status"] == "met", found
+        assert "mm deep" in found["reason"]
+    assert "the solids deny it" in found["reason"]  # The ring, whose triangles cross the groove.
+
+
+def test_a_shallow_overlap_at_the_stated_size_is_never_missed(blind):
+    from build123d import Box, Pos, Rot
+
+    pick = random.Random(5)
+    for _ in range(60):
+        depth = 0.26  # Both parts are flat, so the triangles lie 0.1 mm off at most.
+        turn = Rot(*(pick.uniform(0, 360) for _ in range(3)))
+        by = Pos(*(pick.uniform(-1, 1) for _ in range(3)))
+        a = by * turn * Box(40, 40, 40)
+        b = by * turn * (Pos(3, 2, 30 - depth) * Box(WIDE, WIDE, 20))
+        seen = shared(triangles(a), triangles(b))
+        assert seen.depth <= depth and len(seen.at)
+        assert any(all(inside(p, at) for p in (a, b)) for at in seen.at.tolist())
+
+
+def test_a_look_that_fails_or_disagrees_is_no_pass(blind, monkeypatch):
+    from build123d import Box, Pos
+
+    a, b = Box(50, 50, 50), Pos(49, 0, 0) * Box(50, 50, 50)
+    touching = Pos(50, 0, 0) * Box(50, 50, 50)
+
+    def said(two):
+        found = check(a, two)[0]
+        return found["status"], found.get("reason")
+
+    assert said(touching)[0] == "met" and said(b)[0] == "not_met"
+    with monkeypatch.context() as change:
+        change.setattr(Parts, "holds", lambda *_: False)
+        assert said(b) == (
+            "not_checked", "Lines find about 2501 mm3 in both parts that the solids do not confirm"
+        )  # fmt: skip
+    with monkeypatch.context() as change:
+        change.setattr(kernel, "triangles", lambda _: None)
+        assert said(touching)[0] == "not_checked"
+    with monkeypatch.context() as change:
+        change.setattr(lines, "shared", lambda *_: 1 / 0)
+        assert said(touching)[0] == "not_checked"
+    with monkeypatch.context() as change:
+        rough = triangles(a)[0], triangles(a)[1] * 0 + 0.6
+        change.setattr(kernel, "triangles", lambda shape: rough if shape is a else triangles(shape))
+        assert said(touching)[0] == "met"
+        change.setattr(lines, "UNSEEN_MM", 0.7)
+        assert "too uneven" in said(touching)[1]
+
+
+def test_a_little_that_only_the_lines_find_is_met_with_its_volume(blind, monkeypatch):
+    from build123d import Box, Pos
+
+    monkeypatch.setattr(Parts, "holds", lambda *_: False)  # The solids say that it is not shared.
+    for deep, status in ((0.6, "met"), (1.6, "not_checked")):  # 5.4 and 14.4 mm3.
+        found = check(Box(50, 50, 50), Pos(35 - deep, 0, 0) * Box(20, 3, 3))[0]
+        assert found["status"] == status
+    assert check(Box(50, 50, 50), Pos(34.4, 0, 0) * Box(20, 3, 3))[0]["value"] > 3
+
+
+def test_an_error_is_named_in_the_log_and_the_result(monkeypatch, capsys):
+    from build123d import Box, Pos
+
+    def fails(*_):
+        raise MemoryError("no room")
+
+    monkeypatch.setattr(kernel, "shared_pieces", fails)
+    found = check(Box(50, 50, 50), Pos(49, 0, 0) * Box(50, 50, 50))[0]
+    assert found["reason"].endswith("there was not enough memory")
+    assert "a / b: stopped, MemoryError: no room" in capsys.readouterr().out
+
+
+def test_a_part_that_needs_too_much_memory_is_named(blind, monkeypatch, capsys):
+    from build123d import Box, Pos
+
+    a, b = Box(50, 50, 50), Pos(50, 0, 0) * Box(50, 50, 50)
+
+    def fails(shape):
+        if shape is b:
+            raise MemoryError("no room")
+        return triangles(shape)
+
+    monkeypatch.setattr(kernel, "triangles", fails)
+    found = check(a, b)[0]
+    assert found["status"] == "not_checked"
+    assert found["reason"].endswith("b could not be measured, there was not enough memory")
+    assert "b: no triangles, MemoryError: no room" in capsys.readouterr().out
+
+
+def test_the_second_look_works_for_two_solids_alone(monkeypatch):
+    """As `ves.generators` uses it: without files, and without what the rules know of the parts."""
+    from build123d import Box, Pos
+
+    a = Box(50, 50, 50)
+    look = second_look(a, Pos(48, 0, 0) * Box(50, 50, 50), 10)
+    assert look.doubt is None and sum(p[0] for p in look.pieces) == pytest.approx(5000, rel=0.03)
+    touching = second_look(a, Pos(50, 0, 0) * Box(50, 50, 50), 10)
+    assert touching.pieces == [] and touching.doubt is None and touching.depth < 0.5
+    monkeypatch.setattr(lines, "triangles", lambda _: 1 / 0)
+    assert "ZeroDivisionError" in second_look(a, a, 10).doubt
+
+
+def hollow_and_box():
+    """Of a review: the middle of the thickest stretch lies on the inner surface of the ball."""
+    from build123d import Box, Location, Sphere
+
+    turn = (283.5818994449538, 90, 0)
+    at = (33.41139318661226, -21.321898507067854, -33.702387959147615)
+    return Sphere(47.606071) - Sphere(44.606071), Location(at, turn) * Box(115.22, 118.3, 103.79)
+
+
+def test_a_large_place_in_sheet_metal_is_not_lost_beside_a_small_one(blind):
+    found = check(*hollow_and_box())
+    assert sum(f["value"] for f in found if f["status"] == "not_met") == pytest.approx(
+        34280, rel=0.1
+    )
+
+
+def test_the_kernels_answer_is_not_replaced_by_a_smaller_part_of_it():
+    found = check(*hollow_and_box())
+    assert max(f["value"] for f in found if f["status"] == "not_met") > 30000
+
+
+def test_a_large_place_that_the_solids_do_not_confirm_is_a_doubt_with_its_place(monkeypatch):
+    """Beside a confirmed one, with and without an answer of the kernel."""
+    from build123d import Box, Pos
+
+    plate = Box(600, 100, 10)
+    comb = Pos(0, 0, 20) * Box(500, 10, 12)
+    for x in (-200, 200):
+        comb += Pos(x, 0, 12) * Box(10, 10, 20)
+    real = Parts.holds
+    monkeypatch.setattr(Parts, "holds", lambda self, n, at: at[0] < 0 and real(self, n, at))
+    whole = kernel.shared_pieces(plate, comb)
+    assert len(whole) == 2
+    for said in (whole, whole[:1], []):
+        monkeypatch.setattr(kernel, "shared_pieces", lambda *_, s=said: s)
+        found = check(plate, comb)
+        (doubt,) = (f for f in found if f["status"] == "not_checked")
+        assert "do not confirm" in doubt["reason"] and doubt["at_mm"][0] == pytest.approx(
+            200, abs=6
+        )
+        assert len([f for f in found if f["status"] == "not_met"]) == max(1, len(said))
+
+
+def test_a_place_that_only_one_direction_shows_is_kept(blind):
+    """A wide shallow place gives most lines along Z, a deep narrow one elsewhere is its own."""
+    from build123d import Box, Pos
+
+    block = Box(400, 100, 50)
+    post = Pos(150, 0, 29.5) * Box(60, 60, 10) + Pos(150, 0, 60) * Box(4, 4, 60)
+    post += Pos(-20, 0, 80) * Box(400, 4, 10) + Pos(-190, 0, 45) * Box(2, 2, 70)
+    assert len(post.solids()) == 1
+    places = [f["at_mm"][0] for f in check(block, post) if f["status"] == "not_met"]
+    assert sorted(round(x, -1) for x in places)[0] == -190
+
+
+def test_what_is_small_is_counted_with_all_that_is_found_for_the_pair(blind, monkeypatch):
+    """6 mm3 that the solids confirm and 5 that they deny are no two small amounts."""
+    from build123d import Box, Pos
+
+    block = Box(400, 100, 50)
+    two = Pos(0, 0, 60) * Box(300, 7, 10)
+    for x, long in ((-140, 6), (140, 5)):
+        two += Pos(x, 0, 39.5) * Box(long, 1, 31) + Pos(x, 0, 40.5) * Box(7, 7, 31)
+    real = Parts.holds
+    assert check(block, two)[0]["status"] == "not_met"  # 11 mm3 together.
+    monkeypatch.setattr(Parts, "holds", lambda self, n, at: at[0] < 0 and real(self, n, at))
+    assert "not_checked" in [f["status"] for f in check(block, two)]

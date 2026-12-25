@@ -124,11 +124,12 @@ class VehicleSpec(Contract):
             "track_mm",
             "rim_diameter_in",
         )
-        for name in dimensions:
-            if name == "track_mm" and None not in tracks:
-                continue
-            if getattr(self, name) is None and not self.unknown_reasons.get(name):
-                raise ValueError(f"{name} needs an explicit unknown reason")
+        lacking = [n for n in dimensions if not (getattr(self, n) or self.unknown_reasons.get(n))]
+        if None not in tracks and "track_mm" in lacking:
+            lacking.remove("track_mm")
+        if lacking:
+            each = ": each" if len(lacking) > 1 else ""
+            raise ValueError(f"{', '.join(lacking)}{each} needs an explicit unknown reason")
         if self.length_mm is not None and self.wheelbase_mm is not None:
             if self.wheelbase_mm >= self.length_mm:
                 raise ValueError("wheelbase must be shorter than length")

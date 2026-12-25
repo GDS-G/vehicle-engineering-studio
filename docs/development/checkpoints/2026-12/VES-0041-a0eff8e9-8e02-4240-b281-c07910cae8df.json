@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0041",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "Merged into the integration branch: PR 239 and 242 (rule S5 finds overlaps with lines through both parts), 247 (contract: places by name, rules for one vehicle, replacing a rule), 244 (missing parts, severity, open lines before the build), 237, 241 and 249 (readings at seams with creases), 236 (rounding of the depth image), 245 (shorter answers for an AI client), 248 (names of new checks in the window), 235, 240, 243 and 246 (review reports).",
+    "Tooling: tests/test_outlines.py moves to VES-0036, new files of VES-0036 for comparing two builds."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 3f3eb8a310627f04b409c3ce9ab17a044972599f",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "Rule S5 answers not_checked for pairs with faces that their triangles do not cover well, and is slow on such parts; the fix is a pull request of its own. It does not turn a doubt into met."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a0eff8e9-8e02-4240-b281-c07910cae8df",
+  "timestamp_utc": "2026-12-25T07:43:09.321712+00:00",
+  "branch": "claude/tooling/integration",
+  "source_sha": "aa74daa892b79aa335385dd361f5b768c605373c",
+  "base_sha": "2bc5c9b75e1e78038cf967be3f79410b0c631c12",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
