@@ -2,6 +2,7 @@
 
 import hashlib
 import importlib.util
+import itertools
 import json
 import math
 import os
@@ -3043,6 +3044,7 @@ def test_flat_sheet_has_its_outline_holes_and_thickness():
     assert heights_at(part, 0, 0) == pytest.approx([-1, 0], abs=1e-6)
     (found,) = notes["sheets"]
     assert found["smallest_radius_mm"] is None and found["largest_error_mm"] < 1e-6
+    assert found["assumptions"] == []
     (above,) = solids(sheet(thickness=2, thickness_side="above"))
     assert heights_at(above, 0, 0) == pytest.approx([0, 2], abs=1e-6)
 
@@ -3074,8 +3076,39 @@ def test_later_pressings_of_a_sheet_replace_earlier_ones():
     # Half the depth is reached at half the width.
     assert heights_at(part, 45, 12.5)[-1] == pytest.approx(2.5, abs=0.1)
     (found,) = notes["sheets"]
-    assert found["largest_error_mm"] < 0.15 and 0.95 < found["thinnest_mm"] <= 1
+    assert found["largest_error_mm"] < 0.2 and 0.95 < found["thinnest_mm"] <= 1
     assert found["smallest_radius_mm"] > 1 and found["grid_mm"] == 3.5
+
+
+def test_a_sheet_is_measured_at_the_corners_of_its_panels():
+    """The border has a corner there, and the height is furthest off on a spot of a few mm."""
+    panel = {
+        "kind": "panel",
+        "profile": {"kind": "rectangle", "width": 80, "height": 60, "center": [3, 2]},
+        "depth": 6,
+        "ramp": 12,
+    }
+    (part,), notes = evaluate_with_notes(sheet(pressings=[panel]))
+    worst = 0
+    for beyond_x, beyond_y in itertools.product(range(-3, 4), repeat=2):
+        if max(beyond_x, beyond_y) > 0:
+            off = math.hypot(max(beyond_x, 0), max(beyond_y, 0))
+        else:
+            off = max(beyond_x, beyond_y)
+        share = 0.5 - off / 12
+        height = 6 * share**2 * (3 - 2 * share)
+        seen = heights_at(part, 43 + beyond_x, 32 + beyond_y)[-1]
+        worst = max(worst, abs(seen - height))
+    (found,) = notes["sheets"]
+    assert 0.1 < worst < 0.5
+    assert found["largest_error_mm"] > worst - 0.01
+    (assumed,) = found["assumptions"]
+    assert "come out rounder" in assumed and f"{found['largest_error_mm']:.2f} mm" in assumed
+    x, y = found["largest_error_at_mm"]
+    assert math.hypot(abs(x - 3) - 40, abs(y - 2) - 30) < 12
+    # A press rounds such a corner too, but not by any amount.
+    with pytest.raises(CadError, match=r"off the stated height.*Round the corner of the panel"):
+        evaluate_with_notes(sheet(pressings=[{**panel, "depth": 30, "ramp": 45}]))
 
 
 def test_sheet_follows_a_line_along_and_one_across_and_its_placement():

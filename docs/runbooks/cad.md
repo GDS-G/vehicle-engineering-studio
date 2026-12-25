@@ -297,12 +297,14 @@ stiffening ridges of pillars, firewalls, frames and floors.
 - **Radius:** at the top and the foot of a wall the smallest radius is about ramp² / (6 × depth): 6.5 mm for a depth of 5 mm over 14 mm. A panel with sharp corners is much tighter there; draw its corners with
   arcs. A bend towards the thickness needs a radius of 1.43 times the thickness, or the step refuses it and says where. `report.json` gives `smallest_radius_mm` and its place.
 - **Thickness** is square to the sheet and goes `below` or `above` the drawn side. **Outline and holes** are cut along local Z.
-- **Checks:** the finished part must cover the area of its outline, be within 0.3 mm of the stated height and within 10% of its thickness, at 400 random places and along each rib and ring. The largest errors are in the report.
+- **Checks:** the finished part must cover the area of its outline, be within 0.3 mm of the stated height and within 10% of its thickness, at 400 random places, along each rib and ring, and where the calculation expects the largest errors. If the heights would be too far off, the step first tries a finer grid. The largest errors are in the report.
+- **Sharp corners of a panel come out rounder**, up to 1 mm off the stated height within a ramp of the corner; `largest_error_mm` includes that and `largest_error_at_mm` gives the place. Over 0.3 mm the report also names it under `assumptions`. Draw the corners with arcs to avoid it.
 - **`invalid_sheet` names the cause** and mostly the value that would fit.
-- **Tried on an invented sheet** of 1,200 x 600 mm with 12 pressings, many crossing, and three holes: on a flat, a curved and a tunnel base the height was within 0.06 mm and the thickness 0.98 to 1.01 mm.
+- **Tried on an invented sheet** of 1,200 x 600 mm with 12 pressings, many crossing, and three holes: on a flat, a curved and a tunnel base the height was within 0.06 mm at 400 random places and the thickness 0.98 to 1.01 mm.
 
-- **Random trial:** of 97 invented sheets with 1 to 9 pressings 75 were built, at most 0.25 mm off the stated height and 0.95 to 1.03 times the thickness. 19 were refused for a bend too tight for their
-  thickness and 3 for a hole too close to an edge.
+- **Random trial:** of 97 invented sheets with 1 to 9 pressings 68 were built, 0.90 to 1.04 times as thick as stated. 14 of them were more than 0.3 mm off the stated height, all at a sharp panel corner, at most
+  0.96 mm; 4,000 or more other places measured on each never showed over 0.01 mm more than the report. Refused were 21 for a bend too tight for their thickness, 3 for their thickness, 2 for their height and 3 for a hole too close
+  to an edge.
 - **Time and size:** about 15 s for a sheet of 600 mm. A floor of 1,700 x 1,480 mm with 15 pressings took 90 to 124 s as a complete job and its STEP file 19 MB; **give a sheet of more than one square metre a
   `timeout_s` of 300**. Above that size the grid gets wider, and each ramp must be at least twice as wide as the grid; the refusal gives the width.
 - **Steps after a sheet**, such as a cut or a union, get the kernel's full checks, which can take minutes on such faces. Put holes and outline into the sheet itself.
