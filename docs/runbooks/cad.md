@@ -354,6 +354,13 @@ Each file is read back and must keep the same solid and face counts, within thes
 | Volume and area | 1e-6 relative |
 | Centroid and bounds | 1e-4 mm |
 
+**If this comparison fails, the part is written once more with exact borders.** Each edge has a curve in space and one on
+each of its two faces. After cuts and unions the ones on the faces can lie a little beside it: 0.004 mm on an invented car body of 244
+faces. The STEP reader draws them anew, exactly, so its centre was 0.000176 mm off that of the right body, and the part was refused.
+The second time these curves are drawn anew before measuring; no surface and no curve in space changes, and the limits
+stay the same. On that body the centre is then 0.000000002 mm off. If the file really holds another shape, it is still refused. The drawing takes 1.5 s
+there, writing and measuring again about one more minute. A part that passes at once is written as before.
+
 **Measurements:** volume, area and centroid are integrated adaptively, on copies of the faces that are cut at every knot of their
 splines. Without the cuts the kernel takes too few points there: the volume was 2.6% off for an invented plate inside one closed
 spline, 14% for a plate cut by a box, and 62% for a closed spline with strong waves. With them it is within 1e-6 relative of the area found

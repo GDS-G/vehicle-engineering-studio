@@ -1,0 +1,51 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "G267-1: a right car body was refused because its centre moved by 0.000176 mm between memory and STEP file. The kernel had left the borders of some faces up to 0.004 mm beside their edges. If the comparison fails, these borders are now drawn anew and the part is written and compared once more, within the same limits.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad/test_cad_operations.py -k 'border or read_back or compares' (Linux)",
+      "evidence": "New and existing tests of the written files pass on f00e5b1 plus this change"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "ves.cad.kernel.build on the refused hatchback body (invented)",
+      "evidence": "Centre deviation 1.76e-4 mm before, 2.1e-9 mm after"
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "uv run pytest (whole suite), and Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "A refused part takes longer: it is written and measured a second time, about one more minute on a car body.",
+    "Seam edges of closed faces are not drawn anew; a border beside such an edge would still be refused."
+  ],
+  "next_action": "VES_Foundation_Review: review. VES_CAD_Kernel: reading of rounds where a crease crosses them.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "cbd66f78-78ab-48c0-b270-f8e2ff63740a",
+  "timestamp_utc": "2026-12-25T14:16:25.602936+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "f00e5b17fe262adcbe6f89b60f182f811cf48875",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/cad.md",
+    "src/ves/cad/kernel.py",
+    "tests/cad/test_cad_operations.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

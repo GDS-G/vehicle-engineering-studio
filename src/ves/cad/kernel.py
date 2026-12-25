@@ -86,8 +86,9 @@ from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Pnt2d, gp_Quaternion, gp_Trsf, gp_
 from OCP.GProp import GProp_GProps
 from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
 from OCP.IntTools import IntTools_FClass2d
+from OCP.ShapeBuild import ShapeBuild_Edge
 from OCP.ShapeExtend import ShapeExtend_FAIL
-from OCP.ShapeFix import ShapeFix_Face
+from OCP.ShapeFix import ShapeFix_Edge, ShapeFix_Face
 from OCP.ShapeUpgrade import (
     ShapeUpgrade_ShapeDivideArea,
     ShapeUpgrade_ShapeDivideContinuity,
@@ -159,6 +160,7 @@ CHECK_RAY_START_MM = 1.0
 # On a car body the kernel found a crossing only with 0.01 mm, the tolerance of its own edges there.
 # The check sees anything out of place by more than about 0.014 mm.
 RETRY_MM = 0.01
+EXACT_EDGE_MM = 1e-7  # tolerance of an edge that the kernel holds for exact
 CHECK_CONFIRM_RAYS = 5  # that show no error of the kernel
 # At 60 bad points clear rays never disagreed, and the others were up to 99% wrong. Clear rays were
 # at least 2.2% of all, or at most 0.15% where the extension of a face runs through the point. This
@@ -3351,9 +3353,62 @@ def _kernel_version() -> str:
     return "unknown"
 
 
+def _with_exact_borders(solids: list[Solid]) -> list[Solid] | None:
+    """Copies whose faces end exactly at their edges, or None if that is not possible.
+
+    An edge has a curve in space and one on each of its two faces. After cuts and unions the ones
+    on the faces can lie some 0.001 mm beside it, within the tolerance of the edge. Volume and
+    centre are summed up to there. The STEP reader draws them anew, exactly, and so reads another
+    volume. Here they are drawn anew too; no surface and no curve in space changes.
+    """
+    found = []
+    for solid in solids:
+        copy = Solid(TopoDS.Solid(BRepBuilderAPI_Copy(solid.wrapped).Shape()))
+        coarse = max(BRep_Tool.Tolerance_s(edge.wrapped) for edge in copy.edges())
+        drawn = []
+        for face in copy.faces():
+            for edge in face.edges():
+                edge = edge.wrapped
+                if (
+                    BRep_Tool.Tolerance_s(edge) > 1.01 * EXACT_EDGE_MM
+                    and not BRep_Tool.Degenerated_s(edge)
+                    and not BRep_Tool.IsClosed_s(edge, face.wrapped)  # it has two there
+                ):
+                    ShapeBuild_Edge().RemovePCurve(edge, face.wrapped)
+                    ShapeFix_Edge().FixAddPCurve(edge, face.wrapped, False, EXACT_EDGE_MM)
+                    drawn.append(edge)
+        for edge in drawn:
+            ShapeFix_Edge().FixSameParameter(edge, EXACT_EDGE_MM)
+        coarser = any(BRep_Tool.Tolerance_s(edge) > coarse * 1.001 for edge in drawn)
+        if not drawn or coarser or not copy.is_valid:
+            return None
+        found.append(copy)
+    return found
+
+
 def build(recipe: Recipe, output: Path) -> dict:
     notes: dict = {}
     solids = evaluate(recipe, notes)
+    try:
+        source, artifacts = _write(recipe, solids, output)
+    except CadError as error:
+        exact = _with_exact_borders(solids) if error.code == "roundtrip_mismatch" else None
+        if exact is None:
+            raise
+        source, artifacts = _write(recipe, exact, output)
+    return {
+        "recipe_digest": recipe_digest(recipe),
+        "purpose": recipe.purpose,
+        "build123d": version("build123d"),
+        "kernel": _kernel_version(),
+        "measured": source,
+        **notes,
+        "artifacts": artifacts,
+    }
+
+
+def _write(recipe: Recipe, solids: list[Solid], output: Path) -> tuple[dict, list[dict]]:
+    """Write the files, read them back and compare. Gives the measured part and its files."""
     shape = solids[0] if len(solids) == 1 else Compound(solids)
     shape.label = recipe.slug
     source = measure(shape)
@@ -3382,12 +3437,4 @@ def build(recipe: Recipe, output: Path) -> dict:
                 "deviation": compare(source, restored),
             }
         )
-    return {
-        "recipe_digest": recipe_digest(recipe),
-        "purpose": recipe.purpose,
-        "build123d": version("build123d"),
-        "kernel": _kernel_version(),
-        "measured": source,
-        **notes,
-        "artifacts": artifacts,
-    }
+    return source, artifacts
