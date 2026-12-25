@@ -1,0 +1,38 @@
+{
+  "task_id": "VES-0038",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "PR 219: one test now accepts met as well as not checked for a straight edge on a curved skin, never not met, so that it holds with and without the new measurement of ves.cad (PR 212). No other change.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md",
+    "docs/vehicle-build-rules.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/buildrules/test_build_lines.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "22 with the fit_kernel of claude/cad/parent; the 8 on dents and straight edges with the present one; the test fails if the edge is called a fault"
+    }
+  ],
+  "risks": [
+    "Not timed on the 47 real parts yet; the lead can do that.",
+    "Two parts with more than 1,000 faces each that touch all over still take minutes.",
+    "Not run on Windows yet; CI does.",
+    "A large overlap is not confirmed by a second method."
+  ],
+  "next_action": "Independent review, CI, merge by the lead. Then S2 with read_line of ves.cad (R210-6), then S7 and S8.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "ace3d432-fe69-4f8f-acc2-75d21b5bbfb0",
+  "timestamp_utc": "2026-12-24T21:24:45.125466+00:00",
+  "branch": "claude/generators/ves-0038-build-rules",
+  "source_sha": "9fb60fd6e873ac04bb21804fcd9a3c8de4ece294",
+  "base_sha": "6b97aa2d597e87db132da9e4eed1c5c92e2ca82e",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

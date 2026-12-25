@@ -1,0 +1,37 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "The studio checks a finished build against the build rules and shows what is not met, not checked and met. The start page lists the rules, takes the person's own ones and lets the person decide about an AI's proposals. A list shows what an AI looked at and what was deleted.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md",
+    "Decisions of the lead: the app reports and never rejects a design; only a person accepts a deviation"
+  ],
+  "tests": [
+    {
+      "command": "npx playwright test, npm test and the real window on Linux, after the merge of claude/desktop/parent at 3c623e9",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "97 of 97 browser tests, 71 unit tests; the real window ran through. A real check of the sample car from the window before the last wording change: 2 rules met, 24 not checked, none broken."
+    }
+  ],
+  "risks": [
+    "A rule that a real build breaks has not been seen yet; that part is tested with a stored, invented result.",
+    "7 of the 24 unchecked rules wait until the build states where its seams, slopes, ledges and edges are.",
+    "The new parts are untested on Windows until CI has run."
+  ],
+  "next_action": "CI and the independent review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "42ebb92a-ab65-4221-99a5-4de7726fc99f",
+  "timestamp_utc": "2026-12-24T23:57:13.285442+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "1c1b0110c22960b96a8ee0c1988020d2796e0d01",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

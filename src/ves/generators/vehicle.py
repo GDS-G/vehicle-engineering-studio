@@ -648,7 +648,7 @@ def _subject(blueprint: Blueprint, record: dict, built: list[str], output: Path)
         "schema_version": "ves.buildrules.subject.v1",
         "vehicle": str(blueprint.vehicle_id or blueprint.slug),
         "parts": parts,
-        "places": [],
+        "places": record.get("places", []),
     }
 
 

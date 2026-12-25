@@ -1,0 +1,36 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "Findings D228-1 to D228-3 on the build rules in the window: nobody can decide about a rule text that arrived with the click, a withdrawn acceptance no longer counts in the report, and each place says met, not met or not checked. Places that could not be read can be read again.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md",
+    "Findings D228-1 to D228-3 of VES_Foundation_Review"
+  ],
+  "tests": [
+    {
+      "command": "npx playwright test and npm test on Linux",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "98 of 98 browser tests, 71 unit tests. The new click test fails with the code before: the unread text was put into force."
+    }
+  ],
+  "risks": [
+    "The same guard for a deviation that an AI proposes is not tested, because the service has no way yet to propose one.",
+    "A rule that a real build breaks has not been seen yet."
+  ],
+  "next_action": "CI and the second look of the reviewer.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "55a2f813-5f40-4453-b79e-55bc38233b06",
+  "timestamp_utc": "2026-12-25T00:20:36.362091+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "31065676338541d8d6b56f168afb2d4eaf42c56f",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

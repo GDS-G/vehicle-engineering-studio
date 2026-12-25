@@ -6,7 +6,8 @@ import { cutOut, frameOf, framePixels, type Drawing, type FixedView, type Frame 
 import { Mark } from './Jobs';
 import { number, when } from './model';
 import type { Shapes } from './exported';
-import { filesOf, progressOf, readReport, resultOf, useQuickCheck, verdict, BUILD, type BuildState, type Check, type Concern, type Item, type Lists, type Report, type Result } from './useBuild';
+import { absentFrom, filesOf, progressOf, readReport, resultOf, useQuickCheck, verdict, BUILD, type BuildState, type Check, type Concern, type Item, type Lists, type Report, type Result } from './useBuild';
+import { RulesReport } from './RulesReport';
 import type { StudioScene } from './scene';
 import { usePolled } from './usePolled';
 import type { ProjectState } from './useProject';
@@ -129,7 +130,7 @@ export function BuildPanel({ compare, state, build, selectedId, onSelect, unsave
         <p className="warn">The project is at revision {project.revision}, so this build does not show its latest state.</p>
       )}
       {job.status === 'succeeded' && (
-        <BuildResult outlines={project.outlines ?? []} compare={compare} job={job} build={build} selectedId={selectedId} onSelect={onSelect} onField={onField} />
+        <BuildResult state={state} jobs={data ?? []} reload={reload} outlines={project.outlines ?? []} compare={compare} job={job} build={build} selectedId={selectedId} onSelect={onSelect} onField={onField} />
       )}
     </section>
   );
@@ -180,28 +181,41 @@ export function BuildPanel({ compare, state, build, selectedId, onSelect, unsave
   );
 }
 
+/**
+ * Tells once how a build ended that this window saw running, whatever the view shows. A finished vehicle appears by
+ * itself in the view that waits for it. Returns the jobs of the project.
+ */
+export function useBuildEnd(projectId: string, state: ProjectState, build: BuildState, awaited: boolean): JobData[] | null {
+  const { data } = usePolled(() => api.jobs(projectId), `${projectId}/${BUILD}`);
+  const running = useRef(new Set<string>());
+  const revision = state.latest?.project.revision;
+  useEffect(() => {
+    for (const job of data ?? []) {
+      if (job.job_type !== BUILD) continue;
+      if (active(job)) running.current.add(job.job_id);
+      else if (running.current.delete(job.job_id)) {
+        const drawable = job.status === 'succeeded' && hasModel(job, readReport(job.report));
+        if (awaited && drawable && job.base_revision === revision) void build.show(job);
+        else {
+          const text = `The build of revision ${job.base_revision} ${ENDED[job.status] ?? 'has ended'}.`;
+          state.setNotice({ text: drawable ? `${text} The Build tab shows it.` : text, bad: job.status === 'failed' });
+        }
+      }
+    }
+    // eslint-disable-next-line -- only a new list can end a build
+  }, [data]);
+  return data;
+}
+
 /** In the empty view: how the build of this revision goes. The finished vehicle then takes its place. */
-export function NextBuild({ state, build, onBuild }: { state: ProjectState; build: BuildState; onBuild: () => void }) {
-  const { project_id, revision } = state.latest!.project;
-  const { data } = usePolled(() => api.jobs(project_id), `${project_id}/${BUILD}`);
-  const job = data?.find((j) => j.job_type === BUILD && j.base_revision === revision);
+export function NextBuild({ revision, jobs, build, onBuild }: { revision: number; jobs: JobData[] | null; build: BuildState; onBuild: () => void }) {
+  const job = jobs?.find((j) => j.job_type === BUILD && j.base_revision === revision);
   const report = job?.status === 'succeeded' ? readReport(job.report) : null;
   const drawable = Boolean(job && report && hasModel(job, report));
-  const watched = useRef<string | null>(null);
-  useEffect(() => {
-    if (!job) return;
-    if (active(job)) watched.current = job.job_id;
-    else if (watched.current === job.job_id) {
-      // Once, and only while this view is empty. After "Show project" it takes a press.
-      watched.current = null;
-      if (drawable) void build.show(job);
-      else state.setNotice({ text: `The build of revision ${revision} ${ENDED[job.status] ?? 'has ended'}.`, bad: job.status === 'failed' });
-    }
-  }, [job, build, drawable, revision, state]);
   if (job && report) {
     return (
       <>
-        <h2>The vehicle is built</h2>
+        <h2>{absentFrom(report).length ? 'The build is not complete' : 'The vehicle is built'}</h2>
         <p>
           Revision {revision}, PRELIMINARY TEST. {verdict(job, report).words}
           {!drawable && ' This build has no 3D model to show. The Build tab says what came out of it.'}
@@ -248,7 +262,7 @@ export function NextBuild({ state, build, onBuild }: { state: ProjectState; buil
   );
 }
 
-function BuildResult({ outlines, compare, job, build, selectedId, onSelect, onField }: Pick<Props, 'compare' | 'build' | 'selectedId' | 'onSelect' | 'onField'> & { job: JobData; outlines: Outline[] }) {
+function BuildResult({ state, jobs, reload, outlines, compare, job, build, selectedId, onSelect, onField }: Pick<Props, 'state' | 'compare' | 'build' | 'selectedId' | 'onSelect' | 'onField'> & { job: JobData; jobs: JobData[]; reload: () => void; outlines: Outline[] }) {
   const report = readReport(job.report);
   const { result, words } = verdict(job, report);
   /** Left out checks that belong to no part, or that no part counts. */
@@ -256,6 +270,7 @@ function BuildResult({ outlines, compare, job, build, selectedId, onSelect, onFi
   const files = filesOf(job, report);
   const shown = build.opened?.jobId === job.job_id;
   const hasShapes = hasModel(job, report);
+  const absent = absentFrom(report);
   return (
     <>
       <div className="build-head">
@@ -269,9 +284,23 @@ function BuildResult({ outlines, compare, job, build, selectedId, onSelect, onFi
           <span className="hint">It has no 3D model.</span>
         )}
       </div>
+      {absent.length > 0 && (
+        <section aria-label="Missing parts" className="build-more">
+          <h4>Missing parts</h4>
+          <ul>
+            {absent.map((part, i) => (
+              <li key={i}>
+                <b>{part.title}</b>
+                {part.message ? `: ${part.message}` : ''}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <Items lists={report.lists} shortened={report.shortened} names={['missing', 'left_out']} onField={onField} />
       <Concerns concerns={report.concerns} build={shown ? build : null} compare={compare} onField={onField} />
       <Shortened by={report.shortened.concerns} what="quality concerns" />
+      <RulesReport key={job.job_id} state={state} built={job} jobs={jobs} reload={reload} shapes={shown ? build.opened!.shapes : null} compare={compare} />
       {files.length > 0 && (
         <ul className="build-files" aria-label="Files">
           {files.map(({ name, label }) => (
@@ -451,7 +480,7 @@ const PICTURE = { width: 480, height: 320 };
 
 /**
  * The place in the drawing and in the model. When the report gives the part of the drawing itself, that part is
- * shown. Otherwise both show the same millimetres at one scale. The drawing never leaves this window.
+ * shown. Otherwise both show the same millimetres at one scale.
  */
 function Pictures({ concern: { view: seen, box, sha256, pixels }, shapes, compare }: {
   concern: Concern;
