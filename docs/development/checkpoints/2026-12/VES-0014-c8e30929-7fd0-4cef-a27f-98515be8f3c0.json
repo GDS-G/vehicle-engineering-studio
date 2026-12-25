@@ -1,0 +1,36 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": [
+    "D281-1: the way back of ADR-013 promises only what the app can do; the trial runs on a restored copy of the data with an installer of its own."
+  ],
+  "design_refs": [
+    "docs/adr/013-shape-guide.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base bd1e5ff19fdf119859f3bec209f7185e4807f1a3",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "Nothing of the guide is built yet."
+  ],
+  "next_action": "Goes to main with the ninth combined run after the review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "c8e30929-7fd0-4cef-a27f-98515be8f3c0",
+  "timestamp_utc": "2026-12-25T19:56:38.715382+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "2b466c8f5e014554e39740586b8b9161da7d1689",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/adr/013-shape-guide.md"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
