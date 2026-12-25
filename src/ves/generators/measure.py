@@ -25,6 +25,7 @@ MEMORY_LIMIT_BYTES = 4 * 1024**3
 NEAR_MM = 50.0  # Parts further apart than this need no exact distance.
 Range = tuple[float, float]
 EDGE_MM = 3.0  # A face of a panel narrower than this is an edge of its sheet.
+NO_GAP = ("no_wall", "no_neighbour", "in_round", "no_skin")  # Faults of `read_line`.
 SEAM_MM = 25.0  # Edges further from a panel line do not belong to its gap.
 LOOK_MM = 100.0  # Skin further than this from its place is missing.
 WALL_REACH_MM = 200.0  # Rays through a wall run this far to both sides of the skin.
@@ -374,6 +375,47 @@ def _seam(edges: dict, seam: dict) -> dict:
     return {"to": other, "gap_mm": math.hypot(*between), "step_mm": step}
 
 
+def _whole_edge(shapes: dict, part: str, line: dict, skin: dict) -> dict:
+    """The gap all along the edge of a panel, read by the function that rule S1 uses."""
+    from ves.cad.fit import FaceSelector, SeamLine
+    from ves.cad.worker import load_kernel
+
+    load_kernel()
+    from ves.cad.fit_kernel import read_line
+
+    if skin["leaning"]:
+        # The selector takes faces by where they look, up to 45 degrees.
+        return {"reason": f"{skin['leaning']} faces of the skin lean too far to be told apart"}
+    low, high = _box_corners(shapes[part])
+    rule = SeamLine(
+        faces_b=FaceSelector(
+            minimum_mm=[v - 1 for v in low],
+            maximum_mm=[v + 1 for v in high],
+            facing=line["facing"],
+            expected_count=max(skin["faces"], 1),
+        ),
+        depth_mm=line["depth_mm"],
+        corners=line["corners"],
+        inward_bends=line["inward_bends"],
+    )
+    try:
+        found = read_line([shapes[n] for n in line["others"]], [shapes[part]], rule)["line"]
+    except CadError as error:
+        return {"reason": f"The edge could not be measured: {error.message}"}
+    lost = sum(f["count"] for f in found["faults"] if f["kind"] in NO_GAP)
+    return {
+        "least": found["gap_smallest"],
+        "largest": found["gap_largest"],
+        "places": found["points"],
+        "places_measured": found["points"] - lost,
+    }
+
+
+def _box_corners(shape) -> tuple[list[float], list[float]]:
+    box = shape.bounding_box()
+    return list(box.min), list(box.max)
+
+
 def _boxed_edges(solid) -> list[tuple]:
     boxes = [(edge.bounding_box(), edge) for edge in solid.edges()]
     return [(tuple(b.min), tuple(b.max), edge) for b, edge in boxes]
@@ -419,13 +461,19 @@ def run(request: dict) -> dict:
     if request["walls"]:
         result["walls"], result["depths"] = _walls(shapes["body"], request["walls"])
     if request["skin"]:
-        result["skin"] = _skin(shapes["body"], request["skin"])
+        for part in {spot["part"] for spot in request["skin"].values()}:
+            own = {n: s for n, s in request["skin"].items() if s["part"] == part}
+            result["skin"] |= _skin(shapes[part], own)
     result["skins"] = {n: _skin_faces(shapes[n], w) for n, w in request.get("skins", {}).items()}
     seams = request.get("seams", {})
     named = {n for seam in seams.values() for n in (seam["part"], *seam["others"])}
     edges = {n: _boxed_edges(shapes[n]) for n in named}
     for name, seam in seams.items():
         result["seams"][name] = _seam(edges, seam)
+    result["seam_lines"] = {
+        part: _whole_edge(shapes, part, line, result["skins"][part])
+        for part, line in request.get("seam_lines", {}).items()
+    }
     if request.get("seen"):
         result["seen"] = _seen(shapes["body"], request["seen"])
     whole = {n: _Part(shapes[n]) for n in {n for pair in request["pairs"] for n in pair}}

@@ -110,9 +110,11 @@ def test_skin_is_measured_from_outside(tmp_path):
     (tmp_path / "body").mkdir()
     out = [0.0, 1.0, 0.0]
     places = {"right": 200.0, "one wall too far in": 170.0, "too far out": 212.0}
-    skin = {n: {"at": [0.0, y, 0.0], "out": out, "along": ""} for n, y in places.items()}
-    skin["outline"] = {"at": [0.0, 205.0, 0.0], "out": out, "along": "z"}
-    skin["far"] = {"at": [0.0, 900.0, 0.0], "out": out, "along": "z"}
+    skin = {
+        n: {"part": "body", "at": [0.0, y, 0.0], "out": out, "along": ""} for n, y in places.items()
+    }
+    skin["outline"] = {"part": "body", "at": [0.0, 205.0, 0.0], "out": out, "along": "z"}
+    skin["far"] = {"part": "body", "at": [0.0, 900.0, 0.0], "out": out, "along": "z"}
     request = {
         "parts": {"body": str(tmp_path / "body/part.brep")},
         "cylinders": {},

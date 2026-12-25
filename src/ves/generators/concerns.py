@@ -772,19 +772,25 @@ def _open_lines(made) -> list[dict]:
     """Lines that name a panel but do not close, so that no part can be made from them."""
     found = []
     for name, line in sorted(made.placed.traced("panel").items()):
-        if line.closed or line.panel is None or made.body is None:
-            continue
         flat = line.view in ("side", "plan")
+        if (flat and (line.closed or line.panel is None)) or made.body is None:
+            continue
         found.append(
             _concern(
                 f"panel-open-{name}",
                 "unclear",
                 "panel_open",
-                f"The panel line {name} is open",
+                f"The panel line {name} is open"
+                if flat
+                else f"No part can be made from the panel line {name} yet",
                 part="body",
-                unclear="Its two ends do not meet, so it does not say what belongs to the panel",
+                unclear="Its two ends do not meet, so it does not say what belongs to the panel"
+                if flat
+                else f"It is drawn in the {line.view} view",
                 assumed="No part is made from it, and the skin stays closed there",
-                settle="One closed line round the whole panel",
+                settle="One closed line round the whole panel"
+                if flat
+                else "Nothing in the drawing; the generator has to learn it",
                 view=line.view,
                 box_mm=_around([on_skin(made.body, line, p, 1) for p in line.points])
                 if flat
@@ -976,7 +982,7 @@ def _failed(made, whole: Box | None, checks: list[dict]) -> list[dict]:
                 unclear=", ".join(said) or "This check of the finished vehicle failed",
                 assumed="It is built this way",
                 settle="A look at the lines and sizes that shape this place",
-                box_mm=whole,
+                box_mm=[*c["at"], *c["at"]] if None not in c.get("at", [None]) else whole,
             )
         )
     return found
