@@ -97,15 +97,18 @@ def build_scene(job, digest):
 
 
 def write_png(path, image):
-    """8-bit grey (H, W) or RGB (H, W, 3), top row first, without any colour management."""
+    """Grey (H, W) in 8 or 16 bits, or 8-bit RGB (H, W, 3), top row first, not colour managed."""
     height, width = image.shape[:2]
+    bits = 8 * image.itemsize
+    if bits == 16:  # PNG stores the high byte first.
+        image = image.astype(">u2").view(np.uint8)
 
     def chunk(kind, data):
         return (
             struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
         )
 
-    header = struct.pack(">IIBBBBB", width, height, 8, 2 if image.ndim == 3 else 0, 0, 0, 0)
+    header = struct.pack(">IIBBBBB", width, height, bits, 2 if image.ndim == 3 else 0, 0, 0, 0)
     rows = image.reshape(height, -1)
     filtered = np.hstack([np.zeros((height, 1), np.uint8), rows])
     with open(path, "xb") as stream:
@@ -206,9 +209,7 @@ def find_edges(ids, position, normal, right, down, settings):
     return edges
 
 
-def shade(colour, normal, back, up):
-    light = back + 0.6 * up
-    light = light / np.linalg.norm(light)
+def shade(colour, normal, light):
     linear = np.clip(colour * (0.25 + 0.75 * np.clip(normal @ light, 0, 1))[..., None], 0, 1)
     return np.where(linear <= 0.0031308, 12.92 * linear, 1.055 * linear ** (1 / 2.4) - 0.055)
 
@@ -239,21 +240,26 @@ def render_view(view, settings, folder, output):
     colour = read_pass(folder, "DiffCol", width, height)
     hit = ids > 0
     result = {"pixels": int(hit.sum()), "bounds_px": None, "mapping_error_px": None}
+    depth, coding = np.zeros(ids.shape, np.uint16), view["depth"]
     if hit.any():
         # The surface point under each pixel must be where the stated scale and origin put it.
         across = position @ right / scale + column - (np.arange(width) + 0.5)
         along = position @ down / scale + row - (np.arange(height) + 0.5)[:, None]
         error = np.maximum(np.abs(across), np.abs(along))[hit]
         result["mapping_error_px"] = float(error.max())
+        steps = np.rint((position[hit] @ back - coding["offset_mm"]) / coding["mm_per_step"])
+        result["depth_steps"] = [int(steps.min()), int(steps.max())]
+        depth[hit] = np.clip(steps, 1, 65535)
         columns, rows_hit = np.flatnonzero(hit.any(axis=0)), np.flatnonzero(hit.any(axis=1))
         result["bounds_px"] = [int(columns[0]), int(rows_hit[0])]
         result["bounds_px"] += [int(columns[-1]) + 1, int(rows_hit[-1]) + 1]
     edges = find_edges(ids, position, normal, right, down, settings)
-    shaded = np.where(hit[..., None], shade(colour, normal, back, -down), 1.0)
+    shaded = np.where(hit[..., None], shade(colour, normal, np.array(view["light"])), 1.0)
     base = os.path.join(output, view["view"])
     write_png(base + ".shaded.png", np.rint(shaded * 255).astype(np.uint8))
     write_png(base + ".mask.png", hit.astype(np.uint8) * 255)
     write_png(base + ".edges.png", edges)
+    write_png(base + ".depth.png", depth)
     return result
 
 
