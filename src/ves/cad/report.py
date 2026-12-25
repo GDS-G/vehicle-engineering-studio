@@ -117,11 +117,14 @@ class CreaseLineShape(Contract):
 class SheetShape(Contract):
     """largest_error_mm is the most by which the height differs from the stated one, at the places
     measured. The thicknesses are square to the sheet. smallest_radius_mm is the tightest bend of
-    the drawn side, None if it is flat, and its place is in the placement's plane.
+    the drawn side, None if it is flat. Places are in the placement's plane.
     """
 
     step: str
     largest_error_mm: NonNegative
+    largest_error_at_mm: tuple[Finite, Finite] | None = None
+    # What the step took for granted because the recipe does not say otherwise.
+    assumptions: list[str] = []
     thinnest_mm: Positive
     thickest_mm: Positive
     smallest_radius_mm: Positive | None
