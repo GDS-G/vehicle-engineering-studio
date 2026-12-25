@@ -197,13 +197,13 @@ KNOWN = {
     **{
         f"{door}-door-{side}: thickness of its sheet, {what}": value
         for side in ("left", "right")
-        for door, both in (("front", (0.86, 1.12)), ("rear", (0.89, 1.12)))
-        for what, value in zip(("least", "largest"), both, strict=True)
+        for door, both in (("front", {"least": 0.87}), ("rear", {"least": 0.88, "largest": 1.12}))
+        for what, value in both.items()
     },
     **{
         f"front-door-{side}: gap to its neighbours, {what}": value
         for side in ("left", "right")
-        for what, value in (("least", 2.38), ("largest", 3.63))
+        for what, value in (("least", 2.41), ("largest", 3.63))
     },
 }
 

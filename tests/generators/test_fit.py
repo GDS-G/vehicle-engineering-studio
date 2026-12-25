@@ -259,11 +259,19 @@ def test_uneven_hood_does_not_change_the_roof(car, bumps):
     lofts = [{s["id"]: s for s in m.recipes["body"]["steps"]} for m in (smooth, uneven)]
     a, b = (len(found["skin-side"]["sections"]) for found in lofts)
     assert a == b == 17
-    assert lofts[0]["skin-width"] == lofts[1]["skin-width"]
+    wide = [[s["placement"] for s in found["skin-width"]["sections"]] for found in lofts]
+    assert wide[0] == wide[1]
     before, after = smooth.body.traced, uneven.body.traced
     for x in (-600, -300, 0, 300):
         for y in (0, 300, 550):
             assert after.upper(x, y) == pytest.approx(before.upper(x, y), abs=0.2)
+        # The side bends in to a higher hood higher up, but beside the cabin it stays where it is.
+        for z in (300, 700, 1000, 1300):
+            assert after.width(x, z) == pytest.approx(before.width(x, z), abs=0.1)
+    # Beside the hood the side follows it, by less than the hood has moved.
+    beside = [(x, z) for x in range(900, 1700, 100) for z in range(600, 800, 20)]
+    moved = max(abs(after.width(*p) - before.width(*p)) for p in beside)
+    assert moved < 3.0
 
 
 def measured_as_planned(made):
