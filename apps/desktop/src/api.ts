@@ -3,6 +3,7 @@
 import { specVersion } from './model';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import type {
+  AddedConcern,
   AcceptDeviation,
   ActivityList,
   Assembly,
@@ -45,22 +46,9 @@ import type {
   Settings,
   Snapshot,
   Storage,
-  VehicleConcern,
   VehicleConcerns,
   VehicleSpec,
 } from './contracts.gen';
-
-/** A quality concern of an AI client. Only a person closes it. Its text never changes. */
-export type AddedConcern = {
-  job_id: string;
-  by: 'ai';
-  added_at: string;
-  version: number;
-  state: 'open' | 'closed';
-  closed_at?: string | null;
-  reason?: string | null;
-  concern: VehicleConcern;
-};
 
 /** Responses always carry defaulted fields, which the schema marks optional for requests. */
 export type Full<T> = T extends object ? { [K in keyof T]-?: Full<T[K]> } : T;
@@ -301,9 +289,9 @@ export const api = {
   settleDeviation: (id: string, deviation: string, change: SettleDeviation) =>
     request<Deviation>('POST', `/v1/projects/${id}/deviations/${deviation}/settle`, change),
   /** The quality concerns of a build. Those that an AI client added stand in a list of their own. */
-  concerns: (jobId: string) => request<VehicleConcerns & { added?: AddedConcern[]; added_unreadable?: number }>('GET', `/v1/jobs/${jobId}/concerns`),
+  concerns: (jobId: string) => request<Full<VehicleConcerns>>('GET', `/v1/jobs/${jobId}/concerns`),
   closeConcern: (jobId: string, concern: string, change: { expected_version: number; idempotency_key: string; reason: string | null }) =>
-    request<AddedConcern>('POST', `/v1/jobs/${jobId}/added-concerns/${concern}/close`, change),
+    request<Full<AddedConcern>>('POST', `/v1/jobs/${jobId}/added-concerns/${concern}/close`, change),
   cancelJob: (jobId: string) => request<JobData>('POST', `/v1/jobs/${jobId}/cancel`),
   submit: (command: Command) =>
     request<{ new_revision: CommandResult['new_revision'] }>('POST', `/v1/projects/${command.project_id}/commands`, command),

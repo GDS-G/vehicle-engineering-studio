@@ -1,7 +1,7 @@
 // Starts a vehicle build and shows what came out of it, part by part.
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
-import { api, type AddedConcern, type ApiError, type JobData } from './api';
-import type { Outline, OutlineDrawing } from './contracts.gen';
+import { api, type ApiError, type Full, type JobData } from './api';
+import type { AddedConcern, Outline, OutlineDrawing } from './contracts.gen';
 import { cutOut, frameOf, framePixels, type Drawing, type FixedView, type Frame } from './drawing';
 import { Mark } from './Jobs';
 import { number, when } from './model';
@@ -298,6 +298,11 @@ function BuildResult({ state, jobs, reload, outlines, compare, job, build, selec
         </section>
       )}
       <Items lists={report.lists} shortened={report.shortened} names={['missing', 'left_out']} onField={onField} />
+      {report.unreadRules > 0 && (
+        <p className="warn">
+          {report.unreadRules === 1 ? '1 build rule was damaged, so this build did not get it.' : `${report.unreadRules} build rules were damaged, so this build did not get them.`}
+        </p>
+      )}
       {report.notFollowed.length > 0 && (
         <section aria-label="Rules that this build did not follow" className="build-more">
           <h4>Rules that this build did not follow</h4>
@@ -507,7 +512,7 @@ const AI_READ_MS = 5000;
 
 /** What an AI client noted about this build. It stays apart from what the studio found, and only a person closes it. */
 function FromAi({ jobId, build, compare, onField }: { jobId: string; build: BuildState | null; compare: Compare; onField: (field: string) => void }) {
-  const [added, setAdded] = useState<AddedConcern[]>([]);
+  const [added, setAdded] = useState<Full<AddedConcern>[]>([]);
   const [unreadable, setUnreadable] = useState(0);
   const [asked, setAsked] = useState<string | null>(null);
   const [reason, setReason] = useState('');
@@ -521,8 +526,8 @@ function FromAi({ jobId, build, compare, onField }: { jobId: string; build: Buil
     try {
       const next = await api.concerns(jobId);
       if (request !== latest.current) return;
-      setAdded(next.added ?? []); // An older service has none.
-      setUnreadable(next.added_unreadable ?? 0);
+      setAdded(next.added);
+      setUnreadable(next.added_unreadable);
     } catch {
       // What was read stays, and the next try comes soon. The panel says when the service does not answer.
     }
@@ -535,7 +540,7 @@ function FromAi({ jobId, build, compare, onField }: { jobId: string; build: Buil
       clearInterval(timer);
     };
   }, [load]);
-  async function close(event: FormEvent, { version, concern }: AddedConcern) {
+  async function close(event: FormEvent, { version, concern }: Full<AddedConcern>) {
     event.preventDefault();
     if (busy) return;
     const change = { expected_version: version, reason: reason.trim() || null };

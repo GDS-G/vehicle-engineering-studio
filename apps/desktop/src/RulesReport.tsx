@@ -1,9 +1,9 @@
 // What a finished build does about each build rule. It reports, and never rejects a design.
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { api, jobBody, type ApiError, type JobData } from './api';
+import { api, jobBody, type ApiError, type Full, type JobData } from './api';
 import { useRest } from './BuildRules';
 import type { Compare } from './BuildPanel';
-import type { AcceptDeviation, BuildRulesReport, Deviation, NumberedFinding, RuleFinding, RuleSummary } from './contracts.gen';
+import type { AcceptDeviation, BuildRulesReport, Deviation, NumberedFinding, OpenPlace, Places as Found, RuleFinding, RuleSummary } from './contracts.gen';
 import type { Shapes } from './exported';
 import { number, vector } from './model';
 import { progressOf } from './useBuild';
@@ -20,19 +20,19 @@ const active = (job: JobData) => job.status === 'queued' || job.status === 'runn
 const UNIT = { mm: ' mm', mm3: ' mm³', degrees: '°', percent: ' %' } as const;
 const size = (value: number, unit: RuleFinding['unit']) => `${number(value, 2)}${unit ? UNIT[unit] : ''}`;
 
-/** The planned places, by how far they were measured. The generated types do not know them yet. */
-type Places = { measured: string[]; partly: string[]; not_measured: string[] };
-type OpenPlace = { name: string; kind: string; parts?: string[]; reason: string };
-type Seen<T> = T & { places?: Places | null };
-type Named = { name: string; role: string };
-type Whole = Seen<BuildRulesReport> & { open_places?: OpenPlace[]; missing?: (Named & { reason: string })[]; parts?: Named[] };
-type Told = RuleSummary & { replaces?: { rule_id: string } | null; reasons?: string[] };
-const seenOf = (rule: RuleSummary) => (rule as Seen<RuleSummary>).places ?? null;
+type Places = Full<Found>;
+/** The planned places of a rule, by how far they were measured. null: the rule is not about places, or the report is older. */
+const seenOf = (rule: RuleSummary) => (rule.places as Places | null | undefined) ?? null;
 const openIn = (places: Places) => places.partly.length + places.not_measured.length;
 /** Some of its places were measured, but not all. Nobody may read that as met. */
 const isPartly = (rule: RuleSummary) => {
   const places = seenOf(rule);
   return rule.status === 'not_checked' && places !== null && places.measured.length + places.partly.length > 0;
+};
+/** What the reasons of a rule are about. Those of a broken rule can say what is wrong or what was not checked. */
+const headOf = (rule: RuleSummary) => {
+  if (rule.status === 'not_met') return `Not met: ${rule.not_met}${rule.not_checked ? `. Not checked: ${rule.not_checked}` : ''}`;
+  return isPartly(rule) ? 'Not all checked' : 'Not checked';
 };
 export function placesInWords({ measured, partly, not_measured }: Places): string {
   const rest = [partly.length && `${partly.length} only partly`, not_measured.length && `${not_measured.length} not`].filter(Boolean);
@@ -177,7 +177,7 @@ function Report({ job, projectId, shapes, compare }: { job: JobData; projectId: 
     ['Met', report.rules.filter((r) => r.status === 'met')],
   ];
   const waiting = deviations.filter((d) => d.state === 'proposed');
-  const { places, open_places: open = [], missing = [], parts = [] } = report as Whole;
+  const { places, open_places: open, missing, parts } = report as Full<BuildRulesReport>;
   /** The first part is the one that the place is about. People know it by its role, such as front door. */
   const about = (place: OpenPlace) => {
     const name = place.parts?.[0];
@@ -276,10 +276,9 @@ function RuleLine({ job, rule, projectId, shapes, compare, deviations, first, ma
   const [error, setError] = useState('');
   const [asked, setAsked] = useState<number | null>(null);
   const places = seenOf(rule);
-  const { replaces, reasons: told } = rule as Told;
-  const why = rule.status === 'not_checked' && !told; // The reason stands below the rule without opening it.
+  const { replaces, reasons } = rule as Full<RuleSummary>;
   useEffect(() => {
-    if ((!open && !why) || found || error) return;
+    if (!open || found || error) return;
     let live = true;
     api.ruleFindings(job.job_id, rule.rule_id, LISTED).then(
       ({ findings, not_listed }) => live && setFound({ findings, more: not_listed }),
@@ -288,8 +287,7 @@ function RuleLine({ job, rule, projectId, shapes, compare, deviations, first, ma
     return () => {
       live = false;
     };
-  }, [open, why, found, error, job.job_id, rule.rule_id]);
-  const reasons = told ?? (why ? [...new Set(found?.findings.flatMap(({ finding }) => (finding.status === 'not_checked' && finding.reason) || []))] : []);
+  }, [open, found, error, job.job_id, rule.rule_id]);
   return (
     <li>
       <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
@@ -301,9 +299,8 @@ function RuleLine({ job, rule, projectId, shapes, compare, deviations, first, ma
             {rule.proposed && ', only proposed by an AI'}
             {rule.limits_basis === 'proposed' && ', limits only proposed'}
           </span>
-          {places && <span className="why">{placesInWords(places)}.</span>}
-          {!open && reasons.length > 0 && <span className="why">{rule.status !== 'not_checked' || isPartly(rule) ? 'Not all checked' : 'Not checked'}. {reasons.map(reasonOf).join(' ')}</span>}
-          {!open && why && error && <span className="why">Not checked. The reason could not be read.</span>}
+          {places && places.measured.length + openIn(places) > 0 && <span className="why">{placesInWords(places)}.</span>}
+          {!open && reasons.length > 0 && <span className="why">{headOf(rule)}. {reasons.map(reasonOf).join(' ')}</span>}
         </summary>
         {error && (
           <p className="form-error" role="alert">

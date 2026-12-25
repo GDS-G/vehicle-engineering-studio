@@ -21,11 +21,10 @@ export function useRest(): [boolean, () => void] {
 }
 const REST_MS = 700; // Longer than a double click.
 /** The public rule that a rule takes the place of, for its own parts, and the version of it that was read. */
-const replacesOf = (rule: Rule) => (rule as Rule & { replaces?: { rule_id: string; version: number } | null }).replaces ?? null;
+const replacesOf = (rule: Rule) => rule.replaces ?? null;
 const forParts = (rule: Rule) => (rule.parts?.length ? `for ${rule.parts.join(', ')}` : 'for all parts');
 /** The projects with the vehicle of a rule. null: the rule is for every vehicle. undefined: the service knows no such rules. */
-type Owned = RuleEntry & { projects?: { project_id: string; name: string }[] | null };
-const projectsOf = (entry: RuleEntry) => (entry as Owned).projects;
+const projectsOf = (entry: RuleEntry) => entry.projects;
 const names = (some: { name: string }[]) => `${some.length === 1 ? 'project' : 'projects'} ${some.map((p) => `“${p.name}”`).join(' and ')}`;
 /** The vehicles that a rule counts for. */
 const vehiclesOf = (entry: RuleEntry) => {
@@ -144,8 +143,6 @@ export function BuildRules() {
 
   if (!list) return error ? <p className="form-error" role="alert">{error}</p> : null;
   const waiting = list.rules.filter(({ rule }) => rule.state === 'proposed');
-  /** Whether the service can keep a rule for one vehicle. */
-  const perVehicle = list.rules.some((each) => projectsOf(each) !== undefined);
   const row = (entry: RuleEntry) => {
     const { rule, local, recorded_at } = entry;
     const proposed = rule.state === 'proposed';
@@ -271,7 +268,7 @@ export function BuildRules() {
         <>
           <p className="hint">
             They say how a good vehicle is built. A check reports what does not meet them and never rejects a design. Rules that
-            you add stay on this computer and hold for all projects{perVehicle && ', unless you choose one vehicle'}.
+            you add stay on this computer and hold for all projects, unless you choose one vehicle.
           </p>
           {error && <p className="form-error" role="alert">{error}</p>}
           {told && <p role="status">{told}</p>}
@@ -286,7 +283,7 @@ export function BuildRules() {
           <section aria-label="Rules">
             <h3>Rules</h3>
             {edited === 'new' ? (
-              <RuleForm perVehicle={perVehicle} busy={busy} onSave={save} onCancel={() => setEdited(null)} />
+              <RuleForm busy={busy} onSave={save} onCancel={() => setEdited(null)} />
             ) : (
               <button disabled={busy || edited !== null} onClick={() => setEdited('new')}>
                 Add a rule
@@ -306,10 +303,8 @@ const changeable = ({ text, check_text, decided_by, check, unchecked, limits_bas
 
 type Written = Pick<Rule, 'text' | 'check_text' | 'decided_by' | 'check' | 'unchecked' | 'limits_basis'>;
 
-function RuleForm({ rule, perVehicle, busy, onSave, onCancel }: {
+function RuleForm({ rule, busy, onSave, onCancel }: {
   rule?: Rule;
-  /** Offers the choice of one vehicle. It cannot change later. */
-  perVehicle?: boolean;
   busy: boolean;
   onSave: (next: Written, onlyProject: string | null) => Promise<void>;
   onCancel: () => void;
@@ -318,13 +313,13 @@ function RuleForm({ rule, perVehicle, busy, onSave, onCancel }: {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [unlisted, setUnlisted] = useState(false);
   useEffect(() => {
-    if (!perVehicle) return;
+    if (rule) return; // The vehicle of a rule stays.
     let live = true;
     api.projects().then((some) => live && setProjects(some), () => live && setUnlisted(true));
     return () => {
       live = false;
     };
-  }, [perVehicle]);
+  }, [rule]);
   const [text, setText] = useState(rule?.text ?? '');
   const [how, setHow] = useState(rule?.check_text ?? '');
   const [by, setBy] = useState<Rule['decided_by']>(rule?.decided_by ?? 'owner');
@@ -377,7 +372,7 @@ function RuleForm({ rule, perVehicle, busy, onSave, onCancel }: {
           </select>
         </label>
       )}
-      {perVehicle && (
+      {!rule && (
         <label>
           Counts for
           <select value={only} onChange={(e) => setOnly(e.target.value)}>

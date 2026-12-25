@@ -17,6 +17,12 @@ function propose(text: string, more: object = { unchecked: 'A person looks' }) {
   const out = execFileSync(python, ['-m', 'ves.cli', '--data-dir', data(), 'propose-build-rule', file], { cwd: repo });
   return JSON.parse(String(out));
 }
+/** Opens the sample car. The first test that needs it makes it. */
+async function sample(page: Page) {
+  await page.goto(HOME);
+  await page.getByRole('button', { name: 'Open a sample car' }).or(page.getByRole('button', { name: /^Sample car/ })).first().click();
+  await expect(page.getByTestId('revision')).toHaveText('Revision 8');
+}
 async function rules(page: Page) {
   await page.goto(HOME);
   await page.getByText(/^Build rules:/).click();
@@ -142,7 +148,7 @@ test('a click cannot decide about a text that arrives with it', async ({ page })
 });
 
 test('a proposal that replaces a public rule shows both, and the person reads the newest one first', async ({ page }) => {
-  // The service has no such rules yet, so this one answers in the agreed form.
+  // Public rules never change while the studio runs, so this service is invented.
   const base = { check: null, check_text: null, unchecked: 'A person looks', limits_basis: null, decided_by: 'team', replaced_by: null };
   const old = { ...base, rule_id: 'S1', version: 2, state: 'active', text: 'Seams are 3.2 mm.', parts: [] };
   const next = { ...base, rule_id: 'L9', version: 1, state: 'proposed', text: 'Door gaps are 4 mm.', parts: ['front-door'], replaces: { rule_id: 'S1', version: 1 } };
@@ -211,6 +217,40 @@ test('a rule can count for one vehicle only, and says for which', async ({ page 
   expect(sent).toMatchObject({ text: 'Doors open forward.', only_project: 'b' });
 });
 
+test('the service keeps a rule for one vehicle, and one that stands in for a public rule', async ({ page }) => {
+  await sample(page);
+  const project = page.url().split('/').pop()!;
+  const { rules: before } = await (await page.request.get(`${HOME}/v1/build-rules`)).json();
+  const { version, text } = before.find((e: { rule: { rule_id: string } }) => e.rule.rule_id === 'S1').rule;
+  const seam = { check: { kind: 'seam_width', gap_mm: 4, tolerance_mm: 0.5 }, limits_basis: 'proposed', replaces: { rule_id: 'S1', version } };
+  const { rule_id: id } = propose('Every seam is 4 mm.', { ...seam, only_project: project });
+  const box = await rules(page);
+  const row = (name: string) => box.getByRole('listitem').filter({ has: page.getByText(name, { exact: true }) });
+  await expect(row(id)).toContainText('Counts for only the vehicle of project “Sample car”.');
+  await expect(row(id)).toContainText(`Replaces rule S1 for all parts. Rule S1 says: ${text}`);
+  await expect(row('S1')).not.toContainText('counts instead');
+  await row(id).getByRole('button', { name: `Confirm rule ${id}` }).click();
+  await expect(box.getByRole('status')).toHaveText(`Rule ${id} applies from now on.`);
+  await expect(row('S1')).toContainText(`Rule ${id} counts instead for all parts, for only the vehicle of project “Sample car”.`);
+  // Changing its text ends nothing else.
+  await row(id).getByRole('button', { name: `Change rule ${id}` }).click();
+  await row(id).getByLabel('Rule', { exact: true }).fill('Every seam of this car is 4 mm.');
+  await row(id).getByRole('button', { name: 'Save change' }).click();
+  await expect(row(id)).toContainText('Every seam of this car is 4 mm.');
+  await expect(row(id)).toContainText('Replaces rule S1 for all parts.');
+  await expect(row(id)).toContainText('Counts for only the vehicle of project “Sample car”.');
+  await row(id).getByRole('button', { name: `Withdraw rule ${id}` }).click();
+  await expect(row(id)).toContainText('Rule S1 applies again.');
+  await row(id).getByRole('button', { name: 'Withdraw it' }).click();
+  await expect(row('S1')).not.toContainText('counts instead');
+
+  await box.getByRole('button', { name: 'Add a rule' }).click();
+  await box.getByRole('textbox', { name: 'Rule', exact: true }).fill('The roof is low.');
+  await box.getByLabel('Counts for').selectOption({ label: 'only the vehicle of “Sample car”' });
+  await box.getByRole('button', { name: 'Save rule' }).click();
+  await expect(box.getByRole('listitem').filter({ hasText: 'The roof is low.' })).toContainText('Counts for only the vehicle of project “Sample car”.');
+});
+
 /**
  * Stores a finished build of invented boxes, and what a check found in it. A real one takes several minutes.
  * With `again` it stores only a second check of that build, which knows what was accepted.
@@ -266,9 +306,7 @@ print(build)
 }
 
 test('a report puts what is not met first, shows its place, and a person accepts it', async ({ page }) => {
-  await page.goto(HOME);
-  await page.getByRole('button', { name: 'Open a sample car' }).click();
-  await expect(page.getByTestId('revision')).toHaveText('Revision 8');
+  await sample(page);
   const project = page.url().split('/').pop()!;
   const at = { translation_mm: [0, 0, 0] as [number, number, number], rotation_xyzw: [0, 0, 0, 1] as [number, number, number, number] };
   const box = (name: string, low: number[], high: number[]) => ({ instance_id: name, parent_id: null, transform: at, name, low, high });
@@ -283,6 +321,10 @@ test('a report puts what is not met first, shows its place, and a person accepts
   await expect(broken).toContainText('Not met. Door front edge, body. 1.75 mm too much. Measured: 5.25 mm, limit: 3.5 mm. At 500, 800, 700 mm.');
   await expect(broken).toContainText('Not checked. Door top edge, body. Measured: 0.4 mm, limit: 3.5 mm. The edge runs over a curved skin.');
   await expect(broken).toContainText('Met. Door rear edge, body. Measured: 3.1 mm, limit: 3.5 mm.');
+  await broken.locator('summary').click();
+  await expect(broken.locator('.why').last()).toHaveText('Not met: 1. Not checked: 1. The edge runs over a curved skin.');
+  await broken.locator('summary').click();
+  await expect(report).not.toContainText('0 places measured'); // Nobody planned any for these rules.
   // The reason is there without opening the rule.
   const unknown = report.getByRole('region', { name: 'Not checked' });
   await expect(unknown.getByRole('listitem').first().locator('.why')).toHaveText(/^Not checked\. ./);
@@ -321,9 +363,9 @@ test('a report puts what is not met first, shows its place, and a person accepts
   await page.getByRole('tab', { name: 'Build' }).click();
   // Places that could not be read are read again on request.
   const lostRule = unknown.getByRole('listitem').filter({ hasText: 'S2' }).first();
-  await expect(lostRule).toContainText('Not checked. The reason could not be read.');
-  await page.unroute('**/build-rules/S2?*');
   await lostRule.locator('summary').click();
+  await expect(lostRule.getByRole('alert')).toContainText('The places could not be read.');
+  await page.unroute('**/build-rules/S2?*');
   await lostRule.getByRole('button', { name: 'Try again' }).click();
   await expect(lostRule).toContainText('The app does not know yet where this is on the car.');
 
@@ -391,4 +433,38 @@ test('a rule whose places were not all measured is never shown as good, and the 
   await page.reload();
   await page.getByRole('tab', { name: 'Build' }).click();
   await expect(report).toContainText('This report does not say how many places were measured.');
+});
+
+test('a note that an AI client adds through the service is closed by the person', async ({ page }) => {
+  await sample(page);
+  const at = { translation_mm: [0, 0, 0] as [number, number, number], rotation_xyzw: [0, 0, 0, 1] as [number, number, number, number] };
+  const model = Buffer.from(glb([{ instance_id: 'body', parent_id: null, transform: at, name: 'body', low: [-2000, -800, 300], high: [2200, 800, 1400] }]));
+  const build = store(page.url().split('/').pop()!, 8, model);
+  const note = (title: string) => {
+    const script = `
+import sys, uuid
+from pathlib import Path
+from ves.concern_store import ConcernStore
+from ves.contracts import AddConcern
+from ves.jobs import JobService
+from ves.service import ProjectService
+store = ConcernStore(JobService(ProjectService(Path(sys.argv[1]))))
+wish = AddConcern(kind="design", title=sys.argv[3], part="body", unclear="It looks thin.", box_mm=(0, -800, 300, 400, 800, 1400), idempotency_key=str(uuid.uuid4()))
+store.add(uuid.UUID(sys.argv[2]), wish)
+`;
+    execFileSync(python, ['-c', script, data(), build, title], { cwd: repo });
+  };
+  note('Thin pillar');
+  await page.reload();
+  await page.getByRole('tab', { name: 'Build' }).click();
+  const ai = page.getByRole('region', { name: 'Noted by an AI' });
+  await expect(ai).toContainText('Thin pillar');
+  note('Sharp corner');
+  await expect(ai.getByRole('heading')).toHaveText('Noted by an AI (2)', { timeout: 10_000 });
+  await ai.getByRole('button', { name: 'Close the note: Thin pillar' }).click();
+  await ai.getByLabel(/^Why/).fill('It is a sketch');
+  await ai.getByRole('button', { name: 'Close it' }).click();
+  await expect(ai.getByRole('heading')).toHaveText('Noted by an AI (1)');
+  await ai.getByText('Closed (1)').click();
+  await expect(ai).toContainText('Thin pillar. It is a sketch. Closed ');
 });
