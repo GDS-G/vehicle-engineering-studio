@@ -171,6 +171,38 @@ def test_the_gap_between_two_doors_is_measured_against_its_own_target(tmp_path):
     assert "L2 and L3 both replace S1" in only.reason
 
 
+def test_a_wrong_gap_where_the_width_changes_names_both_widths(monkeypatch):
+    from ves.buildrules import kernel
+
+    whole = [3.0, 3.0, 3.0, 4.0, None, 5.0, 5.0, 5.0, 6.0, 5.0, 5.0, 5.0]
+    beside = {"a": range(4), "b": range(5, 12)}  # A closed line, so the last lies by the first.
+
+    def read(parts, place):
+        own = beside[place["parts"][1]] if "|" in place["name"] else range(12)
+        places = [
+            {"gap_mm": g if i in own else None, "at_mm": (2.0 * i, 0, 0), "length_mm": 2.0}
+            for i, g in enumerate(whole)
+        ]
+        line = {"faults": [], "points": 12, "spacing_mm": 2.0}
+        line["gap_smallest"] = {"value": 3.0, "at_mm": (0.0, 0, 0)}
+        line["gap_largest"] = {"value": 6.0, "at_mm": (16.0, 0, 0)}
+        return {"line": line, "places": places, "kinks": [], "dents": []}
+
+    monkeypatch.setattr(kernel, "seam_line", read)
+    limits = {"tolerance_mm": 0.5}
+    targets = {"a": {"gap_mm": 3} | limits, "b": {"gap_mm": 5} | limits}
+    place = {"name": "s", "parts": ["door", "a", "b"], "targets": targets}
+    parts = type("Stand", (), {"wrong": {}})()
+    found = kernel.seam_width(parts, [], {"gap_mm": 3} | limits, [place])
+    fade, far = (f for f in found if f["status"] == "not_met")
+    assert (fade["value"], far["value"]) == (4.0, 6.0)
+    assert fade["reason"] == (
+        "The width changes here: 3 mm count on this stretch and 5 mm on the next"
+    )
+    assert "reason" not in far  # In the middle of its stretch nothing changes.
+    assert not any("run" in f for f in found)
+
+
 def test_a_gap_with_an_unclear_neighbour_is_a_doubt(monkeypatch):
     from ves.buildrules import kernel
 

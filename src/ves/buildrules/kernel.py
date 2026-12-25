@@ -584,7 +584,15 @@ def seam_width(parts: Parts, check: dict, place: dict) -> list[dict]:
             about["reason"] = f"What counts here is {target['words']}"
         for way, name in ((-1, "gap_smallest"), (1, "gap_largest")):
             worst = line[name] if len(groups) == 1 else worst_of(own, gaps, line[name], way)
-            found += [about | f for f in too_far(own, worst, way, target, line["spacing_mm"])]
+            for one in too_far(own, worst, way, target, line["spacing_mm"]):
+                others = next_to(one.pop("run", ()), beside, number)
+                words = [about["reason"]] if "reason" in about else []
+                for other in sorted({groups[n][0]["gap_mm"] for n in others} - {target["gap_mm"]}):
+                    words.append(
+                        f"The width changes here: {target['gap_mm']:g} mm count on this stretch "
+                        f"and {other:g} mm on the next"
+                    )
+                found.append(about | one | ({"reason": ". ".join(words)} if words else {}))
     unclear = []
     for (gap, at, length), numbers in zip(gaps, beside, strict=True):
         able = [groups[n][0] for n in numbers]
@@ -644,6 +652,17 @@ def lies_beside(parts: Parts, place: dict, gaps: list, groups: list[list[str]]) 
     return [b or (whole if g[0] is not None else b) for b, g in zip(found, gaps, strict=True)]
 
 
+def next_to(run, beside: list[set[int]], number: int) -> set[int]:
+    """The other groups that lie at an end of this run of places. Unread places are passed over."""
+    found: set[int] = set()
+    for start, way in ((run[0], -1), (run[-1], 1)) if run else ():
+        for step in range(1, len(beside)):
+            if there := beside[(start + way * step) % len(beside)]:
+                found |= there - {number}
+                break
+    return found
+
+
 def worst_of(own: list[tuple], gaps: list[tuple], searched: dict | None, way: int) -> dict:
     """The worst gap of some places of an edge. `searched` is that of the whole edge, for which
     the kernel also looked between the places. It counts for them if both places beside it do."""
@@ -665,7 +684,7 @@ def too_far(gaps: list[tuple], worst: dict | None, way: int, target: dict, spaci
     if way * (worst["value"] - limit) <= 0:
         return [common | worst | {"status": "met"}]
     wrong = stretches([g[0] is not None and way * (g[0] - limit) > 0 for g in gaps])
-    faults = [stretch(gaps, run, way) for run in wrong]
+    faults = [stretch(gaps, run, way) | {"run": run} for run in wrong]
     # The worst place was also searched between the measured ones. It belongs to its stretch.
     near = sorted(range(len(gaps)), key=lambda i: math.dist(gaps[i][1], worst["at_mm"]))[:2]
     own = next((n for i in near for n, run in enumerate(wrong) if i in run), None)
