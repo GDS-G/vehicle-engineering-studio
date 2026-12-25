@@ -1,10 +1,13 @@
 import asyncio
+import hashlib
+import io
 import json
 import os
 import sqlite3
 import subprocess
 import sys
 import time
+import zlib
 from urllib.parse import quote
 from uuid import uuid4
 
@@ -13,11 +16,12 @@ from fastapi.testclient import TestClient
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.server.fastmcp.exceptions import ToolError
+from PIL import Image
 
 from ves.api import FileReply, create_app
 from ves.capabilities import capabilities
-from ves.contracts import MAX_REQUEST_BYTES, contract_schema
-from ves.mcp import create_server
+from ves.contracts import MAX_REQUEST_BYTES, Job, contract_schema
+from ves.mcp import brief, create_server, pixels
 from ves.service import ArtifactStore, CheckedFile, DomainError, ProjectService
 
 TOKEN = "local-test-token-0123456789abcdef0123456789"
@@ -536,6 +540,7 @@ def test_an_ai_client_reads_only_what_is_wrong_with_its_own_command(tmp_path):
     }
     refused = called(server, "submit_command", command=command)
     assert "needs an explicit unknown reason" in refused and len(refused) < 1000
+    assert "width_mm" in refused and "rim_diameter_in" in refused  # All of them at once.
     assert "MaterialArgs" not in refused and "define_part" not in refused
     outline = {"outline_id": str(uuid4()), "slug": "side", "view": "side", "closed": True}
     outline |= {"points": [[0, 0], [1, 0], [1, 1]], "corners": [], "provenance": "Traced"}
@@ -545,7 +550,43 @@ def test_an_ai_client_reads_only_what_is_wrong_with_its_own_command(tmp_path):
     old = called(server, "submit_command", command=command | {"schema_version": "1.0"})
     assert "define_outline needs schema_version 1.3" in old and len(old) < 300
     assert "operation" in called(server, "submit_command", command=command | {"operation": "x"})
+    both = called(server, "submit_command", command=command | {"args": spec, "base_revision": -1})
+    assert "command.base_revision" in both and "args: outline_id" in both and len(both) < 1500
+    text = called(server, "submit_command", command=json.dumps(command | {"args": {}}))
+    assert "args: outline_id: Field required" in text and "MaterialArgs" not in text
+    for wrong in ([], None, {}):
+        found = called(server, "submit_command", command=command | {"operation": wrong})
+        assert "command.operation" in found and "MaterialArgs" not in found and len(found) < 1500
     assert called(server, "submit_command", command=command)["new_revision"] == 1
+
+
+def test_an_ai_client_first_gets_what_failed():
+    checks = [{"result": r, "sentence": r} for r in ("pass", "fail", "not_measured", "pass")]
+    job = Job.model_construct(
+        job_type="vehicle-build", report={"checks": checks, "assumptions": ["a"], "result": "fail"}
+    )
+    found = brief(job).report
+    assert [c["result"] for c in found["checks"]] == ["fail", "not_measured"]
+    assert found["not_shown"] == {"passed_checks": 2, "assumptions": 1}
+    assert found["result"] == "fail" and "assumptions" not in found
+    assert len(job.report["checks"]) == 4  # The stored report stays whole.
+    for other in ({"checks": "damaged"}, None):
+        assert brief(Job.model_construct(job_type="vehicle-build", report=other)).job_type
+    smoke = Job.model_construct(job_type="cad-smoke", report={"checks": checks})
+    assert brief(smoke) is smoke
+
+
+def test_the_size_of_a_drawing_is_told():
+    def picture(**how):
+        file = io.BytesIO()
+        Image.new("RGB", (40, 30)).save(file, "JPEG", **how)
+        return file.getvalue()
+
+    turned = Image.Exif()
+    turned[274] = 6
+    assert pixels(picture()) == ["40 pixels wide, 30 high"]
+    assert pixels(picture(exif=turned)) == ["30 pixels wide, 40 high"]
+    assert pixels(b"no picture") == pixels(picture()[:20]) == []
 
 
 def test_an_ai_client_gets_long_parameters_only_when_it_asks(tmp_path):
@@ -559,3 +600,15 @@ def test_an_ai_client_gets_long_parameters_only_when_it_asks(tmp_path):
     assert "job_type=cad-recipe" in short["cad-recipe"] and full["cad-recipe"]["properties"]
     assert short["build-rules-check"] == full["build-rules-check"]
     assert "There is no job type" in called(server, "list_capabilities", job_type="x")
+
+
+def test_a_stored_project_that_cannot_be_read_is_not_blamed_on_the_request(tmp_path):
+    server = create_server(tmp_path)
+    pid = called(server, "create_project", name="Car", creation_key="car")["project_id"]
+    data = b'{"nome": "Car"}'
+    with ProjectService(tmp_path)._connect() as db:
+        digest = hashlib.sha256(data).hexdigest()
+        db.execute("UPDATE revision_data SET data=?,sha256=?", (zlib.compress(data), digest))
+    for tool in ("get_project", "check_vehicle"):
+        said = called(server, tool, project_id=pid)
+        assert "What is stored cannot be read" in said and "nome" not in said
