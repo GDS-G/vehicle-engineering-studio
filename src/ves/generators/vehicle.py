@@ -18,6 +18,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from ves.assembly import Contract
+from ves.buildrules.rules import Rule
 from ves.cad.report import CadError
 from ves.contracts import VehicleSpec
 from ves.generators import build as builder
@@ -40,6 +41,7 @@ from ves.generators.export import ASSEMBLY, GLB, export
 from ves.generators.fit import FRONT
 from ves.generators.measure import LOOK_MM, NEAR_MM
 from ves.generators.outlines import OUTSIDE, side_runs
+from ves.generators.ruled import role as role_of
 from ves.outline import Outline, half_widths
 
 REPORT_VERSION = "ves.generators.vehicle-report.v1"
@@ -49,15 +51,6 @@ PARTS = {"frame": "Frame", "body": "Body"}
 SUBJECT = "subject.json"
 TILT_ERROR = 1.0  # Degrees, for a tilt whose error was not given.
 LEAST_TILT_ERROR = 0.1  # No drawing is measured better, also where the error is given as zero.
-# What the build rules call the panels. Every other panel is a `panel`.
-ROLES = {
-    "hood": "hood",
-    "trunk": "trunk-lid",
-    "front_door": "front-door",
-    "rear_door": "rear-door",
-    "front_bumper": "front-bumper",
-    "rear_bumper": "rear-bumper",
-}
 SIDE, PLAN = "outline:side", "outline:plan"
 # Blueprint sizes, the field of the specification that gives them, and how a sentence calls them.
 SIZES = {
@@ -585,14 +578,16 @@ def _other_gaps(blueprint: Blueprint) -> list[Item]:
     return items + _missing("frame", "frame", wheels)
 
 
-def _planned(blueprint: Blueprint) -> builder.Plan:
+def _planned(blueprint: Blueprint, rules: Iterable[Rule] = ()) -> builder.Plan:
     try:
-        return builder.plan(blueprint)
+        return builder.plan(blueprint, rules=rules)
     except (ValueError, ArithmeticError, StopIteration, LookupError) as error:
         raise GeneratorError("cannot_be_planned", UNPLANNED) from error
 
 
-def quick_check(blueprint: Blueprint, plan: bool = False) -> VehicleCheck:
+def quick_check(
+    blueprint: Blueprint, plan: bool = False, rules: Iterable[Rule] = ()
+) -> VehicleCheck:
     """What a build would lack. Only with `plan` are the assumptions complete."""
     basic = _basic_gaps(blueprint)
     missing = basic + _other_gaps(blueprint)
@@ -601,7 +596,7 @@ def quick_check(blueprint: Blueprint, plan: bool = False) -> VehicleCheck:
     if buildable:
         # Planning takes well under a second. Without it a build could start that must fail.
         try:
-            made = _planned(blueprint)
+            made = _planned(blueprint, rules)
         except GeneratorError as error:
             missing = [_item(error.code, error.message, SIDE, "body"), *missing]
             buildable = False
@@ -637,11 +632,13 @@ def build_vehicle(
     output: Path,
     timeout_s: float = builder.DEFAULT_TIMEOUT_S,
     progress: Progress = _nothing,
+    rules: Iterable[Rule] = (),
 ) -> dict:
     """Builds, measures and writes everything into a new, flat folder. Returns the report.
 
     A part that fails is reported, and the others are still written. Only what makes a build
-    impossible from the start is refused.
+    impossible from the start is refused. `rules` are those of `ves.buildrules.book.present`; the
+    report says which of them shaped the vehicle, and which the generator does not follow.
     """
     # The caller stops everything at timeout_s. Finished parts must be written before that.
     timeout_s *= OWN_SHARE
@@ -650,7 +647,8 @@ def build_vehicle(
     if gaps := _basic_gaps(blueprint):
         raise GeneratorError("missing_input", " ".join(f"{i.sentence}." for i in gaps)[:1000])
     builder.check_output(blueprint, output)
-    made = _planned(blueprint)
+    rules = list(rules)
+    made = _planned(blueprint, rules)
     total = len(made.recipes) + 3
     progress("Planning the parts", 0, total)
     if "body" not in made.recipes:
@@ -660,7 +658,13 @@ def build_vehicle(
     output.mkdir(parents=True)
     try:
         record = builder.build(
-            blueprint, work, timeout_s, one_by_one=True, deadline=deadline, progress=progress
+            blueprint,
+            work,
+            timeout_s,
+            rules=rules,
+            one_by_one=True,
+            deadline=deadline,
+            progress=progress,
         )
         report = _report(blueprint, record)
         built = [n for n, b in record["build"].items() if b["result"] == "pass"]
@@ -692,7 +696,7 @@ def _subject(blueprint: Blueprint, record: dict, built: list[str], output: Path)
         parts.append(
             {
                 "name": name,
-                "role": ROLES.get(kinds[name], "panel") if name in kinds else name,
+                "role": role_of(kinds[name]) if name in kinds else name,
                 "file": file,
                 "sha256": "sha256:" + hashlib.sha256((output / file).read_bytes()).hexdigest(),
             }
@@ -897,6 +901,8 @@ def _report(blueprint: Blueprint, record: dict) -> dict:
             _conflict_item(c, blueprint).model_dump() | {"id": ident}
             for ident, c in conflict_ids([Conflict(**c) for c in record["conflicts"]])
         ],
+        "rules_used": record["rules_used"],
+        "rules_not_followed": record["rules_not_followed"],
         "concerns": record["concerns"],
         "not_modelled": not_modelled(record),
         "views": _views(blueprint, record),

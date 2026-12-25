@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import get_args
 from uuid import UUID, uuid5
 
+from ves.buildrules.rules import Rule
 from ves.cad.recipe import Recipe
 from ves.cad.report import CadError
 from ves.cad.worker import load_recipe, run_recipe
@@ -32,8 +33,9 @@ from ves.generators.blueprint import (
 from ves.generators.body_shape import ARCH_MM
 from ves.generators.concerns import concerns
 from ves.generators.fit import WRITTEN, Moved, fitted
-from ves.generators.inputs import Inputs, MissingInput
+from ves.generators.inputs import GeneratorError, Inputs, MissingInput
 from ves.generators.measure import LOOK_MM, MESH_MM, NO_GAP, measure
+from ves.generators.ruled import Rules, role
 from ves.generators.tilt import Straightened, straightened
 
 REPORT_VERSION = "ves.generators.report.v1"
@@ -45,10 +47,12 @@ WRITTEN_TOLERANCE_MM = 1.0  # Of a traced body against a written size.
 SURFACE_TOLERANCE_MM = 5.0  # Between sections, a loft may leave the feature lines this far.
 WAVE_MM = 3.0  # Highest wave between stations that the blueprint does not have.
 MIRROR_MM = 0.05
-GAP_TOLERANCE_MM = 0.5
 LEAST_FLANGE_MM = 5.0  # Of the 10 mm that are planned.
 FLANGE_DEPTH_MM = 10.0  # The built skin runs up to a few millimetres beside the planned one.
 CORNER_TOLERANCE_MM = 1.0
+SHEET_TOLERANCE_MM = 0.1
+# The thin sheet of a leaning skin, or a crease beside the edge. Said for those who read only this.
+BUILDER = "This is a known limit of the builder, not a fault of the design"
 TYRES = tuple(f"tyre-{end}-{side}" for end in ("front", "rear") for side in ("left", "right"))
 TOUCH_MM = 0.05  # Parts that belong together lie no further apart than this,
 TOUCH_MM3 = 10.0  # and share no more than the rounding of the kernel.
@@ -94,12 +98,6 @@ def in_words(error: CadError) -> str:
     return REASONS.get(error.code, "the program that makes the shapes could not finish it")
 
 
-class GeneratorError(RuntimeError):
-    def __init__(self, code: str, message: str):
-        super().__init__(message)
-        self.code, self.message = code, message
-
-
 @dataclass
 class Plan:
     """What one blueprint gives, before any geometry is built."""
@@ -115,6 +113,7 @@ class Plan:
     panels: dict[str, tuple[panels.Seam, int]] = field(default_factory=dict)  # Part to line, side.
     straight: Blueprint | None = None  # As given, with a tilted side view corrected.
     tilt: Straightened | None = None
+    rules: Rules = field(default_factory=Rules)
 
     def left_out(self) -> dict[str, list[str]]:
         """Parts and steps that a complete vehicle needs, with what is missing for each."""
@@ -181,6 +180,8 @@ class Plan:
                 }
                 for part, (seam, side) in self.panels.items()
             },
+            "rules_used": self.rules.used(),
+            "rules_not_followed": self.rules.not_followed(),
             "side_view_tilt": self.tilt and asdict(self.tilt),
             "left_out": self.left_out(),
             "parts": parts,
@@ -219,21 +220,23 @@ def _traced(fit: Blueprint):
     return body.traced and (body.traced, there)
 
 
-def plan(blueprint: Blueprint, relief: dict | None = None) -> Plan:
+def plan(blueprint: Blueprint, relief: dict | None = None, rules: Iterable[Rule] = ()) -> Plan:
     """Pure Python. A part whose inputs are missing is left out and says what it needs.
 
-    `relief` is what `looked` found of the built skin along the panel lines.
+    `relief` is what `looked` found of the built skin along the panel lines, `rules` are the build
+    rules that count, as `ves.buildrules.book.present` gives them.
     """
+    active = Rules(rules, str(blueprint.vehicle_id or blueprint.slug))
     straight, tilt = blueprint, None
     try:
         straight, tilt = straightened(blueprint, _traced)
         fit, moved = fitted(straight)
     except ValueError:
         fit, moved = straight, []  # The outline cannot be read; planning the body says why.
-    result = Plan(blueprint, placed(fit), moved, straight=straight, tilt=tilt)
+    result = Plan(blueprint, placed(fit), moved, straight=straight, tilt=tilt, rules=active)
     for part in ("frame", "body"):
         inputs = result.inputs[part] = Inputs(result.placed)
-        inputs.relief = relief or {}
+        inputs.relief, inputs.rules = relief or {}, active
         try:
             inputs.axles(part)  # Without the wheelbase nothing can be placed in a project.
             if part == "frame":
@@ -259,6 +262,7 @@ def plan(blueprint: Blueprint, relief: dict | None = None) -> Plan:
             steps = panels.recipe_steps(inputs, result.body, seam, side)
             result.panels[part] = seam, side
             result.recipes[part] = _recipe(blueprint, part, inputs, steps)
+    active.built({role(seam.kind) for seam in seams})
     return result
 
 
@@ -892,6 +896,7 @@ def _fit_checks(made: Plan, found: dict, request: dict, controls: dict[str, str]
         checks.append({**largest, "at": place, "body_is": _side(values[worst]), **share})
     checks += _seen_checks(made, found.get("seen", {}))
     checks += _seam_checks(made, found.get("seams", {}), found.get("seam_lines", {}))
+    checks += _sheet_checks(found.get("skins", {}))
     guessed = {f"body: distance to the {name} outline" for name in _proposed(made)}
     for check in checks:
         if check["check"].partition(",")[0] in guessed:
@@ -958,7 +963,7 @@ def _seam_lines(made: Plan, parts: dict) -> dict[str, dict]:
     return found
 
 
-def _whole_gap(part: str, line: dict) -> list[dict]:
+def _whole_gap(part: str, line: dict, gap: body_shape.Gap) -> list[dict]:
     """Narrowest and widest gap along the whole edge, measured and limited as in rule S1."""
     checks = []
     for word in ("least", "largest"):
@@ -967,7 +972,7 @@ def _whole_gap(part: str, line: dict) -> list[dict]:
             reason = line.get("reason", "Nowhere along the edge a gap was found")
             checks.append({"check": name, "result": "not_measured", "part": part, "reason": reason})
             continue
-        found = _near(name, worst["value"], body_shape.PANEL_GAP_MM, GAP_TOLERANCE_MM)
+        found = _near(name, worst["value"], gap.width, gap.tolerance)
         share = {"places": line["places"], "places_measured": line["places_measured"]}
         at = [round(v, 1) for v in worst["at_mm"]]
         checks.append({**found, **share, "part": part, "seam": "gap", "seam_at": at})
@@ -978,7 +983,7 @@ def _whole_gap(part: str, line: dict) -> list[dict]:
                 + ", ".join(f"{a} {v:.0f}" for a, v in zip("xyz", f["at_mm"], strict=True))
                 for f in lost
             )
-            checks[-1] |= {"result": "not_measured", "reason": ". ".join(why)}
+            checks[-1] |= {"result": "not_measured", "reason": ". ".join([*why, BUILDER])}
             checks[-1]["seam_at"] = [round(v, 1) for v in lost[0]["at_mm"]]
     return checks
 
@@ -994,7 +999,8 @@ def _seam_checks(made: Plan, found: dict[str, dict], lines: dict[str, dict]) -> 
             continue
         share = {"places": len(looked), "places_measured": len(values), "part": part}
         touches = bool(made.panels[part][0].touching)
-        gap = 0.0 if touches else body_shape.PANEL_GAP_MM
+        own = made.panels[part][0].gap
+        gap, spare = (0.0, body_shape.GAP_TOLERANCE_MM) if touches else (own.width, own.tolerance)
         places = _seam_places(made, {part: "", "body": ""})
         # In a corner two gaps meet, so the shortest way across it differs a little.
         corners = {k: values.pop(k) for k in list(values) if "@corner-" in k}
@@ -1002,10 +1008,10 @@ def _seam_checks(made: Plan, found: dict[str, dict], lines: dict[str, dict]) -> 
         share |= {"places_measured": len(values)}
         whole = lines.get(part)
         if whole is not None:
-            checks += _whole_gap(part, whole)
+            checks += _whole_gap(part, whole, own)
         for seam, word, size, pick, wanted, limit, those in (
-            ("gap", "least", "gap_mm", min, gap, GAP_TOLERANCE_MM, values),
-            ("gap", "largest", "gap_mm", max, gap, GAP_TOLERANCE_MM, values),
+            ("gap", "least", "gap_mm", min, gap, spare, values),
+            ("gap", "largest", "gap_mm", max, gap, spare, values),
             ("step", "largest", "step_mm", max, 0.0, STEP_TOLERANCE_MM, values),
             ("gap", "least in a corner", "gap_mm", min, gap, CORNER_TOLERANCE_MM, corners),
             ("gap", "largest in a corner", "gap_mm", max, gap, CORNER_TOLERANCE_MM, corners),
@@ -1028,6 +1034,19 @@ def _seam_checks(made: Plan, found: dict[str, dict], lines: dict[str, dict]) -> 
             if unread and found_here["result"] == "pass":
                 reason = f"At {unread} places nothing lies beside the edge"
                 checks[-1] |= {"result": "not_measured", "reason": reason}
+    return checks
+
+
+def _sheet_checks(skins: dict[str, dict]) -> list[dict]:
+    """The outer sheet of each panel, straight through it at its thinnest place."""
+    checks = []
+    for part, found in skins.items():
+        if (sheet := found["sheet"]) is None:
+            continue
+        name = f"{part}: thickness of its sheet, least"
+        check = _near(name, sheet["least"], panels.SHEET_MM, SHEET_TOLERANCE_MM)
+        share = {"places": sheet["places"], "places_measured": sheet["places"]}
+        checks.append({**check, **share, "part": part, "at": [round(v, 1) for v in sheet["at"]]})
     return checks
 
 
@@ -1124,6 +1143,7 @@ def build(
     output: Path,
     timeout_s: float = DEFAULT_TIMEOUT_S,
     *,
+    rules: Iterable[Rule] = (),
     one_by_one: bool = False,
     deadline: float = math.inf,
     progress: Callable[[str, int, int], None] = _silent,
@@ -1134,10 +1154,11 @@ def build(
     `one_by_one` keeps the memory of a small computer free.
     """
     check_purpose(blueprint)
-    made = plan(blueprint)
+    rules = list(rules)
+    made = plan(blueprint, rules=rules)
     if made.panels:
         progress("Looking at the skin along the panel lines", 0, len(made.recipes) + 3)
-        made = plan(blueprint, looked(made, min(timeout_s, deadline - time.monotonic())))
+        made = plan(blueprint, looked(made, min(timeout_s, deadline - time.monotonic())), rules)
     recipes = {name: load_recipe(data) for name, data in made.recipes.items()}
     record = write_plan(made, output)
     if not recipes:

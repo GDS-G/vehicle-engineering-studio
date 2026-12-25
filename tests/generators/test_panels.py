@@ -26,7 +26,11 @@ KINDS = {
 
 # A real fault: where the skin leans, a door cut straight across comes too close to the body. The
 # square cut has to empty this list; a value that gets better or worse has to change it too.
-LEANING = {f"front-door-{side}: gap to its neighbours, least": 1.65 for side in ("left", "right")}
+LEANING = {
+    f"front-door-{side}: {what}, least": value
+    for side in ("left", "right")
+    for what, value in (("gap to its neighbours", 1.65), ("thickness of its sheet", 0.79))
+}
 
 
 def failed(checks):

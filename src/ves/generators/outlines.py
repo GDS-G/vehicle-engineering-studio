@@ -17,10 +17,10 @@ from ves.generators import fair, panels, steps
 from ves.generators.blueprint import FEATURE_LINES, Blueprint, Outline
 from ves.generators.body_shape import (
     ARCH_MM,
-    PANEL_GAP_MM,
     SHAPE,
     WALL,
     BodyShape,
+    Gap,
     Line,
     section_curve,
 )
@@ -36,6 +36,7 @@ from ves.generators.curves import (
     through,
 )
 from ves.generators.inputs import Inputs, MissingInput
+from ves.generators.ruled import role
 from ves.outline import ACROSS_MM, PARTS, chords, crossing, curve, half_widths
 
 Flat = tuple[float, float]
@@ -1122,7 +1123,7 @@ def symmetric(ring: list[Flat]) -> list[Flat]:
     mirrored = [(-y, z) for y, z in ring]
     even = []
     for p in ring:
-        _, near = _nearest(p, mirrored)
+        _, near = nearest(p, mirrored)
         y = (p[0] + near[0]) / 2
         even.append((y if abs(y) >= 1 else 0.0, (p[1] + near[1]) / 2))
     crossings = [i for i in range(len(even)) if (even[i - 1][0] >= 0) != (even[i][0] >= 0)]
@@ -1251,7 +1252,7 @@ def _from_above(inputs: Inputs, body: BodyShape, step: str, line, points: list[F
 def _evened(inputs: Inputs, body: BodyShape, step: str, points: list[Flat]) -> list[Flat]:
     """An outline across the centre plane with equal halves; the difference is written down."""
     mirrored = [(-y, z) for y, z in points]
-    body.uneven[step] = max(_nearest(p, mirrored)[0] for p in points)
+    body.uneven[step] = max(nearest(p, mirrored)[0] for p in points)
     if body.uneven[step] > 0.05:
         inputs.assume(
             f"{step}_evened",
@@ -1322,7 +1323,7 @@ def _twins_apart(traced: Traced, glass: Line, points: list[Flat], cut: Cut) -> t
     found = (0.0, (foot, 0.0, traced.top(foot)))
     for line, other in ((seen, cut.ring), (_dense(cut.ring), seen)):
         for p in line:
-            off = _nearest(p, [*other, other[0]])[0]
+            off = nearest(p, [*other, other[0]])[0]
             if off > found[0]:
                 x = min(max(p[0], traced.tail + 20), traced.nose - 20)
                 found = off, (p[0], p[1], traced.upper(x, abs(p[1])))
@@ -1427,9 +1428,25 @@ def panel_seams(inputs: Inputs, body: BodyShape) -> list:
             continue
         if panels.area(ring) < 0:
             ring = ring[::-1]
-        found.append(panels.Seam(name, line.panel, line.view, ring, sides))
+        gap = inputs.rules.gap(role(line.panel)) if inputs.rules else Gap()
+        found.append(panels.Seam(name, line.panel, line.view, ring, sides, gap=gap))
     found = _one_line(inputs, body, _one_each(inputs, body, found))
     _made_smooth(inputs, body, found)
+    for seam in found:
+        seam.beside = [
+            (other.ring, other.gap.width)
+            for other in found
+            if other.view == seam.view and other.gap.width != seam.gap.width
+        ]
+        for ring, width in seam.beside:
+            other = next(s for s in found if s.ring is ring)
+            if seam.name < other.name and panels.meet(seam, other):
+                inputs.assume(
+                    f"{seam.name}_{other.name}_gap",
+                    (seam.gap.width + width) / 2,
+                    f"Rules give {seam.gap.width:g} mm to {seam.name} and {width:g} mm to "
+                    f"{other.name}. Between the two there is only one gap, so both keep the mean",
+                )
     return [seam for seam in found if _can_be_set_back(inputs, body, seam)]
 
 
@@ -1493,10 +1510,7 @@ def _made_smooth(inputs: Inputs, body: BodyShape, seams: list) -> None:
 def _can_be_set_back(inputs: Inputs, body: BodyShape, seam) -> bool:
     """One line that cannot be used leaves out its panel, never the whole car."""
     seam.ring = panels.thinned(seam.ring)
-    moved = [
-        (panels.set_back(body, seam.view, seam.ring, side * PANEL_GAP_MM / 2), 0.8)
-        for side in (1, -1)
-    ]
+    moved = [(panels.edge(body, seam, side), 0.8) for side in (1, -1)]
     if seam.view == "side":
         moved.append((panels.through(body, seam), 0.1))  # The hole inside its flange.
     for ring, least in moved:
@@ -1521,10 +1535,12 @@ def _one_line(inputs: Inputs, body: BodyShape, seams: list) -> list:
             one, other, apart = panels.as_one(first.ring, second.ring, ONE_LINE_MM)
             for ring, beside in ((one, other), (other, one)):
                 deep, at = max((-clearance(p, beside), p) for p in panels._close_set(ring))
-                if deep > max(PANEL_GAP_MM, body.overlap.get((first.name, second.name), (0,))[0]):
+                known = body.overlap.get((first.name, second.name), (0,))[0]
+                if deep > max(first.gap.width, second.gap.width, known):
                     body.overlap[first.name, second.name] = deep, at
             if wide := panels.strip(one, other, NARROW_MM):
-                body.narrow[first.name, second.name] = wide - PANEL_GAP_MM
+                gap = (first.gap.width + second.gap.width) / 2
+                body.narrow[first.name, second.name] = wide - gap
             if apart < 0:
                 inputs.assume(
                     f"{first.name}_{second.name}_as_drawn",
@@ -1587,7 +1603,7 @@ def _in_panel(inputs: Inputs, body: BodyShape, seam, name: str, line) -> bool:
         return False  # An opening of its own that the panel closes in part.
     if share > 0.6:
         edge = [*seam.ring, seam.ring[0]]
-        off, place = max((_nearest(p, edge)[0], p) for p in ring)
+        off, place = max((nearest(p, edge)[0], p) for p in ring)
         body.apart[f"opening-{name}"] = off, panels.on_skin(body, seam, place, 1)
         body.closed_by[f"opening-{name}"] = seam.name
         inputs.assume(
@@ -1644,7 +1660,7 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
         # The body ends half a gap outside the line, and the panel half a gap inside it.
         step, ring = (
             f"opening-{seam.name}",
-            panels.set_back(body, seam.view, seam.ring, -PANEL_GAP_MM / 2),
+            panels.edge(body, seam, -1),
         )
         if seam.view == "side":
             wide = traced.half + 80
@@ -1822,7 +1838,7 @@ def _lid_in(body: BodyShape, seam, line) -> bool:
 
 def _lid_edges(body: BodyShape, seam) -> dict[int, list[Flat]]:
     """The body's edge in front of a trunk lid, (y, x) on each side, from the middle outward."""
-    ring = panels.set_back(body, "plan", seam.ring, -PANEL_GAP_MM / 2)
+    ring = panels.edge(body, seam, -1)
     # Finer than elsewhere, because the gap between bar and lid depends on it.
     return {side: _upper_edge([(side * y, x) for x, y in ring], 0.05) for side in (1, -1)}
 
@@ -1836,7 +1852,7 @@ def _before_the_lid(inputs: Inputs, body: BodyShape, step: str, ring: list[Flat]
     edge = [*lid.ring, lid.ring[0]]
     behind = [(x, abs(y)) for x, y in _dense(ring) if x < rear and abs(y) > ACROSS_MM]
     if behind:
-        off, place = max((_nearest(p, edge)[0], p) for p in behind)
+        off, place = max((nearest(p, edge)[0], p) for p in behind)
         body.apart[step] = off, panels.on_skin(body, lid, place, 1)
         body.closed_by[step] = lid.name
         inputs.assume(
@@ -2405,7 +2421,7 @@ def pillars(body: BodyShape) -> dict[str, tuple[float, float]]:
     return found
 
 
-def _nearest(p: Flat, ring: list[Flat]) -> tuple[float, Flat]:
+def nearest(p: Flat, ring: list[Flat]) -> tuple[float, Flat]:
     """Distance to a closed line with straight pieces, and the place on it."""
     best = (math.inf, ring[0])
     for a, b in zip(ring, [*ring[1:], ring[0]], strict=True):
@@ -2424,7 +2440,7 @@ def clearance(p: Flat, ring: list[Flat]) -> float:
     for a, b in zip(ring, [*ring[1:], ring[0]], strict=True):
         if (a[1] > p[1]) != (b[1] > p[1]):
             inside ^= p[0] < a[0] + (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1])
-    away = _nearest(p, ring)[0]
+    away = nearest(p, ring)[0]
     return -away if inside else away
 
 

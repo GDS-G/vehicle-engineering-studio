@@ -7,11 +7,11 @@ sheet alone; folded edges, inner panels and hinges are missing.
 """
 
 import math
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 from ves.generators import accents, fair, outlines, steps
-from ves.generators.body_shape import PANEL_GAP_MM, WALL, BodyShape
+from ves.generators.body_shape import WALL, BodyShape, Gap
 from ves.generators.curves import offset_inward, spread
 from ves.generators.inputs import Inputs
 
@@ -25,6 +25,7 @@ BESIDE_MM = 100.0  # Lines closer together over less than this only meet.
 MOST_POINTS = 240  # In one line; the kernel takes 256.
 LEAST_EDGE_MM = 5.0  # Of a panel line. Half a gap is set back from it on either side.
 SHEET_MM = 1.0
+FADE_MM = 60.0  # From the gap that two panels share to the one of the panel alone.
 STEEPEST = 3.0  # Steeper skin than this is not measured by its slope; the drawing hardly shows it.
 CLOSE_MM = 40.0  # Pieces of a panel line in which the slope of the skin is looked at.
 UNEVEN_MM = 0.03
@@ -51,6 +52,9 @@ class Seam:
     windows: dict[str, Ring] = field(default_factory=dict)
     # A part that belongs to the body ends on the line itself and touches the body at these places.
     touching: list[Flat] = field(default_factory=list)
+    gap: Gap = Gap()
+    # Lines of neighbours that keep another gap, with its width.
+    beside: list[tuple[Ring, float]] = field(default_factory=list)
     called: str | None = None  # Name of the part, if the name of the outline is taken.
 
     def part(self, side: int) -> str:
@@ -333,7 +337,29 @@ def _needed_there(ring: Ring) -> set[Flat]:
     return kept
 
 
-def set_back(body: BodyShape, view: str, ring: Ring, distance: float) -> Ring:
+def edge(body: BodyShape, seam: Seam, way: int) -> Ring:
+    """One side of the gap round a panel: 1 the panel itself, -1 the opening in the body."""
+    return set_back(body, seam.view, seam.ring, lambda p: way * gap_at(seam, p) / 2)
+
+
+def meet(one: Seam, other: Seam) -> bool:
+    """Whether two panels share a part of their line."""
+    close = [p for p in one.ring if outlines.nearest(p, [*other.ring, other.ring[0]])[0] < 0.01]
+    return len(close) > 1
+
+
+def gap_at(seam: Seam, p: Flat) -> float:
+    """Where two panels with different gaps meet, both keep the mean. It fades in beside that."""
+    width = seam.gap.width
+    for ring, other in seam.beside:
+        t = min(outlines.nearest(p, [*ring, ring[0]])[0] / FADE_MM, 1.0)
+        width += (other - seam.gap.width) / 2 * (1 - t * t * (3 - 2 * t))
+    return width
+
+
+def set_back(
+    body: BodyShape, view: str, ring: Ring, distance: float | Callable[[Flat], float]
+) -> Ring:
     """The line moved inward (or outward, if negative) by a distance along the skin."""
     if area(ring) < 0:
         ring = ring[::-1]
@@ -345,7 +371,8 @@ def set_back(body: BodyShape, view: str, ring: Ring, distance: float) -> Ring:
     # A gap in the skin turns gently also where the skin has an edge.
     count = len(ring)
     shares = [(leans[i - 1] + 2 * leans[i] + leans[(i + 1) % count]) / 4 for i in range(count)]
-    moved = offset_inward(ring, [distance * s for s in shares])
+    far = distance if callable(distance) else lambda p: distance
+    moved = offset_inward(ring, [far(p) * s for p, s in zip(ring, shares, strict=True)])
     # A point between two others that a straight line gives as well only costs faces.
     kept = []
     for i, p in enumerate(moved):
@@ -406,10 +433,14 @@ def recipe_steps(inputs: Inputs, body: BodyShape, seam: Seam, side: int) -> list
     """One panel: the skin inside its line, less everything deeper than the sheet."""
     traced = body.traced
     if seam.touching:
-        gap = 0.0
+        ring = set_back(body, seam.view, seam.ring, 0.0)
         sheet = inputs.assume("wall_thickness", WALL, "The same wall as the body beside it")
     else:
-        gap = inputs.assume("panel_gap", PANEL_GAP_MM, "Between two parts, measured along the skin")
+        ring = edge(body, seam, 1)
+        if seam.gap.rule is None:
+            inputs.assume("panel_gap", seam.gap.width, "Between two parts, measured along the skin")
+        else:
+            inputs.used["panel_gap"] = seam.gap.width
         sheet = inputs.assume(
             "sheet_thickness", SHEET_MM, "Outer sheet of a panel, without its edges"
         )
@@ -418,7 +449,6 @@ def recipe_steps(inputs: Inputs, body: BodyShape, seam: Seam, side: int) -> list
     # which a second loft with other sections does.
     way = inward(body, seam, side)
     made += [steps.moved("deeper", skin, [sheet * v for v in way])]
-    ring = set_back(body, seam.view, seam.ring, gap / 2)
     far = traced.half + 100
     # From above only the upper skin belongs to the panel, not the underside of the vehicle.
     low = min(_skin(body, seam.view, p)[0] for p in ring) - 2 * WALL if seam.view == "plan" else 0.0
@@ -468,7 +498,7 @@ def jamb_steps(inputs: Inputs, body: BodyShape, skin: str) -> tuple[list[dict], 
     inputs.assume("door_flange", FLANGE_MM, "Width of the flange round a door opening")
     ways = {side: [deep * v for v in door_way(body, side)] for side in (1, -1)}
     for seam in seams:
-        ring = set_back(body, seam.view, seam.ring, -PANEL_GAP_MM / 2)
+        ring = edge(body, seam, -1)
         for side in (1, -1):
             name, way = f"step-{seam.part(side)}", ways[side]
             ends = sorted((side * MIDDLE_MM, side * (body.traced.half + 80)))
@@ -570,9 +600,9 @@ def places(body: BodyShape, seam: Seam, side: int) -> dict[str, tuple]:
     arches = body.arches.values() if seam.view == "side" else ()
     found = {}
     for name, p in spots.items():
-        if any(math.dist(p, (x, z)) < r + 2 * PANEL_GAP_MM for x, z, r in arches):
+        if any(math.dist(p, (x, z)) < r + 2 * seam.gap.width for x, z, r in arches):
             continue
-        if any(outlines.clearance(p, w) < 2 * PANEL_GAP_MM for w in seam.windows.values()):
+        if any(outlines.clearance(p, w) < 2 * seam.gap.width for w in seam.windows.values()):
             continue
         found[name] = on_skin(body, seam, p, side), p
     return found

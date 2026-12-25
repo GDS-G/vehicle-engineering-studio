@@ -260,6 +260,23 @@ A pillar between two doors so has a step to each. Where both doors end at one li
 are the pillar. The three sizes are assumptions in the report. All doors of one side are set back in
 the same direction, so both steps of a pillar are level.
 
+### Build rules that shape the vehicle
+
+`build_vehicle(..., rules=)` and `quick_check(..., rules=)` take the rules of
+`ves.buildrules.book.present`. Only active ones count, and for each part the one that
+`ves.buildrules.rules.counting` gives for its role and this vehicle. Without rules the usual values
+stay.
+
+- **S1, gap between parts:** its width and tolerance are planned, built and checked, from 1.5 to
+  8 mm. Another width is not built; the usual 3 mm is used, and the report says so.
+- **Two neighbours with different gaps** share the mean of both. It fades into each part's own gap
+  over 60 mm, and is listed as an assumption with both names.
+- **Two rules that contradict each other** end the build before it starts (`rules_contradict`).
+
+The report has `rules_used` (rule, version, field, value and the roles it shaped) and
+`rules_not_followed` (every other active rule for this vehicle, with the reason). A rule is never
+called used because a check of the finished vehicle happens to pass.
+
 ### Smooth lines
 
 A hand sets points a little to either side of the line it means, and a curve through all of them dips
@@ -461,6 +478,7 @@ beside each size.
 | Flange round a door opening, every 40 mm, except where an arch or a window takes it | at least 5 mm thick |
 | The same flange, how deep it lies behind the skin of the closed door | 20 mm, 10 mm more or less |
 | The same gap 5 mm from each corner of a panel | 3 mm, 1 mm more or less |
+| Outer sheet of a panel, straight through it at its thinnest place | 1 mm, 0.1 mm more or less |
 | Step between a panel and its neighbours, along the lines | 0.5 mm |
 | Length, width and height | of the body together with its panels |
 | Parts that belong together touch: the bar below the rear window and the body | gap up to 0.05 mm, shared volume up to 10 mm³ |
@@ -470,8 +488,10 @@ The result is `pass`, `fail` or `incomplete`. It is `incomplete` when everything
 part or step was left out for missing data, or a check could not be measured; `left_out` names what
 is needed, and the check its reason. Only `pass` ends with code 0. A failed check names its place.
 
-The gap is read by the function of rule S1. Where the skin leans so far that it cannot tell the
-faces apart, that check is `not_measured`, and about 60 places along the line are measured instead.
+The gap is read by the function of rule S1. It takes the faces of the outer skin by an angle
+(`within_degrees`) that lies midway between the last of them and the first edge of the sheet. Where
+no angle tells them apart, that check is `not_measured`, and about 60 places along the line are
+measured instead.
 A gap that is right wherever it could be read, but was not readable everywhere, is `not_measured`
 too, with the number of places, the reason and the first place. One place that is wrong is a `fail`.
 Two parts that touch are looked at twice: the CAD kernel can miss even deep overlaps, so its answer
