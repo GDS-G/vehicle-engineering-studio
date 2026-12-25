@@ -83,7 +83,7 @@ public static class Dialog {
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder text, int size);
   [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr window);
   [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr size, string text);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr a, IntPtr b);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr size, StringBuilder text);
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint message, IntPtr a, IntPtr b);
   public static bool Open(string title) { return FindWindow("#32770", title) != IntPtr.Zero; }
@@ -101,7 +101,9 @@ public static class Dialog {
       return true;
     }, IntPtr.Zero);
     if (name == IntPtr.Zero || button == IntPtr.Zero) return String.Join(", ", seen);
-    SendMessage(name, 0x000C, IntPtr.Zero, place); // WM_SETTEXT
+    // As if typed. The dialog ignores a text that was only set, and takes the name that it suggested.
+    SendMessage(name, 0x00B1, IntPtr.Zero, (IntPtr)(-1)); // EM_SETSEL, everything
+    foreach (char letter in place) SendMessage(name, 0x0102, (IntPtr)letter, (IntPtr)1); // WM_CHAR
     var now = new StringBuilder(1000);
     SendMessage(name, 0x000D, (IntPtr)1000, now); // WM_GETTEXT
     if (now.ToString() != place) return "The name is " + now;
@@ -128,6 +130,24 @@ throw $state`;
   const file = path.join(home, 'answer.ps1');
   writeFileSync(file, script);
   execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { env, stdio: 'inherit' });
+}
+/** The start page moves while its lists load, so a click could miss. */
+const settled = (window) => {
+  let last, same = 0;
+  return until('the page to stand still', async () => {
+    const now = await window.script(
+      "return [...document.querySelectorAll('button, summary')].map((e) => Math.round(e.getBoundingClientRect().top)).join()",
+    );
+    same = now === last ? same + 1 : 0;
+    last = now;
+    return same >= 4;
+  });
+};
+async function openSettings(window) {
+  await settled(window);
+  await window.click('//summary[.="Settings and disk space"]');
+  await until('the open settings', () => window.script("return document.querySelector('details.settings').open"));
+  await settled(window);
 }
 async function stops(how, end) {
   assert.ok(processes(data).length > 0, 'the API is running');
@@ -247,7 +267,7 @@ try {
   await stops('closed', window.close);
 
   window = await start();
-  await window.click('//summary[.="Settings and disk space"]');
+  await openSettings(window);
   await window.click('//button[.="Back up all projects"]');
   if (windows) answerDialog('Save a backup of all projects', path.join(downloads, 'invented backup.zip'));
   const report = await until('the backup', async () => {
@@ -257,6 +277,7 @@ try {
     return text;
   }, 60);
   assert.match(report, /1 project, 1 drawing,/);
+  assert.ok(report.includes(downloads), `the backup is where the person wanted it: ${report}`);
   const [backup] = readdirSync(downloads);
   assert.match(backup, windows ? /^invented backup\.zip$/ : /^Studio backup \d{4}-\d\d-\d\d \d\d\.\d\d\.zip$/);
   assert.ok(report.includes(path.join(downloads, backup)), 'the window shows the full path of the backup');
@@ -282,7 +303,7 @@ try {
   await window.type('//*[@id="project-name"]', 'Made after the backup');
   await window.click('//button[.="Create project"]');
   await window.click('//button[.="All projects"]');
-  await window.click('//summary[.="Settings and disk space"]');
+  await openSettings(window);
   const section = () => window.text('//dialog[contains(@class,"restore")]');
   const news = () => window.text('//aside[@aria-label="Restore news"]');
   const choose = async () => {
