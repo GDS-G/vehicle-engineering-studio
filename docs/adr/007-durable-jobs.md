@@ -190,6 +190,9 @@ no time limit. On Windows an open file cannot be deleted.
   that applies. On Windows they show the limit VES set, because an outside one is not visible.
 - If a worker cannot be started, for example because its limit is refused, the job fails at once with
   `worker_start_failed`.
+- Every worker with a memory limit gets one thread each for the maths libraries and two memory pools of
+  the C library, whatever is set outside. Otherwise each processor core reserves address space: with 24
+  cores a car body failed after seconds, before its work began.
 - A Python worker that runs out of memory fails with `memory_limit` and is not retried. If it dies
   first, for example inside a CAD library, the result is `worker_crashed`.
 - On Linux and macOS, a process that moves itself to a new session or group is not stopped. On Linux,
