@@ -6,7 +6,7 @@ import { cutOut, frameOf, framePixels, type Drawing, type FixedView, type Frame 
 import { Mark } from './Jobs';
 import { number, when } from './model';
 import type { Shapes } from './exported';
-import { filesOf, progressOf, readReport, resultOf, useQuickCheck, verdict, BUILD, type BuildState, type Check, type Concern, type Item, type Lists, type Report, type Result } from './useBuild';
+import { absentFrom, filesOf, progressOf, readReport, resultOf, useQuickCheck, verdict, BUILD, type BuildState, type Check, type Concern, type Item, type Lists, type Report, type Result } from './useBuild';
 import { RulesReport } from './RulesReport';
 import type { StudioScene } from './scene';
 import { usePolled } from './usePolled';
@@ -215,7 +215,7 @@ export function NextBuild({ revision, jobs, build, onBuild }: { revision: number
   if (job && report) {
     return (
       <>
-        <h2>The vehicle is built</h2>
+        <h2>{absentFrom(report).length ? 'The build is not complete' : 'The vehicle is built'}</h2>
         <p>
           Revision {revision}, PRELIMINARY TEST. {verdict(job, report).words}
           {!drawable && ' This build has no 3D model to show. The Build tab says what came out of it.'}
@@ -270,6 +270,7 @@ function BuildResult({ state, jobs, reload, outlines, compare, job, build, selec
   const files = filesOf(job, report);
   const shown = build.opened?.jobId === job.job_id;
   const hasShapes = hasModel(job, report);
+  const absent = absentFrom(report);
   return (
     <>
       <div className="build-head">
@@ -283,6 +284,19 @@ function BuildResult({ state, jobs, reload, outlines, compare, job, build, selec
           <span className="hint">It has no 3D model.</span>
         )}
       </div>
+      {absent.length > 0 && (
+        <section aria-label="Missing parts" className="build-more">
+          <h4>Missing parts</h4>
+          <ul>
+            {absent.map((part, i) => (
+              <li key={i}>
+                <b>{part.title}</b>
+                {part.message ? `: ${part.message}` : ''}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <Items lists={report.lists} shortened={report.shortened} names={['missing', 'left_out']} onField={onField} />
       <Concerns concerns={report.concerns} build={shown ? build : null} compare={compare} onField={onField} />
       <Shortened by={report.shortened.concerns} what="quality concerns" />
