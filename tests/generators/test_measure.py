@@ -167,10 +167,12 @@ def test_a_worker_starts_no_threads_for_each_core(tmp_path, monkeypatch):
             raise CadError("worker_crashed", "seen")
 
     monkeypatch.setattr(measuring, "Worker", Worker)
-    monkeypatch.setenv("OPENBLAS_NUM_THREADS", "16")
+    libraries = "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"
+    for name in libraries:
+        monkeypatch.setenv(name, "16")
     with pytest.raises(CadError, match="seen"):
-        measuring.run_worker("m", "look", {}, tmp_path, 9)
-    assert given[0]["OPENBLAS_NUM_THREADS"] == "1"
+        run_shares("m", "look", [{}], tmp_path, 9)
+    assert [given[0][name] for name in libraries] == ["1", "1", "1"]
 
 
 def test_no_process_is_left_when_the_step_is_killed(tmp_path):

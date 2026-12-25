@@ -53,7 +53,7 @@ ENVIRONMENT = {
 
 # numpy reserves about 80 MB for each core of the computer, and with 12 cores that alone is more
 # than a share may take. Nothing here counts with matrices large enough to gain from threads.
-ONE_THREAD = {"OPENBLAS_NUM_THREADS": "1"}
+ONE_THREAD = dict.fromkeys(("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"), "1")
 
 
 def measure(request: dict, folder: Path, timeout_s: float) -> dict:
