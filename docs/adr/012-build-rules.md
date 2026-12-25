@@ -58,6 +58,13 @@ on each face, in every piece between its knots, because the mesher can miss a na
 be read gives no quick answer. The proof can fail for parts that are apart; then
 the kernel looks as before. The time for each pair is in the log of the check, which `check_build` keeps as a file if asked.
 
+The kernel's cut at times finds nothing shared although two parts overlap, and reports no error. So S5 never believes an
+empty answer. `lines.py` runs lines 1 mm apart along X, Y and Z through the triangles of both parts and adds up where a line is in
+both. Whether such a place lies in both is then asked of the solids themselves. If so, and the kernel finds less than half or more
+than twice as much, the volume of the lines counts. If the two looks contradict each other, or a surface is so uneven that an
+overlap 1 mm deep could hide, the pair is `not_checked`. How deep and wide an overlap can be without being seen follows
+from how far the triangles lie off the surface, and stands in the result.
+
 S1 and S2 read the edge with `read_line` of `ves.cad`. It sees a bend along the wall of the part, so an edge that was cut
 straight through a curved skin has no dent. A dent at a place without a wall is `not_checked`.
 Pieces within 50 mm of a larger one count as one place with it, and one accepted deviation covers one finding. The doors
