@@ -6,6 +6,7 @@ export interface Contracts {
   Accepted: Accepted;
   Activity: Activity;
   ActivityList: ActivityList;
+  AddedConcern: AddedConcern;
   Amount: Amount;
   Artifact: Artifact;
   Assembly: Assembly;
@@ -54,17 +55,21 @@ export interface Contracts {
   MateRef: MateRef;
   Material: Material;
   MaterialSlot: MaterialSlot;
+  MissingPart: MissingPart;
   NoSharedVolume: NoSharedVolume;
   NoWayThrough: NoWayThrough;
   NodeRef: NodeRef;
   NumberedFinding: NumberedFinding;
+  OpenPlace: OpenPlace;
   Outline: Outline;
   OutlineDrawing: OutlineDrawing;
   OutlineRef: OutlineRef;
   PartDefinition: PartDefinition;
   PartInstance: PartInstance;
+  PartRole: PartRole;
   PlaceDrawing: PlaceDrawing;
   PlacedDrawing: PlacedDrawing;
+  Places: Places;
   ProjectStorage: ProjectStorage;
   ProjectSummary: ProjectSummary;
   ProposeRule: ProposeRule;
@@ -76,6 +81,7 @@ export interface Contracts {
   RuleEntry: RuleEntry;
   RuleFinding: RuleFinding;
   RuleFindings: RuleFindings;
+  RuleProject: RuleProject;
   RuleSummary: RuleSummary;
   SeamWidth: SeamWidth;
   SetDrawingAccess: SetDrawingAccess;
@@ -117,9 +123,11 @@ export interface Accepted {
 }
 /**
  * One picture that an AI client read, or one deletion. It never holds the picture.
+ *
+ * build_picture_read is a picture of a built vehicle, all others are about drawings or job files.
  */
 export interface Activity {
-  action: "drawing_read" | "drawing_deleted" | "job_files_deleted";
+  action: "drawing_read" | "build_picture_read" | "drawing_deleted" | "job_files_deleted";
   at: string;
   by: "person" | "ai" | "command_line";
   name: string | null;
@@ -128,11 +136,67 @@ export interface Activity {
   subject: string;
 }
 /**
- * Newest first. Only the last 10,000 are kept.
+ * Newest first. Only the last 10,000 reads and the last 10,000 deletions are kept.
  */
 export interface ActivityList {
   entries: Activity[];
   unreadable: number;
+}
+/**
+ * A concern from an AI client and not from the studio. Only a person can close it.
+ *
+ * concern.id is made by the store and is a UUID, so no concern of the report has it.
+ */
+export interface AddedConcern {
+  added_at: string;
+  by: "ai";
+  closed_at?: string | null;
+  concern: VehicleConcern;
+  job_id: string;
+  reason?: string | null;
+  state?: "open" | "closed";
+  version?: number;
+}
+/**
+ * An entry of "concerns" in the report of a vehicle build, for a person to look at.
+ *
+ * unclear is a place that was built with an assumption, design a flaw of the design itself.
+ * A concern never changes checks, whatever its severity: high is for a person to look at first,
+ * and null means not judged. conflict is the id of the entry of "conflicts" that says the same, so
+ * that it is shown once. box_mm has the lowest and then the highest x, y and z in the
+ * project frame of ADR-002.
+ */
+export interface VehicleConcern {
+  assumed?: string | null;
+  box_mm?: [number, number, number, number, number, number] | null;
+  camera?: {
+    [k: string]: unknown;
+  } | null;
+  code: string;
+  conflict?: string | null;
+  field?: string | null;
+  id: string;
+  kind: "unclear" | "design";
+  outline?: string | null;
+  part?: string | null;
+  picture?: ConcernPicture | null;
+  settle?: string | null;
+  severity?: ("high" | "low") | null;
+  title: string;
+  unclear?: string | null;
+  value?: ConcernValue | null;
+  view?: ("side" | "plan" | "front" | "rear") | null;
+}
+/**
+ * The drawing that a concern is about. box_px is left, top, right and bottom in it.
+ */
+export interface ConcernPicture {
+  box_px?: [number, number, number, number] | null;
+  sha256: string;
+}
+export interface ConcernValue {
+  amount: number;
+  unit: string;
 }
 export interface Amount {
   count: number;
@@ -324,10 +388,20 @@ export interface BuildRules {
   rules: RuleEntry[];
   unreadable: string[];
 }
+/**
+ * projects are those with the vehicle of the rule, or null for a rule for every vehicle.
+ *
+ * More than one can have the same vehicle. None is left if its vehicle was changed.
+ */
 export interface RuleEntry {
   local: boolean;
+  projects?: RuleProject[] | null;
   recorded_at: string | null;
   rule: Rule;
+}
+export interface RuleProject {
+  name: string;
+  project_id: string;
 }
 /**
  * One version of a rule. A change makes a new version; the old ones are kept.
@@ -435,7 +509,9 @@ export interface Replaces {
 /**
  * What a build does about each rule. It judges no build: that is Job.checks of the build.
  *
- * unreadable names rules and deviations of this data folder that could not be used.
+ * unreadable names rules and deviations of this data folder that could not be used. missing are
+ * planned parts that the build does not have. No rule that is not met says little while places
+ * were not measured: open_places names them with the reason.
  */
 export interface BuildRulesReport {
   build_job_id: string;
@@ -444,9 +520,47 @@ export interface BuildRulesReport {
     [k: string]: number;
   };
   job_id: string;
+  missing?: MissingPart[];
+  open_places?: OpenPlace[];
+  parts?: PartRole[];
+  places?: Places | null;
   rules: RuleSummary[];
   unreadable: string[];
   vehicle: string;
+}
+/**
+ * A part that was planned and is not in the build. No rule that needs it can be met.
+ */
+export interface MissingPart {
+  name: string;
+  reason: string;
+  role: string;
+}
+/**
+ * A place that was measured partly or not at all, for a person to read.
+ */
+export interface OpenPlace {
+  kind: string;
+  name: string;
+  /**
+   * @maxItems 32
+   */
+  parts?: string[];
+  reason: string;
+}
+export interface PartRole {
+  name: string;
+  role: string;
+}
+/**
+ * The planned places, such as the seams of the doors, by how far they were measured.
+ *
+ * Without it "0 not met" reads as good, even if nobody could look at the places.
+ */
+export interface Places {
+  measured?: string[];
+  not_measured?: string[];
+  partly?: string[];
 }
 /**
  * One rule in a report, with the number of findings of each kind.
@@ -457,14 +571,17 @@ export interface RuleSummary {
   met: number;
   not_checked: number;
   not_met: number;
+  places?: Places | null;
   proposed: boolean;
+  reasons?: string[];
+  replaces?: Replaces | null;
   rule_id: string;
   status: "met" | "not_met" | "not_checked";
   text: string;
   version: number;
 }
 /**
- * All fields, as they should be afterwards.
+ * All fields, as they should be afterwards. The vehicle of a rule stays as it is.
  */
 export interface ChangeRule {
   check?:
@@ -490,6 +607,7 @@ export interface ChangeRule {
    * @maxItems 32
    */
   parts?: string[];
+  replaces?: Replaces | null;
   text: string;
   unchecked?: string | null;
 }
@@ -709,17 +827,6 @@ export interface GenerationGraph {
    * @maxItems 4096
    */
   nodes?: GraphNode[];
-}
-/**
- * The drawing that a concern is about. box_px is left, top, right and bottom in it.
- */
-export interface ConcernPicture {
-  box_px?: [number, number, number, number] | null;
-  sha256: string;
-}
-export interface ConcernValue {
-  amount: number;
-  unit: string;
 }
 export interface ConfirmRule {
   expected_version: number;
@@ -1019,6 +1126,9 @@ export interface ProjectSummary {
   project_id: string;
   revision: number;
 }
+/**
+ * With only_project, the rule is for the vehicle of that project alone.
+ */
 export interface ProposeRule {
   check?:
     | (
@@ -1038,10 +1148,12 @@ export interface ProposeRule {
   decided_by: "owner" | "team";
   idempotency_key: string;
   limits_basis?: ("decided" | "proposed") | null;
+  only_project?: string | null;
   /**
    * @maxItems 32
    */
   parts?: string[];
+  replaces?: Replaces | null;
   text: string;
   unchecked?: string | null;
 }
@@ -1054,9 +1166,11 @@ export interface ReplaceRule {
  * operation is the command that made this revision, or create_project for revision 0.
  *
  * A null operation or time was not recorded. Revisions made by older builds have no time.
+ * name is that of the outline, part, material, vehicle or checkpoint that the command set.
  */
 export interface RevisionSummary {
   created_at: string | null;
+  name?: string | null;
   operation: string | null;
   revision: number;
 }
@@ -1137,42 +1251,16 @@ export interface VehicleItem {
   sentence: string;
 }
 /**
- * An entry of "concerns" in the report of a vehicle build, for a person to look at.
- *
- * unclear is a place that was built with an assumption, design a flaw of the design itself.
- * A concern never changes checks, whatever its severity: high is for a person to look at first,
- * and null means not judged. conflict is the id of the entry of "conflicts" that says the same, so
- * that it is shown once. box_mm has the lowest and then the highest x, y and z in the
- * project frame of ADR-002.
- */
-export interface VehicleConcern {
-  assumed?: string | null;
-  box_mm?: [number, number, number, number, number, number] | null;
-  camera?: {
-    [k: string]: unknown;
-  } | null;
-  code: string;
-  conflict?: string | null;
-  field?: string | null;
-  id: string;
-  kind: "unclear" | "design";
-  outline?: string | null;
-  part?: string | null;
-  picture?: ConcernPicture | null;
-  settle?: string | null;
-  severity?: ("high" | "low") | null;
-  title: string;
-  unclear?: string | null;
-  value?: ConcernValue | null;
-  view?: ("side" | "plan" | "front" | "rear") | null;
-}
-/**
  * The concerns of one vehicle build, high ones first. Empty until the build has succeeded.
  *
  * not_listed counts the entries that are missing here: the report was shortened, or an entry
  * cannot be read. The file report.json of the build has all of them.
+ *
+ * added holds those of AI clients, oldest first, also closed ones. They are no part of the report.
  */
 export interface VehicleConcerns {
+  added?: AddedConcern[];
+  added_unreadable?: number;
   concerns: VehicleConcern[];
   job_id: string;
   not_listed: number;

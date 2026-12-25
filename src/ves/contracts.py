@@ -29,8 +29,9 @@ from ves.assembly import (
 )
 from ves.buildrules.book import Deviation
 from ves.buildrules.report import Finding as MeasuredFinding
-from ves.buildrules.report import Status
-from ves.buildrules.rules import Check, Decider, Rule, RuleId
+from ves.buildrules.report import OpenPlace, Places, Status
+from ves.buildrules.rules import Check, Decider, Replaces, Rule, RuleId
+from ves.buildrules.subject import MissingPart
 from ves.graph import GenerationGraph, GraphNode, GraphStatus, NodeRef
 from ves.outline import Coordinate, Outline, Pixels, View
 
@@ -327,11 +328,13 @@ class RevisionSummary(Contract):
     """operation is the command that made this revision, or create_project for revision 0.
 
     A null operation or time was not recorded. Revisions made by older builds have no time.
+    name is that of the outline, part, material, vehicle or checkpoint that the command set.
     """
 
     revision: int
     operation: str | None
     created_at: str | None
+    name: str | None = None
 
 
 class Artifact(Contract):
@@ -525,10 +528,13 @@ Asker = Literal["person", "ai", "command_line"]
 
 
 class Activity(Contract):
-    """One picture that an AI client read, or one deletion. It never holds the picture."""
+    """One picture that an AI client read, or one deletion. It never holds the picture.
+
+    build_picture_read is a picture of a built vehicle, all others are about drawings or job files.
+    """
 
     at: str
-    action: Literal["drawing_read", "drawing_deleted", "job_files_deleted"]
+    action: Literal["drawing_read", "build_picture_read", "drawing_deleted", "job_files_deleted"]
     by: Asker  # The way in that was used. Whoever holds the REST token counts as a person.
     project_id: UUID | None
     subject: str  # The digest of the drawing, or the job ID.
@@ -537,7 +543,7 @@ class Activity(Contract):
 
 
 class ActivityList(Contract):
-    """Newest first. Only the last 10,000 are kept."""
+    """Newest first. Only the last 10,000 reads and the last 10,000 deletions are kept."""
 
     entries: list[Activity]
     unreadable: int
@@ -588,14 +594,20 @@ class RuleFields(Contract):
     unchecked: Text | None = None
     limits_basis: Literal["decided", "proposed"] | None = None
     decided_by: Decider
+    # The public rule that this one counts instead of, as soon as a person confirms it. Left out
+    # when null, so that a request of an older client is still the same request.
+    replaces: Replaces | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ProposeRule(RuleFields):
+    """With only_project, the rule is for the vehicle of that project alone."""
+
+    only_project: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     idempotency_key: RequestKey
 
 
 class ChangeRule(RuleFields):
-    """All fields, as they should be afterwards."""
+    """All fields, as they should be afterwards. The vehicle of a rule stays as it is."""
 
     expected_version: SeenVersion
     idempotency_key: RequestKey
@@ -610,10 +622,21 @@ class ReplaceRule(ConfirmRule):
     replaced_by: RuleId
 
 
+class RuleProject(Contract):
+    project_id: UUID
+    name: Label
+
+
 class RuleEntry(Contract):
+    """projects are those with the vehicle of the rule, or null for a rule for every vehicle.
+
+    More than one can have the same vehicle. None is left if its vehicle was changed.
+    """
+
     rule: Rule
     local: bool  # A rule of this data folder. The others come with VES and never change here.
     recorded_at: str | None
+    projects: list[RuleProject] | None = None
 
 
 class BuildRules(Contract):
@@ -647,19 +670,30 @@ class RuleSummary(Contract):
     rule_id: RuleId
     version: int
     text: str
+    replaces: Replaces | None = None
     proposed: bool
     limits_basis: Literal["decided", "proposed"] | None
     status: Status
+    places: Places | None = None  # Null for a rule that is not about places, or an older report.
     met: int
     not_met: int
     accepted: int  # Of those that are not met.
     not_checked: int
+    # Why findings are not met or not checked: the most frequent texts, at most five.
+    reasons: list[str] = Field(default_factory=list)
+
+
+class PartRole(Contract):
+    name: Slug
+    role: Slug  # What it is, such as front-door.
 
 
 class BuildRulesReport(Contract):
     """What a build does about each rule. It judges no build: that is Job.checks of the build.
 
-    unreadable names rules and deviations of this data folder that could not be used.
+    unreadable names rules and deviations of this data folder that could not be used. missing are
+    planned parts that the build does not have. No rule that is not met says little while places
+    were not measured: open_places names them with the reason.
     """
 
     job_id: UUID
@@ -668,6 +702,10 @@ class BuildRulesReport(Contract):
     vehicle: str
     counts: dict[str, int]
     unreadable: list[str]
+    parts: list[PartRole] = Field(default_factory=list)  # Those that were built.
+    missing: list[MissingPart] = Field(default_factory=list)
+    places: Places | None = None
+    open_places: list[OpenPlace] = Field(default_factory=list)
     rules: list[RuleSummary]
 
 
@@ -765,11 +803,55 @@ class VehicleConcern(Contract):
         return self
 
 
+ConcernText = Annotated[str, Field(min_length=1, max_length=1000)]
+
+
+class AddConcern(Contract):
+    """What an AI client noticed in a finished build. The fields are those of VehicleConcern."""
+
+    kind: Literal["unclear", "design"]
+    title: Annotated[str, Field(min_length=1, max_length=200)]
+    part: Annotated[str, Field(min_length=1, max_length=128)] | None = None
+    unclear: ConcernText | None = None
+    assumed: ConcernText | None = None
+    settle: ConcernText | None = None
+    value: ConcernValue | None = None
+    field: Annotated[str, Field(min_length=1, max_length=200)] | None = None
+    view: View | None = None
+    box_mm: tuple[Finite, Finite, Finite, Finite, Finite, Finite] | None = None
+    severity: Literal["high", "low"] | None = None
+    idempotency_key: RequestKey
+
+
+class AddedConcern(Contract):
+    """A concern from an AI client and not from the studio. Only a person can close it.
+
+    concern.id is made by the store and is a UUID, so no concern of the report has it.
+    """
+
+    job_id: UUID  # The vehicle build.
+    by: Literal["ai"]
+    added_at: str
+    version: Annotated[int, Field(ge=1)] = 1
+    state: Literal["open", "closed"] = "open"
+    closed_at: str | None = None
+    reason: Reason | None = None  # Of the person who closed it.
+    concern: VehicleConcern
+
+
+class CloseConcern(ConfirmRule):
+    """expected_version is the version that the person has read."""
+
+    reason: Reason | None = None
+
+
 class VehicleConcerns(Contract):
     """The concerns of one vehicle build, high ones first. Empty until the build has succeeded.
 
     not_listed counts the entries that are missing here: the report was shortened, or an entry
     cannot be read. The file report.json of the build has all of them.
+
+    added holds those of AI clients, oldest first, also closed ones. They are no part of the report.
     """
 
     job_id: UUID
@@ -777,6 +859,8 @@ class VehicleConcerns(Contract):
     status: Literal["queued", "running", "succeeded", "failed", "cancelled"]
     concerns: list[VehicleConcern]
     not_listed: int
+    added: list[AddedConcern] = Field(default_factory=list)
+    added_unreadable: int = 0
 
 
 class JobError(Contract):

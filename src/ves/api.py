@@ -21,13 +21,16 @@ from ves.assembly import Digest, Finding
 from ves.buildrules.book import Deviation
 from ves.buildrules.rules import Rule, RuleId
 from ves.capabilities import capabilities
+from ves.concern_store import ConcernStore
 from ves.contracts import (
     MAX_REQUEST_BYTES,
     AcceptDeviation,
     ActivityList,
+    AddedConcern,
     BuildRules,
     BuildRulesReport,
     ChangeRule,
+    CloseConcern,
     Command,
     CommandResult,
     ConfirmRule,
@@ -64,7 +67,7 @@ from ves.drawings import DrawingService
 from ves.jobs import JobRunner, JobService
 from ves.rule_store import RuleStore
 from ves.service import CheckedFile, DomainError, ProjectService, default_folder
-from ves.vehicle_job import concerns, vehicle_check
+from ves.vehicle_job import vehicle_check
 
 # SQLite integers are signed 64-bit.
 StoredInt = Annotated[int, Query(ge=0, le=2**63 - 1)]
@@ -131,6 +134,7 @@ def create_app(
     store = ProjectService(root or default_folder())
     jobs, runner, drawings = JobService(store), JobRunner(store), DrawingService(store)
     rules = RuleStore(store)
+    added = ConcernStore(jobs)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -249,7 +253,12 @@ def create_app(
     @app.get("/v1/jobs/{job_id}/concerns", response_model=VehicleConcerns)
     def list_concerns(job_id: UUID):
         """What a person should look at in a finished vehicle build, high ones first."""
-        return concerns(jobs.get(job_id))
+        return added.all(job_id)
+
+    @app.post("/v1/jobs/{job_id}/added-concerns/{concern_id}/close", response_model=AddedConcern)
+    def close_concern(job_id: UUID, concern_id: UUID, request: CloseConcern):
+        """Close a concern that an AI client added. For a person only."""
+        return added.close(job_id, concern_id, request)
 
     @app.get("/v1/kept-files", response_model=KeptFilesList)
     def list_kept_files(limit: PageSize = 500):

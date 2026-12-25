@@ -4,23 +4,25 @@ import json
 from contextlib import asynccontextmanager, suppress
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from mcp.server.fastmcp import FastMCP, Image
 from mcp.server.fastmcp.exceptions import ToolError
 from pydantic import ValidationError
 
-from ves import rule_job
+from ves import compare, rule_job
 from ves.assembly import Finding
 from ves.buildrules.rules import Rule
 from ves.capabilities import capabilities
+from ves.concern_store import ConcernStore
 from ves.contracts import (
     OPERATIONS,
+    AddConcern,
+    AddedConcern,
     BuildRules,
-    BuildRulesReport,
     Command,
-    CommandResult,
+    Contract,
     CreateProject,
     Deviations,
     DrawingsDeleted,
@@ -46,7 +48,7 @@ from ves.drawings import DrawingService
 from ves.jobs import JobRunner, JobService
 from ves.rule_store import RuleStore
 from ves.service import DomainError, ProjectService, default_folder, validation_reasons
-from ves.vehicle_job import concerns, vehicle_check
+from ves.vehicle_job import vehicle_check
 
 LONG_PARAMS = 5000  # Characters of a parameter schema that is listed only when asked for.
 INSTRUCTIONS = """\
@@ -58,8 +60,9 @@ Vehicle Engineering Studio builds a draft car from outlines that are traced on d
    person what no drawing shows, such as unibody or ladder frame. Leave unknown what is unknown.
 4. check_vehicle with plan=true. Tell the person what is missing or assumed.
 5. submit_job vehicle-build, which takes minutes. Poll get_job.
-6. submit_job build-rules-check with the ID of that build. Read get_rule_report and list_concerns.
-   get_job with whole=true lists what the build assumed. Tell the person.
+6. submit_job build-rules-check with the ID of that build. Read get_rule_report and list_concerns,
+   and look at the car with get_build_picture. get_job with whole=true lists what the
+   build assumed. Tell the person.
 Frame: X forward, Y left, Z up, in mm. The origin is on the ground, on the centre line, midway
 between the axles.
 A job that succeeded has only run to its end. Whether the car is right stands in report.result, in
@@ -101,6 +104,34 @@ class Server(FastMCP):
                 message = "What is stored cannot be read. It is damaged or from a newer VES"
                 raise ToolError(f"{name}: {message}. Tell the person") from error
             raise ToolError(f"{name}: {reasons(error.__cause__, arguments)}"[:4000]) from error
+
+
+class Saved(Contract):
+    """A CommandResult without the design, which grows with every outline."""
+
+    status: Literal["applied", "dry_run"]
+    project_id: UUID
+    new_revision: int
+    replayed: bool
+    approval_required: bool
+
+
+class Proposed(Contract):
+    """same_kind names the other rules that check the same thing on the same kinds of part."""
+
+    rule: Rule
+    same_kind: list[Rule]
+
+
+def proposed(rule: Rule, listed: BuildRules) -> Proposed:
+    others = [e.rule for e in listed.rules if e.rule.rule_id != rule.rule_id]
+    same = [
+        r
+        for r in others
+        if rule.check and r.check and r.check.kind == rule.check.kind
+        if not (rule.parts and r.parts) or set(rule.parts) & set(r.parts)
+    ]
+    return Proposed(rule=rule, same_kind=same)
 
 
 def asked(model, **fields):
@@ -148,6 +179,7 @@ def create_server(root: Path | None = None) -> FastMCP:
     service = ProjectService(root or default_folder())
     jobs, runner, drawings = JobService(service), JobRunner(service), DrawingService(service)
     rules = RuleStore(service)
+    added = ConcernStore(jobs)
 
     @asynccontextmanager
     async def lifespan(_server):
@@ -203,7 +235,7 @@ def create_server(root: Path | None = None) -> FastMCP:
         return service.get_project(UUID(project_id), revision)
 
     @server.tool()
-    def submit_command(command: Command) -> CommandResult:
+    def submit_command(command: Command) -> Saved:
         """Edit the draft spec, checkpoint, assembly, generation graph or outlines, or roll back.
 
         Needs the base revision and a unique replay key. Units are mm, kg and rad. Assembly
@@ -215,12 +247,14 @@ def create_server(root: Path | None = None) -> FastMCP:
 
         For outlines, x = 0 lies midway between the axles, forward is positive, and z = 0 is the
         ground. set_vehicle_spec needs a vehicle_id that you create once, and a reason for each
-        value that is unknown. Give an outline the drawing it was traced on, or the drawing counts
-        as unused; its position_mm is the middle of the picture, to the right and up as seen.
+        value that is unknown. Give an outline the drawing it was traced on, so that the drawing
+        is kept with it; its position_mm is the middle of the picture, to the right and up as seen.
 
-        Rejects stale writes. It only edits the design; submit_job builds it.
+        Rejects stale writes. It only edits the design; submit_job builds it. get_project reads
+        the whole design.
         """
-        return service.submit(command)
+        done = service.submit(command)
+        return Saved(**{name: getattr(done, name) for name in Saved.model_fields})
 
     @server.tool()
     def inspect_assembly(project_id: str, revision: int | None = None) -> list[Finding]:
@@ -273,6 +307,21 @@ def create_server(root: Path | None = None) -> FastMCP:
         return [job.model_copy(update={"report": None}) for job in found]
 
     @server.tool()
+    def compare_builds(before_job_id: str, after_job_id: str) -> compare.BuildChanges:
+        """What differs between two vehicle-build jobs of one project that succeeded.
+
+        Gives the changed sizes and outlines, parts lost or gained, each check and rule that
+        differs, and those that are open as before. A null before or after means there was none, so
+        a check with a null after was not made again. That is no improvement.
+        """
+        return compare.builds(jobs, UUID(before_job_id), UUID(after_job_id))
+
+    @server.tool()
+    def compare_revisions(project_id: str, before: int, after: int) -> compare.RevisionChanges:
+        """What differs in the design between two revisions: sizes, outlines and other parts."""
+        return compare.revisions(service, UUID(project_id), before, after)
+
+    @server.tool()
     def cancel_job(job_id: str) -> Job:
         """Cancel a queued or running job. A finished job is returned unchanged."""
         return jobs.cancel(UUID(job_id))
@@ -283,9 +332,19 @@ def create_server(root: Path | None = None) -> FastMCP:
 
         Each entry is a place that was built with an assumption (unclear) or a flaw of the design.
         High ones come first. They never change the result of the checks. While status is queued
-        or running the list is empty and means nothing. You cannot add a concern; tell the person.
+        or running the list is empty and means nothing. What AI clients added is in the list added.
         """
-        return concerns(jobs.get(UUID(job_id)))
+        return added.all(UUID(job_id))
+
+    @server.tool()
+    def add_concern(job_id: str, concern: AddConcern) -> AddedConcern:
+        """Add what looks wrong or unclear to you in a finished vehicle build.
+
+        First read list_concerns, so that nothing is there twice. The person sees it marked as
+        coming from an AI client. Say where it is and what could settle it. It changes no check,
+        and only the person can close it.
+        """
+        return added.add(UUID(job_id), concern)
 
     @server.tool()
     def list_kept_files(limit: int = 100) -> KeptFilesList:
@@ -341,6 +400,30 @@ def create_server(root: Path | None = None) -> FastMCP:
         data, kind = drawings.show(UUID(project_id), sha256)
         return [Image(data=data, format=kind.removeprefix("image/")), *pixels(data)]
 
+    @server.tool(structured_output=False)
+    def get_build_picture(
+        job_id: str,
+        view: Literal["left", "front", "rear", "top", "three_quarter"],
+        about: str | None = None,
+    ) -> Image:
+        """Show the vehicle that a vehicle-build job made. Look at it before you call it right.
+
+        Each part has its own colour, and a part that could not be built is named as missing. A
+        straight view has one scale, so compare it with the drawing. The person must share the
+        drawings of the project first, and the studio records for them that you looked. With the
+        ID of a rule or of a concern of this build in about, its words are written on the picture.
+        """
+        words = ""
+        if about is not None:
+            found = added.all(UUID(job_id))
+            texts = {e.rule.rule_id: e.rule.text for e in rules.rules().rules}
+            listed = [*found.concerns, *(e.concern for e in found.added)]
+            texts |= {c.id: c.title for c in listed}
+            if about not in texts:
+                raise DomainError("not_found", "There is no such rule or concern of this build")
+            words = f"{about}: {texts[about]}"
+        return Image(data=drawings.show_build(jobs, UUID(job_id), view, words), format="png")
+
     @server.tool()
     def delete_unused_drawings(project_id: str | None = None) -> DrawingsDeleted:
         """Delete unused drawings of one project, or of all without project_id. This is final.
@@ -370,29 +453,39 @@ def create_server(root: Path | None = None) -> FastMCP:
         return rules.rules()
 
     @server.tool()
-    def propose_build_rule(request: ProposeRule) -> Rule:
+    def propose_build_rule(request: ProposeRule) -> Proposed:
         """Propose a rule when the person corrects something that could happen again.
 
         First read list_build_rules, so that no rule is there twice. Say in one or two sentences
         what must be so on every vehicle, without names of people or private designs. Give a check
         with its limits, or say in unchecked why the studio cannot check it. parts are kinds of
-        part, such as those of a build: front-door, rear-door, hood, body. If it contradicts a
-        rule that is there, tell the person, because both stay. The rule stays proposed until the
-        person confirms it in the studio window; tell them. A rule is for checking a build. It
-        does not change the sizes that a build uses.
+        part, such as those of a build: front-door, rear-door, hood, body. If the person wants
+        another value than a public rule in same_kind of the answer, name that rule and its
+        version in replaces: once confirmed, yours counts instead of it. Without replaces both
+        stay, and a car cannot meet both. only_project makes it a rule for the vehicle of one
+        project. The rule stays proposed until the person confirms it in the studio window; tell
+        them. In the report of a build, rules_used says which rules gave a size, and
+        rules_not_followed which could not, with the reason. Without these lists the build used
+        fixed sizes, and a rule only checks it.
         """
-        return rules.propose("ai", request)
+        return proposed(rules.propose("ai", request), rules.rules())
 
     @server.tool()
-    def get_rule_report(job_id: str) -> BuildRulesReport:
+    def get_rule_report(job_id: str, whole: bool = False) -> dict[str, Any]:
         """Read what a build does about each build rule.
 
         After every vehicle-build job that succeeded, submit a build-rules-check job with
         {"build_job_id": ...} and read this. Tell the person which rules are not met, which could
         not be checked and which are only proposed. Do not call a vehicle right because nothing
-        was found: not_checked means that nobody looked.
+        was found: not_checked means that nobody looked, and open_places names the seams and other
+        places that could not be measured, with the reason. missing are planned parts that were
+        not built. places gives numbers; whole=true gives the names of the places.
         """
-        return rule_job.overview(jobs, UUID(job_id))
+        report = rule_job.overview(jobs, UUID(job_id)).model_dump(mode="json")
+        for entry in [] if whole else (report, *report["rules"]):
+            if entry["places"] is not None:
+                entry["places"] = {state: len(names) for state, names in entry["places"].items()}
+        return report
 
     @server.tool()
     def get_rule_findings(job_id: str, rule_id: str, limit: int = 50) -> RuleFindings:
