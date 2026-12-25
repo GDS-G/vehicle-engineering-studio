@@ -208,5 +208,22 @@ def test_an_error_is_named_in_the_log_and_the_result(monkeypatch, capsys):
 
     monkeypatch.setattr(kernel, "shared_pieces", fails)
     found = check(Box(50, 50, 50), Pos(49, 0, 0) * Box(50, 50, 50))[0]
-    assert found["reason"].endswith("stopped with MemoryError")
+    assert found["reason"].endswith("there was not enough memory")
     assert "a / b: stopped, MemoryError: no room" in capsys.readouterr().out
+
+
+def test_a_part_that_needs_too_much_memory_is_named(blind, monkeypatch, capsys):
+    from build123d import Box, Pos
+
+    a, b = Box(50, 50, 50), Pos(50, 0, 0) * Box(50, 50, 50)
+
+    def fails(shape):
+        if shape is b:
+            raise MemoryError("no room")
+        return triangles(shape)
+
+    monkeypatch.setattr(kernel, "triangles", fails)
+    found = check(a, b)[0]
+    assert found["status"] == "not_checked"
+    assert found["reason"].endswith("b could not be measured, there was not enough memory")
+    assert "b: no triangles, MemoryError: no room" in capsys.readouterr().out

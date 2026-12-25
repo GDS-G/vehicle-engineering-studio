@@ -36,6 +36,7 @@ class Parts:
         self.insides: dict = {}
         self.seams: dict = {}
         self.meshes: dict = {}
+        self.unmeshed: dict = {}  # Why a part has no triangles.
         for entry in entries:
             name = entry["name"]
             self.roles[name] = entry["role"]
@@ -88,6 +89,7 @@ class Parts:
                     self.meshes[name] = triangles(self.shapes[name])
                 except Exception as error:
                     print(f"{name}: no triangles, {_said(error)}", flush=True)
+                    self.unmeshed[name] = _why(error)
         if self.meshes[a] is None or self.meshes[b] is None:
             return False
         if not surfaces_apart(self.meshes[a], self.meshes[b]):
@@ -104,6 +106,13 @@ class Parts:
 def _said(error: Exception) -> str:
     """Type and text of an error, for the log."""
     return " ".join(f"{type(error).__name__}: {error}".split())[:300]
+
+
+def _why(error: Exception) -> str:
+    """The same in short, for a result."""
+    if isinstance(error, MemoryError):
+        return "there was not enough memory"
+    return f"it stopped with {type(error).__name__}"
 
 
 def first(items):
@@ -186,7 +195,7 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
             shared = [p for x in solids[a] for y in solids[b] for p in shared_pieces(x, y)]
         except Exception as error:
             print(f"{a} / {b}: stopped, {_said(error)}", flush=True)
-            reason = f"The look for a shared volume stopped with {type(error).__name__}"
+            reason = f"The look for a shared volume gave nothing: {_why(error)}"
             found.append({"status": "not_checked", "parts": [a, b], "reason": reason})
             continue
         compared += 1
@@ -251,13 +260,16 @@ def second_look(
     parts is said by the solids themselves.
     """
     one, two = parts.meshes[a], parts.meshes[b]
+    why = [f"{n} could not be measured, {parts.unmeshed[n]}" for n in (a, b) if n in parts.unmeshed]
     try:
         seen = shared(one, two) if one is not None and two is not None else None
     except Exception as error:  # Then nothing is known, which must not read as a pass.
         print(f"{a} / {b}: no second look, {_said(error)}", flush=True)
+        why = [_why(error)]
         seen = None
     if seen is None:
-        return [], 0.0, 0.0, "The kernel finds no overlap, and a second look was not possible"
+        reason = "The kernel finds no overlap, and a second look was not possible"
+        return [], 0.0, 0.0, ": ".join([reason, *why[:1]])
 
     def both(place) -> bool:
         return all(parts.holds(n, place) for n in (a, b))
