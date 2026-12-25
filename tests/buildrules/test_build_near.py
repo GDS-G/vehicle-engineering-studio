@@ -426,6 +426,7 @@ def test_a_hole_in_the_triangles_is_seen_wherever_it_is():
         for gone in range(0, len(corners), max(1, len(corners) // 40)):
             assert not near._covers(face, mesh, place, numpy.delete(corners, gone, 0))
         assert not near._covers(face, mesh, place, corners[: len(corners) // 2])
+        assert not near._covers(face, mesh, place, corners[:0])
 
 
 def test_a_face_of_unknown_distance_does_not_take_ever_smaller_pieces(monkeypatch):
