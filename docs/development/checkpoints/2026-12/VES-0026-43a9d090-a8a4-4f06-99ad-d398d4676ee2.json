@@ -1,0 +1,44 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Review of PR 258, G258-1: a gap along an edge is good only when every place of the edge could be read. Places without a reading are counted with their reason and the first place, and the check is not_measured; one wrong place is still a failure. The same holds for the places looked at one by one, corners included.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/runbooks/generators.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/generators, the files that judge gaps: test_export, test_hatchback, test_panels, test_plan, test_vehicle, test_concerns",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "both full cars and the new test with missing neighbours pass; the CAD tests of test_vehicle still ran at the time of the commit"
+    }
+  ],
+  "risks": [
+    "S1 is not met: sedan front doors 1.65 mm, hatchback hood 2.2, rear doors 2.1, front doors 2.4 to 4.2; the tests hold these values and the square cut follows",
+    "Leaning doors are measured at about 60 places until within_degrees is used",
+    "A tailgate drawn in the rear view is named but not built"
+  ],
+  "next_action": "Second look by VES_Foundation_Review; then the active rules, then the square seam cut.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "43a9d090-a8a4-4f06-99ad-d398d4676ee2",
+  "timestamp_utc": "2026-12-25T10:14:50.799971+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "7280cf399b88507af907642f8eeb911a1c8e1883",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/generators.md",
+    "src/ves/generators/build.py",
+    "src/ves/generators/measure.py",
+    "tests/generators/test_export.py",
+    "tests/generators/test_hatchback.py",
+    "tests/generators/test_panels.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

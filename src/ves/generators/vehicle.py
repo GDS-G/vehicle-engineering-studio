@@ -22,20 +22,23 @@ from ves.cad.report import CadError
 from ves.contracts import VehicleSpec
 from ves.generators import build as builder
 from ves.generators.blueprint import (
+    POINTS,
     SUM_TOLERANCE_MM,
     Blueprint,
     Conflict,
+    better_station,
     blueprint_text,
     conflict_ids,
     explain,
     find_conflicts,
 )
+from ves.generators.body import NO_SIDE_WINDOW
 from ves.generators.body_shape import MEASURED
 from ves.generators.build import TYRES, GeneratorError
 from ves.generators.curves import built_line
 from ves.generators.export import ASSEMBLY, GLB, export
 from ves.generators.fit import FRONT
-from ves.generators.measure import NEAR_MM
+from ves.generators.measure import LOOK_MM, NEAR_MM
 from ves.generators.outlines import OUTSIDE, side_runs
 from ves.outline import Outline, half_widths
 
@@ -87,6 +90,7 @@ STEPS = {
     "body": "the body is",
     "frame": "the frame is",
     "tunnel": "the tunnel is",
+    "side-openings": "the side windows are",
 }
 NEEDED = ("body_type", "wheelbase", "front_overhang", "rear_overhang", "body_width", "height")
 OVERHANG_MM = 10.0  # A drawing this close to a written overhang agrees with it.
@@ -400,6 +404,14 @@ def _missing(part: str, step: str, names: Iterable[str]) -> list[Item]:
             text = f"The size of the frame rails is not known, so {consequence}"
         elif name == "tunnel_half_width":
             text = f"The width of the floor tunnel is not known, so {consequence}"
+        elif name == NO_SIDE_WINDOW:
+            text = (
+                "No window is drawn in the side view, neither in the body nor in a door, and "
+                f"nothing says where one could be, so {consequence}. Draw each one as an opening"
+            )
+        elif name.partition(".")[0] in POINTS:
+            what = POINTS[name.partition(".")[0]]
+            text = f"The place of this is not known: {what.lower()}. So {consequence}"
         elif name == OUTSIDE:
             text = f"The outline does not lie on the body, so {consequence}"
         elif name in CALLED:
@@ -423,13 +435,27 @@ def _left_out(left: dict[str, list[str]]) -> list[Item]:
             text = f"The {step.replace('-', ' ')} is missing: {names[0]}"
             items.append(_item("part_missing", text, None, step))
         elif part == "panel":
-            why = (
-                "is open: its two ends do not meet"
-                if names == ["open"]
-                else "cannot be used: it crosses itself or leaves hardly any panel"
-            )
+            why = {
+                "open": "is open: its two ends do not meet",
+                "front": "is drawn in the front view, and only lines in the side or top view can "
+                "become a part so far",
+                "rear": "is drawn in the rear view, and only lines in the side or top view can "
+                "become a part so far",
+            }.get(names[0], "cannot be used: it crosses itself or leaves hardly any panel")
+            settle = {
+                "open": ". Draw one closed line, or in the top view the left half from the centre "
+                "plane to the centre plane",
+                "front": ". A window inside it is cut into the body",
+                "rear": ". A window inside it is cut into the body",
+            }.get(names[0], ". Draw one closed line")
             text = f"The panel line {step} {why}. So no part is made from it, and the skin stays "
-            items.append(_item("panel_left_out", f"{text}closed there. Draw one closed line"))
+            items.append(_item("panel_left_out", f"{text}closed there{settle}"))
+        elif part == "outline":
+            text = (
+                "No outline is drawn in the top view, so nobody knows how nose and tail are "
+                "rounded and where the vehicle is narrower. A plain shape is used"
+            )
+            items.append(_item("missing", text, PLAN, "body"))
         elif part == "check":
             items.append(
                 _item("not_measured", f"Not measured: {step}. Needed: {', '.join(names)}", SIDE)
@@ -439,7 +465,7 @@ def _left_out(left: dict[str, list[str]]) -> list[Item]:
     return items
 
 
-def _conflict_item(conflict: Conflict) -> Item:
+def _conflict_item(conflict: Conflict, blueprint: Blueprint) -> Item:
     subject, field = conflict.subject, None
     for name, target in (
         ("length", "length_mm"),
@@ -456,7 +482,15 @@ def _conflict_item(conflict: Conflict) -> Item:
     ):
         if subject == name or subject.endswith(f"-{name}"):
             field = target
-    return _item("conflict", conflict.detail, field)
+    text = conflict.detail
+    section = re.fullmatch("section-(.+)-(side|plan)", subject)
+    if section and section[1] in blueprint.traced("section"):
+        better = better_station(blueprint, section[1])
+        if better is not None:
+            # Blueprints count from the front axle, the project from the middle of the axles.
+            x = better + (blueprint.size("wheelbase") or 0.0) / 2
+            text += f". Side and top view together fit this section best at x = {x:.0f} mm"
+    return _item("conflict", text, field)
 
 
 def _measured_items(blueprint: Blueprint) -> list[Item]:
@@ -562,7 +596,7 @@ def quick_check(blueprint: Blueprint, plan: bool = False) -> VehicleCheck:
     """What a build would lack. Only with `plan` are the assumptions complete."""
     basic = _basic_gaps(blueprint)
     missing = basic + _other_gaps(blueprint)
-    conflicts = [_conflict_item(c) for c in find_conflicts(blueprint)]
+    conflicts = [_conflict_item(c, blueprint) for c in find_conflicts(blueprint)]
     assumptions, left_out, buildable = _measured_items(blueprint), missing, not basic
     if buildable:
         # Planning takes well under a second. Without it a build could start that must fail.
@@ -573,7 +607,7 @@ def quick_check(blueprint: Blueprint, plan: bool = False) -> VehicleCheck:
             buildable = False
         else:
             buildable = "body" in made.recipes
-            conflicts = [_conflict_item(c) for c in find_conflicts(made.straight)]
+            conflicts = [_conflict_item(c, made.straight) for c in find_conflicts(made.straight)]
             left_out = _left_out(made.left_out())
             if plan:
                 assumptions += _assumption_items(made.record()["parts"])
@@ -708,7 +742,9 @@ def _describe(check: dict, blueprint: Blueprint, names=PARTS) -> dict:
     word = {"pass": "Good", "fail": "Failed", "not_measured": "Not measured"}[result]
     sentence = f"{word}: {text}"
     unit = "" if "overlap" in text or "control" in text else " mm"
-    if isinstance(check.get("measured"), int | float):
+    if check.get("measured") == -LOOK_MM and "distance to" in text:
+        sentence += f": the body has no skin within {LOOK_MM:.0f} mm of the drawn place"
+    elif isinstance(check.get("measured"), int | float):
         sentence += f" is {_number(check['measured'])}{unit}"
         for key, before in (("expected", "expected"), ("at_least", "at least")):
             if isinstance(check.get(key), int | float):
@@ -725,6 +761,12 @@ def _describe(check: dict, blueprint: Blueprint, names=PARTS) -> dict:
         if beside := check.get("places_beside_openings"):
             sentence += f", {beside} of them beside openings"
         sentence += ")"
+    at = check.get("at") or check.get("seam_at")
+    if at and result == "fail":
+        named = (f"{a} {_number(v)}" for a, v in zip("xyz", at, strict=True) if v is not None)
+        sentence += f", at {', '.join(named)}"
+    if result == "not_measured" and check.get("reason"):
+        sentence += f". {check['reason']}"
     field = None
     for view, target in (("side", SIDE), ("plan", PLAN)):
         if any(f" the {name} outline" in text for name in blueprint.traced("silhouette", view)):
@@ -786,7 +828,8 @@ def _report(blueprint: Blueprint, record: dict) -> dict:
         else:
             results = {c["result"] for c in own}
             gaps = [i for i in left_out if i.part == name]
-            result = "fail" if "fail" in results else "incomplete" if gaps else "pass"
+            result = "incomplete" if gaps or "not_measured" in results else "pass"
+            result = "fail" if "fail" in results else result
             message = " ".join(f"{i.sentence}." for i in gaps) or None
         parts.append(
             {
@@ -851,7 +894,7 @@ def _report(blueprint: Blueprint, record: dict) -> dict:
         "assumptions": [i.model_dump() for i in assumed],
         "changed": changed,
         "conflicts": [
-            _conflict_item(c).model_dump() | {"id": ident}
+            _conflict_item(c, blueprint).model_dump() | {"id": ident}
             for ident, c in conflict_ids([Conflict(**c) for c in record["conflicts"]])
         ],
         "concerns": record["concerns"],
