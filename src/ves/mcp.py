@@ -11,7 +11,7 @@ from mcp.server.fastmcp import FastMCP, Image
 from mcp.server.fastmcp.exceptions import ToolError
 from pydantic import ValidationError
 
-from ves import rule_job
+from ves import compare, rule_job
 from ves.assembly import Finding
 from ves.buildrules.rules import Rule
 from ves.capabilities import capabilities
@@ -262,6 +262,20 @@ def create_server(root: Path | None = None) -> FastMCP:
         """List a project's jobs, newest first, without their reports. get_job has the report."""
         found = jobs.list(UUID(project_id), limit)
         return [job.model_copy(update={"report": None}) for job in found]
+
+    @server.tool()
+    def compare_builds(before_job_id: str, after_job_id: str) -> compare.BuildChanges:
+        """What differs between two vehicle-build jobs of one project that succeeded.
+
+        Gives the changed sizes and outlines, parts lost or gained, each check and rule that
+        differs, and those that are open as before. A null before or after means there was none.
+        """
+        return compare.builds(jobs, UUID(before_job_id), UUID(after_job_id))
+
+    @server.tool()
+    def compare_revisions(project_id: str, before: int, after: int) -> compare.RevisionChanges:
+        """What differs in the design between two revisions: sizes, outlines and other parts."""
+        return compare.revisions(service, UUID(project_id), before, after)
 
     @server.tool()
     def cancel_job(job_id: str) -> Job:

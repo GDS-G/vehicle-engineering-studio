@@ -446,6 +446,8 @@ def test_real_local_mcp_stdio_uses_same_store(tmp_path):
                     "get_job",
                     "list_jobs",
                     "cancel_job",
+                    "compare_builds",
+                    "compare_revisions",
                     "list_concerns",
                     "list_kept_files",
                     "delete_old_kept_files",
