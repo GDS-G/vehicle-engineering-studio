@@ -1,0 +1,37 @@
+{
+  "task_id": "VES-0038",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "S5-1, high, already in main: S5 said met for two parts that overlap, because the kernel's cut gave nothing and no error. Now an empty or small answer counts only after a second look with lines 1 mm apart along X, Y and Z through the triangles of both parts; the solids confirm the place. If the looks contradict each other or an overlap 1 mm deep could hide, the pair is not checked. The result says how deep and wide an overlap can be without being seen. No contract change.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md",
+    "docs/vehicle-build-rules.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/buildrules",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Rule tests on Linux. On an invented car the door pushed by -4, -6, -9, -12 and +6 mm, where the kernel finds 0 mm3, is not met with 891 to 8,859 mm3; at +9 mm both looks agree (6,554 and 6,489 mm3); all parts in their right place are met."
+    }
+  ],
+  "risks": [
+    "Not repeated on the 47 real parts; about 5 s more for each pair that is not proven apart, on the invented car.",
+    "The same reading of an empty cut is in ves.generators.measure, outside this task.",
+    "Not run on Windows yet; CI does."
+  ],
+  "next_action": "Independent review with the six door positions, repeat on the real parts by the lead, CI, merge. Then the contract change.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "81a2b77a-352c-4d91-b22c-7f8ba34b0fa4",
+  "timestamp_utc": "2026-12-25T03:10:55.870768+00:00",
+  "branch": "claude/generators/ves-0038-build-rules",
+  "source_sha": "fd4d342f9df05ef4ede83faa47b90e27ae9e4246",
+  "base_sha": "6b97aa2d597e87db132da9e4eed1c5c92e2ca82e",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

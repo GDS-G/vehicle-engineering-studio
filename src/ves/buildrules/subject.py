@@ -6,6 +6,7 @@ millimetres. Every part lies where it belongs in the vehicle.
 
 from __future__ import annotations
 
+import itertools
 import math
 from pathlib import PurePosixPath
 from typing import Annotated, Literal
@@ -34,6 +35,14 @@ class SubjectPart(Contract):
         if path.suffix.lower() not in (*STEP_FILES, *BREP_FILES):
             raise ValueError("The file of a part is STEP (.step, .stp) or BREP (.brep, .brp)")
         return self
+
+
+class MissingPart(Contract):
+    """A part that was planned and is not in the build. No rule that needs it can be met."""
+
+    name: Slug
+    role: Slug
+    reason: Text  # Such as: its solid was invalid.
 
 
 class Opening(Contract):
@@ -131,26 +140,92 @@ class Ledge(Contract):
         return self
 
 
-Place = Annotated[Opening | Pillar | Seam | Edge | Slope | Ledge, Field(discriminator="kind")]
+Course = Annotated[list[Vec3], Field(min_length=2, max_length=2000)]  # Points, end to end.
+
+
+def check_course(points: list) -> None:
+    if any(math.dist(a, b) < 0.01 for a, b in itertools.pairwise(points)):
+        raise ValueError("Two points in a row lie at the same place")
+
+
+class Joint(Contract):
+    """Where two parts meet along a line, such as the rear body and the frame.
+
+    A `seam` is the whole edge of one part. A joint can end, and either part can go on beyond it.
+    """
+
+    kind: Literal["joint"] = "joint"
+    name: Slug
+    source: Text
+    parts: Annotated[list[Slug], Field(min_length=2, max_length=2)]
+    points: Course  # In the middle between the parts, or where they touch.
+
+    @model_validator(mode="after")
+    def check_joint(self):
+        if self.parts[0] == self.parts[1]:
+            raise ValueError("A joint needs two different parts")
+        check_course(self.points)
+        return self
+
+
+class Line(Contract):
+    """A crease or a ridge on the visible side of a part."""
+
+    kind: Literal["line"] = "line"
+    name: Slug
+    source: Text
+    part: Slug
+    form: Literal["crease", "ridge"]  # A ridge has a crest and two sides.
+    points: Course  # On the skin, along the middle of the crease or the crest of the ridge.
+    outward: Vec3  # Roughly out of the metal, on the side from which one sees the line.
+
+    @model_validator(mode="after")
+    def check_line(self):
+        if math.hypot(*self.outward) < 1e-6:
+            raise ValueError("outward needs a direction")
+        check_course(self.points)
+        return self
+
+
+Place = Annotated[
+    Opening | Pillar | Seam | Edge | Slope | Ledge | Joint | Line, Field(discriminator="kind")
+]
+
+
+class LeftOut(Contract):
+    """A place that the build has and that could not be stated. No rule looks there."""
+
+    kind: Literal["opening", "pillar", "seam", "edge", "slope", "ledge", "joint", "line"]
+    name: Slug
+    parts: Annotated[list[Slug], Field(max_length=32)] = []  # As in the place, if known.
+    reason: Text  # In words for a person who does not know the program.
 
 
 class Subject(Contract):
     schema_version: Literal["ves.buildrules.subject.v1"] = "ves.buildrules.subject.v1"
     vehicle: Slug
-    parts: Annotated[list[SubjectPart], Field(min_length=1, max_length=500)]
+    parts: Annotated[list[SubjectPart], Field(max_length=500)]
+    # Every planned part is in one of the two lists. Left out of both, nobody would notice it.
+    missing: Annotated[list[MissingPart], Field(max_length=500)] = []
     places: Annotated[list[Place], Field(max_length=200)] = []
+    left_out: Annotated[list[LeftOut], Field(max_length=200)] = []
 
     @model_validator(mode="after")
     def check_names(self):
-        for items in (self.parts, self.places):
+        planned = [*self.parts, *self.missing]
+        if not planned:
+            raise ValueError("A build has at least one planned part")
+        places = [*self.places, *self.left_out]
+        for items in (planned, places):
             names = [item.name for item in items]
             if len(set(names)) != len(names):
                 raise ValueError("Each part and each place needs its own name")
-        known = {part.name for part in self.parts}
-        doors = {p.name for p in self.parts if p.role == "door" or p.role.endswith("-door")}
-        for place in self.places:
+        known = {part.name for part in planned}
+        doors = {p.name for p in planned if p.role == "door" or p.role.endswith("-door")}
+        for place in places:
             if place.kind == "pillar" and (wrong := doors & set(place.parts)):
                 raise ValueError(f"{place.name} is closed without its door: {sorted(wrong)[0]}")
-            if missing := set(getattr(place, "parts", ())) - known:
+            own = {place.part} if isinstance(place, Line) else set(getattr(place, "parts", ()))
+            if missing := own - known:
                 raise ValueError(f"{place.name} names an unknown part: {sorted(missing)[0]}")
         return self
