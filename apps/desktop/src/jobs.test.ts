@@ -37,10 +37,16 @@ test('only a job stopped by its time limit is offered a longer one, up to an hou
 describe('the report of a build', () => {
   it('names the rules that a build did not follow', () => {
     const given = [{ rule_id: 'B8', version: 1, reason: 'No ribs yet' }, { rule_id: 'B9' }, { reason: 'No rule' }, null];
-    expect(readReport({ rules_not_followed: given }).notFollowed).toEqual([{ rule: 'B8', reason: 'No ribs yet' }, { rule: 'B9', reason: null }]);
-    expect(readReport({}).notFollowed).toEqual([]);
-    expect(readReport({ rules_unreadable: ['L3'] }).unreadRules).toBe(1);
-    expect(readReport({ rules_used: [{ rule_id: 'S1', version: 2 }, {}] }).used).toEqual(['S1']);
+    const read = (report: object) => readReport(report).rules;
+    expect(read({ rules_used: [{ rule_id: 'S1', version: 2 }, {}], rules_not_followed: given, rules_unreadable: ['L3'], rules_not_listed: 4 })).toEqual({
+      used: ['S1'],
+      notFollowed: [{ rule: 'B8', reason: 'No ribs yet' }, { rule: 'B9', reason: null }],
+      damaged: 1,
+      notShown: 7,
+    });
+    // An older build says nothing about rules. That is not the same as having followed none.
+    expect(read({})).toEqual({ used: null, notFollowed: null, damaged: 0, notShown: 0 });
+    expect(read({ rules_used: [], rules_not_followed: [] })).toEqual({ used: [], notFollowed: [], damaged: 0, notShown: 0 });
   });
   const job = (checks?: string, names: string[] = []) =>
     ({ checks, artifacts: names.map((name) => ({ name })) }) as unknown as JobData;
