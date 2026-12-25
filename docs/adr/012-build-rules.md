@@ -21,6 +21,8 @@ version unnoticed. Somebody who replaces the digest as well gets past the test; 
 | `text`, `check_text` | As on the page |
 | `decided_by` | `owner` or `team`. No names |
 | `state` | `active`, `proposed`, `withdrawn` or `replaced` with `replaced_by` |
+| `vehicle` | The ID of the only vehicle the rule is for, or null: every vehicle. Only for rules of the data folder |
+| `replaces` | The public rule, with the version that the person has read, that this one counts instead of |
 | `parts` | Roles of the parts it is about, such as `body`, `front-door`, `trunk-lid`. Empty: all |
 | `check` | A kind from the list below with its limits, or null: a person looks |
 | `limits_basis` | `decided` or `proposed`. A proposed limit is shown as such in every result |
@@ -31,8 +33,15 @@ A check is a kind from a fixed list with numbers. A rule can never bring code, a
 
 A build is described by a `Subject`: its parts with role, STEP or BREP file and digest, and its named places. Every part
 lies where it belongs in the vehicle. A place says where to look, such as an outline in one view, with its source. The vehicle
-generator can fill in places from the blueprint. For parts that were made in another way a person or an AI states them.
+generator can fill in places from the blueprint. A part that was planned and is not in the build stands in `missing` with
+the reason. S6 is then `not_met`, and what needs the part is `not_checked`, so a car without a body passes nothing. A place that the build could not state stands in
+`left_out` with the reason, and each rule that looks at such places is `not_checked` there. For parts that were made in another way a person or an AI states them.
 Without its place a rule is `not_checked`. Places are never guessed.
+
+The report says how many of the planned places were looked at, because "0 not met" also stands where nobody could measure.
+`places` names them as `measured`, `partly` (something there stayed open) and `not_measured`, for each rule that is about
+places and for the whole report. `open_places` has each one that is not measured in whole, with its parts and the reason. In the whole report a place counts as measured only if each rule that looks there could
+measure it, and a place at which no rule looks yet is not measured. Rules about parts or pairs of parts have no such count.
 
 | Rule | Kind | Measured | Needs |
 | --- | --- | --- | --- |
@@ -113,6 +122,15 @@ A person's correction becomes a rule in the data folder, never in the repository
 checkout. What an AI adds is `proposed` until a person confirms it. A proposed rule is checked and shown as proposed.
 A person can withdraw a rule of the data folder. It is then no longer checked or shown, and its number is not used again.
 A rule keeps its kind of check; another kind is another rule.
+
+A confirmed rule of the data folder can count instead of a public one, for its `parts` or for all. `counting` decides which
+rule counts for a part, for the check and for the build: a rule for this vehicle, then a rule of the data folder for all,
+then the public one, and on each level one with `parts` first. It never chooses between two confirmed rules of the same level
+and the same parts; confirming the second is refused. The new rule has the same kind of check, so none is switched off. Checks that
+look at several parts together (S5, B6, B7) are replaced for all parts only, or the pairs between two groups would be left out.
+A public rule that is replaced for everything in a build has no result; the other one says what it replaces. After a withdrawal it
+counts again. An accepted deviation is a fault that a person lets pass and no value to build to.
+
 To publish one, the owner of the page adds it there with a public ID, and the local rule becomes `replaced`.
 
 ## Left to VES_Job_Engine
