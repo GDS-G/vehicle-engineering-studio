@@ -823,7 +823,8 @@
         "codex.md",
         "CLAUDE.md",
         "pyproject.toml",
-        "uv.lock"
+        "uv.lock",
+        "docs/adr/013-shape-guide.md"
       ],
       "protected_paths": [],
       "next_action": "Keep shared documents and the register current, then merge to main."
