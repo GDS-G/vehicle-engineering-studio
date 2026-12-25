@@ -1,0 +1,48 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Follow-up of PR #216. Deletions have their own room in the record of AI access, so reads cannot push them out (R216-1). A stored part file that is gone or damaged no longer stops the check of a build (R216-2). Leftover job files are deleted only after the entry is written. A check shows its steps.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md",
+    "docs/adr/011-kept-drawings.md",
+    "docs/runbooks/operators.md"
+  ],
+  "changed_interfaces": [
+    "GET /v1/activity takes deletions=true",
+    "ves activity --deletions",
+    "The record keeps the last 10,000 reads and the last 10,000 deletions"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/test_rule_job.py tests/test_rule_store.py tests/test_adapters.py tests/test_drawings.py tests/test_backup.py tests/test_jobs.py tests/test_core.py tests/test_vehicle_job.py tests/buildrules",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux: 470 passed at b5871bd"
+    },
+    {
+      "command": "tools/check_contracts.py, and types:check and npm test in apps/desktop",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Contract files unchanged; 68 unit tests"
+    }
+  ],
+  "risks": [
+    "Not yet run on Windows or in full",
+    "The description of ActivityList in the contract file still speaks of 10,000 entries in all, until VES_CAD_Kernel hands the file back"
+  ],
+  "next_action": "Independent review and CI. Then the description of ActivityList when the contract files are back.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "36afd1f6-8793-4626-824f-a5a25b5de7d9",
+  "timestamp_utc": "2026-12-24T22:45:45.896839+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "b5871bd336405a9466965ba97d168958770fe29d",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

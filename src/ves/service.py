@@ -144,14 +144,21 @@ def stored_name(create_request: bytes) -> str | None:
 
 def record_activity(
     db, action: str, by: Asker, project_id: str | None, subject: str, size_bytes: int
-):
+) -> int:
     """Part of the caller's transaction. It names no file: names of deleted drawings must go."""
     fields = (now(), action, by, project_id, subject, size_bytes)
     last = db.execute(
         "INSERT INTO activity (at,action,by,project_id,subject,size_bytes) VALUES (?,?,?,?,?,?)",
         fields,
     ).lastrowid
-    db.execute("DELETE FROM activity WHERE id<=?", (last - ACTIVITIES,))
+    # Reads and deletions have their own room, so that no number of reads pushes a deletion out.
+    same = "(action IS 'drawing_read')=?"
+    db.execute(
+        f"""DELETE FROM activity WHERE {same} AND id<=(SELECT id FROM activity WHERE {same}
+            ORDER BY id DESC LIMIT 1 OFFSET ?)""",
+        (*[action == "drawing_read"] * 2, ACTIVITIES),
+    )
+    return last
 
 
 def page_size(limit: int) -> int:
@@ -565,16 +572,19 @@ class ProjectService:
             ).fetchall()
         return [RevisionSummary(revision=r, operation=o, created_at=t) for r, o, t in rows]
 
-    def activity(self, project_id: UUID | None = None, limit: int = 100) -> ActivityList:
-        """What AI clients read and what was deleted, newest first."""
+    def activity(
+        self, project_id: UUID | None = None, limit: int = 100, deletions: bool = False
+    ) -> ActivityList:
+        """What AI clients read and what was deleted, newest first, or only the deletions."""
         texts = ("a.at", "a.action", "a.by", "a.project_id", "a.subject", "d.name")
         with self._connect() as db:
             rows = db.execute(
                 f"""SELECT {",".join(f"CAST({t} AS BLOB)" for t in texts)},a.size_bytes
                     FROM activity a LEFT JOIN drawings d ON d.project_id=a.project_id
                     AND d.sha256=a.subject AND d.state='kept'
-                    WHERE ? IS NULL OR a.project_id=? ORDER BY a.id DESC LIMIT ?""",
-                (*[project_id and str(project_id)] * 2, page_size(limit)),
+                    WHERE (? IS NULL OR a.project_id=?)
+                    AND NOT (? AND a.action IS 'drawing_read') ORDER BY a.id DESC LIMIT ?""",
+                (*[project_id and str(project_id)] * 2, deletions, page_size(limit)),
             ).fetchall()
         entries, unreadable = [], 0
         for *row, size in rows:

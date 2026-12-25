@@ -114,6 +114,21 @@ class CreaseLineShape(Contract):
     follows_skin: bool
 
 
+class SheetShape(Contract):
+    """largest_error_mm is the most by which the height differs from the stated one, at the places
+    measured. The thicknesses are square to the sheet. smallest_radius_mm is the tightest bend of
+    the drawn side, None if it is flat, and its place is in the placement's plane.
+    """
+
+    step: str
+    largest_error_mm: NonNegative
+    thinnest_mm: Positive
+    thickest_mm: Positive
+    smallest_radius_mm: Positive | None
+    smallest_radius_at_mm: tuple[Finite, Finite] | None
+    grid_mm: Positive
+
+
 class CreaseRadius(Contract):
     """The sharpest radius found along a crease that a loft builds from `corner` segments.
 
@@ -152,6 +167,7 @@ class CadReport(Contract):
     creases: list[CreaseRadius] = Field(default_factory=list)
     beads: list[BeadShape] = Field(default_factory=list)
     crease_lines: list[CreaseLineShape] = Field(default_factory=list)
+    sheets: list[SheetShape] = Field(default_factory=list)
     # Steps that needed a second try.
     retries: list[BooleanRetry] = Field(default_factory=list)
     artifacts: Annotated[list[Artifact], Field(min_length=2, max_length=2)]

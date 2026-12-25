@@ -75,6 +75,11 @@ export function number(value: number, digits = 2): string {
   const text = value.toFixed(digits).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
   return text === '-0' ? '0' : text.replace('-', '−');
 }
+/** How much space a file takes. */
+export const fileSize = (bytes: number) => {
+  const [unit, per] = bytes >= 1e9 ? ['GB', 1e9] : bytes >= 1e6 ? ['MB', 1e6] : ['kB', 1e3];
+  return bytes > 0 && bytes < 100 ? 'less than 1 kB' : `${number(bytes / per, 1)} ${unit}`;
+};
 export const vector = (v: number[], digits = 2) => v.map((n) => number(n, digits)).join(', ');
 export const degrees = (radians: number) => `${number(MathUtils.radToDeg(radians))}°`;
 

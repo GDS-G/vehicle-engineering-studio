@@ -12,7 +12,9 @@ import {
   type FixedView,
   type Point,
 } from './drawing';
-import { number, parseMm } from './model';
+import type { Drawing as KeptDrawing } from './contracts.gen';
+import type { Kept } from './kept';
+import { fileSize, number, parseMm } from './model';
 
 export type DrawingTask = 'mark' | 'place' | 'outline' | null;
 type Props = {
@@ -25,6 +27,8 @@ type Props = {
   onLoad: (view: FixedView, file: File) => Promise<void>;
   onChange: (view: FixedView, drawing: Drawing) => void;
   onRemove: (view: FixedView) => void;
+  /** What the project keeps of the drawings. */
+  kept: Kept;
   children?: ReactNode;
 };
 const NAMES: Record<FixedView, string> = {
@@ -84,8 +88,32 @@ export function NumberField({
   );
 }
 
-export function DrawingPanel({ view, drawings, reading, task, onTask, onLoad, onChange, onRemove, children }: Props) {
+const READ_MS = 3000;
+
+export function DrawingPanel({ view, drawings, reading, task, onTask, onLoad, onChange, onRemove, kept, children }: Props) {
   const drawing = view && drawings[view];
+  // Another window may let an AI in, so what the panel says about it is read again while it is open.
+  const { reload, list } = kept;
+  const known = list !== null;
+  useEffect(() => {
+    if (!known) return;
+    let live = true;
+    let timer = 0;
+    const read = async () => {
+      window.clearTimeout(timer);
+      await reload().catch(() => {}); // The panel says it.
+      window.clearTimeout(timer); // Of another read that ended meanwhile.
+      if (live) timer = window.setTimeout(read, READ_MS);
+    };
+    const now = () => void read();
+    now();
+    window.addEventListener('focus', now);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', now);
+    };
+  }, [known, reload]);
   return (
     <aside className="drawing panel" aria-label="Drawing">
       <header>
@@ -93,7 +121,9 @@ export function DrawingPanel({ view, drawings, reading, task, onTask, onLoad, on
       </header>
       <div className="scroll">
         {view ? (
-          <Load key={view} view={view} name={drawing?.name} brief={task === 'outline'} onLoad={onLoad} onRemove={() => onRemove(view)} />
+          <Load key={view} view={view} name={drawing?.name} brief={task === 'outline'} onLoad={onLoad} onRemove={() => onRemove(view)}>
+            <KeepLine view={view} drawing={drawing ?? undefined} kept={kept} />
+          </Load>
         ) : (
           <div className="group">
             <p>Choose Front, Rear, Left, Right, Top or Under. Each view has its own drawing.</p>
@@ -117,12 +147,135 @@ export function DrawingPanel({ view, drawings, reading, task, onTask, onLoad, on
           )}
           {children}
         </fieldset>
+        {kept.list && task !== 'outline' && <KeptDrawings view={view} kept={kept} busy={reading} />}
         <p className="hint">
-          Drawings stay on this computer. The studio does not upload or save them, so load them again each
-          time you open the project.
+          {kept.lost
+            ? 'Whether an AI may see the drawings could not be read just now.'
+            : kept.list?.ai_may_see
+              ? 'Drawings leave this computer only when an AI reads them.'
+              : (kept.list || kept.none) && 'Drawings stay on this computer.'}
+          {(kept.none || kept.unsuitable) && ' This project does not keep them, so load them again each time you open it.'}
         </p>
       </div>
     </aside>
+  );
+}
+
+/** Whether the project keeps the drawing in this view, and what to do if not. */
+function KeepLine({ view, drawing, kept }: { view: FixedView; drawing?: Drawing; kept: Kept }) {
+  const state = kept.states[view];
+  if (!kept.list && !kept.lost) return null;
+  if (state?.step === 'busy') return <p className="hint" role="status">Keeping it with the project…</p>;
+  if (state?.step === 'changed') {
+    return (
+      <div className="notice" role="alert">
+        <p className="warn">Another window changed the drawing of this view in the project.</p>
+        <button onClick={() => void kept.takeSaved(view)}>Use the saved one</button>
+        {drawing && <button onClick={() => void kept.keep(view, drawing)}>Keep this one</button>}
+      </div>
+    );
+  }
+  if (state?.step === 'failed') {
+    return (
+      <div role="alert">
+        <p className="form-error">{state.why}</p>
+        {!state.final && (
+          <button onClick={() => void (drawing ? kept.keep(view, drawing) : kept.takeSaved(view))}>Try again</button>
+        )}
+      </div>
+    );
+  }
+  if (!kept.list) {
+    return (
+      <div role="alert">
+        <p className="form-error">The drawings that the project keeps could not be read. {kept.lost}</p>
+        <button onClick={() => void kept.start()}>Try again</button>
+      </div>
+    );
+  }
+  if (!drawing) return null;
+  if (kept.isKept(view)) return <p className="hint">Kept with the project, with its scale and position.</p>;
+  if (kept.unsuitable) return <p className="warn">Not kept. {kept.unsuitable}</p>;
+  return (
+    <>
+      <p className="hint">Only in this window. It is gone when you close the project.</p>
+      <button onClick={() => void kept.keep(view, drawing)}>Keep with project</button>
+    </>
+  );
+}
+
+/** Drawings of the project that lie in no view, and who may see the drawings. */
+function KeptDrawings({ view, kept, busy }: { view: FixedView | null; kept: Kept; busy: boolean }) {
+  const { drawings, ai_may_see, unreadable_drawings } = kept.list!;
+  const [asked, setAsked] = useState<string | null>(null);
+  const rest = drawings.filter((d) => !d.views.length);
+  if (!drawings.length && !unreadable_drawings && !ai_may_see) return null;
+  const uses = ({ outlines }: KeptDrawing) =>
+    outlines.some((o) => o.current)
+      ? `Used by ${outlines.filter((o) => o.current).map((o) => o.slug).join(', ')}.`
+      : outlines.length
+        ? `Used by ${outlines.map((o) => o.slug).join(', ')} in an earlier revision.`
+        : '';
+  return (
+    <section className="group" aria-label="Kept drawings">
+      {rest.length > 0 && (
+        <>
+          <h3>Kept, but in no view</h3>
+          <ul className="kept-drawings">
+            {rest.map((d) => (
+              <li key={d.sha256}>
+                <b>{d.name}</b>
+                <span className="muted">
+                  {fileSize(d.size_bytes)}. {uses(d)}
+                  {d.file !== 'ok' && ` Its file is ${d.file}.`}
+                </span>
+                {asked === d.sha256 ? (
+                  <div className="notice" role="group" aria-label={`Delete ${d.name}`}>
+                    <p className="warn">
+                      Delete {d.name}? The project cannot bring it back.
+                      {d.state === 'in_use' && !d.outlines.length && ' A revision cannot be read, so an outline there may use it.'}
+                      {d.outlines.length > 0 && ' The outlines stay, but nobody can compare them with it again.'}
+                    </p>
+                    <button
+                      onClick={() => {
+                        setAsked(null);
+                        void kept.discard(d, d.state === 'in_use');
+                      }}
+                    >
+                      Delete it
+                    </button>
+                    <button autoFocus onClick={() => setAsked(null)}>
+                      Keep
+                    </button>
+                  </div>
+                ) : (
+                  <span className="actions">
+                    {view && d.file === 'ok' && (
+                      <button disabled={busy} onClick={() => void kept.use(view, d)}>
+                        Use here<span className="sr"> {d.name}</span>
+                      </button>
+                    )}
+                    <button onClick={() => setAsked(d.sha256)}>
+                      Delete<span className="sr"> {d.name}</span>
+                    </button>
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {unreadable_drawings > 0 && (
+        <p className="warn">
+          {unreadable_drawings === 1 ? 'The record of 1 drawing' : `The records of ${unreadable_drawings} drawings`} cannot be read.
+        </p>
+      )}
+      <label className="check">
+        <input type="checkbox" checked={ai_may_see} onChange={(e) => void kept.share(e.target.checked)} />
+        AI may see the drawings of this project
+      </label>
+      <p className="hint">A picture that an AI reads goes to the company that runs that AI.</p>
+    </section>
   );
 }
 
@@ -132,12 +285,14 @@ function Load({
   brief,
   onLoad,
   onRemove,
+  children,
 }: {
   view: FixedView;
   name?: string;
   brief: boolean;
   onLoad: Props['onLoad'];
   onRemove: () => void;
+  children?: ReactNode;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState('');
@@ -152,6 +307,7 @@ function Load({
   return (
     <div className="group">
       {name && <p className="file">{name}</p>}
+      {children}
       {!brief && <p className="hint">{NOSE[view]}</p>}
       <input
         ref={input}

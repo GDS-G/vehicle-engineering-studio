@@ -1,0 +1,46 @@
+{
+  "task_id": "VES-0028",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "The edge image now has separate grey values for outlines, boundaries or steps, and creases, as VES-0027 asked, and the view JSON lists them. VES-0027 confirmed the ves.view.v1 format. Steps are found by checking whether neighbouring tangent planes meet, because the first test marked some plain folds as steps. Local only: the owner has not approved a push of this branch yet. Shared live record ID: VES-0028-Kickoff-20261223.",
+  "design_refs": [
+    "docs/runbooks/blender.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/mesh with Blender 4.5.9 and glTF Validator required",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "112 passed on Linux x64"
+    },
+    {
+      "command": "ruff check, ruff format --check",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": ".github/workflows/blender.yml on Windows and Linux",
+      "result": "not_run",
+      "exit_code": null
+    }
+  ],
+  "risks": [
+    "Not run on Windows yet",
+    "Tests outside tests/mesh last ran before this change, which does not touch their code",
+    "A full vehicle is not measured"
+  ],
+  "next_action": "Get the owner's approval to push, merge claude/mesh/parent, retest, open the pull request and read CI.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "2c8ca9fd-d793-4da0-badf-1554986f3efe",
+  "timestamp_utc": "2026-12-23T08:06:41.129704+00:00",
+  "branch": "claude/mesh/ves-0028-orthographic-renders",
+  "source_sha": "3d516c6922c54c1f4f7f2aacc2c7e7af963de797",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

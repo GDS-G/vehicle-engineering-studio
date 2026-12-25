@@ -19,7 +19,7 @@ from test_rule_store import TOKEN, folder, propose, seen, store, vehicle  # noqa
 from ves import rule_job
 from ves.api import create_app
 from ves.contracts import AcceptDeviation, Command, JobRequest
-from ves.jobs import JobRunner, JobService
+from ves.jobs import JobContext, JobRunner, JobService
 from ves.service import DomainError
 
 SHARED = "S5"  # Parts share no volume.
@@ -116,6 +116,29 @@ def test_a_check_reports_and_never_fails_the_build(store, boxes):  # noqa: F811
     assert first.value == pytest.approx(2 * 100 * 100, rel=0.01)
 
 
+def test_a_check_says_what_it_does(store, boxes, folder):  # noqa: F811
+    built, steps = Built(store, boxes), []
+
+    class Context(JobContext):
+        def progress(self, *step):
+            steps.append(step)
+
+    params = rule_job.BuildRulesParams(build_job_id=built.build)
+    with built.service._connect() as db:
+        given = rule_job.freeze(params, db, str(built.pid))
+    rule_job.check(
+        Context(
+            params=params,
+            output=folder / "output",
+            attempt=1,
+            artifact_root=built.service.artifacts.root,
+            timeout_s=60,
+            frozen=given,
+        )
+    )
+    assert steps == [("Reading the parts", 0, 2), ("Measuring the parts", 1, 2), ("Done", 2, 2)]
+
+
 def test_only_a_finished_build_with_its_parts_is_checked(store, boxes):  # noqa: F811
     built = Built(store, boxes)
     refused("not_found", built.submit, str(uuid4()))
@@ -150,6 +173,17 @@ def test_a_part_that_is_missing_or_changed_is_named(store, boxes):  # noqa: F811
         n.finding.reason for n in built.rule(job, "S6").findings if n.finding.parts == ["left"]
     }
     assert reasons == {"Its file cannot be read"}
+    for change in ("damaged", "gone"):
+        built = Built(store, boxes, name=change)
+        path = built.service.artifacts.root / hashlib.sha256(boxes["left.step"]).hexdigest()
+        path.chmod(0o600)
+        path.write_bytes(b"x") if change == "damaged" else path.unlink()
+        job = built.run()
+        assert job.status == "succeeded", job.error
+        sixth = {tuple(n.finding.parts): n.finding for n in built.rule(job, "S6").findings}
+        assert sixth["left",].reason == "Its file cannot be read"
+        assert sixth["right",].status == sixth["apart",].status == "met"
+        path.unlink(missing_ok=True)
     broken = Built(store, boxes, name="broken", parts=[]).run()
     assert (broken.status, broken.error.code) == ("failed", "invalid_input")
 

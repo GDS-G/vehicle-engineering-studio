@@ -1,0 +1,44 @@
+{
+  "task_id": "VES-0038",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Part 4 of the build rules: S5 proves with triangles that parts are apart before it asks the kernel, and the kernel uses all cores. S6 says how many faces are bad and shows the first. The log has the time for each pair. No new fields.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md",
+    "docs/vehicle-build-rules.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/buildrules",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "87 on Linux; with a step of the proof or the bad faces switched off, tests fail"
+    },
+    {
+      "command": "S5 on an invented car of 8 parts from the generator, before and after",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "as built 93.7 s, now 7.9 s; with parts pushed into the body 101.7 s, now 18.0 s; the same findings. 12,804 random pairs in two runs: no overlapping or touching pair called apart"
+    }
+  ],
+  "risks": [
+    "Not timed on the 47 real parts yet; the lead can do that.",
+    "Two parts with more than 1,000 faces each that touch all over still take minutes.",
+    "Not run on Windows yet; CI does.",
+    "A large overlap is not confirmed by a second method."
+  ],
+  "next_action": "Independent review, CI, merge by the lead. Then S2 with read_line of ves.cad (R210-6), then S7 and S8.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "ed5a2da8-caab-4ad9-81c3-e627dc8eb077",
+  "timestamp_utc": "2026-12-24T21:20:07.218169+00:00",
+  "branch": "claude/generators/ves-0038-build-rules",
+  "source_sha": "d1d25a45277769cb9dc42d8d5397a817781204df",
+  "base_sha": "6b97aa2d597e87db132da9e4eed1c5c92e2ca82e",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -1,0 +1,61 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Review finding G222-1 fixed: a corner that the drawing marks could get lost, and the cut edge then swung up to 5 mm out of a straight piece beside it. The generator now computes the curve that the kernel lays and ends it at a corner wherever it would leave the line. Tool ends are rounded before the distance is taken, so tools that end level are exactly level.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "Shape of the review finding, before and after",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "4.98 mm before, 0.12 mm after"
+    },
+    {
+      "command": "pytest -m 'not cad' tests/generators",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "383 passed"
+    },
+    {
+      "command": "pytest -m cad test_fair.py test_panels.py -k 'bar_and_lid or kernel'",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "2 passed"
+    },
+    {
+      "command": "Recipes of two invented cars, before and after",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "No number changes by more than 0.0001 mm"
+    }
+  ],
+  "risks": [
+    "The other 16 CAD tests were not repeated locally after the fix; CI runs them",
+    "Front doors still bend where their line meets the crease of the roof edge; the finding has no part in it"
+  ],
+  "next_action": "CI and second look by VES_Foundation_Review; then places as the next pull request.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "bf98eaa9-58c4-4a1e-93a0-c2825c79835e",
+  "timestamp_utc": "2026-12-24T23:46:39.068473+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "650c9b838251c4f281d97259881d4cb7b5dbc8b3",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/generators.md",
+    "src/ves/generators/fair.py",
+    "src/ves/generators/steps.py",
+    "tests/generators/test_fair.py",
+    "tests/generators/test_panels.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

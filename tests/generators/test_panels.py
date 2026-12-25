@@ -2,14 +2,16 @@
 
 import copy
 import importlib.util
+import itertools
 import math
 import random
 
 import pytest
 
+from ves.buildrules.subject import Subject
 from ves.cad.recipe import Recipe
 from ves.contracts import VehicleConcern
-from ves.generators import build, outlines, panels, vehicle
+from ves.generators import build, fair, outlines, panels, vehicle
 from ves.generators.blueprint import Blueprint
 from ves.generators.body_shape import PANEL_GAP_MM
 from ves.generators.concerns import concerns
@@ -184,13 +186,14 @@ def test_doors_drawn_a_little_apart_share_one_line(distance, car_with_doors):
     shared = [p for p in outlines._dense(front.ring) if p[0] < 0 and 260 < p[1] < 1260]
     assert len(shared) > 40
     for p in shared:
-        assert abs(outlines.clearance(p, rear.ring)) < 0.05
-        assert abs(p[0] + 1430 + distance / 2 - 1395) < 0.05  # In the middle of both.
+        assert abs(outlines.clearance(p, rear.ring)) < 0.25  # Between two points of a curve.
+        # In the middle of both, but bent gently to the upper corner of the front door instead of
+        # with a jog where the lower door ends.
+        assert abs(p[0] + 1430 + distance / 2 - 1395) < (0.05 if distance < 2 else distance / 2)
     # The corner of the lower door stays a corner: neither line cuts it off.
     [corner] = [p for p in rear.ring if 1280 < p[1] < 1300 and p[0] > -60]
-    assert corner[0] == pytest.approx(-1430 - distance / 2 + 1395, abs=0.05)
-    assert abs(outlines.clearance(corner, front.ring)) < 0.05
-    assert any(math.dist(corner, p) < 0.1 for p in front.ring) or not distance
+    assert corner[0] == pytest.approx(-1430 - distance / 2 + 1395, abs=0.05 + distance / 2)
+    assert abs(outlines.clearance(corner, front.ring)) < 0.25
     assert not made.body.narrow
     said = [a for a in made.inputs["body"].assumptions if a.name.endswith("_one_line")]
     assert [a.value for a in said] == ([pytest.approx(distance, abs=0.1)] if distance else [])
@@ -506,6 +509,11 @@ def test_car_with_doors_hood_and_trunk_lid_is_built(car_with_trunk_open, tmp_pat
     # Least and largest for each of the six panels, along its line and beside its corners.
     corners = [c for c in gaps if "in a corner" in c["sentence"]]
     assert len(corners) == 12 and len(gaps) == 24
+    subject = Subject.model_validate_json((tmp_path / "out/subject.json").read_text("utf-8"))
+    seams = {p.name: p for p in subject.places if p.kind == "seam"}
+    assert len(seams) == 6 and seams["seam-front-door-left"].skin.expected_count >= 1
+    assert seams["seam-front-door-left"].parts[:2] == ["front-door-left", "body"]
+    assert {p.kind for p in subject.places} == {"seam", "opening", "edge", "pillar"}
 
 
 @pytest.mark.cad
@@ -526,6 +534,72 @@ def test_doors_on_one_line_are_built_with_a_pillar(car_with_doors, tmp_path):
         else:
             assert check["measured"] > 7
     assert [c for c in made["checks"] if c["result"] != "pass"] == []
+
+
+def test_tools_from_above_end_at_different_heights(car_with_trunk_open):
+    """Tops that differ by a rounding error leave a wall that the kernel hangs on."""
+    made = planned(with_panels(car_with_trunk_open, "engine-bay", "trunk-bay"))
+    tops = [
+        s["placement"]["translation_mm"][2] + s["distance"]
+        for s in made.recipes["body"]["steps"]
+        if s["id"].startswith("opening-") and s["placement"]["rotation_xyzw"][3] == 1
+    ]
+    assert len(tops) > 1
+    assert min(b - a for a, b in itertools.pairwise(sorted(tops))) > 5
+
+
+def edge(profile):
+    """The edge that the kernel cuts along a profile, as points close together."""
+    if profile["kind"] == "polygon":
+        return outlines._dense([tuple(p) for p in profile["points"]])
+    at, found = profile["start"], []
+    for piece in profile["segments"]:
+        points = [at, *piece.get("through", []), piece["to"]]
+        found += [p for part in fair.curve(points) for p in part]
+        at = piece["to"]
+    return found
+
+
+def test_cut_edge_stays_beside_the_drawn_line_on_every_panel(car_with_trunk_open):
+    made = planned(with_panels(car_with_trunk_open))
+    moved = {a.name: a.value for a in made.inputs["body"].assumptions}
+    assert len(made.panels) == 6
+    for part, (seam, _) in made.panels.items():
+        line = made.placed.outlines[seam.name]
+        points = [tuple(p) for p in line.points]
+        marks = outlines.corners(points, closed=True) if line.corners is None else line.corners
+        drawn = [outlines.curve(points, True, list(marks))]
+        if seam.view == "plan":  # Only one half may be drawn, or both a little different.
+            drawn.append([(x, -y) for x, y in drawn[0]])
+        profile = next(s for s in made.recipes[part]["steps"] if s["id"] == "seam")["profile"]
+        turned = -1 if seam.view == "side" else 1  # Seen from the side, the sketch looks down.
+        off = [
+            min(fair.nearest((x, turned * y), line)[0] for line in drawn) for x, y in edge(profile)
+        ]
+        told = [
+            moved.get(f"opening-{seam.name}_evened", 0),
+            moved.get(f"{seam.name}_smoothed", 0.5),
+        ]
+        # Half the gap, the ways that the report states, and what a curve stands out by.
+        assert max(off) < PANEL_GAP_MM / 2 + sum(told) + 0.6, part
+
+
+def test_bar_and_opening_end_in_the_same_curve(open_car):
+    made = planned(open_car)
+    bar = next(s for s in made.recipes["rear-window-bar"]["steps"] if s["id"] == "seam")
+    bay = next(s for s in made.recipes["body"]["steps"] if s["id"] == "opening-rear-bay")
+
+    def curves(step):
+        at, found = step["profile"]["start"], []
+        for piece in step["profile"]["segments"]:
+            if piece["kind"] == "spline":
+                found.append([at, *piece["through"], piece["to"]])
+            at = piece["to"]
+        return found
+
+    assert len(curves(bar)) == 2
+    for curve in curves(bar):
+        assert curve in curves(bay) or curve[::-1] in curves(bay)
 
 
 @pytest.mark.cad

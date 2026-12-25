@@ -1,0 +1,345 @@
+// How vehicles are built: the public rules and those of this computer. A person decides about each proposal of an AI.
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { api, type ApiError } from './api';
+import type { BuildRules as Rules, Rule, RuleEntry } from './contracts.gen';
+import { number, parseMm, when } from './model';
+
+type Check = NonNullable<Rule['check']>;
+const CHECKS: Record<NonNullable<Check['kind']>, string> = {
+  falls_between: 'The panel falls all the way between two places',
+  ledge_width: 'Width of the ledge',
+  bends_one_way: 'The edge bends one way',
+  smooth_edge: 'The edge is smooth',
+  free_opening: 'The opening is free from above',
+  no_way_through: 'No way through from the side',
+  hidden_by: 'Pressed shapes are covered',
+  seam_width: 'Width of the gap',
+  no_shared_volume: 'Parts do not overlap',
+  valid_solid: 'Each part is one closed solid',
+};
+/** The numbers of a check, with a name and a unit. */
+const LIMITS: Record<string, [string, string]> = {
+  longest_mm: ['at most', 'mm long'],
+  flattest_degrees: ['at least', '° steep'],
+  widest_mm: ['at most', 'mm wide'],
+  dent_mm: ['no dent over', 'mm'],
+  kink_degrees: ['no kink over', '°'],
+  margin_mm: ['edge left out', 'mm'],
+  spacing_mm: ['one line every', 'mm'],
+  pressed_mm: ['counts from', 'mm'],
+  gap_mm: ['gap', 'mm'],
+  tolerance_mm: ['plus or minus', 'mm'],
+  noise_mm3: ['ignored up to', 'mm³'],
+};
+const limitsOf = (check: Check) =>
+  Object.entries(check).filter((entry): entry is [string, number] => entry[0] in LIMITS && typeof entry[1] === 'number');
+const inWords = (check: Check) =>
+  [CHECKS[check.kind!] ?? check.kind, ...limitsOf(check).map(([name, value]) => `${LIMITS[name][0]} ${number(value, 3)} ${LIMITS[name][1]}`.replace(' °', '°'))].join(', ');
+const PERSON = 'A person looks'; // What the studio says for a rule without a check of its own.
+
+/** Buttons rest for a moment when a list has moved, so that a click meant for one entry cannot decide about another. */
+export function useRest(): [boolean, () => void] {
+  const [resting, setResting] = useState(false);
+  const timer = useRef(0);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const rest = useCallback(() => {
+    clearTimeout(timer.current);
+    setResting(true);
+    timer.current = window.setTimeout(() => setResting(false), REST_MS);
+  }, []);
+  return [resting, rest];
+}
+const REST_MS = 700; // Longer than a double click.
+const versions = ({ rules }: Rules) => Object.fromEntries(rules.map(({ rule }) => [rule.rule_id, rule.version]));
+
+export function BuildRules() {
+  const [open, setOpen] = useState(false);
+  const opened = useRef(false);
+  const [list, setList] = useState<Rules | null>(null);
+  const [error, setError] = useState('');
+  const [told, setTold] = useState('');
+  const [sending, setSending] = useState(false);
+  const [resting, rest] = useRest();
+  const busy = sending || resting;
+  /** The version of each rule that the person has seen. Nobody decides about another one before they have read it. */
+  const [read, setRead] = useState<Record<string, number | undefined>>({});
+  const shown = useRef('');
+  /** The rule that is being changed as the person read it, or a new one. */
+  const [edited, setEdited] = useState<Rule | 'new' | null>(null);
+  const [asked, setAsked] = useState<Rule | null>(null);
+  const latest = useRef(0);
+  /** The same request keeps its key until it is answered, so a retry cannot act twice. */
+  const keys = useRef(new Map<string, string>());
+
+  const load = useCallback(async () => {
+    const request = ++latest.current;
+    try {
+      const next = await api.buildRules();
+      if (request === latest.current) {
+        const content = JSON.stringify(next);
+        if (content !== shown.current) {
+          shown.current = content;
+          setList(next);
+          rest();
+        }
+        if (!opened.current) setRead(versions(next));
+        setError('');
+      }
+    } catch (e) {
+      // An older service has no rules.
+      if (request === latest.current && (e as ApiError).status !== 404) setError(`The build rules could not be loaded. ${(e as ApiError).message}`);
+    }
+  }, [rest]);
+  useEffect(() => {
+    void load();
+    const onFocus = () => void load();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      latest.current = -1;
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [load]);
+
+  /** Returns whether it was saved. */
+  async function send(what: unknown, act: (key: string) => Promise<Rule>, done: (rule: Rule) => string): Promise<boolean> {
+    const content = JSON.stringify(what);
+    const key = keys.current.get(content) ?? crypto.randomUUID();
+    keys.current.set(content, key);
+    setSending(true);
+    setTold('');
+    let wrong = '';
+    try {
+      const rule = await act(key);
+      setRead((now) => ({ ...now, [rule.rule_id]: rule.version }));
+      setTold(done(rule));
+      keys.current.delete(content);
+    } catch (e) {
+      const { status, code, message } = e as ApiError;
+      if (status !== 0) keys.current.delete(content);
+      wrong =
+        status === 0
+          ? `No answer arrived. ${message} Try the same again. It cannot be saved twice.`
+          : code === 'stale_version'
+            ? 'This rule has changed meanwhile. Read it again, then decide.'
+            : `Nothing was saved. ${message}`;
+    }
+    await load();
+    setError(wrong);
+    rest(); // A message can move the list too.
+    setSending(false);
+    return !wrong;
+  }
+  const settle = async ({ rule_id, version = 1 }: Rule, how: 'confirm' | 'withdraw', done: string) => {
+    if (await send([rule_id, how, version], (key) => api.settleRule(rule_id, how, version, key), () => done)) setAsked(null);
+  };
+  async function save(next: Written) {
+    const old = edited;
+    if (!old) return;
+    const fields = { check: null, ...next, parts: old === 'new' ? [] : old.parts };
+    const saved = await (old === 'new'
+      ? send(['new', fields], (idempotency_key) => api.addRule({ ...fields, idempotency_key }), (rule) => `Added rule ${rule.rule_id}.`)
+      : send(
+          [old.rule_id, old.version, fields],
+          (idempotency_key) => api.changeRule(old.rule_id, { ...fields, expected_version: old.version ?? 1, idempotency_key }),
+          (rule) => `Saved rule ${rule.rule_id}, version ${rule.version}.`,
+        ));
+    if (saved) setEdited(null);
+  }
+
+  if (!list) return error ? <p className="form-error" role="alert">{error}</p> : null;
+  const waiting = list.rules.filter(({ rule }) => rule.state === 'proposed');
+  const row = ({ rule, local, recorded_at }: RuleEntry) => {
+    const proposed = rule.state === 'proposed';
+    const changing = edited !== null && edited !== 'new' && edited.rule_id === rule.rule_id;
+    const unread = local && read[rule.rule_id] !== rule.version;
+    const haveRead = () => setRead((now) => ({ ...now, [rule.rule_id]: rule.version }));
+    return (
+      <li key={rule.rule_id}>
+        <b>{rule.rule_id}</b>
+        <div className={proposed ? 'proposed' : undefined}>
+          <span>{rule.text}</span>
+          {rule.check_text && <span className="muted">How to check: {rule.check_text}</span>}
+          <span className="muted">
+            {rule.check ? `The studio checks: ${inWords(rule.check)}.` : `Not checked by the studio: ${rule.unchecked}.`}
+            {rule.limits_basis === 'proposed' && ' The limits are only proposed.'}
+            {rule.parts && rule.parts.length > 0 && ` For: ${rule.parts.join(', ')}.`}
+          </span>
+          <span className="muted">
+            {rule.decided_by === 'owner' ? 'Decided by the owner' : 'Decided by the team'}
+            {local && `, kept on this computer, version ${rule.version}${recorded_at ? `, ${when(recorded_at)}` : ''}`}.
+          </span>
+        </div>
+        {local && !changing && !unread ? (
+          <span className="actions">
+            {proposed && (
+              <button className="primary" disabled={busy} onClick={() => void settle(rule, 'confirm', `Rule ${rule.rule_id} applies from now on.`)}>
+                Confirm<span className="sr"> rule {rule.rule_id}</span>
+              </button>
+            )}
+            <button disabled={busy || edited !== null} onClick={() => setEdited(rule)}>
+              Change<span className="sr"> rule {rule.rule_id}</span>
+            </button>
+            <button disabled={busy} onClick={() => setAsked(rule)}>
+              {proposed ? 'Reject' : 'Withdraw'}
+              <span className="sr"> rule {rule.rule_id}</span>
+            </button>
+          </span>
+        ) : (
+          <span />
+        )}
+        {unread && !changing && (
+          <div className="notice" role="group" aria-label={`Rule ${rule.rule_id} is new`}>
+            <p className="warn">{read[rule.rule_id] ? 'This rule has changed since you read it.' : 'This rule is new.'} Read it before you decide.</p>
+            <button disabled={busy} onClick={haveRead}>
+              I have read it<span className="sr">, rule {rule.rule_id}</span>
+            </button>
+          </div>
+        )}
+        {changing && edited.version !== rule.version && (
+          <div className="notice" role="alert">
+            <p className="warn">The rule above is newer than the one you started from. Read it before you save over it.</p>
+            <button
+              disabled={busy}
+              onClick={() => {
+                haveRead();
+                setEdited(rule);
+              }}
+            >
+              I have read it
+            </button>
+          </div>
+        )}
+        {changing && <RuleForm rule={edited} busy={busy || edited.version !== rule.version} onSave={save} onCancel={() => setEdited(null)} />}
+        {asked?.rule_id === rule.rule_id && asked.version === rule.version && !unread && (
+          <div className="notice" role="group" aria-label={`${proposed ? 'Reject' : 'Withdraw'} rule ${rule.rule_id}`}>
+            <p className="warn">
+              {proposed ? `Reject rule ${rule.rule_id}? It leaves this list and is not checked.` : `Withdraw rule ${rule.rule_id}? It is no longer checked or shown. Old reports keep it.`}
+            </p>
+            <button disabled={busy} onClick={() => void settle(asked, 'withdraw', `Rule ${rule.rule_id} is no longer in the list.`)}>
+              {proposed ? 'Reject it' : 'Withdraw it'}
+            </button>
+            <button autoFocus disabled={busy} onClick={() => setAsked(null)}>
+              Keep
+            </button>
+          </div>
+        )}
+      </li>
+    );
+  };
+  return (
+    <details
+      className="rules"
+      onToggle={(e) => {
+        opened.current = e.currentTarget.open;
+        setOpen(opened.current);
+      }}
+    >
+      <summary>
+        Build rules: {list.rules.length - waiting.length}
+        {waiting.length > 0 && <span className="badge">{waiting.length} to decide</span>}
+      </summary>
+      {open && (
+        <>
+          <p className="hint">
+            They say how a good vehicle is built. A check reports what does not meet them and never rejects a design. Rules that
+            you add stay on this computer and hold for all projects.
+          </p>
+          {error && <p className="form-error" role="alert">{error}</p>}
+          {told && <p role="status">{told}</p>}
+          {list.unreadable.length > 0 && <p className="warn">Cannot be read, and not used: {list.unreadable.join(', ')}.</p>}
+          {waiting.length > 0 && (
+            <section aria-label="Proposed rules">
+              <h3>Proposed by an AI</h3>
+              <p className="hint">A proposal is checked and marked as proposed. It becomes a rule only when you confirm it.</p>
+              <ul>{waiting.map(row)}</ul>
+            </section>
+          )}
+          <section aria-label="Rules">
+            <h3>Rules</h3>
+            {edited === 'new' ? (
+              <RuleForm busy={busy} onSave={save} onCancel={() => setEdited(null)} />
+            ) : (
+              <button disabled={busy || edited !== null} onClick={() => setEdited('new')}>
+                Add a rule
+              </button>
+            )}
+            <ul>{list.rules.filter(({ rule }) => rule.state !== 'proposed').map(row)}</ul>
+          </section>
+        </>
+      )}
+    </details>
+  );
+}
+
+type Written = Pick<Rule, 'text' | 'check_text' | 'decided_by' | 'check' | 'unchecked' | 'limits_basis'>;
+
+function RuleForm({ rule, busy, onSave, onCancel }: { rule?: Rule; busy: boolean; onSave: (next: Written) => Promise<void>; onCancel: () => void }) {
+  const [text, setText] = useState(rule?.text ?? '');
+  const [how, setHow] = useState(rule?.check_text ?? '');
+  const [by, setBy] = useState<Rule['decided_by']>(rule?.decided_by ?? 'owner');
+  const [limits, setLimits] = useState(() => (rule?.check ? limitsOf(rule.check).map(([name, value]) => [name, String(value)] as const) : []));
+  const [basis, setBasis] = useState(rule?.limits_basis ?? null);
+  const numbers = limits.map(([name, typed]) => [name, parseMm(typed)] as const);
+  const ready = text.trim() !== '' && numbers.every(([, value]) => value !== null && value > 0);
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    if (!ready || busy) return;
+    void onSave({
+      text: text.trim(),
+      check_text: how.trim() || null,
+      decided_by: by,
+      check: rule?.check ? ({ ...rule.check, ...Object.fromEntries(numbers) } as Check) : null,
+      unchecked: rule?.check ? null : (rule?.unchecked ?? PERSON),
+      limits_basis: basis,
+    });
+  }
+  return (
+    <form onSubmit={submit} aria-label={rule ? `Change rule ${rule.rule_id}` : 'New rule'}>
+      <label>
+        Rule
+        <textarea rows={2} autoFocus aria-label="Rule" value={text} onChange={(e) => setText(e.target.value)} />
+      </label>
+      <label>
+        How to check it
+        <input value={how} autoComplete="off" onChange={(e) => setHow(e.target.value)} />
+      </label>
+      {limits.map(([name, typed], i) => (
+        <label key={name}>
+          Limit: {LIMITS[name][0]} ({LIMITS[name][1]})
+          <input
+            inputMode="decimal"
+            autoComplete="off"
+            value={typed}
+            aria-invalid={!(numbers[i][1] !== null && numbers[i][1]! > 0)}
+            onChange={(e) => setLimits(limits.map((each, j) => (j === i ? [name, e.target.value] : each)))}
+          />
+        </label>
+      ))}
+      {basis && (
+        <label>
+          These limits are
+          <select value={basis} onChange={(e) => setBasis(e.target.value as typeof basis)}>
+            <option value="decided">decided</option>
+            <option value="proposed">only proposed</option>
+          </select>
+        </label>
+      )}
+      <label>
+        Decided by
+        <select value={by} onChange={(e) => setBy(e.target.value as typeof by)}>
+          <option value="owner">the owner</option>
+          <option value="team">the team</option>
+        </select>
+      </label>
+      {!rule?.check && <p className="hint">The studio does not measure this rule. Reports list it for a person to look at.</p>}
+      <div className="field-row">
+        <button className="primary" disabled={!ready || busy}>
+          {rule ? 'Save change' : 'Save rule'}
+        </button>
+        <button type="button" disabled={busy} onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}

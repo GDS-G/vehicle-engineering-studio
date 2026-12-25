@@ -79,15 +79,33 @@ input::placeholder { color: #6a7579; }
 .first p, .first ol { margin: 10px 0; }
 .first ol { padding-left: 20px; }
 .first li { margin: 6px 0; }
-.kept { margin-top: 28px; }
-.kept summary { cursor: pointer; font-weight: 600; }
-.kept .notice p { margin-bottom: 8px; }
-.kept > p, .kept > button, .kept > .notice { margin: 10px 0; }
-.kept ul { margin: 0; padding: 0; list-style: none; }
-.kept li { display: grid; grid-template-columns: 1fr auto auto; gap: 6px 14px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
-.kept li > div:first-child { display: grid; min-width: 0; overflow-wrap: anywhere; }
-.kept li .notice { grid-column: 1 / -1; }
-.kept .notice button + button { margin-left: 8px; }
+:is(.kept, .settings, .rules) { margin-top: 28px; }
+:is(.kept, .settings, .rules) summary { cursor: pointer; font-weight: 600; }
+:is(.kept, .settings, .rules) .notice p { margin-bottom: 8px; }
+:is(.kept, .settings, .rules) > p, :is(.kept, .settings, .rules) > button, :is(.kept, .settings, .rules) > .notice { margin: 10px 0; }
+:is(.kept, .settings, .rules) ul { margin: 0; padding: 0; list-style: none; }
+:is(.kept, .settings, .rules) li { display: grid; grid-template-columns: 1fr auto auto; gap: 6px 14px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+:is(.kept, .settings, .rules) li > div:first-child { display: grid; min-width: 0; overflow-wrap: anywhere; }
+:is(.kept, .settings, .rules) li .notice { grid-column: 1 / -1; }
+:is(.kept, .settings, .rules) .notice button + button { margin-left: 8px; }
+.rules li { grid-template-columns: 40px minmax(0, 1fr) auto; align-items: start; }
+.rules li > b { font-variant-numeric: tabular-nums; }
+.rules li > div:not(.notice) { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.rules li > form { grid-column: 2 / -1; }
+.rules .proposed { padding-left: 8px; border-left: 3px solid var(--select); }
+.rules h3 { margin: 18px 0 6px; }
+.browser .rules form { display: grid; gap: 8px; max-width: 620px; margin: 10px 0; }
+.browser .rules form label { margin: 0; }
+.rules textarea, .rules form input, .rules form select { display: block; width: 100%; margin-top: 4px; padding: 4px 8px; color: var(--ink); font: inherit; font-weight: 400; }
+.rules textarea { resize: vertical; }
+.settings fieldset { margin: 10px 0; padding: 0; border: 0; }
+.settings legend { padding: 0; font-weight: 600; }
+.settings .check { align-items: flex-start; margin-top: 8px; }
+.settings .check .hint { display: block; }
+.settings fieldset > .hint, .settings section p { margin: 8px 0; }
+.settings .record { max-height: 260px; overflow: auto; }
+.settings h3 { margin: 18px 0 6px; }
+.settings dl { grid-template-columns: 150px minmax(0, 1fr); }
 .browser td, .browser th { padding: 7px 10px; }
 
 table.grid { width: 100%; border-collapse: collapse; }
@@ -157,9 +175,8 @@ table.grid { width: 100%; border-collapse: collapse; }
 .hover { position: absolute; top: 8px; left: 10px; padding: 1px 7px; background: #fffffff0; border-radius: 3px; pointer-events: none; }
 .legend { position: absolute; right: 10px; bottom: 8px; padding: 2px 8px; background: #ffffffe0; border-radius: 3px; pointer-events: none; }
 .measure { position: absolute; top: 10px; right: 10px; display: grid; gap: 4px; justify-items: start; padding: 10px 12px; background: #fff; border: 1px solid var(--line); border-radius: 4px; font-variant-numeric: tabular-nums; }
-.export { position: absolute; top: 34px; left: 10px; display: grid; gap: 4px; justify-items: start; max-width: 270px; padding: 8px 10px; background: #fff; border: 1px solid var(--line); border-radius: 4px; }
+.export { position: absolute; top: 34px; left: 10px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; max-width: calc(100% - 42px); padding: 6px 10px; background: #fff; border: 1px solid var(--line); border-radius: 4px; }
 .export b { padding: 1px 8px; font-size: 15px; background: var(--alert-wash); border: 1px solid #dcb873; border-radius: 3px; }
-.export button { margin-top: 4px; }
 .measure b { font-size: 18px; color: #a3123f; }
 .measure button { margin-top: 4px; }
 .drawing { width: 252px; flex: none; border-left: 1px solid var(--line); }
@@ -172,6 +189,10 @@ table.grid { width: 100%; border-collapse: collapse; }
 .drawing .slider input { width: 150px; }
 .drawing .scroll > .hint { padding: 10px 12px 12px; border-top: 1px solid var(--line); }
 .file { font-weight: 600; overflow-wrap: anywhere; }
+.kept-drawings .notice button + button { margin-left: 8px; }
+.drawing .group > .notice { display: grid; gap: 6px; justify-items: start; }
+.kept-drawings { display: grid; gap: 10px; width: 100%; margin: 0; padding: 0; list-style: none; }
+.kept-drawings li { display: grid; gap: 4px; overflow-wrap: anywhere; }
 .check { display: flex; align-items: center; gap: 7px; }
 .check input:not([type='range']) { width: 15px; height: 15px; margin: 0; accent-color: var(--select); }
 .pair { display: flex; align-items: center; gap: 8px; width: 100%; }
@@ -281,6 +302,16 @@ dt, dd { overflow-wrap: anywhere; }
 .build .preliminary { padding: 1px 8px; background: var(--alert-wash); border: 1px solid #dcb873; border-radius: 3px; }
 .build summary { cursor: pointer; }
 .build .concerns { display: grid; gap: 12px; }
+.build h5 { margin: 6px 0 2px; font-size: 13px; }
+.rule-report .build-more { gap: 4px; }
+.rule-report details { padding: 4px 0; border-top: 1px solid var(--line); }
+.rule-report .why { display: block; padding-left: 16px; color: var(--muted); }
+.findings li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 4px 0 4px 16px; }
+.findings form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; width: 100%; }
+.findings form label:first-child { flex: 1; min-width: 220px; }
+.findings form input { display: block; width: 100%; padding: 4px 8px; }
+.findings form select { display: block; }
+.findings form p { width: 100%; }
 .concerns li { display: flex; flex-wrap: wrap; gap: 8px 14px; padding-top: 8px; border-top: 1px solid #dfe4e4; }
 .concerns li > div:last-child { flex: 1 1 260px; }
 .concerns dl { display: block; margin: 4px 0; }
