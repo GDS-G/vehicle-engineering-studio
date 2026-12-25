@@ -14,6 +14,7 @@ from .near import surfaces_apart, triangles
 from .report import MOST_PARTS, NEAR_MM
 from .subject import STEP_FILES
 
+MOST_SHOWN = 20  # Wrong faces of one part, each as a finding of its own.
 BESIDE = 0.05  # Lines this far beside one that met nothing have to meet nothing either.
 LONGEST = 20_000  # Lines for one place. Beyond that they stand further apart, and it says so.
 FAR = 1e5
@@ -109,27 +110,32 @@ def valid_solid(parts: Parts, names: list[str], check: dict, places) -> list[dic
         shape = parts.shapes[name]
         solids = shape.solids()
         loose = len(shape.faces()) - sum(len(s.faces()) for s in solids)
-        why = at = None
+        why, spots = None, [None]
         if len(solids) != 1:
             why = f"It has {len(solids)} solids instead of one"
         elif loose:
             why = f"{loose} faces belong to no solid"
         elif not solids[0].is_valid:
-            why, at = "The kernel calls the solid invalid", None
+            why = "The kernel calls the solid invalid"
             if bad := bad_faces(solids[0]):
-                count = f"{len(bad)} of its {len(solids[0].faces())} faces"
-                why, at = f"{why}: {count} are wrong; the first is shown", bad[0]
+                why = f"{why}: {len(bad)} of its {len(solids[0].faces())} faces are wrong"
+                if len(bad) > MOST_SHOWN:
+                    why = f"{why}; {MOST_SHOWN} of them are shown"
+                spots = bad[:MOST_SHOWN]
         elif not all(shell.wrapped.Closed() for shell in solids[0].shells()):
             why = "The solid is not closed"
         elif solids[0].volume <= 0:
             why = "The solid is inside out"
-        found.append({"status": "not_met" if why else "met", "parts": [name], "reason": why})
-        found[-1]["at_mm"] = at
+        same = {"status": "not_met" if why else "met", "parts": [name], "reason": why}
+        found += [same | {"at_mm": at} for at in spots]
     return found
 
 
 def bad_faces(solid) -> list[tuple[float, float, float]]:
-    """A place on each face that the kernel calls wrong. None if only the whole is wrong."""
+    """A place on each face that the kernel calls wrong. None if only the whole is wrong.
+
+    The faces come in the order of the file, so the same part gives the same places each time.
+    """
     from OCP.BRepCheck import BRepCheck_Analyzer
 
     def on(face):
