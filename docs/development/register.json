@@ -1094,9 +1094,7 @@
         "src/ves/cad/worker.py",
         "tests/cad/test_cad_recipes.py",
         "tests/cad/test_cad_jobs.py",
-        "src/ves/cad/fit_kernel.py",
-        "contracts/foundation-v1.json",
-        "apps/desktop/src/contracts.gen.ts"
+        "src/ves/cad/fit_kernel.py"
       ],
       "protected_paths": [
         "uv.lock",
@@ -1748,7 +1746,11 @@
         "tests/test_drawings.py",
         "docs/adr/011-kept-drawings.md",
         "src/ves/rule_store.py",
-        "tests/test_rule_store.py"
+        "tests/test_rule_store.py",
+        "src/ves/pictures.py",
+        "src/ves/concern_store.py",
+        "tests/test_pictures.py",
+        "tests/test_concern_store.py"
       ],
       "protected_paths": [
         "uv.lock",
@@ -1827,12 +1829,13 @@
         "docs/vehicle-build-rules.md",
         "src/ves/buildrules/",
         "tests/buildrules/",
-        "docs/adr/012-build-rules.md"
+        "docs/adr/012-build-rules.md",
+        "contracts/foundation-v1.json",
+        "apps/desktop/src/contracts.gen.ts"
       ],
       "protected_paths": [
         "uv.lock",
         "pyproject.toml",
-        "contracts/",
         "src/ves/cad/",
         "src/ves/generators/",
         "src/ves/references/",
