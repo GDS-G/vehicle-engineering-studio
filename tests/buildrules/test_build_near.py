@@ -1,0 +1,256 @@
+"""The quick proof that two parts are apart, and the bad faces of a solid, on invented parts."""
+
+import importlib.util
+import random
+
+import pytest
+
+from ves.buildrules.kernel import Parts, _box, bad_faces, no_shared_volume, valid_solid
+from ves.buildrules.near import triangles
+
+pytestmark = [
+    pytest.mark.cad,
+    pytest.mark.skipif(
+        importlib.util.find_spec("build123d") is None, reason="Optional CAD extra absent"
+    ),
+]
+
+
+def parts(**shapes):
+    made = Parts([])
+    made.shapes = shapes
+    made.boxes = {name: _box(shape) for name, shape in shapes.items()}
+    return made
+
+
+def test_parts_are_apart_only_if_nothing_meets():
+    from build123d import Box, Cylinder, Pos, Rot, Sphere
+
+    plate = Box(200, 200, 10).solid()
+    tube = (Cylinder(50, 200) - Cylinder(40, 200)).solid()
+    pin = Rot(0, 0, 30) * Cylinder(38, 300).solid()
+    assert parts(a=plate, b=Pos(0, 0, 12) * plate).apart("a", "b")
+    assert parts(a=tube, b=pin).apart("a", "b")
+    for shift in (10, 9.95, 5, 0):  # Touching, a shallow overlap, a deep one, the same place.
+        assert not parts(a=plate, b=Pos(0, 0, shift) * plate).apart("a", "b")
+    assert not parts(a=tube, b=Cylinder(40.05, 300).solid()).apart("a", "b")
+    # A corner that only just enters the plate, far from the middle of any large triangle.
+    corner = Rot(45, 35.264, 0) * Box(60, 60, 60).solid()
+    high = 5 - corner.bounding_box().min.Z
+    for x in (13.7, 41.3, 77.1):
+        assert not parts(a=plate, b=Pos(x, 21.9, high - 1) * corner).apart("a", "b")
+        assert parts(a=plate, b=Pos(x, 21.9, high + 2) * corner).apart("a", "b")
+    # The surfaces never meet, but one lies in the metal of the other.
+    ball = Sphere(3).solid()
+    assert not parts(a=ball, b=plate).apart("a", "b")
+    assert not parts(a=plate, b=ball).apart("a", "b")
+    hollow = (Box(100, 100, 100) - Box(80, 80, 80)).solid()
+    assert parts(a=hollow, b=ball).apart("a", "b")
+
+
+def test_no_random_overlap_is_called_apart():
+    from build123d import Box, Cylinder, Pos, Rot, Torus
+
+    pick, seen = random.Random(3), {True: 0, False: 0}
+    for _ in range(80):
+        pair = []
+        for _ in range(2):
+            shape = pick.choice([Box(90, 40, 6), Cylinder(20, 80), Torus(50, 8)])
+            place = Pos(*(pick.uniform(-45, 45) for _ in range(3)))
+            pair.append((place * Rot(*(pick.uniform(0, 360) for _ in range(3))) * shape).solid())
+        said = parts(a=pair[0], b=pair[1]).apart("a", "b")
+        meets = pair[0].distance_to(pair[1]) < 1e-6
+        assert not (said and meets)
+        seen[meets] += 1
+    assert min(seen.values()) > 10
+
+
+def test_the_kernel_is_not_asked_about_parts_that_are_apart(monkeypatch):
+    from build123d import Box, Pos
+
+    def never(a, b):
+        raise AssertionError("asked")
+
+    monkeypatch.setattr("ves.buildrules.kernel.shared_pieces", never)
+    corner = (Box(100, 100, 100) - Pos(10, 10, 10) * Box(100, 100, 100)).solid()
+    made = parts(a=corner, b=(Pos(20, 20, 20) * Box(80, 80, 80)).solid())
+    before = made.boxes["a"]
+    (found,) = no_shared_volume(made, ["a", "b"], {"noise_mm3": 10}, [])
+    assert (found["status"], found["value"]) == ("met", 0)
+    assert "1 pairs lie close enough to share volume; 1 of them do not touch" in found["reason"]
+    assert _box(corner) == before  # The triangles do not stay on the part.
+
+
+def test_the_bad_faces_of_a_solid_are_counted_and_shown():
+    from build123d import Box, Shape
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakePolygon
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
+    from OCP.gp import gp_Pnt, gp_Vec
+
+    outline = BRepBuilderAPI_MakePolygon()
+    for x, y in ((0, 0), (100, 60), (100, 0), (0, 50)):  # Its lines cross.
+        outline.Add(gp_Pnt(x, y, 0))
+    outline.Close()
+    face = BRepBuilderAPI_MakeFace(outline.Wire(), True).Face()
+    crossed = Shape.cast(BRepPrimAPI_MakePrism(face, gp_Vec(0, 0, 10)).Shape()).solids()[0]
+    bad, good = valid_solid(parts(a=crossed, b=Box(9, 9, 9).solid()), ["a", "b"], {}, [])
+    assert bad["status"] == "not_met"
+    assert "2 of its 6 faces are wrong; the first is shown" in bad["reason"]
+    x, y, z = bad["at_mm"]  # On the crossed face itself, on its edge.
+    assert z == pytest.approx(0) and y == pytest.approx(0.6 * x)
+    assert good == {"status": "met", "parts": ["b"], "reason": None, "at_mm": None}
+    assert bad_faces(Box(9, 9, 9).solid()) == []
+
+
+def distance(point, tris):
+    """From a point to the nearest triangle. Not the way in which `near.py` measures."""
+    import numpy
+
+    best = numpy.inf
+    for a, b, c in tris:
+        # The nearest place in the plane, or on one of the sides.
+        shares = numpy.linalg.lstsq(numpy.stack([b - a, c - a], 1), point - a, rcond=None)[0]
+        if min(shares) >= 0 and sum(shares) <= 1:
+            best = min(best, numpy.linalg.norm(a + shares @ numpy.stack([b - a, c - a]) - point))
+        for p, q in ((a, b), (b, c), (c, a)):
+            share = numpy.clip((point - p) @ (q - p) / ((q - p) @ (q - p)), 0, 1)
+            best = min(best, numpy.linalg.norm(p + share * (q - p) - point))
+    return best
+
+
+def mesher_keeps(monkeypatch, real_mm):
+    """The kernel's mesher keeps only `real_mm`, while 0.001 is what it was asked for."""
+    from OCP import BRepMesh
+
+    real = BRepMesh.BRepMesh_IncrementalMesh
+    monkeypatch.setattr("ves.buildrules.near.DEFLECTION", 0.001)
+    monkeypatch.setattr(
+        BRepMesh, "BRepMesh_IncrementalMesh", lambda shape, _, *more: real(shape, real_mm, *more)
+    )
+
+
+@pytest.mark.parametrize("asked", [0.1, 1.5])
+def test_the_triangles_say_how_far_they_lie_off_a_free_surface(monkeypatch, asked):
+    import math
+
+    import numpy
+    from build123d import Face, Solid, Vector
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from scipy.spatial import cKDTree
+
+    mesher_keeps(monkeypatch, asked)
+    points = [
+        [
+            # The border is flat and straight, so only the face itself can show the distance.
+            Vector(90 * i, 60 * j, 50 * math.sin(math.pi * i / 4) * math.sin(math.pi * j / 4))
+            for j in range(9)
+        ]
+        for i in range(9)
+    ]
+    skin = Face.make_surface_from_array_of_points(points)
+    tris, off = triangles(Solid.thicken(skin, 5))
+    surface, pick = BRepAdaptor_Surface(skin.wrapped), random.Random(4)
+    tree = cKDTree(tris.mean(1))
+    worst = 0.0
+    for _ in range(100):
+        u = surface.FirstUParameter() + pick.random() * (
+            surface.LastUParameter() - surface.FirstUParameter()
+        )
+        v = surface.FirstVParameter() + pick.random() * (
+            surface.LastVParameter() - surface.FirstVParameter()
+        )
+        true = surface.Value(u, v)
+        true = numpy.array([true.X(), true.Y(), true.Z()])
+        # Many, because the nearest middle can belong to the other side of the thin sheet.
+        worst = max(worst, distance(true, tris[tree.query(true, 300)[1]]))
+    assert 0 < worst <= off.max()
+
+
+def test_the_measured_distance_counts_and_not_the_one_asked_for(monkeypatch):
+    from build123d import Pos, Sphere
+
+    mesher_keeps(monkeypatch, 3.0)
+    ball = Sphere(300).solid()
+    _, off = triangles(ball)
+    assert 1.5 < off.max() < 9
+    hollow = (Sphere(400) - Sphere(302)).solid()  # 2 mm apart, less than the triangles can tell.
+    assert not parts(a=ball, b=hollow).apart("a", "b")
+    assert parts(a=ball, b=Pos(0, 0, 630) * ball).apart("a", "b")
+
+
+def test_the_round_border_of_a_flat_face_counts_too(monkeypatch):
+    from build123d import Circle
+
+    mesher_keeps(monkeypatch, 1.0)
+    _, off = triangles(Circle(100).face())
+    assert 0.5 < off.max() < 3
+
+
+def uneven_skin(width, height, degree=3, at=159.0):
+    """A flat skin of 300 x 300 mm with one bump, between narrow pieces that a mesher misses."""
+    from build123d import Face
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+    from OCP.collections import Array1_double, Array1_int, Array2_gp_Pnt
+    from OCP.Geom import Geom_BSplineSurface
+    from OCP.gp import gp_Pnt
+
+    knots = [0, *(at + width * i for i in (-2, -1, 0, 1, 2)), 300]
+    full = [0] * degree + knots + [300] * degree
+    count = len(full) - degree - 1
+    places = [sum(full[i + 1 : i + degree + 1]) / degree for i in range(count)]
+    top = min(range(count), key=lambda i: abs(places[i] - at))
+    ends, times = Array1_double(1, 7), Array1_int(1, 7)
+    for i, knot in enumerate(knots):
+        ends.SetValue(i + 1, knot)
+        times.SetValue(i + 1, degree + 1 if i in (0, 6) else 1)
+    poles = Array2_gp_Pnt(1, count, 1, count)
+    for i in range(count):
+        for j in range(count):
+            z = height if i == j == top else 0
+            poles.SetValue(i + 1, j + 1, gp_Pnt(places[i], places[j], z))
+    surface = Geom_BSplineSurface(poles, ends, ends, times, times, degree, degree)
+    return Face(BRepBuilderAPI_MakeFace(surface, 1e-6).Face())
+
+
+@pytest.mark.parametrize("degree, width", [(3, 10), (3, 20), (3, 40), (5, 10), (5, 20)])
+def test_a_bump_that_the_mesher_does_not_see_is_not_missed(degree, width):
+    import numpy
+    from build123d import Box, Pos, Solid, Vector
+
+    skin = uneven_skin(width, 3, degree)
+    top = skin.bounding_box().max.Z
+    high = max(skin.position_at(i / 100, i / 100).Z for i in range(101))
+    assert 0.5 < high <= top + 1e-6
+    body = Solid.extrude(skin, Vector(0, 0, -20))
+    plate = (Pos(159, 159, 0.55 * high + 5) * Box(4 * width, 4 * width, 10)).solid()
+    assert (body & plate).solids()  # The bump reaches into the plate.
+    both = parts(a=body, b=plate)
+    assert not both.apart("a", "b")
+    assert parts(a=body, b=Pos(0, 0, 12) * plate).apart("a", "b")
+    tris, off = triangles(skin)
+    true = [skin.position_at(i / 60, i / 60) for i in range(61)]
+    assert max(distance(numpy.array(tuple(p)), tris) for p in true) <= off.max()
+
+
+def test_the_pole_of_a_ball_does_not_spoil_the_distance():
+    from build123d import Sphere
+
+    assert triangles(Sphere(300))[1].max() < 0.5
+
+
+def test_a_rough_face_does_not_loosen_the_others(monkeypatch):
+    from build123d import Box, Cylinder, Pos
+
+    mesher_keeps(monkeypatch, 3.0)
+    part = (Box(400, 400, 40) + Pos(0, 0, 60) * Cylinder(150, 80)).solid()
+    off = triangles(part)[1]
+    assert off.min() == 0.001 and off.max() > 1.5
+    assert parts(a=part, b=Pos(0, 0, -41) * Box(400, 400, 40)).apart("a", "b")
+
+
+def test_a_surface_of_an_unknown_kind_gives_no_quick_answer(monkeypatch):
+    from build123d import Pos, Sphere
+
+    monkeypatch.setattr("ves.buildrules.near._spans", lambda *_: None)
+    assert triangles(Sphere(20)) is None
+    assert not parts(a=Sphere(20), b=Pos(100, 0, 0) * Sphere(20)).apart("a", "b")

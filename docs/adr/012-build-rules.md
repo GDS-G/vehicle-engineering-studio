@@ -52,6 +52,12 @@ The same goes for each stretch of a seam that is too narrow or too wide, with it
 edge. A stretch that has grown by more than 50 mm is reported again. A stretch is known by its middle and
 its length, because its worst place can jump to the other end after a tiny change.
 
+S5 asks the kernel only about pairs that may meet. Before that, both surfaces are covered with triangles, and
+`near.py` looks for a proof that no two of them come near each other. How far the triangles lie off the surface is measured
+on each face, in every piece between its knots, because the mesher can miss a narrow bump. A surface whose pieces cannot
+be read gives no quick answer. The proof can fail for parts that are apart; then
+the kernel looks as before. The time for each pair is in the log of the check.
+
 An edge on a skin that curves bends in space even if it was cut straight. S2 therefore looks at each dent from up to 45
 degrees to both sides. If the edge is straight within the limit from one of them, the dent is `not_checked` with its value
 and its place. A dent that shows from every side is `not_met`. The limit stays as it is.

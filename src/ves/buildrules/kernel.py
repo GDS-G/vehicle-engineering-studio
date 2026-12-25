@@ -5,10 +5,12 @@ from __future__ import annotations
 import functools
 import itertools
 import math
+import time
 from pathlib import Path
 
 from ves.generators.measure import SLACK_MM, _box, _boxes_apart, work
 
+from .near import surfaces_apart, triangles
 from .report import MOST_PARTS, NEAR_MM
 from .subject import STEP_FILES
 
@@ -27,6 +29,7 @@ class Parts:
         self.finders: dict = {}
         self.insides: dict = {}
         self.seams: dict = {}
+        self.meshes: dict = {}
         for entry in entries:
             name = entry["name"]
             self.roles[name] = entry["role"]
@@ -70,6 +73,23 @@ class Parts:
                 return True
         return False
 
+    def apart(self, a: str, b: str) -> bool:
+        """Whether two parts certainly share nothing. False means that the kernel has to look."""
+        for name in (a, b):
+            if name not in self.meshes:
+                self.meshes[name] = triangles(self.shapes[name])
+        if self.meshes[a] is None or self.meshes[b] is None:
+            return False
+        if not surfaces_apart(self.meshes[a], self.meshes[b]):
+            return False
+        # Their surfaces never meet, so each solid lies wholly inside the other part or outside.
+        for one, other in ((a, b), (b, a)):
+            for solid in self.shapes[one].solids():
+                corners = solid.vertices()
+                if not corners or self.holds(other, tuple(corners[0])):
+                    return False
+        return True
+
 
 def first(items):
     return items[0]
@@ -89,25 +109,43 @@ def valid_solid(parts: Parts, names: list[str], check: dict, places) -> list[dic
         shape = parts.shapes[name]
         solids = shape.solids()
         loose = len(shape.faces()) - sum(len(s.faces()) for s in solids)
-        why = None
+        why = at = None
         if len(solids) != 1:
             why = f"It has {len(solids)} solids instead of one"
         elif loose:
             why = f"{loose} faces belong to no solid"
         elif not solids[0].is_valid:
-            why = "The kernel calls the solid invalid"
+            why, at = "The kernel calls the solid invalid", None
+            if bad := bad_faces(solids[0]):
+                count = f"{len(bad)} of its {len(solids[0].faces())} faces"
+                why, at = f"{why}: {count} are wrong; the first is shown", bad[0]
         elif not all(shell.wrapped.Closed() for shell in solids[0].shells()):
             why = "The solid is not closed"
         elif solids[0].volume <= 0:
             why = "The solid is inside out"
         found.append({"status": "not_met" if why else "met", "parts": [name], "reason": why})
+        found[-1]["at_mm"] = at
     return found
+
+
+def bad_faces(solid) -> list[tuple[float, float, float]]:
+    """A place on each face that the kernel calls wrong. None if only the whole is wrong."""
+    from OCP.BRepCheck import BRepCheck_Analyzer
+
+    def on(face):
+        try:
+            return tuple(face.edges()[0].position_at(0.5))
+        except Exception:  # So broken that not even its edge can be read.
+            return tuple(face.bounding_box().center())
+
+    looked = BRepCheck_Analyzer(solid.wrapped)
+    return [on(f) for f in solid.faces() if not looked.IsValid(f.wrapped)]
 
 
 def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> list[dict]:
     """One finding for each place where two parts share more than the limit."""
     found, most = unread(parts, names), 0.0
-    limit, compared = check["noise_mm3"], 0
+    limit, compared, apart = check["noise_mm3"], 0, 0
     solids = {}
     for name in (n for n in names if n in parts.shapes):
         own = parts.shapes[name].solids()
@@ -119,7 +157,12 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
     for a, b in itertools.combinations(solids, 2):
         if _boxes_apart(parts.boxes[a], parts.boxes[b]) > 0:
             continue
+        start = time.perf_counter()
         try:
+            if parts.apart(a, b):
+                apart += 1
+                print(f"{a} / {b}: apart, {time.perf_counter() - start:.1f} s", flush=True)
+                continue
             shared = [p for x in solids[a] for y in solids[b] for p in shared_pieces(x, y)]
         except Exception:
             reason = "The kernel could not intersect them"
@@ -127,6 +170,7 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
             continue
         compared += 1
         volume = sum(p[0] for p in shared)
+        print(f"{a} / {b}: {volume:.0f} mm3, {time.perf_counter() - start:.1f} s", flush=True)
         if volume <= limit:
             most = max(most, volume)
             continue
@@ -148,7 +192,8 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
             for value, at, reason in large
         ]
     if len(solids) > 1 or not found:
-        reason = f"{compared} pairs lie close enough to share volume; none of the others can"
+        reason = f"{compared + apart} pairs lie close enough to share volume; "
+        reason += f"{apart} of them do not touch"
         found.append(
             {"status": "met", "reason": reason, "value": most, "unit": "mm3", "limit": limit}
         )
@@ -170,6 +215,7 @@ def shared_pieces(a, b) -> list[tuple[float, tuple[float, float, float]]]:
             use(shapes)
         call.SetFuzzyValue(slack)
         call.SetNonDestructive(True)
+        call.SetRunParallel(True)
         call.Build()
         if not call.IsDone():
             raise RuntimeError("The kernel could not intersect the parts")
