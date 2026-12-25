@@ -1,24 +1,32 @@
 // Opens the installed app as a new user would: create a project, build one CAD part, close, open again,
 // and build the sample car.
 //   node scripts/package-smoke.mjs "<folder of the installed app>" <file name of the program>
+// With a third word it tests a new version over an older one, in the folder where the app keeps projects by itself:
+//   before   the older version makes a project with a changed size, a kept drawing and a build
+//   after    the new version still has all of it, and builds the project again
+//   removed  after uninstalling, the files are still there
 // The app must do this alone. The test hides what a developer has: the repository's own Python, the
 // settings that point to it, and every other Python on the path.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { processes, until, windowOf } from './window.mjs';
 
-const [folder, program] = process.argv.slice(2);
+const [folder, program, step] = process.argv.slice(2);
+assert.ok([undefined, 'before', 'after', 'removed'].includes(step), `${step} is a step`);
 const repo = path.resolve(import.meta.dirname, '../../..');
 const out = path.join(repo, 'Build/desktop-package');
 mkdirSync(out, { recursive: true });
 // Not in the repository: a vehicle build refuses to write into a Git checkout.
-const data = mkdtempSync(path.join(tmpdir(), 'ves data with spaces '));
+const own = process.platform === 'win32' ? process.env.APPDATA : (process.env.XDG_DATA_HOME ?? path.join(homedir(), '.local/share'));
+const data = step ? path.join(own, 'studio.ves.desktop', 'projects') : mkdtempSync(path.join(tmpdir(), 'ves data with spaces '));
 const application = path.join(path.resolve(folder), program);
-assert.ok(existsSync(application), `${application} exists`);
+assert.equal(existsSync(application), step !== 'removed', `${application} is there, or removed`);
 
 const env = { ...process.env, VES_DATA_DIR: data };
+if (step) delete env.VES_DATA_DIR;
 for (const name of Object.keys(env)) {
   if (/^(VES_(REPO|PYTHON|BLENDER_PATH|GLTF_VALIDATOR_PATH)|VIRTUAL_ENV|UV_.*|PYTHON.*)$/i.test(name)) delete env[name];
 }
@@ -27,12 +35,157 @@ if (process.platform === 'win32') Object.assign(env, { PYTHONHOME: 'C:\\nowhere'
 const venv = path.join(repo, '.venv');
 const hidden = `${venv}-hidden`;
 if (existsSync(venv)) renameSync(venv, hidden);
+const showAgain = () => existsSync(hidden) && renameSync(hidden, venv);
 
+/** What the older version left, for the steps after it. */
+const NOTES = path.join(out, 'before.json');
+/** The kept files with their SHA-256. The database is not among them, because a new version may write to it. */
+function files() {
+  if (!existsSync(data)) return {};
+  const found = readdirSync(data, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
+  const names = found.map((entry) => path.relative(data, path.join(entry.parentPath, entry.name)).replaceAll('\\', '/'));
+  const kept = names.filter((name) => /^(artifacts|drawings)\//.test(name)).sort();
+  return Object.fromEntries(kept.map((name) => [name, createHash('sha256').update(readFileSync(path.join(data, name))).digest('hex')]));
+}
+/** Fails if anything of `was` is gone or different. A new version may add something. */
+function stillThere(was, is, where = '') {
+  if (was === null || typeof was !== 'object') return assert.deepEqual(is, was, `${where} is as before`);
+  assert.ok(is !== null && typeof is === 'object', `${where} is there`);
+  if (Array.isArray(was)) assert.equal(is.length, was.length, `${where} has as many entries as before`);
+  for (const key of Object.keys(was)) stillThere(was[key], is[key], `${where}/${key}`);
+}
+/** Everything that the window can read about each project. */
+async function everything(window) {
+  const read = async (route) => {
+    const { status, body } = await window.script(
+      `return window.__TAURI_INTERNALS__.invoke('api_request', { method: 'GET', path: ${JSON.stringify(route)} });`,
+    );
+    assert.equal(status, 200, `${route}: ${body}`);
+    return JSON.parse(body);
+  };
+  const by = (list, id) => Object.fromEntries(list.map((each) => [each[id], each]));
+  const projects = await read('/v1/projects');
+  for (const project of projects) {
+    const at = `/v1/projects/${project.project_id}`;
+    project.revisions = by(await read(`${at}/revisions?limit=100`), 'revision');
+    for (const number of Object.keys(project.revisions)) {
+      project.revisions[number].snapshot = await read(`${at}/snapshot?revision=${number}`);
+    }
+    project.jobs = by(await read(`${at}/jobs`), 'job_id');
+    project.drawings = await read(`${at}/drawings`);
+  }
+  return { projects: by(projects, 'project_id'), settings: await read('/v1/settings') };
+}
+const bothStop = () => until('the app and its service to stop', () => !processes(application).length && !processes(data).length);
+const NAME = 'invented & größer.png';
+const CANCEL = `return document.body.innerText.includes('Cancel build');`;
+async function build(window) {
+  await window.click('//button[@role="tab"][.="Build"]');
+  await window.click('//button[starts-with(.,"Build revision")][not(@disabled)]');
+  const began = Date.now();
+  await until('the start of the build', () => window.script(CANCEL));
+  await until('the vehicle', async () => !(await window.script(CANCEL)), 1500);
+  assert.match(await window.text('//section[@aria-label="Build result"]'), /Built, and its checks passed/);
+  console.log(`Built the vehicle in ${Math.round((Date.now() - began) / 1000)} s.`);
+}
+async function drawingIsKept(window) {
+  await until('the kept drawing', async () => {
+    const panel = await window.text('//*[@aria-label="Drawing"]');
+    return panel.includes(NAME) && panel.includes('Kept with the project');
+  });
+}
+
+async function before(window, shot) {
+  assert.deepEqual(files(), {}, 'nothing was kept here before');
+  await window.click('//button[.="Open a sample car"]');
+  await until('the sample car', async () => (await window.text('//*[@data-testid="revision"]')) === 'Revision 8');
+  await window.click('//button[.="Edit sizes"]');
+  const width = '//input[@aria-label="Width in millimetres"]';
+  await window.press(width, 'End');
+  await window.type(width, '.5');
+  assert.equal(await window.value(width), '1810.5');
+  await window.click('//button[.="Save sizes"]');
+  await until('the new size', async () => (await window.text('//*[@data-testid="revision"]')) === 'Revision 9');
+
+  await window.click('//button[.="Left"]');
+  await window.click('//button[.="Drawing"]');
+  await until('the drawing panel', () => window.text('//button[.="Load drawing"]'));
+  await window.script(`
+    const canvas = document.createElement('canvas');
+    [canvas.width, canvas.height] = [400, 200];
+    canvas.getContext('2d').fillRect(100, 90, 200, 20);
+    const bytes = Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), (c) => c.charCodeAt(0));
+    const list = new DataTransfer();
+    list.items.add(new File([bytes], '${NAME}', { type: 'image/png' }));
+    const input = document.querySelector('input[type=file]');
+    input.files = list.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  `);
+  await drawingIsKept(window);
+  await window.click('//button[.="Turn 90° left"]');
+  const views = async () => Object.values((await everything(window)).projects)[0].drawings.views;
+  await until('the turned drawing to be saved', async () => (await views())[0]?.quarter_turns);
+  await build(window);
+  await shot('upgrade-before');
+
+  const state = await everything(window);
+  const [project] = Object.values(state.projects);
+  assert.equal(project.revisions[9].snapshot.vehicle_spec.width_mm, 1810.5);
+  assert.equal(Object.keys(project.jobs).length, 1);
+  await window.close();
+  await bothStop();
+  const kept = files();
+  assert.ok(Object.keys(kept).some((name) => name.startsWith('drawings/')) && Object.keys(kept).length > 2, 'files were kept');
+  writeFileSync(NOTES, JSON.stringify({ state, files: kept }));
+  console.log(`Left one project with 9 revisions, a build, a drawing and ${Object.keys(kept).length} files.`);
+}
+
+async function after(window, shot) {
+  const was = JSON.parse(readFileSync(NOTES, 'utf8'));
+  stillThere(was.state, await everything(window));
+  stillThere(was.files, files());
+  console.log('The new version reads everything as it was.');
+  await window.click('//button[.="Sample car"]');
+  await until('the old project', async () => (await window.text('//*[@data-testid="revision"]')) === 'Revision 9');
+  await window.click('//button[.="Left"]');
+  await window.click('//button[.="Drawing"]');
+  await drawingIsKept(window);
+  await window.click('//button[@role="tab"][.="Build"]');
+  assert.match(await window.text('//section[@aria-label="Build result"]'), /Built, and its checks passed/);
+  await shot('upgrade-after');
+  console.log('The window shows the old project, its drawing and its build.');
+
+  await build(window);
+  const state = await everything(window);
+  stillThere(was.state, state);
+  assert.equal(Object.keys(Object.values(state.projects)[0].jobs).length, 2, 'the new build stands beside the old one');
+  await shot('upgrade-built');
+  await window.close();
+  await bothStop();
+  const kept = files();
+  stillThere(was.files, kept);
+  writeFileSync(NOTES, JSON.stringify({ ...was, files: kept }));
+  console.log(`After a new build everything old is as it was. ${Object.keys(kept).length} files now.`);
+}
+
+if (step === 'removed') {
+  stillThere(JSON.parse(readFileSync(NOTES, 'utf8')).files, files());
+  assert.ok(existsSync(path.join(data, 'projects.sqlite')), 'the database is still there');
+  console.log(`The program is gone. The projects and all their files are still in ${data}.`);
+  showAgain();
+  process.exit();
+}
 const { start, stop } = windowOf(application, env);
 try {
   const began = Date.now();
   let window = await start();
   const shot = async (name) => writeFileSync(path.join(out, `${name}.png`), await window.screenshot());
+  if (step) {
+    await (step === 'before' ? before : after)(window, shot);
+    stop();
+    showAgain();
+    process.exit();
+  }
   await window.type('//*[@id="project-name"]', 'First project');
   await window.click('//button[.="Create project"]');
   await until('the new project', async () => (await window.text('//*[@data-testid="revision"]')) === 'Revision 0', 180);
@@ -109,6 +262,6 @@ try {
   }
 } finally {
   stop();
-  if (existsSync(hidden)) renameSync(hidden, venv);
+  showAgain();
 }
 process.exit(); // Playwright may still hold its connection to the closed window.
