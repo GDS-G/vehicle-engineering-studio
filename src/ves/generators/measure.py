@@ -13,6 +13,8 @@ import math
 import os
 import subprocess
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from ves.cad.report import CadError
@@ -22,6 +24,11 @@ SLACK_MM = 0.001  # Of the second look for an overlap.
 MESH_MM = 0.2  # Largest distance between the measuring mesh and the surface.
 MIRROR_POINTS = 200
 MEMORY_LIMIT_BYTES = 4 * 1024**3
+SHARE_LIMIT_BYTES = 2 * 1024**3  # A whole car takes about 0.5 GiB in each of four processes.
+PROCESSES = 4  # at most, for the readings of one vehicle
+SECONDS = {"line": 0.6, "wall": 0.13, "mirror": 3, "body": 6}  # for a place, a ray, a part, a pair
+WALLS_AT_ONCE = 50
+SHARED = ("seam_lines", "skins", "walls", "covers", "pairs")
 NEAR_MM = 50.0  # Parts further apart than this need no exact distance.
 Range = tuple[float, float]
 SHEET_PLACES = 200  # On each face of a panel, for the thickness of its sheet.
@@ -46,11 +53,114 @@ ENVIRONMENT = {
 
 
 def measure(request: dict, folder: Path, timeout_s: float) -> dict:
-    """folder must exist. The request names BREP files, cylinders, points and pairs."""
-    return run_worker("ves.generators.measure", "measure", request, folder, timeout_s)
+    """folder must exist. The request names BREP files, cylinders, points and pairs.
+
+    No reading depends on another one, so several processes share them. The result is the same.
+    """
+    shares = _shares(request, min(PROCESSES, _cores()))
+    found = run_shares("ves.generators.measure", "measure", shares, folder, timeout_s)
+    return _joined(request, found)
 
 
-def run_worker(module: str, name: str, request: dict, folder: Path, timeout_s: float) -> dict:
+def run_shares(
+    module: str, name: str, shares: list[dict], folder: Path, timeout_s: float
+) -> list[dict]:
+    """The answers of `run_worker` to several requests, in their order, some at the same time.
+
+    With more shares than processes the next one starts as soon as one is free. timeout_s is for
+    all of them together. After an error no other share starts, and the first error is raised.
+    """
+    count = max(1, min(PROCESSES, _cores(), len(shares)))
+    memory = MEMORY_LIMIT_BYTES if count == 1 else SHARE_LIMIT_BYTES
+    end, failed = time.monotonic() + timeout_s, []
+
+    def one(number: int) -> dict | None:
+        if failed:
+            return None
+        own, left = folder / f"{name}-{number + 1}", end - time.monotonic()
+        try:
+            if left <= 0:
+                raise CadError("timeout", f"The {name} step took over {timeout_s:g} s")
+            own.mkdir(exist_ok=True)
+            return run_worker(module, name, shares[number], own, left, memory)
+        except BaseException as error:
+            failed.append(error)
+            raise
+
+    with ThreadPoolExecutor(count) as pool:
+        waiting = [pool.submit(one, number) for number in range(len(shares))]
+    if failed:
+        raise failed[0]
+    return [answer.result() for answer in waiting]
+
+
+def _cores() -> int:
+    """Windows has no list of the cores that this process may use."""
+    own = getattr(os, "sched_getaffinity", None)
+    return len(own(0)) if own else os.cpu_count() or 1
+
+
+def _shares(request: dict, count: int) -> list[dict]:
+    """The request in up to `count` parts that take about as long as each other.
+
+    The weights are seconds on one core, roughly. Only the balance depends on them.
+    """
+    empty = {key: type(request[key])() for key in SHARED if key in request}
+    lines, near = request.get("seam_lines", {}), request.get("seams", {}).values()
+    pieces = [(SECONDS["mirror"], {"measured": [part]}) for part in request["parts"]]
+    for part, facing in request.get("skins", {}).items():
+        long = sum(seam["part"] == part for seam in near) * SECONDS["line"]
+        own = {"seam_lines": {part: lines[part]}} if part in lines else {}
+        pieces.append((1 + long if own else 1, {"skins": {part: facing}, **own}))
+    walls, covers = list(request["walls"].items()), request.get("covers", {})
+    for start in range(0, len(walls), WALLS_AT_ONCE):
+        some = dict(walls[start : start + WALLS_AT_ONCE])
+        own = {"walls": some, "covers": {n: p for n, p in covers.items() if n in some}}
+        pieces.append((len(some) * SECONDS["wall"], own))
+    for pair in request["pairs"]:
+        solid = sum(name in request["parts"] for name in pair) == 2
+        pieces.append((SECONDS["body"] if solid and "body" in pair else 1, {"pairs": [pair]}))
+
+    shares = [[0.0, {**request, **empty, "measured": []}] for _ in range(count)]
+    for key in ("points", "lines", "skin", "seen", "seams"):  # Quick ones, all in the first share.
+        for other in shares[1:]:
+            if key in request:
+                other[1][key] = {}
+    for weight, piece in sorted(pieces, key=lambda p: -p[0]):
+        least = min(shares, key=lambda share: share[0])
+        least[0] += weight
+        for key, more in piece.items():
+            old = least[1].get(key, type(more)())
+            least[1][key] = [*old, *more] if isinstance(more, list) else {**old, **more}
+    return [share for weight, share in shares if weight or share is shares[0][1]]
+
+
+def _joined(request: dict, found: list[dict]) -> dict:
+    """The results of all shares, in the order of the request."""
+    result = {}
+    for one in found:
+        for key, value in one.items():
+            result[key] = result.get(key, {}) | value if isinstance(value, dict) else value
+    order = {
+        "pairs": [f"{a}/{b}" for a, b in request["pairs"]],
+        "depths": request["walls"],
+        **{key: request.get(key, {}) for key in ("parts", "walls", "skins", "seam_lines")},
+    }
+    for key, names in order.items():
+        if lost := [n for n in names if n not in result.get(key, {})]:
+            raise CadError("worker_crashed", f"The measure step gave no {key} for {lost[0]}")
+        result[key] = {n: result[key][n] for n in names}
+    return result
+
+
+def run_worker(
+    module: str,
+    name: str,
+    request: dict,
+    folder: Path,
+    timeout_s: float,
+    memory_bytes: int = MEMORY_LIMIT_BYTES,
+) -> dict:
     """Runs a module on `{name}-request.json` and returns its `{name}-result.json`."""
     (folder / f"{name}-request.json").write_text(json.dumps(request, indent=1), "utf-8")
     log_path = folder / f"{name}.log"
@@ -60,7 +170,7 @@ def run_worker(module: str, name: str, request: dict, folder: Path, timeout_s: f
             cwd=folder,
             env={k: v for k, v in os.environ.items() if k.upper() in ENVIRONMENT},
             log=log,
-            memory_bytes=MEMORY_LIMIT_BYTES,
+            memory_bytes=memory_bytes,
         )
         with worker:
             try:
@@ -345,6 +455,7 @@ def _walls(shape, rays: dict) -> tuple[dict, dict]:
 
     finder = IntCurvesFace_ShapeIntersector()
     finder.Load(shape.wrapped, 1e-6)
+    solid = BRepClass3d_SolidClassifier(shape.wrapped)  # Its start takes longer than an answer.
     result, depths = {}, {}
     for name, (at, outward) in rays.items():
         finder.Perform(gp_Lin(gp_Pnt(*at), gp_Dir(*outward)), -WALL_REACH_MM, WALL_REACH_MM)
@@ -361,7 +472,7 @@ def _walls(shape, rays: dict) -> tuple[dict, dict]:
         inner = hits[-2] if len(hits) > 1 else -WALL_REACH_MM
         middle = (inner + hits[-1]) / 2
         behind = gp_Pnt(*(a + middle * o for a, o in zip(at, outward, strict=True)))
-        solid = BRepClass3d_SolidClassifier(shape.wrapped, behind, 1e-6)
+        solid.Perform(behind, 1e-6)
         result[name] = hits[-1] - inner if solid.State() == TopAbs_State.TopAbs_IN else 0.0
     return result, depths
 
@@ -588,6 +699,8 @@ def run(request: dict) -> dict:
             raise RuntimeError(f"{name} has {len(solids)} solids; expected 1")
         shapes[name] = solids[0]
         points = _mesh_points(solids[0])
+        if name not in request.get("measured", request["parts"]):
+            continue
         result["parts"][name] = {
             "minimum_mm": [min(p[i] for p in points) for i in range(3)],
             "maximum_mm": [max(p[i] for p in points) for i in range(3)],
