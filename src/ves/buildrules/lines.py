@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-from .near import _across, _halved
+from .near import _across, _halved, off_where_near
 
 STEP = 1.0  # Between two lines, in mm.
 WIDE = 3.0  # On an overlap at least so wide a line of one of the three directions falls, in mm.
@@ -38,20 +38,17 @@ class Shared(NamedTuple):
 
 
 def shared(one, two) -> Shared | None:
-    """Both as `covered` gives them. None if that takes too many triangles."""
+    """Both as `triangles` gives them. None if that takes too many triangles."""
     import numpy
 
     cut = _halved(*one, WIDEST), _halved(*two, WIDEST)
+    depth = off_where_near(one, two)
     if None in cut:
         return None
     (a, off_a), (b, off_b) = cut
     low = numpy.maximum(a.min((0, 1)), b.min((0, 1)))
     high = numpy.minimum(a.max((0, 1)), b.max((0, 1)))
-    # Only the triangles where both parts are can hide something.
-    depth = SHORTEST
-    for tris, off in ((a, off_a), (b, off_b)):
-        own = ((tris.max(1) >= low - 1) & (tris.min(1) <= high + 1)).all(1)
-        depth += float(off[own].max(initial=0.0))
+    depth += SHORTEST
     if (high <= low).any():
         empty = numpy.empty(0)
         return Shared(numpy.empty((0, 3)), empty, empty.astype(bool), [], depth, 0.0, 0.0)

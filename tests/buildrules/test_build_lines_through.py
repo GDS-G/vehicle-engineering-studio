@@ -11,7 +11,7 @@ import pytest
 from ves.buildrules import kernel
 from ves.buildrules.kernel import Parts, _box, no_shared_volume
 from ves.buildrules.lines import WIDE, shared
-from ves.buildrules.near import covered
+from ves.buildrules.near import triangles
 
 pytestmark = [
     pytest.mark.cad,
@@ -123,7 +123,7 @@ def test_a_strip_along_the_lines_has_the_right_volume():
     plate = Box(100, 100, 10)
     for wide in (3.05, 3.5, 3.95):
         for size in ((80, wide, 10), (wide, 80, 10)):
-            seen = shared(covered(plate), covered(Pos(0, 0, 9) * Box(*size)))
+            seen = shared(triangles(plate), triangles(Pos(0, 0, 9) * Box(*size)))
             assert sum(p[0] for p in seen.pieces) == pytest.approx(80 * wide, rel=0.04)
 
 
@@ -155,7 +155,7 @@ def test_a_shallow_overlap_at_the_stated_size_is_never_missed(blind):
         by = Pos(*(pick.uniform(-1, 1) for _ in range(3)))
         a = by * turn * Box(40, 40, 40)
         b = by * turn * (Pos(3, 2, 30 - depth) * Box(WIDE, WIDE, 20))
-        seen = shared(covered(a), covered(b))
+        seen = shared(triangles(a), triangles(b))
         assert seen.depth <= depth and len(seen.at)
         assert any(all(inside(p, at) for p in (a, b)) for at in seen.at.tolist())
 
@@ -177,14 +177,36 @@ def test_a_look_that_fails_or_disagrees_is_no_pass(blind, monkeypatch):
             "not_checked", "The kernel finds no overlap, but lines through both parts do"
         )  # fmt: skip
     with monkeypatch.context() as change:
-        change.setattr(kernel, "covered", lambda _: None)
+        change.setattr(kernel, "triangles", lambda _: None)
         assert said(touching)[0] == "not_checked"
     with monkeypatch.context() as change:
         change.setattr(kernel, "shared", lambda *_: 1 / 0)
         assert said(touching)[0] == "not_checked"
     with monkeypatch.context() as change:
-        rough = covered(a)[0], covered(a)[1] * 0 + 0.6
-        change.setattr(kernel, "covered", lambda shape: rough if shape is a else covered(shape))
+        rough = triangles(a)[0], triangles(a)[1] * 0 + 0.6
+        change.setattr(kernel, "triangles", lambda shape: rough if shape is a else triangles(shape))
         assert said(touching)[0] == "met"
         change.setattr(kernel, "UNSEEN_MM", 0.7)
         assert "too uneven" in said(touching)[1]
+
+
+def test_a_little_that_only_the_lines_find_is_met_with_its_volume(blind, monkeypatch):
+    from build123d import Box, Pos
+
+    monkeypatch.setattr(Parts, "holds", lambda *_: False)  # The solids say that it is not shared.
+    for deep, status in ((0.6, "met"), (1.6, "not_checked")):  # 5.4 and 14.4 mm3.
+        found = check(Box(50, 50, 50), Pos(35 - deep, 0, 0) * Box(20, 3, 3))[0]
+        assert found["status"] == status
+    assert check(Box(50, 50, 50), Pos(34.4, 0, 0) * Box(20, 3, 3))[0]["value"] > 3
+
+
+def test_an_error_is_named_in_the_log_and_the_result(monkeypatch, capsys):
+    from build123d import Box, Pos
+
+    def fails(*_):
+        raise MemoryError("no room")
+
+    monkeypatch.setattr(kernel, "shared_pieces", fails)
+    found = check(Box(50, 50, 50), Pos(49, 0, 0) * Box(50, 50, 50))[0]
+    assert found["reason"].endswith("stopped with MemoryError")
+    assert "a / b: stopped, MemoryError: no room" in capsys.readouterr().out
