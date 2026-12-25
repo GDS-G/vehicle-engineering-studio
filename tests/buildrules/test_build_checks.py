@@ -140,6 +140,23 @@ def test_nothing_stands_in_the_trunk_opening(tmp_path):
 
 
 @cad
+def test_a_bump_in_the_opening_is_met_although_the_tight_box_cuts_it_off(tmp_path):
+    from build123d import Solid, Vector
+    from test_build_near import uneven_skin
+
+    skin = uneven_skin(3.3, 25, 2)
+    lip = Solid.extrude(skin, Vector(0, 0, -20))
+    x, y, top = max((tuple(skin.position_at(0.5 + i / 9000, 0.5 + i / 9000)) for i in range(900)),
+                    key=lambda p: p[2])  # fmt: skip
+    assert lip.bounding_box().max.Z < 5 < top - 5
+    edge = [(x - 10, y - 10), (x + 10, y - 10), (x + 10, y + 10), (x - 10, y + 10)]
+    opening = Opening(name="trunk", source="test", outline=edge, free_down_to_mm=5)
+    found = results(tmp_path, {"lip": ("body", lip)}, [opening])["B6"].findings[0]
+    assert (found.status, found.parts) == ("not_met", ["lip"])
+    assert found.at_mm[2] == pytest.approx(top, abs=0.5)
+
+
+@cad
 def test_a_pillar_has_no_hole_that_goes_through(tmp_path):
     def pillar(hole, both=True):
         inner = box((0, 120), (600, 602), (300, 1200))

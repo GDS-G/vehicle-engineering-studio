@@ -8,10 +8,10 @@ import math
 import time
 from pathlib import Path
 
-from ves.generators.measure import SLACK_MM, _box, _boxes_apart, work
+from ves.generators.measure import SLACK_MM, _boxes_apart, work
 
 from .lines import ALIKE, WIDE, Inside, Look, said, second_look_with, why_not
-from .near import surfaces_apart, triangles
+from .near import both_views, box_of, surfaces_apart
 from .report import MOST_PARTS, NEAR_MM
 from .subject import STEP_FILES
 from .thickness import area, thicknesses
@@ -21,6 +21,11 @@ TOUCH_MM = 0.05  # Parts this near touch.
 BESIDE = 0.05  # Lines this far beside one that met nothing have to meet nothing either.
 LONGEST = 20_000  # Lines for one place. Beyond that they stand further apart, and it says so.
 FAR = 1e5
+
+
+def _box(shape) -> list[tuple[float, float]]:
+    """A box that surely holds the shape. The tight one of the kernel at times cuts off a bump."""
+    return [(float(low), float(high)) for low, high in zip(*box_of(shape), strict=True)]
 
 
 class Parts:
@@ -71,11 +76,11 @@ class Parts:
         return self.insides[name](point)
 
     def mesh(self, name: str):
-        """Its surface as triangles, see `near.py`, or None."""
+        """Its surface as triangles, see `both_views` in `near.py`, or None."""
         if name not in self.meshes:
             self.meshes[name] = None  # So that a part that fails is not tried for each pair.
             try:
-                self.meshes[name] = triangles(self.shapes[name])
+                self.meshes[name] = both_views(self.shapes[name])
             except Exception as error:
                 print(f"{name}: no triangles, {said(error)}", flush=True)
                 self.unmeshed[name] = why_not(error)
@@ -85,7 +90,7 @@ class Parts:
         """Whether two parts certainly share nothing. False means that the kernel has to look."""
         if None in [self.mesh(name) for name in (a, b)]:
             return False
-        if not surfaces_apart(self.meshes[a], self.meshes[b]):
+        if not surfaces_apart(self.meshes[a][0], self.meshes[b][0]):
             return False
         # Their surfaces never meet, so each solid lies wholly inside the other part or outside.
         for one, other in ((a, b), (b, a)):
@@ -194,6 +199,13 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
             flush=True,
         )
         open_place = {"status": "not_checked", "parts": [a, b], "reason": look.doubt}
+        if volume > limit >= seen and (at := _wrongly_whole(parts, a, b, shared, solids)):
+            reason = (
+                "The kernel says that a whole solid of one part lies in the other, but neither "
+            )
+            reason += "lines through both nor its corners confirm that"
+            found.append(open_place | {"reason": reason, "at_mm": at})
+            continue
         how = None
         differ = abs(volume - seen) > (ALIKE + look.rough) * max(volume, seen)
         more = sum(p[0] > limit for p in by_lines) > len(shared)  # The kernel lost a place.
@@ -233,7 +245,8 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
         reason += f"{apart} of them do not touch"
         if unseen:
             reason += f". An overlap less than {math.ceil(unseen * 10) / 10:g} mm deep or less "
-            reason += f"than {WIDE:g} mm wide can be missed"
+            reason += f"than {WIDE:g} mm wide can be missed, and a bump of a surface between the "
+            reason += "places where its distance from the triangles was measured"
         if denied > limit:
             reason += f". Lines find up to {denied:.0f} mm3 between two parts, within the error of "
             reason += "their triangles; the solids deny it"
@@ -243,13 +256,29 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
     return found
 
 
+def _wrongly_whole(parts: Parts, a: str, b: str, shared, solids):
+    """The place, if the kernel names a whole solid of one part, but not all its corners are inside.
+
+    That happens with free surfaces: a small plate with one corner in a bump came back in whole.
+    """
+    for one, other in ((a, b), (b, a)):
+        for solid in solids[one]:
+            at = next(
+                (at for v, at in shared if abs(v - solid.volume) <= 1e-3 * solid.volume), None
+            )
+            corners = [tuple(c) for c in solid.vertices()]
+            if at and corners and not all(parts.holds(other, c) for c in corners):
+                return at
+    return None
+
+
 def second_look(parts: Parts, a: str, b: str, limit: float) -> Look:
     """The look of `lines.py`, with what is known of both parts already."""
     names = (a, b)
     why = [f"{n} could not be measured, {parts.unmeshed[n]}" for n in names if n in parts.unmeshed]
     return second_look_with(
         [parts.shapes[n] for n in names],
-        [parts.meshes[n] for n in names],
+        [(m := parts.meshes[n]) and m[1] for n in names],
         [lambda at, n=n: parts.holds(n, at) for n in names],
         limit,
         why,
@@ -906,8 +935,8 @@ def sheet_thickness(parts: Parts, names: list[str], check: dict, places) -> list
             reason = f"The rule does not say whether a part of the kind {parts.roles[name]} is a"
             found.append({"status": "not_checked", "parts": [name], "reason": f"{reason} sheet"})
             continue
-        mesh = parts.mesh(name)
-        if mesh is None or not len(tris := mesh[0][(mesh[0].max(1) > mesh[0].min(1)).any(1)]):
+        tris = parts.mesh(name) and parts.mesh(name)[1][0]  # What lines through the part can see.
+        if tris is None or not len(tris := tris[(tris.max(1) > tris.min(1)).any(1)]):
             reason = "Its surface could not be read"
             found.append({"status": "not_checked", "parts": [name], "reason": reason})
             continue
