@@ -139,12 +139,21 @@ def box_of(shape):
 
     The boxes of the kernel are not: the tight one at times cuts off a bump, the other the side of
     a tilted ring. Where nothing is proven it is endless, so it costs time but hides nothing.
+    Both boxes of the kernel are added all the same, in case of a slip in the code of the proof.
     """
     import numpy
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
 
     corners = [_face_box(face) for face in shape.faces()]
     if not corners:
         return numpy.full(3, -math.inf), numpy.full(3, math.inf)
+    for add in (BRepBndLib.Add_s, BRepBndLib.AddOptimal_s):
+        box = Bnd_Box()
+        add(shape.wrapped, box, True)
+        if not box.IsVoid():
+            ends = box.CornerMin(), box.CornerMax()
+            corners.append([numpy.array((p.X(), p.Y(), p.Z())) for p in ends])
     return numpy.min([low for low, _ in corners], 0), numpy.max([high for _, high in corners], 0)
 
 

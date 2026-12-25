@@ -61,10 +61,11 @@ def test_parts_that_touch_are_met_only_where_they_may():
     touching = boxes(0)
     line = [(x, y, 0) for x, y, _ in LINE]
     assert states(looked(*touching, line)) == [("not_met", 0), ("met", 0)]
-    assert {f["status"] for f in looked(*touching, line, may_touch=True)} == {"met"}
+    [found] = looked(*touching, line, may_touch=True)
+    assert (found["status"], found["reason"]) == ("met", "The parts touch at 60 of 60 places")
     # A gap between touching stretches is no seam of the set width.
     found = looked(*boxes(0, pocket=1), line, may_touch=True)
-    assert ("not_met", 1) in states(found)
+    assert ("not_met", 1) in states([f for f in found if "value" in f])
 
 
 def test_a_line_beside_the_parts_is_not_checked():
@@ -72,3 +73,30 @@ def test_a_line_beside_the_parts_is_not_checked():
     assert one["status"] == "not_checked" and "60 of 60" in one["reason"]
     past = looked(*boxes(3), [(0, 0, 1.5), (400, 0, 1.5)])
     assert [f["status"] for f in past] == ["not_checked", "met", "met"]
+
+
+def test_a_whole_check_picks_the_joints_of_each_rule(tmp_path):
+    from test_build_checks import subject
+
+    from ves.buildrules.check import check_build
+    from ves.buildrules.subject import Subject
+
+    low, high = boxes(3)
+    shapes = {"frame": ("frame", low), "body": ("body", high)}
+
+    def said(shapes, **more):
+        joint = {"kind": "joint", "name": "rear", "source": "drawing", "points": LINE}
+        joint["parts"] = list(shapes)
+        build = subject(tmp_path, shapes, []).model_dump() | {"places": [joint]} | more
+        return {r.rule_id: r for r in check_build(Subject(**build), tmp_path).results}
+
+    found = said(shapes)
+    assert (found["B9"].status, found["B2"].status) == ("met", "not_checked")
+    assert found["B9"].places.measured == ["rear"] and not found["B2"].places.measured
+    found = said({"frame": ("frame", low), "bay": ("engine-bay", boxes(0)[1])})
+    assert (found["B9"].status, found["B2"].status) == ("not_checked", "met")  # They touch.
+    found = said({"frame": ("frame", low), "bay": ("engine-bay", boxes(5)[1])})
+    assert found["B2"].status == "not_met"
+    gone = [{"kind": "joint", "name": "x", "reason": "no line"}]
+    found = said(shapes, left_out=gone)
+    assert (found["B9"].status, found["B2"].status) == ("not_checked", "not_checked")

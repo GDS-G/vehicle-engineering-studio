@@ -21,6 +21,7 @@ LINES = 300_000  # Lines whose hits are held at one time.
 
 ASKED = 40  # Pieces about which the solids are asked. Each place takes a moment.
 PLACES = 8  # Stretches of one piece about which they are asked.
+PROBES = 200  # Places in one piece that show how much of its volume the solids confirm.
 UNSEEN_MM = 1.0  # If an overlap this deep can be missed, nothing is said about the pair.
 ALIKE = 0.1  # Volumes from both looks that differ by a larger share are given as "about".
 LOST = 0.001  # The same if more than this share of the lines goes wrong.
@@ -33,6 +34,7 @@ class Piece(NamedTuple):
     volume: float  # In mm3.
     places: list  # Some in it, first the thickest.
     sure: bool  # Whether one of them is.
+    probes: list = []  # noqa: RUF012  # Spread evenly over all of it.
 
 
 class Shared(NamedTuple):
@@ -59,6 +61,7 @@ class Look(NamedTuple):
     doubt: str | None
     at: tuple | None = None  # The place of a doubt that has one.
     denied: float = 0.0  # What the solids do not confirm, in mm3.
+    probes: list = []  # noqa: RUF012  # Places spread over each piece.
 
 
 class Inside:
@@ -122,7 +125,7 @@ def second_look_with(shapes, meshes, holds, limit: float, why=(), name: str = "p
     if seen is None:
         reason = "A second look at what they share was not possible"
         return Look([], 0.0, 0.0, ": ".join([reason, *why[:1]]))
-    sure_of, open_ones = [], []
+    sure_of, open_ones, probes = [], [], []
     for k, piece in enumerate(seen.pieces):
         asked = piece.places if piece.volume > limit else piece.places[:3]
         asked = asked if k < ASKED else []
@@ -131,6 +134,7 @@ def second_look_with(shapes, meshes, holds, limit: float, why=(), name: str = "p
             open_ones.append(piece)
         else:
             sure_of.append((piece.volume, tuple(at)))
+            probes.append(piece.probes)
     denied = sum(p.volume for p in open_ones)
     room = 1 + ALIKE + seen.rough
     unclear = [p for p in open_ones if p.sure]
@@ -138,9 +142,11 @@ def second_look_with(shapes, meshes, holds, limit: float, why=(), name: str = "p
     # Small is only what is small with all that the lines find for this pair.
     if unclear and (volume + (known if known <= limit else 0)) * room > limit:
         doubt = f"Lines find about {volume:.0f} mm3 in both parts that the solids do not confirm"
-        return Look(sure_of, seen.rough, seen.depth, doubt, tuple(unclear[0].places[0]), denied)
+        return Look(
+            sure_of, seen.rough, seen.depth, doubt, tuple(unclear[0].places[0]), denied, probes
+        )
     if known > limit:
-        return Look(sure_of, seen.rough, seen.depth, None, None, denied)
+        return Look(sure_of, seen.rough, seen.depth, None, None, denied, probes)
     print(
         f"{name}: little or no place in both; {len(seen.at)} stretches, "
         f"{int(seen.sure.sum())} sure, {sum(p.volume for p in seen.pieces):.1f} mm3, "
@@ -160,6 +166,22 @@ def second_look_with(shapes, meshes, holds, limit: float, why=(), name: str = "p
     if not doubt and not sure_of and denied * room <= limit:
         sure_of = [(p.volume, tuple(p.places[0])) for p in open_ones]
     return Look(sure_of, seen.rough, seen.depth, doubt, None, denied)
+
+
+def confirmed(look: Look, holds, limit: float) -> list[tuple]:
+    """The pieces with as much of their volume as the solids confirm.
+
+    Where a surface has a dent that its triangles do not show, lines find too much. The share of
+    places that lie in both parts tells how much. It only corrects a volume and never clears a
+    piece: one that would fall to the limit stays as it is.
+    """
+    found = []
+    for (volume, at), probes in zip(look.pieces, look.probes, strict=False):
+        if volume > limit and probes:
+            real = volume * sum(all(held(p) for held in holds) for p in probes) / len(probes)
+            volume = real if real > limit else volume
+        found.append((volume, at))
+    return found + list(look.pieces[len(found) :])
 
 
 def shared(one, two) -> Shared | None:
@@ -216,7 +238,13 @@ def _pieces(found) -> list[Piece]:
         few = some[numpy.linspace(0, len(some) - 1, min(PLACES, len(some))).astype(int)]
         places = numpy.repeat(at[few], 3, 0)
         places[:, best] += (length[few, None] * (0, 0.25, -0.25)).ravel()
-        pieces.append(Piece(volume, places.tolist(), bool(sure[mine].any())))
+        # Evenly along all stretches put one after the other, so a long one has more of them.
+        ends = length[some].cumsum()
+        along = (numpy.arange(PROBES) + 0.5) / PROBES * ends[-1]
+        one = numpy.searchsorted(ends, along).clip(max=len(some) - 1)
+        probes = at[some[one]].copy()
+        probes[:, best] += along - ends[one] + length[some[one]] / 2
+        pieces.append(Piece(volume, places.tolist(), bool(sure[mine].any()), probes.tolist()))
     return sorted(pieces, key=lambda p: -p.volume)
 
 

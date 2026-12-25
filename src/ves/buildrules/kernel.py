@@ -10,10 +10,11 @@ from pathlib import Path
 
 from ves.generators.measure import SLACK_MM, _boxes_apart, work
 
-from .lines import ALIKE, WIDE, Inside, Look, said, second_look_with, why_not
+from .lines import ALIKE, WIDE, Inside, Look, confirmed, said, second_look_with, why_not
 from .near import both_views, box_of, surfaces_apart
 from .report import MOST_PARTS, NEAR_MM
 from .subject import STEP_FILES
+from .thickness import area, thicknesses
 
 MOST_SHOWN = 20  # Wrong faces of one part, each as a finding of its own.
 TOUCH_MM = 0.05  # Parts this near touch.
@@ -79,17 +80,24 @@ class Parts:
             self.insides[name] = Inside(self.shapes[name])
         return self.insides[name](point)
 
+    def within(self, name: str):
+        """The same as a test for this part alone."""
+        return functools.partial(self.holds, name)
+
+    def mesh(self, name: str):
+        """Its surface as triangles, see `both_views` in `near.py`, or None."""
+        if name not in self.meshes:
+            self.meshes[name] = None  # So that a part that fails is not tried for each pair.
+            try:
+                self.meshes[name] = both_views(self.shapes[name])
+            except Exception as error:
+                print(f"{name}: no triangles, {said(error)}", flush=True)
+                self.unmeshed[name] = why_not(error)
+        return self.meshes[name]
+
     def apart(self, a: str, b: str) -> bool:
         """Whether two parts certainly share nothing. False means that the kernel has to look."""
-        for name in (a, b):
-            if name not in self.meshes:
-                self.meshes[name] = None  # So that a part that fails is not tried for each pair.
-                try:
-                    self.meshes[name] = both_views(self.shapes[name])
-                except Exception as error:
-                    print(f"{name}: no triangles, {said(error)}", flush=True)
-                    self.unmeshed[name] = why_not(error)
-        if self.meshes[a] is None or self.meshes[b] is None:
+        if None in [self.mesh(name) for name in (a, b)]:
             return False
         if not surfaces_apart(self.meshes[a][0], self.meshes[b][0]):
             return False
@@ -211,10 +219,15 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
         differ = abs(volume - seen) > (ALIKE + look.rough) * max(volume, seen)
         more = sum(p[0] > limit for p in by_lines) > len(shared)  # The kernel lost a place.
         if max(volume, seen) > limit and (differ or more):
-            how = f"About; the kernel finds {volume:.0f} mm3, lines through both parts {seen:.0f}"
             # Where both answer and differ, the kernel was the one in error. But if the
             # solids deny a part of it, the lines only count if they still find more.
-            if seen > (volume if look.doubt or look.denied > limit else limit):
+            wins = seen > (volume if look.doubt or look.denied > limit else limit)
+            if wins and seen > volume > limit:  # The overlap is certain, only its size is not.
+                by_lines = confirmed(look, [parts.within(n) for n in (a, b)], limit)
+                seen = sum(p[0] for p in by_lines)
+                wins = more or seen > volume
+            how = f"About; the kernel finds {volume:.0f} mm3, lines through both parts {seen:.0f}"
+            if wins:
                 shared, volume = by_lines, seen
         if look.doubt and (look.at or volume <= limit):
             found.append(open_place | ({"at_mm": look.at} if look.at else {}))
@@ -242,8 +255,9 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
             for value, at, reason in large
         ]
     if len(solids) > 1 or not found:
-        reason = f"{compared + apart} pairs lie close enough to share volume; "
-        reason += f"{apart} of them do not touch"
+        pairs = math.comb(len(solids), 2)
+        reason = f"{compared + apart} of {pairs} pairs were looked at, the boxes of the others are "
+        reason += f"apart; {apart} of those looked at do not touch"
         if unseen:
             reason += f". An overlap less than {math.ceil(unseen * 10) / 10:g} mm deep or less "
             reason += f"than {WIDE:g} mm wide can be missed, and a bump of a surface between the "
@@ -280,7 +294,7 @@ def second_look(parts: Parts, a: str, b: str, limit: float) -> Look:
     return second_look_with(
         [parts.shapes[n] for n in names],
         [(m := parts.meshes[n]) and m[1] for n in names],
-        [lambda at, n=n: parts.holds(n, at) for n in names],
+        [parts.within(n) for n in names],
         limit,
         why,
         f"{a} / {b}",
@@ -515,45 +529,200 @@ def _of_places(measured):
     return check_places
 
 
+# What the measurement of an edge can report. The first are for `seam_width`, the second for
+# `smooth_edge`; the others need a limit that the rules do not pass on.
+NOT_MEASURED = {
+    "no_wall": "the edge has no wall at this depth",
+    "no_neighbour": "no other part lies beside the edge",
+    "in_round": "the edge is still round at this depth",
+    "no_skin": "there is no skin beside the edge",
+}
+NOT_SMOOTH = {"dent", "kink", "corners", "inward_bends", "uneven_round"}
+OF_OTHERS = {"overlap", "gap_too_small", "gap_too_large", "not_flush"}
+
+
+def unknown_faults(seen: dict) -> list[dict]:
+    """A kind of fault that no rule knows is a doubt. Left out, it would read as a good edge."""
+    known = {*NOT_MEASURED, *NOT_SMOOTH, *OF_OTHERS}
+    found = [f for f in seen["line"]["faults"] if f["kind"] not in known]
+    found += [k for k in seen["kinks"] if k["kind"] not in ("kink", "corner")]
+    found += [d for d in seen["dents"] if d["kind"] not in ("dent", "inward_bend", "long_curve")]
+    found += [r for r in seen.get("rounds", ()) if r["kind"] != "uneven_round"]
+    reason = "The measurement reports a fault that this rule does not know: "
+    return [
+        {"status": "not_checked", "reason": reason + f["kind"], "at_mm": tuple(f["at_mm"])}
+        for f in found
+    ]
+
+
 @_of_places
 def seam_width(parts: Parts, check: dict, place: dict) -> list[dict]:
+    """The gap along the whole edge, each stretch against what counts beside the part there."""
     seen = seam_line(parts, place)
     if "reason" in seen:
         return [{"status": "not_checked", "reason": seen["reason"]}]
     line, found = seen["line"], []
     gaps = [(p["gap_mm"], tuple(p["at_mm"]), p["length_mm"]) for p in seen["places"]]
-    for name, way in (("gap_smallest", -1), ("gap_largest", 1)):
-        if line[name] is None:
-            continue
-        worst, limit = line[name], check["gap_mm"] + way * check["tolerance_mm"]
-        common = {"unit": "mm", "limit": limit, "worse": "higher" if way > 0 else "lower"}
-        common["spacing_mm"] = line["spacing_mm"]
-        if way * (worst["value"] - limit) <= 0:
-            found.append(common | worst | {"status": "met"})
-            continue
-        wrong = stretches([g[0] is not None and way * (g[0] - limit) > 0 for g in gaps])
-        faults = [stretch(gaps, run, way) for run in wrong]
-        # The worst place was also searched between the measured ones. It belongs to its stretch.
-        near = sorted(range(len(gaps)), key=lambda i: math.dist(gaps[i][1], worst["at_mm"]))[:2]
-        own = next((n for i in near for n, run in enumerate(wrong) if i in run), None)
-        if own is None:
-            at = worst["at_mm"]
-            faults.append(worst | {"middle_mm": at, "length_mm": line["spacing_mm"]})
+    groups: list[tuple[dict, list[str]]] = []  # What counts, and beside which parts.
+    for name in place["parts"][1:]:
+        target = place.get("targets", {}).get(name, check)
+        same = next((names for known, names in groups if known == target), None)
+        if same is None:
+            groups.append((target, [name]))
         else:
-            faults[own] |= worst
-        faults.sort(key=lambda f: -way * f["value"])
-        found += [common | f | {"status": "not_met"} for f in faults]
-    why = {
-        "no_wall": "the edge has no wall at this depth",
-        "no_neighbour": "no other part lies beside the edge",
-        "in_round": "the edge is still round at this depth",
-        "no_skin": "there is no skin beside the edge",
-    }
+            same.append(name)
+    if len(groups) == 1:
+        beside = [{0}] * len(gaps)
+    else:
+        beside = lies_beside(parts, place, gaps, [names for _, names in groups])
+    for number, (target, names) in enumerate(groups):
+        own = [g if b == {number} else (None, *g[1:]) for g, b in zip(gaps, beside, strict=True)]
+        if all(g[0] is None for g in own):
+            continue
+        about = {} if len(groups) == 1 else {"parts": [place["parts"][0], *names]}
+        if "words" in target:
+            about["reason"] = f"What counts here is {target['words']}"
+        for way, name in ((-1, "gap_smallest"), (1, "gap_largest")):
+            worst = line[name] if len(groups) == 1 else worst_of(own, gaps, line[name], way)
+            found += [about | f for f in too_far(own, worst, way, target, line["spacing_mm"])]
+    unclear = []
+    for (gap, at, length), numbers in zip(gaps, beside, strict=True):
+        able = [groups[n][0] for n in numbers]
+        if len(able) > 1 and not all(abs(gap - t["gap_mm"]) <= t["tolerance_mm"] for t in able):
+            unclear.append((at, length))
+    for way, name in ((-1, "gap_smallest"), (1, "gap_largest")):
+        # The kernel also looked between the places. Between two groups one of them has to fit.
+        if len(groups) == 1 or line[name] is None:
+            continue
+        value, at = line[name]["value"], line[name]["at_mm"]
+        if any(g[0] is not None and way * (value - g[0]) <= SAME_GAP for g in gaps):
+            continue  # That is a measured place, which was judged above.
+        near = sorted(range(len(gaps)), key=lambda i: math.dist(gaps[i][1], at))[:2]
+        able = [groups[n][0] for n in set().union(*(beside[i] for i in near))]
+        if len(able) > 1 and not any(
+            way * (value - t["gap_mm"]) <= t["tolerance_mm"] for t in able
+        ):
+            unclear.append((at, line["spacing_mm"]))
+    if unclear:
+        reason = (
+            f"Along {sum(u[1] for u in unclear):.0f} mm it is not clear which part lies beside "
+        )
+        reason += "the edge, and so which width counts"
+        found.append({"status": "not_checked", "reason": reason, "at_mm": unclear[0][0]})
     for fault in line["faults"]:
-        if fault["kind"] in why:
-            reason = f"At {fault['count']} of {line['points']} places {why[fault['kind']]}"
+        if why := NOT_MEASURED.get(fault["kind"]):
+            reason = f"At {fault['count']} of {line['points']} places {why}"
             found.append({"status": "not_checked", "reason": reason, "at_mm": fault["at_mm"]})
-    return found
+    return found + unknown_faults(seen)
+
+
+SAME_GAP = 1e-6  # mm. The same line meets the same wall.
+
+
+def lies_beside(parts: Parts, place: dict, gaps: list, groups: list[list[str]]) -> list[set[int]]:
+    """For each place on the edge, which of these groups of parts can be the one beside it.
+
+    The edge is measured again with each group alone. Where that gives the same gap, the wall
+    belongs to it. Where none does, or where it could not be measured, every group stays possible.
+    """
+    found: list[set[int]] = [set() for _ in gaps]
+    for number, names in enumerate(groups):
+        alone = seam_line(
+            parts,
+            place
+            | {"name": f"{place['name']}|{'|'.join(names)}", "parts": [place["parts"][0], *names]},
+        )
+        again = alone.get("places", [])
+        fits = [tuple(p["at_mm"]) for p in again] == [g[1] for g in gaps]
+        for i, (gap, *_) in enumerate(gaps):
+            if gap is None:
+                continue
+            other = again[i]["gap_mm"] if fits else gap
+            if other is not None and abs(other - gap) <= SAME_GAP:
+                found[i].add(number)
+    whole = set(range(len(groups)))
+    return [b or (whole if g[0] is not None else b) for b, g in zip(found, gaps, strict=True)]
+
+
+def worst_of(own: list[tuple], gaps: list[tuple], searched: dict | None, way: int) -> dict:
+    """The worst gap of some places of an edge. `searched` is that of the whole edge, for which
+    the kernel also looked between the places. It counts for them if both places beside it do."""
+    value, at, _ = max((g for g in own if g[0] is not None), key=lambda g: way * g[0])
+    if searched is not None and way * (searched["value"] - value) > 0:
+        near = sorted(range(len(gaps)), key=lambda i: math.dist(gaps[i][1], searched["at_mm"]))[:2]
+        if all(own[i][0] is not None for i in near):
+            return searched
+    return {"value": value, "at_mm": at}
+
+
+def too_far(gaps: list[tuple], worst: dict | None, way: int, target: dict, spacing: float):
+    """The worst gap to one side, or each stretch on which it is too narrow (-1) or wide (1)."""
+    if worst is None:
+        return []
+    limit = target["gap_mm"] + way * target["tolerance_mm"]
+    common = {"unit": "mm", "limit": limit, "worse": "higher" if way > 0 else "lower"}
+    common["spacing_mm"] = spacing
+    if way * (worst["value"] - limit) <= 0:
+        return [common | worst | {"status": "met"}]
+    wrong = stretches([g[0] is not None and way * (g[0] - limit) > 0 for g in gaps])
+    faults = [stretch(gaps, run, way) for run in wrong]
+    # The worst place was also searched between the measured ones. It belongs to its stretch.
+    near = sorted(range(len(gaps)), key=lambda i: math.dist(gaps[i][1], worst["at_mm"]))[:2]
+    own = next((n for i in near for n, run in enumerate(wrong) if i in run), None)
+    if own is None:
+        faults.append(worst | {"middle_mm": worst["at_mm"], "length_mm": spacing})
+    else:
+        faults[own] |= worst
+    faults.sort(key=lambda f: -way * f["value"])
+    return [common | f | {"status": "not_met"} for f in faults]
+
+
+@_of_places
+def flush_seam(parts: Parts, check: dict, place: dict) -> list[dict]:
+    """Height and slope of the skin across the gap, against this part's skin carried on to there."""
+    seen = seam_line(parts, place)
+    if "reason" in seen:
+        return [{"status": "not_checked", "reason": seen["reason"]}]
+    line, places, found = seen["line"], seen["places"], []
+    # The highest and the lowest place were also searched between the measured ones.
+    ends = [line[name] for name in ("flush_lowest", "flush_highest") if line[name]]
+    if missing := [p for p in places if None in (p["flush_mm"], p["slope_degrees"])]:
+        length, at = sum(p["length_mm"] for p in missing), tuple(missing[0]["at_mm"])
+        reason = f"Height and slope of both skins are not known along {length:.0f} mm of the edge"
+        found.append({"status": "not_checked", "reason": reason, "at_mm": at})
+    for name, limit, unit, words, between in (
+        ("flush_mm", check["step_mm"], "mm", ("lies lower", "stands higher"), ends),
+        ("slope_degrees", check["slope_degrees"], "degrees", ("falls off", "rises"), []),
+    ):
+        known = [(p[name], tuple(p["at_mm"]), p["length_mm"]) for p in places]
+        worst = [(b["value"], tuple(b["at_mm"]), 0.0) for b in between]
+        worst += [k for k in known if k[0] is not None]
+        if not worst:
+            continue
+        common = {"unit": unit, "limit": limit, "spacing_mm": line["spacing_mm"]}
+        value, at, _ = max(worst, key=lambda k: abs(k[0]))
+        if abs(value) <= limit:
+            found.append(common | {"status": "met", "value": abs(value), "at_mm": at})
+            continue
+        faults = []
+        for way in (-1, 1):  # Higher and lower are two faults, also where they lie side by side.
+            runs = stretches([k[0] is not None and way * k[0] > limit for k in known])
+            own = [stretch(known, run, way) for run in runs]
+            for top, spot, _ in (w for w in worst[: len(between)] if way * w[0] > limit):
+                near = min(range(len(known)), key=lambda i: math.dist(known[i][1], spot))
+                same = next((n for n, run in enumerate(runs) if near in run), None)
+                if same is None:
+                    length = line["spacing_mm"]
+                    own.append(
+                        {"value": top, "at_mm": spot, "middle_mm": spot, "length_mm": length}
+                    )
+                elif way * top > way * own[same]["value"]:
+                    own[same] |= {"value": top, "at_mm": spot}
+            reason = f"The skin beside this part {words[way > 0]}"
+            faults += [common | f | {"value": abs(f["value"]), "reason": reason} for f in own]
+        faults.sort(key=lambda f: -f["value"])
+        found += [f | {"status": "not_met"} for f in faults]
+    return found + unknown_faults(seen)
 
 
 def stretches(wrong: list[bool]) -> list[list[int]]:
@@ -617,8 +786,12 @@ def joint_width(parts: Parts, check: dict, place: dict) -> list[dict]:
         at = next(g[1] for g in gaps if g[0] is None)
         reason = f"At {missing} of {len(gaps)} places the two parts do not lie beside the line"
         found.append({"status": "not_checked", "reason": reason, "at_mm": at})
-    if check["may_touch"]:
-        known = [g for g in known if g[0] > TOUCH_MM] or [(0.0, *g[1:]) for g in known[:1]]
+    if check["may_touch"] and known:
+        apart = [g for g in known if g[0] > TOUCH_MM]
+        if len(apart) < len(known):
+            reason = f"The parts touch at {len(known) - len(apart)} of {len(gaps)} places"
+            found.append({"status": "met", "reason": reason})
+        known = apart
     for way in (-1, 1) if known else ():
         limit = check["gap_mm"] + way * check["tolerance_mm"]
         common = {"unit": "mm", "limit": limit, "worse": "higher" if way > 0 else "lower"}
@@ -689,6 +862,50 @@ def smooth_edge(parts: Parts, check: dict, place: dict) -> list[dict]:
             what = "sharp corners" if fault["kind"] == "corners" else "bends to the inside"
             reason = f"The edge has {fault['value']:g} {what}; the design has {fault['limit']:g}"
             found.append({"status": "not_met", "reason": reason, "at_mm": fault["at_mm"]})
+        elif fault["kind"] == "uneven_round":
+            uneven = [f for f in seen.get("rounds", ()) if f["kind"] == "uneven_round"] or [fault]
+            for value, at in worst_by_place([(f["value"], tuple(f["at_mm"])) for f in uneven]):
+                reason = "The round of the edge is uneven here"
+                common = {"unit": "mm", "value": value, "limit": fault["limit"], "at_mm": at}
+                found.append(common | {"status": "not_met", "reason": reason})
+    return found + unread_rounds(seen) + unknown_faults(seen)
+
+
+def unread_rounds(seen: dict) -> list[dict]:
+    """Where the round of an edge could not be read, nothing is known about it.
+
+    Such a place is a doubt, however short, also the few millimetres beside a crease. Only an edge
+    that is sharp all along has no round, and right at a sharp corner, where the wall of the other
+    side begins, one single place is just a note.
+    """
+    why = {
+        "no_wall": "the edge has no wall there",
+        "unclear": "its shape is not clear",
+        "sharp": "the edge is sharp there, and round elsewhere",
+        "crease": "a crease crosses the edge there. The studio cannot read a round beside a crease "
+        "yet, and no change to the design cures that",
+    }
+    corners = [k["at_mm"] for k in seen["kinks"] if k["kind"] == "corner"]
+
+    def at_corner(one: dict) -> bool:
+        near = min((math.dist(one["at_mm"], at) for at in corners), default=math.inf)
+        single = one["points"] == 1 and one["reason"] in ("no_wall", "unclear")
+        return single and near <= 1.01 * one["length_mm"]
+
+    by_reason: dict = {}
+    for one in seen.get("unread_rounds", ()):
+        if one["reason"] != "sharp" or seen["line"].get("round_mm") != 0:
+            by_reason.setdefault((one["reason"], at_corner(one)), []).append(one)
+    found = []
+    for (name, corner), group in by_reason.items():
+        length = sum(one["length_mm"] for one in group)
+        longest = max(group, key=lambda one: one["length_mm"])
+        reason = f"The round of the edge could not be read along {length:.0f} mm: "
+        reason += why.get(name, name)
+        if corner:
+            reason += f", right at a sharp corner ({len(group)} places)"
+        status = "met" if corner else "not_checked"
+        found.append({"status": status, "reason": reason, "at_mm": tuple(longest["at_mm"])})
     return found
 
 
@@ -920,8 +1137,44 @@ def ledge_width(parts: Parts, check: dict, place: dict) -> list[dict]:
     return [*found, {"status": status, "value": widest[0], "unit": "mm", "limit": limit} | more]
 
 
+READ = 0.98  # Share of the surface that the triangles must have, or it says how much is missing.
+
+
+def sheet_thickness(parts: Parts, names: list[str], check: dict, places) -> list[dict]:
+    known = {*check["sheets"], *check["thicker"], *check["no_metal"]}
+    names = [n for n in names if parts.roles[n] not in check["no_metal"]]
+    found = unread(parts, names)
+    for name in (n for n in names if n in parts.shapes):
+        if parts.roles[name] not in known:
+            reason = f"The rule does not say whether a part of the kind {parts.roles[name]} is a"
+            found.append({"status": "not_checked", "parts": [name], "reason": f"{reason} sheet"})
+            continue
+        tris = parts.mesh(name) and parts.mesh(name)[1][0]  # What lines through the part can see.
+        if tris is None or not len(tris := tris[(tris.max(1) > tris.min(1)).any(1)]):
+            reason = "Its surface could not be read"
+            found.append({"status": "not_checked", "parts": [name], "reason": reason})
+            continue
+        # A face without triangles has only balls that hold it. Nobody would look there.
+        share = area(tris) / parts.shapes[name].area
+        if share < READ:
+            reason = f"{100 - 100 * share:.0f} percent of its surface could not be read"
+            found.append({"status": "not_checked", "parts": [name], "reason": reason})
+        seen = thicknesses(
+            lambda start, way, name=name: parts.hits(name, start, way),
+            tris,
+            check["thick_mm"],
+            check["tolerance_mm"],
+            parts.roles[name] in check["thicker"],
+        )
+        found += [{"parts": [name]} | f for f in seen]
+    return found
+
+
 CHECKS = {
+    "joint_width": joint_width,
+    "sheet_thickness": sheet_thickness,
     "seam_width": seam_width,
+    "flush_seam": flush_seam,
     "smooth_edge": smooth_edge,
     "bends_one_way": bends_one_way,
     "falls_between": falls_between,

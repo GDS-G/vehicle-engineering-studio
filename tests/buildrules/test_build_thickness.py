@@ -2,20 +2,22 @@
 
 import pytest
 
-from ves.buildrules.kernel import Parts
-from ves.buildrules.near import triangles
-from ves.buildrules.thickness import ends, thicknesses
+from ves.buildrules.kernel import Parts, sheet_thickness
+from ves.buildrules.rules import public_rules
 
 pytestmark = pytest.mark.cad
+CHECK = next(r for r in public_rules() if r.rule_id == "S4").check.model_dump()
 
 
-def measured(shape, wanted=1.0):
+def measured(shape, role="body", **change):
     parts = Parts([])
-    parts.shapes["a"] = shape
-    tris, _ = triangles(shape)
-    straight, slanted, _ = thicknesses(lambda start, way: parts.hits("a", start, way), tris, wanted)
-    assert len(straight) > 150
-    return tuple(place[0] for place in ends(straight, slanted))
+    parts.shapes["a"], parts.roles["a"] = shape, role
+    return sheet_thickness(parts, ["a"], CHECK | change, [])
+
+
+def said(shape, role="body", **change):
+    """Status and value of the thinnest and the thickest place."""
+    return [(f["status"], round(f["value"], 2)) for f in measured(shape, role, **change)]
 
 
 def shell(wall):
@@ -24,41 +26,112 @@ def shell(wall):
     return (Box(400, 300, 200) - Box(400 - 2 * wall, 300 - 2 * wall, 200 - 2 * wall)).solid()
 
 
-@pytest.mark.parametrize("wall", [1, 1.5, 30])
+@pytest.mark.parametrize("wall", [0.8, 1, 1.05, 1.5, 30])
 def test_the_wall_of_a_closed_shell(wall):
-    assert measured(shell(wall)) == pytest.approx((wall, wall), rel=0.03)
+    thin, thick = said(shell(wall))
+    assert thin == ("not_met" if wall < 0.9 else "met", wall)
+    assert thick[0] == ("not_met" if wall > 1.1 else "met")
+    assert thick[1] == pytest.approx(wall, rel=0.03)
 
 
 def test_a_rim_is_not_the_width_of_the_sheet():
     from build123d import Box, Rot
 
-    assert measured(Box(30, 30, 1).solid()) == pytest.approx((1, 1), abs=0.03)
+    assert said(Box(30, 30, 1).solid()) == [("met", 1), ("met", 1)]
     # Turned, so that no direction in the sheet is one of the axes.
-
-    thin, thick = measured((Rot(20, 35, 50) * Box(30, 30, 1)).solid())
-    assert thin == pytest.approx(1, abs=0.03) and thick < 1.05
+    found = said((Rot(20, 35, 50) * Box(30, 30, 1)).solid())
+    assert [f[0] for f in found] == ["met", "met"]
 
 
 def test_a_curved_sheet():
     from build123d import Cylinder, Sphere
 
-    pipe = (Cylinder(80, 300) - Cylinder(79, 300)).solid()
-    assert measured(pipe) == pytest.approx((1, 1), abs=0.05)
-    assert measured((Sphere(200) - Sphere(199)).solid()) == pytest.approx((1, 1), abs=0.05)
+    for shape in (Cylinder(80, 300) - Cylinder(79, 300), Sphere(200) - Sphere(199)):
+        assert [f[0] for f in said(shape.solid())] == ["met", "met"]
 
 
-def test_a_thick_or_thin_area_is_found():
+def test_a_thick_or_thin_area_is_found_where_it_is():
     from build123d import Box, Pos
 
     pad = (Box(400, 400, 1) + Pos(100, 100, 1) * Box(100, 100, 2)).solid()
     thin, thick = measured(pad)
-    assert thin == pytest.approx(1, abs=0.01) and thick == pytest.approx(2.5, abs=0.05)
+    assert thin["status"] == "met" and thick["status"] == "not_met"
+    assert thick["value"] == pytest.approx(2.5, abs=0.05) and min(thick["at_mm"][:2]) > 49
     worn = (Box(400, 400, 1) - Pos(100, 100, 0.5) * Box(100, 100, 1)).solid()
-    assert measured(worn) == pytest.approx((0.5, 1), abs=0.02)
+    thin, thick = measured(worn)
+    assert thin["status"] == "not_met" and thick["status"] == "met"
+    assert thin["value"] == pytest.approx(0.5) and min(thin["at_mm"][:2]) > 49
+
+
+def test_one_stray_place_does_not_set_the_value():
+    """At the rim a line through the sheet can cut off a corner, beside places that are wrong."""
+    import numpy
+
+    from ves.buildrules.near import triangles
+    from ves.buildrules.thickness import thicknesses
+
+    tris, _ = triangles(shell(0.8))
+    count = iter(range(10**6))
+
+    def hits(start, way):
+        return [100.0, 100.1 if next(count) == 300 else 100.8]
+
+    thin = thicknesses(hits, numpy.asarray(tris), 1.0, 0.1)[0]
+    assert (thin["status"], round(thin["value"], 2)) == ("not_met", 0.8)
+
+
+def test_a_small_area_shows_on_a_large_part_and_is_no_share_of_it():
+    """150 x 150 mm of 8 square metres, a third of a percent."""
+    from build123d import Box, Pos
+
+    pad = (Box(2000, 2000, 1) + Pos(500, 500, 1) * Box(150, 150, 2)).solid()
+    thick = measured(pad)[1]
+    assert thick["status"] == "not_met" and thick["at_mm"][0] == pytest.approx(500, abs=76)
 
 
 def test_where_two_sheets_meet_the_metal_is_not_thicker():
     from build123d import Box, Pos
 
     rib = (Box(400, 400, 1) + Pos(0, 0, 25) * Box(1, 400, 50)).solid()
-    assert measured(rib) == pytest.approx((1, 1), abs=0.05)
+    assert [f[0] for f in said(rib)] == ["met", "met"]
+
+
+def test_the_frame_is_thicker_than_a_sheet():
+    assert said(shell(4), "frame") == [("met", 4)]
+    assert said(shell(1), "frame") == [("not_met", 1)]
+
+
+def test_a_part_of_an_unknown_kind_is_open_and_a_seal_is_no_sheet():
+    [found] = measured(shell(1), "roof-rack")
+    assert found["status"] == "not_checked" and "roof-rack" in found["reason"]
+    assert measured(shell(1), "seal") == []
+
+
+def test_what_cannot_be_measured_is_no_pass(monkeypatch):
+    monkeypatch.setattr(Parts, "hits", lambda *_: [1.0])
+    [found] = measured(shell(1))
+    assert found["status"] == "not_checked"
+
+
+def test_a_face_that_nobody_can_see_is_open(monkeypatch):
+    from ves.buildrules import near
+
+    real = near._mesh_of
+    lost = []
+
+    def without_one(face):
+        lost.append(face.area) if not lost else None
+        return None if abs(face.area - lost[0]) < 1 and face.center().X < 0 else real(face)
+
+    monkeypatch.setattr(near, "_mesh_of", without_one)
+    first = measured(shell(1))[0]
+    assert first["status"] == "not_checked" and "percent of its surface" in first["reason"]
+
+
+def test_a_whole_check(tmp_path):
+    from test_build_checks import results
+
+    shapes = {"body": ("body", shell(30)), "seal": ("seal", shell(3))}
+    rule = results(tmp_path, shapes)["S4"]
+    assert (rule.status, rule.limits_basis) == ("not_met", "proposed")
+    assert {f.parts[0] for f in rule.findings} == {"body"}

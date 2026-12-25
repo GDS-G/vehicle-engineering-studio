@@ -45,6 +45,7 @@ measure it, and a place at which no rule looks yet is not measured. Rules about 
 
 | Rule | Kind | Measured | Needs |
 | --- | --- | --- | --- |
+| B2, B9 | `joint_width` | Gap between two parts along a stated line, every few millimetres; for B2 the parts may touch | The joint, stated by the build with both parts |
 | B3 | `falls_between` | Height of the panel from the glass to the firewall, in several planes across the vehicle | Lines from the foot of the glass to the firewall |
 | B4 | `ledge_width` | Width from the edge of the opening to where the metal leaves the plane of the ledge | Cuts across the ledge |
 | B5 | `bends_one_way` | Direction of the bend along the edge seen from above, dents and kinks | A line drawn near the front edge of the roof |
@@ -53,8 +54,10 @@ measure it, and a place at which no rule looks yet is not measured. Rules about 
 | B8 | `hidden_by` | Places where the pillar is pressed in or out, against the outline of the closed doors | Pillar, door outlines |
 | S1 | `seam_width` | Gap along the whole edge, with `measure_fit` | The part, those around it, its visible skin |
 | S2 | `smooth_edge` | Dents and kinks along the edge, with `measure_fit` | The same |
+| S4 | `sheet_thickness` | Thickness of the metal at places spread over the whole surface of a part | Nothing more |
 | S5 | `no_shared_volume` | Shared volume of each pair whose boxes meet | Nothing more |
 | S6 | `valid_solid` | One closed, valid solid for each part | Nothing more |
+| S7 | `flush_seam` | Height and slope of the skin across the gap, against the skin of the part carried on to there | The same as S1 |
 
 Parts that overlap in several places have a finding for each place, so that an accepted overlap cannot hide a new one.
 The same goes for each wrong face of a part (S6, at most 20) and each stretch of a seam that is too narrow or too wide, with its length, and for each dent or kink of an
@@ -63,7 +66,8 @@ its length, because its worst place can jump to the other end after a tiny chang
 
 S5 asks the kernel only about pairs that may meet. A pair is left out only if the boxes of both
 parts are apart, and each box is proven to hold its part: from the poles, the axis and radius, or the outline. The boxes of the kernel are not
-proven; they cut off bumps and the sides of tilted rings. Where nothing is proven the box is endless. Before that, both surfaces are covered with triangles, and
+proven; they cut off bumps and the sides of tilted rings. Where nothing is proven the box is endless.
+The boxes of the kernel are added to it as a second safety. Before that, both surfaces are covered with triangles, and
 `near.py` looks for a proof that no two of them come near each other. How far the triangles lie off the surface is measured
 on each face, in every piece between its knots, because the mesher can miss a narrow bump. A surface whose pieces cannot
 be read gives no quick answer. The proof can fail for parts that are apart; then
@@ -87,6 +91,17 @@ are apart. Lines do not see them, so what can hide from the lines follows from t
 surface is near it at that place, and a hole counts with its full size, also at its border. The distance is measured at places in each smooth piece of a surface. A
 bump between these places can be missed, and the result says so. How deep and wide an overlap can be without being seen follows
 from how far the triangles lie off the surface, and stands in the result.
+
+S4 measures straight through the metal at up to 20,000 places. The rule names which roles are sheets, which are thicker and which are no
+metal; a part of any other role is `not_checked`. Straight through a rim is the width of the sheet, so what looks too thick is measured again
+on slanted lines all round. A wrong value counts if three places beside each other show it. Single ones can be where two sheets meet,
+and the result says how many there were and how large an area can be missed.
+
+B2 and B9 look only at joints that the build states, and only between parts of the roles that the rule names. Touching and a gap of a set
+width are two findings, so a mean of both cannot pass.
+
+A kind of fault of the edge that the rules do not know is `not_checked`; left out, it would read as a good edge.
+The same goes for each place where the round of an edge could not be read, however short, also beside a crease. Only a single place right at a sharp corner is a note.
 
 S1 and S2 read the edge with `read_line` of `ves.cad`. It sees a bend along the wall of the part, so an edge that was cut
 straight through a curved skin has no dent. A dent at a place without a wall is `not_checked`.
@@ -136,6 +151,11 @@ rule counts for a part, for the check and for the build: a rule for this vehicle
 then the public one, and on each level one with `parts` first. It never chooses between two confirmed rules of the same level
 and the same parts; confirming the second is refused. The new rule has the same kind of check, so none is switched off. Checks that
 look at several parts together (S5, B6, B7) are replaced for all parts only, or the pairs between two groups would be left out.
+One gap between two parts has one width. `seam_target` gives it to the build and to the check from the rules that count for the
+two parts: the one with the higher rank, in the order above. Two of the same rank give the mean, with the smaller tolerance,
+and the report names both. S1 measures each stretch of an edge against the width that counts beside the part that lies there.
+The edge is measured once more with each group of parts alone to tell which one that is. Where it stays unclear and not
+every width that could count is kept, the edge is `not_checked`.
 A public rule that is replaced for everything in a build has no result; the other one says what it replaces. After a withdrawal it
 counts again. An accepted deviation is a fault that a person lets pass and no value to build to.
 

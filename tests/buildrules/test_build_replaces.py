@@ -7,7 +7,14 @@ import pytest
 from ves.buildrules import book as books
 from ves.buildrules.book import Book, RuleError, StaleRule, present
 from ves.buildrules.report import Finding, Places, RuleReport, make_report, seen, together
-from ves.buildrules.rules import Contradiction, Replaces, Rule, counting, public_rules
+from ves.buildrules.rules import (
+    Contradiction,
+    Replaces,
+    Rule,
+    counting,
+    public_rules,
+    seam_target,
+)
 
 S1 = next(r for r in public_rules() if r.rule_id == "S1")
 WIDTH = {"kind": "seam_width", "gap_mm": 4, "tolerance_mm": 0.5}
@@ -60,6 +67,146 @@ def test_a_contradiction_is_said_and_never_decided():
     with pytest.raises(Contradiction, match="L1 and L2 both replace S1"):
         counting(rules, "S1", "front-door", None)
     assert counting(rules, "S1", "hood", None).rule_id == "S1"
+
+
+def of_doors(front, rear=None, **change):
+    """Rules of a data folder: the gap of the front door, and that of the rear door or of all."""
+    found = [Rule(**(DOOR | {"check": WIDTH | {"gap_mm": front}}), rule_id="L1")]
+    if rear:
+        other = {"parts": ["rear-door"], "check": WIDTH | {"gap_mm": rear}} | change
+        found.append(Rule(**(DOOR | other), rule_id="L2"))
+    return found
+
+
+def test_the_one_gap_between_two_parts_has_one_target():
+    def target(rules, one="front-door", other="rear-door", vehicle="test-car"):
+        found = [
+            seam_target([*public_rules(), *rules], *roles, vehicle)
+            for roles in ((one, other), (other, one))
+        ]
+        assert found[0] == found[1]  # Both sides ask for the same gap.
+        return found[0].gap_mm, [r.rule_id for r in found[0].rules]
+
+    assert target([]) == (3, ["S1"])
+    assert target(of_doors(5)) == (5, ["L1"])  # A public rule gives way.
+    assert target(of_doors(5), other="body") == (5, ["L1"])
+    assert target(of_doors(5), one="hood") == (3, ["S1"])
+    assert target(of_doors(5, 3)) == (4, ["L1", "L2"])
+    assert target(of_doors(5, 5)) == (5, ["L1"])
+    # One for certain parts goes before one for all, and one for this vehicle before both.
+    assert target(of_doors(5, 4, parts=[])) == (5, ["L1"])
+    assert target(of_doors(5, 6, vehicle="test-car")) == (6, ["L2"])
+    assert target(of_doors(5, 6, vehicle="other")) == (5, ["L1"])
+
+    strict = of_doors(5, 3, check=WIDTH | {"gap_mm": 3, "tolerance_mm": 0.2})
+    mean = seam_target([*public_rules(), *strict], "front-door", "rear-door", None)
+    assert mean.tolerance_mm == 0.2
+    assert mean.words == "4 mm, the mean of L1 (5 mm) and L2 (3 mm)"
+    twice = [*public_rules(), *(Rule(**DOOR, rule_id=f"L{n}") for n in (1, 2))]
+    with pytest.raises(Contradiction, match="L1 and L2 both replace S1"):
+        seam_target(twice, "rear-door", "front-door", None)
+
+
+@pytest.mark.cad
+@pytest.mark.skipif(
+    importlib.util.find_spec("build123d") is None, reason="Optional CAD extra absent"
+)
+def test_the_gap_between_two_doors_is_measured_against_its_own_target(tmp_path):
+    from build123d import Box, Pos
+    from test_build_checks import subject
+
+    from ves.buildrules.check import check_build
+
+    def said(rules, between, front=5, rear=3):
+        """Two doors beside each other in one opening. X = 0 is the middle of their gap."""
+        plate = Box(700, 400, 15)
+        half = between / 2
+        plate -= Pos(-(200 + half + front) / 2, 0, 0) * Box(200 - half + front, 200 + 2 * front, 99)
+        plate -= Pos((200 + half + rear) / 2, 0, 0) * Box(200 - half + rear, 200 + 2 * rear, 99)
+        plate -= Box(2 * half + 2, 200 + 2 * min(front, rear), 99)
+        door = Box(200 - half, 200, 15)
+        shapes = {
+            "front": ("front-door", Pos(-(200 + half) / 2, 0, 0) * door),
+            "rear": ("rear-door", Pos((200 + half) / 2, 0, 0) * door),
+            "body": ("body", plate),
+        }
+        skin = {"facing": (0, 0, 1), "expected_count": 1}
+        places = []
+        for name, other, low, high in (("front", "rear", -201, 0), ("rear", "front", 0, 201)):
+            box = {"minimum_mm": (low, -101, 7), "maximum_mm": (high, 101, 8)}
+            place = {"kind": "seam", "name": f"seam-{name}", "source": "test", "corners": 4}
+            place |= {"parts": [name, "body", other], "skin": skin | box, "depth_mm": 5}
+            places.append(place)
+        report = check_build(subject(tmp_path, shapes, places), tmp_path, Book(rules=rules))
+        found = {r.rule_id: r for r in report.results}
+        return {n: found[n] for n in ("S1", "L1", "L2") if n in found}
+
+    def wrong(result):
+        return {(f.place, tuple(f.parts), round(f.value, 2)) for f in open_ones(result)}
+
+    def open_ones(result):
+        return [f for f in result.findings if f.status != "met"]
+
+    # The mean of two rules of the same rank, found from both sides.
+    found = said(of_doors(5, 3), 4)
+    assert {n: r.status for n, r in found.items() if n != "S1"} == {"L1": "met", "L2": "met"}
+    reasons = {f.reason for f in found["L1"].findings if set(f.parts) == {"front", "rear"}}
+    assert reasons == {"What counts here is 4 mm, the mean of L1 (5 mm) and L2 (3 mm)"}
+    assert {f.reason for f in found["L1"].findings if "body" in f.parts} == {None}
+    # Only the shared stretch is wrong if it alone has another width.
+    found = said(of_doors(5, 3), 5)
+    assert wrong(found["L1"]) == {("seam-front", ("front", "rear"), 5.0)}
+    assert wrong(found["L2"]) == {("seam-rear", ("rear", "front"), 5.0)}
+    shared = open_ones(found["L2"])[0]
+    assert shared.limit == 4.5 and shared.length_mm == pytest.approx(200, abs=5)
+    # The public rule gives way, and its own result says which rule counted instead.
+    found = said(of_doors(5), 5)
+    assert {n: r.status for n, r in found.items()} == {"S1": "met", "L1": "met"}
+    assert "5 mm by rule L1" in " ".join(f.reason or "" for f in found["S1"].findings)
+    assert wrong(said(of_doors(5), 3)["S1"]) == {("seam-rear", ("rear", "front"), 3.0)}
+    # Two rules for the same door are still a contradiction, which leaves the seams open.
+    found = said([*of_doors(5, 3), of_doors(5, 3)[1].model_copy(update={"rule_id": "L3"})], 4)
+    assert {r.status for r in found.values()} == {"not_checked"}
+    (only,) = found["L1"].findings
+    assert "L2 and L3 both replace S1" in only.reason
+
+
+def test_a_gap_with_an_unclear_neighbour_is_a_doubt(monkeypatch):
+    from ves.buildrules import kernel
+
+    def said(alone, extreme=3.0, middle=3.0):
+        def read(parts, place):
+            if "|" not in place["name"]:
+                gaps = [3.0, middle, 5.0]
+            elif alone is None:
+                return {"reason": "It failed"}
+            else:
+                gaps = alone[place["parts"][1]]
+            places = [
+                {"gap_mm": g, "at_mm": (2.0 * i, 0, 0), "length_mm": 2.0}
+                for i, g in enumerate(gaps)
+            ]
+            line = {"faults": [], "points": 3, "spacing_mm": 2.0}
+            line["gap_smallest"] = {"value": extreme, "at_mm": (3.0, 0, 0)}
+            line["gap_largest"] = {"value": 5.0, "at_mm": (4.0, 0, 0)}
+            return {"line": line, "places": places, "kinks": [], "dents": []}
+
+        monkeypatch.setattr(kernel, "seam_line", read)
+        limits = {"tolerance_mm": 0.5}
+        targets = {"a": {"gap_mm": 3} | limits, "b": {"gap_mm": 5} | limits}
+        place = {"name": "s", "parts": ["door", "a", "b"], "targets": targets}
+        parts = type("Stand", (), {"wrong": {}})()
+        found = kernel.seam_width(parts, [], {"gap_mm": 3} | limits, [place])
+        return [f for f in found if f["status"] != "met"]
+
+    clear = {"a": [3.0, 3.0, None], "b": [None, 9.0, 5.0]}
+    assert said(clear) == []
+    (one,) = said(clear | {"a": [3.0, 8.0, None]})  # The second place fits neither.
+    assert one["status"] == "not_checked" and "not clear which part" in one["reason"]
+    assert {f["status"] for f in said(None)} == {"not_checked"}
+    # Between the last place beside one part and the first beside the other one of them has to fit.
+    assert said(clear, extreme=2.8) == []
+    assert [f["status"] for f in said(clear, extreme=1.0)] == ["not_checked"]
 
 
 def test_a_replacement_never_switches_a_check_off():
