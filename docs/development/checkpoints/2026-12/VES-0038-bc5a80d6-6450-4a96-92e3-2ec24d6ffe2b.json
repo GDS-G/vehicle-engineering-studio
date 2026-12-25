@@ -1,0 +1,49 @@
+{
+  "task_id": "VES-0038",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "The schema of submit_job no longer shows 120 s as the limit that applies; it says that the limit of the job type counts when timeout_s is left out. Existing requests keep their behaviour. S4 can be replaced for one part (D268-1). An edge that was measured only in part keeps S1, S2 and S7 at not_checked. CloseConcern is in the contract snapshot. Known limit of S7 beside creases (K268-1) is documented.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md",
+    "docs/vehicle-build-rules.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/buildrules tests/test_rule_job.py tests/test_rule_store.py tests/test_vehicle_job.py tests/test_jobs.py tests/test_adapters.py tests/test_core.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "545 passed on Linux"
+    },
+    {
+      "command": "npm run typecheck, npm test, npm run build (apps/desktop)",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "74 tests passed"
+    },
+    {
+      "command": "tools/check_contracts.py, ruff check, ruff format --check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "no difference"
+    }
+  ],
+  "risks": [
+    "The check for partly measured edges has an effect only once PR 270 (share of the outline in read_line) is in this branch.",
+    "S7 can report not_met for a flush seam beside a crease until K268-1 is merged.",
+    "The whole Python suite was not run locally; CI does."
+  ],
+  "next_action": "Independent review by VES_Foundation_Review, then merge by VES_Integration. Afterwards contracts.py and test_jobs.py go back to VES-0036 and the generated contract files to VES-0022.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "bc5a80d6-6450-4a96-92e3-2ec24d6ffe2b",
+  "timestamp_utc": "2026-12-25T18:48:21.416078+00:00",
+  "branch": "claude/generators/ves-0038-build-rules",
+  "source_sha": "e786454d12477422de1c225bc85ca681d19829fe",
+  "base_sha": "6b97aa2d597e87db132da9e4eed1c5c92e2ca82e",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
