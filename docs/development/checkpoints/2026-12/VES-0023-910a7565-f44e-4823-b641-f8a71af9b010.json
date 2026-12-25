@@ -1,0 +1,78 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 250 merged. PR 252 (seventh combined run) at 6cf0cd5, PR 253 at dfa4c76 and PR 254 at 2595ef7 pass the review once CI is green. Closed: K249-1. New medium findings, both older than these pull requests: N251-3, a bounding box that is too small lets rule S5 skip a pair; K253-1, a crease at a shallow angle to the gap makes a perfect pair not flush. PR 251: a wrong met of S5 was found (N251-1, high) and is closed at e2f2230; its report follows with the last head."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr252-review.md",
+    "docs/reviews/VES-0023-pr253-review.md",
+    "docs/reviews/VES-0023-pr254-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest at 6cf0cd5, rule job, rule store, adapters, rule changes, places and concerns: 140 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe at 6cf0cd5: reports made with main read the same over REST and MCP, 26 rules in two reports",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe at 6cf0cd5: an invented car built and checked; the short job answer keeps every check that did not pass",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe at dfa4c76, same code as main: rule S5 says met for 32 mm3 shared where the bounding box is too small",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "pytest tests/cad/test_cad_fit.py at dfa4c76: 84 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe at dfa4c76: 40 random pairs and 45 pairs with a slot against the base",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe at dfa4c76, same in the base: a perfect pair with a crease at 8 to 25 degrees to the gap reads not flush",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "pytest tests/buildrules at e2f2230: 188 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe at e2f2230: 83 random skins with bumps and dents, no wrong met",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Retest the last head of PR 251 with the box around the poles and publish its report",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "910a7565-f44e-4823-b641-f8a71af9b010",
+  "timestamp_utc": "2026-12-25T08:21:20.124055+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "29b40f8aa6ecc776c01ae97207e3b8d0b85bd121",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
