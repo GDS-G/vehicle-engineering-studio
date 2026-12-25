@@ -3,7 +3,7 @@
 Task VES-0023, independent Claude review. PR 244, head `281a3b71cc0a4edd38fb9aec6df918136f50d1db`, base `739e16b`.
 The reviewer shares a model with the author. Owner acceptance is open. All shapes are invented.
 
-**Verdict at `281a3b7`: not passed yet** because of G244-1.
+**Verdict at `281a3b7`: not passed yet** because of G244-1. **At `f0ad91a`: PASS** once CI is green, see the retest below.
 
 **Findings**
 
@@ -27,3 +27,15 @@ The reviewer shares a model with the author. Owner acceptance is open. All shape
 **Not covered**
 
 - Two sections less than 60 mm apart that differ cannot both be met. The checks say so. Windows, except by CI. The real parts.
+
+## Retest at `f0ad91a81c25ee8beb17bd0cba0febef7b88c45b`
+
+All three findings are closed. The changes touch numbers and words, not a shape, so no body was built again.
+
+- **G244-1 closed.** With the hood section 1.1 and 1.3 times as wide, the concern gives 110 and 290 mm on each side, "high". The conflict
+  names the drawn width and says that the section is wider than the whole vehicle, so 1,810.0 mm is used.
+- 150 random cars with one or both sections 0.8 to 1.3 times as wide: each section further off than the art allows is named with its own
+  distance, no ID stands twice, and each link to a conflict leads to one.
+- **G244-2 closed.** A line that fails only on average gives a concern of its own. If its worst place is listed, it is named once.
+- **G244-3 closed.** `invalid_report`, `invalid_recipe`, `invalid_request` and `output_exists` are called a fault of the program, with the code.
+- The generator tests without CAD pass: 373 of 420 before a time limit of the reviewer ended the run, and then the whole file with the others.

@@ -1,0 +1,79 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 246 merged. PR 244 at f0ad91a, PR 247 at 8436bf6, PR 248 at cacf3828 and PR 249 at a8ade66 pass the review once CI is green. Closed: G244-1, G244-2, G244-3, K241-3, K241-4. New low findings: D247-1, a very long reason ends the rule check without a report; W248-1, a text field of a check is not shown; K249-1, a very shallow crease at a steep slant is refused."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr244-review.md",
+    "docs/reviews/VES-0023-pr247-review.md",
+    "docs/reviews/VES-0023-pr248-review.md",
+    "docs/reviews/VES-0023-pr249-review.md"
+  ],
+  "tests": [
+    {
+      "command": "Generator tests without CAD at f0ad91a: 373 of 420 passed before the reviewer's time limit, then tests/generators/test_vehicle.py with the others: 49 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe at f0ad91a: 150 random cars with sections 0.8 to 1.3 times as wide, no fault",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/buildrules at 8436bf6: 161 passed; rule job and rule store: 52 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe at 8436bf6: 15,000 random rule books, each part judged by exactly the right rule",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe at 8436bf6: a left out place with a reason of 1,970 characters ends without a report",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "Unit tests of the studio at cacf3828: 74 passed; browser tests for rules and kept files: 20 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/cad/test_cad_fit.py tests/buildrules at a8ade66: 185 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe at a8ade66: 23 perfect pairs with slanted creases are clean, planted steps are found",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe at a8ade66: creases of 4 degrees at slants of 37 and -39 degrees are refused",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the seventh combined run: PR 245 with the report fields of PR 247, and older reports through REST and MCP",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "2ef8e7ed-aded-4311-b393-baec594ccfdf",
+  "timestamp_utc": "2026-12-25T07:09:58.737659+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "bef16cf7eef6a90d82db72ec6e48d688783e3a88",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
