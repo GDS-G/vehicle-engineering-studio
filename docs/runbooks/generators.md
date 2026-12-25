@@ -468,6 +468,10 @@ them. A frame that touches its body is not in the list.
 
 ## Checks
 
+The finished parts are measured in up to four processes at the same time, one for each core that
+the computer gives. A whole car takes about 0.5 GiB in each. The result does not depend on their
+number, an error in one of them fails the step, and all of them end with the job.
+
 Sizes are measured on a mesh that follows the surface within 0.2 mm; the report gives this value
 beside each size.
 
