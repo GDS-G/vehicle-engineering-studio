@@ -107,7 +107,9 @@ input::placeholder { color: #6a7579; }
 .settings fieldset > .hint, .settings section p { margin: 8px 0; }
 .settings .record { max-height: 260px; overflow: auto; }
 .settings h3 { margin: 18px 0 6px; }
-.settings .path { overflow-wrap: anywhere; user-select: text; }
+.news { position: fixed; right: 16px; bottom: 40px; z-index: 10; display: grid; gap: 8px; justify-items: start; width: 380px; padding: 12px 14px; background: #fff; border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 4px 16px rgb(0 0 0 / 18%); }
+.news p { margin: 0 0 4px; }
+.news .path, .settings .path { overflow-wrap: anywhere; user-select: text; }
 .settings dl { grid-template-columns: 150px minmax(0, 1fr); }
 .browser td, .browser th { padding: 7px 10px; }
 

@@ -1,5 +1,5 @@
 // The settings of the studio, and the disk space of all projects.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, canBackUp, type ApiError, type Backup as Saved } from './api';
 import type { Activity, ActivityList, Drawing, Settings as Choice, Storage } from './contracts.gen';
 import { fileSize, when } from './model';
@@ -183,21 +183,66 @@ function backupName() {
   return `Studio backup ${t.getFullYear()}-${month}-${day} ${hour}.${minute}.zip`;
 }
 
+type BackupState = { busy?: boolean; saved?: Saved; error?: string; damaged?: boolean; seen?: boolean };
+/** The last backup. It lasts as long as the page, because people go on working while a large backup runs. */
+let last: BackupState = {};
+const watchers = new Set<() => void>();
+function tell(next: BackupState) {
+  last = next;
+  watchers.forEach((each) => each());
+}
+const useBackup = () =>
+  useSyncExternalStore(
+    (changed) => {
+      watchers.add(changed);
+      return () => watchers.delete(changed);
+    },
+    () => last,
+  );
+async function save(allowDamaged: boolean) {
+  if (last.busy) return;
+  tell({ busy: true });
+  try {
+    const saved = await api.backUp(backupName(), allowDamaged);
+    tell(saved ? { saved } : {});
+  } catch (e) {
+    const { code, message } = e as ApiError;
+    const damaged = code === 'store_damaged';
+    // The dialog of Windows offers to replace a file, but a backup never does.
+    const taken = message.startsWith('Already exists');
+    const error = taken ? 'There is a file with this name, and a backup never replaces one. Choose another name.' : message;
+    tell({ damaged, error: damaged ? message.replace(/^.*?continue without: /, '') : error });
+  }
+}
+
+/** Says in every view how a backup ended, unless the settings have shown it. */
+export function BackupNews() {
+  const { saved, error, damaged, seen } = useBackup();
+  if (seen || (!saved && !error)) return null;
+  return (
+    <aside className="news" aria-label="Backup news">
+      {saved ? (
+        <div role="status">
+          <p>{saved.damage.length ? 'The backup is saved, without the damaged items.' : 'The backup is saved and checked.'}</p>
+          <p className="path">{saved.backup}</p>
+        </div>
+      ) : (
+        <p className="form-error" role="alert">
+          No backup was saved. {damaged ? 'Some things on this disk are damaged or missing. The settings on the start page list them.' : error}
+        </p>
+      )}
+      <button onClick={() => tell({ ...last, seen: true })}>Close</button>
+    </aside>
+  );
+}
+
 /** Saves all projects in one file. The person chooses the place. */
 function Backup() {
-  const [state, setState] = useState<{ busy?: boolean; saved?: Saved; error?: string; damaged?: boolean }>({});
-  async function save(allowDamaged: boolean) {
-    setState({ busy: true });
-    try {
-      const saved = await api.backUp(backupName(), allowDamaged);
-      setState(saved ? { saved } : {});
-    } catch (e) {
-      const { code, message } = e as ApiError;
-      const damaged = code === 'store_damaged';
-      setState({ damaged, error: damaged ? message.replace(/^.*?continue without: /, '') : message });
-    }
-  }
+  const state = useBackup();
   const { busy, saved, error, damaged } = state;
+  useEffect(() => {
+    if ((state.saved || state.error) && !state.seen) tell({ ...state, seen: true });
+  }, [state]);
   return (
     <section aria-label="Backup">
       <h3>Backup</h3>
@@ -212,7 +257,7 @@ function Backup() {
       ) : (
         <p>Only the desktop window can save a backup. In the browser studio, use the command <code>ves backup</code>.</p>
       )}
-      {busy && <p role="status">Choose a place. Then wait until the backup is saved. Large projects take some minutes.</p>}
+      {busy && <p role="status">Choose a place and a new name. Large projects take some minutes. You can go on working, and the window tells you how it ended.</p>}
       {saved && (
         <div role="status">
           <p>
