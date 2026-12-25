@@ -15,7 +15,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from ves.generators.measure import run_shares
+from ves.generators.measure import MEMORY_LIMIT_BYTES, run_shares
 
 from .book import ONE_PART, Book, accepted, present
 from .report import CheckedPart, Finding, RuleReport, make_report, seen
@@ -150,7 +150,9 @@ def check_build(
         with tempfile.TemporaryDirectory(prefix="ves-rules-", ignore_cleanup_errors=True) as name:
             cut = shares(request)
             try:
-                made = run_shares("ves.buildrules.kernel", "rules", cut, Path(name), timeout_s)
+                made = run_shares(
+                    "ves.buildrules.kernel", "rules", cut, Path(name), timeout_s, MEMORY_LIMIT_BYTES
+                )
             finally:
                 if log is not None:
                     written = [Path(name) / f"rules-{i + 1}" / "rules.log" for i in range(len(cut))]
