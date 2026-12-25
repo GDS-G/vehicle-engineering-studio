@@ -31,14 +31,14 @@ person or an AI has to read it.
 | ID | Rule | Check |
 | --- | --- | --- |
 | B1 | The front of the fender follows one curve into the nose. Both parts of a joint run in the same line (owner). | No step or kink across the joint; the ridge lines meet. |
-| B2 | The frame front joins the inner fender without a gap (owner). | The parts touch, or the seam has the set width. |
+| B2 | The frame front joins the inner fender without a gap (owner; 0.5 mm tolerance is proposed). | The parts touch, or the seam has the set width. |
 | B3 | The panel below the windshield slopes down to the firewall, short and steep. It never leans out toward the front (owner). | In side view it falls all the way from the glass to the firewall. |
 | B4 | The ledge that carries the windshield is narrow, only as wide as the glass seat needs (owner). | Ledge width around the opening. |
 | B5 | The front edge of the roof is one even curve. Middle and sides bend the same way (owner). | No change of bending direction along the edge. |
 | B6 | The rear deck ends at the base of the rear window. Nothing stands in the trunk opening (owner). | A straight look down through the opening meets only trunk parts. |
 | B7 | The pillar between the doors has pressed ridges and no hole that goes through it (owner). | Straight lines through the pillar from the side always meet metal. |
 | B8 | Pillar slots and ribs lie where the closed doors hide them. Skin that the doors do not cover stays smooth. | Slots lie inside the door outline. |
-| B9 | Rear body and frame meet in an even line above the bumper (owner). | Seam width along the whole joint. |
+| B9 | Rear body and frame meet in an even line above the bumper (owner; 3 mm with 0.5 mm tolerance is proposed). | Seam width along the whole joint. |
 | B10 | There is no upper crossbar in front of the engine bay unless the front view shows it (owner). | Front view against the model. |
 | B11 | The wheels never touch the arches. Design it that way; if it happens, change the arch (owner). | Clearance with the wheel turned and the suspension pressed in. |
 | B12 | Engine bay, trunk, firewall, floor and pillars get their contours, not flat sheets (owner). | Each has its named ridges and pressings. |
@@ -50,7 +50,7 @@ person or an AI has to read it.
 | S1 | Seams are 3 mm, door, hood and trunk jambs included. Parts lie close together and stay separate (owner; 0.5 mm tolerance is proposed). | Seam width along the whole edge. |
 | S2 | Edges are smooth curves. They never dip in and out, look uneven or look meshy (owner). | No short changes of direction along an edge. |
 | S3 | Body creases have a 10 mm radius. Ridges are 25 mm wide and 5 mm high (owner). | Measured on the part. |
-| S4 | Sheet metal is 1 mm. Frame parts are thicker (owner). | Measured on the part. The generator does not reach this yet: it builds the body with a 30 mm wall. |
+| S4 | Sheet metal is 1 mm. Frame parts are thicker (owner; 0.1 mm tolerance is proposed). | Measured on the part. The generator does not reach this yet: it builds the body with a 30 mm wall. |
 | S5 | Parts never overlap. Trim the simpler of the two. | Shared volume of every pair is at most 10 mm³, the measuring error where parts touch. |
 | S6 | Every part is one valid, closed solid. | CAD kernel check after each step. |
 

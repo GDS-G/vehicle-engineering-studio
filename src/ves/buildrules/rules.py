@@ -83,6 +83,33 @@ class SeamWidth(Contract):
     tolerance_mm: Limit
 
 
+Roles = Annotated[list[Slug], Field(min_length=1, max_length=32)]
+
+
+class JointWidth(Contract):
+    """The gap along each joint between two parts with these roles."""
+
+    kind: Literal["joint_width"] = "joint_width"
+    between: Annotated[list[Roles], Field(min_length=2, max_length=2)]
+    gap_mm: Limit
+    tolerance_mm: Limit
+    may_touch: bool = False  # Then a place without a gap is right too.
+
+
+class SheetThickness(Contract):
+    """Sheets are this thick, and the parts of `thicker` are thicker everywhere.
+
+    A role in none of the three lists is `not_checked`, so that a new kind of part is noticed.
+    """
+
+    kind: Literal["sheet_thickness"] = "sheet_thickness"
+    thick_mm: Limit
+    tolerance_mm: Limit
+    sheets: Roles
+    thicker: Annotated[list[Slug], Field(max_length=32)] = []
+    no_metal: Annotated[list[Slug], Field(max_length=64)] = []
+
+
 class NoSharedVolume(Contract):
     kind: Literal["no_shared_volume"] = "no_shared_volume"
     noise_mm3: Limit = 10  # What the kernel may find where two parts only touch.
@@ -101,6 +128,8 @@ Check = Annotated[
     | NoWayThrough
     | HiddenBy
     | SeamWidth
+    | JointWidth
+    | SheetThickness
     | NoSharedVolume
     | ValidSolid,
     Field(discriminator="kind"),

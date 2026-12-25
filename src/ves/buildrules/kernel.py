@@ -14,6 +14,7 @@ from .lines import ALIKE, WIDE, Inside, Look, said, second_look_with, why_not
 from .near import surfaces_apart, triangles
 from .report import MOST_PARTS, NEAR_MM
 from .subject import STEP_FILES
+from .thickness import area, thicknesses
 
 MOST_SHOWN = 20  # Wrong faces of one part, each as a finding of its own.
 TOUCH_MM = 0.05  # Parts this near touch.
@@ -69,17 +70,20 @@ class Parts:
             self.insides[name] = Inside(self.shapes[name])
         return self.insides[name](point)
 
+    def mesh(self, name: str):
+        """Its surface as triangles, see `near.py`, or None."""
+        if name not in self.meshes:
+            self.meshes[name] = None  # So that a part that fails is not tried for each pair.
+            try:
+                self.meshes[name] = triangles(self.shapes[name])
+            except Exception as error:
+                print(f"{name}: no triangles, {said(error)}", flush=True)
+                self.unmeshed[name] = why_not(error)
+        return self.meshes[name]
+
     def apart(self, a: str, b: str) -> bool:
         """Whether two parts certainly share nothing. False means that the kernel has to look."""
-        for name in (a, b):
-            if name not in self.meshes:
-                self.meshes[name] = None  # So that a part that fails is not tried for each pair.
-                try:
-                    self.meshes[name] = triangles(self.shapes[name])
-                except Exception as error:
-                    print(f"{name}: no triangles, {said(error)}", flush=True)
-                    self.unmeshed[name] = why_not(error)
-        if self.meshes[a] is None or self.meshes[b] is None:
+        if None in [self.mesh(name) for name in (a, b)]:
             return False
         if not surfaces_apart(self.meshes[a], self.meshes[b]):
             return False
@@ -583,8 +587,12 @@ def joint_width(parts: Parts, check: dict, place: dict) -> list[dict]:
         at = next(g[1] for g in gaps if g[0] is None)
         reason = f"At {missing} of {len(gaps)} places the two parts do not lie beside the line"
         found.append({"status": "not_checked", "reason": reason, "at_mm": at})
-    if check["may_touch"]:
-        known = [g for g in known if g[0] > TOUCH_MM] or [(0.0, *g[1:]) for g in known[:1]]
+    if check["may_touch"] and known:
+        apart = [g for g in known if g[0] > TOUCH_MM]
+        if len(apart) < len(known):
+            reason = f"The parts touch at {len(known) - len(apart)} of {len(gaps)} places"
+            found.append({"status": "met", "reason": reason})
+        known = apart
     for way in (-1, 1) if known else ():
         limit = check["gap_mm"] + way * check["tolerance_mm"]
         common = {"unit": "mm", "limit": limit, "worse": "higher" if way > 0 else "lower"}
@@ -886,7 +894,42 @@ def ledge_width(parts: Parts, check: dict, place: dict) -> list[dict]:
     return [*found, {"status": status, "value": widest[0], "unit": "mm", "limit": limit} | more]
 
 
+READ = 0.98  # Share of the surface that the triangles must have, or it says how much is missing.
+
+
+def sheet_thickness(parts: Parts, names: list[str], check: dict, places) -> list[dict]:
+    known = {*check["sheets"], *check["thicker"], *check["no_metal"]}
+    names = [n for n in names if parts.roles[n] not in check["no_metal"]]
+    found = unread(parts, names)
+    for name in (n for n in names if n in parts.shapes):
+        if parts.roles[name] not in known:
+            reason = f"The rule does not say whether a part of the kind {parts.roles[name]} is a"
+            found.append({"status": "not_checked", "parts": [name], "reason": f"{reason} sheet"})
+            continue
+        mesh = parts.mesh(name)
+        if mesh is None or not len(tris := mesh[0][(mesh[0].max(1) > mesh[0].min(1)).any(1)]):
+            reason = "Its surface could not be read"
+            found.append({"status": "not_checked", "parts": [name], "reason": reason})
+            continue
+        # A face without triangles has only balls that hold it. Nobody would look there.
+        share = area(tris) / parts.shapes[name].area
+        if share < READ:
+            reason = f"{100 - 100 * share:.0f} percent of its surface could not be read"
+            found.append({"status": "not_checked", "parts": [name], "reason": reason})
+        seen = thicknesses(
+            lambda start, way, name=name: parts.hits(name, start, way),
+            tris,
+            check["thick_mm"],
+            check["tolerance_mm"],
+            parts.roles[name] in check["thicker"],
+        )
+        found += [{"parts": [name]} | f for f in seen]
+    return found
+
+
 CHECKS = {
+    "joint_width": joint_width,
+    "sheet_thickness": sheet_thickness,
     "seam_width": seam_width,
     "smooth_edge": smooth_edge,
     "bends_one_way": bends_one_way,

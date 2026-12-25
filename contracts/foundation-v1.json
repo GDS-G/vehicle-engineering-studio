@@ -332,6 +332,58 @@
           "title": "HiddenBy",
           "type": "object"
         },
+        "JointWidth": {
+          "additionalProperties": false,
+          "description": "The gap along each joint between two parts with these roles.",
+          "properties": {
+            "between": {
+              "items": {
+                "items": {
+                  "maxLength": 96,
+                  "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                  "type": "string"
+                },
+                "maxItems": 32,
+                "minItems": 1,
+                "type": "array"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "title": "Between",
+              "type": "array"
+            },
+            "gap_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Gap Mm",
+              "type": "number"
+            },
+            "kind": {
+              "const": "joint_width",
+              "default": "joint_width",
+              "title": "Kind",
+              "type": "string"
+            },
+            "may_touch": {
+              "default": false,
+              "title": "May Touch",
+              "type": "boolean"
+            },
+            "tolerance_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Tolerance Mm",
+              "type": "number"
+            }
+          },
+          "required": [
+            "between",
+            "gap_mm",
+            "tolerance_mm"
+          ],
+          "title": "JointWidth",
+          "type": "object"
+        },
         "LedgeWidth": {
           "additionalProperties": false,
           "properties": {
@@ -435,10 +487,12 @@
                       "falls_between": "#/$defs/FallsBetween",
                       "free_opening": "#/$defs/FreeOpening",
                       "hidden_by": "#/$defs/HiddenBy",
+                      "joint_width": "#/$defs/JointWidth",
                       "ledge_width": "#/$defs/LedgeWidth",
                       "no_shared_volume": "#/$defs/NoSharedVolume",
                       "no_way_through": "#/$defs/NoWayThrough",
                       "seam_width": "#/$defs/SeamWidth",
+                      "sheet_thickness": "#/$defs/SheetThickness",
                       "smooth_edge": "#/$defs/SmoothEdge",
                       "valid_solid": "#/$defs/ValidSolid"
                     },
@@ -468,6 +522,12 @@
                     },
                     {
                       "$ref": "#/$defs/SeamWidth"
+                    },
+                    {
+                      "$ref": "#/$defs/JointWidth"
+                    },
+                    {
+                      "$ref": "#/$defs/SheetThickness"
                     },
                     {
                       "$ref": "#/$defs/NoSharedVolume"
@@ -679,6 +739,70 @@
             "tolerance_mm"
           ],
           "title": "SeamWidth",
+          "type": "object"
+        },
+        "SheetThickness": {
+          "additionalProperties": false,
+          "description": "Sheets are this thick, and the parts of `thicker` are thicker everywhere.\n\nA role in none of the three lists is `not_checked`, so that a new kind of part is noticed.",
+          "properties": {
+            "kind": {
+              "const": "sheet_thickness",
+              "default": "sheet_thickness",
+              "title": "Kind",
+              "type": "string"
+            },
+            "no_metal": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 64,
+              "title": "No Metal",
+              "type": "array"
+            },
+            "sheets": {
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "title": "Sheets",
+              "type": "array"
+            },
+            "thick_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Thick Mm",
+              "type": "number"
+            },
+            "thicker": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "Thicker",
+              "type": "array"
+            },
+            "tolerance_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Tolerance Mm",
+              "type": "number"
+            }
+          },
+          "required": [
+            "thick_mm",
+            "tolerance_mm",
+            "sheets"
+          ],
+          "title": "SheetThickness",
           "type": "object"
         },
         "SmoothEdge": {
@@ -1028,6 +1152,58 @@
           "title": "HiddenBy",
           "type": "object"
         },
+        "JointWidth": {
+          "additionalProperties": false,
+          "description": "The gap along each joint between two parts with these roles.",
+          "properties": {
+            "between": {
+              "items": {
+                "items": {
+                  "maxLength": 96,
+                  "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                  "type": "string"
+                },
+                "maxItems": 32,
+                "minItems": 1,
+                "type": "array"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "title": "Between",
+              "type": "array"
+            },
+            "gap_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Gap Mm",
+              "type": "number"
+            },
+            "kind": {
+              "const": "joint_width",
+              "default": "joint_width",
+              "title": "Kind",
+              "type": "string"
+            },
+            "may_touch": {
+              "default": false,
+              "title": "May Touch",
+              "type": "boolean"
+            },
+            "tolerance_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Tolerance Mm",
+              "type": "number"
+            }
+          },
+          "required": [
+            "between",
+            "gap_mm",
+            "tolerance_mm"
+          ],
+          "title": "JointWidth",
+          "type": "object"
+        },
         "LedgeWidth": {
           "additionalProperties": false,
           "properties": {
@@ -1125,6 +1301,70 @@
           "title": "SeamWidth",
           "type": "object"
         },
+        "SheetThickness": {
+          "additionalProperties": false,
+          "description": "Sheets are this thick, and the parts of `thicker` are thicker everywhere.\n\nA role in none of the three lists is `not_checked`, so that a new kind of part is noticed.",
+          "properties": {
+            "kind": {
+              "const": "sheet_thickness",
+              "default": "sheet_thickness",
+              "title": "Kind",
+              "type": "string"
+            },
+            "no_metal": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 64,
+              "title": "No Metal",
+              "type": "array"
+            },
+            "sheets": {
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "title": "Sheets",
+              "type": "array"
+            },
+            "thick_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Thick Mm",
+              "type": "number"
+            },
+            "thicker": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "Thicker",
+              "type": "array"
+            },
+            "tolerance_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Tolerance Mm",
+              "type": "number"
+            }
+          },
+          "required": [
+            "thick_mm",
+            "tolerance_mm",
+            "sheets"
+          ],
+          "title": "SheetThickness",
+          "type": "object"
+        },
         "SmoothEdge": {
           "additionalProperties": false,
           "properties": {
@@ -1178,10 +1418,12 @@
                   "falls_between": "#/$defs/FallsBetween",
                   "free_opening": "#/$defs/FreeOpening",
                   "hidden_by": "#/$defs/HiddenBy",
+                  "joint_width": "#/$defs/JointWidth",
                   "ledge_width": "#/$defs/LedgeWidth",
                   "no_shared_volume": "#/$defs/NoSharedVolume",
                   "no_way_through": "#/$defs/NoWayThrough",
                   "seam_width": "#/$defs/SeamWidth",
+                  "sheet_thickness": "#/$defs/SheetThickness",
                   "smooth_edge": "#/$defs/SmoothEdge",
                   "valid_solid": "#/$defs/ValidSolid"
                 },
@@ -1211,6 +1453,12 @@
                 },
                 {
                   "$ref": "#/$defs/SeamWidth"
+                },
+                {
+                  "$ref": "#/$defs/JointWidth"
+                },
+                {
+                  "$ref": "#/$defs/SheetThickness"
                 },
                 {
                   "$ref": "#/$defs/NoSharedVolume"
@@ -6737,6 +6985,58 @@
           "title": "HiddenBy",
           "type": "object"
         },
+        "JointWidth": {
+          "additionalProperties": false,
+          "description": "The gap along each joint between two parts with these roles.",
+          "properties": {
+            "between": {
+              "items": {
+                "items": {
+                  "maxLength": 96,
+                  "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                  "type": "string"
+                },
+                "maxItems": 32,
+                "minItems": 1,
+                "type": "array"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "title": "Between",
+              "type": "array"
+            },
+            "gap_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Gap Mm",
+              "type": "number"
+            },
+            "kind": {
+              "const": "joint_width",
+              "default": "joint_width",
+              "title": "Kind",
+              "type": "string"
+            },
+            "may_touch": {
+              "default": false,
+              "title": "May Touch",
+              "type": "boolean"
+            },
+            "tolerance_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Tolerance Mm",
+              "type": "number"
+            }
+          },
+          "required": [
+            "between",
+            "gap_mm",
+            "tolerance_mm"
+          ],
+          "title": "JointWidth",
+          "type": "object"
+        },
         "LedgeWidth": {
           "additionalProperties": false,
           "properties": {
@@ -6834,6 +7134,70 @@
           "title": "SeamWidth",
           "type": "object"
         },
+        "SheetThickness": {
+          "additionalProperties": false,
+          "description": "Sheets are this thick, and the parts of `thicker` are thicker everywhere.\n\nA role in none of the three lists is `not_checked`, so that a new kind of part is noticed.",
+          "properties": {
+            "kind": {
+              "const": "sheet_thickness",
+              "default": "sheet_thickness",
+              "title": "Kind",
+              "type": "string"
+            },
+            "no_metal": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 64,
+              "title": "No Metal",
+              "type": "array"
+            },
+            "sheets": {
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "title": "Sheets",
+              "type": "array"
+            },
+            "thick_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Thick Mm",
+              "type": "number"
+            },
+            "thicker": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "Thicker",
+              "type": "array"
+            },
+            "tolerance_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Tolerance Mm",
+              "type": "number"
+            }
+          },
+          "required": [
+            "thick_mm",
+            "tolerance_mm",
+            "sheets"
+          ],
+          "title": "SheetThickness",
+          "type": "object"
+        },
         "SmoothEdge": {
           "additionalProperties": false,
           "properties": {
@@ -6886,10 +7250,12 @@
                   "falls_between": "#/$defs/FallsBetween",
                   "free_opening": "#/$defs/FreeOpening",
                   "hidden_by": "#/$defs/HiddenBy",
+                  "joint_width": "#/$defs/JointWidth",
                   "ledge_width": "#/$defs/LedgeWidth",
                   "no_shared_volume": "#/$defs/NoSharedVolume",
                   "no_way_through": "#/$defs/NoWayThrough",
                   "seam_width": "#/$defs/SeamWidth",
+                  "sheet_thickness": "#/$defs/SheetThickness",
                   "smooth_edge": "#/$defs/SmoothEdge",
                   "valid_solid": "#/$defs/ValidSolid"
                 },
@@ -6919,6 +7285,12 @@
                 },
                 {
                   "$ref": "#/$defs/SeamWidth"
+                },
+                {
+                  "$ref": "#/$defs/JointWidth"
+                },
+                {
+                  "$ref": "#/$defs/SheetThickness"
                 },
                 {
                   "$ref": "#/$defs/NoSharedVolume"
@@ -7231,6 +7603,58 @@
           "title": "HiddenBy",
           "type": "object"
         },
+        "JointWidth": {
+          "additionalProperties": false,
+          "description": "The gap along each joint between two parts with these roles.",
+          "properties": {
+            "between": {
+              "items": {
+                "items": {
+                  "maxLength": 96,
+                  "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                  "type": "string"
+                },
+                "maxItems": 32,
+                "minItems": 1,
+                "type": "array"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "title": "Between",
+              "type": "array"
+            },
+            "gap_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Gap Mm",
+              "type": "number"
+            },
+            "kind": {
+              "const": "joint_width",
+              "default": "joint_width",
+              "title": "Kind",
+              "type": "string"
+            },
+            "may_touch": {
+              "default": false,
+              "title": "May Touch",
+              "type": "boolean"
+            },
+            "tolerance_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Tolerance Mm",
+              "type": "number"
+            }
+          },
+          "required": [
+            "between",
+            "gap_mm",
+            "tolerance_mm"
+          ],
+          "title": "JointWidth",
+          "type": "object"
+        },
         "LedgeWidth": {
           "additionalProperties": false,
           "properties": {
@@ -7350,6 +7774,70 @@
           "title": "SeamWidth",
           "type": "object"
         },
+        "SheetThickness": {
+          "additionalProperties": false,
+          "description": "Sheets are this thick, and the parts of `thicker` are thicker everywhere.\n\nA role in none of the three lists is `not_checked`, so that a new kind of part is noticed.",
+          "properties": {
+            "kind": {
+              "const": "sheet_thickness",
+              "default": "sheet_thickness",
+              "title": "Kind",
+              "type": "string"
+            },
+            "no_metal": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 64,
+              "title": "No Metal",
+              "type": "array"
+            },
+            "sheets": {
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "title": "Sheets",
+              "type": "array"
+            },
+            "thick_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Thick Mm",
+              "type": "number"
+            },
+            "thicker": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "Thicker",
+              "type": "array"
+            },
+            "tolerance_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Tolerance Mm",
+              "type": "number"
+            }
+          },
+          "required": [
+            "thick_mm",
+            "tolerance_mm",
+            "sheets"
+          ],
+          "title": "SheetThickness",
+          "type": "object"
+        },
         "SmoothEdge": {
           "additionalProperties": false,
           "properties": {
@@ -7403,10 +7891,12 @@
                   "falls_between": "#/$defs/FallsBetween",
                   "free_opening": "#/$defs/FreeOpening",
                   "hidden_by": "#/$defs/HiddenBy",
+                  "joint_width": "#/$defs/JointWidth",
                   "ledge_width": "#/$defs/LedgeWidth",
                   "no_shared_volume": "#/$defs/NoSharedVolume",
                   "no_way_through": "#/$defs/NoWayThrough",
                   "seam_width": "#/$defs/SeamWidth",
+                  "sheet_thickness": "#/$defs/SheetThickness",
                   "smooth_edge": "#/$defs/SmoothEdge",
                   "valid_solid": "#/$defs/ValidSolid"
                 },
@@ -7436,6 +7926,12 @@
                 },
                 {
                   "$ref": "#/$defs/SeamWidth"
+                },
+                {
+                  "$ref": "#/$defs/JointWidth"
+                },
+                {
+                  "$ref": "#/$defs/SheetThickness"
                 },
                 {
                   "$ref": "#/$defs/NoSharedVolume"
