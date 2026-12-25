@@ -685,14 +685,14 @@ def test_a_flaw_in_the_edge_alone_is_found(length, deep, high):
         assert 0.75 * deep < line.deepest_dent.value < 1.01 * deep
 
 
-@pytest.mark.parametrize("slant, rounds", [(25, 2), (40, 5)])
-def test_a_slanted_crease_across_the_gap_is_no_flaw(slant, rounds):
+@pytest.mark.parametrize("bend, slant, rounds", [(25, 25, 2), (25, 40, 5), (4, 37, 3)])
+def test_a_slanted_crease_across_the_gap_is_no_flaw(bend, slant, rounds):
     """The round has a step in its border there, and straight across the skin leans otherwise."""
     from build123d import Plane, Polyline, Pos, RectangleRounded, Rot, extrude, make_face
 
     from ves.cad.fit_kernel import measure_line
 
-    low = 500 * math.tan(math.radians(12.5))
+    low = 500 * math.tan(math.radians(bend / 2))
     roof = [(-500, -low), (0, 0), (500, -low), (500, -low - 15), (0, -15), (-500, -low - 15)]
     skin = extrude(Plane.XZ * make_face(Polyline(*roof, close=True)), 500, both=True)
     skin = Rot(0, 0, slant) * skin
@@ -718,8 +718,12 @@ def test_a_slanted_crease_across_the_gap_is_no_flaw(slant, rounds):
     lower = Pos(0, 0, -1) * door
     found = measure_line(top(lower), [body], [lower], rule, none)
     assert [fault["kind"] for fault in found["faults"]] == ["not_flush"]
-    assert found["flush_lowest"]["value"] == pytest.approx(0.976, abs=0.01)  # cos(12.5 degrees)
-    assert found["flush_highest"]["value"] == pytest.approx(0.976, abs=0.01)
+    assert found["flush_lowest"]["value"] == pytest.approx(
+        math.cos(math.radians(bend / 2)), abs=0.01
+    )
+    assert found["flush_highest"]["value"] == pytest.approx(
+        math.cos(math.radians(bend / 2)), abs=0.01
+    )
 
 
 def test_a_wall_with_a_draft_under_a_leaning_skin_has_no_dent():

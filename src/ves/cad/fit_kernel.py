@@ -40,6 +40,7 @@ SEAM_TRIANGLES = 200_000
 LINE_POINTS = 5000
 LINE_JOIN_MM = 0.1  # between the ends of two edges of an outline, and the shortest edge
 LINE_STEP_MM, LINE_SAME_WAY = 3.0, 0.9998  # a step where a round crosses a crease
+LINE_ON_CREASE = 0.98  # how far the way over such a step may turn from the crease
 LINE_BACK_MM = 6.0  # how far inside B the search for its wall starts
 LINE_REACH_MM = 60.0  # how far a neighbour is looked for
 LINE_FACING = 0.1  # a wall of B looks outward; a floor does not
@@ -498,20 +499,32 @@ def _outline(faces: list) -> tuple[list[tuple], list[tuple[Vector, Vector]]]:
     steps = [edge.length for edge, _ in alone if is_step(edge)]
     join = max([LINE_JOIN_MM, *(1.01 * step for step in steps)])
     alone = [(edge, face) for edge, face in alone if not is_step(edge)]
+
+    def meet(one: Vector, other: Vector) -> bool:
+        """Whether two ends belong together. At a flat crease the step can have no edge."""
+        apart = other - one
+        if apart.length <= join:
+            return True
+        return apart.length <= LINE_STEP_MM and any(
+            min((at - one).length, (at - other).length) < LINE_JOIN_MM
+            and abs(apart.normalized().dot(way)) > LINE_ON_CREASE
+            for at, way in creases
+        )
+
     loops = []
     while alone:
         edge, face = alone.pop()
         loop, start, end = [(edge, face, True)], edge.position_at(0), edge.position_at(1)
-        while (end - start).length > join or not loop:
+        while not loop or not meet(end, start):
             ways = [
                 ((other.position_at(0 if forward else 1) - end).length, i, forward)
                 for i, (other, _) in enumerate(alone)
                 for forward in (True, False)
             ]
-            if not ways or min(ways)[0] > join:
+            _, i, forward = min(ways, default=(0, None, True))
+            if i is None or not meet(end, alone[i][0].position_at(0 if forward else 1)):
                 loop = []
                 break
-            _, i, forward = min(ways)
             edge, face = alone.pop(i)
             loop.append((edge, face, forward))
             end = edge.position_at(1 if forward else 0)

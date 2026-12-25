@@ -1,0 +1,41 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "K249-1: door outlines with rounds that cross a crease of 2 to 4 degrees at a slant are no longer refused with face_selection. The runbook states the limit for walls of which only some have a draft.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad/test_cad_fit.py tests/test_coordination.py (Linux)",
+      "evidence": "121 passed; the new case fails on the version before"
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "uv run pytest (whole suite), and Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "With a draft on some walls only, a skin that leans 20 degrees can show a false dent of 0.06 to 0.12 mm.",
+    "A flaw that stays inside a round is not seen, as before."
+  ],
+  "next_action": "VES_Foundation_Review: review. VES_CAD_Kernel: rounded crease edges wait for the contract file.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "59f3c210-c09b-431b-b6c6-f7200aefa356",
+  "timestamp_utc": "2026-12-25T07:49:49.235674+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "2ab9d2491af8ed539c22e1a0be736c1483420103",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
