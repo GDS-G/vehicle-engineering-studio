@@ -23,6 +23,7 @@ RETRYABLE = {
     "invalid_recipe": False,
     "invalid_report": False,
     "invalid_request": False,
+    "invalid_sheet": False,
     "invalid_solid": False,
     "invalid_target": False,
     "kernel_error": False,

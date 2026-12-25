@@ -1,0 +1,36 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": [
+    "The README says what the application can build today; it still said that no vehicle generation is available."
+  ],
+  "design_refs": [
+    "docs/runbooks/generators.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 95febf55fcac244058c7a58e35f29c8fc52db1ea",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "None known."
+  ],
+  "next_action": "Take it into main with the sixth combined run.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "cbcbc341-4fb3-49db-83f7-83345be55277",
+  "timestamp_utc": "2026-12-25T00:57:45.922572+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "b89463c7e42d897cf7b260ce2b9d570505d20c89",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "README.md"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

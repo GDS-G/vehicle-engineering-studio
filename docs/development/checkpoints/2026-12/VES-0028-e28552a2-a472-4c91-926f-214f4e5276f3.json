@@ -1,0 +1,59 @@
+{
+  "task_id": "VES-0028",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Orthographic views from headless Blender at a stated scale. render_views writes a shaded image, a mask, an edge image and a JSON with scale, origin and axes for left, right, front, rear, top and underside. Every run compares the surface under each pixel with the stated scale. M19-1 is fixed. Local only: the owner has not approved a push of this branch yet. Shared live record ID: VES-0028-Kickoff-20261223.",
+  "design_refs": [
+    "docs/runbooks/blender.md",
+    "docs/adr/002-units-frame.md"
+  ],
+  "tests": [
+    {
+      "command": "test_relative_blender_path_works without the fix",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "FileNotFoundError, as intended"
+    },
+    {
+      "command": "pytest tests/mesh with Blender 4.5.9 and glTF Validator required",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "111 passed on Linux x64, including controls with a camera scale wrong by 1 percent and an origin wrong by 1 pixel, which are refused"
+    },
+    {
+      "command": "pytest tests --ignore=tests/mesh",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "304 passed on Linux x64"
+    },
+    {
+      "command": "ruff check, ruff format --check, check_contracts.py, ves doctor",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": ".github/workflows/blender.yml on Windows and Linux",
+      "result": "not_run",
+      "exit_code": null
+    }
+  ],
+  "risks": [
+    "Not run on Windows yet",
+    "The JSON format is proposed to VES-0027 and not confirmed",
+    "A full vehicle is not measured"
+  ],
+  "next_action": "Get the owner's approval to push, open the pull request into claude/mesh/parent and read CI.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "e28552a2-a472-4c91-926f-214f4e5276f3",
+  "timestamp_utc": "2026-12-23T07:11:35.928112+00:00",
+  "branch": "claude/mesh/ves-0028-orthographic-renders",
+  "source_sha": "a946e1ccff679c48c404b8fb6b949df246192112",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

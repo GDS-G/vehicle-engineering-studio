@@ -639,19 +639,29 @@ class JobService:
             message = "The job has not ended. Cancel it first, or wait"
             raise DomainError("job_active", message, 409)
         work = self.projects.root / "jobs"
-        before = sum(map(folder_size, attempt_folders(work, str(job_id))))
-        for directory in attempt_folders(work, str(job_id)):
+        folders = attempt_folders(work, str(job_id))
+        # A folder with a note was asked for before and waits for the next start.
+        before = sum(folder_size(f) for f in folders if not removal_note(f).exists())
+        entry = None
+        if before:  # Recorded first: without a record nothing is deleted.
+            with self.projects._connect() as db:
+                entry = record_activity(db, "job_files_deleted", by, row[1], str(job_id), before)
+        for directory in folders:
             remove_folder(directory, pauses=(0.1, 0.5))
         kept = attempt_folders(work, str(job_id))
         pending = [goes_at_start(status, path) for path in kept]
         # Another request may have deleted a folder a moment ago.
         left = [path for path in kept if path.exists()]
         left_bytes = sum(map(folder_size, left))
-        if before > left_bytes:
-            freed = before - left_bytes
+        stays = [p for goes, p in zip(pending, kept, strict=True) if not goes and p in left]
+        if entry and stays:  # What goes at the next start counts as deleted.
+            freed = before - sum(map(folder_size, stays))
             with self.projects._connect() as db:
-                record_activity(db, "job_files_deleted", by, row[1], str(job_id), freed)
-        if not all(goes or path not in left for goes, path in zip(pending, kept, strict=True)):
+                if freed > 0:
+                    db.execute("UPDATE activity SET size_bytes=? WHERE id=?", (freed, entry))
+                else:
+                    db.execute("DELETE FROM activity WHERE id=?", (entry,))
+        if stays:
             message = "Another program uses files of this job, and the disk may be full. Try again"
             raise DomainError("files_in_use", message, 503)
         return KeptFilesDeleted(job_id=job_id, left_bytes=left_bytes, delete_pending=bool(left))
