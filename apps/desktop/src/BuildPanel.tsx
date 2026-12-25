@@ -1,12 +1,12 @@
 // Starts a vehicle build and shows what came out of it, part by part.
-import { useEffect, useRef, useState, type RefObject } from 'react';
-import { api, type ApiError, type JobData } from './api';
-import type { Outline, OutlineDrawing } from './contracts.gen';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
+import { api, type ApiError, type Full, type JobData } from './api';
+import type { AddedConcern, Outline, OutlineDrawing } from './contracts.gen';
 import { cutOut, frameOf, framePixels, type Drawing, type FixedView, type Frame } from './drawing';
 import { Mark } from './Jobs';
 import { number, when } from './model';
 import type { Shapes } from './exported';
-import { absentFrom, filesOf, progressOf, readReport, resultOf, useQuickCheck, verdict, BUILD, type BuildState, type Check, type Concern, type Item, type Lists, type Report, type Result } from './useBuild';
+import { absentFrom, filesOf, progressOf, readConcern, readReport, resultOf, useQuickCheck, verdict, BUILD, type BuildState, type Check, type Concern, type Item, type Lists, type Report, type Result, type RulesUsed } from './useBuild';
 import { RulesReport } from './RulesReport';
 import type { StudioScene } from './scene';
 import { usePolled } from './usePolled';
@@ -298,8 +298,10 @@ function BuildResult({ state, jobs, reload, outlines, compare, job, build, selec
         </section>
       )}
       <Items lists={report.lists} shortened={report.shortened} names={['missing', 'left_out']} onField={onField} />
+      <RulesUsedBy rules={report.rules} />
       <Concerns concerns={report.concerns} build={shown ? build : null} compare={compare} onField={onField} />
       <Shortened by={report.shortened.concerns} what="quality concerns" />
+      <FromAi key={`ai ${job.job_id}`} jobId={job.job_id} build={shown ? build : null} compare={compare} onField={onField} />
       <RulesReport key={job.job_id} state={state} built={job} jobs={jobs} reload={reload} shapes={shown ? build.opened!.shapes : null} compare={compare} />
       {files.length > 0 && (
         <ul className="build-files" aria-label="Files">
@@ -419,6 +421,7 @@ function Concerns({ concerns, build, compare, onField }: {
   onField: (field: string) => void;
 }) {
   const shapes = build?.opened?.shapes;
+  const shared = { shapes, compare, onField };
   return (Object.keys(KINDS) as Concern['kind'][]).map((kind) => {
     const some = concerns.filter((c) => c.kind === kind);
     if (!some.length) return null;
@@ -428,52 +431,219 @@ function Concerns({ concerns, build, compare, onField }: {
           {KINDS[kind]} ({some.length})
         </h4>
         <ul className="concerns">
-          {some.map((c) => {
-            const part = c.part && shapes?.has(c.part) ? c.part : null;
-            const lines = [
-              [kind === 'design' ? 'What was found' : 'What was unclear', c.unclear],
-              ['What was assumed', c.assumed],
-              ['Size', c.value],
-              ['What could settle it', c.settle],
-              ['Place', c.box && placeOf(c.box)],
-            ].filter(([, words]) => words);
-            return (
-              <li key={c.id}>
-                {(c.box || c.sha256) && <Pictures concern={c} shapes={shapes} compare={compare} />}
-                <div>
-                  <b>{c.title}</b>
-                  {c.part && <span className="muted"> {c.part}</span>}
-                  <dl>
-                    {lines.map(([name, words]) => (
-                      <div key={name}>
-                        <dt>{name}</dt>
-                        <dd>{words}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                  {shapes && (c.box || part) && (
-                    <button className="link" onClick={() => compare.goTo(c.id, c.view && SIDE[c.view][0], c.box, part)}>
-                      Show the place<span className="sr"> of: {c.title}</span>
-                    </button>
-                  )}
-                  {shapes && compare.marked === c.id && (
-                    <button className="link" onClick={compare.unmark}>
-                      Remove the mark<span className="sr"> of: {c.title}</span>
-                    </button>
-                  )}
-                  {c.field && canGo(c.field) && (
-                    <button className="link" onClick={() => onField(c.field!)}>
-                      Go to input<span className="sr"> for: {c.title}</span>
-                    </button>
-                  )}
-                </div>
-              </li>
-            );
-          })}
+          {some.map((c) => (
+            <ConcernEntry key={c.id} concern={c} {...shared} />
+          ))}
         </ul>
       </section>
     );
   });
+}
+
+/** Which build rules the build followed. What it does not say, or what cannot be read, never looks like "none". */
+function RulesUsedBy({ rules: { used, notFollowed, damaged, notShown } }: { rules: RulesUsed }) {
+  return (
+    <>
+      <p className="hint">
+        {!used
+          ? 'This build does not say which build rules it followed.'
+          : !used.length
+            ? `This build followed no build rule${notShown ? ' that can be named here' : ''}.`
+            : `This build followed ${used.length === 1 ? 'rule' : 'the rules'} ${used.join(', ')}. Whether the parts meet them is in the check of the build rules.`}
+        {used && !notFollowed && ' It does not say which rules it did not follow.'}
+      </p>
+      {damaged > 0 && (
+        <p className="warn">
+          {damaged === 1 ? '1 build rule was damaged, so this build did not get it.' : `${damaged} build rules were damaged, so this build did not get them.`}
+        </p>
+      )}
+      {notShown > 0 && <p className="warn">What this build says about {notShown === 1 ? '1 more rule' : `${notShown} more rules`} cannot be shown.</p>}
+      {notFollowed && notFollowed.length > 0 && (
+        <section aria-label="Rules that this build did not follow" className="build-more">
+          <h4>Rules that this build did not follow</h4>
+          <ul>
+            {[...new Set(notFollowed.map(({ reason }) => reason))].map((reason) => (
+              <li key={reason}>
+                {(reason ?? 'The build gives no reason').replace(/\.?$/, ':')} <b>{notFollowed.filter((each) => each.reason === reason).map(({ rule }) => rule).join(', ')}</b>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  );
+}
+
+/** One quality concern, with what a person can do about it as `children`. */
+function ConcernEntry({ concern: c, shapes, compare, onField, children }: {
+  concern: Concern;
+  shapes: Shapes | undefined;
+  compare: Compare;
+  onField: (field: string) => void;
+  children?: ReactNode;
+}) {
+  const part = c.part && shapes?.has(c.part) ? c.part : null;
+  const lines = [
+    [c.kind === 'design' ? 'What was found' : 'What was unclear', c.unclear],
+    ['What was assumed', c.assumed],
+    ['Size', c.value],
+    ['What could settle it', c.settle],
+    ['Place', c.box && placeOf(c.box)],
+  ].filter(([, words]) => words);
+  return (
+    <li>
+      {(c.box || c.sha256) && <Pictures concern={c} shapes={shapes} compare={compare} />}
+      <div>
+        <b>{c.title}</b>
+        {c.part && <span className="muted"> {c.part}</span>}
+        <dl>
+          {lines.map(([name, words]) => (
+            <div key={name}>
+              <dt>{name}</dt>
+              <dd>{words}</dd>
+            </div>
+          ))}
+        </dl>
+        {shapes && (c.box || part) && (
+          <button className="link" onClick={() => compare.goTo(c.id, c.view && SIDE[c.view][0], c.box, part)}>
+            Show the place<span className="sr"> of: {c.title}</span>
+          </button>
+        )}
+        {shapes && compare.marked === c.id && (
+          <button className="link" onClick={compare.unmark}>
+            Remove the mark<span className="sr"> of: {c.title}</span>
+          </button>
+        )}
+        {c.field && canGo(c.field) && (
+          <button className="link" onClick={() => onField(c.field!)}>
+            Go to input<span className="sr"> for: {c.title}</span>
+          </button>
+        )}
+        {children}
+      </div>
+    </li>
+  );
+}
+
+const AI_MARKS = 500_000; // Between the marks of the report and those of the build rules.
+const AI_READ_MS = 5000;
+
+/** What an AI client noted about this build. It stays apart from what the studio found, and only a person closes it. */
+function FromAi({ jobId, build, compare, onField }: { jobId: string; build: BuildState | null; compare: Compare; onField: (field: string) => void }) {
+  const [added, setAdded] = useState<Full<AddedConcern>[]>([]);
+  const [unreadable, setUnreadable] = useState(0);
+  const [lost, setLost] = useState('');
+  const [asked, setAsked] = useState<string | null>(null);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const latest = useRef(0);
+  /** The same request keeps its key until it is answered. */
+  const keys = useRef(new Map<string, string>());
+  const load = useCallback(async () => {
+    const request = ++latest.current;
+    try {
+      const next = await api.concerns(jobId);
+      if (request !== latest.current) return;
+      setAdded(next.added);
+      setUnreadable(next.added_unreadable);
+      setLost('');
+    } catch (e) {
+      // What was read stays, and the next try comes soon.
+      if (request === latest.current) setLost((e as ApiError).message);
+    }
+  }, [jobId]);
+  useEffect(() => {
+    void load();
+    const timer = setInterval(() => document.hidden || void load(), AI_READ_MS);
+    return () => {
+      latest.current = -1;
+      clearInterval(timer);
+    };
+  }, [load]);
+  async function close(event: FormEvent, { version, concern }: Full<AddedConcern>) {
+    event.preventDefault();
+    if (busy) return;
+    const change = { expected_version: version, reason: reason.trim() || null };
+    const content = JSON.stringify([concern.id, change]);
+    const key = keys.current.get(content) ?? crypto.randomUUID();
+    keys.current.set(content, key);
+    setBusy(true);
+    setError('');
+    try {
+      await api.closeConcern(jobId, concern.id, { ...change, idempotency_key: key });
+      setAsked(null);
+    } catch (e) {
+      const { status, message } = e as ApiError;
+      setError(status === 0 ? `No answer arrived. ${message} Try the same again.` : `It was not closed. ${message}`);
+    }
+    await load();
+    setBusy(false);
+  }
+  const all = added.map((a, i) => ({ ...a, shown: readConcern(a.concern, AI_MARKS + i) }));
+  const [open, closed] = [all.filter((a) => a.state === 'open'), all.filter((a) => a.state !== 'open')];
+  if (!all.length && !unreadable && !lost) return null;
+  return (
+    <section aria-label="Noted by an AI" className="build-more from-ai">
+      <h4>Noted by an AI{(all.length > 0 || !lost) && ` (${open.length})`}</h4>
+      {lost && (
+        <p className="warn">
+          {all.length ? 'Newer notes of an AI could not be read' : 'Whether an AI noted anything could not be read'}. {lost.replace(/\.?$/, '.')} The studio tries again.
+        </p>
+      )}
+      {(all.length > 0 || unreadable > 0) && <p className="hint">An AI client wrote these. The studio did not check them. They stay until you close them.</p>}
+      {unreadable > 0 && <p className="warn">{unreadable} more cannot be read.</p>}
+      {open.length > 0 && (
+        <ul className="concerns">
+          {open.map((a) => (
+            <ConcernEntry key={a.concern.id} concern={a.shown} shapes={build?.opened?.shapes} compare={compare} onField={onField}>
+              <span className="muted">From an AI, {when(a.added_at)}. </span>
+              {asked !== a.concern.id ? (
+                <button
+                  className="link"
+                  disabled={busy}
+                  onClick={() => {
+                    setAsked(a.concern.id);
+                    setReason('');
+                    setError('');
+                  }}
+                >
+                  Close<span className="sr"> the note: {a.shown.title}</span>
+                </button>
+              ) : (
+                <form onSubmit={(e) => void close(e, a)} aria-label={`Close: ${a.shown.title}`}>
+                  <label>
+                    Why (you can leave this empty)
+                    <input value={reason} autoFocus autoComplete="off" maxLength={2000} onChange={(e) => setReason(e.target.value)} />
+                  </label>
+                  <button disabled={busy}>Close it</button>
+                  <button type="button" disabled={busy} onClick={() => setAsked(null)}>
+                    Keep open
+                  </button>
+                  {error && <p className="form-error" role="alert">{error}</p>}
+                </form>
+              )}
+            </ConcernEntry>
+          ))}
+        </ul>
+      )}
+      {closed.length > 0 && (
+        <details>
+          <summary>Closed ({closed.length})</summary>
+          <ul className="findings">
+            {closed.map((a) => (
+              <li key={a.concern.id}>
+                <span>
+                  <b>{a.shown.title}.</b> {a.reason && `${a.reason.replace(/\.?$/, '.')} `}
+                  {a.closed_at && <span className="muted">Closed {when(a.closed_at)}.</span>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </section>
+  );
 }
 
 const PICTURE = { width: 480, height: 320 };

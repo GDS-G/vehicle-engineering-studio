@@ -61,7 +61,16 @@ export type Concern = {
 export const SIDES = ['side', 'plan', 'front', 'rear'] as const;
 const LISTS = ['missing', 'conflicts', 'left_out', 'assumptions', 'changed'] as const;
 export type Lists = Record<(typeof LISTS)[number], Item[]>;
-export type Report = { result: Result | null; parts: BuiltPart[]; checks: Check[]; lists: Lists; shortened: Record<string, number>; concerns: Concern[]; views: ViewMatch[]; files: Record<string, string> };
+/** What a build says about the build rules. A list is null if the build does not have it, which is not the same as empty. */
+export type RulesUsed = {
+  used: string[] | null;
+  notFollowed: { rule: string; reason: string | null }[] | null;
+  /** Rules that were damaged, so the build did not get them. */
+  damaged: number;
+  /** Entries of the lists that cannot be shown here: they cannot be read, or the report was shortened. */
+  notShown: number;
+};
+export type Report = { result: Result | null; parts: BuiltPart[]; checks: Check[]; lists: Lists; shortened: Record<string, number>; concerns: Concern[]; views: ViewMatch[]; files: Record<string, string>; rules: RulesUsed };
 
 // The report comes from a generator with its own version, so nothing in it is taken for granted.
 type Loose = Record<string, unknown>;
@@ -112,7 +121,7 @@ function readCheck(value: unknown): Check {
     numbers: words.length ? `${words.join(', ')}${text(unit) ? ` ${unit}` : ''}` : '',
   };
 }
-function readConcern(value: unknown, index: number): Concern {
+export function readConcern(value: unknown, index: number): Concern {
   const { sentence, part, field } = readItem(value);
   const { kind, title, unclear, assumed, settle, value: size, view, box_mm, picture } = record(value);
   const { amount, unit } = record(size);
@@ -170,7 +179,22 @@ export function readReport(value: unknown): Report {
       const [average, largest, share, all, not] = [average_mm, largest_mm, overlap, places, not_measured].map(count);
       return name === null ? [] : { view: name, outline: text(outline), average, largest, overlap: share, places: all, notMeasured: not };
     }),
+    rules: rulesOf(report),
     files: Object.fromEntries(Object.entries(record(report.files)).filter(([, name]) => text(name))) as Record<string, string>,
+  };
+}
+
+function rulesOf({ rules_used, rules_not_followed, rules_unreadable, rules_not_listed }: Loose): RulesUsed {
+  const read = (from: unknown) =>
+    Array.isArray(from)
+      ? from.map(record).flatMap(({ rule_id, reason }) => (text(rule_id) ? [{ rule: text(rule_id)!, reason: text(reason) }] : []))
+      : null;
+  const [used, notFollowed] = [read(rules_used), read(rules_not_followed)];
+  return {
+    used: used && used.map(({ rule }) => rule),
+    notFollowed,
+    damaged: list(rules_unreadable).length,
+    notShown: list(rules_used).length - (used?.length ?? 0) + list(rules_not_followed).length - (notFollowed?.length ?? 0) + (count(rules_not_listed) ?? 0),
   };
 }
 

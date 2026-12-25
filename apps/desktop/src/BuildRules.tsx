@@ -1,7 +1,7 @@
 // How vehicles are built: the public rules and those of this computer. A person decides about each proposal of an AI.
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, type ApiError } from './api';
-import type { BuildRules as Rules, Rule, RuleEntry } from './contracts.gen';
+import type { BuildRules as Rules, ProjectSummary, Rule, RuleEntry } from './contracts.gen';
 import { checkInWords, LIMITS, limitsOf, parseMm, when } from './model';
 
 type Check = NonNullable<Rule['check']>;
@@ -20,6 +20,17 @@ export function useRest(): [boolean, () => void] {
   return [resting, rest];
 }
 const REST_MS = 700; // Longer than a double click.
+/** The public rule that a rule takes the place of, for its own parts, and the version of it that was read. */
+const replacesOf = (rule: Rule) => rule.replaces ?? null;
+const forParts = (rule: Rule) => (rule.parts?.length ? `for ${rule.parts.join(', ')}` : 'for all parts');
+/** The projects with the vehicle of a rule. null: the rule is for every vehicle. undefined: the service knows no such rules. */
+const projectsOf = (entry: RuleEntry) => entry.projects;
+const names = (some: { name: string }[]) => `${some.length === 1 ? 'project' : 'projects'} ${some.map((p) => `“${p.name}”`).join(' and ')}`;
+/** The vehicles that a rule counts for. */
+const vehiclesOf = (entry: RuleEntry) => {
+  const some = projectsOf(entry);
+  return !some ? 'all vehicles' : some.length ? `only the vehicle of ${names(some)}` : 'only one vehicle, which no project has any more';
+};
 const versions = ({ rules }: Rules) => Object.fromEntries(rules.map(({ rule }) => [rule.rule_id, rule.version]));
 
 export function BuildRules() {
@@ -71,7 +82,7 @@ export function BuildRules() {
   }, [load]);
 
   /** Returns whether it was saved. */
-  async function send(what: unknown, act: (key: string) => Promise<Rule>, done: (rule: Rule) => string): Promise<boolean> {
+  async function send(what: unknown, act: (key: string) => Promise<Rule>, done: (rule: Rule) => string, replacing = false): Promise<boolean> {
     const content = JSON.stringify(what);
     const key = keys.current.get(content) ?? crypto.randomUUID();
     keys.current.set(content, key);
@@ -90,7 +101,9 @@ export function BuildRules() {
         status === 0
           ? `No answer arrived. ${message} Try the same again. It cannot be saved twice.`
           : code === 'stale_version'
-            ? 'This rule has changed meanwhile. Read it again, then decide.'
+            ? replacing // More than one thing can be out of date, and the service says which.
+              ? `Nothing was saved. ${message.replace(/\.?$/, '.')} Read the rules again, then decide.`
+              : 'This rule has changed meanwhile. Read it again, then decide.'
             : `Nothing was saved. ${message}`;
     }
     await load();
@@ -99,15 +112,32 @@ export function BuildRules() {
     setSending(false);
     return !wrong;
   }
-  const settle = async ({ rule_id, version = 1 }: Rule, how: 'confirm' | 'withdraw', done: string) => {
-    if (await send([rule_id, how, version], (key) => api.settleRule(rule_id, how, version, key), () => done)) setAsked(null);
+  /** Sends what this row showed, so a rule that has changed since is refused. A vehicle that was not shown is not sent. */
+  const confirm = (entry: RuleEntry) => {
+    const { rule_id, version = 1, vehicle } = entry.rule;
+    const seen = { expected_version: version, replaces: replacesOf(entry.rule), vehicle: projectsOf(entry) ? vehicle : null };
+    return send([rule_id, 'confirm', seen], (idempotency_key) => api.confirmRule(rule_id, { ...seen, idempotency_key }), () => `Rule ${rule_id} applies from now on.`, seen.replaces !== null);
   };
-  async function save(next: Written) {
+  const withdraw = async ({ rule_id, version = 1 }: Rule) => {
+    if (await send([rule_id, 'withdraw', version], (idempotency_key) => api.withdrawRule(rule_id, { expected_version: version, idempotency_key }), () => `Rule ${rule_id} is no longer in the list.`)) setAsked(null);
+  };
+  /** Records which version of the old rule the person has read. The proposal stays one until they confirm it. */
+  const haveReadOld = (rule: Rule, old: Rule) => {
+    const { rule_id, version = 1 } = rule;
+    const fields = { ...changeable(rule), replaces: { rule_id: old.rule_id, version: old.version ?? 1 } };
+    return send(
+      [rule_id, version, fields.replaces],
+      (idempotency_key) => api.changeRule(rule_id, { ...fields, expected_version: version, idempotency_key }),
+      () => `You have read rule ${old.rule_id}, version ${old.version}. Now you can decide about rule ${rule_id}.`,
+      true,
+    );
+  };
+  async function save(next: Written, onlyProject: string | null) {
     const old = edited;
     if (!old) return;
-    const fields = { check: null, ...next, parts: old === 'new' ? [] : old.parts };
+    const fields = { check: null, ...next, parts: old === 'new' ? [] : old.parts, ...(old !== 'new' && replacesOf(old) && { replaces: replacesOf(old) }) };
     const saved = await (old === 'new'
-      ? send(['new', fields], (idempotency_key) => api.addRule({ ...fields, idempotency_key }), (rule) => `Added rule ${rule.rule_id}.`)
+      ? send(['new', fields, onlyProject], (idempotency_key) => api.addRule({ ...fields, ...(onlyProject && { only_project: onlyProject }), idempotency_key }), (rule) => `Added rule ${rule.rule_id}.`)
       : send(
           [old.rule_id, old.version, fields],
           (idempotency_key) => api.changeRule(old.rule_id, { ...fields, expected_version: old.version ?? 1, idempotency_key }),
@@ -118,10 +148,15 @@ export function BuildRules() {
 
   if (!list) return error ? <p className="form-error" role="alert">{error}</p> : null;
   const waiting = list.rules.filter(({ rule }) => rule.state === 'proposed');
-  const row = ({ rule, local, recorded_at }: RuleEntry) => {
+  const row = (entry: RuleEntry) => {
+    const { rule, local, recorded_at } = entry;
     const proposed = rule.state === 'proposed';
     const changing = edited !== null && edited !== 'new' && edited.rule_id === rule.rule_id;
     const unread = local && read[rule.rule_id] !== rule.version;
+    const replaces = replacesOf(rule);
+    const old = replaces && list.rules.find((each) => each.rule.rule_id === replaces.rule_id)?.rule;
+    const outdated = proposed && replaces !== null && old?.version !== replaces.version;
+    const by = list.rules.filter((each) => each.rule.state === 'active' && replacesOf(each.rule)?.rule_id === rule.rule_id);
     const haveRead = () => setRead((now) => ({ ...now, [rule.rule_id]: rule.version }));
     return (
       <li key={rule.rule_id}>
@@ -134,6 +169,19 @@ export function BuildRules() {
             {rule.limits_basis === 'proposed' && ' The limits are only proposed.'}
             {rule.parts && rule.parts.length > 0 && ` For: ${rule.parts.join(', ')}.`}
           </span>
+          {projectsOf(entry) && <span className="replaces">Counts for {vehiclesOf(entry)}.</span>}
+          {by.map((next) => (
+            <span key={next.rule.rule_id}>
+              Rule {next.rule.rule_id} counts instead {forParts(next.rule)}
+              {projectsOf(next) && `, for ${vehiclesOf(next)}`}.
+            </span>
+          ))}
+          {replaces && (
+            <span className="replaces">
+              {proposed ? 'This switches off' : 'Counts instead of'} rule {replaces.rule_id} {forParts(rule)}
+              {projectsOf(entry) && `, for ${vehiclesOf(entry)}`}. {old ? `Rule ${replaces.rule_id} says: ${old.text}` : `Rule ${replaces.rule_id} is no longer in the list.`}
+            </span>
+          )}
           <span className="muted">
             {rule.decided_by === 'owner' ? 'Decided by the owner' : 'Decided by the team'}
             {local && `, kept on this computer, version ${rule.version}${recorded_at ? `, ${when(recorded_at)}` : ''}`}.
@@ -141,8 +189,8 @@ export function BuildRules() {
         </div>
         {local && !changing && !unread ? (
           <span className="actions">
-            {proposed && (
-              <button className="primary" disabled={busy} onClick={() => void settle(rule, 'confirm', `Rule ${rule.rule_id} applies from now on.`)}>
+            {proposed && !outdated && (
+              <button className="primary" disabled={busy} onClick={() => void confirm(entry)}>
                 Confirm<span className="sr"> rule {rule.rule_id}</span>
               </button>
             )}
@@ -156,6 +204,20 @@ export function BuildRules() {
           </span>
         ) : (
           <span />
+        )}
+        {proposed && !changing && !unread && (
+          <p className="hint consequence">
+            Once confirmed, it applies to {vehiclesOf(entry)} from now on.
+            {replaces && ` If you withdraw it later, rule ${replaces.rule_id} applies again.`}
+          </p>
+        )}
+        {outdated && !changing && !unread && old && (
+          <div className="notice" role="group" aria-label={`Rule ${old.rule_id} has changed`}>
+            <p className="warn">Rule {old.rule_id} has changed since this was proposed. Read what it says now before you decide.</p>
+            <button disabled={busy} onClick={() => void haveReadOld(rule, old)}>
+              I have read rule {old.rule_id}
+            </button>
+          </div>
         )}
         {unread && !changing && (
           <div className="notice" role="group" aria-label={`Rule ${rule.rule_id} is new`}>
@@ -183,9 +245,9 @@ export function BuildRules() {
         {asked?.rule_id === rule.rule_id && asked.version === rule.version && !unread && (
           <div className="notice" role="group" aria-label={`${proposed ? 'Reject' : 'Withdraw'} rule ${rule.rule_id}`}>
             <p className="warn">
-              {proposed ? `Reject rule ${rule.rule_id}? It leaves this list and is not checked.` : `Withdraw rule ${rule.rule_id}? It is no longer checked or shown. Old reports keep it.`}
+              {proposed ? `Reject rule ${rule.rule_id}? It leaves this list and is not checked.` : `Withdraw rule ${rule.rule_id}? It is no longer checked or shown. Old reports keep it.${replaces ? ` Rule ${replaces.rule_id} applies again.` : ''}`}
             </p>
-            <button disabled={busy} onClick={() => void settle(asked, 'withdraw', `Rule ${rule.rule_id} is no longer in the list.`)}>
+            <button disabled={busy} onClick={() => void withdraw(asked)}>
               {proposed ? 'Reject it' : 'Withdraw it'}
             </button>
             <button autoFocus disabled={busy} onClick={() => setAsked(null)}>
@@ -212,7 +274,7 @@ export function BuildRules() {
         <>
           <p className="hint">
             They say how a good vehicle is built. A check reports what does not meet them and never rejects a design. Rules that
-            you add stay on this computer and hold for all projects.
+            you add stay on this computer and hold for all projects, unless you choose one vehicle.
           </p>
           {error && <p className="form-error" role="alert">{error}</p>}
           {told && <p role="status">{told}</p>}
@@ -241,9 +303,29 @@ export function BuildRules() {
   );
 }
 
+/** What a change of a rule may carry. */
+const changeable = ({ text, check_text, decided_by, check, unchecked, limits_basis, parts }: Rule) =>
+  ({ text, check_text, decided_by, check, unchecked, limits_basis, parts });
+
 type Written = Pick<Rule, 'text' | 'check_text' | 'decided_by' | 'check' | 'unchecked' | 'limits_basis'>;
 
-function RuleForm({ rule, busy, onSave, onCancel }: { rule?: Rule; busy: boolean; onSave: (next: Written) => Promise<void>; onCancel: () => void }) {
+function RuleForm({ rule, busy, onSave, onCancel }: {
+  rule?: Rule;
+  busy: boolean;
+  onSave: (next: Written, onlyProject: string | null) => Promise<void>;
+  onCancel: () => void;
+}) {
+  const [only, setOnly] = useState('');
+  const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [unlisted, setUnlisted] = useState(false);
+  useEffect(() => {
+    if (rule) return; // The vehicle of a rule stays.
+    let live = true;
+    api.projects().then((some) => live && setProjects(some), () => live && setUnlisted(true));
+    return () => {
+      live = false;
+    };
+  }, [rule]);
   const [text, setText] = useState(rule?.text ?? '');
   const [how, setHow] = useState(rule?.check_text ?? '');
   const [by, setBy] = useState<Rule['decided_by']>(rule?.decided_by ?? 'owner');
@@ -263,7 +345,7 @@ function RuleForm({ rule, busy, onSave, onCancel }: { rule?: Rule; busy: boolean
       check: rule?.check ? ({ ...rule.check, ...Object.fromEntries(numbers) } as Check) : null,
       unchecked: rule?.check ? null : (rule?.unchecked ?? PERSON),
       limits_basis: basis,
-    });
+    }, only || null);
   }
   return (
     <form onSubmit={submit} aria-label={rule ? `Change rule ${rule.rule_id}` : 'New rule'}>
@@ -294,6 +376,20 @@ function RuleForm({ rule, busy, onSave, onCancel }: { rule?: Rule; busy: boolean
             <option value="decided">decided</option>
             <option value="proposed">only proposed</option>
           </select>
+        </label>
+      )}
+      {!rule && (
+        <label>
+          Counts for
+          <select value={only} onChange={(e) => setOnly(e.target.value)}>
+            <option value="">all vehicles</option>
+            {projects.map((p) => (
+              <option key={p.project_id} value={p.project_id}>
+                only the vehicle of “{p.name}”
+              </option>
+            ))}
+          </select>
+          {unlisted && <span className="hint">The list of projects could not be read. Only “all vehicles” can be chosen.</span>}
         </label>
       )}
       <label>

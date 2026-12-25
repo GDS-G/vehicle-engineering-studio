@@ -37,6 +37,11 @@ export const laid = (d: Drawing, place: PlacedDrawing): Drawing => ({
 /** busy: on its way. failed: with a sentence that says why. changed: another window put something else into the view. */
 export type KeepState = { step: 'busy' | 'changed' } | { step: 'failed'; why: string; /** Another try cannot help. */ final?: boolean };
 type Views<T> = Partial<Record<FixedView, T>>;
+/**
+ * The last step of each project. It outlives the open project: leaving saves the last move, and opening the project
+ * again has to wait for that, or it would show the old place.
+ */
+const lastSteps = new Map<string, Promise<unknown>>();
 const SETTLED_MS = 600; // A drawing that is being moved is saved once it rests.
 const why = (e: unknown) => (e as ApiError).message.replace(/\.?$/, '.');
 
@@ -67,13 +72,12 @@ export function useKept({ projectId, drawings, put, bring, fitted, untouched, on
   const now = useRef(drawings);
   now.current = drawings;
   const live = useRef(true);
-  const last = useRef<Promise<unknown>>(Promise.resolve());
   /** One step after the other, so each one sends the version that the one before it made. */
   const inTurn = useCallback((step: () => Promise<void>) => {
-    const next = last.current.then(step);
-    last.current = next.catch(() => {});
+    const next = (lastSteps.get(projectId) ?? Promise.resolve()).then(step);
+    lastSteps.set(projectId, next.catch(() => {}));
     return next;
-  }, []);
+  }, [projectId]);
   const setPlace = (view: FixedView, place?: PlacedDrawing) => {
     places.current[view] = place;
     redraw((n) => n + 1);

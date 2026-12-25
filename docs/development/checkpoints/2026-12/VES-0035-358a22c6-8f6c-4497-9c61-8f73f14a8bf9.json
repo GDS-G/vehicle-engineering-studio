@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "Opening a project again right after leaving it waits until the last move of a kept drawing is saved. Before, the window could show the old place.",
+  "design_refs": [
+    "Report of VES_CAD_Kernel about a failed browser job of PR 273"
+  ],
+  "tests": [
+    {
+      "command": "npx playwright test on Linux",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "104 passed; the changed test delays the save by 500 ms and failed twice out of 2 runs without the fix"
+    },
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "75 passed"
+    }
+  ],
+  "risks": [
+    "A slow upload that still runs also delays the opening of the same project."
+  ],
+  "next_action": "CI on Linux and Windows and the independent review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "358a22c6-8f6c-4497-9c61-8f73f14a8bf9",
+  "timestamp_utc": "2026-12-25T18:05:03.485413+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "f070d4897a1f4d172e1eea4a9ba7a9c3895cf4e2",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
