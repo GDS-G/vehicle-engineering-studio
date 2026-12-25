@@ -1,0 +1,46 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "The result of a backup lasts as long as the page and is shown in every view, and a second backup cannot start beside the first. A taken file name gets a plain sentence.",
+  "design_refs": [
+    "Findings U292-1 and U292-2 of the review of PR 292"
+  ],
+  "tests": [
+    {
+      "command": "npx playwright test on Linux",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "109 passed"
+    },
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "75 passed"
+    },
+    {
+      "command": "npm run native:smoke on Windows in CI, at 9e8e8db",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "The real save dialog took a path, and verify-backup accepts the file"
+    }
+  ],
+  "risks": [
+    "The dialog of Windows still offers to replace a file. The backup then refuses."
+  ],
+  "next_action": "CI and the second look of the reviewer.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "ff32ae9a-0a9f-473a-b2b7-c606ae128ab3",
+  "timestamp_utc": "2026-12-25T22:04:44.615698+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "f6d32ee3b28c505cf6372092447a1669c9be78b7",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

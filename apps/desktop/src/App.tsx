@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ProjectBrowser } from './ProjectBrowser';
+import { BackupNews, Restore } from './Settings';
 import { Studio } from './Studio';
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -39,9 +40,15 @@ export function App() {
     hold.current = null;
     open(to);
   };
-  return projectId ? (
-    <Studio key={projectId} projectId={projectId} hold={hold} onClose={() => leave(null)} />
-  ) : (
-    <ProjectBrowser onOpen={open} />
+  return (
+    <>
+      {projectId ? (
+        <Studio key={projectId} projectId={projectId} hold={hold} onClose={() => leave(null)} />
+      ) : (
+        <ProjectBrowser onOpen={open} />
+      )}
+      <BackupNews />
+      <Restore />
+    </>
   );
 }

@@ -228,7 +228,8 @@ try {
   await window.click('//button[.="Create project"]');
   await window.click('//button[.="All projects"]');
   await window.click('//summary[.="Settings and disk space"]');
-  const section = () => window.text('//section[@aria-label="Backup"]');
+  const section = () => window.text('//dialog[contains(@class,"restore")]');
+  const news = () => window.text('//aside[@aria-label="Restore news"]');
   const choose = async () => {
     await window.click('//button[.="Restore a backup"]');
     if (windows) answerDialog('Choose a backup', path.join(downloads, backup));
@@ -242,11 +243,13 @@ try {
   await until('the refusal', async () => (await section()).includes('A job still runs or waits.'));
   assert.match(await section(), /Jobs tab of: Native window\./);
   assert.deepEqual(folders(), ['projects']);
+  await window.click('//dialog//button[.="Close"]');
   const waiting = (await read(`/v1/projects/${project_id}/jobs`)).find((job) => job.status === 'queued');
   await window.script(
     `return window.__TAURI_INTERNALS__.invoke('api_request', { method: 'POST', path: '/v1/jobs/${waiting.job_id}/cancel' }).then((a) => a.body)`,
   );
   console.log('A waiting job stops a restore before it begins.');
+  await choose();
   if (!windows) {
     writeFileSync(fail, '');
     await window.click('//button[.="Restore 1 project"]');
@@ -255,15 +258,17 @@ try {
     assert.deepEqual(await names(), ['Made after the backup', 'Native window']);
     assert.deepEqual(folders(), ['projects']);
     writeFileSync(path.join(out, 'restore-failed.png'), await window.screenshot());
+    await window.click('//dialog//button[.="Close"]');
+    await choose();
     console.log('A restore that failed after the change left the projects as they were.');
   }
   await window.click('//button[.="Restore 1 project"]');
-  await until('the restored projects', async () => (await section()).includes('The projects from before are not deleted.'), 60);
+  await until('the restored projects', async () => (await news()).includes('The projects from before are not deleted.'), 60);
   assert.deepEqual(await names(), ['Native window']);
   const [, old] = folders();
   assert.equal(folders().length, 2);
   assert.match(old, /^projects before \d{4}-\d\d-\d\d \d\d\.\d\d$/);
-  assert.ok((await section()).includes(path.join(home, old)), 'the window names the folder with the projects from before');
+  assert.ok((await news()).includes(path.join(home, old)), 'the window names the folder with the projects from before');
   assert.ok(existsSync(path.join(data, 'drawings', project_id, picture)), 'the drawing is back');
   writeFileSync(path.join(out, 'restored.png'), await window.screenshot());
   console.log('Restored the backup, and kept the projects from before.');

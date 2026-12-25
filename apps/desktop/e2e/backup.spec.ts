@@ -11,8 +11,8 @@ async function shell(page: Page, answers: unknown[]) {
         return { status: response.status, body: await response.text() };
       }
       asked.push({ command, ...args });
-      await new Promise((done) => setTimeout(done, 300));
-      const answer = given[asked.length - 1] as { report?: object | string | null; refused?: object; failed?: string };
+      const answer = given[asked.length - 1] as { after?: number; report?: object | string | null; refused?: object; failed?: string };
+      await new Promise((done) => setTimeout(done, answer.after ?? 300));
       if (answer.failed) throw answer.failed;
       if (answer.refused) throw { status: 409, body: JSON.stringify({ error: answer.refused }) };
       return typeof answer.report === 'object' ? answer.report && JSON.stringify(answer.report) : answer.report;
@@ -69,6 +69,43 @@ test('damage is listed, and only a click saves the rest', async ({ page }) => {
   expect((await asked(page)).map((each) => each.allowDamaged)).toEqual([false, true]);
 });
 
+test('a backup that ends while the person works elsewhere still says how', async ({ page }) => {
+  const taken = { code: 'output_path', message: 'Already exists and is not replaced: E:\\mine.zip' };
+  const backup = await shell(page, [{ after: 2500, failed: 'The disk is full.' }, { after: 1500, report }, { refused: taken }]);
+  const button = backup.getByRole('button', { name: 'Back up all projects' });
+  const settings = page.getByText('Settings and disk space');
+  const news = page.getByRole('complementary', { name: 'Backup news' });
+  await button.click();
+  // Closing the settings must not free the button.
+  await settings.click();
+  await expect(backup).toHaveCount(0);
+  await settings.click();
+  await expect(button).toBeDisabled();
+  await expect(backup.getByRole('status')).toContainText('You can go on working');
+  await page.getByLabel('New project').fill('Opened during a backup');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'All projects' })).toBeVisible();
+  await expect(news.getByRole('alert')).toHaveText('No backup was saved. The disk is full.');
+  await news.getByRole('button', { name: 'Close' }).click();
+  await expect(news).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'All projects' }).click();
+  await settings.click();
+  await expect(backup.getByRole('alert')).toContainText('The disk is full.');
+  await button.click();
+  await settings.click();
+  await expect(news).toContainText('E:\\backups\\mine.zip');
+  // The settings show it as well, so the note goes.
+  await settings.click();
+  await expect(backup).toContainText('Saved and checked: 2 projects');
+  await expect(news).toHaveCount(0);
+  await button.click();
+  await expect(backup.getByRole('alert')).toHaveText(
+    'No backup was saved. There is a file with this name, and a backup never replaces one. Choose another name.',
+  );
+  expect(await asked(page)).toHaveLength(3);
+});
+
 test('the browser studio names the command instead', async ({ page }) => {
   await page.goto('/');
   await page.getByText('Settings and disk space').click();
@@ -79,39 +116,43 @@ test('the browser studio names the command instead', async ({ page }) => {
 
 test('a restore says first what happens, and where the projects from before are', async ({ page }) => {
   const kept = 'C:\\data\\projects before 2026-12-25 15.30';
-  const backup = await shell(page, [{ report: null }, { report }, { report }, { report: kept }]);
+  const backup = await shell(page, [{ report: null }, { after: 600, report }, { report }, { after: 1000, report: kept }]);
   const choose = backup.getByRole('button', { name: 'Restore a backup' });
+  const dialog = page.getByRole('dialog', { name: 'Restore a backup' });
   await choose.click();
-  await expect(backup.getByRole('status')).toContainText('Nothing changes yet.');
-  await expect(backup.getByRole('button', { name: 'Back up all projects' })).toBeDisabled();
-  await expect(choose).toBeEnabled();
+  await expect(dialog.getByRole('status')).toContainText('Nothing changes yet.');
+  await expect(dialog).toBeHidden(); // No file was chosen.
+  // Stopping while the backup is read must not bring the question later.
   await choose.click();
-  const notice = backup.getByRole('group', { name: 'Restore this backup' });
-  const now = await page.evaluate(async () => (await (await fetch('/v1/projects?limit=500')).json()).length);
-  await expect(notice).toContainText('has 2 projects.');
-  // Other tests can add projects meanwhile.
-  const shown = Number(/The studio has (\d+) project/.exec(await notice.innerText())![1]);
-  expect(shown).toBeLessThanOrEqual(now);
-  await expect(notice).toContainText('Your present projects are not deleted.');
-  await expect(notice.getByRole('button', { name: 'Keep my present projects' })).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(notice).toHaveCount(0);
-  expect((await asked(page)).map((each) => each.command)).toEqual(['choose_backup', 'choose_backup']);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toBeHidden();
+  await page.waitForTimeout(900);
+  await expect(dialog).toBeHidden();
 
   await choose.click();
+  await expect(dialog).toContainText('has 2 projects.');
+  await expect(dialog).toContainText(/The studio has \d+ projects? now/);
+  await expect(dialog).toContainText('Your present projects are not deleted.');
+  await expect(dialog.getByRole('button', { name: 'Keep my present projects' })).toBeFocused();
+  expect((await asked(page)).map((each) => each.command)).toEqual(['choose_backup', 'choose_backup', 'choose_backup']);
   const loaded = page.waitForEvent('load');
-  await notice.getByRole('button', { name: 'Restore 2 projects' }).click();
-  await expect(notice.getByRole('status')).toContainText('your projects stay as they are');
-  const [, , , last] = await asked(page);
+  await dialog.getByRole('button', { name: 'Restore 2 projects' }).click();
+  await expect(dialog.getByRole('status')).toContainText('your projects stay as they are');
+  // Work that goes on now would end in the projects from before.
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeVisible();
+  const last = (await asked(page))[3];
   expect(last).toMatchObject({ command: 'restore_backup', allowDamaged: false });
   expect(last.stamp).toMatch(/^\d{4}-\d\d-\d\d \d\d\.\d\d$/);
   await loaded;
-  await expect(backup.getByRole('status')).toContainText('The projects from before are not deleted.');
-  await expect(backup.getByRole('status')).toContainText(kept);
+  const news = page.getByRole('complementary', { name: 'Restore news' });
+  await expect(news).toContainText('The projects from before are not deleted.');
+  await expect(news).toContainText(kept);
+  await news.getByRole('button', { name: 'Close' }).click();
   await page.reload();
-  await page.getByText('Settings and disk space').click();
-  await expect(choose).toBeVisible();
-  await expect(backup.getByRole('status')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible();
+  await expect(news).toHaveCount(0);
 });
 
 test('a restore that fails says so, and a damaged backup lists what it lacks', async ({ page }) => {
@@ -121,12 +162,15 @@ test('a restore that fails says so, and a damaged backup lists what it lacks', a
     { report: { ...report, status: 'damaged', damage } },
     { failed: 'Your projects are as before. The disk is full.' },
   ]);
-  await backup.getByRole('button', { name: 'Restore a backup' }).click();
-  await expect(backup.getByRole('alert')).toHaveText('Nothing was restored. Not a usable backup: damaged or incomplete file');
-  await backup.getByRole('button', { name: 'Restore a backup' }).click();
-  await expect(backup.getByRole('alert')).toHaveCount(0);
-  await expect(backup.getByRole('list', { name: 'Missing in the backup' }).getByRole('listitem')).toHaveText(damage);
-  await backup.getByRole('button', { name: 'Restore 2 projects' }).click();
-  await expect(backup.getByRole('alert')).toHaveText('Nothing was restored. Your projects are as before. The disk is full.');
+  const choose = backup.getByRole('button', { name: 'Restore a backup' });
+  const dialog = page.getByRole('dialog', { name: 'Restore a backup' });
+  await choose.click();
+  await expect(dialog.getByRole('alert')).toHaveText('Nothing was restored. Not a usable backup: damaged or incomplete file');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await choose.click();
+  await expect(dialog.getByRole('list', { name: 'Missing in the backup' }).getByRole('listitem')).toHaveText(damage);
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Restore 2 projects' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Nothing was restored. Your projects are as before. The disk is full.');
   expect((await asked(page))[2]).toMatchObject({ command: 'restore_backup', allowDamaged: true });
 });
