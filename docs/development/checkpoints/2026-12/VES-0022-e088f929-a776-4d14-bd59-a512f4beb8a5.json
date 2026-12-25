@@ -1,0 +1,41 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "K257-2: a real step of the body beside a crease at 30 to 60 degrees to the gap is no longer missed. K257-3: an even round in a corner of a cut through a skin that leans 30 degrees or more is no longer called uneven. K257-4: flush is read right between two creases close together, and places where creases meet within the gap are named no_skin.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad/test_cad_fit.py tests/buildrules tests/test_coordination.py (Linux)",
+      "evidence": "308 passed on 5b86456 plus this change"
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "uv run pytest (whole suite), and Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "Closer than 8 degrees to the gap a crease can still show false faults on a perfect pair.",
+    "A step of the body narrower than the distance between two readings can be missed: up to 3.7 mm beside one crease, up to 8 mm between creases that spread apart, with places every 2 mm."
+  ],
+  "next_action": "VES_Foundation_Review: review. VES_CAD_Kernel: rounded crease edges wait for the contract file.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "e088f929-a776-4d14-bd59-a512f4beb8a5",
+  "timestamp_utc": "2026-12-25T11:10:30.932724+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "ecd1ad2f8a3d0366cb936f764c027f2452902e6c",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

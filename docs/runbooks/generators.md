@@ -222,7 +222,8 @@ ladder vehicles it carries its own floor. In unibody vehicles the floor is part 
 
 A closed line with `use: "panel"` in the side or top view becomes a part of its own, such as a door
 or the hood. `panel` names it: `hood`, `trunk`, `front_door`, `rear_door`, `front_bumper`,
-`rear_bumper` or `other`. A line in the side view gives a left and a right part.
+`rear_bumper` or `other`. A line in the side view gives a left and a right part. In the top view the
+left half is enough, if it ends on the centre plane.
 
 - **One line for both sides of the gap.** The drawn line is the middle of the gap. The panel ends
   1.5 mm inside it and the body 1.5 mm outside it, measured along the skin, so the gap is 3 mm also
@@ -456,9 +457,9 @@ beside each size.
 | Floor and wheel housings below the openings are whole | 3 mm |
 | Frame, body, panels and tyres do not overlap, as in rule S5 | shared volume up to 10 mm³ |
 | Those that do not overlap do not touch either | gap above 0 |
-| Gap between a panel and its neighbours, smallest and largest | 3 mm, 0.5 mm more or less |
+| Gap between a panel and its neighbours, smallest and largest, every 2 mm along the whole edge as in rule S1 | 3 mm, 0.5 mm more or less |
 | Flange round a door opening, every 40 mm, except where an arch or a window takes it | at least 5 mm thick |
-| The same flange, how deep it lies behind the skin | 20 mm, 10 mm more or less |
+| The same flange, how deep it lies behind the skin of the closed door | 20 mm, 10 mm more or less |
 | The same gap 5 mm from each corner of a panel | 3 mm, 1 mm more or less |
 | Step between a panel and its neighbours, along the lines | 0.5 mm |
 | Length, width and height | of the body together with its panels |
@@ -466,8 +467,16 @@ beside each size.
 | Control: a tyre moved into the frame, and one moved into the body, is reported | 1000 mm³ |
 
 The result is `pass`, `fail` or `incomplete`. It is `incomplete` when everything built is right but a
-part or step was left out for missing data; `left_out` names what is needed. Only `pass` ends with
-code 0.
+part or step was left out for missing data, or a check could not be measured; `left_out` names what
+is needed, and the check its reason. Only `pass` ends with code 0. A failed check names its place.
+
+The gap is read by the function of rule S1. Where the skin leans so far that it cannot tell the
+faces apart, that check is `not_measured`, and about 60 places along the line are measured instead.
+A gap that is right wherever it could be read, but was not readable everywhere, is `not_measured`
+too, with the number of places, the reason and the first place. One place that is wrong is a `fail`.
+Two parts that touch are looked at twice: the CAD kernel can miss even deep overlaps, so its answer
+"nothing shared" counts only when the look with lines from `ves.buildrules` says the same. Where
+that look has a doubt, the check is `not_measured`.
 
 Outlines are compared at the points of the drawing, not at the reduced points used for building. The
 skin is met from outside, so its inner side never counts, and a value below 0 means that the body is
@@ -479,6 +488,8 @@ too small there.
   outline, the body is compared above or below it, at the width that the section gives.
 - **Sections:** the skin at 24 to 80 places spread along the line, from the sill to the middle of the
   roof, at the width of the plan outline and the height of the side outline.
+- **Closed panels count.** Where a line runs over a door, the hood or the trunk lid, the distance to
+  that part is measured, because the body is open there.
 
 Where openings in nose or tail remove its foremost place, the body is shorter by that much. The length
 check then expects the shorter body and states the difference as `taken_by_openings`.
@@ -490,10 +501,10 @@ compared with the surface before cutting, further in or lower than the line. The
 be smaller than the drawing at these places, and the check does not show by how much.
 
 `not_measured` in the report counts the
-places that were left out and why: an opening, a wheel arch, an extra line, or a section that lies
-above the side outline. With fewer than half of the places of the side or plan outline there is no
-result for it, and the vehicle is `incomplete`. A section needs a quarter of its places; with fewer
-it shows `not_measured`, and the overall result can still be `pass`. A feature line without any
+places that were left out and why: an opening that no panel closes, a wheel arch, an extra line, or
+a section that lies above the side outline. With fewer than half of the places of the side or plan outline there is no
+result for it. A section needs a quarter of its places. In both cases the vehicle is `incomplete`.
+A feature line without any
 measured place makes the result `incomplete`, and so does a windshield or rear window whose pillar
 could not be found.
 
@@ -507,6 +518,11 @@ edges, and likeness to a drawing beyond the traced outlines.
 
 ## Known limits
 
+- The edges of panels are cut straight across. Where the skin leans steeply, such as at the upper
+  corners of doors and at the front edge of a sloping hood, the gap is therefore uneven by about a
+  millimetre, and the report says so.
+- Only closed lines in the side and top view become panels. A tailgate or another panel drawn in the
+  rear or front view is named in `left_out` and by the quick check, and the skin stays closed there.
 - A traced side outline with many bends or much noise is followed less closely, up to 4 mm away.
   One that then still needs more than 74 points is refused.
 - Feature lines cannot be combined with traced outlines; they are listed as skipped. Extra lines can,

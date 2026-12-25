@@ -14,12 +14,14 @@ import pytest
 from fastapi.testclient import TestClient
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+from test_adapters import called
 from test_rule_store import TOKEN, folder, propose, seen, store, vehicle  # noqa: F401
 
 from ves import rule_job
 from ves.api import create_app
 from ves.contracts import AcceptDeviation, Command, JobRequest
 from ves.jobs import JobContext, JobRunner, JobService
+from ves.mcp import create_server
 from ves.service import DomainError
 
 SHARED = "S5"  # Parts share no volume.
@@ -246,6 +248,10 @@ def test_open_findings_come_first_with_their_own_number(store, boxes, monkeypatc
     found = rule_job.findings(built.jobs, job.job_id, SHARED, 3)
     assert [n.number for n in found.findings] == [3, 2, 0] and found.not_listed == 1
     assert (found.rule.met, found.rule.not_met, found.rule.accepted) == (1, 2, 1)
+    many = [unseen.model_copy(update={"reason": f"Reason {n}"}) for n in range(9)]
+    several = result.model_copy(update={"findings": [fine, *many, unseen, unseen]})
+    said = rule_job.summary(several).reasons
+    assert said == ["No place", "Reason 0", "Reason 1", "Reason 2", "Reason 3"]
 
 
 def test_the_report_over_every_route(store, boxes, folder):  # noqa: F811
@@ -275,7 +281,7 @@ def test_the_report_over_every_route(store, boxes, folder):  # noqa: F811
         async with stdio_client(server) as streams, ClientSession(*streams) as session:
             await session.initialize()
             asked = {"job_id": str(job.job_id)}
-            report = await session.call_tool("get_rule_report", asked)
+            report = await session.call_tool("get_rule_report", asked | {"whole": True})
             found = await session.call_tool("get_rule_findings", asked | {"rule_id": SHARED})
             return report.structuredContent, found.structuredContent
 
@@ -290,3 +296,23 @@ def test_a_damaged_report_is_refused(store, boxes):  # noqa: F811
     with built.service._connect() as db:
         db.execute("UPDATE jobs SET artifacts=? WHERE id=?", (json.dumps(entry), str(job.job_id)))
     refused("report_unreadable", rule_job.overview, built.jobs, job.job_id)
+
+
+def test_a_report_names_what_nobody_measured_and_what_is_missing(store, boxes):  # noqa: F811
+    lost = {"name": "lid", "role": "trunk-lid", "reason": "Its solid was invalid"}
+    seam = {"kind": "seam", "name": "lid-seam", "parts": ["left"], "reason": "It is not closed"}
+    built = Built(store, boxes, missing=[lost], left_out=[seam])
+    job = built.run()
+    found = rule_job.overview(built.jobs, job.job_id)
+    assert [p.model_dump() for p in found.missing] == [lost]
+    assert {p.name for p in found.parts} >= {"left"} and all(p.role for p in found.parts)
+    assert found.places.not_measured == ["lid-seam"] and not found.places.measured
+    assert [(p.name, p.reason) for p in found.open_places] == [("lid-seam", "It is not closed")]
+    rules = {r.rule_id: r for r in found.rules}
+    assert rules["S1"].places.not_measured == ["lid-seam"] and rules["S1"].status == "not_checked"
+    assert rules["S6"].places is None
+
+    short = called(create_server(built.service.root), "get_rule_report", job_id=str(job.job_id))
+    assert short["places"] == {"measured": 0, "partly": 0, "not_measured": 1}
+    assert short["open_places"][0]["reason"] == "It is not closed" and short["missing"] == [lost]
+    assert [r["places"] for r in short["rules"] if r["rule_id"] == "S6"] == [None]

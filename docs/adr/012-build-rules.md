@@ -61,7 +61,9 @@ The same goes for each wrong face of a part (S6, at most 20) and each stretch of
 edge. A stretch that has grown by more than 50 mm is reported again. A stretch is known by its middle and
 its length, because its worst place can jump to the other end after a tiny change.
 
-S5 asks the kernel only about pairs that may meet. Before that, both surfaces are covered with triangles, and
+S5 asks the kernel only about pairs that may meet. A pair is left out only if the boxes of both
+parts are apart, and each box is proven to hold its part: from the poles, the axis and radius, or the outline. The boxes of the kernel are not
+proven; they cut off bumps and the sides of tilted rings. Where nothing is proven the box is endless. Before that, both surfaces are covered with triangles, and
 `near.py` looks for a proof that no two of them come near each other. How far the triangles lie off the surface is measured
 on each face, in every piece between its knots, because the mesher can miss a narrow bump. A surface whose pieces cannot
 be read gives no quick answer. The proof can fail for parts that are apart; then
@@ -76,8 +78,14 @@ overlap 1 mm deep could hide, the pair is `not_checked`. The solids are asked at
 each piece. What they do not confirm is a doubt with its place, unless all that the lines find for the pair stays below the limit of the
 rule, or the error of the triangles explains it; then the result names it. The lines never replace a larger answer of the kernel if
 the solids deny a part of what they find. The distance between triangles and surface is measured for each triangle, and
-counts only where both surfaces come close to each other. A face without triangles is meshed alone, more finely; a face whose distance
-stays unknown is covered with balls that surely hold it. How deep and wide an overlap can be without being seen follows
+counts only where both surfaces come close to each other. A face without triangles is meshed alone, more finely.
+Its triangles cover a face if only the sides along its edges belong to a single triangle; area is no measure, because a
+narrow strip with round edges always loses some. Where there is a hole, or a triangle is more than 0.5 mm off, balls
+surely hold the surface instead: each small piece lies within the hull of its own poles. They are about 0.5 mm wide, and wider only
+if one face would need more than 150,000 of them. The balls only answer whether two parts
+are apart. Lines do not see them, so what can hide from the lines follows from the whole distance of each triangle, also where the
+surface is near it at that place, and a hole counts with its full size, also at its border. The distance is measured at places in each smooth piece of a surface. A
+bump between these places can be missed, and the result says so. How deep and wide an overlap can be without being seen follows
 from how far the triangles lie off the surface, and stands in the result.
 
 S1 and S2 read the edge with `read_line` of `ves.cad`. It sees a bend along the wall of the part, so an edge that was cut

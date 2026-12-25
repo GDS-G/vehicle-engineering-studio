@@ -230,6 +230,9 @@ def _partition(inputs: Inputs, body: BodyShape, half: float) -> tuple[list[dict]
     return [steps.along_y("partition", low + upper, -half - 50, half + 50)], bed
 
 
+NO_SIDE_WINDOW = "a window drawn in the side view"
+
+
 def _windows(inputs: Inputs, body: BodyShape, half: float) -> tuple[list[dict], set[str]]:
     """Openings, and the names of those that may only cut the skin and nothing behind it."""
     made, done, alone = [], set(), set()
@@ -248,6 +251,14 @@ def _windows(inputs: Inputs, body: BodyShape, half: float) -> tuple[list[dict], 
         if size < 4 * edge:
             inputs.skip(f"{name}-opening", ["room for a window"], needed=False)
             continue
+        view = "front" if name == "windshield" else "rear"
+        inputs.assume(
+            f"{'rear_window' if view == 'rear' else name}_added",
+            "one opening",
+            f"No drawing shows this window. It is cut where the side view has its slope; draw it "
+            f"in the {view} view as an opening to give it its own shape",
+            unit="text",
+        )
         outline = []
         # The bowed tail takes some height off a rear window that ends at the tail.
         low = 3 * edge if x0 == body.tail else edge
@@ -278,7 +289,7 @@ def _windows(inputs: Inputs, body: BodyShape, half: float) -> tuple[list[dict], 
 
     first, second = inputs.find("front_door_rear.x"), inputs.find("rear_door_rear.x")
     if first is None:
-        inputs.skip("side-openings", ["front_door_rear.x"])
+        inputs.skip("side-openings", [NO_SIDE_WINDOW])
         return made, alone
     rear_line = body.backlight or ((body.tail, 0), (body.tail, 1))
 

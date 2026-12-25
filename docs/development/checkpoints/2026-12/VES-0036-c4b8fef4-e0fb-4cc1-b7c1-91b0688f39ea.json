@@ -1,0 +1,56 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "The confirmed rules of the submission reach a vehicle build, as soon as the generator takes them. Rule reports name open places, missing parts and reasons. A rule can replace a public one or be for one project. The revision list names what each revision set. An AI client can see a picture of a finished build if the person shares the drawings, and can add a concern that only a person closes. C260-3 of the review of PR 260 is fixed.",
+  "design_refs": [
+    "docs/adr/009-vehicle-build.md",
+    "docs/adr/011-kept-drawings.md",
+    "docs/adr/012-build-rules.md"
+  ],
+  "changed_interfaces": [
+    "Foundation contract: BuildRulesReport, RuleSummary, RuleEntry, ProposeRule, ChangeRule, RevisionSummary, Activity, VehicleConcerns, AddConcern, AddedConcern, CloseConcern",
+    "REST POST /v1/jobs/{job_id}/added-concerns/{concern_id}/close",
+    "MCP tools get_build_picture and add_concern; get_rule_report with whole",
+    "Store table added_concerns",
+    "Job vehicle-build: rules frozen at submission, report.rules_given"
+  ],
+  "tests": [
+    {
+      "command": "pytest (affected files, each of the six commits alone)",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux: 433 to 458 passed for each commit"
+    },
+    {
+      "command": "pytest (whole suite, before the review fixes of PR 260)",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux: 2048 passed, 73 skipped"
+    },
+    {
+      "command": "npm run build and npm test in apps/desktop",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "74 passed"
+    }
+  ],
+  "risks": [
+    "Not yet run on Windows or in full at this head",
+    "The generator has no rules argument yet, so builds keep their fixed sizes"
+  ],
+  "next_action": "Independent review and CI, then VES-0038 gets the contract files. Then the third rehearsal.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "c4b8fef4-e0fb-4cc1-b7c1-91b0688f39ea",
+  "timestamp_utc": "2026-12-25T11:00:51.372131+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "89f82f031b8c0dcb5a6bfefb3248b8d99d80ed2b",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

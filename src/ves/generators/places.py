@@ -181,6 +181,10 @@ def _near(a: dict, b: dict) -> bool:
     )
 
 
+def edge_shape(made, seam) -> tuple[int, int]:
+    return shape_of(made.body, seam, _drawn_corners(made.placed.outlines[seam.name]))
+
+
 def _seam(made, measured: dict, part: str) -> dict:
     seam, side = made.panels[part]
     if seam.touching:
@@ -190,7 +194,7 @@ def _seam(made, measured: dict, part: str) -> dict:
     # faces than there are, and says that it could not look there.
     count = min(max(skin["faces"] + skin["leaning"], 1), 64)
     beside = [n for n in made.panels if n != part and n in boxes and _near(boxes[part], boxes[n])]
-    corners, bends = shape_of(made.body, seam, _drawn_corners(made.placed.outlines[seam.name]))
+    corners, bends = edge_shape(made, seam)
     return {
         "source": f"The line {seam.name}, along which the panel and the body were cut",
         "parts": [part, "body", *beside][:32],

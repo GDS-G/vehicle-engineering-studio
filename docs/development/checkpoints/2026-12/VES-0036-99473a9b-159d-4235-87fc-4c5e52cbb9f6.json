@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "A build says so when its generator takes no rules: rules_given and rules_used are empty, and rules_not_followed names each confirmed rule of the data folder with the reason. Before, the lists were only absent. Asked for by the lead for PR 262.",
+  "design_refs": [
+    "docs/adr/009-vehicle-build.md",
+    "docs/adr/011-kept-drawings.md",
+    "docs/adr/012-build-rules.md"
+  ],
+  "changed_interfaces": [
+    "Job vehicle-build: report.rules_given, rules_used, rules_not_followed, rules_not_listed, rules_unreadable are always there"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/test_vehicle_job.py tests/test_adapters.py tests/test_rule_store.py tests/test_jobs.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux: 189 passed"
+    }
+  ],
+  "risks": [
+    "Not yet run on Windows or in full at this head",
+    "The generator has no rules argument yet, so builds keep their fixed sizes"
+  ],
+  "next_action": "Independent review and CI, then VES-0038 gets the contract files. Then the third rehearsal.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "99473a9b-159d-4235-87fc-4c5e52cbb9f6",
+  "timestamp_utc": "2026-12-25T11:03:10.567934+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "85398c69a405c99ea789e6d095a7d765db043381",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

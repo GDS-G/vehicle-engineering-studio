@@ -330,3 +330,22 @@ def test_a_rule_is_not_met_while_a_place_was_not_measured():
         make_report(
             "test-car", [], public_rules(), met, looked={"S1": {"a": "measured", "b": "partly"}}
         )
+
+
+def test_a_long_reason_of_the_build_does_not_lose_the_report(tmp_path):
+    from test_build_checks import subject
+    from test_build_lines import SEAM, lid_in_plate
+
+    from ves.buildrules.check import check_build
+    from ves.buildrules.subject import Subject
+
+    plate = subject(tmp_path, {"plate": ("body", lid_in_plate()["plate"])}).model_dump()
+    long = "x" * 2000
+    plate["missing"] = [{"name": "lid", "role": "hood", "reason": long}]
+    plate["left_out"] = [{"kind": "seam", "name": "gone", "parts": ["lid"], "reason": long}]
+    report = check_build(Subject(**(plate | {"places": [SEAM]})), tmp_path)
+    found = {r.rule_id: r for r in report.results}
+    assert found["S6"].status == "not_met"
+    for rule_id, start in (("S1", "The build could not say"), ("S6", "It was planned")):
+        reasons = [f.reason for f in found[rule_id].findings if f.reason]
+        assert any(r.startswith(start) and r.endswith("\u2026") for r in reasons)

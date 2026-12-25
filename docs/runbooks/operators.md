@@ -80,13 +80,25 @@ the same `idempotency_key` again only for the same request. See ADR 012. Example
 }
 ```
 
+To have another value than a public rule, add `"replaces": {"rule_id": "S1", "version": 1}` with the version
+that you read. Once confirmed, the new rule counts instead of it, for its `parts` or, without them, for all.
+`"only_project": "<project id>"` makes it a rule for the vehicle of that project alone. If the public rule has
+changed or another rule replaces it already, the answer is `stale_version`: read the list again. 
+
+To confirm such a rule, name its `replaces` and `vehicle` in the request as the rule has them. This says that
+the person has seen what the rule does. Without it the answer is `not_shown`, and nothing is confirmed. In a
+change of a rule, a field that you leave out stays as it is. Only `null` clears it: with `"replaces": null` the
+public rule counts again.
+
 ### Check a finished build
 
 A `build-rules-check` job measures the parts of a vehicle build that succeeded. Its only parameter is
 `build_job_id`. It uses the rules as they are when it is submitted. A rule that is not met does not fail
 the job and does not change the result of the build. `ves rule-report <job id>` shows the rules,
-`--rule S5` the findings of one. `not_checked` means that nobody looked, not that all is well. A build
-that does not list its parts in `subject.json` is refused with `no_part_list`: build the vehicle again.
+`--rule S5` the findings of one. `not_checked` means that nobody looked, not that all is well.
+`open_places` names each seam or other place that could not be measured in whole, with the reason, and
+`missing` the planned parts that were not built. A build that does not list its parts in `subject.json` is
+refused with `no_part_list`: build the vehicle again.
 A person can accept a finding for one vehicle. It stays `not_met` and is shown as accepted.
 
 ## Drawings and disk space
@@ -142,10 +154,13 @@ stdio servers, the configuration shape is:
 
 The server tells a client the order of steps when it connects. A refused command names only what is
 wrong with the chosen operation. `list_jobs` leaves out the reports, and `list_capabilities` leaves out long
-parameter schemas until `job_type` asks for one.
+parameter schemas until `job_type` asks for one. `get_job` gives the failed and unmeasured checks of a
+vehicle build and counts the rest; `whole=true` gives everything. `compare_builds` and
+`compare_revisions` say what differs. They change nothing.
 
 The actual tools are `list_capabilities`, `create_project`, `list_projects`, `list_revisions`, `get_project`, `submit_command`,
-`inspect_assembly`, `get_graph_status`, `submit_job`, `get_job`, `list_jobs` and `cancel_job`.
+`inspect_assembly`, `get_graph_status`, `submit_job`, `get_job`, `list_jobs`, `cancel_job`,
+`compare_builds` and `compare_revisions`; the drawing, storage and build rule tools explain themselves.
 This is a local SDK transport test target, not proof of Claude Desktop or hosted ChatGPT access.
 Hosted clients cannot reach this localhost process without a separately implemented and authorized
 connection. No remote MCP server is exposed. Keep stdio stdout protocol-only; diagnostics go to stderr.

@@ -35,6 +35,7 @@ PLACES = {
     "ledge_width": "ledge",
 }
 READY = {*PLACES, "no_shared_volume", "valid_solid"}
+LONGEST = 2000  # Characters of a reason, see `Text`.
 MOST = 500  # Findings of one rule in a report. A build has at most as many parts.
 
 
@@ -71,7 +72,7 @@ def check_build(
         else:
             files[part.name] = str(path.resolve())
     for part in subject.missing:
-        wrong[part.name] = f"It was planned but is not in the build: {part.reason}"
+        wrong[part.name] = said("It was planned but is not in the build", part.reason)
     planned = [*subject.parts, *subject.missing]
     role_of = {p.name: p.role for p in planned}
     # One that is replaced for all parts has no result. The rule that counts instead names it.
@@ -162,8 +163,14 @@ def check_build(
     )
 
 
+def said(what: str, reason: str) -> str:
+    """The reason that the build states, which can be as long as a reason of the report alone."""
+    text = f"{what}: {reason}"
+    return text if len(text) <= LONGEST else text[: LONGEST - 1] + "\u2026"
+
+
 def _unseen(place: LeftOut) -> Finding:
-    reason = f"The build could not say where this is: {place.reason}"
+    reason = said("The build could not say where this is", place.reason)
     return Finding(status="not_checked", place=place.name, parts=place.parts, reason=reason)
 
 

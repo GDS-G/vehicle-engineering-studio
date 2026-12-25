@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from ves import rule_job
 from ves.backup import create_backup, restore_backup, verify_backup
 from ves.capabilities import capabilities, installed_version
+from ves.concern_store import ConcernStore
 from ves.contracts import (
     MAX_REQUEST_BYTES,
     Command,
@@ -26,7 +27,7 @@ from ves.drawings import DrawingService
 from ves.jobs import JobRunner, JobService
 from ves.rule_store import RuleStore
 from ves.service import DomainError, ProjectService, default_folder, folder_note, user_folder
-from ves.vehicle_job import concerns, vehicle_check
+from ves.vehicle_job import vehicle_check
 
 # Verbs that open no store, or name their own files.
 WITHOUT_STORE = ("doctor", "capabilities", "schema", "cad-smoke", "verify-backup", "restore")
@@ -249,7 +250,7 @@ def main() -> int:
             elif args.verb == "get-job":
                 model = jobs.get(args.job_id)
             elif args.verb == "concerns":
-                model = concerns(jobs.get(args.job_id))
+                model = ConcernStore(jobs).all(args.job_id)
             elif args.verb == "cancel-job":
                 model = jobs.cancel(args.job_id)
             elif args.verb == "list-jobs":
