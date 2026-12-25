@@ -133,6 +133,9 @@ assumptions and are listed in the report:
   the next one. At its own station a drawn section has the width that it shows, because the front view
   counts before the top view: the plan outline is moved there, and the movement ends at the next
   section or at nose and tail;
+- a section through hood or trunk bends in to the lid just below it. Where the vehicle is taller, that
+  bend lies higher by the same amount, and beside the cabin there is none, so it leaves no groove along
+  the side;
 - pillars and roof keep the width of the nearest section that shows them; a section through hood or
   trunk does not change them;
 - the roof falls towards the sides as the cabin section shows it, hood and trunk as their own
