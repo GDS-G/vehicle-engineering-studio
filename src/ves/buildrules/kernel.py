@@ -1228,13 +1228,12 @@ HOLLOW = {
     "skin": ("not_met", "The skin has a hollow here"),
     "outline": (
         "not_checked",
-        "The outline of the whole vehicle bends inward here. Compare it with the drawing. If the "
-        "drawing shows it, accept it with the drawing as the reason",
+        "The outline of the whole vehicle bends inward here. Compare it with the drawing",
     ),
     "steps": (
         "not_checked",
-        "The skin sinks here between two steps. It can be a groove, a pressed shape or an "
-        "unwanted fold. Look at it",
+        "The skin sinks here between steps or steep sides. It can be a groove, a pressed shape or "
+        "an unwanted fold. Look at it",
     ),
 }
 
@@ -1271,9 +1270,12 @@ def no_hollow(parts: Parts, names: list[str], check: dict, ridges) -> list[dict]
     limit, reach = check["deepest_mm"], check["over_mm"]
     hollow = set()
     deep, visible = hollows(skins, others, limit, reach, ridges)
+    inside = {}
     for one in deep:
-        status, reason = HOLLOW[one.way]
-        long, high = one.size
+        if one.way == "inside":
+            inside.setdefault(one.part, []).append(one)
+            continue
+        (status, reason), (long, high) = HOLLOW[one.way], one.size
         reason += f": {one.depth:.1f} mm deep, about {long:.0f} x {high:.0f} mm, seen from "
         reason += {"top": "above", "front": "the front", "rear": "the rear"}.get(
             one.view, f"the {one.view}"
@@ -1283,6 +1285,13 @@ def no_hollow(parts: Parts, names: list[str], check: dict, ridges) -> list[dict]
             {"status": status, "parts": [one.part], "at_mm": one.at, "reason": reason} | more
         )
         hollow.add(one.part)
+    for name, there in inside.items():
+        reason = f"Places that lie very deep, or where most ways out are blocked: {len(there)}, "
+        reason += f"the deepest with {there[0].depth:.0f} mm here. It can be an opening through "
+        reason += "which the inside shows, or a deep fold. Look at it"
+        common = {"status": "not_checked", "parts": [name], "reason": reason}
+        found.append(common | {"at_mm": there[0].at})
+        hollow.add(name)
     reason = f"No hollow deeper than {limit:g} mm under lines of {reach:g} mm, seen from five "
     reason += f"sides at places {STEP:g} mm apart. A narrower one can be missed"
     found += [

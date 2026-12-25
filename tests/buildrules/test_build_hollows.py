@@ -90,7 +90,8 @@ def test_a_window_ends_the_line():
         return -numpy.clip(200 - abs(z - 450), 0, 200) / 10.0
 
     assert look(sheet(frame))
-    assert look(sheet(frame, hole=numpy.s_[:, 30:60])) == []
+    through = look(sheet(frame, hole=numpy.s_[:, 30:60]))
+    assert [h.way for h in through] == ["inside"]  # Only the far side, seen through the hole.
 
 
 def test_a_skin_behind_another_does_not_count():
@@ -125,6 +126,31 @@ def test_the_check_of_whole_parts():
     assert said["a"][0] == "met" and "narrower one can be missed" in said["a"][1]
     assert said["b"][0] == "not_checked" and "kind wing" in said["b"][1]
     assert "c" not in said
+
+
+@pytest.mark.parametrize("tilt", (0, 35))
+@pytest.mark.parametrize(
+    ("sides", "wide", "deep"),
+    [("sloped", 50, 25), ("sloped", 50, 40), ("upright", 30, 4), ("upright", 80, 70)]
+    + [("upright", 200, 200)],
+)
+def test_no_narrow_or_deep_fold_passes(tilt, sides, wide, deep):
+    from build123d import Box, Plane, Polyline, Rot, extrude, make_face
+    from test_build_near import parts
+
+    from ves.buildrules.kernel import no_hollow
+
+    low = [(0, 150 - deep)] if sides == "sloped" else [(w / 2, 150 - deep) for w in (wide, -wide)]
+    profile = Polyline((-wide / 2, 150), (wide / 2, 150), *low, close=True)
+    # Drawn across and up, then carried along the vehicle.
+    cut = extrude(make_face(Plane((0, 0, 0), (0, 0, 1), (1, 0, 0)) * profile), 900, both=True)
+    body = Box(1200, 300, 900) - Rot(0, tilt, 0) * cut
+    made = parts(a=body.solids()[0])
+    made.roles = {"a": "body"}
+    found = no_hollow(made, ["a"], HOLLOW, [])
+    assert found and "met" not in {f["status"] for f in found}
+    if (sides, deep, tilt) == ("sloped", 25, 35):  # Its own walls do not hide it.
+        assert max(f.get("value", 0) for f in found) == pytest.approx(25, abs=1)
 
 
 def test_a_part_that_cannot_be_read_is_not_checked():

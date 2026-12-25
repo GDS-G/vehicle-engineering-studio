@@ -16,7 +16,7 @@ from scipy.spatial import KDTree
 STEP = 10.0  # Between two places of the map, in mm.
 STEEP = 1.5  # Skin that leans more is seen better from another side: the steepest way is 1.42.
 SLACK = 1.0  # Two places hang together if their heights fit the slopes of both to this, in mm.
-STEP_DOWN = 60.0  # A jump up to here can be the wall of a groove. A deeper one is an opening.
+STEP_DOWN = 150.0  # Deeper than this between walls is told as an opening or a deep fold.
 OPEN_WAYS = 6  # Of nine ways out of a place. Behind a window or a door most are blocked.
 RIDGE_MM = 20.0  # Skin this near the crest of a stated ridge belongs to it.
 SHOWN = 0.2  # A part shows from one side if this share of it is in front of all others.
@@ -43,7 +43,9 @@ class Hollow(NamedTuple):
     view: str
     depth: float
     at: tuple
-    way: str  # `skin`, `outline` where the whole vehicle has it, or `steps` with walls.
+    # `skin`, `outline` where the whole vehicle has it, `steps` with walls or steep sides, or
+    # `inside` where it is very deep or most ways out are blocked, as behind an open window.
+    way: str
     size: tuple  # Of the box round it, along the axes of the map.
 
 
@@ -107,7 +109,10 @@ def under_lines(height, slope, seen, ends, step: float, reach: float, jump: floa
 
 
 def open_ways(blocking, at, out) -> int:
-    """In how many of nine ways round `out` nothing lies between a place and the far outside."""
+    """In how many of nine ways round `out` nothing lies between a place and the far outside.
+
+    Asked from the level of the line over a hollow: its own walls hide the bottom of a deep one.
+    """
     out = out / numpy.linalg.norm(out)
     side = numpy.cross(out, [1.0, 0, 0] if abs(out[0]) < 0.7 else [0, 1.0, 0])
     side /= numpy.linalg.norm(side)
@@ -143,10 +148,14 @@ def hollows(skins: dict, others: list, limit: float, reach: float, ridges=()):
         for part, tris in skins.items():
             maps[part] = heights(tris, view, step)
         behind = [heights(tris, view, step) for tris in others]
-        visible |= _outermost(maps, behind, step)
+        front = _in_front(maps, behind, step)
+        visible |= {
+            n for n, m in maps.items() if front[n].sum() > SHOWN * (m.height > -numpy.inf).sum()
+        }
         outlines = [_outline(maps.values(), axis, step, reach) for axis in (0, 1)]
         for part, one in maps.items():
-            seen = numpy.isfinite(one.height) & (numpy.hypot(*one.slopes) < STEEP)
+            every = front[part]  # A line ends where another part begins.
+            seen = every & (numpy.hypot(*one.slopes) < STEEP)
             places = numpy.stack(
                 [*numpy.meshgrid(*one.axes, indexing="ij"), sign * one.height], axis=-1
             )[..., numpy.argsort((u, v, w))]
@@ -154,36 +163,40 @@ def hollows(skins: dict, others: list, limit: float, reach: float, ridges=()):
             if crests is not None and seen.any():
                 ends[seen] = crests.query(places[seen])[0] > RIDGE_MM
             depths = {}
-            for way, jump in (("skin", 0.0), ("steps", STEP_DOWN)):
+            passes = ("skin", seen, 0.0), ("steps", every, STEP_DOWN), ("deep", every, numpy.inf)
+            for way, among, jump in passes:
                 across = [
                     under_lines(h, s, f, e, step, reach, jump)
                     for h, s, f, e in (
-                        (one.height.T, one.slopes[0].T, seen.T, ends.T),
-                        (one.height, one.slopes[1], seen, ends),
+                        (one.height.T, one.slopes[0].T, among.T, ends.T),
+                        (one.height, one.slopes[1], among, ends),
                     )
                 ]
                 depths[way] = across[0].T, across[1]
             drawn = [outlines[0][_index(one.axes[0], step)][:, None],
                      outlines[1][_index(one.axes[1], step)][None, :]]  # fmt: skip
-            smooth, steps = (numpy.maximum(*depths[way]) for way in ("skin", "steps"))
+            smooth, steps, deep = (numpy.maximum(*depths[way]) for way in ("skin", "steps", "deep"))
             own = numpy.maximum(*(d - o for d, o in zip(depths["skin"], drawn, strict=True)))
             kinds = {
                 "skin": own,
                 "outline": numpy.where(own > limit, 0, smooth),
                 "steps": numpy.where(smooth > limit, 0, steps),
+                "inside": numpy.where(deep > STEP_DOWN, deep, 0),
             }
-            for way, depth in kinds.items():
+            for kind, depth in kinds.items():
                 names, count = ndimage.label(depth > limit, numpy.ones((3, 3)))
                 for number, box in enumerate(ndimage.find_objects(names), 1):
+                    way = kind
                     inside = names[box] == number
                     deepest = numpy.where(inside, depth[box], 0)
                     i, j = numpy.unravel_index(deepest.argmax(), deepest.shape)
                     i, j = i + box[0].start, j + box[1].start
-                    out = numpy.zeros(3)
-                    out[[u, v, w]] = -one.slopes[0][i, j], -one.slopes[1][i, j], 1.0
-                    out[w] *= sign
-                    if open_ways(blocking, places[i, j], out) < OPEN_WAYS:
-                        continue
+                    straight, across = numpy.zeros(3), numpy.zeros(3)
+                    straight[w] = sign
+                    across[[u, v, w]] = -one.slopes[0][i, j], -one.slopes[1][i, j], sign
+                    line = places[i, j] + straight * depth[i, j]
+                    if max(open_ways(blocking, line, o) for o in (straight, across)) < OPEN_WAYS:
+                        way = "inside"
                     size = tuple(float(s.stop - s.start) * step for s in box)
                     at = tuple(map(float, places[i, j]))
                     hollow = Hollow(part, view, float(depth[i, j]), at, way, size)
@@ -191,8 +204,8 @@ def hollows(skins: dict, others: list, limit: float, reach: float, ridges=()):
     return _once(found), visible
 
 
-def _outermost(maps: dict, others: list, step: float) -> set[str]:
-    """The parts of which more than a thin gap between others would show is in front."""
+def _in_front(maps: dict, others: list, step: float) -> dict:
+    """For each part where it is in front of all others."""
     every = [*maps.values(), *others]
     axes = [numpy.concatenate([_index(m.axes[i], step) for m in every]) for i in (0, 1)]
     low = [int(a.min()) for a in axes]
@@ -203,12 +216,10 @@ def _outermost(maps: dict, others: list, step: float) -> set[str]:
 
     for one in every:
         top[spot(one)] = numpy.maximum(top[spot(one)], one.height)
-    front = set()
-    for name, one in maps.items():
-        there = numpy.isfinite(one.height)
-        if (there & (one.height >= top[spot(one)])).sum() > SHOWN * there.sum():
-            front.add(name)
-    return front
+    return {
+        name: numpy.isfinite(one.height) & (one.height >= top[spot(one)])
+        for name, one in maps.items()
+    }
 
 
 def _index(axis, step: float):
@@ -249,7 +260,7 @@ def _dense(lines) -> KDTree | None:
 
 def _once(found: list) -> list[Hollow]:
     """A hollow that two views show counts once, with the greater depth."""
-    order = {"skin": 0, "outline": 1, "steps": 2}
+    order = {"skin": 0, "outline": 1, "steps": 2, "inside": 3}
     found.sort(key=lambda f: (order[f[0].way], -f[0].depth))
     kept: list = []
     for hollow, places in found:

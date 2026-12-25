@@ -61,9 +61,10 @@ measure it, and a place at which no rule looks yet is not measured. Rules about 
 | S10 | `no_hollow` | Depth of the outer skin below straight lines on it, seen from five sides | Stated ridges, if any; their crest is no end of a line |
 
 A line of S10 ends where the skin ends: at a window, a seam, a wheel arch. What only the outline of the whole vehicle
-shows, such as the bend from the hood to the windshield, and what lies between two steps, such as a groove, is
-`not_checked`: only a drawing can tell whether it is meant. Then it is accepted with the drawing as the reason. Until
-then a hollow stays `not_met`. A part that others hide, or that could not be read, is `not_checked` too.
+shows, such as the bend from the hood to the windshield, and what lies between steps or steep sides, such as
+a groove or a sharp fold, is `not_checked`: only a drawing can tell whether it is meant. What lies more than 150 mm deep, or
+where most ways out are blocked, is one `not_checked` for each part: it can be an open window or a deep fold. A hollow in
+smooth skin is `not_met`. If a drawing shows it, it is accepted with the drawing as the reason. A part that others hide, or that could not be read, is `not_checked` too.
 
 Parts that overlap in several places have a finding for each place, so that an accepted overlap cannot hide a new one.
 The same goes for each wrong face of a part (S6, at most 20) and each stretch of a seam that is too narrow or too wide, with its length, and for each dent or kink of an
