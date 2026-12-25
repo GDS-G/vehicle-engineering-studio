@@ -827,8 +827,12 @@ class _Line:
 
 
 def _rise(normal: Vector, up: Vector, way: Vector) -> float:
-    """How steeply a skin with this normal rises along way, in degrees."""
-    return math.degrees(math.atan2(-normal.dot(way), normal.dot(up) * way.length))
+    """How steeply a skin with this normal rises along way, in degrees.
+
+    Beside a slanted crease a way is longer than 1 mm, but 1 mm square to the line. The rise is
+    counted for that 1 mm, as the heights along the way are.
+    """
+    return math.degrees(math.atan2(-normal.dot(way), normal.dot(up)))
 
 
 def _is_along(normal: Vector, out: Vector, up: Vector) -> bool:

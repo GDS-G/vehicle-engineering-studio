@@ -789,19 +789,38 @@ def test_rounds_of_two_sizes_are_both_even():
     assert "uneven_round" not in kinds(line_of(body, door, corners=4))
 
 
-def pair_with_a_crease(bend, angle, rounds=0.0, low=0.0, pad=None, depth=5, change=None):
+def pair_with_a_crease(
+    bend, angle, rounds=0.0, low=0.0, pad=None, depth=5, change=None, curve=None
+):
     """Door and body from one skin; its crease meets the long edge at (0, 100) at this angle.
 
     pad: from x to x at that edge the body stands 1.5 mm higher. change: for a flaw in the door.
+    curve: the radius of the skin along the crease, which is straight without it.
     """
-    from build123d import Box, Plane, Polyline, Pos, RectangleRounded, Rot, extrude, make_face
+    from build123d import (
+        Axis,
+        Box,
+        Plane,
+        Polyline,
+        Pos,
+        RectangleRounded,
+        Rot,
+        extrude,
+        make_face,
+        revolve,
+    )
 
     from ves.cad import fit_kernel
 
     side, fall = 700, 700 * math.tan(math.radians(bend / 2))
     top = [(-side, -fall), (0, 0), (side, -fall)]
     section = make_face(Polyline(*top, *((x, z - 15) for x, z in reversed(top)), close=True))
-    skin = Pos(0, 100, 0) * Rot(0, 0, angle - 90) * extrude(Plane.XZ * section, side, both=True)
+    section = Plane.XZ * section
+    if curve:
+        skin = revolve(section, Axis((0, 0, -curve), (1, 0, 0)))
+    else:
+        skin = extrude(section, side, both=True)
+    skin = Pos(0, 100, 0) * Rot(0, 0, angle - 90) * skin
 
     def cut(more):
         outline = RectangleRounded(300 + 2 * more, 200 + 2 * more, 40 + more)
@@ -837,6 +856,18 @@ def test_a_crease_at_any_angle_to_the_gap_is_no_flaw(bend, angle, rounds):
     assert line["faults"] == []
     assert line["flush_lowest"]["value"] == pytest.approx(0, abs=0.01)
     assert line["flush_highest"]["value"] == pytest.approx(0, abs=0.01)
+
+
+@pytest.mark.parametrize(
+    "bend, angle, depth", [(4, 8, 5), (12, 15, 5), (12, 8, 0.4), (25, 15, 0.4)]
+)
+def test_a_slanted_crease_on_a_curved_skin_is_no_slope(bend, angle, depth):
+    """The way over the gap follows the crease, so it is up to 8 mm long for 1 mm over the gap."""
+    read = pair_with_a_crease(bend, angle, depth=depth, curve=1200)
+    places = [one for one in read["places"] if one["fault"] is None]
+    assert len(places) > 460
+    assert max(abs(one["slope_degrees"]) for one in places) < 0.5  # up to 7 degrees before
+    assert max(abs(one["flush_mm"]) for one in places) < 0.05
 
 
 @pytest.mark.parametrize("angle, pad", [(35, (-29, -10)), (45, (-29, -16)), (60, (-29, -22))])
