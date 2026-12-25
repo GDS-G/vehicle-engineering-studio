@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-from .near import _across, _halved, off_where_near
+from .near import _across, _halved, off_where_near, triangles
 
 STEP = 1.0  # Between two lines, in mm.
 WIDE = 3.0  # On an overlap at least so wide a line of one of the three directions falls, in mm.
@@ -18,7 +18,10 @@ SHORTEST = 0.05  # A shorter stretch in both parts does not count, in mm.
 WIDEST = 10.0  # Radius of the ball around a triangle, so that its box is not much larger than it.
 CELLS = 4_000_000  # Places of the grid looked at in one go.
 
-
+ASKED = 8  # Places at which both solids are asked whether it lies in them. Each takes a moment.
+UNSEEN_MM = 1.0  # If an overlap this deep can be missed, nothing is said about the pair.
+ALIKE = 0.1  # Volumes from both looks that differ by a larger share are given as "about".
+LOST = 0.001  # The same if more than this share of the lines goes wrong.
 PIECE = 10.0  # Stretches in cubes of this size that touch hang together, in mm.
 
 
@@ -35,6 +38,99 @@ class Shared(NamedTuple):
     depth: float  # An overlap this deep and at least WIDE wide cannot have been missed.
     rough: float  # Share by which the volume can be off, as few lines meet a small overlap.
     lost: float  # Share of the lines that do not leave a part as often as they enter it.
+
+
+class Look(NamedTuple):
+    """What two parts share by lines. With a doubt the answer is open, and never a pass."""
+
+    pieces: list  # Volume in mm3 and a place, for each. The solids confirm the place.
+    rough: float
+    depth: float
+    doubt: str | None
+
+
+class Inside:
+    """Whether a point lies in the metal of a shape. A solid says it itself, not its triangles."""
+
+    def __init__(self, shape):
+        from OCP.BRepClass3d import BRepClass3d_SolidClassifier
+
+        self.solids = [BRepClass3d_SolidClassifier(s.wrapped) for s in shape.solids()]
+
+    def __call__(self, point) -> bool:
+        from OCP.gp import gp_Pnt
+        from OCP.TopAbs import TopAbs_IN
+
+        for one in self.solids:
+            one.Perform(gp_Pnt(*point), 1e-6)
+            if one.State() == TopAbs_IN:
+                return True
+        return False
+
+
+def said(error: Exception) -> str:
+    """Type and text of an error, for the log."""
+    return " ".join(f"{type(error).__name__}: {error}".split())[:300]
+
+
+def why_not(error: Exception) -> str:
+    """The same in short, for a result."""
+    if isinstance(error, MemoryError):
+        return "there was not enough memory"
+    return f"it stopped with {type(error).__name__}"
+
+
+def second_look(one, two, limit: float) -> Look:
+    """For two shapes of build123d of which the kernel finds less than `limit` mm3 shared, or none.
+
+    The kernel's cut at times gives nothing where solids overlap, without an error. So nothing
+    found by it is no answer yet. What two parts that touch share is an empty list without a doubt.
+    """
+    try:
+        meshes = [triangles(shape) for shape in (one, two)]
+    except Exception as error:
+        return Look([], 0.0, 0.0, f"A second look was not possible: {why_not(error)}")
+    return second_look_with((one, two), meshes, [Inside(s) for s in (one, two)], limit)
+
+
+def second_look_with(shapes, meshes, holds, limit: float, why=(), name: str = "pair") -> Look:
+    """The same with triangles and tests that are there already. `why` says why one is missing.
+
+    The triangles only show where to look: that a place lies in both parts is said by the solids.
+    """
+    try:
+        seen = None if any(m is None for m in meshes) else shared(*meshes)
+    except Exception as error:  # Then nothing is known, which must not read as a pass.
+        print(f"{name}: no second look, {said(error)}", flush=True)
+        seen, why = None, [why_not(error)]
+    if seen is None:
+        reason = "The kernel finds no overlap, and a second look was not possible"
+        return Look([], 0.0, 0.0, ": ".join([reason, *why[:1]]))
+
+    def both(place) -> bool:
+        return all(held(place) for held in holds)
+
+    large = sorted(seen.pieces, reverse=True)
+    pieces = [p for p in large[:ASKED] if both(p[1])]
+    if pieces or any(both(seen.at[i].tolist()) for i in (-seen.thick).argsort()[:ASKED]):
+        return Look((pieces or large[:ASKED]) + large[ASKED:], seen.rough, seen.depth, None)
+    print(
+        f"{name}: no place in both; {len(seen.at)} stretches, {int(seen.sure.sum())} sure, "
+        f"{sum(p[0] for p in large):.1f} mm3, {seen.depth:.2f} mm can hide, {seen.lost:.4f} lost",
+        flush=True,
+    )
+    # Lines also find a little where two uneven surfaces touch. Below the limit that is no doubt.
+    small = sum(p[0] for p in large) * (1 + ALIKE + seen.rough) <= limit
+    doubt = None
+    if seen.sure.any() and not small:
+        doubt = "The kernel finds no overlap, but lines through both parts do"
+    elif seen.depth > UNSEEN_MM or seen.lost > LOST:
+        doubt = "The kernel finds no overlap, but a surface is too uneven to be sure"
+    else:
+        for shape, held in zip(shapes, holds[::-1], strict=True):  # A small solid in the other.
+            if any((c := s.vertices()) and held(tuple(c[0])) for s in shape.solids()):
+                doubt = "The kernel finds no overlap, but a corner of one part lies in the other"
+    return Look(large if small and not doubt else [], seen.rough, seen.depth, doubt)
 
 
 def shared(one, two) -> Shared | None:
