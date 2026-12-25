@@ -405,7 +405,11 @@ try {
       await until('the refusal', async () => (await section()).includes('An earlier restore was not finished.'), 60);
       assert.ok((await section()).includes(`safe in ${earlier}`), await section());
       assert.equal(readFileSync(path.join(work, 'before'), 'utf8'), old);
-      assert.ok(existsSync(path.join(earlier, 'projects.sqlite')) && !existsSync(data), 'no empty store was made');
+      assert.ok(existsSync(path.join(earlier, 'projects.sqlite')), 'the projects from before are there');
+      // Only the restored store may still be in the place, if that could not be moved either.
+      const inPlace = path.join(data, 'projects.sqlite');
+      if (step === 1) assert.ok(!existsSync(data), 'no empty store was made');
+      else if (existsSync(data)) assert.ok(readFileSync(inPlace).equals(readFileSync(path.join(aside, 'projects.sqlite'))));
       await window.click('//dialog//button[.="Close"]');
       await window.click('//summary[.="Settings and disk space"]');
     }
