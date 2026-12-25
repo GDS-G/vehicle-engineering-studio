@@ -312,9 +312,9 @@ function BuildResult({ state, jobs, reload, outlines, compare, job, build, selec
         <section aria-label="Rules that this build did not follow" className="build-more">
           <h4>Rules that this build did not follow</h4>
           <ul>
-            {report.notFollowed.map(({ rule, reason }) => (
-              <li key={rule}>
-                <b>{rule}</b>: {reason ?? 'The build gives no reason.'}
+            {[...new Set(report.notFollowed.map(({ reason }) => reason))].map((reason) => (
+              <li key={reason}>
+                {(reason ?? 'The build gives no reason').replace(/\.?$/, ':')} <b>{report.notFollowed.filter((each) => each.reason === reason).map(({ rule }) => rule).join(', ')}</b>
               </li>
             ))}
           </ul>
@@ -519,6 +519,7 @@ const AI_READ_MS = 5000;
 function FromAi({ jobId, build, compare, onField }: { jobId: string; build: BuildState | null; compare: Compare; onField: (field: string) => void }) {
   const [added, setAdded] = useState<Full<AddedConcern>[]>([]);
   const [unreadable, setUnreadable] = useState(0);
+  const [lost, setLost] = useState('');
   const [asked, setAsked] = useState<string | null>(null);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -533,8 +534,10 @@ function FromAi({ jobId, build, compare, onField }: { jobId: string; build: Buil
       if (request !== latest.current) return;
       setAdded(next.added);
       setUnreadable(next.added_unreadable);
-    } catch {
-      // What was read stays, and the next try comes soon. The panel says when the service does not answer.
+      setLost('');
+    } catch (e) {
+      // What was read stays, and the next try comes soon.
+      if (request === latest.current) setLost((e as ApiError).message);
     }
   }, [jobId]);
   useEffect(() => {
@@ -566,11 +569,16 @@ function FromAi({ jobId, build, compare, onField }: { jobId: string; build: Buil
   }
   const all = added.map((a, i) => ({ ...a, shown: readConcern(a.concern, AI_MARKS + i) }));
   const [open, closed] = [all.filter((a) => a.state === 'open'), all.filter((a) => a.state !== 'open')];
-  if (!all.length && !unreadable) return null;
+  if (!all.length && !unreadable && !lost) return null;
   return (
     <section aria-label="Noted by an AI" className="build-more from-ai">
-      <h4>Noted by an AI ({open.length})</h4>
-      <p className="hint">An AI client wrote these. The studio did not check them. They stay until you close them.</p>
+      <h4>Noted by an AI{(all.length > 0 || !lost) && ` (${open.length})`}</h4>
+      {lost && (
+        <p className="warn">
+          {all.length ? 'Newer notes of an AI could not be read' : 'Whether an AI noted anything could not be read'}. {lost.replace(/\.?$/, '.')} The studio tries again.
+        </p>
+      )}
+      {(all.length > 0 || unreadable > 0) && <p className="hint">An AI client wrote these. The studio did not check them. They stay until you close them.</p>}
       {unreadable > 0 && <p className="warn">{unreadable} more cannot be read.</p>}
       {open.length > 0 && (
         <ul className="concerns">

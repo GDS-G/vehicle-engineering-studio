@@ -236,7 +236,7 @@ test('a report in the form of the generator is read part by part', async ({ page
       assumptions: [{ sentence: 'Roof width 1300 mm', part: 'frame' }, { sentence: 'Roof width 1300 mm', part: 'body' }],
       shortened: { assumptions: 12, checks: 418 },
       rules_used: [{ rule_id: 'S1', version: 1 }, { rule_id: 'L1', version: 2 }],
-      rules_not_followed: [{ rule_id: 'B8', version: 1, reason: 'It makes no ribs yet' }],
+      rules_not_followed: [{ rule_id: 'B8', version: 1, reason: 'It makes no ribs yet' }, { rule_id: 'B9', version: 1 }, { rule_id: 'B12', version: 1, reason: 'It makes no ribs yet' }],
       rules_unreadable: ['L7'],
     },
   });
@@ -248,7 +248,7 @@ test('a report in the form of the generator is read part by part', async ({ page
   await expect(assumed.getByRole('listitem')).toHaveText(['frame, body: Roof width 1300 mm']);
   await expect(assumed).toContainText('12 more in the full report, which is among the files.');
   await expect(panel).toContainText('This build followed the rules S1, L1.');
-  await expect(panel.getByRole('region', { name: 'Rules that this build did not follow' }).getByRole('listitem')).toHaveText(['B8: It makes no ribs yet']);
+  await expect(panel.getByRole('region', { name: 'Rules that this build did not follow' }).getByRole('listitem')).toHaveText(['It makes no ribs yet: B8, B12', 'The build gives no reason: B9']);
   await expect(panel).toContainText('1 build rule was damaged, so this build did not get it.');
 });
 
@@ -263,7 +263,8 @@ test('what an AI noted stands apart, and only a person closes it', async ({ page
   });
   const added = [note('a1', 'Thin pillar'), note('a2', 'Sharp corner')];
   const closed: Record<string, unknown>[] = [];
-  await page.route('**/concerns', (r) => r.fulfill({ json: { job_id: 'j', status: 'succeeded', revision: 0, concerns: [], not_listed: 0, added, added_unreadable: 1 } }));
+  let answers = false;
+  await page.route('**/concerns', (r) => !answers ? r.fulfill({ status: 500, json: { error: { code: 'internal', message: 'It broke' } } }) : r.fulfill({ json: { job_id: 'j', status: 'succeeded', revision: 0, concerns: [], not_listed: 0, added, added_unreadable: 1 } }));
   await page.route('**/added-concerns/*/close', (r) => {
     const body = JSON.parse(r.request().postData()!);
     closed.push(body);
@@ -279,7 +280,10 @@ test('what an AI noted stands apart, and only a person closes it', async ({ page
   const ai = panel.getByRole('region', { name: 'Noted by an AI' });
   await expect(own.getByRole('listitem')).toHaveCount(1);
   await expect(own).not.toContainText('Thin pillar');
-  await expect(ai.getByRole('heading')).toHaveText('Noted by an AI (2)');
+  await expect(ai).toHaveText('Noted by an AIWhether an AI noted anything could not be read. It broke. The studio tries again.');
+  answers = true;
+  await expect(ai.getByRole('heading')).toHaveText('Noted by an AI (2)', { timeout: 10_000 });
+  await expect(ai).not.toContainText('could not be read.');
   await expect(ai).toContainText('The studio did not check them.');
   await expect(ai).toContainText('1 more cannot be read.');
   await expect(ai.getByRole('listitem').first()).toContainText('From an AI, ');
