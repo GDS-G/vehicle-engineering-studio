@@ -211,21 +211,26 @@ async function saveArtifact(jobId: string, name: string): Promise<string | null>
   return null;
 }
 
-/** What `ves backup` reports about the file that it wrote and read again. */
-export type Backup = { backup: string; size_bytes: number; projects: number; drawings: number; damage: string[] };
+/** What `ves backup` and `ves verify-backup` report. Only the first one tells the size. */
+export type Backup = { backup: string; created_at: string; size_bytes: number; projects: number; drawings: number; damage: string[] };
 /** Only the desktop app can ask for a place and write there. */
 export const canBackUp = isTauri();
-/** Saves all projects in one new file, at a place that the person chooses in a dialog. Null if they chose none. */
-async function backUp(name: string, allowDamaged: boolean): Promise<Backup | null> {
+/** A command of the desktop shell that rejects with the service's own answer, or with a sentence. */
+async function shell(command: string, args?: Record<string, unknown>): Promise<string | null> {
   try {
-    const report = await invoke<string | null>('back_up', { name, allowDamaged });
-    return report === null ? null : (readable(report) as Backup);
+    return await invoke<string | null>(command, args);
   } catch (reason) {
-    if (reason instanceof ApiError) throw reason;
     const { status, body } = reason as { status: number; body: string };
     throw typeof body === 'string' ? refusal(status, readable(body)) : noAnswer(reason);
   }
 }
+const reportOf = (text: string | null) => (text === null ? null : (readable(text) as Backup));
+/** Saves all projects in one new file, at a place that the person chooses in a dialog. Null if they chose none. */
+const backUp = async (name: string, allowDamaged: boolean) => reportOf(await shell('back_up', { name, allowDamaged }));
+/** Lets the person choose a backup and reads all of it. Null if they chose none. Changes nothing. */
+const chooseBackup = async () => reportOf(await shell('choose_backup'));
+/** Puts the chosen backup in the place of the present projects. Returns the folder that keeps those. */
+const restoreBackup = async (stamp: string, allowDamaged: boolean) => (await shell('restore_backup', { stamp, allowDamaged }))!;
 
 const PAGE = 500; // The most the API returns at once.
 
@@ -278,6 +283,8 @@ export const api = {
   changeSettings: (change: SetSettings) => request<Settings>('PUT', '/v1/settings', change),
   storage: () => request<Storage>('GET', '/v1/storage'),
   backUp,
+  chooseBackup,
+  restoreBackup,
   activity: (limit: number) => request<ActivityList>('GET', `/v1/activity?limit=${limit}`),
   /** What the project keeps, and which drawing lies in which view. */
   drawings: (id: string) => request<DrawingList>('GET', `/v1/projects/${id}/drawings`),

@@ -118,8 +118,21 @@ drawings cannot be brought back, but an earlier backup still has them. See [ADR-
 and built files. It is the `ves backup` of [backup.md](backup.md): it reads the file again before it says **Saved and
 checked** with the full path, and it never replaces a file. If something on the disk is damaged or missing, it saves
 nothing, lists what, and offers to save everything else. If you close the window meanwhile, the backup still gets finished,
-but nothing tells you whether it went well. Bringing a backup back still needs the command `ves restore`. The browser studio has no such button. On Linux, where only
-developers run the window, the file goes to Downloads without a question.
+but nothing tells you whether it went well. The browser studio has no such button. On Linux, where only developers run the window, the file goes to Downloads
+without a question.
+
+**Restore a backup** reads and checks a whole backup first. Then the window says how many projects are in it and how many
+the studio has now, and nothing changes until you press **Restore**. The backup takes the place of all projects, settings and
+build rules. The two are never joined. The projects from before stay on this disk in a folder such as
+`projects before 2026-12-25 15.30`, and the window shows its full path. VES never deletes that folder. To see
+those projects again, close the window and exchange the names of the two folders.
+
+- Jobs must have ended first. Cancel a waiting or running job in the Jobs tab of its project.
+- Stop other programs that use the projects, such as an AI connection or `ves` commands. Windows refuses the change while one has
+  a file open.
+- If anything fails, or the window or the computer stops halfway, the projects from before are in place again, at the
+  latest at the next start. Until the restored projects have opened, a folder `projects.restoring` holds the work.
+- On Linux the button takes the newest `.zip` in Downloads.
 
 **What an AI looked at, and what was deleted** in the same place lists the last 100 entries, newest first: who, what, which
 project, when and how large. The list never holds a picture.

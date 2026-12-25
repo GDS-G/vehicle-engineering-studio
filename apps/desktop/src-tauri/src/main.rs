@@ -2,11 +2,13 @@
 // so the page never holds the token and the API needs no CORS headers.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod restore;
+
 use std::fs::{self, OpenOptions};
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -20,8 +22,17 @@ struct Sidecar {
     agent: ureq::Agent,
 }
 
-static SIDECAR: OnceLock<Result<Sidecar, String>> = OnceLock::new();
+/// The API that answers now, or why there is none. None while it starts. run counts the starts.
+struct Api {
+    run: u64,
+    state: Option<Result<Arc<Sidecar>, String>>,
+}
+
+static API: Mutex<Api> = Mutex::new(Api { run: 0, state: None });
+static SETTLED: Condvar = Condvar::new();
 static CHILD: Mutex<Option<Child>> = Mutex::new(None);
+/// The command that unpacks a backup. It stops with the window.
+static UNPACKING: Mutex<Option<Child>> = Mutex::new(None);
 /// The folder with all projects.
 static DATA: OnceLock<PathBuf> = OnceLock::new();
 
@@ -81,9 +92,50 @@ fn python() -> Result<(Command, PathBuf), String> {
     Ok((command, script))
 }
 
+/// Starts the API for the folder with all projects. Requests wait until it is ready.
+fn start_api(data: &'static Path) {
+    start(data, restore::go_back)
+}
+
+/// first runs before the API can open the store, or create one.
+fn start(data: &'static Path, first: fn(&Path) -> Result<(), String>) {
+    let run = {
+        let mut api = API.lock().unwrap();
+        api.run += 1;
+        api.state = None;
+        api.run
+    };
+    std::thread::spawn(move || {
+        if let Err(reason) = first(data).and_then(|()| run_sidecar(data, run)) {
+            settle(run, Err(reason));
+        }
+    });
+}
+
+/// Only the first result of the newest start counts. If the API stops later, requests report no answer.
+fn settle(run: u64, result: Result<Sidecar, String>) {
+    let mut api = API.lock().unwrap();
+    if api.run == run && api.state.is_none() {
+        api.state = Some(result.map(Arc::new));
+        SETTLED.notify_all();
+    }
+}
+
+fn sidecar() -> Result<Arc<Sidecar>, String> {
+    let api = SETTLED.wait_while(API.lock().unwrap(), |api| api.state.is_none()).unwrap();
+    api.state.clone().expect("it has settled")
+}
+
+fn stop(child: &Mutex<Option<Child>>) {
+    if let Some(mut child) = child.lock().unwrap().take() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
 /// Starts the API and reports its address once. Then keeps reading its log until it stops,
 /// because a full pipe would block the API.
-fn run_sidecar(data: &Path) -> Result<(), String> {
+fn run_sidecar(data: &Path, run: u64) -> Result<(), String> {
     let mut secret = [0u8; 32];
     getrandom::fill(&mut secret).map_err(|e| format!("No secure random source: {e}"))?;
     let token: String = secret.iter().map(|b| format!("{b:02x}")).collect();
@@ -114,7 +166,7 @@ fn run_sidecar(data: &Path) -> Result<(), String> {
                 .max_redirects(0)
                 .build()
                 .into();
-            let _ = SIDECAR.set(Ok(Sidecar { url, token: token.clone(), agent }));
+            settle(run, Ok(Sidecar { url, token: token.clone(), agent }));
         }
         last = line;
     }
@@ -135,7 +187,7 @@ enum Body {
 
 /// Sends one request and returns the status and the bytes of the answer. limit replaces the usual 20 seconds.
 fn call(method: &str, path: &str, body: Option<Body>, limit: Option<Duration>) -> Result<(u16, Vec<u8>), String> {
-    let api = SIDECAR.wait().as_ref().map_err(Clone::clone)?;
+    let api = sidecar()?;
     if !["GET", "POST", "PUT", "DELETE"].contains(&method) {
         return Err("This method is not allowed.".into());
     }
@@ -370,10 +422,15 @@ async fn save_job_file(app: tauri::AppHandle, job_id: String, name: String) -> R
         .map_err(|e| NoFile::Failed(e.to_string()))?
 }
 
-/// The page suggests a plain name for a backup, never a folder.
-fn is_backup_name(name: &str) -> bool {
+/// The page suggests plain names, never a folder.
+fn is_plain(name: &str) -> bool {
     let plain = name.bytes().all(|b| b.is_ascii_alphanumeric() || b" .-".contains(&b));
-    plain && name.starts_with(|c: char| c.is_ascii_alphanumeric()) && name.ends_with(".zip")
+    let end = |c: char| c.is_ascii_alphanumeric();
+    plain && name.starts_with(end) && name.ends_with(end)
+}
+
+fn is_backup_name(name: &str) -> bool {
+    is_plain(name) && name.ends_with(".zip")
 }
 
 /// Asks the person where to save a backup. None if they changed their mind.
@@ -390,25 +447,40 @@ fn backup_place(window: &tauri::WebviewWindow, name: &str) -> Result<Option<Path
     Ok(Some(folder.join(name)))
 }
 
-/// Runs `ves backup`, which copies the store while the API goes on, reads the file back and never replaces one.
-/// Returns its report as JSON. If the window closes meanwhile, the backup still gets finished.
-fn run_backup(data: &Path, place: &Path, allow_damaged: bool) -> Result<String, NoFile> {
-    let failed = |e: io::Error| NoFile::Failed(format!("The backup could not be started: {e}."));
+/// The `ves` command line. It has no part in the API, and goes on if the window closes.
+fn ves() -> Result<Command, NoFile> {
     let (mut command, _) = python().map_err(NoFile::Failed)?;
-    command.args(["-I", "-m", "ves.cli", "--data-dir"]).arg(data).arg("backup").arg(place).stdin(Stdio::null());
+    command.args(["-I", "-m", "ves.cli"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    Ok(command)
+}
+
+fn not_started(e: io::Error) -> NoFile {
+    NoFile::Failed(format!("The command could not be started: {e}."))
+}
+
+/// The JSON report of a command, or why it gave none.
+fn report(stdout: &[u8], stderr: &[u8]) -> Result<String, NoFile> {
+    let report = String::from_utf8_lossy(stdout).into_owned();
+    if !report.trim().is_empty() {
+        return Ok(report);
+    }
+    let log = String::from_utf8_lossy(stderr);
+    Err(match log.lines().rev().find(|line| line.starts_with("{\"error\"")) {
+        Some(error) => NoFile::Refused(Answer { status: 409, body: error.to_string() }),
+        None => NoFile::Failed(format!("The command stopped. {}", log.lines().last().unwrap_or_default())),
+    })
+}
+
+/// Runs `ves backup`, which copies the store while the API goes on, reads the file back and never replaces one.
+/// If the window closes meanwhile, the backup still gets finished.
+fn run_backup(data: &Path, place: &Path, allow_damaged: bool) -> Result<String, NoFile> {
+    let mut command = ves()?;
+    command.arg("--data-dir").arg(data).arg("backup").arg(place);
     if allow_damaged {
         command.arg("--allow-damaged");
     }
-    let done = command.output().map_err(failed)?;
-    let report = String::from_utf8_lossy(&done.stdout).into_owned();
-    if done.status.success() && !report.trim().is_empty() {
-        return Ok(report);
-    }
-    let log = String::from_utf8_lossy(&done.stderr);
-    Err(match log.lines().rev().find(|line| line.starts_with("{\"error\"")) {
-        Some(error) => NoFile::Refused(Answer { status: 409, body: error.to_string() }),
-        None => NoFile::Failed(format!("The backup stopped. {}", log.lines().last().unwrap_or_default())),
-    })
+    let done = command.output().map_err(not_started)?;
+    report(&done.stdout, &done.stderr)
 }
 
 /// Saves all projects in one file, at a place that only the person chooses.
@@ -423,6 +495,156 @@ async fn back_up(window: tauri::WebviewWindow, name: String, allow_damaged: bool
             Some(place) => run_backup(data, &place, allow_damaged).map(Some),
             None => Ok(None),
         }
+    })
+    .await
+    .map_err(|e| NoFile::Failed(e.to_string()))?
+}
+
+/// The backup that the person chose and that was checked. The page never names a file.
+static CHOSEN: Mutex<Option<PathBuf>> = Mutex::new(None);
+static RESTORING: Mutex<()> = Mutex::new(());
+
+#[cfg(windows)]
+fn chosen_backup(window: &tauri::WebviewWindow) -> Result<Option<PathBuf>, String> {
+    let dialog = rfd::FileDialog::new().set_parent(window).set_title("Choose a backup");
+    Ok(dialog.add_filter("Backup", &["zip"]).pick_file())
+}
+
+/// Where only developers run the window, this is the newest backup in the Downloads folder.
+#[cfg(not(windows))]
+fn chosen_backup(window: &tauri::WebviewWindow) -> Result<Option<PathBuf>, String> {
+    let folder = window.path().download_dir().map_err(|_| "This computer has no Downloads folder.")?;
+    let files = fs::read_dir(folder).map_err(|e| e.to_string())?.flatten().map(|file| file.path());
+    let backups = files.filter(|path| path.file_name().and_then(|n| n.to_str()).is_some_and(is_backup_name));
+    Ok(backups.max_by_key(|path| path.metadata().and_then(|file| file.modified()).ok()))
+}
+
+/// Asks for a backup and reads all of it. Returns the report of `ves verify-backup`, and changes nothing.
+#[tauri::command]
+async fn choose_backup(window: tauri::WebviewWindow) -> Result<Option<String>, NoFile> {
+    tauri::async_runtime::spawn_blocking(move || {
+        *CHOSEN.lock().unwrap() = None;
+        let Some(file) = chosen_backup(&window).map_err(NoFile::Failed)? else { return Ok(None) };
+        let done = ves()?.arg("verify-backup").arg(&file).output().map_err(not_started)?;
+        let report = report(&done.stdout, &done.stderr)?;
+        *CHOSEN.lock().unwrap() = Some(file);
+        Ok(Some(report))
+    })
+    .await
+    .map_err(|e| NoFile::Failed(e.to_string()))?
+}
+
+/// Refuses while a job of any project waits or runs, because it would stop in the middle.
+fn no_open_jobs() -> Result<(), NoFile> {
+    let list = |path: &str| -> Result<Vec<serde_json::Value>, NoFile> {
+        match call("GET", path, None, None).map_err(NoFile::Failed)? {
+            (200, bytes) => serde_json::from_slice(&bytes).map_err(|e| NoFile::Failed(e.to_string())),
+            refused => Err(NoFile::Refused(text(refused))),
+        }
+    };
+    const PAGE: usize = 500;
+    let (mut after, mut open) = (String::new(), Vec::new());
+    loop {
+        let projects = list(&format!("/v1/projects?limit={PAGE}{after}"))?;
+        for project in &projects {
+            let id = project["project_id"].as_str().unwrap_or_default();
+            let jobs = list(&format!("/v1/projects/{id}/jobs?limit={PAGE}"))?;
+            if jobs.iter().any(|job| matches!(job["status"].as_str(), Some("queued" | "running"))) {
+                open.push(project["name"].as_str().unwrap_or(id).to_string());
+            }
+            after = format!("&after={id}");
+        }
+        if projects.len() < PAGE {
+            break;
+        }
+    }
+    if open.is_empty() {
+        return Ok(());
+    }
+    Err(NoFile::Failed(format!("A job still runs or waits. Let it end, or cancel it in the Jobs tab of: {}.", open.join(", "))))
+}
+
+/// Unpacks the backup into the work folder with `ves restore`, which checks every file.
+fn unpack(file: &Path, work: &Path, allow_damaged: bool) -> Result<(), NoFile> {
+    let mut command = ves()?;
+    command.arg("restore").arg(file).arg(work.join("projects"));
+    if allow_damaged {
+        command.arg("--allow-damaged");
+    }
+    let mut child = command.spawn().map_err(not_started)?;
+    let (mut out, mut log) = (child.stdout.take().expect("piped"), child.stderr.take().expect("piped"));
+    *UNPACKING.lock().unwrap() = Some(child);
+    let reader = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = log.read_to_end(&mut bytes);
+        bytes
+    });
+    let mut bytes = Vec::new();
+    let _ = out.read_to_end(&mut bytes);
+    let log = reader.join().unwrap_or_default();
+    if let Some(mut child) = UNPACKING.lock().unwrap().take() {
+        let _ = child.wait();
+    }
+    report(&bytes, &log).map(|_| ())
+}
+
+/// The present store stays in use until the restored one is complete, and comes back if that one does not work.
+fn run_restore(data: &'static Path, file: &Path, stamp: &str, allow_damaged: bool) -> Result<String, NoFile> {
+    let failed = |e: io::Error| NoFile::Failed(format!("{e}."));
+    no_open_jobs()?;
+    let work = restore::work(data).ok_or_else(|| NoFile::Failed("The folder of the projects has no name.".into()))?;
+    if work.exists() {
+        fs::remove_dir_all(&work).map_err(failed)?; // Left by an earlier try. The start has undone that one.
+    }
+    fs::create_dir(&work).map_err(failed)?;
+    let ready = unpack(file, &work, allow_damaged).and_then(|()| no_open_jobs());
+    if let Err(reason) = ready {
+        let _ = fs::remove_dir_all(&work);
+        return Err(reason);
+    }
+    stop(&CHILD);
+    let done = restore::swap(data, &work, stamp).map_err(|e| e.to_string()).and_then(|before| {
+        start_restored(data)?;
+        restore::keep(&work).map_err(|e| e.to_string())?;
+        Ok(before)
+    });
+    done.map(|before| before.display().to_string()).map_err(|reason| {
+        stop(&CHILD);
+        start_api(data); // Goes back first.
+        match sidecar() {
+            Ok(_) => NoFile::Failed(format!("Your projects are as before. {reason}")),
+            Err(worse) => NoFile::Failed(format!("{reason} {worse} Close the window and open it again.")),
+        }
+    })
+}
+
+/// Starts the API on the restored store, and makes sure that it can read it.
+fn start_restored(data: &'static Path) -> Result<(), String> {
+    start(data, |_| Ok(()));
+    // A service that neither starts nor stops must not hold the projects from before.
+    let api = API.lock().unwrap();
+    if SETTLED.wait_timeout_while(api, Duration::from_secs(180), |api| api.state.is_none()).unwrap().1.timed_out() {
+        return Err("The VES API did not start with the restored projects.".into());
+    }
+    match call("GET", "/v1/projects?limit=1", None, None)? {
+        (200, _) => Ok(()),
+        (_, bytes) => Err(format!("The restored projects cannot be read. {}", String::from_utf8_lossy(&bytes))),
+    }
+}
+
+/// Puts the chosen backup in the place of the present projects. Returns the folder where those are now.
+#[tauri::command]
+async fn restore_backup(stamp: String, allow_damaged: bool) -> Result<String, NoFile> {
+    if !is_plain(&stamp) {
+        return Err(NoFile::Failed("This is not a name for a folder.".into()));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let Ok(_one) = RESTORING.try_lock() else {
+            return Err(NoFile::Failed("Another restore is going on.".into()));
+        };
+        let data = DATA.get().ok_or_else(|| NoFile::Failed("The folder of the projects is not known.".into()))?;
+        let file = CHOSEN.lock().unwrap().clone().ok_or_else(|| NoFile::Failed("Choose a backup first.".into()))?;
+        run_restore(data, &file, &stamp, allow_damaged)
     })
     .await
     .map_err(|e| NoFile::Failed(e.to_string()))?
@@ -443,7 +665,9 @@ fn main() {
             save_job_file,
             drawing_file,
             keep_drawing,
-            back_up
+            back_up,
+            choose_backup,
+            restore_backup
         ])
         .setup(|app| {
             let data = match std::env::var_os("VES_DATA_DIR") {
@@ -451,22 +675,15 @@ fn main() {
                 None => app.path().app_data_dir()?.join("projects"),
             };
             let data = DATA.get_or_init(|| data);
-            std::thread::spawn(move || {
-                if let Err(reason) = run_sidecar(data) {
-                    // Ignored if the API was ready before. Later requests then report no answer.
-                    let _ = SIDECAR.set(Err(reason));
-                }
-            });
+            start_api(data);
             Ok(())
         })
         .build(tauri::generate_context!())
         .expect("the desktop shell could not start")
         .run(|_, event| {
             if let RunEvent::Exit = event {
-                if let Some(mut child) = CHILD.lock().unwrap().take() {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                }
+                stop(&UNPACKING);
+                stop(&CHILD);
             }
         });
 }

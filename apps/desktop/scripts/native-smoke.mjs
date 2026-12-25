@@ -3,7 +3,7 @@
 // See docs/runbooks/desktop.md.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { glb } from '../e2e/glb.ts';
@@ -12,6 +12,8 @@ import { processes, until, windowOf } from './window.mjs';
 const windows = process.platform === 'win32';
 const app = path.resolve(import.meta.dirname, '..');
 const application = path.join(app, 'src-tauri/target/window-test/debug', `ves-desktop${windows ? '.exe' : ''}`);
+const repo = process.env.VES_REPO ?? path.resolve(app, '../..');
+const python = process.env.VES_PYTHON ?? path.join(repo, windows ? '.venv/Scripts/python.exe' : '.venv/bin/python');
 const out = path.resolve(app, '../../Build/desktop-native');
 mkdirSync(out, { recursive: true });
 // Outside the repository, because the service keeps no drawings below a Git checkout.
@@ -23,21 +25,27 @@ const downloads = path.join(home, 'Downloads');
 mkdirSync(config);
 mkdirSync(downloads);
 writeFileSync(path.join(config, 'user-dirs.dirs'), `XDG_DOWNLOAD_DIR="${downloads}"\n`);
+// On Linux, the file `fail` stops the next start of the service, as a broken restored store would.
+const fail = path.join(home, 'fail');
+const wrapped = path.join(home, 'python');
+if (!windows) {
+  const script = `#!/bin/sh\ncase "$*" in *" serve "*) rm "${fail}" 2>/dev/null && exit 3;; esac\nexec "${python}" "$@"\n`;
+  writeFileSync(wrapped, script, { mode: 0o755 });
+}
 const { start, stop } = windowOf(application, {
   ...process.env,
+  ...(!windows && { VES_PYTHON: wrapped }),
   VES_DATA_DIR: data,
   ...(!windows && { XDG_CONFIG_HOME: config }),
 });
 
-const repo = process.env.VES_REPO ?? path.resolve(app, '../..');
-const python = process.env.VES_PYTHON ?? path.join(repo, windows ? '.venv/Scripts/python.exe' : '.venv/bin/python');
-/** Blender is not installed here, so store an invented export while the service is stopped. */
-function storeExport(project, file) {
+/** Blender is not installed here, so store an invented export while the service is stopped, or one that waits for a long time. */
+function storeExport(project, file, waits = false) {
   const script = `
 import json, sqlite3, sys, uuid
 from pathlib import Path
 from ves.service import ArtifactStore
-root, project, revision = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+root, project, revision, waits = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3]), sys.argv[4] == "true"
 file = ArtifactStore(root / "artifacts").put(sys.stdin.buffer.read())
 row = dict(
     id=str(uuid.uuid4()), project_id=project, key="invented", request="{}", job_type="blender-export",
@@ -46,24 +54,26 @@ row = dict(
     report=json.dumps({"status": "pass", "preliminary_parts": 1}),
     artifacts=json.dumps([{"name": "assembly.glb", "artifact_id": file.artifact_id, "size_bytes": file.size_bytes}]),
 )
+if waits:
+    row.update(key="waits", status="queued", attempts=0, next_run=4e9, report=None, artifacts="[]")
 db = sqlite3.connect(root / "projects.sqlite")
 with db:
     db.execute(f"INSERT INTO jobs ({','.join(row)}) VALUES ({','.join('?' * len(row))})", list(row.values()))
 db.close()
 `;
-  const args = ['-c', script, data, project.project_id, String(project.revision)];
+  const args = ['-c', script, data, project.project_id, String(project.revision), String(waits)];
   execFileSync(python, args, { input: Buffer.from(file), stdio: ['pipe', 'inherit', 'inherit'] });
 }
-/** Types a path into the system dialog that asks where to save, and presses Enter. */
-function answerDialog(place) {
+/** Types a path into a system dialog, and presses Enter. */
+function answerDialog(title, place) {
   const keys = place.replace(/[+^%~(){}[\]]/g, '{$&}');
   const script = `
 $shell = New-Object -ComObject WScript.Shell
-for ($i = 0; $i -lt 60 -and -not $shell.AppActivate('Save a backup of all projects'); $i++) { Start-Sleep -Milliseconds 500 }
+for ($i = 0; $i -lt 60 -and -not $shell.AppActivate($env:VES_TITLE); $i++) { Start-Sleep -Milliseconds 500 }
 if ($i -eq 60) { throw 'The dialog did not open.' }
 Start-Sleep -Seconds 1
 $shell.SendKeys($env:VES_KEYS + '{ENTER}')`;
-  execFileSync('powershell', ['-NoProfile', '-Command', script], { env: { ...process.env, VES_KEYS: keys }, stdio: 'inherit' });
+  execFileSync('powershell', ['-NoProfile', '-Command', script], { env: { ...process.env, VES_KEYS: keys, VES_TITLE: title }, stdio: 'inherit' });
 }
 async function stops(how, end) {
   assert.ok(processes(data).length > 0, 'the API is running');
@@ -185,7 +195,7 @@ try {
   window = await start();
   await window.click('//summary[.="Settings and disk space"]');
   await window.click('//button[.="Back up all projects"]');
-  if (windows) answerDialog(path.join(downloads, 'invented backup.zip'));
+  if (windows) answerDialog('Save a backup of all projects', path.join(downloads, 'invented backup.zip'));
   const report = await until('the backup', async () => {
     const text = await window.text('//section[@aria-label="Backup"]');
     assert.doesNotMatch(text, /No backup was saved/);
@@ -211,6 +221,64 @@ try {
   await window.click('//button[.="Delete it"]');
   await until('the file to go', () => !existsSync(path.join(data, 'drawings', project_id, picture)));
   console.log('Showed the kept drawing after a restart, and deleted it.');
+
+  // The backup still has the drawing that is deleted now. A second project shows which store the window has.
+  await window.click('//button[.="All projects"]');
+  await window.type('//*[@id="project-name"]', 'Made after the backup');
+  await window.click('//button[.="Create project"]');
+  await window.click('//button[.="All projects"]');
+  await window.click('//summary[.="Settings and disk space"]');
+  const section = () => window.text('//section[@aria-label="Backup"]');
+  const choose = async () => {
+    await window.click('//button[.="Restore a backup"]');
+    if (windows) answerDialog('Choose a backup', path.join(downloads, backup));
+    await until('the checked backup', async () => (await section()).includes('has 1 project. The studio has 2 projects now.'));
+  };
+  const folders = () => readdirSync(home).filter((name) => name.startsWith('projects')).sort();
+  const names = async () => (await read('/v1/projects')).map((each) => each.name).sort();
+  await choose();
+  storeExport(project, file, true);
+  await window.click('//button[.="Restore 1 project"]');
+  await until('the refusal', async () => (await section()).includes('A job still runs or waits.'));
+  assert.match(await section(), /Jobs tab of: Native window\./);
+  assert.deepEqual(folders(), ['projects']);
+  const waiting = (await read(`/v1/projects/${project_id}/jobs`)).find((job) => job.status === 'queued');
+  await window.script(
+    `return window.__TAURI_INTERNALS__.invoke('api_request', { method: 'POST', path: '/v1/jobs/${waiting.job_id}/cancel' }).then((a) => a.body)`,
+  );
+  console.log('A waiting job stops a restore before it begins.');
+  if (!windows) {
+    writeFileSync(fail, '');
+    await window.click('//button[.="Restore 1 project"]');
+    await until('the failed restore', async () => (await section()).includes('Nothing was restored. Your projects are as before.'), 60);
+    assert.ok(!existsSync(fail), 'the restored store did not start');
+    assert.deepEqual(await names(), ['Made after the backup', 'Native window']);
+    assert.deepEqual(folders(), ['projects']);
+    writeFileSync(path.join(out, 'restore-failed.png'), await window.screenshot());
+    console.log('A restore that failed after the change left the projects as they were.');
+  }
+  await window.click('//button[.="Restore 1 project"]');
+  await until('the restored projects', async () => (await section()).includes('The projects from before are not deleted.'), 60);
+  assert.deepEqual(await names(), ['Native window']);
+  const [, old] = folders();
+  assert.equal(folders().length, 2);
+  assert.match(old, /^projects before \d{4}-\d\d-\d\d \d\d\.\d\d$/);
+  assert.ok((await section()).includes(path.join(home, old)), 'the window names the folder with the projects from before');
+  assert.ok(existsSync(path.join(data, 'drawings', project_id, picture)), 'the drawing is back');
+  writeFileSync(path.join(out, 'restored.png'), await window.screenshot());
+  console.log('Restored the backup, and kept the projects from before.');
+  await stops('closed', window.close);
+
+  // As if the computer had stopped between the two moves of a restore.
+  const work = `${data}.restoring`;
+  mkdirSync(work);
+  renameSync(data, path.join(work, 'projects'));
+  writeFileSync(path.join(work, 'before'), old);
+  window = await start();
+  await window.text('//button[.="Made after the backup"]');
+  assert.deepEqual(await names(), ['Made after the backup', 'Native window']);
+  assert.deepEqual(folders(), ['projects']);
+  console.log('The next start undid a restore that had stopped in the middle.');
   await stops('killed', () => processes(application).forEach((pid) => process.kill(pid, 'SIGKILL')));
 } finally {
   stop();

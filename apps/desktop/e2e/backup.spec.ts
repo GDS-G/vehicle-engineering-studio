@@ -1,6 +1,6 @@
 import { expect, test, type Page } from './test';
 
-/** Stands in for the desktop shell. It passes requests to the real service, and answers a backup with the next of `answers`. */
+/** Stands in for the desktop shell. It passes requests to the real service, and answers the other commands with the next of `answers`. */
 async function shell(page: Page, answers: unknown[]) {
   await page.addInitScript((given) => {
     const asked: unknown[] = [];
@@ -10,13 +10,12 @@ async function shell(page: Page, answers: unknown[]) {
         const response = await fetch(path, { method, body, headers: body ? { 'content-type': 'application/json' } : undefined });
         return { status: response.status, body: await response.text() };
       }
-      if (command !== 'back_up') throw `${command} is not part of this test.`;
-      asked.push(args);
+      asked.push({ command, ...args });
       await new Promise((done) => setTimeout(done, 300));
-      const answer = given[asked.length - 1] as { report?: object | null; refused?: object; failed?: string };
+      const answer = given[asked.length - 1] as { report?: object | string | null; refused?: object; failed?: string };
       if (answer.failed) throw answer.failed;
       if (answer.refused) throw { status: 409, body: JSON.stringify({ error: answer.refused }) };
-      return answer.report && JSON.stringify(answer.report);
+      return typeof answer.report === 'object' ? answer.report && JSON.stringify(answer.report) : answer.report;
     };
     Object.assign(window, { isTauri: true, asked, __TAURI_INTERNALS__: { invoke } });
   }, answers);
@@ -24,8 +23,8 @@ async function shell(page: Page, answers: unknown[]) {
   await page.getByText('Settings and disk space').click();
   return page.getByRole('region', { name: 'Backup' });
 }
-const report = { status: 'ok', backup: 'E:\\backups\\mine.zip', size_bytes: 2_500_000, projects: 2, drawings: 1, damage: [] };
-const asked = (page: Page) => page.evaluate(() => (window as unknown as { asked: { name: string; allowDamaged: boolean }[] }).asked);
+const report = { status: 'ok', backup: 'E:\\backups\\mine.zip', created_at: '2026-12-24T10:00:00+00:00', size_bytes: 2_500_000, projects: 2, drawings: 1, damage: [] };
+const asked = (page: Page) => page.evaluate(() => (window as unknown as { asked: { command: string; name: string; stamp: string; allowDamaged: boolean }[] }).asked);
 
 test('a backup says where it is, and changing your mind says nothing', async ({ page }) => {
   const backup = await shell(page, [{ report: null }, { report }]);
@@ -76,4 +75,58 @@ test('the browser studio names the command instead', async ({ page }) => {
   const backup = page.getByRole('region', { name: 'Backup' });
   await expect(backup).toContainText('ves backup');
   await expect(backup.getByRole('button')).toHaveCount(0);
+});
+
+test('a restore says first what happens, and where the projects from before are', async ({ page }) => {
+  const kept = 'C:\\data\\projects before 2026-12-25 15.30';
+  const backup = await shell(page, [{ report: null }, { report }, { report }, { report: kept }]);
+  const choose = backup.getByRole('button', { name: 'Restore a backup' });
+  await choose.click();
+  await expect(backup.getByRole('status')).toContainText('Nothing changes yet.');
+  await expect(backup.getByRole('button', { name: 'Back up all projects' })).toBeDisabled();
+  await expect(choose).toBeEnabled();
+  await choose.click();
+  const notice = backup.getByRole('group', { name: 'Restore this backup' });
+  const now = await page.evaluate(async () => (await (await fetch('/v1/projects?limit=500')).json()).length);
+  await expect(notice).toContainText('has 2 projects.');
+  // Other tests can add projects meanwhile.
+  const shown = Number(/The studio has (\d+) project/.exec(await notice.innerText())![1]);
+  expect(shown).toBeLessThanOrEqual(now);
+  await expect(notice).toContainText('Your present projects are not deleted.');
+  await expect(notice.getByRole('button', { name: 'Keep my present projects' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(notice).toHaveCount(0);
+  expect((await asked(page)).map((each) => each.command)).toEqual(['choose_backup', 'choose_backup']);
+
+  await choose.click();
+  const loaded = page.waitForEvent('load');
+  await notice.getByRole('button', { name: 'Restore 2 projects' }).click();
+  await expect(notice.getByRole('status')).toContainText('your projects stay as they are');
+  const [, , , last] = await asked(page);
+  expect(last).toMatchObject({ command: 'restore_backup', allowDamaged: false });
+  expect(last.stamp).toMatch(/^\d{4}-\d\d-\d\d \d\d\.\d\d$/);
+  await loaded;
+  await expect(backup.getByRole('status')).toContainText('The projects from before are not deleted.');
+  await expect(backup.getByRole('status')).toContainText(kept);
+  await page.reload();
+  await page.getByText('Settings and disk space').click();
+  await expect(choose).toBeVisible();
+  await expect(backup.getByRole('status')).toHaveCount(0);
+});
+
+test('a restore that fails says so, and a damaged backup lists what it lacks', async ({ page }) => {
+  const damage = ['job 56 cannot be read'];
+  const backup = await shell(page, [
+    { refused: { code: 'backup_invalid', message: 'Not a usable backup: damaged or incomplete file' } },
+    { report: { ...report, status: 'damaged', damage } },
+    { failed: 'Your projects are as before. The disk is full.' },
+  ]);
+  await backup.getByRole('button', { name: 'Restore a backup' }).click();
+  await expect(backup.getByRole('alert')).toHaveText('Nothing was restored. Not a usable backup: damaged or incomplete file');
+  await backup.getByRole('button', { name: 'Restore a backup' }).click();
+  await expect(backup.getByRole('alert')).toHaveCount(0);
+  await expect(backup.getByRole('list', { name: 'Missing in the backup' }).getByRole('listitem')).toHaveText(damage);
+  await backup.getByRole('button', { name: 'Restore 2 projects' }).click();
+  await expect(backup.getByRole('alert')).toHaveText('Nothing was restored. Your projects are as before. The disk is full.');
+  expect((await asked(page))[2]).toMatchObject({ command: 'restore_backup', allowDamaged: true });
 });

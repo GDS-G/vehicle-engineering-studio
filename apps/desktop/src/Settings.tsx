@@ -17,10 +17,11 @@ const DID: Record<string, string> = {
   drawing_deleted: 'deleted a drawing',
   job_files_deleted: 'deleted the files of a failed job',
 };
+const projectCount = (n: number) => (n === 1 ? '1 project' : `${n} projects`);
 const drawings = (n: number) => (n === 1 ? '1 drawing' : `${n} drawings`);
 
 export function Settings() {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => !!sessionStorage.getItem(BEFORE));
   const [choice, setChoice] = useState<Choice | null>(null);
   const [storage, setStorage] = useState<Storage | null>(null);
   /** The unused drawings that the list shows. Only these are deleted. */
@@ -94,7 +95,7 @@ export function Settings() {
   const all = kept?.reduce((sum, a) => ({ count: sum.count + a.count, size_bytes: sum.size_bytes + a.size_bytes }));
   const space = unused.reduce((sum, d) => sum + d.size_bytes, 0);
   return (
-    <details className="settings" onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details className="settings" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>Settings and disk space</summary>
       {error && <p className="form-error" role="alert">{error}</p>}
       {open && <Backup />}
@@ -176,11 +177,11 @@ export function Settings() {
   );
 }
 
-/** For example "Studio backup 2026-12-25 15.30.zip", in the time of this computer. */
-function backupName() {
+/** For example "2026-12-25 15.30", in the time of this computer. */
+function stamp() {
   const t = new Date();
   const [month, day, hour, minute] = [t.getMonth() + 1, t.getDate(), t.getHours(), t.getMinutes()].map((n) => String(n).padStart(2, '0'));
-  return `Studio backup ${t.getFullYear()}-${month}-${day} ${hour}.${minute}.zip`;
+  return `${t.getFullYear()}-${month}-${day} ${hour}.${minute}`;
 }
 
 /** Saves all projects in one file. The person chooses the place. */
@@ -189,7 +190,7 @@ function Backup() {
   async function save(allowDamaged: boolean) {
     setState({ busy: true });
     try {
-      const saved = await api.backUp(backupName(), allowDamaged);
+      const saved = await api.backUp(`Studio backup ${stamp()}.zip`, allowDamaged);
       setState(saved ? { saved } : {});
     } catch (e) {
       const { code, message } = e as ApiError;
@@ -197,16 +198,16 @@ function Backup() {
       setState({ damaged, error: damaged ? message.replace(/^.*?continue without: /, '') : message });
     }
   }
+  const [restoring, setRestoring] = useState(false);
   const { busy, saved, error, damaged } = state;
   return (
     <section aria-label="Backup">
       <h3>Backup</h3>
       <p className="hint">
-        One file with all projects, their drawings and built files. Keep it on another disk, because this one can fail. There
-        is no button yet that brings a backup back.
+        One file with all projects, their drawings and built files. Keep it on another disk, because this one can fail.
       </p>
       {canBackUp ? (
-        <button disabled={busy} onClick={() => void save(false)}>
+        <button disabled={busy || restoring} onClick={() => void save(false)}>
           Back up all projects
         </button>
       ) : (
@@ -216,7 +217,7 @@ function Backup() {
       {saved && (
         <div role="status">
           <p>
-            Saved and checked: {saved.projects === 1 ? '1 project' : `${saved.projects} projects`}, {drawings(saved.drawings)}, {fileSize(saved.size_bytes)}.
+            Saved and checked: {projectCount(saved.projects)}, {drawings(saved.drawings)}, {fileSize(saved.size_bytes)}.
           </p>
           <p className="path">{saved.backup}</p>
           {saved.damage.length > 0 && (
@@ -236,10 +237,101 @@ function Backup() {
             ))}
           </ul>
           <p className="hint">An older backup may still have them.</p>
-          <button onClick={() => void save(true)}>Save everything else</button>
+          <button disabled={restoring} onClick={() => void save(true)}>Save everything else</button>
         </div>
       )}
+      {canBackUp && <Restore off={!!busy} onBusy={setRestoring} />}
     </section>
+  );
+}
+
+/** Where the projects from before a restore are. The page starts anew after it, and says this once. */
+const BEFORE = 'projects-before-restore';
+
+/** Puts a backup in the place of all projects. Nothing happens before the person has read what will. */
+function Restore({ off, onBusy }: { off: boolean; onBusy: (busy: boolean) => void }) {
+  const [step, setStep] = useState<'reading' | 'restoring' | null>(null);
+  const [chosen, setChosen] = useState<{ backup: Saved; now: number } | null>(null);
+  const [error, setError] = useState('');
+  const [before] = useState(() => sessionStorage.getItem(BEFORE));
+  const news = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    sessionStorage.removeItem(BEFORE);
+    news.current?.scrollIntoView({ block: 'center' });
+  }, []);
+
+  async function run(next: 'reading' | 'restoring', action: () => Promise<void>) {
+    setStep(next);
+    onBusy(true);
+    setError('');
+    try {
+      await action();
+    } catch (e) {
+      setError((e as ApiError).message);
+    }
+    setStep(null);
+    onBusy(false);
+  }
+  const choose = () =>
+    run('reading', async () => {
+      setChosen(null);
+      const backup = await api.chooseBackup();
+      if (backup) setChosen({ backup, now: (await api.projects()).length });
+    });
+  const restore = () =>
+    run('restoring', async () => {
+      const kept = await api.restoreBackup(stamp(), chosen!.backup.damage.length > 0);
+      sessionStorage.setItem(BEFORE, kept);
+      location.reload(); // Everything that the page knows is about the projects from before.
+      await new Promise(() => {});
+    });
+  const lost = chosen?.backup.damage ?? [];
+  return (
+    <>
+      {before && (
+        <div role="status" ref={news}>
+          <p>The projects of the backup are here now. The projects from before are not deleted. They are in this folder:</p>
+          <p className="path">{before}</p>
+        </div>
+      )}
+      {!chosen && (
+        <button disabled={off || !!step} onClick={() => void choose()}>
+          Restore a backup
+        </button>
+      )}
+      {step === 'reading' && <p role="status">Choose a backup. Then wait until all of it is read and checked. Nothing changes yet.</p>}
+      {chosen && (
+        <div className="notice" role="group" aria-label="Restore this backup">
+          <p className="path">{chosen.backup.backup}</p>
+          <p>
+            The backup of {when(chosen.backup.created_at)} has <b>{projectCount(chosen.backup.projects)}</b>. The studio has{' '}
+            <b>{projectCount(chosen.now)}</b> now.
+          </p>
+          <p>
+            If you restore it, the studio shows only the projects of the backup, with its settings and build rules. The two are not
+            joined. Your present projects are not deleted. Their folder stays on this disk and gets a new name with the date and time.
+          </p>
+          {lost.length > 0 && (
+            <>
+              <p className="warn">This backup is not complete. These things are damaged or missing in it:</p>
+              <ul className="record" tabIndex={0} aria-label="Missing in the backup">
+                {lost.map((each) => (
+                  <li key={each}>{each}</li>
+                ))}
+              </ul>
+            </>
+          )}
+          <button disabled={off || !!step} onClick={() => void restore()}>
+            Restore {projectCount(chosen.backup.projects)}
+          </button>
+          <button autoFocus disabled={!!step} onClick={() => setChosen(null)}>
+            Keep my present projects
+          </button>
+          {step === 'restoring' && <p role="status">Restoring. If you close the window before it is done, your projects stay as they are.</p>}
+        </div>
+      )}
+      {error && <p className="form-error" role="alert">Nothing was restored. {error}</p>}
+    </>
   );
 }
 
