@@ -110,7 +110,7 @@ def _configured(variable: str) -> Path | None:
     path = Path(value)
     if not path.is_file():
         raise ToolchainError(f"{variable} does not point to a file")
-    return path
+    return path.absolute()  # Blender starts in another folder.
 
 
 def find_blender() -> Path | None:
