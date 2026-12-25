@@ -1748,7 +1748,11 @@
         "tests/test_drawings.py",
         "docs/adr/011-kept-drawings.md",
         "src/ves/rule_store.py",
-        "tests/test_rule_store.py"
+        "tests/test_rule_store.py",
+        "src/ves/pictures.py",
+        "src/ves/concern_store.py",
+        "tests/test_pictures.py",
+        "tests/test_concern_store.py"
       ],
       "protected_paths": [
         "uv.lock",
