@@ -21,7 +21,7 @@ from ves.generators.measure import run_worker
 from .book import ONE_PART, Book, accepted, present
 from .report import CheckedPart, Finding, RuleReport, make_report, seen
 from .rules import Contradiction, Rule, counting, takes_place
-from .subject import LeftOut, Subject
+from .subject import Joint, LeftOut, Subject
 
 TIMEOUT_S = 1800.0
 # Which kind of place a check looks at. Those that are not here look at whole parts.
@@ -29,12 +29,13 @@ PLACES = {
     "free_opening": "opening",
     "no_way_through": "pillar",
     "seam_width": "seam",
+    "joint_width": "joint",
     "smooth_edge": "seam",
     "bends_one_way": "edge",
     "falls_between": "slope",
     "ledge_width": "ledge",
 }
-READY = {*PLACES, "no_shared_volume", "valid_solid"}
+READY = {*PLACES, "no_shared_volume", "sheet_thickness", "valid_solid"}
 MOST = 500  # Findings of one rule in a report. A build has at most as many parts.
 
 
@@ -88,6 +89,8 @@ def check_build(
             # The first part of a place is the one it is about, such as the door in its opening.
             # One that was left out without its part can belong to every rule.
             places = [p for p in places if not p.parts or p.parts[0] in names]
+        if kind == "joint":
+            places = [p for p in places if _between(p, rule.check.between, planned)]
         try:
             if not rule.parts and _replaced(every, rule, "", subject.vehicle):
                 continue
@@ -160,6 +163,14 @@ def check_build(
         looked,
         planned_places,
     )
+
+
+def _between(joint: Joint | LeftOut, between: list[list[str]], planned: list) -> bool:
+    """Whether a rule is about this joint. One left out without its parts can belong to each."""
+    roles = [p.role for name in joint.parts for p in planned if p.name == name]
+    one, other = between
+    pairs = [roles, roles[::-1]]
+    return len(roles) < 2 or any(a in one and b in other for a, b in pairs)
 
 
 def _unseen(place: LeftOut) -> Finding:
