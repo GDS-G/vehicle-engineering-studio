@@ -446,6 +446,8 @@ def test_real_local_mcp_stdio_uses_same_store(tmp_path):
                     "get_job",
                     "list_jobs",
                     "cancel_job",
+                    "compare_builds",
+                    "compare_revisions",
                     "list_concerns",
                     "list_kept_files",
                     "delete_old_kept_files",
@@ -557,7 +559,8 @@ def test_an_ai_client_reads_only_what_is_wrong_with_its_own_command(tmp_path):
     for wrong in ([], None, {}):
         found = called(server, "submit_command", command=command | {"operation": wrong})
         assert "command.operation" in found and "MaterialArgs" not in found and len(found) < 1500
-    assert called(server, "submit_command", command=command)["new_revision"] == 1
+    done = called(server, "submit_command", command=command)
+    assert done["new_revision"] == 1 and "snapshot" not in done
 
 
 def test_an_ai_client_first_gets_what_failed():

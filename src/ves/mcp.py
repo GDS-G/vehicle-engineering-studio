@@ -4,14 +4,14 @@ import json
 from contextlib import asynccontextmanager, suppress
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from mcp.server.fastmcp import FastMCP, Image
 from mcp.server.fastmcp.exceptions import ToolError
 from pydantic import ValidationError
 
-from ves import rule_job
+from ves import compare, rule_job
 from ves.assembly import Finding
 from ves.buildrules.rules import Rule
 from ves.capabilities import capabilities
@@ -20,7 +20,7 @@ from ves.contracts import (
     BuildRules,
     BuildRulesReport,
     Command,
-    CommandResult,
+    Contract,
     CreateProject,
     Deviations,
     DrawingsDeleted,
@@ -101,6 +101,34 @@ class Server(FastMCP):
                 message = "What is stored cannot be read. It is damaged or from a newer VES"
                 raise ToolError(f"{name}: {message}. Tell the person") from error
             raise ToolError(f"{name}: {reasons(error.__cause__, arguments)}"[:4000]) from error
+
+
+class Saved(Contract):
+    """A CommandResult without the design, which grows with every outline."""
+
+    status: Literal["applied", "dry_run"]
+    project_id: UUID
+    new_revision: int
+    replayed: bool
+    approval_required: bool
+
+
+class Proposed(Contract):
+    """same_kind names the other rules that check the same thing on the same kinds of part."""
+
+    rule: Rule
+    same_kind: list[Rule]
+
+
+def proposed(rule: Rule, listed: BuildRules) -> Proposed:
+    others = [e.rule for e in listed.rules if e.rule.rule_id != rule.rule_id]
+    same = [
+        r
+        for r in others
+        if rule.check and r.check and r.check.kind == rule.check.kind
+        if not (rule.parts and r.parts) or set(rule.parts) & set(r.parts)
+    ]
+    return Proposed(rule=rule, same_kind=same)
 
 
 def asked(model, **fields):
@@ -203,7 +231,7 @@ def create_server(root: Path | None = None) -> FastMCP:
         return service.get_project(UUID(project_id), revision)
 
     @server.tool()
-    def submit_command(command: Command) -> CommandResult:
+    def submit_command(command: Command) -> Saved:
         """Edit the draft spec, checkpoint, assembly, generation graph or outlines, or roll back.
 
         Needs the base revision and a unique replay key. Units are mm, kg and rad. Assembly
@@ -218,9 +246,11 @@ def create_server(root: Path | None = None) -> FastMCP:
         value that is unknown. Give an outline the drawing it was traced on, or the drawing counts
         as unused; its position_mm is the middle of the picture, to the right and up as seen.
 
-        Rejects stale writes. It only edits the design; submit_job builds it.
+        Rejects stale writes. It only edits the design; submit_job builds it. get_project reads
+        the whole design.
         """
-        return service.submit(command)
+        done = service.submit(command)
+        return Saved(**{name: getattr(done, name) for name in Saved.model_fields})
 
     @server.tool()
     def inspect_assembly(project_id: str, revision: int | None = None) -> list[Finding]:
@@ -271,6 +301,20 @@ def create_server(root: Path | None = None) -> FastMCP:
         """List a project's jobs, newest first, without their reports. get_job has the report."""
         found = jobs.list(UUID(project_id), limit)
         return [job.model_copy(update={"report": None}) for job in found]
+
+    @server.tool()
+    def compare_builds(before_job_id: str, after_job_id: str) -> compare.BuildChanges:
+        """What differs between two vehicle-build jobs of one project that succeeded.
+
+        Gives the changed sizes and outlines, parts lost or gained, each check and rule that
+        differs, and those that are open as before. A null before or after means there was none.
+        """
+        return compare.builds(jobs, UUID(before_job_id), UUID(after_job_id))
+
+    @server.tool()
+    def compare_revisions(project_id: str, before: int, after: int) -> compare.RevisionChanges:
+        """What differs in the design between two revisions: sizes, outlines and other parts."""
+        return compare.revisions(service, UUID(project_id), before, after)
 
     @server.tool()
     def cancel_job(job_id: str) -> Job:
@@ -370,18 +414,18 @@ def create_server(root: Path | None = None) -> FastMCP:
         return rules.rules()
 
     @server.tool()
-    def propose_build_rule(request: ProposeRule) -> Rule:
+    def propose_build_rule(request: ProposeRule) -> Proposed:
         """Propose a rule when the person corrects something that could happen again.
 
         First read list_build_rules, so that no rule is there twice. Say in one or two sentences
         what must be so on every vehicle, without names of people or private designs. Give a check
         with its limits, or say in unchecked why the studio cannot check it. parts are kinds of
         part, such as those of a build: front-door, rear-door, hood, body. If it contradicts a
-        rule that is there, tell the person, because both stay. The rule stays proposed until the
-        person confirms it in the studio window; tell them. A rule is for checking a build. It
-        does not change the sizes that a build uses.
+        rule in same_kind of the answer, tell the person, because both stay. The rule stays
+        proposed until the person confirms it in the studio window; tell them. A rule is for
+        checking a build. It does not change the sizes that a build uses.
         """
-        return rules.propose("ai", request)
+        return proposed(rules.propose("ai", request), rules.rules())
 
     @server.tool()
     def get_rule_report(job_id: str) -> BuildRulesReport:
