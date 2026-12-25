@@ -2,39 +2,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, type ApiError } from './api';
 import type { BuildRules as Rules, Rule, RuleEntry } from './contracts.gen';
-import { number, parseMm, when } from './model';
+import { checkInWords, LIMITS, limitsOf, parseMm, when } from './model';
 
 type Check = NonNullable<Rule['check']>;
-const CHECKS: Record<NonNullable<Check['kind']>, string> = {
-  falls_between: 'The panel falls all the way between two places',
-  ledge_width: 'Width of the ledge',
-  bends_one_way: 'The edge bends one way',
-  smooth_edge: 'The edge is smooth',
-  free_opening: 'The opening is free from above',
-  no_way_through: 'No way through from the side',
-  hidden_by: 'Pressed shapes are covered',
-  seam_width: 'Width of the gap',
-  no_shared_volume: 'Parts do not overlap',
-  valid_solid: 'Each part is one closed solid',
-};
-/** The numbers of a check, with a name and a unit. */
-const LIMITS: Record<string, [string, string]> = {
-  longest_mm: ['at most', 'mm long'],
-  flattest_degrees: ['at least', '° steep'],
-  widest_mm: ['at most', 'mm wide'],
-  dent_mm: ['no dent over', 'mm'],
-  kink_degrees: ['no kink over', '°'],
-  margin_mm: ['edge left out', 'mm'],
-  spacing_mm: ['one line every', 'mm'],
-  pressed_mm: ['counts from', 'mm'],
-  gap_mm: ['gap', 'mm'],
-  tolerance_mm: ['plus or minus', 'mm'],
-  noise_mm3: ['ignored up to', 'mm³'],
-};
-const limitsOf = (check: Check) =>
-  Object.entries(check).filter((entry): entry is [string, number] => entry[0] in LIMITS && typeof entry[1] === 'number');
-const inWords = (check: Check) =>
-  [CHECKS[check.kind!] ?? check.kind, ...limitsOf(check).map(([name, value]) => `${LIMITS[name][0]} ${number(value, 3)} ${LIMITS[name][1]}`.replace(' °', '°'))].join(', ');
 const PERSON = 'A person looks'; // What the studio says for a rule without a check of its own.
 
 /** Buttons rest for a moment when a list has moved, so that a click meant for one entry cannot decide about another. */
@@ -181,7 +151,7 @@ export function BuildRules() {
           <span>{rule.text}</span>
           {rule.check_text && <span className="muted">How to check: {rule.check_text}</span>}
           <span className="muted">
-            {rule.check ? `The studio checks: ${inWords(rule.check)}.` : `Not checked by the studio: ${rule.unchecked}.`}
+            {rule.check ? `The studio checks: ${checkInWords(rule.check)}.` : `Not checked by the studio: ${rule.unchecked}.`}
             {rule.limits_basis === 'proposed' && ' The limits are only proposed.'}
             {rule.parts && rule.parts.length > 0 && ` For: ${rule.parts.join(', ')}.`}
           </span>
@@ -329,7 +299,9 @@ function RuleForm({ rule, busy, onSave, onCancel }: { rule?: Rule; busy: boolean
   const [limits, setLimits] = useState(() => (rule?.check ? limitsOf(rule.check).map(([name, value]) => [name, String(value)] as const) : []));
   const [basis, setBasis] = useState(rule?.limits_basis ?? null);
   const numbers = limits.map(([name, typed]) => [name, parseMm(typed)] as const);
-  const ready = text.trim() !== '' && numbers.every(([, value]) => value !== null && value > 0);
+  /** Zero stays possible where the rule has it already, for example for parts that touch. */
+  const valid = ([name, value]: readonly [string, number | null]) => value !== null && (value > 0 || (value === 0 && (rule?.check as Record<string, unknown> | null)?.[name] === 0));
+  const ready = text.trim() !== '' && numbers.every(valid);
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!ready || busy) return;
@@ -359,7 +331,7 @@ function RuleForm({ rule, busy, onSave, onCancel }: { rule?: Rule; busy: boolean
             inputMode="decimal"
             autoComplete="off"
             value={typed}
-            aria-invalid={!(numbers[i][1] !== null && numbers[i][1]! > 0)}
+            aria-invalid={!valid(numbers[i])}
             onChange={(e) => setLimits(limits.map((each, j) => (j === i ? [name, e.target.value] : each)))}
           />
         </label>

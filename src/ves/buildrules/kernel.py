@@ -5,13 +5,16 @@ from __future__ import annotations
 import functools
 import itertools
 import math
+import time
 from pathlib import Path
 
 from ves.generators.measure import SLACK_MM, _box, _boxes_apart, work
 
+from .near import surfaces_apart, triangles
 from .report import MOST_PARTS, NEAR_MM
 from .subject import STEP_FILES
 
+MOST_SHOWN = 20  # Wrong faces of one part, each as a finding of its own.
 BESIDE = 0.05  # Lines this far beside one that met nothing have to meet nothing either.
 LONGEST = 20_000  # Lines for one place. Beyond that they stand further apart, and it says so.
 FAR = 1e5
@@ -27,6 +30,7 @@ class Parts:
         self.finders: dict = {}
         self.insides: dict = {}
         self.seams: dict = {}
+        self.meshes: dict = {}
         for entry in entries:
             name = entry["name"]
             self.roles[name] = entry["role"]
@@ -70,6 +74,23 @@ class Parts:
                 return True
         return False
 
+    def apart(self, a: str, b: str) -> bool:
+        """Whether two parts certainly share nothing. False means that the kernel has to look."""
+        for name in (a, b):
+            if name not in self.meshes:
+                self.meshes[name] = triangles(self.shapes[name])
+        if self.meshes[a] is None or self.meshes[b] is None:
+            return False
+        if not surfaces_apart(self.meshes[a], self.meshes[b]):
+            return False
+        # Their surfaces never meet, so each solid lies wholly inside the other part or outside.
+        for one, other in ((a, b), (b, a)):
+            for solid in self.shapes[one].solids():
+                corners = solid.vertices()
+                if not corners or self.holds(other, tuple(corners[0])):
+                    return False
+        return True
+
 
 def first(items):
     return items[0]
@@ -89,25 +110,48 @@ def valid_solid(parts: Parts, names: list[str], check: dict, places) -> list[dic
         shape = parts.shapes[name]
         solids = shape.solids()
         loose = len(shape.faces()) - sum(len(s.faces()) for s in solids)
-        why = None
+        why, spots = None, [None]
         if len(solids) != 1:
             why = f"It has {len(solids)} solids instead of one"
         elif loose:
             why = f"{loose} faces belong to no solid"
         elif not solids[0].is_valid:
             why = "The kernel calls the solid invalid"
+            if bad := bad_faces(solids[0]):
+                why = f"{why}: {len(bad)} of its {len(solids[0].faces())} faces are wrong"
+                if len(bad) > MOST_SHOWN:
+                    why = f"{why}; {MOST_SHOWN} of them are shown"
+                spots = bad[:MOST_SHOWN]
         elif not all(shell.wrapped.Closed() for shell in solids[0].shells()):
             why = "The solid is not closed"
         elif solids[0].volume <= 0:
             why = "The solid is inside out"
-        found.append({"status": "not_met" if why else "met", "parts": [name], "reason": why})
+        same = {"status": "not_met" if why else "met", "parts": [name], "reason": why}
+        found += [same | {"at_mm": at} for at in spots]
     return found
+
+
+def bad_faces(solid) -> list[tuple[float, float, float]]:
+    """A place on each face that the kernel calls wrong. None if only the whole is wrong.
+
+    The faces come in the order of the file, so the same part gives the same places each time.
+    """
+    from OCP.BRepCheck import BRepCheck_Analyzer
+
+    def on(face):
+        try:
+            return tuple(face.edges()[0].position_at(0.5))
+        except Exception:  # So broken that not even its edge can be read.
+            return tuple(face.bounding_box().center())
+
+    looked = BRepCheck_Analyzer(solid.wrapped)
+    return [on(f) for f in solid.faces() if not looked.IsValid(f.wrapped)]
 
 
 def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> list[dict]:
     """One finding for each place where two parts share more than the limit."""
     found, most = unread(parts, names), 0.0
-    limit, compared = check["noise_mm3"], 0
+    limit, compared, apart = check["noise_mm3"], 0, 0
     solids = {}
     for name in (n for n in names if n in parts.shapes):
         own = parts.shapes[name].solids()
@@ -119,7 +163,12 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
     for a, b in itertools.combinations(solids, 2):
         if _boxes_apart(parts.boxes[a], parts.boxes[b]) > 0:
             continue
+        start = time.perf_counter()
         try:
+            if parts.apart(a, b):
+                apart += 1
+                print(f"{a} / {b}: apart, {time.perf_counter() - start:.1f} s", flush=True)
+                continue
             shared = [p for x in solids[a] for y in solids[b] for p in shared_pieces(x, y)]
         except Exception:
             reason = "The kernel could not intersect them"
@@ -127,6 +176,7 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
             continue
         compared += 1
         volume = sum(p[0] for p in shared)
+        print(f"{a} / {b}: {volume:.0f} mm3, {time.perf_counter() - start:.1f} s", flush=True)
         if volume <= limit:
             most = max(most, volume)
             continue
@@ -148,7 +198,8 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
             for value, at, reason in large
         ]
     if len(solids) > 1 or not found:
-        reason = f"{compared} pairs lie close enough to share volume; none of the others can"
+        reason = f"{compared + apart} pairs lie close enough to share volume; "
+        reason += f"{apart} of them do not touch"
         found.append(
             {"status": "met", "reason": reason, "value": most, "unit": "mm3", "limit": limit}
         )
@@ -170,6 +221,7 @@ def shared_pieces(a, b) -> list[tuple[float, tuple[float, float, float]]]:
             use(shapes)
         call.SetFuzzyValue(slack)
         call.SetNonDestructive(True)
+        call.SetRunParallel(True)
         call.Build()
         if not call.IsDone():
             raise RuntimeError("The kernel could not intersect the parts")
@@ -360,14 +412,9 @@ def seam_line(parts: Parts, place: dict) -> dict:
             corners=place["corners"],
             inward_bends=place["inward_bends"],
         )
-        apart = {"overlap_mm3": 0.0, "overlap_bounds": None}  # Another rule looks for overlaps.
         try:
-            fit = _seam_kernel()
-            mine = list(parts.shapes[own].solids())
             around = [s for n in others for s in parts.shapes[n].solids()]
-            faces = fit._chosen_faces(mine, rule.faces_b)
-            found = fit.measure_line(faces, around, mine, rule, apart)
-            found["line"] = fit._Line(faces, around, mine, rule.depth_mm)
+            found = _seam_kernel().read_line(around, list(parts.shapes[own].solids()), rule)
         except CadError as error:
             found = {"reason": f"The edge could not be measured: {error}"}
         parts.seams[place["name"]] = found
@@ -389,10 +436,11 @@ def _of_places(measured):
 
 @_of_places
 def seam_width(parts: Parts, check: dict, place: dict) -> list[dict]:
-    line = seam_line(parts, place)
-    if "reason" in line:
-        return [{"status": "not_checked", "reason": line["reason"]}]
-    found, gaps = [], None
+    seen = seam_line(parts, place)
+    if "reason" in seen:
+        return [{"status": "not_checked", "reason": seen["reason"]}]
+    line, found = seen["line"], []
+    gaps = [(p["gap_mm"], tuple(p["at_mm"]), p["length_mm"]) for p in seen["places"]]
     for name, way in (("gap_smallest", -1), ("gap_largest", 1)):
         if line[name] is None:
             continue
@@ -402,7 +450,6 @@ def seam_width(parts: Parts, check: dict, place: dict) -> list[dict]:
         if way * (worst["value"] - limit) <= 0:
             found.append(common | worst | {"status": "met"})
             continue
-        gaps = gaps or gaps_along(line["line"], line["spacing_mm"])
         wrong = stretches([g[0] is not None and way * (g[0] - limit) > 0 for g in gaps])
         faults = [stretch(gaps, run, way) for run in wrong]
         # The worst place was also searched between the measured ones. It belongs to its stretch.
@@ -426,17 +473,6 @@ def seam_width(parts: Parts, check: dict, place: dict) -> list[dict]:
             reason = f"At {fault['count']} of {line['points']} places {why[fault['kind']]}"
             found.append({"status": "not_checked", "reason": reason, "at_mm": fault["at_mm"]})
     return found
-
-
-def gaps_along(line, spacing: float) -> list[tuple]:
-    """Gap or None, place and length of each piece of a whole edge, in order."""
-    gaps = []
-    for index, length in enumerate(line.lengths):
-        count = max(1, math.ceil(length / spacing - 1e-9))
-        for i in range(count):
-            one = line.measure(index, (i + 0.5) / count)
-            gaps.append((one.get("gap"), tuple(one["at"]), length / count))
-    return gaps
 
 
 def stretches(wrong: list[bool]) -> list[list[int]]:
@@ -476,7 +512,7 @@ def _smooth(dents: list, kinks: list, check: dict, spacing: float) -> list[dict]
         (kinks, check["kink_degrees"], "degrees"),
     ):
         wrong = worst_by_place([f for f in faults if f[0] > limit])
-        for value, at, *_ in wrong or [max(faults, key=first, default=(0.0, None))]:
+        for value, at in wrong or [max(faults, key=first, default=(0.0, None))]:
             found.append(
                 {
                     "status": "not_met" if value > limit else "met",
@@ -490,87 +526,23 @@ def _smooth(dents: list, kinks: list, check: dict, spacing: float) -> list[dict]
     return found
 
 
-def _along_seam(line, step: float):
-    """Points on a whole edge and the way out of the skin there, as `ves.cad` measures bends."""
-    import numpy
-
-    found = []
-    for index, length in enumerate(line.lengths):
-        count = max(2, round(length / step))
-        for i in range(count):
-            at, up, _ = line.frame(index, i / count)
-            found.append((tuple(at), tuple(up)))
-    return numpy.array(found).transpose(1, 0, 2)
-
-
-VIEWS = range(-450, 451)  # Tenths of a degree from straight onto the skin, to both sides.
-
-
-def least_dent(points, ups, depth: float, at, length: float) -> float:
-    """How deep a dent is from where it looks shallowest.
-
-    An edge on a skin that curves bends in space even if it was cut straight. It then looks
-    straight from the side it was cut from. A true dent shows from every side.
-    """
-    import numpy
-
-    count = len(points)
-    middle = int(numpy.linalg.norm(points - numpy.array(at), axis=1).argmin())
-    for size in range(2, count):  # The stretch around the place whose ends are this far apart.
-        starts = numpy.arange(middle - size, middle + 1)
-        apart = numpy.linalg.norm(
-            points[(starts + size) % count] - points[starts % count], axis=1
-        )  # fmt: skip
-        if abs(apart - length).min() < 1e-6:
-            start = starts[abs(apart - length).argmin()]
-            break
-    else:
-        return depth
-    chosen = points[numpy.arange(start, start + size + 1) % count]
-    chord = (chosen[-1] - chosen[0]) / length
-    up = ups[(start + size // 2) % count]
-    side = numpy.cross(chord, up)
-    side /= numpy.linalg.norm(side)
-    up = numpy.cross(side, chord)
-    # Measured in the plane of the skin along each view, so a dent there keeps its whole depth.
-    views = side + numpy.outer(numpy.tan(numpy.radians(VIEWS) / 10), up)
-    return float(abs((chosen - chosen[0]) @ views.T).max(0).min())
-
-
 @_of_places
 def smooth_edge(parts: Parts, check: dict, place: dict) -> list[dict]:
-    line = seam_line(parts, place)
-    if "reason" in line:
-        return [{"status": "not_checked", "reason": line["reason"]}]
-    fit = _seam_kernel()
-    edge = fit._smoothness(line["line"])  # Sorted as `measure_line` does.
-    kinks = [(k[0], tuple(k[1])) for k in edge["kinks"] if k[0] < fit.CORNER_DEGREES]
-    dents = [
-        (depth, tuple(at), length)
-        for depth, length, turn, at in edge["dents"]
-        if turn < fit.CORNER_DEGREES and length < fit.DENT_LENGTH_MM
-    ]
-    points, ups = _along_seam(line["line"], fit.SMOOTH_STEP_MM)
-    unclear = [
-        fault
-        for fault in dents
-        if fault[0] > check["dent_mm"] and least_dent(points, ups, *fault) <= check["dent_mm"]
-    ]
-    found = _smooth([d for d in dents if d not in unclear], kinks, check, fit.SMOOTH_STEP_MM)
-    for value, at, _ in worst_by_place(unclear):
-        reason = "The edge bends here, but seen from another side it is straight. The curve of the "
-        reason += "skin alone can do that"
-        found.append(
-            {
-                "status": "not_checked",
-                "value": value,
-                "unit": "mm",
-                "limit": check["dent_mm"],
-                "at_mm": at,
-                "reason": reason,
-            }  # fmt: skip
-        )
-    for fault in line["faults"]:
+    seen = seam_line(parts, place)
+    if "reason" in seen:
+        return [{"status": "not_checked", "reason": seen["reason"]}]
+    kinks = [(k["value"], tuple(k["at_mm"])) for k in seen["kinks"] if k["kind"] == "kink"]
+    limit, dents, unclear = check["dent_mm"], [], []
+    for dent in (d for d in seen["dents"] if d["kind"] == "dent"):
+        # Without a wall the bend is seen from above the skin, where a straight cut can look bent.
+        own = unclear if dent["no_wall"] and dent["value"] > limit else dents
+        own.append((dent["value"], tuple(dent["at_mm"])))
+    found = _smooth(dents, kinks, check, _seam_kernel().SMOOTH_STEP_MM)
+    for value, at in worst_by_place(unclear):
+        reason = "The edge bends here, but it has no wall that shows how it was cut"
+        common = {"value": value, "unit": "mm", "limit": limit, "at_mm": at}
+        found.append(common | {"status": "not_checked", "reason": reason})
+    for fault in seen["line"]["faults"]:
         if fault["kind"] in ("corners", "inward_bends"):
             what = "sharp corners" if fault["kind"] == "corners" else "bends to the inside"
             reason = f"The edge has {fault['value']:g} {what}; the design has {fault['limit']:g}"

@@ -253,6 +253,27 @@ A pillar between two doors so has a step to each. Where both doors end at one li
 are the pillar. The three sizes are assumptions in the report. All doors of one side are set back in
 the same direction, so both steps of a pillar are level.
 
+### Smooth lines
+
+A hand sets points a little to either side of the line it means, and a curve through all of them dips
+in and out. `fair.py` makes panel lines, openings and sections smooth between their corners:
+
+- Waves shorter than 50 mm are taken out. Around a dip that is left, the line is made stiffer step by
+  step until the dip is gone, so a line moves only as far as it has to, and never more than 10 mm.
+- A bend the other way that is 3 mm deep or more was meant and stays. So do corners: those marked in
+  the drawing that turn by 10 degrees or more, and every point where the line turns by 25 degrees.
+- Two panels that run on one line keep one line. The longer piece is made smooth and the other laid on
+  it. If each goes on alone at one end, that piece stays as drawn.
+- A line that moved by 0.5 mm or more is listed under `assumptions` as `<name>_smoothed`, and dips that
+  could not be taken out as `<name>_dips`.
+
+Panels, door steps and openings are cut along one curve from each corner to the next, not along short
+straight pieces, so their edges have no kinks. Where the skin itself has a crease, an edge that runs
+across it still bends there.
+
+A curve ends wherever it would stand out of its points by more than 0.5 mm. So a short straight piece
+between two corners stays straight also where the corners are flat ones.
+
 ### Bar below the rear window
 
 Where one opening from above takes the rear window and the trunk together, no skin is left between
@@ -365,7 +386,21 @@ is a node with its name in `extras.ves_part`.
 of each part, all in vehicle coordinates. The role of a panel comes from its `panel` field: `hood`,
 `trunk-lid`, `front-door`, `rear-door`, `front-bumper`, `rear-bumper`, and `panel` for any other.
 `vehicle` is the vehicle ID of the project, or the name of a blueprint that belongs to none. `places`
-is empty so far.
+says where the rules have to look. Each place comes from a line that the generator cut along:
+
+| Place | Rules | From |
+| --- | --- | --- |
+| `seam-<part>` | S1, S2 | The panel line, for each door, hood or lid that is a part of its own |
+| `trunk-opening` | B6 | The opening cut for the trunk, down to where it was cut |
+| `door-pillar-left`, `-right` | B7 | The skin between the openings of the front and rear door |
+| `roof-front-edge` | B5 | The upper edge of the windshield opening, laid on the planned skin |
+
+Corners of a seam are those that the drawing has, and where a wheel arch cuts the panel. A kink that
+only comes from the straight pieces of a curve is a fault, and S2 reports it. Where the generator has no exact
+line, or had to assume it, the place is missing, and `details.places_left_out` in `report.json` gives
+the reason. If one seam or one pillar is missing, all of its kind are, so that no rule is met for a car
+of which a part was not looked at. A seam whose skin partly leans too far is stated, and the check
+answers that it could not look there. Slope and ledge at the windshield (B3, B4) have no place yet, because the body has neither.
 
 ## Checks
 

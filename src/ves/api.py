@@ -275,9 +275,11 @@ def create_app(
         return drawings.storage(jobs)
 
     @app.get("/v1/activity", response_model=ActivityList)
-    def get_activity(project_id: UUID | None = None, limit: PageSize = 100):
+    def get_activity(
+        project_id: UUID | None = None, limit: PageSize = 100, deletions: bool = False
+    ):
         """Pictures that AI clients read, and what was deleted by whom, newest first."""
-        return store.activity(project_id, limit)
+        return store.activity(project_id, limit, deletions)
 
     @app.get("/v1/projects/{project_id}/drawings", response_model=DrawingList)
     def list_drawings(project_id: UUID):

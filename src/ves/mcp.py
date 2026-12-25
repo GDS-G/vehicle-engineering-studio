@@ -1,17 +1,21 @@
 """Trusted local stdio only. The client inherits the current OS user's project access."""
 
+import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
 from mcp.server.fastmcp import FastMCP, Image
+from mcp.server.fastmcp.exceptions import ToolError
+from pydantic import ValidationError
 
 from ves import rule_job
 from ves.assembly import Finding
 from ves.buildrules.rules import Rule
 from ves.capabilities import capabilities
 from ves.contracts import (
+    OPERATIONS,
     BuildRules,
     BuildRulesReport,
     Command,
@@ -40,8 +44,48 @@ from ves.contracts import (
 from ves.drawings import DrawingService
 from ves.jobs import JobRunner, JobService
 from ves.rule_store import RuleStore
-from ves.service import ProjectService, default_folder
+from ves.service import DomainError, ProjectService, default_folder, validation_reasons
 from ves.vehicle_job import concerns, vehicle_check
+
+LONG_PARAMS = 5000  # Characters of a parameter schema that is listed only when asked for.
+INSTRUCTIONS = """\
+Vehicle Engineering Studio builds a draft car from outlines that are traced on drawings. The way:
+1. list_build_rules: how vehicles are built here. Read it first.
+2. create_project. Then the person loads the drawings in the studio window and shares them with AI
+   clients; you cannot do either. list_drawings and get_drawing show them.
+3. submit_command set_vehicle_spec with the dimensions, then define_outline for each line. Ask the
+   person what no drawing shows, such as unibody or ladder frame. Leave unknown what is unknown.
+4. check_vehicle with plan=true. Tell the person what is missing or assumed.
+5. submit_job vehicle-build, which takes minutes. Poll get_job.
+6. submit_job build-rules-check with the ID of that build. Read get_rule_report and list_concerns.
+Frame: X forward, Y left, Z up, in mm. The origin is on the ground, on the centre line, midway
+between the axles.
+A job that succeeded has only run to its end. Whether the car is right stands in report.result, in
+report.parts (a part with built=false is missing) and in the rule report. Say what failed, what is
+missing and what nobody checked. A person decides; nothing here approves a vehicle."""
+
+
+def reasons(error: ValidationError, arguments: dict) -> str:
+    """Only what is wrong with the chosen operation, not with every other one."""
+    command = arguments.get("command")
+    if isinstance(command, dict) and command.get("operation") in OPERATIONS:
+        try:
+            OPERATIONS[command["operation"]][0].model_validate(command.get("args"))
+        except ValidationError as own:
+            return "args: " + validation_reasons(own)
+        others = [e for e in error.errors() if "args" not in e["loc"]]
+        error = ValidationError.from_exception_data(error.title, others) if others else error
+    return validation_reasons(error)
+
+
+class Server(FastMCP):
+    async def call_tool(self, name: str, arguments: dict[str, Any]):
+        try:
+            return await super().call_tool(name, arguments)
+        except ToolError as error:
+            if not isinstance(error.__cause__, ValidationError):
+                raise
+            raise ToolError(f"{name}: {reasons(error.__cause__, arguments)}"[:4000]) from error
 
 
 def create_server(root: Path | None = None) -> FastMCP:
@@ -58,12 +102,21 @@ def create_server(root: Path | None = None) -> FastMCP:
         finally:
             runner.stop()
 
-    server = FastMCP("Vehicle Engineering Studio", lifespan=lifespan)
+    server = Server("Vehicle Engineering Studio", instructions=INSTRUCTIONS, lifespan=lifespan)
 
     @server.tool()
-    def list_capabilities() -> dict[str, Any]:
-        """List actual available operations, versions, units and missing milestone gates."""
-        return capabilities()
+    def list_capabilities(job_type: str | None = None) -> dict[str, Any]:
+        """List available operations, job types, versions, units and what is not there yet.
+
+        Long parameter schemas are left out. Pass the name as job_type to read one.
+        """
+        found = capabilities()
+        if job_type is not None and job_type not in {kind["name"] for kind in found["job_types"]}:
+            raise DomainError("unknown_job_type", f"There is no job type {job_type[:64]}")
+        for kind in found["job_types"]:
+            if kind["name"] != job_type and len(json.dumps(kind["params"])) > LONG_PARAMS:
+                kind["params"] = f"Long. Call list_capabilities with job_type={kind['name']}"
+        return found
 
     @server.tool()
     def create_project(name: str, creation_key: str) -> Snapshot:
@@ -104,7 +157,12 @@ def create_server(root: Path | None = None) -> FastMCP:
         or named panel line, and the size or tilt of a drawing need 1.6. Rollback restores an
         earlier design as a new revision and keeps all history.
 
-        Rejects stale writes. No vehicle generation, source upload, approval or shell access.
+        For outlines, x = 0 lies midway between the axles, forward is positive, and z = 0 is the
+        ground. set_vehicle_spec needs a vehicle_id that you create once, and a reason for each
+        value that is unknown. Give an outline the drawing it was traced on, or the drawing counts
+        as unused; its position_mm is the middle of the picture, to the right and up as seen.
+
+        Rejects stale writes. It only edits the design; submit_job builds it.
         """
         return service.submit(command)
 
@@ -142,13 +200,18 @@ def create_server(root: Path | None = None) -> FastMCP:
 
     @server.tool()
     def get_job(job_id: str) -> Job:
-        """Read job status, attempts, error, report and artifact IDs."""
+        """Read job status, attempts, error, report and artifact IDs.
+
+        succeeded means that the job ran to its end. For a vehicle-build, report.result says
+        whether its checks passed, and a part with built=false in report.parts is missing.
+        """
         return jobs.get(UUID(job_id))
 
     @server.tool()
     def list_jobs(project_id: str, limit: int = 100) -> list[Job]:
-        """List a project's jobs, newest first."""
-        return jobs.list(UUID(project_id), limit)
+        """List a project's jobs, newest first, without their reports. get_job has the report."""
+        found = jobs.list(UUID(project_id), limit)
+        return [job.model_copy(update={"report": None}) for job in found]
 
     @server.tool()
     def cancel_job(job_id: str) -> Job:
@@ -160,7 +223,8 @@ def create_server(root: Path | None = None) -> FastMCP:
         """List what a person should look at in a finished vehicle build, without the whole report.
 
         Each entry is a place that was built with an assumption (unclear) or a flaw of the design.
-        High ones come first. They never change the result of the checks.
+        High ones come first. They never change the result of the checks. While status is queued
+        or running the list is empty and means nothing. You cannot add a concern; tell the person.
         """
         return concerns(jobs.get(UUID(job_id)))
 
@@ -251,8 +315,10 @@ def create_server(root: Path | None = None) -> FastMCP:
 
         First read list_build_rules, so that no rule is there twice. Say in one or two sentences
         what must be so on every vehicle, without names of people or private designs. Give a check
-        with its limits, or say in unchecked why the studio cannot check it. The rule stays
-        proposed until the person confirms it in the studio window; tell them.
+        with its limits, or say in unchecked why the studio cannot check it. If it contradicts a
+        rule that is there, tell the person, because both stay. The rule stays proposed until the
+        person confirms it in the studio window; tell them. A rule is for checking a build. It
+        does not change the sizes that a build uses.
         """
         return rules.propose("ai", request)
 

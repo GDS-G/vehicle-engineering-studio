@@ -1,0 +1,38 @@
+{
+  "task_id": "VES-0019",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "main (PR 227) is merged in."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base d9cd118f805fa147e6c3bfe2f28fb58665a4e9ea",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the next pull request",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "None known."
+  ],
+  "next_action": "Merge into main with a combined run.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "403202b2-1e30-4912-a484-bb4eada2a007",
+  "timestamp_utc": "2026-12-25T01:03:36.369054+00:00",
+  "branch": "claude/qa/parent",
+  "source_sha": "c4ee9289a14feb9e03be1b31f30296edc4990064",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

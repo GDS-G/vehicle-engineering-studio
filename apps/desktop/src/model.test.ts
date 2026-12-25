@@ -2,11 +2,13 @@ import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { FindingData, Instance, Project } from './api';
 import {
+  checkInWords,
   compareSize,
   concerns,
   describeChange,
   findingKey,
   fourthLength,
+  limitsOf,
   number,
   parseMm,
   rebaseForm,
@@ -299,5 +301,26 @@ describe('the vehicle sizes', () => {
     expect(sameSpec(base, { ...base, vehicle_class: 'passenger_car' })).toBe(true);
     expect(sameSpec(base, newer)).toBe(false);
     expect(sameSpec(null, base)).toBe(false);
+  });
+});
+
+describe('the words for a check', () => {
+  it('names a known kind and its limits', () => {
+    expect(checkInWords({ kind: 'seam_width', gap_mm: 3, tolerance_mm: 0.5 } as object)).toBe('Width of the gap, gap 3 mm, plus or minus 0.5 mm');
+    expect(checkInWords({ kind: 'valid_solid' })).toBe('Each part is one closed solid');
+  });
+  it('names the parts that a check is about', () => {
+    const joint = { kind: 'joint_width', gap_mm: 0, tolerance_mm: 0.5, may_touch: false, between: [['frame'], ['inner-fender', 'engine-bay']] };
+    expect(checkInWords(joint)).toBe('Width of the joint between two parts, gap 0 mm, plus or minus 0.5 mm, may touch: no, between frame and inner-fender or engine-bay');
+    const sheet = { kind: 'sheet_thickness', thick_mm: 1, tolerance_mm: 0.1, sheets: ['body', 'hood'], thicker: ['frame'], no_metal: [] };
+    expect(checkInWords(sheet)).toBe('Thickness of the sheet metal, thickness 1 mm, plus or minus 0.1 mm, sheet metal body and hood, must be thicker frame');
+  });
+  it('shows a kind and limits that this version has no name for', () => {
+    const check = { kind: 'corner_radius', gap_mm: 3, smallest_corner_mm: 10, lean_degrees: 2.5, count: 4, may_touch: true };
+    expect(checkInWords(check)).toBe('corner radius, gap 3 mm, smallest corner 10 mm, lean 2.5°, count 4, may touch: yes');
+    // The form offers only the limits that it can explain, and keeps the others as they are.
+    expect(limitsOf(check)).toEqual([['gap_mm', 3]]);
+    expect(checkInWords({ kind: 'a_b', side: 'inner_edge', within: { x: 1 }, widest_mm: null } as object)).toBe('a b, side inner edge, within {"x":1}');
+    expect(checkInWords({ kind: 'constructor' })).toBe('constructor');
   });
 });

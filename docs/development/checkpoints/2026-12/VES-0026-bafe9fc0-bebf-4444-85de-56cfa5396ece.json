@@ -1,0 +1,68 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Panel lines, openings and sections are made smooth between their corners and cut along one curve instead of short straight pieces. Bar below the rear window and body share one curve. Tools from above end at different heights, because the kernel does not come back from measuring a merged top face with curves in its border.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/adr/002-units-frame.md",
+    "docs/runbooks/generators.md",
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/generators, first full run of the curves",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Bar and body overlapped by 119 mm3; one limit of 0.3 mm was tighter than the smoothing (0.34 mm). Run stopped after 11 of 17 CAD tests"
+    },
+    {
+      "command": "pytest tests/generators, second full run",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "One kernel step did not come back within 24 minutes of processor time and was stopped by hand; cause: two tools with tops in one plane"
+    },
+    {
+      "command": "pytest tests/generators tests/test_outline.py tests/test_outlines.py, third full run on 24b7011",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "505 passed without CAD, 17 passed with CAD"
+    },
+    {
+      "command": "ruff check, ruff format --check, check_contracts",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "no findings"
+    }
+  ],
+  "risks": [
+    "The full tests ran on 24b7011; PR 210 (src/ves/buildrules) came into the base afterwards",
+    "Front doors still bend by up to 8 degrees where their line meets the crease of the roof edge, and their walls are 1.65 mm apart at the top",
+    "The kernel fault itself is reported to VES_CAD_Kernel, not fixed"
+  ],
+  "next_action": "Review by VES_Foundation_Review, then the square seam cut as its own pull request.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "bafe9fc0-bebf-4444-85de-56cfa5396ece",
+  "timestamp_utc": "2026-12-24T22:42:13.791426+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "ba74de4e970c1e62209ea27bd45b7ae6fdef1108",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/generators.md",
+    "src/ves/generators/body.py",
+    "src/ves/generators/fair.py",
+    "src/ves/generators/outlines.py",
+    "src/ves/generators/panels.py",
+    "src/ves/generators/steps.py",
+    "tests/generators/test_fair.py",
+    "tests/generators/test_panels.py",
+    "tests/generators/test_plan.py",
+    "tests/generators/test_vehicle.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

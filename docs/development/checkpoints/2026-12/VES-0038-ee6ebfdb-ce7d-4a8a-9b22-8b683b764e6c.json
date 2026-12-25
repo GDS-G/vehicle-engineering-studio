@@ -1,0 +1,36 @@
+{
+  "task_id": "VES-0038",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "S1 and S2 read the edge of a seam with read_line of ves.cad (R210-6): a straight cut through a curved skin has no dent any more, and a dent at a place without a wall is not checked. check_build keeps the log with the time for each pair as a file if asked, also when the process fails. S6 names every wrong face, at most 20 per part, instead of the first. No contract change.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md",
+    "docs/vehicle-build-rules.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/buildrules",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "102 rule tests on Linux. With the look for a missing wall switched off, its test fails."
+    }
+  ],
+  "risks": [
+    "Not repeated on the 47 real parts.",
+    "Not run on Windows yet; CI does."
+  ],
+  "next_action": "Independent review, CI, merge by the lead. After the sixth combined run one contract change: joint, line, missing, replaces and vehicle.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "ee6ebfdb-ce7d-4a8a-9b22-8b683b764e6c",
+  "timestamp_utc": "2026-12-25T01:26:09.578868+00:00",
+  "branch": "claude/generators/ves-0038-build-rules",
+  "source_sha": "ab464b927b1382260b5d11fd72bf99ecab76b663",
+  "base_sha": "6b97aa2d597e87db132da9e4eed1c5c92e2ca82e",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
