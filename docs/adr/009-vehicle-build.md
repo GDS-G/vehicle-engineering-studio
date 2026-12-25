@@ -76,6 +76,16 @@ is not shorter than the length, or a tyre that is not larger than its rim, is st
 Submitting asks the same quick question, before it takes the write lock of the store, and refuses a job that can only fail: `nothing_to_build`, or
 `unsuitable_folder` when drawings of a real vehicle would end up inside a Git checkout.
 
+## Build rules
+
+A build gets every rule of the data folder as it is when the job is submitted, so a later change does not
+reach a waiting job. Only confirmed rules count, and `ves.buildrules.rules.counting` alone decides which one
+counts for a part. `report.rules_given` lists the confirmed rules with their versions. That the generator got
+them does not say that it used each one: that is in its own `rules_used` and `rules_not_followed`. A
+generator that cannot take rules yet builds with its fixed sizes, and `rules_given` is then absent. Two rules
+that contradict each other end the build with `rules_contradict`. An accepted deviation is never a value to
+build to.
+
 ## Limits
 
 - 1800 s unless the request says otherwise (at most 3600 s), 64 MiB for each file, and 5 GiB of memory (ADR 007). The parts are
