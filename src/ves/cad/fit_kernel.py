@@ -474,11 +474,15 @@ class _Rays:
         return sorted(found, key=lambda hit: hit[0])
 
 
-def _outline(faces: list) -> tuple[list[tuple], list[tuple[Vector, Vector]], float]:
+def _length(edges: list) -> float:
+    return sum(edge.length for edge in edges)
+
+
+def _outline(faces: list) -> tuple[list[tuple], list[tuple[Vector, Vector]], list]:
     """The longest closed line around the faces: each edge with its face and its direction. Where
-    the edges between the faces end, with the way in which they would go on. And how long the
-    outline should be: with pieces that close no line, and with the lines around faces that do not
-    hang together with these. Openings within them do not count.
+    the edges between the faces end, with the way in which they would go on. And the edges of the
+    outline that are not on this line: pieces that close no line, and the lines around faces that
+    do not hang together with these. Openings within them do not count.
     """
     edges = [(edge, face) for face in faces for edge in face.edges()]
     alone = [
@@ -557,7 +561,6 @@ def _outline(faces: list) -> tuple[list[tuple], list[tuple[Vector, Vector]], flo
             if not any(face is other for other in together)
             and any(edge.is_same(other) for edge in face.edges() for other in known)
         ]
-    apart = [loop for loop in loops if not any(loop[0][1] is face for face in together)]
     read, missing = length(longest), length(left_open)
     if read < LINE_LEAST_SHARE * (read + missing):
         at = ", ".join(f"{v:.0f}" for v in left_open[0][0].position_at(0.5))
@@ -566,14 +569,17 @@ def _outline(faces: list) -> tuple[list[tuple], list[tuple[Vector, Vector]], flo
             f"The outline of the chosen faces is not closed: {missing:.0f} mm of "
             f"{read + missing:.0f} mm stay open, some at ({at})",
         )
-    return longest, creases, read + missing + sum(map(length, apart))
+    for loop in loops:
+        if not any(loop[0][1] is face for face in together):
+            left_open += loop
+    return longest, creases, [edge for edge, *_ in left_open]
 
 
 class _Line:
     """The outline of B, and what is found at a place on it."""
 
     def __init__(self, faces: list, first: list[Solid], second: list[Solid], depth: float):
-        (self.edges, self.creases, self.expected), self.depth = _outline(faces), depth
+        (self.edges, self.creases, self.missing), self.depth = _outline(faces), depth
         self.lengths = [edge.length for edge, *_ in self.edges]
         self.skin = _Rays(faces)
         self.a, self.b = (_Rays([f for s in own for f in s.faces()]) for own in (first, second))
@@ -1030,7 +1036,9 @@ def read_line(first: list[Solid], second: list[Solid], rule, overlap: dict | Non
       `points` and `reason`: `no_wall`, `crease` (the rounds of its two sides meet), `sharp` (no
       round there, though most of the line has one) or `unclear`.
     - `outline`: `read_mm`, `expected_mm` and `share`, how much of the outline of the chosen faces
-      all this is about. Less than 1 means that some faces do not hang together with the others.
+      all this is about. It is less than 1 if some faces do not hang together with the others.
+      Below 0.99 their outline is listed as well, as places with the fault `no_skin` and as an
+      unread round, so that nobody takes it for measured.
     """
     overlap = overlap or {"overlap_mm3": 0.0, "overlap_bounds": None}
     return _read_line(_chosen_faces(second, rule.faces_b), first, second, rule, overlap)
@@ -1050,6 +1058,17 @@ def _read_line(faces, first, second, rule, overlap) -> dict:
             "Make step_mm larger",
         )
     found = [line.measure(index, share) for index, share, _ in places]
+    missing = []  # of the outline, the part that is not on the line
+    if sum(line.lengths) < LINE_LEAST_SHARE * (sum(line.lengths) + _length(line.missing)):
+        for edge in line.missing:
+            count = max(1, math.ceil(edge.length / rule.step_mm))
+            missing += [
+                {
+                    "at_mm": tuple(edge.position_at((i + 0.5) / count)),
+                    "length_mm": edge.length / count,
+                }
+                for i in range(count)
+            ]
     asked = {"gap": rule.gap_mm, "flush": 0.0}
 
     def worst(name: str, way: int):
@@ -1097,9 +1116,11 @@ def _read_line(faces, first, second, rule, overlap) -> dict:
         middle = [(a + b) / 2 for a, b in zip(box["minimum_mm"], box["maximum_mm"], strict=True)]
         fault("overlap", 1, overlap["overlap_mm3"], 0, middle)
     for kind in ("no_wall", "no_neighbour", "in_round", "no_skin"):
-        missing = [one for one in found if one.get("fault") == kind]
-        if missing:
-            fault(kind, len(missing), len(missing), 0, missing[0]["at"])
+        at = [one["at"] for one in found if one.get("fault") == kind]
+        if kind == "no_skin":
+            at += [one["at_mm"] for one in missing]
+        if at:
+            fault(kind, len(at), len(at), 0, at[0])
     gaps = [one["gap"] for one in found if "gap" in one]
     if gaps and rule.gap_mm is not None:
         low, high = (rule.gap_mm + way * rule.gap_tolerance_mm for way in (-1, 1))
@@ -1130,9 +1151,20 @@ def _read_line(faces, first, second, rule, overlap) -> dict:
         if len(seen) != wanted:
             at = seen[0][1 if kind == "corners" else 3] if seen else line.frame(0, 0)[0]
             fault(kind, abs(len(seen) - wanted), len(seen), wanted, at)
+    unread = smooth["unread"]
+    if missing:
+        unread = [
+            *unread,
+            {
+                "reason": "unclear",
+                "at_mm": missing[0]["at_mm"],
+                "length_mm": _length(line.missing),
+                "points": len(missing),
+            },
+        ]
     measured = {
         "length_mm": sum(line.lengths),
-        "points": len(places),
+        "points": len(places) + len(missing),
         "spacing_mm": spacing,
         "gap_smallest": gap[0],
         "gap_largest": gap[1],
@@ -1144,7 +1176,7 @@ def _read_line(faces, first, second, rule, overlap) -> dict:
         "corners": len(corners),
         "inward_bends": len(bends),
         "round_mm": smooth["round"],
-        "round_unread_mm": sum(one["length_mm"] for one in smooth["unread"]),
+        "round_unread_mm": sum(one["length_mm"] for one in unread),
         "faults": faults,
     }
     read = measured["length_mm"]
@@ -1152,8 +1184,8 @@ def _read_line(faces, first, second, rule, overlap) -> dict:
         "line": measured,
         "outline": {
             "read_mm": read,
-            "expected_mm": line.expected,
-            "share": read / line.expected,
+            "expected_mm": read + _length(line.missing),
+            "share": read / (read + _length(line.missing)),
         },
         "places": [
             {
@@ -1165,6 +1197,16 @@ def _read_line(faces, first, second, rule, overlap) -> dict:
                 "fault": one.get("fault"),
             }
             for one, (index, _, half) in zip(found, places, strict=True)
+        ]
+        + [
+            {
+                **one,
+                "gap_mm": None,
+                "flush_mm": None,
+                "slope_degrees": None,
+                "fault": "no_skin",
+            }
+            for one in missing
         ],
         "kinks": [
             {"value": value, "at_mm": tuple(at), "kind": kind}
@@ -1187,7 +1229,7 @@ def _read_line(faces, first, second, rule, overlap) -> dict:
             {"value": value, "at_mm": tuple(at), "kind": "uneven_round"}
             for value, at in smooth["uneven"]
         ],
-        "unread_rounds": smooth["unread"],
+        "unread_rounds": unread,
     }
 
 
