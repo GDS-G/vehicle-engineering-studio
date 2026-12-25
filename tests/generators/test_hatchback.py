@@ -190,17 +190,15 @@ def test_parts_are_measured_without_a_body(car):
 # leaning skin, with what is measured there. The report calls each a failure. The square cut has
 # to empty this list; a value that gets better or worse has to change it too.
 KNOWN = {
-    "hood: gap to its neighbours, least": 2.2,
-    "hood: thickness of its sheet, least": 0.85,
     **{
         f"{door}-door-{side}: thickness of its sheet, least": value
         for side in ("left", "right")
-        for door, value in (("front", 0.43), ("rear", 0.53))
+        for door, value in (("front", 0.86), ("rear", 0.89))
     },
     **{
-        f"{door}-door-{side}: gap to its neighbours, least": value
+        f"front-door-{side}: gap to its neighbours, {what}": value
         for side in ("left", "right")
-        for door, value in (("front", 1.1), ("rear", 2.1))
+        for what, value in (("least", 2.38), ("largest", 3.63))
     },
 }
 
@@ -212,7 +210,7 @@ def test_whole_car_follows_its_drawings(tmp_path, car):
     assert [p["name"] for p in report["parts"] if not p["built"]] == []
     checks = {c["check"]: c for c in report["details"]["checks"]}
     failed = {n: c["measured"] for n, c in checks.items() if c["result"] == "fail"}
-    assert failed == pytest.approx(KNOWN, abs=0.15)
+    assert failed == pytest.approx(KNOWN, abs=0.1)
     lines = {n: c for n, c in checks.items() if "distance to the" in n}
     assert {c["result"] for c in lines.values()} == {"pass"} and len(lines) >= 12
     hood = checks["body: distance to the section-hood outline, largest"]

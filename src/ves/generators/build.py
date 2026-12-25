@@ -18,7 +18,7 @@ from ves.cad.recipe import Recipe
 from ves.cad.report import CadError
 from ves.cad.worker import load_recipe, run_recipe
 from ves.generators import body as body_generator
-from ves.generators import body_shape, outlines, panels, skin
+from ves.generators import body_shape, outlines, panels, skin, square
 from ves.generators import frame as frame_generator
 from ves.generators import places as rule_places
 from ves.generators.accents import outward
@@ -243,6 +243,9 @@ def plan(blueprint: Blueprint, relief: dict | None = None, rules: Iterable[Rule]
                 result.frame, steps = frame_generator.recipe_steps(inputs)
             else:
                 result.body, steps = body_generator.recipe_steps(inputs)
+                if (missed := square.fit(result.body, steps)) > square.MISSED_MM[0]:
+                    why = "The body needs so many points that its cuts leave their lines this far"
+                    inputs.assume("cuts_leave_their_lines_by", missed, why)
         except MissingInput as error:
             result.failed[part] = error.missing
             inputs.skip(error.step, error.missing)

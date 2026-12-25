@@ -13,7 +13,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from functools import cached_property
 
-from ves.generators import fair, panels, steps
+from ves.generators import fair, panels, square, steps
 from ves.generators.blueprint import FEATURE_LINES, Blueprint, Outline
 from ves.generators.body_shape import (
     ARCH_MM,
@@ -1677,6 +1677,14 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
                 # The opening that the panel closes in part says how deep the bay is.
                 line = next((bay for n, bay in openings if _lid_in(body, seam, bay)), line)
             cutters = _from_above(inputs, body, step, line, ring)
+            if square.Ways(body, seam, seam.sides[0]).needed():
+                # Square to the skin through the wall, and straight down inside that.
+                inner = panels.set_back(body, "plan", ring, WALL)
+                rings = [inner, [(x, -y) for x, y in reversed(inner)]]
+                for side, below, cutter in zip(seam.sides, rings, list(cutters), strict=False):
+                    ways = square.Ways(body, seam, side)
+                    cutter["profile"] = steps.smooth(below)
+                    cutters.append(square.tool(f"{cutter['id']}-wall", ways, ring, 2 * WALL)[0])
             made += cutters
             alone |= {c["id"] for c in cutters}
     body.seams.extend(seams)
@@ -2150,6 +2158,20 @@ def _gone(body: BodyShape, point: Place) -> str:
     return "opening" if any(c.near(point, CUT_EDGE) for c in cuts) else ""
 
 
+def _open_above(body: BodyShape, x: float) -> bool:
+    """Whether an opening drawn from above takes the skin on the centre plane away."""
+    for cut in body.cuts:
+        if cut.view == "plan" and cut.rear < x < cut.front:
+            ends = [
+                a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])
+                for a, b in zip(cut.ring, [*cut.ring[1:], cut.ring[0]], strict=True)
+                if min(a[0], b[0]) <= x < max(a[0], b[0])
+            ]
+            if min(ends) < 1 and max(ends) > -1:
+                return True
+    return False
+
+
 def _tip(traced: Traced, x: float) -> float:
     """Height at which nose or tail, whichever is nearer, reaches furthest."""
     sign = 1 if x > (traced.nose + traced.tail) / 2 else -1
@@ -2208,6 +2230,8 @@ def comparison(
             at = traced.moved(x, z, y)
         place = (at[0], y, at[1])
         why = blocked(place) if y else _gone(body, place)
+        if not y and nz > steps.HALF and _open_above(body, x):
+            why = "opening"  # Its edge is lower than the line, and no skin is left beside it.
         found["side"][str(i)] = Spot(place, (nx, 0.0, nz), "" if y else "y", why, y > 0)
     doors = [
         (min(p[0] for p in c.ring) - CUT_EDGE, max(p[0] for p in c.ring) + CUT_EDGE)

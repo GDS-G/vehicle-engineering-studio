@@ -13,6 +13,7 @@ from this same master.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -102,6 +103,8 @@ class BodyShape:
     )
     # Height and slopes of the built skin at places of the panel lines, once somebody looked.
     relief: dict[str, tuple[float, float, float]] = field(default_factory=dict)
+    # Cuts square to the skin, by the ID of their step: how to make each with fewer points.
+    coarser: dict[str, Callable[[float], dict]] = field(default_factory=dict)
     seams: list = field(default_factory=list)  # Panels that are parts of their own.
     closed_by: dict[str, str] = field(default_factory=dict)  # Opening to the panel that counts.
     twice: dict[str, tuple] = field(default_factory=dict)  # Unused line to the one used, itself.

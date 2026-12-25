@@ -298,6 +298,24 @@ across it still bends there.
 A curve ends wherever it would stand out of its points by more than 0.5 mm. So a short straight piece
 between two corners stays straight also where the corners are flat ones.
 
+### Gaps cut square to the skin
+
+A 3 mm gap cut straight from the side is narrower between its walls where the skin leans: at the top
+of a door only 1.1 mm were left. So the walls stand square to the skin (`square.py`):
+
+- Doors and door openings are always cut this way. Hood, trunk lid and other panels seen from above
+  are cut straight down while at least 90% of the gap stays, and square where the skin falls away more.
+  The body is then cut square through its wall and straight down inside that.
+- The direction of the wall is a mean over 300 mm to each side. A wall that follows every small turn of
+  the skin gives a body that the kernel refuses.
+- Where walls square to the skin would cross each other, all of them lean less, and the part lists the
+  share as `edge_square_to_skin`. The gap is then narrower inside than at the skin.
+- Each side of a gap is set back by how the skin runs on its own side, from the line to 1.5 mm beside
+  it, so a crease may lie in the gap. Where the skin turns along the line, the line gets points up to
+  5 mm apart.
+- A body that needs more points than a recipe holds gets fewer of them on these walls, and lists how
+  far they then leave their lines as `cuts_leave_their_lines_by`.
+
 ### Bar below the rear window
 
 Where one opening from above takes the rear window and the trunk together, no skin is left between
@@ -538,9 +556,13 @@ edges, and likeness to a drawing beyond the traced outlines.
 
 ## Known limits
 
-- The edges of panels are cut straight across. Where the skin leans steeply, such as at the upper
-  corners of doors and at the front edge of a sloping hood, the gap is therefore uneven by about a
-  millimetre, and the report says so.
+- Where a panel line runs along a crease of the skin or crosses one at a small angle, the gap can be
+  up to 1 mm too wide over a few centimetres, such as at the upper corner between two doors. The
+  report names the place and the value.
+- Where a crease of the skin crosses the line of a panel, the edge can wobble by 0.4 mm over less than
+  10 mm. Rule S2 names it as a kink.
+- The sheet of a panel is the skin moved in one direction, chosen so that the thickness is off by the
+  same amount to both sides. On a door that leans much at its top, 0.85 mm of 1 mm are left there.
 - Only closed lines in the side and top view become panels. A tailgate or another panel drawn in the
   rear or front view is named in `left_out` and by the quick check, and the skin stays closed there.
 - A traced side outline with many bends or much noise is followed less closely, up to 4 mm away.

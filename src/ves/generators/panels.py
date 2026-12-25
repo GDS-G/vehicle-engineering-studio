@@ -10,7 +10,7 @@ import math
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
-from ves.generators import accents, fair, outlines, steps
+from ves.generators import accents, fair, outlines, square, steps
 from ves.generators.body_shape import WALL, BodyShape, Gap
 from ves.generators.curves import offset_inward, spread
 from ves.generators.inputs import Inputs
@@ -27,7 +27,10 @@ LEAST_EDGE_MM = 5.0  # Of a panel line. Half a gap is set back from it on either
 SHEET_MM = 1.0
 FADE_MM = 60.0  # From the gap that two panels share to the one of the panel alone.
 STEEPEST = 3.0  # Steeper skin than this is not measured by its slope; the drawing hardly shows it.
+ASIDE_MM = 1.5  # Half a gap: from a panel line to where the skin of its own side is looked at.
 CLOSE_MM = 40.0  # Pieces of a panel line in which the slope of the skin is looked at.
+CLOSEST_MM = 5.0  # The same, where the share of a gap that a view shows changes by more than
+TURNS_BY = 0.03
 UNEVEN_MM = 0.03
 MIDDLE_MM = 40.0  # A panel of one side ends this far from the centre plane.
 TITLES = {
@@ -267,21 +270,48 @@ def _skin(body: BodyShape, view: str, p: Flat) -> tuple[float, float, float]:
     if (found := body.relief.get(_name(view, p))) is not None:
         return found
     ahead, behind, up, down = (
-        _planned(body, view, (p[0] + a, p[1] + b)) for a, b in ((3, 0), (-3, 0), (0, 3), (0, -3))
+        _planned(body, view, (p[0] + a, p[1] + b)) for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1))
     )
-    return _planned(body, view, p), (ahead - behind) / 6, (up - down) / 6
+    return _planned(body, view, p), (ahead - behind) / 2, (up - down) / 2
 
 
 def on_skin(body: BodyShape, seam: Seam, p: Flat, side: int) -> tuple[float, float, float]:
-    depth = _skin(body, seam.view, p)[0]
-    return (p[0], p[1], depth) if seam.view == "plan" else (p[0], side * depth, p[1])
+    return placed(seam, p, skin_at(body, seam, p)[0], side)
 
 
-def _lean(body: BodyShape, view: str, p: Flat, way: Flat) -> float:
+def skin_at(body: BodyShape, seam: Seam, p: Flat) -> tuple[float, float, float]:
+    """Depth of the skin behind a point of the seam's view, and its two slopes there."""
+    return _skin(body, seam.view, p)
+
+
+def placed(seam: Seam, p: Flat, depth: float, side: int) -> tuple[float, float, float]:
+    if seam.view == "plan":  # Drawn on the left; the right part is its mirror image.
+        return p[0], -p[1] if side < 0 else p[1], depth
+    return p[0], side * depth, p[1]
+
+
+def _to_one_side(ring: Ring, way: int) -> Ring:
+    """A place a little to one side of each point. Along a crease the two sides lean differently."""
+    return offset_inward(ring, [way * ASIDE_MM] * len(ring))
+
+
+def slopes_beside(body: BodyShape, view: str, p: Flat, beside: Flat) -> Flat:
+    """Slopes of the skin between a line and a place beside it, also with a crease in between."""
+    (depth, *_), (there, along, up) = _skin(body, view, p), _skin(body, view, beside)
+    size = math.dist(p, beside)
+    x, y = ((b - a) / size for a, b in zip(p, beside, strict=True))
+    across, climb = (there - depth) / size, up * x - along * y
+    return across * x - climb * y, across * y + climb * x
+
+
+def _lean(slopes: Flat, way: Flat) -> float:
     """Share of a way along the skin that a view shows, in one direction."""
-    _, along, up = _skin(body, view, p)
-    slope = (along * way[0] + up * way[1]) / (math.hypot(*way) or 1.0)
-    return 1 / math.hypot(1, min(abs(slope), STEEPEST))
+    along, up = slopes
+    size = math.hypot(*way) or 1.0
+    slope = min(abs(along * way[0] + up * way[1]) / size, STEEPEST)
+    # An edge that itself climbs along the skin is not square to the way across it in the view.
+    climb = (up * way[0] - along * way[1]) / size
+    return 1 / math.hypot(1, slope / math.hypot(1, min(abs(climb), STEEPEST)))
 
 
 def _close_set(ring: Ring) -> Ring:
@@ -292,6 +322,43 @@ def _close_set(ring: Ring) -> Ring:
         found += [
             tuple(p + (q - p) * k / count for p, q in zip(a, b, strict=True)) for k in range(count)
         ]
+    return found
+
+
+def _follows(body: BodyShape, view: str, ring: Ring) -> Ring:
+    """The close points of a line, and closer ones where the skin beside it leans differently.
+
+    They come from the planned skin, so that they are the same before and after it was looked at.
+    From above the skin hardly leans, and closer points would only give the line small kinks.
+    """
+    if view != "side":
+        return _close_set(ring)
+    known: dict[Flat, tuple[float, ...]] = {}
+
+    def leans(p: Flat, run: Flat) -> tuple[float, ...]:
+        if p not in known:
+            found, here = [], _planned(body, view, p)
+            for x, y in ((-run[1], run[0]), (run[1], -run[0])):
+                there = _planned(body, view, (p[0] + x * ASIDE_MM, p[1] + y * ASIDE_MM))
+                found.append(1 / math.hypot(1, min(abs(there - here) / ASIDE_MM, STEEPEST)))
+            known[p] = tuple(found)
+        return known[p]
+
+    def between(a: Flat, b: Flat, run: Flat) -> Ring:
+        if math.dist(a, b) < 2 * CLOSEST_MM:
+            return []
+        middle = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        one, two, half = (leans(p, run) for p in (a, b, middle))
+        if all(
+            max(x, y, z) - min(x, y, z) < TURNS_BY for x, y, z in zip(one, two, half, strict=True)
+        ):
+            return []
+        return [*between(a, middle, run), middle, *between(middle, b, run)]
+
+    found = []
+    for a, b in _pairs(_close_set(ring)):
+        size = math.dist(a, b)
+        found += [a, *between(a, b, ((b[0] - a[0]) / size, (b[1] - a[1]) / size))]
     return found
 
 
@@ -337,6 +404,17 @@ def _needed_there(ring: Ring) -> set[Flat]:
     return kept
 
 
+def _corner(a: Flat, p: Flat, b: Flat, before: float, after: float) -> Flat:
+    """A corner moved inward so that each of its two pieces moves by its own distance."""
+    ways = [(-(v[1] - u[1]), v[0] - u[0]) for u, v in ((a, p), (p, b))]
+    (m, n), (o, q) = ((x / math.hypot(x, y), y / math.hypot(x, y)) for x, y in ways)
+    turn = m * q - n * o
+    x, y = (before * q - after * n) / turn, (after * m - before * o) / turn
+    # A very sharp corner would move far along its middle.
+    share = min(1.0, 2 * max(abs(before), abs(after)) / (math.hypot(x, y) or 1.0))
+    return p[0] + share * x, p[1] + share * y
+
+
 def edge(body: BodyShape, seam: Seam, way: int) -> Ring:
     """One side of the gap round a panel: 1 the panel itself, -1 the opening in the body."""
     return set_back(body, seam.view, seam.ring, lambda p: way * gap_at(seam, p) / 2)
@@ -363,16 +441,44 @@ def set_back(
     """The line moved inward (or outward, if negative) by a distance along the skin."""
     if area(ring) < 0:
         ring = ring[::-1]
-    corners = _needed_there(ring)
-    ring = _close_set(ring)
-    inner = offset_inward(ring, [1.0] * len(ring))
-    ways = [(q[0] - p[0], q[1] - p[1]) for p, q in zip(ring, inner, strict=True)]
-    leans = [_lean(body, view, p, way) for p, way in zip(ring, ways, strict=True)]
-    # A gap in the skin turns gently also where the skin has an edge.
+    corners, marks = _needed_there(ring), {ring[i] for i in fair.sharp(ring)}
+    ring = _follows(body, view, ring)
     count = len(ring)
-    shares = [(leans[i - 1] + 2 * leans[i] + leans[(i + 1) % count]) / 4 for i in range(count)]
+    inner = offset_inward(ring, [1.0] * count)
     far = distance if callable(distance) else lambda p: distance
-    moved = offset_inward(ring, [far(p) * s for p, s in zip(ring, shares, strict=True)])
+    beside = _to_one_side(ring, 1 if far(ring[0]) > 0 else -1)
+
+    def leans(p: Flat, at: Flat, a: Flat, b: Flat, way: Flat) -> tuple[float, float]:
+        """For the piece before a point and the one after it. Only at a corner they differ."""
+        if p not in marks:
+            return (_lean(at, way),) * 2
+        return tuple(_lean(at, (u[1] - v[1], v[0] - u[0])) for u, v in ((a, p), (p, b)))
+
+    found = [
+        leans(
+            p,
+            slopes_beside(body, view, p, beside[i]),
+            ring[i - 1],
+            ring[(i + 1) % count],
+            (q[0] - p[0], q[1] - p[1]),
+        )
+        for i, (p, q) in enumerate(zip(ring, inner, strict=True))
+    ]
+    moved = []
+    for i, p in enumerate(ring):
+        a, b = ring[i - 1], ring[(i + 1) % count]
+        (before, after), last, following = found[i], found[i - 1][1], found[(i + 1) % count][0]
+        # A gap in the skin turns gently also where the skin has an edge.
+        if p in marks:
+            moved.append(
+                _corner(
+                    a, p, b, far(p) * (last + 3 * before) / 4, far(p) * (3 * after + following) / 4
+                )
+            )
+        else:
+            moved += offset_inward([a, p, b], [0, far(p) * (last + 2 * before + following) / 4, 0])[
+                1:2
+            ]
     # A point between two others that a straight line gives as well only costs faces.
     kept = []
     for i, p in enumerate(moved):
@@ -394,7 +500,7 @@ def normal(body: BodyShape, seam: Seam, p: Flat, side: int) -> tuple[float, floa
     a, b = (-min(max(v, -STEEPEST), STEEPEST) for v in along)
     size = math.hypot(a, b, 1)
     if seam.view == "plan":
-        return a / size, b / size, 1 / size
+        return a / size, (-b if side < 0 else b) / size, 1 / size
     return a / size, side / size, b / size
 
 
@@ -414,13 +520,36 @@ def inward(body: BodyShape, seam: Seam, side: int) -> list[float]:
     return [-v / size for v in mean]
 
 
+def sheet_way(body: BodyShape, seam: Seam, side: int) -> tuple[list[float], float]:
+    """The way in which the skin is moved for the inner side of a sheet of 1, and how far.
+
+    A copy moved one way lies nearer to the skin where that leans. This way has the smallest
+    largest lean to any place of the panel, and the length has as much too little there as it has
+    too much where the skin looks straight along it.
+    """
+    ring = _close_set(seam.ring)
+    middle = [math.fsum(p[i] for p in ring) / len(ring) for i in (0, 1)]
+    normals = [
+        normal(body, seam, tuple(m + (v - m) * share for v, m in zip(p, middle, strict=True)), side)
+        for p in ring
+        for share in (0.3, 0.6, 0.9, 1.0)
+    ]
+    out = [-v for v in inward(body, seam, side)]
+    # Always a little towards the place that leans most; the steps get shorter.
+    for step in range(2, 2000):
+        far = min(normals, key=lambda n: math.sumprod(n, out))
+        out = [a + (b - a) / step for a, b in zip(out, far, strict=True)]
+        if len(seam.sides) == 1:
+            out[1] = 0.0
+        out = [v / math.hypot(*out) for v in out]
+    least = min(math.sumprod(n, out) for n in normals)
+    return [-v for v in out], 2 / (1 + least)
+
+
 def thinnest(body: BodyShape, seam: Seam, side: int) -> float:
     """Share of the sheet that is left where the skin leans most against the way it was moved."""
-    way = inward(body, seam, side)
-    ring = [tuple(m) for m in seam.ring]
-    return min(
-        -sum(a * b for a, b in zip(way, normal(body, seam, p, side), strict=True)) for p in ring
-    )
+    way, far = sheet_way(body, seam, side)
+    return min(-far * math.sumprod(way, normal(body, seam, p, side)) for p in seam.ring)
 
 
 def skin_steps(inputs: Inputs, body: BodyShape) -> tuple[list[dict], str]:
@@ -447,19 +576,31 @@ def recipe_steps(inputs: Inputs, body: BodyShape, seam: Seam, side: int) -> list
     made, skin = skin_steps(inputs, body)
     # A copy of the skin moved inward has every line of it and can never stand out through it,
     # which a second loft with other sections does.
-    way = inward(body, seam, side)
-    made += [steps.moved("deeper", skin, [sheet * v for v in way])]
+    way, more = (inward(body, seam, side), 1.0) if seam.touching else sheet_way(body, seam, side)
+    made += [steps.moved("deeper", skin, [sheet * more * v for v in way])]
     far = traced.half + 100
     # From above only the upper skin belongs to the panel, not the underside of the vehicle.
     low = min(_skin(body, seam.view, p)[0] for p in ring) - 2 * WALL if seam.view == "plan" else 0.0
 
     def tool(name: str, line: Ring) -> dict:
         if seam.view == "plan":
+            if side < 0:
+                line = [(x, -y) for x, y in reversed(line)]
             return steps.along_z(name, steps.smooth(line), low, traced.high + 100)
         return steps.smooth_y(name, line, *sorted((side * MIDDLE_MM, side * far)))
 
+    seam_tool = tool("seam", ring)
+    if not seam.touching and (ways := square.Ways(body, seam, side)).needed():
+        seam_tool, share = square.tool("seam", ways, ring, 5 * sheet)
+        if share < 1:
+            inputs.assume(
+                "edge_square_to_skin",
+                share,
+                "Square to the skin its edges would cross each other, so they follow only this "
+                "share of the way there and the gap is narrower inside than at the skin",
+            )
     made += [
-        tool("seam", ring),
+        seam_tool,
         steps.combine("intersect", "field", skin, ["seam"]),
         steps.combine("cut", "sheet", "field", ["deeper"]),
     ]
@@ -488,7 +629,8 @@ def jamb_steps(inputs: Inputs, body: BodyShape, skin: str) -> tuple[list[dict], 
     """The step round each door opening, and the IDs of what has to be cut from the body.
 
     Up to the line of the door only the outer part of the wall is cut away. Inside it a flange
-    stays, which the door closes against, so a pillar between two doors has a step to each.
+    stays, which the door closes against, so a pillar between two doors has a step to each. Two
+    doors with one line between them get one step: two tools would lie in each other along it.
     """
     made, cutters = [], []
     seams = [s for s in body.seams if s.view == "side"]
@@ -497,13 +639,17 @@ def jamb_steps(inputs: Inputs, body: BodyShape, skin: str) -> tuple[list[dict], 
     deep = inputs.assume("door_step", STEP_MM, "Room behind the edge of a door for its inner part")
     inputs.assume("door_flange", FLANGE_MM, "Width of the flange round a door opening")
     ways = {side: [deep * v for v in door_way(body, side)] for side in (1, -1)}
-    for seam in seams:
-        ring = edge(body, seam, -1)
+    fields = [([s], edge(body, s, -1)) for s in seams]
+    for group, ring in square.joined(fields):
         for side in (1, -1):
-            name, way = f"step-{seam.part(side)}", ways[side]
-            ends = sorted((side * MIDDLE_MM, side * (body.traced.half + 80)))
+            part = f"doors-{'left' if side > 0 else 'right'}"
+            if len(group) == 1:
+                part = group[0].part(side)
+            name, way = f"step-{part}", ways[side]
+            along = square.Together([square.Ways(body, s, side) for s in group])
+            field_, _ = square.tool(f"{name}-field", along, ring, 2 * WALL)
             made += [
-                steps.smooth_y(f"{name}-field", ring, *ends),
+                field_,
                 steps.moved(f"{name}-floor", skin, way),
                 steps.combine("cut", name, f"{name}-field", [f"{name}-floor"]),
             ]
@@ -536,7 +682,7 @@ def through(body: BodyShape, seam: Seam) -> Ring:
             at = ring[i % count]
             out = normal(body, seam, at, 1)
             down = -(out[0] * way[0] + out[2] * way[1])
-            wide = FLANGE_MM * _lean(body, "side", at, way) + WALL * max(down, 0.0)
+            wide = FLANGE_MM * _lean(_skin(body, "side", at)[1:], way) + WALL * max(down, 0.0)
             side.append((at, way, wide))
         # Even along the side, because the skin can turn sharply at one place.
         last = len(side) - 1
@@ -610,5 +756,11 @@ def places(body: BodyShape, seam: Seam, side: int) -> dict[str, tuple]:
 
 def looked_at(body: BodyShape, seam: Seam) -> dict[str, list]:
     """Places where the built skin must be known: along the line, and where gaps are measured."""
-    spots = [*_close_set(seam.ring), *(flat for _, flat in places(body, seam, 1).values())]
+    ring = _follows(body, seam.view, seam.ring if area(seam.ring) > 0 else seam.ring[::-1])
+    spots = [
+        *ring,
+        *_to_one_side(ring, 1),
+        *_to_one_side(ring, -1),
+        *(flat for _, flat in places(body, seam, 1).values()),
+    ]
     return {_name(seam.view, p): [seam.view, list(p)] for p in spots}
