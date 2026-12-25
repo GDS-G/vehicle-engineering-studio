@@ -32,6 +32,8 @@ They are in `%APPDATA%\studio.ves.desktop\projects`, apart from the program. A n
 uninstalling leaves them alone, even if you tick **Delete the application data**. [backup.md](backup.md) explains
 backups.
 
+Before a new version, make a copy of that folder while the studio is closed. The window has no button for a backup.
+
 To install a new version, close the studio and run the new installer. If a job is still ending, it waits up to 30
 seconds. After that it says so and changes nothing.
 
@@ -60,6 +62,9 @@ The installer is then in `src-tauri/target/release/bundle/nsis`.
   that you built yourself then works from the repository, as [desktop.md](desktop.md) describes.
 - The test in CI uses the installed program like a new user. It also builds the whole sample car, on a computer without
   Blender.
+- The same workflow tests a new version over an older one. Start it by hand with the run IDs and the SHA-256 of both
+  installers. The older version makes a project with a changed size, a kept drawing and a build. The test installs the
+  new one over it, compares everything, builds again, uninstalls, and compares the files once more.
 - `check_libraries.py` fails if a program file needs a library that neither the package nor Windows has. A build
   machine has far more installed than most computers, so no other test would show that. `msvcp140.dll` is such a
   library: the CAD library needs it, and the package takes it from Microsoft's build tools.
