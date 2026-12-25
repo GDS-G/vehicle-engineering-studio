@@ -1,0 +1,41 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "A worker process starts numpy with one thread. With 12 cores and more its threads reserved more address space than a share may take, and measuring crashed (M275-1). A test kills a step in the middle and finds no process left.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/runbooks/generators.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/generators/test_measure.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "9 passed on 4 cores; the case with 12 and 16 cores was tried by the reviewer, not here"
+    }
+  ],
+  "risks": [
+    "Front door sheets are 0.86 to 1.12 mm thick at single places",
+    "Front door gap 2.38 and 3.63 mm at two short places",
+    "The hatchback with 5 mm at the front doors alone gives no body until PR 270 is merged",
+    "Two neighbours with rules of different rank still share the mean; the change follows in its own pull request"
+  ],
+  "next_action": "Review of the new head by VES_Foundation_Review, then one gap for each pair by rank.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "cd98690a-2b19-4877-b7da-a8860d2335c9",
+  "timestamp_utc": "2026-12-25T17:29:53.619290+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "ebcc8e53235286c626480c959a47a7f46ab5c32f",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "src/ves/generators/measure.py",
+    "tests/generators/test_measure.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

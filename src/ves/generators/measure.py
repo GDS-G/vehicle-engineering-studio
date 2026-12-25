@@ -51,6 +51,16 @@ ENVIRONMENT = {
     "TEMP", "TMP", "TMPDIR", "USERPROFILE", "WINDIR",
 }  # fmt: skip
 
+# Otherwise a process reserves memory for each core of the computer, and with 12 cores that alone
+# is more than a share may take: numpy about 80 MB, and glibc 64 MB for each thread that the CAD
+# kernel starts. Nothing here counts with matrices large enough to gain from threads.
+FOR_MANY_CORES = {
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
+    "MALLOC_ARENA_MAX": "2",
+}
+
 
 def measure(request: dict, folder: Path, timeout_s: float) -> dict:
     """folder must exist. The request names BREP files, cylinders, points and pairs.
@@ -63,15 +73,22 @@ def measure(request: dict, folder: Path, timeout_s: float) -> dict:
 
 
 def run_shares(
-    module: str, name: str, shares: list[dict], folder: Path, timeout_s: float
+    module: str,
+    name: str,
+    shares: list[dict],
+    folder: Path,
+    timeout_s: float,
+    memory_bytes: int | None = None,
 ) -> list[dict]:
     """The answers of `run_worker` to several requests, in their order, some at the same time.
 
     With more shares than processes the next one starts as soon as one is free. timeout_s is for
     all of them together. After an error no other share starts, and the first error is raised.
+    memory_bytes limits each process, however many run at the same time. Without it each of several
+    gets less than a single one.
     """
     count = max(1, min(PROCESSES, _cores(), len(shares)))
-    memory = MEMORY_LIMIT_BYTES if count == 1 else SHARE_LIMIT_BYTES
+    memory = memory_bytes or (MEMORY_LIMIT_BYTES if count == 1 else SHARE_LIMIT_BYTES)
     end, failed = time.monotonic() + timeout_s, []
 
     def one(number: int) -> dict | None:
@@ -168,7 +185,7 @@ def run_worker(
         worker = Worker(
             [sys.executable, "-I", "-m", module],
             cwd=folder,
-            env={k: v for k, v in os.environ.items() if k.upper() in ENVIRONMENT},
+            env={k: v for k, v in os.environ.items() if k.upper() in ENVIRONMENT} | FOR_MANY_CORES,
             log=log,
             memory_bytes=memory_bytes,
         )
@@ -719,7 +736,7 @@ def run(request: dict) -> dict:
         result["walls"], result["depths"] = _walls(shapes["body"], request["walls"])
         _from_covers(shapes, request, result["depths"])
     if request["skin"]:
-        for part in {spot["part"] for spot in request["skin"].values()}:
+        for part in dict.fromkeys(spot["part"] for spot in request["skin"].values()):
             own = {n: s for n, s in request["skin"].items() if s["part"] == part}
             result["skin"] |= _skin(shapes[part], own)
     result["skins"] = {n: _skin_faces(shapes[n], w) for n, w in request.get("skins", {}).items()}

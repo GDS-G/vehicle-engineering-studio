@@ -2,6 +2,8 @@
 
 import importlib.util
 import json
+import subprocess
+import sys
 import time
 
 import pytest
@@ -98,6 +100,11 @@ def test_shares_start_one_after_the_other_and_answer_in_order(tmp_path, monkeypa
     run_shares("m", "look", shares[:1], tmp_path, 9)
     assert seen == [("look-1", measuring.MEMORY_LIMIT_BYTES)]
 
+    for few in shares[:1], shares:  # A given limit is the same for one process and for several.
+        seen.clear()
+        run_shares("m", "look", few, tmp_path, 9, 3 * 1024**3)
+        assert {m for _, m in seen} == {3 * 1024**3}
+
     seen.clear()
     bad = 0
     with pytest.raises(CadError, match="no memory"):
@@ -153,3 +160,57 @@ def test_one_process_measures_the_same_as_four(tmp_path, monkeypatch):
     assert json.dumps(found[0]) == json.dumps(found[1])
     assert found[0]["seam_lines"]["hood"]["least"]["value"] == pytest.approx(3, abs=0.01)
     assert found[0]["pairs"]["body/hood"]["gap_mm"] == pytest.approx(3, abs=0.01)
+
+
+def test_a_worker_reserves_no_memory_for_each_core(tmp_path, monkeypatch):
+    """With 12 cores and more that was more than a share may take."""
+    given = []
+
+    class Worker(measuring.Worker):
+        def __init__(self, command, **more):
+            given.append(more["env"])
+            raise CadError("worker_crashed", "seen")
+
+    monkeypatch.setattr(measuring, "Worker", Worker)
+    names = "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "MALLOC_ARENA_MAX"
+    for name in names:
+        monkeypatch.setenv(name, "16")
+    with pytest.raises(CadError, match="seen"):
+        run_shares("m", "look", [{}], tmp_path, 9)
+    assert [given[0][name] for name in names] == ["1", "1", "1", "2"]
+
+
+def test_no_process_is_left_when_the_step_is_killed(tmp_path):
+    """As when a job is cancelled. Each share writes on until it is stopped."""
+    beat = "import time\nwhile True:\n    open('beat', 'a').write('.')\n    time.sleep(0.05)"
+    step = f"""
+import sys
+from pathlib import Path
+from ves.generators import measure
+real = measure.Worker
+measure.Worker = lambda command, **more: real([sys.executable, "-c", {beat!r}], **more)
+measure._cores = lambda: 2
+measure.run_shares("m", "look", [{{}}, {{}}], Path({str(tmp_path)!r}), 60)
+"""
+    files = [tmp_path / f"look-{n}/beat" for n in (1, 2)]
+
+    def sizes():
+        return [f.stat().st_size if f.exists() else 0 for f in files]
+
+    def wait(until):
+        end = time.monotonic() + 30
+        while not until() and time.monotonic() < end:
+            time.sleep(0.1)
+        return until()
+
+    def quiet():
+        before = sizes()
+        time.sleep(1)
+        return sizes() == before
+
+    with subprocess.Popen([sys.executable, "-c", step]) as parent:
+        try:
+            assert wait(lambda: all(sizes()))
+        finally:
+            parent.kill()
+    assert wait(quiet)
