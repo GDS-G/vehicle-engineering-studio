@@ -20,11 +20,12 @@ from ves import jobs as module
 from ves import rule_store
 from ves.api import create_app
 from ves.backup import create_backup, restore_backup
+from ves.buildrules.rules import Rule
 from ves.capabilities import capabilities
 from ves.contracts import Command, CreateProject, JobRequest, ProposeRule, VehicleConcern
 from ves.jobs import JobRunner, JobService
 from ves.service import DomainError, ProjectService
-from ves.vehicle_job import concerns, slug, vehicle_check
+from ves.vehicle_job import concerns, slug, told, vehicle_check
 
 # The name of the vehicle chooses how the stand-in behaves.
 STAND_IN = """
@@ -505,7 +506,30 @@ def test_two_rules_that_contradict_stop_the_build_with_a_reason(vehicle, taking_
     assert "L1 and L2 both replace S1" in failed.error.message
 
 
-def test_a_generator_without_rules_claims_none(vehicle):
+def test_a_generator_without_rules_says_that_it_ignored_them(vehicle, monkeypatch):
+    monkeypatch.setattr(rule_store, "in_checkout", lambda _: False)
     vehicle.save()
-    job = vehicle.build()
-    assert job.status == "succeeded" and "rules_given" not in job.report
+    report = vehicle.build(key="none").report
+    assert (report["rules_given"], report["rules_used"], report["rules_not_followed"]) == (
+        [],
+        [],
+        [],
+    )
+    store = rule_store.RuleStore(vehicle.service)
+    rule_for_doors(store)
+    request = {"text": "Later", "unchecked": "A person looks", "decided_by": "team"}
+    store.propose("ai", ProposeRule(**request, idempotency_key="only-proposed"))
+    report = vehicle.build(key="one").report
+    assert report["rules_given"] == report["rules_used"] == []
+    (ignored,) = report["rules_not_followed"]
+    assert (ignored["rule_id"], ignored["version"]) == ("L1", 1)
+    assert "takes no rules" in ignored["reason"]
+
+
+def test_a_rule_for_another_vehicle_is_not_listed(vehicle):
+    fields = {"text": "x", "unchecked": "A person looks", "decided_by": "team"}
+    rules = [Rule(**fields, rule_id="L1", vehicle="other"), Rule(**fields, rule_id="L2")]
+    for taken, name in ((True, "rules_given"), (False, "rules_not_followed")):
+        assert [r["rule_id"] for r in told(rules, taken, "own")[name]] == ["L2"]
+    many = [rules[1].model_copy(update={"rule_id": f"L{n}"}) for n in range(1, 104)]
+    assert [told(many, taken, "own")["rules_not_listed"] for taken in (True, False)] == [3, 3]

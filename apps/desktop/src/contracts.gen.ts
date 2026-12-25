@@ -4,6 +4,7 @@
 export interface Contracts {
   AcceptDeviation: AcceptDeviation;
   Accepted: Accepted;
+  ActivateRule: ActivateRule;
   Activity: Activity;
   ActivityList: ActivityList;
   AddedConcern: AddedConcern;
@@ -119,6 +120,24 @@ export interface AcceptDeviation {
 export interface Accepted {
   deviation_id: string;
   reason: string;
+  version: number;
+}
+/**
+ * replaces and vehicle are those of the rule. They say that the person has seen that it counts
+ * instead of a public rule, or for one vehicle only. A rule with one that is not named here is
+ * not confirmed.
+ */
+export interface ActivateRule {
+  expected_version: number;
+  idempotency_key: string;
+  replaces?: Replaces | null;
+  vehicle?: string | null;
+}
+/**
+ * The public rule that a rule counts instead of, in the version that the person has read.
+ */
+export interface Replaces {
+  rule_id: string;
   version: number;
 }
 /**
@@ -500,13 +519,6 @@ export interface ValidSolid {
   kind?: "valid_solid";
 }
 /**
- * The public rule that a rule counts instead of, in the version that the person has read.
- */
-export interface Replaces {
-  rule_id: string;
-  version: number;
-}
-/**
  * What a build does about each rule. It judges no build: that is Job.checks of the build.
  *
  * unreadable names rules and deviations of this data folder that could not be used. missing are
@@ -581,7 +593,10 @@ export interface RuleSummary {
   version: number;
 }
 /**
- * All fields, as they should be afterwards. The vehicle of a rule stays as it is.
+ * A field that the request leaves out stays as it is. Only an explicit null clears it.
+ *
+ * So a client that does not know a field cannot end it by accident. With replaces null, the public
+ * rule counts again. The vehicle of a rule never changes.
  */
 export interface ChangeRule {
   check?:

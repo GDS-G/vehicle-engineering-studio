@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import pytest
 from mcp.server.fastmcp.exceptions import ToolError
-from test_drawings import folder, project, service  # noqa: F401
+from test_drawings import PNG, digest, folder, keep, project, service  # noqa: F401
 
 import ves.drawings
 from ves import pictures
@@ -202,6 +202,33 @@ def test_an_ai_client_sees_a_build_only_when_the_person_shares(service, monkeypa
     with pytest.raises((sqlite3.Error, DomainError)):
         service.show_build(JobService(service.projects), job, "left")
     assert len(service.projects.activity().entries) == 2
+
+
+def test_no_picture_if_the_sharing_ends_while_it_is_made(service, monkeypatch):  # noqa: F811
+    pid = project(service)
+    job, jobs = built(service, pid), JobService(service.projects)
+    keep(service, pid)
+    drawing = digest(PNG)
+
+    def ends(result):
+        def call(*_):
+            service.share(pid, False)
+            return result
+
+        return call
+
+    service.share(pid, True)
+    monkeypatch.setattr(pictures, "draw", ends(b"picture"))
+    with pytest.raises(DomainError) as error:
+        service.show_build(jobs, job, "left")
+    assert error.value.code == "drawings_not_shared"
+    service.share(pid, True)
+    opened = service.open(pid, drawing)
+    monkeypatch.setattr(service, "open", ends(opened))
+    with pytest.raises(DomainError) as error:
+        service.show(pid, drawing)
+    assert error.value.code == "drawings_not_shared"
+    assert service.projects.activity().entries == []
 
 
 def test_looking_at_builds_pushes_no_deletion_out(service, monkeypatch):  # noqa: F811

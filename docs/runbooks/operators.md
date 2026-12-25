@@ -83,7 +83,12 @@ the same `idempotency_key` again only for the same request. See ADR 012. Example
 To have another value than a public rule, add `"replaces": {"rule_id": "S1", "version": 1}` with the version
 that you read. Once confirmed, the new rule counts instead of it, for its `parts` or, without them, for all.
 `"only_project": "<project id>"` makes it a rule for the vehicle of that project alone. If the public rule has
-changed or another rule replaces it already, the answer is `stale_version`: read the list again.
+changed or another rule replaces it already, the answer is `stale_version`: read the list again. 
+
+To confirm such a rule, name its `replaces` and `vehicle` in the request as the rule has them. This says that
+the person has seen what the rule does. Without it the answer is `not_shown`, and nothing is confirmed. In a
+change of a rule, a field that you leave out stays as it is. Only `null` clears it: with `"replaces": null` the
+public rule counts again.
 
 ### Check a finished build
 

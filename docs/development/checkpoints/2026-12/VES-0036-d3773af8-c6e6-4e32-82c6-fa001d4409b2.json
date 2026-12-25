@@ -1,0 +1,49 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Findings of the review of PR 262 and the lead's decision on them. J262-1: a change of a rule keeps every field that the request leaves out; only an explicit null clears it. A rule that replaces a public one or is for one vehicle is confirmed only if the request names that, otherwise not_shown. J262-2: sharing is checked again in the transaction that records a picture. J262-3: a concern needs words.",
+  "design_refs": [
+    "docs/adr/009-vehicle-build.md",
+    "docs/adr/011-kept-drawings.md",
+    "docs/adr/012-build-rules.md"
+  ],
+  "changed_interfaces": [
+    "New ActivateRule for POST /v1/build-rules/{rule_id}/confirm: optional replaces and vehicle",
+    "ChangeRule: fields that are left out stay",
+    "Error code not_shown",
+    "AddConcern: texts must not be blank"
+  ],
+  "tests": [
+    {
+      "command": "pytest (twelve affected files)",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux: 473 passed; the new tests for J262-1 to J262-3 fail without the fixes"
+    },
+    {
+      "command": "npm run types:check, build and test in apps/desktop",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "74 passed"
+    }
+  ],
+  "risks": [
+    "Not yet run on Windows or in full at this head",
+    "Today's window cannot confirm a rule that replaces a public one or is for one vehicle, on purpose, until its new screens are in main"
+  ],
+  "next_action": "Independent review and CI, then VES-0038 gets the contract files. Then the third rehearsal.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "d3773af8-c6e6-4e32-82c6-fa001d4409b2",
+  "timestamp_utc": "2026-12-25T11:09:40.681948+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "28678f298b8b162b7c6035d047bf7b40d6d6932d",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

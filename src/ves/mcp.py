@@ -465,8 +465,7 @@ def create_server(root: Path | None = None) -> FastMCP:
         stay, and a car cannot meet both. only_project makes it a rule for the vehicle of one
         project. The rule stays proposed until the person confirms it in the studio window; tell
         them. In the report of a build, rules_used says which rules gave a size, and
-        rules_not_followed which could not, with the reason. Without these lists the build used
-        fixed sizes, and a rule only checks it.
+        rules_not_followed which could not, with the reason.
         """
         return proposed(rules.propose("ai", request), rules.rules())
 
