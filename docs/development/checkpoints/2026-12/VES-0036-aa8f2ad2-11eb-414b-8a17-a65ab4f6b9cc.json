@@ -1,0 +1,52 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "The rule store now keeps with each version of a rule or deviation who made it (by) and the way in (way: api, mcp, cli, or code for a script that uses the store itself). Found in the third rehearsal: a rule was confirmed through the trial script, and the store did not show it. The service sets both, a client cannot. Older entries are never filled in.",
+  "design_refs": [
+    "docs/adr/009-vehicle-build.md"
+  ],
+  "changed_interfaces": [
+    "ves.rule_store.RuleStore takes way, default code",
+    "The stored request in build_rules has by and way; no answer of the service changes"
+  ],
+  "tests": [
+    {
+      "command": "pytest, nine affected files",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux: 419 passed, 1 skipped (Windows only)"
+    },
+    {
+      "command": "One store used by this version, by 39ab016 and again by this version",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "All rules readable each time, both versions could add and confirm"
+    },
+    {
+      "command": "Five faults put into rule_store.py one at a time",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Each makes at least one test fail"
+    }
+  ],
+  "risks": [
+    "Not run on Windows or in full at this head",
+    "api means the token of the service: another program that has the token is recorded the same way",
+    "No answer shows the way yet; that needs the contract files after PR 290"
+  ],
+  "next_action": "Independent review and CI. Then prepare the fourth rehearsal with two new invented cars.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "aa8f2ad2-11eb-414b-8a17-a65ab4f6b9cc",
+  "timestamp_utc": "2026-12-25T22:11:15.723886+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "2ee89841d5dc57451da1b69101ddf38d2d3bb105",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
