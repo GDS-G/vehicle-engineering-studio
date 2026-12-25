@@ -661,6 +661,106 @@ def test_line_cut_straight_through_a_leaning_skin_has_no_dent(lean):
 
 
 @pytest.mark.parametrize("lean", [0, 20, -35])
+def test_a_round_neither_hides_nor_adds_a_kink(lean):
+    """The bulging edge meets its corners at 1.56 degrees, on a leaning skin at a bit more."""
+    sharp, rounded = (
+        line_of(*leaning_door(lean, bow=1.5, rounds=size), step_mm=20) for size in (0, 2)
+    )
+    assert sharp.sharpest_kink.value > 1.5
+    assert rounded.sharpest_kink.value == pytest.approx(sharp.sharpest_kink.value, abs=0.2)
+    assert line_of(*leaning_door(lean, rounds=2), step_mm=20).sharpest_kink.value < 0.2
+
+
+@pytest.mark.parametrize("length, deep, high", [(8, 0.2, 1), (18, 1, 4.5), (190, 1, 3)])
+def test_a_flaw_in_the_edge_alone_is_found(length, deep, high):
+    """A scoop that ends above depth_mm: the wall is straight there, but everybody sees the edge."""
+    from build123d import Box, Cylinder, Pos
+
+    radius = (length**2 / 4 + deep**2) / 2 / deep
+    door = Box(300, 300, 15) - Pos(0, 150 - deep + radius, 7.5) * Cylinder(radius, 2 * high)
+    body = (Box(700, 700, 15) - Box(306, 306, 30)).solid()
+    line = line_of(body, door.solid(), corners=4)
+    assert kinds(line) & {"dent", "corners"}
+    if "dent" in kinds(line):
+        assert 0.75 * deep < line.deepest_dent.value < 1.01 * deep
+
+
+@pytest.mark.parametrize("slant, rounds", [(25, 2), (40, 5)])
+def test_a_slanted_crease_across_the_gap_is_no_flaw(slant, rounds):
+    """The round has a step in its border there, and straight across the skin leans otherwise."""
+    from build123d import Plane, Polyline, Pos, RectangleRounded, Rot, extrude, make_face
+
+    from ves.cad.fit_kernel import measure_line
+
+    low = 500 * math.tan(math.radians(12.5))
+    roof = [(-500, -low), (0, 0), (500, -low), (500, -low - 15), (0, -15), (-500, -low - 15)]
+    skin = extrude(Plane.XZ * make_face(Polyline(*roof, close=True)), 500, both=True)
+    skin = Rot(0, 0, slant) * skin
+    body, cut = (
+        extrude(RectangleRounded(300 + 2 * off, 200 + 2 * off, 40 + off), 300, both=True)
+        for off in (3, 0)
+    )
+    body, door = max((skin - body).solids(), key=lambda part: part.volume), (skin & cut).solid()
+
+    def top(part):
+        faces = [face for face in part.faces() if face.normal_at().Z > 0.9 and face.area > 1000]
+        return sorted(faces, key=lambda face: face.center().Z)[-2:]
+
+    edges = [edge for face in top(door) for edge in face.edges()]
+    edges = [edge for edge in edges if sum(edge.is_same(other) for other in edges) == 1]
+    door = door.fillet(rounds, edges).solid()
+    faces = {"minimum_mm": (-1e3,) * 3, "maximum_mm": (1e3,) * 3, "expected_count": 2}
+    rule = SeamLine(
+        faces_b=faces, depth_mm=10, gap_mm=3, gap_tolerance_mm=0.5, flush_tolerance_mm=0.5
+    )
+    none = {"overlap_mm3": 0, "overlap_bounds": None}
+    assert measure_line(top(door), [body], [door], rule, none)["faults"] == []
+    lower = Pos(0, 0, -1) * door
+    found = measure_line(top(lower), [body], [lower], rule, none)
+    assert [fault["kind"] for fault in found["faults"]] == ["not_flush"]
+    assert found["flush_lowest"]["value"] == pytest.approx(0.976, abs=0.01)  # cos(12.5 degrees)
+    assert found["flush_highest"]["value"] == pytest.approx(0.976, abs=0.01)
+
+
+def test_a_wall_with_a_draft_under_a_leaning_skin_has_no_dent():
+    from build123d import Box, Pos, RectangleRounded, Rot, extrude
+
+    def tool(off):
+        shape = RectangleRounded(300 + 2 * off, 200 + 2 * off, 40 + off)
+        return Rot(20, 0, 0) * Pos(0, 0, -250) * extrude(shape, 500, taper=-5)
+
+    plate = Box(900, 900, 15)
+    door = (plate & tool(0)).solid()
+    top = max(door.faces(), key=lambda face: (face.normal_at().Z > 0.9, face.center().Z))
+    door = door.fillet(5, top.outer_wire().edges()).solid()
+    assert line_of((plate - tool(3)).solid(), door, depth_mm=10).faults == []
+
+
+def test_a_kink_with_a_tight_curve_back_keeps_its_size():
+    from build123d import Face, Line, Pos, ThreePointArc, Wire, extrude
+
+    turn, radius = math.radians(6), 20
+
+    def shape(off):
+        def back(angle):
+            aside = math.sin(turn) - math.sin(angle)
+            return 20 - radius * aside, 100 + off - radius * (math.cos(angle) - math.cos(turn))
+
+        w = 100 + off
+        corners = [back(0), (-w, back(0)[1]), (-w, -w), (w, -w), (w, w), back(turn)]
+        edges = [Line(*ends) for ends in zip(corners, corners[1:], strict=False)]
+        edges.append(ThreePointArc(back(turn), back(turn / 2), back(0)))
+        return Pos(0, 0, -20) * extrude(Face(Wire(edges)), 40)
+
+    from build123d import Box
+
+    plate = Box(400, 400, 15)
+    line = line_of((plate - shape(3)).solid(), (plate & shape(0)).solid(), corners=4)
+    assert "kink" in kinds(line)
+    assert line.sharpest_kink.value == pytest.approx(6, abs=0.01)
+
+
+@pytest.mark.parametrize("lean", [0, 20, -35])
 def test_dent_in_a_line_is_found_however_the_skin_leans(lean):
     line = line_of(*leaning_door(lean, dent=0.2), step_mm=20)
     assert "dent" in kinds(line)
@@ -736,6 +836,8 @@ def test_a_flat_hollow_is_as_deep_as_its_bottom(bottom):
     line = line_of(plate, door, corners=4, step_mm=20)
     assert "dent" in kinds(line)
     assert line.deepest_dent.value == pytest.approx(deep, abs=0.1)
+    # Its two ends turn inwards apart from each other, but it is one dent.
+    assert [dent["kind"] for dent in read_all(plate, door)["dents"]] == ["dent"]
 
 
 def test_a_stated_bend_beside_long_straight_sides_is_no_dent():
@@ -744,19 +846,35 @@ def test_a_stated_bend_beside_long_straight_sides_is_no_dent():
     assert "dent" not in kinds(line)
 
 
-def places_of(first, second):
+def read_all(first, second, step=10):
     from ves.cad.fit_kernel import _read_line
 
     anywhere = {"minimum_mm": (-1e3,) * 3, "maximum_mm": (1e3,) * 3, "expected_count": 1}
-    line = SeamLine(faces_b=anywhere, depth_mm=5, step_mm=10)
-    skin = [max(second.faces(), key=lambda f: (f.normal_at().Z > 0.9, f.center().Z))]
+    line = SeamLine(faces_b=anywhere, depth_mm=5, step_mm=step)
+    skin = [max(second.faces(), key=lambda f: (f.normal_at().Z > 0.8, f.center().Z))]
     none = {"overlap_mm3": 0, "overlap_bounds": None}
-    return _read_line(skin, [first], [second], line, none)["places"]
+    return _read_line(skin, [first], [second], line, none)
+
+
+def test_the_gap_at_a_sharp_corner_on_a_leaning_skin_is_not_taken_from_another_side():
+    """Straight down from the skin, places near such a corner lie outside of the part."""
+    from build123d import Axis, Pos, Rectangle, Sphere, extrude
+
+    def cut(more):
+        return extrude(Pos(525, 425) * Rectangle(250 + more, 250 + more), 2000)
+
+    shell = Sphere(1500) - Sphere(1480)
+    door = (shell & cut(0)).solids().sort_by(Axis.Z)[-1]
+    body = ((shell & cut(300)) - cut(6)).solids().sort_by(Axis.Z)[-1]
+    places = read_all(body, door, step=2)["places"]
+    gaps = [place["gap_mm"] for place in places if place["gap_mm"] is not None]
+    assert len(gaps) > 0.9 * len(places)
+    assert gaps == pytest.approx([3] * len(gaps), abs=0.01)
 
 
 @pytest.mark.parametrize("rounds", [0, 2])
 def test_slope_across_a_seam_of_a_crowned_skin_is_zero(rounds):
-    places = places_of(*door_pair(rounds=rounds))
+    places = read_all(*door_pair(rounds=rounds))["places"]
     slopes = [p["slope_degrees"] for p in places if p["fault"] is None]
     assert len(slopes) == len(places)
     assert max(map(abs, slopes)) < 0.1
@@ -771,7 +889,7 @@ def test_slope_across_a_seam_is_the_angle_between_both_skins(turn):
         return extrude(Plane.XY.offset(-20) * Rectangle(width, height), 20)
 
     plate, door = (block(500, 400) - block(306, 206)).solid(), block(300, 200).solid()
-    places = places_of(plate, Rot(turn, 0, 0) * door)
+    places = read_all(plate, Rot(turn, 0, 0) * door)["places"]
     sides = {"upper": [], "lower": [], "ends": []}
     for place in places:
         x, y, _ = place["at_mm"]
@@ -887,3 +1005,145 @@ def test_line_of_stored_parts(parts):
     assert found.result.line.gap_smallest.value == pytest.approx(3, abs=1e-6)
     assert found.result.line.length_mm == pytest.approx(40)
     assert kinds(found.result.line) == {"no_neighbour"}
+
+
+@pytest.mark.parametrize(("width", "least"), [(4, 0.54), (16, 1.0)])
+def test_a_spike_into_the_gap_is_found_though_its_sides_are_steep(width, least):
+    from build123d import Box, Polyline, Pos, extrude, make_face
+
+    half = width / 2
+    spike = Polyline((2, -half - 1), (-2, -half * 0.3), (-2, half * 0.3), (2, half + 1), close=True)
+    frame = Box(400, 400, 20) - Box(206, 206, 30)
+    body = frame + Pos(103, 20, 0) * extrude(make_face(spike), 10, both=True)
+    line = line_of(body.solids()[0], Box(200, 200, 20).solids()[0], corners=4)
+    assert kinds(line) == {"gap_too_small"}
+    assert line.gap_smallest.value == pytest.approx(least, abs=0.05)
+
+
+def creased_pair(dent=0.0):
+    """Recipes of a body and its door on a round skin, with one sharp crease across both."""
+    middle, turned = 600, (0.5, 0.5, 0.5, 0.5)
+
+    def skin(thick):
+        def at(radius, z):
+            share = (z - middle) / 900
+            return [radius * math.sqrt(1 - share**2), middle + radius * share]
+
+        inner = 900 - thick
+        lines = [
+            {"kind": "arc", "through": at(900, middle), "to": at(900, 1050)},
+            {"kind": "line", "to": at(inner, 1050)},
+            {"kind": "arc", "through": at(inner, middle), "to": at(inner, 200)},
+            {"kind": "line", "to": at(900, 200)},
+        ]
+        profile = {"kind": "curve", "start": at(900, 200), "segments": lines}
+        placement = {"translation_mm": [-200, 0, 0], "rotation_xyzw": turned}
+        return {
+            "op": "extrude",
+            "id": "skin",
+            "profile": profile,
+            "distance": 400,
+            "placement": placement,
+        }
+
+    def outline(more):
+        """120 mm to each side and from 500 to 760 mm, with corners of 30 mm."""
+        w, low, high, r = 120 + more, 500 - more, 760 + more, 30 + more
+        near, k = r * (1 - math.sqrt(0.5)), 30
+        side = [[w - dent * math.sin(math.pi * i / k) ** 2, 536 + 60 * i / k] for i in range(k + 1)]
+        right = [
+            {"kind": "line", "to": side[0]},
+            {"kind": "spline", "through": side[1:-1], "to": side[-1]},
+        ]
+        segments = [
+            {"kind": "line", "to": [w - r, low]},
+            {"kind": "arc", "through": [w - near, low + near], "to": [w, low + r]},
+            *(right if dent and not more else []),
+            {"kind": "line", "to": [w, high - r]},
+            {"kind": "arc", "through": [w - near, high - near], "to": [w - r, high]},
+            {"kind": "line", "to": [r - w, high]},
+            {"kind": "arc", "through": [near - w, high - near], "to": [-w, high - r]},
+            {"kind": "line", "to": [-w, low + r]},
+            {"kind": "arc", "through": [near - w, low + near], "to": [r - w, low]},
+        ]
+        return {"kind": "curve", "start": [r - w, low], "segments": segments}
+
+    side = {"translation_mm": [0, 1000, 0], "rotation_xyzw": (math.sqrt(0.5), 0, 0, math.sqrt(0.5))}
+    crease = {
+        "op": "crease_line",
+        "id": "crease",
+        "target": "skin",
+        "line": {"start": [-190, 600], "segments": [{"kind": "line", "to": [190, 610]}]},
+        "placement": side,
+        "side": "right",
+        "depth": 6,
+        "steep_width": 20,
+        "run_out_width": 60,
+        "fade_length": 60,
+        "bottom_radius": 10,
+    }
+    opening = {
+        "op": "recess",
+        "id": "opening",
+        "target": "crease",
+        "profile": outline(3),
+        "placement": side,
+        "depth": 30,
+        "rim_radius": 2,
+    }
+    cut = {
+        "op": "extrude",
+        "id": "cut",
+        "profile": outline(0),
+        "distance": 500,
+        "placement": side,
+    }
+    door = {"op": "intersect", "id": "door", "target": "crease", "tools": ["cut"]}
+    edges = {
+        "minimum_mm": [-300, 700, 400],
+        "maximum_mm": [300, 920, 900],
+        "expected_count": 28 if dent else 24,
+        "on": ["crease", "cut"],
+    }
+    rounds = {"op": "fillet", "id": "rounds", "target": "door", "size": 2, "edges": edges}
+    return [skin(60), crease, opening], [skin(20), crease, cut, door, rounds]
+
+
+def test_a_crease_across_the_gap_is_no_flaw_but_a_dent_beside_it_is():
+    """The rounds start further out where the skin leans, so their border bends at a crease."""
+    from ves.cad.fit_kernel import measure_line, read_line
+    from ves.cad.kernel import evaluate
+
+    def built(steps):
+        return evaluate(load_recipe(part_recipe(*steps)))
+
+    faces = {
+        "minimum_mm": (-300, 850, 400),
+        "maximum_mm": (300, 920, 900),
+        "facing": (0, 1, 0),
+        "within_degrees": 30,
+        "expected_count": 5,
+    }
+    rule = SeamLine(
+        faces_b=faces, depth_mm=5, gap_mm=3, gap_tolerance_mm=0.5, flush_tolerance_mm=0.5
+    )
+    body, door = (built(steps) for steps in creased_pair())
+    found = read_line(body, door, rule)["line"]
+    assert found["faults"] == []
+    assert found["gap_smallest"]["value"] == pytest.approx(3, abs=1e-3)
+    assert found["gap_largest"]["value"] == pytest.approx(3, abs=1e-3)
+    dented = read_line(body, built(creased_pair(dent=0.4)[1]), rule)["line"]
+    assert [fault["kind"] for fault in dented["faults"]] == ["dent"]
+    assert 0.1 < dented["deepest_dent"]["value"] < 0.4
+    assert abs(dented["deepest_dent"]["at_mm"][2] - 566) < 10
+    # A scoop in the edge alone. It ends above the depth where the wall is read.
+    from build123d import Cylinder, Pos, Rot
+
+    scoop = Pos(120 - 2.3 + 40, 894, 640) * Rot(90, 0, 0) * Cylinder(40, 6)
+    scooped = (door[0] - scoop).solid()
+    skin = [face for face in scooped.faces() if face.normal_at().Y > 0.85]
+    skin = sorted(skin, key=lambda face: face.area)[-5:]
+    none = {"overlap_mm3": 0, "overlap_bounds": None}
+    found = measure_line(skin, [body[0]], [scooped], rule, none)
+    assert {fault["kind"] for fault in found["faults"]} == {"dent", "kink"}
+    assert found["deepest_dent"]["value"] == pytest.approx(0.3, abs=0.05)

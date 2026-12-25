@@ -2,6 +2,7 @@
 
 import hashlib
 import importlib.util
+import itertools
 import json
 import math
 import os
@@ -3043,6 +3044,7 @@ def test_flat_sheet_has_its_outline_holes_and_thickness():
     assert heights_at(part, 0, 0) == pytest.approx([-1, 0], abs=1e-6)
     (found,) = notes["sheets"]
     assert found["smallest_radius_mm"] is None and found["largest_error_mm"] < 1e-6
+    assert found["assumptions"] == []
     (above,) = solids(sheet(thickness=2, thickness_side="above"))
     assert heights_at(above, 0, 0) == pytest.approx([0, 2], abs=1e-6)
 
@@ -3074,8 +3076,39 @@ def test_later_pressings_of_a_sheet_replace_earlier_ones():
     # Half the depth is reached at half the width.
     assert heights_at(part, 45, 12.5)[-1] == pytest.approx(2.5, abs=0.1)
     (found,) = notes["sheets"]
-    assert found["largest_error_mm"] < 0.15 and 0.95 < found["thinnest_mm"] <= 1
+    assert found["largest_error_mm"] < 0.2 and 0.95 < found["thinnest_mm"] <= 1
     assert found["smallest_radius_mm"] > 1 and found["grid_mm"] == 3.5
+
+
+def test_a_sheet_is_measured_at_the_corners_of_its_panels():
+    """The border has a corner there, and the height is furthest off on a spot of a few mm."""
+    panel = {
+        "kind": "panel",
+        "profile": {"kind": "rectangle", "width": 80, "height": 60, "center": [3, 2]},
+        "depth": 6,
+        "ramp": 12,
+    }
+    (part,), notes = evaluate_with_notes(sheet(pressings=[panel]))
+    worst = 0
+    for beyond_x, beyond_y in itertools.product(range(-3, 4), repeat=2):
+        if max(beyond_x, beyond_y) > 0:
+            off = math.hypot(max(beyond_x, 0), max(beyond_y, 0))
+        else:
+            off = max(beyond_x, beyond_y)
+        share = 0.5 - off / 12
+        height = 6 * share**2 * (3 - 2 * share)
+        seen = heights_at(part, 43 + beyond_x, 32 + beyond_y)[-1]
+        worst = max(worst, abs(seen - height))
+    (found,) = notes["sheets"]
+    assert 0.1 < worst < 0.5
+    assert found["largest_error_mm"] > worst - 0.01
+    (assumed,) = found["assumptions"]
+    assert "come out rounder" in assumed and f"{found['largest_error_mm']:.2f} mm" in assumed
+    x, y = found["largest_error_at_mm"]
+    assert math.hypot(abs(x - 3) - 40, abs(y - 2) - 30) < 12
+    # A press rounds such a corner too, but not by any amount.
+    with pytest.raises(CadError, match=r"off the stated height.*Round the corner of the panel"):
+        evaluate_with_notes(sheet(pressings=[{**panel, "depth": 30, "ramp": 45}]))
 
 
 def test_sheet_follows_a_line_along_and_one_across_and_its_placement():
@@ -3140,3 +3173,90 @@ def test_sums_along_the_border_agree_with_a_face_cut_at_its_knots(monkeypatch):
     (volume, centre, area), (other, middle, size) = found
     assert other == pytest.approx(volume, rel=1e-6) and size == pytest.approx(area, rel=1e-7)
     assert middle == pytest.approx(centre, abs=1e-3)
+
+
+def test_a_wall_too_low_to_see_is_measured():
+    """Two tops 0.0001 mm apart leave such a wall; cutting it into equal parts did not come back."""
+    from ves.cad.kernel import evaluate
+
+    bow = [[x, 40 * (1 - (x / 480) ** 2)] for x in range(-440, 441, 40)]
+    low = {
+        "kind": "curve",
+        "start": [-480, -300],
+        "segments": [
+            {"kind": "line", "to": [480, -300]},
+            {"kind": "line", "to": [480, 0]},
+            {"kind": "spline", "through": bow[::-1], "to": [-480, 0]},
+            {"kind": "line", "to": [-480, -300]},
+        ],
+    }
+    high = {"kind": "rectangle", "width": 1200, "height": 300, "center": [0, 150]}
+    (solid,) = evaluate(
+        load_recipe(
+            recipe(
+                {"op": "extrude", "id": "low", "profile": low, "distance": 700},
+                {"op": "extrude", "id": "high", "profile": high, "distance": 699.9999},
+                {"op": "union", "id": "both", "target": "low", "tools": ["high"]},
+            )
+        )
+    )
+    assert solid.volume == pytest.approx((960 * 300 + 1200 * 300) * 700, rel=1e-6)
+
+
+def test_a_gap_in_the_border_of_a_face_counts_only_where_it_is(monkeypatch):
+    """The kernel counts it times the way to one side of the face. Two files of one part with a
+    crease and a door opening then differed by more than the round trip allows."""
+    import numpy as np
+    from build123d import Edge, Face, Vector
+    from OCP.BRep import BRep_Builder
+    from OCP.collections import Array1_double, Array1_gp_Pnt2d, Array1_int
+    from OCP.Geom2d import Geom2d_BSplineCurve
+    from OCP.gp import gp_Pnt2d
+
+    from ves.cad import kernel
+
+    arc = Edge.make_three_point_arc(
+        *(Vector(900 * math.cos(a), 900 * math.sin(a), 0) for a in (0, 0.5, 1))
+    )
+    face = Face.extrude(arc, (0, 0, 500))
+    low = next(edge for edge in face.edges() if edge.center().Z < 1e-9)
+    ends = [kernel.BRepAdaptor_Curve2d(low.wrapped, face.wrapped).Value(at) for at in (0, 1)]
+    poles, knots, times = Array1_gp_Pnt2d(1, 2), Array1_double(1, 2), Array1_int(1, 2)
+    for i, end in enumerate(ends):
+        poles.SetValue(i + 1, gp_Pnt2d(end.X(), end.Y() + 0.01))
+        knots.SetValue(i + 1, float(i))
+        times.SetValue(i + 1, 2)
+    # The face lies below 0 in this direction, so the line now lies 0.01 mm outside of it.
+    line = Geom2d_BSplineCurve(poles, knots, times, 1)
+    BRep_Builder().UpdateEdge(low.wrapped, line, face.wrapped, 0.02)
+    assert kernel._is_simple(face)
+    area, volume, _ = kernel._simple_sums(face, np.zeros(3))
+    assert area == pytest.approx(900 * 500.01, rel=1e-12)
+    assert abs(volume) == pytest.approx(900 * 900 * 500.01 / 3, rel=1e-12)
+    # A border that is really open is not closed in silence.
+    monkeypatch.setattr(kernel, "SIMPLE_GAP_MM", 0.005)
+    assert kernel._simple_sums(face, np.zeros(3)) is None
+
+
+def test_simple_faces_with_splines_around_them_are_measured_exactly():
+    """A cone with a wavy cut through it, in halves: together they are the whole cone."""
+    import numpy as np
+    from build123d import Cone, Location, Plane, Polyline, Pos, Spline, extrude, make_face
+
+    from ves.cad import kernel
+
+    place = Location(Plane(origin=(5, 6, 7), x_dir=(1, 2, 3), z_dir=(3, 0, -1)))
+    cone = Cone(30, 10, 50)
+    wave = Spline(*[(x, 4 * math.sin(x / 7)) for x in range(-40, 41, 2)])
+    block = extrude(
+        Pos(0, 0, -40)
+        * make_face([wave, *Polyline(wave @ 1, (40, 60), (-40, 60), wave @ 0).edges()]),
+        80,
+    )
+    halves = [(place * part).solids()[0] for part in (cone & block, cone - block)]
+    found = [kernel._properties(half) for half in halves]
+    assert any(kernel._is_simple(face) for half in halves for face in half.faces())
+    volume = math.pi * 50 / 3 * (900 + 300 + 100)
+    assert sum(own[0] for own in found) == pytest.approx(volume, rel=1e-9)
+    middle = sum(own[0] * own[1] for own in found) / volume
+    assert np.allclose(middle, kernel._properties((place * cone).solids()[0])[1], atol=1e-6)

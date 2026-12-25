@@ -15,7 +15,15 @@ from functools import cached_property
 
 from ves.generators import fair, panels, steps
 from ves.generators.blueprint import FEATURE_LINES, Blueprint, Outline
-from ves.generators.body_shape import PANEL_GAP_MM, SHAPE, WALL, BodyShape, Line, section_curve
+from ves.generators.body_shape import (
+    ARCH_MM,
+    PANEL_GAP_MM,
+    SHAPE,
+    WALL,
+    BodyShape,
+    Line,
+    section_curve,
+)
 from ves.generators.curves import (
     Curve,
     Knot,
@@ -49,7 +57,9 @@ STATIONS = 32  # As many as a recipe allows; even ones, because uneven ones make
 SKIN_SLICES = 17  # Of the side volume. The roof's curve needs all of them, so they never change.
 ROOM_SLICES = (17, 13, 9)  # The cavity gets as many as the points allow.
 SIDE_POINTS = 2200  # Of skin and cavity together. The whole recipe may hold 4096.
+MOST_POINTS = 3250  # Of skin and cavity with their width sections. The rest is for the openings.
 SLICE_ENDS = 10  # Points that a slice needs besides those of the outline.
+SPARE_POINTS = 12  # Of a slice, kept for `_followed`. Without them a hood sank by 10 mm.
 HEIGHTS = 14
 SHARE_ERROR = 1e-12
 UNDERSIDE = 0.35  # The underside always ends below this share of the height.
@@ -443,13 +453,15 @@ class Traced:
             self._levels[z] = spline(self.xs, [row(z) for row in self._rows], flat=True)
         return self.scale * self._levels[z](x)
 
-    def reached(self) -> float:
-        """Largest half width of the loft."""
+    def reached(self, arches: list[tuple[Flat, float]]) -> float:
+        """Largest half width of the loft where no wheel arch cuts it away."""
         xs = [self.tail + 20 * i for i in range(1, int((self.nose - self.tail) / 20))]
         zs = [self.low + 10 * i for i in range(1, int((self.high - self.low) / 10))]
         widest = max(self.plan(x) for x in xs)
         xs = [x for x in xs if self.plan(x) > 0.99 * widest]
-        return max(self.width(x, z) for z in zs for x in xs)
+        spots = [(x, z) for z in zs for x in xs]
+        kept = [p for p in spots if all(math.dist(p, at) > radius for at, radius in arches)]
+        return max(self.width(*p) for p in kept or spots)
 
     def section(self, x: float, depth: float = 0.0) -> list[Flat]:
         """(half width, height) of one width section, moved inward by `depth`.
@@ -742,12 +754,26 @@ def side_runs(side: Outline) -> SideLine:
     if _clicked([*ring, ring[0]]):
         line, marks, dips = seen_line(ring, marks)
     most = SIDE_POINTS // (SKIN_SLICES + ROOM_SLICES[-1]) - SLICE_ENDS
-    for tolerance in RUN_TOLERANCES:
+    # The side volume needs some more points later, where nose and tail fall back at the sides.
+    # They are kept if the line still follows the drawing closely without them.
+    spared = [(most - SPARE_POINTS, t) for t in RUN_TOLERANCES[:2]]
+    for limit, tolerance in [*spared, *((most, t) for t in RUN_TOLERANCES)]:
         split = [_few(r, tolerance) for r in _runs(line, marks)]
-        if sum(len(r) for parts in split for r in parts) <= most:
+        if sum(len(r) for parts in split for r in parts) <= limit:
             break
     bends = [r[0] for parts in split for r in parts[1:]]
     return SideLine(ring, [r for parts in split for r in parts], corner_points, bends, dips)
+
+
+# What the plain proportions of the body describe, but a side outline replaces with its own line.
+REPLACED = ("a_pillar_base.z", "hood_crease", "hood_front_height", "hood_line_share")
+REPLACED += ("nose_underside_lift", "tail_underside_lift", "pillar_foot_step")
+BY_DECK = ("rear_closure_hinge.x", "rear_closure_hinge.z")  # Not where the hinge ends the roof.
+# A section through the cabin, or a front view, replaces these too, and a plan outline the last.
+BY_SECTION = ("a_pillar_base.y", "lower_crease_width_share", "rocker_width_share", "roof_crown")
+BY_SECTION += ("roof_end_z", "roof_line_shares", "roof_peak.x", "roof_rail_below_centre")
+BY_SECTION += ("roof_rail_drop", "roof_width", "section_swell", "side_line_heights")
+BY_PLAN = ("front_width_share", "nose_width_share", "rear_width_share", "tail_width_share")
 
 
 def read(bp: Blueprint, inputs: Inputs, body: BodyShape) -> Traced:
@@ -788,7 +814,9 @@ def read(bp: Blueprint, inputs: Inputs, body: BodyShape) -> Traced:
             "No view shows the section elsewhere",
             "text",
         )
-    belt = body.at("glass_base", body.windshield[1][0])[1]
+    belt, idle = body.at("glass_base", body.windshield[1][0])[1], {*REPLACED, *BY_SECTION}
+    idle |= set(BY_PLAN if plans else ())
+    idle |= set(BY_DECK if bp.body_type in ("three_box", "pickup") else ())
     if all(w.reach < belt + 0.3 * (high - belt) for w in walls):
         x = (body.windshield[1][0] + body.cab_end) / 2
         assumed = "roof_section" if walls else "section"
@@ -800,6 +828,8 @@ def read(bp: Blueprint, inputs: Inputs, body: BodyShape) -> Traced:
         else:
             walls.append(wall(assumed_section(body, x), x, body.at("roof_rail", x)))
             inputs.assume(assumed, "The assumed feature lines in the middle of the cabin", SHAPE)
+            idle -= set(BY_SECTION)
+    inputs.drop(idle)
     for a, b, away in _sags(ring, runs):
         middle = (a[0] + b[0]) / 2
         inputs.assume(
@@ -880,7 +910,18 @@ def read(bp: Blueprint, inputs: Inputs, body: BodyShape) -> Traced:
                 f"outline {views[0][0]} stands above plan outline and sections",
             )
     traced = replace(traced, heights=_heights(traced), _levels={})
-    return replace(traced, scale=min(max(half / traced.reached(), 0.99), 1.01), _levels={})
+    share = half / traced.reached(_arches(inputs))
+    return replace(traced, scale=min(max(share, 0.99), 1.01), _levels={})
+
+
+def _arches(inputs: Inputs) -> list[tuple[Flat, float]]:
+    """Centre (x, z) and radius of the wheel arches, if the wheels are known."""
+    try:
+        (diameter,) = inputs.require("wheels", "tyre_diameter")
+        axles = inputs.axles("wheels")
+    except MissingInput:
+        return []
+    return [((x, diameter / 2), diameter / 2 + ARCH_MM) for x in axles]
 
 
 def reshape(inputs: Inputs, body: BodyShape) -> BodyShape:
@@ -976,6 +1017,12 @@ def _cavity(traced: Traced, inset: float) -> list[list[Flat]]:
     return [*runs, ahead, [ahead[1], behind[1]]]
 
 
+def _depth(traced: Traced, x: float, inset: float) -> float:
+    """How far the cavity stays behind the skin across the car, for a wall of `inset`."""
+    slope = (traced.plan(x + 20) - traced.plan(x - 20)) / 40
+    return inset * min(math.hypot(1, slope), 2.0)
+
+
 def volumes(traced: Traced, name: str, inset: float = 0.0) -> list[dict]:
     """The two lofts and what they share, moved inward by `inset` and open below if inset."""
     runs = _cavity(traced, inset) if inset else traced.runs
@@ -1012,8 +1059,7 @@ def volumes(traced: Traced, name: str, inset: float = 0.0) -> list[dict]:
         return {"profile": profile, "placement": placement}
 
     def across(x: float) -> dict:
-        slope = (traced.plan(x + 20) - traced.plan(x - 20)) / 40
-        depth = inset * min(math.hypot(1, slope), 2.0)
+        depth = _depth(traced, x, inset)
         left = [(round(y, 11), round(z, 11)) for y, z in traced.section(x, depth)]
         right = [(-y, z) for y, z in reversed(left)]
         segments = [
@@ -1024,14 +1070,18 @@ def volumes(traced: Traced, name: str, inset: float = 0.0) -> list[dict]:
         ]
         return steps.section({"kind": "curve", "start": left[0], "segments": segments}, x)
 
-    reach = traced.half + BESIDE
+    reach, across_points = traced.half + BESIDE, 2 * len(traced.heights) + 1
     points = sum(map(len, traced.runs)) + SLICE_ENDS
     left = SIDE_POINTS - SKIN_SLICES * points
     rooms = (n for n in ROOM_SLICES if n * points <= left)
     count = next(rooms, ROOM_SLICES[-1]) if inset else SKIN_SLICES
     ys = [-reach + 2 * reach * i / (count - 1) for i in range(count)]
-    ends = traced.xs[0], traced.xs[-1]
-    xs = spread(*ends, 1, STATIONS * 2 // 3, STATIONS * 2 // 3) if inset else traced.xs
+    # The cavity needs the stations of the skin, or the wall is thin where the skin bends between
+    # them. Only an outline with very many points leaves too little room for all.
+    skin, room = (sum(len(r) - 1 for r in lines) + 1 for lines in (traced.runs, runs))
+    used = SKIN_SLICES * skin + count * room + STATIONS * across_points
+    most = min(max((MOST_POINTS - used) // across_points, STATIONS * 2 // 3), STATIONS)
+    xs = spread(traced.xs[0], traced.xs[-1], 1, most, most) if inset else traced.xs
     return [
         {"op": "loft", "id": f"{name}-side", "sections": [side(y) for y in ys]},
         {"op": "loft", "id": f"{name}-width", "sections": [across(x) for x in xs]},
