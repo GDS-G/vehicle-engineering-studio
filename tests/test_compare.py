@@ -25,7 +25,9 @@ def check(result, sentence, part="door"):
 
 
 def rule(rule_id, *findings):
-    status = next(s for s in ("not_met", "not_checked") if s in {f["status"] for f in findings})
+    status = next(
+        s for s in ("not_met", "not_checked", "met") if s in {f["status"] for f in findings}
+    )
     return {
         "rule_id": rule_id,
         "version": 1,
@@ -39,6 +41,10 @@ def rule(rule_id, *findings):
 
 def seam(value):
     return {"status": "not_met", "value": value, "unit": "mm", "limit": 2.5, "worse": "lower"}
+
+
+def as_json(report):
+    return json.dumps(report).encode()
 
 
 class Car:
@@ -67,9 +73,12 @@ class Car:
             )
         return job_id
 
-    def build(self, result, checks, parts=("body", "door"), **how):
+    def build(self, result, checks, parts=("body", "door"), full=None, **how):
         listed = [{"name": n, "built": True} for n in parts] + [{"name": "lost", "built": False}]
         report = {"result": result, "checks": checks, "parts": listed}
+        if full is not None:
+            report["files"] = {"report": "report.json"}
+            how["files"] = {"report.json": full if isinstance(full, bytes) else as_json(full)}
         return self.enter("vehicle-build", report, **how)
 
     def rules(self, build, *results, second=0):
@@ -177,3 +186,81 @@ def test_only_finished_builds_of_one_project_are_compared(car, store):  # noqa: 
         with pytest.raises(DomainError) as error:
             compare.builds(car.jobs, good, wrong)
         assert error.value.code == code
+
+
+def test_a_good_check_or_rule_that_is_gone_is_said(car):
+    length, rim = check("pass", "length is 4780 mm", "body"), check("pass", "rim is 1 mm")
+    first, second = car.build("pass", [length, rim]), car.build("pass", [rim])
+    met = {"status": "met"}
+    car.rules(first, rule("S1", met), rule("S2", met))
+    car.rules(second, rule("S2", met), second=1)
+    lost = compare.builds(car.jobs, first, second)
+    assert [(c.what, c.before, c.after) for c in lost.checks] == [
+        ("body: length", "Good: length is 4780 mm", None)
+    ]
+    assert [(c.what, c.after) for c in lost.rules] == [("S1: Rule S1", None)]
+    gained = compare.builds(car.jobs, second, first)
+    assert not gained.checks and not gained.rules
+    assert "Good checks that only the build after has: 1." in gained.note
+    assert "only the check of the build after has: 1." in gained.note
+
+
+# The sentences of ves.generators.vehicle._describe, also those without a number.
+GOOD = "Good: skin faces that lean is 0, limit 0"
+UNSEEN = "Not measured: skin faces that lean. {} faces of the skin lean too far to be measured"
+FAILED = "Failed: skin faces that lean, at x 1, y 2, z {}"
+
+
+@pytest.mark.parametrize("named", [True, False])
+def test_a_check_keeps_its_name_whatever_its_sentence_says(car, named):
+    def build(result, sentence):
+        listed = [{"code": "x", "part": "door", "result": result, "sentence": sentence}]
+        raw = {"checks": [{"check": "door: skin faces that lean", "result": result}]}
+        full = {"checks": listed} | ({"details": raw} if named else {})
+        return car.build("incomplete", listed, full=full)
+
+    def seen(before, after):
+        found = compare.builds(car.jobs, before, after)
+        return [(c.before, c.after) for c in found.checks], len(found.checks_still_open)
+
+    good, three = build("pass", GOOD), build("not_measured", UNSEEN.format(3))
+    four, failed = build("not_measured", UNSEEN.format(4)), build("fail", FAILED.format(3))
+    assert seen(good, three) == ([(GOOD, UNSEEN.format(3))], 0)
+    assert seen(failed, three) == ([(FAILED.format(3), UNSEEN.format(3))], 0)
+    assert seen(three, four) == ([], 1)
+    assert seen(failed, build("fail", FAILED.format(9))) == (
+        [(FAILED.format(3), FAILED.format(9))],
+        0,
+    )
+
+
+def test_the_whole_report_counts_and_not_the_shortened_one(car):
+    low, fine = check("fail", "flange is 1 mm"), check("pass", "length is 1 mm")
+    whole = {"checks": [low, fine]}
+    first = car.build("fail", [low, fine], full=whole)
+    assert not compare.builds(car.jobs, first, car.build("fail", [low], full=whole)).checks
+    damaged = car.build("fail", [low], full=b"no report")
+    with car.service._connect() as db:
+        db.execute(
+            "UPDATE jobs SET report=json_set(report,'$.shortened.checks',1) WHERE id=?",
+            (str(damaged),),
+        )
+    found = compare.builds(car.jobs, first, damaged)
+    assert "The build after has more checks than its report shows: 1." in found.note
+
+
+def test_a_moved_worst_place_and_a_lost_part_are_no_noise(car):
+    def pillar(z, result="pass"):
+        return check(result, f"pillar beside the glass, least at z = {z} is 210 mm", "body")
+
+    apart = check("pass", "no overlap: body/hood", None)
+    wide = check("fail", "gap to its neighbours is 9 mm", "hood")
+    first = car.build("fail", [pillar(1368), apart, wide], ("body", "hood"))
+    second = car.build("pass", [pillar(1371.5)], ("body",))
+    found = compare.builds(car.jobs, first, second)
+    assert found.parts_lost == ["hood"]
+    assert [(c.what, c.after) for c in found.checks] == [("hood: gap to its neighbours", None)]
+    assert "Good checks that went with the lost parts: 1." in found.note
+    thin = car.build("fail", [pillar(1290, "fail")], ("body",))
+    (one,) = compare.builds(car.jobs, second, thin).checks
+    assert one.what == "body: pillar beside the glass, least" and one.after.startswith("Failed")

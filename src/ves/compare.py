@@ -3,6 +3,7 @@
 import json
 import math
 import re
+from itertools import zip_longest
 from typing import Any
 from uuid import UUID
 
@@ -13,6 +14,9 @@ from ves.jobs import JobService
 from ves.service import DomainError, ProjectService
 
 LONG = 300  # Characters of a value that is still shown.
+UNSEEN = ("not_measured", "not_checked")
+# Where a check found its worst place. That moves with the design, so it is no part of the name.
+PLACE = r"(?<= at) (?:\S+@|[xyz] = )?-?[\d.]+(?:, -?[\d.]+)*$"
 
 
 class Change(Contract):
@@ -42,7 +46,7 @@ class BuildChanges(Contract):
     design: list[Change]
     parts_lost: list[str]
     parts_gained: list[str]
-    checks: list[Change]  # Only what differs and was not good both times.
+    checks: list[Change]  # What differs, also a good one that is not there any more.
     checks_still_open: list[str]  # Failed or not measured in the same way both times.
     rules: list[Change] | None
     rules_still_not_met: list[str] | None
@@ -65,11 +69,30 @@ def builds(jobs: JobService, before: UUID, after: UUID) -> BuildChanges:
     checked = [_rules(jobs, j) for j in (old, new)]
     lacking = [name for name, r in zip(("before", "after"), checked, strict=True) if r is None]
     note = "Nothing here says that a build is right."
-    differ, same = _differ(_checks(old), _checks(new), "pass")
-    rules, open_rules = (None, None) if lacking else _differ(*checked, "met")
+    full = [_full(jobs, j) for j in (old, new)]
+    differ, same, fresh = _differ(*map(_checks, full), "pass")
+    gone = [n for n in were if n not in are]
+    # A lost part takes all its checks along, such as one for each part that it does not touch.
+    own = [c for c in differ if c.after is None and c.before.startswith("Good")]
+    own = [
+        c
+        for c in own
+        if any(re.search(rf"(?<![\w-]){re.escape(n)}(?![\w-])", c.what) for n in gone)
+    ]
+    if own:
+        differ = [c for c in differ if c not in own]
+        note += f" Good checks that went with the lost parts: {len(own)}."
+    if fresh:
+        note += f" Good checks that only the build after has: {fresh}."
+    rules, open_rules, fresh = (None, None, 0) if lacking else _differ(*checked, "met")
+    if fresh:
+        note += f" Rules that are met and that only the check of the build after has: {fresh}."
     if open_rules:
         silent = sum(status == "not_checked" for status, _ in open_rules)
         note += f" Rules that were checked in neither build: {silent}."
+    for name, report in zip(("before", "after"), full, strict=True):
+        if isinstance(short := report.get("shortened"), dict) and short.get("checks"):
+            note += f" The build {name} has more checks than its report shows: {short['checks']}."
     if lacking:
         note += f" No finished build-rules-check of the build {' and '.join(lacking)}."
     return BuildChanges(
@@ -80,7 +103,7 @@ def builds(jobs: JobService, before: UUID, after: UUID) -> BuildChanges:
         after_revision=new.base_revision,
         result=Change(what="result", before=old.report["result"], after=new.report["result"]),
         design=design(*snapshots),
-        parts_lost=[n for n in were if n not in are],
+        parts_lost=gone,
         parts_gained=[n for n in are if n not in were],
         checks=differ,
         checks_still_open=[words for _, words in same],
@@ -171,18 +194,46 @@ def _parts(job: Job) -> list[str]:
     return [p["name"] for p in parts if p.get("built", True)] if isinstance(parts, list) else []
 
 
-def _checks(job: Job) -> dict[tuple, tuple[str, str]]:
-    """Each check by its part and its words before the measured value."""
+def _full(jobs: JobService, job: Job) -> dict:
+    """The report file of a build. The job keeps a summary, which can lack passed checks."""
+    try:
+        file = jobs.artifact(job.job_id, job.report["files"]["report"])
+        try:
+            report = json.loads(b"".join(file))
+        finally:
+            file.close()
+        if isinstance(report["checks"], list):
+            return report
+    except (DomainError, ValueError, KeyError, TypeError):
+        pass
+    return job.report
+
+
+def _checks(report: dict) -> dict[tuple, tuple[str, str]]:
+    """Each check by its part and its name, which stays the same whatever was measured."""
     found: dict[tuple, tuple[str, str]] = {}
-    checks = job.report.get("checks")
-    for check in checks if isinstance(checks, list) else []:
-        text = re.sub(r"^(Good|Failed|Not measured): ", "", check["sentence"])
-        name = re.split(r" is |, worst place| \(", text)[0]
-        part = check.get("part")
+    checks, details = report.get("checks"), report.get("details")
+    checks = checks if isinstance(checks, list) else []
+    raw = details.get("checks") if isinstance(details, dict) else None
+    # The generator describes its checks in their order, and adds some that have only a sentence.
+    raw = raw if isinstance(raw, list) else []
+    for check, own in zip_longest(checks, raw[: len(checks)]):
+        part, name = check.get("part"), _name(check["sentence"], own)
         key = part, name if part is None else f"{part}: {name}"
         number = sum(k[:2] == key for k in found)
         found[(*key, number)] = check["result"], check["sentence"]
     return found
+
+
+def _name(sentence: str, own) -> str:
+    title = own.get("check") if isinstance(own, dict) else None
+    if isinstance(title, str) and title:
+        for name in (title, title.partition(": ")[2]):
+            if name and name in sentence:
+                return re.sub(PLACE, "", name).removesuffix(" at")
+    text = re.sub(r"^(Good|Failed|Not measured|Missing): ", "", sentence)
+    text = re.split(r" is |, worst place| \(|, at [xyz] |: asked |[.;] ", text)[0]
+    return re.sub(PLACE, "", text).removesuffix(" at")
 
 
 def _rules(jobs: JobService, build: Job) -> dict[tuple, tuple[str, str]] | None:
@@ -212,15 +263,19 @@ def _worst(result) -> str:
     return words
 
 
-def _differ(old: dict, new: dict, good: str) -> tuple[list[Change], list[tuple[str, str]]]:
-    """What differs, and what is open in the same way both times. What stayed good is left out."""
-    changes, same = [], []
+def _differ(old: dict, new: dict, good: str) -> tuple[list[Change], list[tuple[str, str]], int]:
+    """What differs, what is open in the same way both times, and how many good ones are new.
+
+    What stayed good is left out. A good one that is gone is a change: nobody looked again.
+    """
+    changes, same, fresh = [], [], 0
     for key in dict.fromkeys([*new, *old]):
         a, b = old.get(key), new.get(key)
-        if {r[0] for r in (a, b) if r} == {good}:
+        if b and b[0] == good and (a is None or a[0] == good):
+            fresh += a is None
             continue
-        if a == b:
-            same.append((a[0], f"{key[1]}. {a[1]}"))
+        if a == b or (a and b and a[0] == b[0] and a[0] in UNSEEN):
+            same.append((b[0], f"{key[1]}. {b[1]}"))
         else:
             changes.append(Change(what=key[1], before=a and a[1], after=b and b[1]))
-    return changes, same
+    return changes, same, fresh
