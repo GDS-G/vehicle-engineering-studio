@@ -1,0 +1,37 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Fixes the review findings C260-1 and C260-2 of PR 260. compare_builds said nothing when a check or rule that was good is not there any more; it now lists it, or counts it if its part is gone. Checks are paired by the name in the full report file and not by the sentence, so a changed sentence or worst place no longer splits one check into two. The stored summary can lack passed checks, so the full report is read.",
+  "design_refs": [
+    "docs/adr/009-vehicle-build.md"
+  ],
+  "changed_interfaces": [
+    "MCP tool compare_builds: checks and rules with after null for a good one that is gone, more counts in note"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/test_compare.py tests/test_adapters.py tests/test_rule_store.py tests/test_outlines.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux: 109 passed. The five new tests failed without the fix. Names pair in all ten stored builds of the second rehearsal."
+    }
+  ],
+  "risks": [
+    "Not yet run on Windows or in full at this head"
+  ],
+  "next_action": "Repeated review and CI, then the pull request with the contract files.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "d839072f-7fcc-447f-a784-4d32e383f83e",
+  "timestamp_utc": "2026-12-25T09:36:34.808921+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "30319737571548aac1c5cc5c1d975a1e0a1f3b02",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
