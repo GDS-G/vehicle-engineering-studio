@@ -1,0 +1,54 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "Four steps in one pull request: flat dents are measured down to their bottom (K218-1), islands inside a recess, the sheet step for pressed parts, and the slope across a seam in read_line. contracts/foundation-v1.json is regenerated on claude/cad/parent 6213ec8, lines added and the description of the recess changed; contracts.gen.ts stays the same.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad/test_cad_fit.py tests/cad/test_cad_jobs.py tests/cad/test_cad_recipes.py (Linux)",
+      "evidence": "149 passed"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad/test_cad_operations.py -k 'sheet or island or recess or sums_along or crease_line or volume' (Linux)",
+      "evidence": "49 passed, 146 deselected"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run python tools/check_contracts.py; npm run types:check",
+      "evidence": "Both match."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "uv run pytest (whole suite) on this head, and Windows",
+      "evidence": "Left to CI. A local run of the same kernel code on the parent before PR 220 is not finished."
+    }
+  ],
+  "risks": [
+    "A floor of 1700 x 1480 mm with many pressings takes about 90 to 120 s and gives a STEP file of 19 MB.",
+    "A sheet whose walls are steeper than 65 degrees or bend more tightly than 1.43 times its thickness is refused.",
+    "The sheet's base comes from two lines, not yet from the body skin."
+  ],
+  "next_action": "VES_Foundation_Review: review commit by commit. VES_CAD_Kernel: rounded crease edges next.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a39b6afb-b3a9-4707-a274-1a3f889ec6cf",
+  "timestamp_utc": "2026-12-24T22:51:54.123081+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "f57fef28d145e994f4e1837eb2b40c2800549d5d",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

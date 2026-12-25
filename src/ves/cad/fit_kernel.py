@@ -538,10 +538,14 @@ class _Line:
         there = self.height(self.a, at, up, out * far)
         if None in near or there is None:
             return {**found, "fault": "no_skin"}
+        near, (there, normal) = [height for height, _ in near], there
         # The parabola through the edge and two places on B, carried on to the skin of A.
         half, full = near
         bend, slope = 2 * (full - 2 * half) / far**2, (full - 4 * half) / far
         found["flush"] = there - (bend * far**2 + slope * far)
+        found["slope"] = math.degrees(
+            math.atan(-normal.dot(out) / normal.dot(up)) - math.atan(2 * bend * far + slope)
+        )
         return found
 
     def walls(self, at: Vector, out: Vector) -> tuple | str:
@@ -571,11 +575,12 @@ class _Line:
         own = self.own_wall(at - up * self.depth, out)
         return own and own[1].cross(out.cross(up)).normalized()
 
-    def height(self, rays: _Rays, at: Vector, up: Vector, aside: Vector) -> float | None:
-        """How far the skin lies above the plane that touches B at this place."""
+    def height(self, rays: _Rays, at: Vector, up: Vector, aside: Vector) -> tuple | None:
+        """How far the skin lies above the plane that touches B at this place, and its normal."""
         start = at + aside + up * LINE_REACH_MM
         hits = [hit for hit in rays.hits(start, up * -1, 2 * LINE_REACH_MM) if hit[1].dot(up) > 0]
-        return min((LINE_REACH_MM - hit[0] for hit in hits), key=abs, default=None)
+        heights = ((LINE_REACH_MM - way, normal) for way, normal in hits)
+        return min(heights, key=lambda one: abs(one[0]), default=None)
 
 
 def _smoothness(line: _Line) -> dict:
@@ -617,10 +622,17 @@ def _smoothness(line: _Line) -> dict:
     turns = np.arcsin(turns.clip(-1, 1)) / SMOOTH_SPAN  # for each step along the line
     main = 1 if turns.sum() > 0 else -1
     dents, no_wall = [], []
-    for start, size in _stretches(
-        turns * main, np.linalg.norm(points - np.roll(points, 1, 0), axis=1)
-    ):
-        chosen = points[np.arange(start - 1, start + size + 1) % count]
+    turns_in, steps = turns * main, np.linalg.norm(points - np.roll(points, 1, 0), axis=1)
+    for start, size in _stretches(turns_in, steps):
+        inside = np.arange(start, start + size) % count
+        turn = math.degrees(abs(turns[inside].sum()))
+        around = _to_outward(turns_in, steps, start, size) if turn < CORNER_DEGREES else None
+        first, last = around or (start - 1, start + size)
+        # One kink alone is no dent: over so few places its depth would come from the step size.
+        kink = max(joints.get(int(i), 0) for i in inside)
+        if turn < CORNER_DEGREES and last - first <= 4 * SMOOTH_SPAN and kink > 0.9 * turn:
+            continue
+        chosen = points[np.arange(first, last + 1) % count]
         middle = (start + size // 2) % count
         up, down = ups[middle], downs[middle]
         offsets = chosen - chosen[0]
@@ -632,11 +644,6 @@ def _smoothness(line: _Line) -> dict:
         offsets -= np.outer(offsets @ chord / length**2, chord)
         side = np.cross(chord / length, up)
         depth = np.abs(offsets @ side)
-        inside = np.arange(start, start + size) % count
-        turn = math.degrees(abs(turns[inside].sum()))
-        # One kink between straight pieces is no dent: its depth would come from the step size.
-        if turn < CORNER_DEGREES and max(joints.get(int(i), 0) for i in inside) > 0.9 * turn:
-            continue
         dents.append((float(depth.max()), length, turn, Vector(*chosen[int(depth.argmax())])))
         no_wall.append(not walled[inside].all())
     return {"kinks": kinks, "dents": dents, "no_wall": no_wall}
@@ -670,6 +677,20 @@ def _stretches(turns, steps) -> list[tuple[int, int]]:
     return runs
 
 
+def _to_outward(turns, steps, start: int, size: int) -> tuple[int, int] | None:
+    """The places beside a stretch where the line turns outwards again, if no more than 300 mm lie
+    between them. Straight pieces up to there belong to the dent."""
+    count, ends, length = len(turns), [], 0.0
+    for at, way in ((start, -1), (start + size - 1, 1)):
+        while turns[at % count] < SMOOTH_TURN:
+            length += steps[(at + (way > 0)) % count]
+            at += way
+            if length >= DENT_LENGTH_MM:
+                return None
+        ends.append(at)
+    return ends[0], ends[1]
+
+
 def measure_line(faces: list, first: list[Solid], second: list[Solid], rule, overlap: dict) -> dict:
     return _read_line(faces, first, second, rule, overlap)["line"]
 
@@ -681,7 +702,8 @@ def read_line(first: list[Solid], second: list[Solid], rule, overlap: dict | Non
     only if the one from `measure_solids` is given.
 
     - `places` in order along the outline: `at_mm`, `length_mm` of the piece around it, `gap_mm`,
-      `flush_mm`, and `fault` if one of the two could not be measured.
+      `flush_mm`, `slope_degrees`, and `fault` if one of them could not be measured. The slope is
+      by how much A's skin rises more steeply, away from B, than B's skin carried on to there.
     - `kinks` between the edges, whatever the limit: `value` in degrees, `at_mm` and `kind`, which
       is `kink` or `corner`.
     - `dents`, all stretches that bend the wrong way: `value` as depth, `at_mm`, `length_mm`,
@@ -806,6 +828,7 @@ def _read_line(faces, first, second, rule, overlap) -> dict:
                 "length_mm": 2 * half * line.lengths[index],
                 "gap_mm": one.get("gap"),
                 "flush_mm": one.get("flush"),
+                "slope_degrees": one.get("slope"),
                 "fault": one.get("fault"),
             }
             for one, (index, _, half) in zip(found, places, strict=True)
