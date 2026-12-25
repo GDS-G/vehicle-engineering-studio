@@ -884,9 +884,9 @@ def smooth_edge(parts: Parts, check: dict, place: dict) -> list[dict]:
         common = {"value": value, "unit": "mm", "limit": limit, "at_mm": at}
         found.append(common | {"status": "not_checked", "reason": reason})
     for fault in seen["line"]["faults"]:
-        if fault["kind"] in ("corners", "inward_bends"):
-            what = "sharp corners" if fault["kind"] == "corners" else "bends to the inside"
-            reason = f"The edge has {fault['value']:g} {what}; the design has {fault['limit']:g}"
+        if fault["kind"] == "corners":
+            reason = f"The edge has {fault['value']:g} sharp corners; the design has "
+            reason += f"{fault['limit']:g}"
             found.append({"status": "not_met", "reason": reason, "at_mm": fault["at_mm"]})
         elif fault["kind"] == "uneven_round":
             uneven = [f for f in seen.get("rounds", ()) if f["kind"] == "uneven_round"] or [fault]
@@ -894,7 +894,35 @@ def smooth_edge(parts: Parts, check: dict, place: dict) -> list[dict]:
                 reason = "The round of the edge is uneven here"
                 common = {"unit": "mm", "value": value, "limit": fault["limit"], "at_mm": at}
                 found.append(common | {"status": "not_met", "reason": reason})
+    found += inward_bends(seen, place.get("inward_bends", 0))
     return found + unread_rounds(seen) + left_open(seen)
+
+
+def inward_bends(seen: dict, drawn: int) -> list[dict]:
+    """The bends to the inside against those of the design.
+
+    One turns by 10 degrees or more within 300 mm. The plan of the build counts in the same way. The
+    kernel gives only the turn of a whole stretch, so for a long one it may be open what it is. If
+    the design has a bend for it, it is taken for that one.
+    """
+    kernel, sure, unclear = _seam_kernel(), [], []
+    for bend in (d for d in seen["dents"] if d["kind"] == "inward_bend"):
+        pieces = max(math.ceil(bend["length_mm"] / kernel.DENT_LENGTH_MM), 1)
+        # One of the pieces turns at least by the mean.
+        own = sure if bend["turn_degrees"] / pieces >= kernel.CORNER_DEGREES else unclear
+        own.append(bend)
+    if len(sure) + len(unclear) == drawn:
+        return []
+    if len(sure) <= drawn < len(sure) + len(unclear):
+        gentle = max(unclear, key=lambda d: d["turn_degrees"])
+        reason = f"The edge turns inward by {gentle['turn_degrees']:.0f} degrees over "
+        reason += f"{gentle['length_mm']:.0f} mm here. It cannot be told whether that is a gentle "
+        reason += "curve or has a bend in it. Compare it with the drawing"
+        return [{"status": "not_checked", "reason": reason, "at_mm": tuple(gentle["at_mm"])}]
+    reason = f"The edge has {len(sure)} bends to the inside; the design has {drawn}"
+    at = [f["at_mm"] for f in seen["line"]["faults"] if f["kind"] == "inward_bends"]
+    at += [d["at_mm"] for d in sure]
+    return [{"status": "not_met", "reason": reason, "at_mm": tuple(at[0]) if at else None}]
 
 
 def unread_rounds(seen: dict) -> list[dict]:
@@ -1196,6 +1224,90 @@ def sheet_thickness(parts: Parts, names: list[str], check: dict, places) -> list
     return found
 
 
+HOLLOW = {
+    "skin": ("not_met", "The skin has a hollow here"),
+    "outline": (
+        "not_checked",
+        "The outline of the whole vehicle bends inward here. Compare it with the drawing",
+    ),
+    "steps": (
+        "not_checked",
+        "The skin sinks here between steps or steep sides. It can be a groove, a pressed shape or "
+        "an unwanted fold. Look at it",
+    ),
+}
+
+
+def no_hollow(parts: Parts, names: list[str], check: dict, ridges) -> list[dict]:
+    from .hollows import STEP, hollows
+
+    named = [n for n in names if parts.roles[n] in check["skin"]]
+    found, skins, others = unread(parts, named), {}, []
+    for name in names:
+        if parts.roles[name] not in {*check["skin"], *check["inside"]}:
+            reason = f"The rule does not say whether a part of the kind {parts.roles[name]} is "
+            found.append({"status": "not_checked", "parts": [name], "reason": f"{reason}skin"})
+    partly = set()
+    for name, shape in parts.shapes.items():
+        tris = parts.mesh(name) and parts.mesh(name)[1][0]
+        if tris is not None:
+            tris = tris[(tris.max(1) > tris.min(1)).any(1)]
+        whole = tris is not None and len(tris) and area(tris) >= READ * shape.area
+        if not whole:
+            reason = "Not all of its surface could be read"
+            if name not in named:  # What lies behind it may look like outer skin.
+                reason += ", so what it hides may be reported"
+            found.append({"status": "not_checked", "parts": [name], "reason": reason})
+            partly.add(name)
+        if tris is None or not len(tris):
+            continue
+        if name in named:
+            skins[name] = tris
+        else:
+            others.append(tris)
+    if not skins:
+        return found
+    limit, reach = check["deepest_mm"], check["over_mm"]
+    hollow = set()
+    deep, visible = hollows(skins, others, limit, reach, ridges)
+    inside = {}
+    for one in deep:
+        if one.way == "inside":
+            inside.setdefault(one.part, []).append(one)
+            continue
+        (status, reason), (long, high) = HOLLOW[one.way], one.size
+        reason += f": {one.depth:.1f} mm deep, about {long:.0f} x {high:.0f} mm, seen from "
+        reason += {"top": "above", "front": "the front", "rear": "the rear"}.get(
+            one.view, f"the {one.view}"
+        )
+        more = {"value": one.depth, "unit": "mm", "limit": limit} if status == "not_met" else {}
+        found.append(
+            {"status": status, "parts": [one.part], "at_mm": one.at, "reason": reason} | more
+        )
+        hollow.add(one.part)
+    for name, there in inside.items():
+        reason = f"Places that lie very deep, or where most ways out are blocked: {len(there)}, "
+        reason += f"the deepest with {there[0].depth:.0f} mm here. It can be an opening through "
+        reason += "which the inside shows, or a deep fold. Look at it"
+        common = {"status": "not_checked", "parts": [name], "reason": reason}
+        found.append(common | {"at_mm": there[0].at})
+        hollow.add(name)
+    reason = f"No hollow deeper than {limit:g} mm under lines of {reach:g} mm, seen from five "
+    reason += f"sides at places {STEP:g} mm apart. A narrower one can be missed"
+    found += [
+        {"status": "met", "parts": [n], "reason": reason, "spacing_mm": STEP}
+        for n in skins
+        if n in visible - hollow - partly
+    ]
+    reason = "Other parts hide most of it from each side, so its skin was not looked at"
+    found += [
+        {"status": "not_checked", "parts": [n], "reason": reason}
+        for n in skins
+        if n not in visible | hollow | partly
+    ]
+    return found
+
+
 CHECKS = {
     "joint_width": joint_width,
     "sheet_thickness": sheet_thickness,
@@ -1206,6 +1318,7 @@ CHECKS = {
     "falls_between": falls_between,
     "ledge_width": ledge_width,
     "valid_solid": valid_solid,
+    "no_hollow": no_hollow,
     "no_shared_volume": no_shared_volume,
     "free_opening": free_opening,
     "no_way_through": no_way_through,
@@ -1221,7 +1334,8 @@ def run(request: dict) -> dict:
             if "share" in asked:
                 found, tally = shared_volumes(parts, names, check, asked["share"])
             else:
-                found = CHECKS[check["kind"]](parts, names, check, asked["places"])
+                places = asked["ridges"] if check["kind"] == "no_hollow" else asked["places"]
+                found = CHECKS[check["kind"]](parts, names, check, places)
         except Exception as error:  # One check that fails must not lose the others.
             print(f"{asked['rule_id']}: stopped, {said(error)}", flush=True)
             reason = f"The check failed: {type(error).__name__}"

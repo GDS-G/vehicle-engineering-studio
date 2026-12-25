@@ -56,6 +56,8 @@ def shares(request: dict) -> list[dict]:
 
 def _needed(request: dict, pieces: list[dict]) -> list[dict]:
     """The parts that these pieces look at. Reading the others would only cost time."""
+    if any(one["check"]["kind"] == "no_hollow" for one in pieces):
+        return request["parts"]  # Any part can stand before the skin.
     names = {n for p in pieces for place in p["places"] for n in place.get("parts", [])}
     for one in pieces:
         if one["check"]["kind"] in NEED_ALL:

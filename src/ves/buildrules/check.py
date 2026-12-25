@@ -36,7 +36,7 @@ PLACES = {
     "falls_between": "slope",
     "ledge_width": "ledge",
 }
-READY = {*PLACES, "no_shared_volume", "sheet_thickness", "valid_solid"}
+READY = {*PLACES, "no_shared_volume", "sheet_thickness", "valid_solid", "no_hollow"}
 LONGEST = 2000  # Characters of a reason, see `Text`.
 MOST = 500  # Findings of one rule in a report. A build has at most as many parts.
 
@@ -137,6 +137,12 @@ def check_build(
                 ],
             }
         )
+        if rule.check.kind == "no_hollow":
+            asked[-1]["ridges"] = [
+                p.model_dump(mode="json")["points"]
+                for p in subject.places
+                if p.kind == "line" and p.form == "ridge"
+            ]
     request = {
         "parts": [
             {"name": p.name, "role": p.role, "file": files.get(p.name), "wrong": wrong.get(p.name)}
