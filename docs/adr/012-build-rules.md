@@ -101,6 +101,7 @@ B2 and B9 look only at joints that the build states, and only between parts of t
 width are two findings, so a mean of both cannot pass.
 
 A kind of fault of the edge that the rules do not know is `not_checked`; left out, it would read as a good edge.
+The same goes for each place where the round of an edge could not be read, however short, also beside a crease. Only a single place right at a sharp corner is a note.
 
 S1 and S2 read the edge with `read_line` of `ves.cad`. It sees a bend along the wall of the part, so an edge that was cut
 straight through a curved skin has no dent. A dent at a place without a wall is `not_checked`.

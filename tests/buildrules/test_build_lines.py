@@ -465,17 +465,18 @@ def test_every_fault_of_the_measurement_has_a_rule():
     assert kinds <= {*NOT_MEASURED, *NOT_SMOOTH, *OF_OTHERS}
 
 
-def test_a_round_that_could_not_be_read_is_a_doubt_except_at_a_crease():
+def test_a_round_that_could_not_be_read_is_a_doubt_except_at_a_corner():
     class Stand:
         wrong: dict = {}  # noqa: RUF012
 
-    def found(unread, usual=2.0, rounds=()):
+    def found(unread, usual=2.0, rounds=(), corner=None):
         parts = Stand()
+        corners = [{"kind": "corner", "value": 90, "at_mm": (corner, 0, 0)}]
         worst = max(rounds, key=lambda r: r["value"], default=None)
         faults = [worst | {"count": len(rounds), "limit": 0.05}] if worst else []
         parts.seams = {"s": {
             "line": {"faults": faults, "round_mm": usual, "length_mm": 1000},
-            "kinks": [], "dents": [],
+            "kinks": corners if corner is not None else [], "dents": [],
             "rounds": list(rounds), "unread_rounds": [
                 {"at_mm": (i, 0, 0), "length_mm": length, "points": length // 2, "reason": reason}
                 for i, (reason, length) in enumerate(unread)
@@ -485,17 +486,18 @@ def test_a_round_that_could_not_be_read_is_a_doubt_except_at_a_crease():
         made = smooth_edge(parts, ["a"], check, [{"name": "s", "parts": ["a", "b"]}])
         return [(f["status"], f["at_mm"][0], f["reason"]) for f in made if f.get("reason")]
 
-    for reason in ("no_wall", "unclear", "sharp", "something new"):
+    for reason in ("no_wall", "unclear", "sharp", "crease", "something new"):
         (one,) = found([(reason, 8), (reason, 30)])
         assert one[:2] == ("not_checked", 1) and "along 38 mm" in one[2]
-    assert [f[0] for f in found([("crease", 8)])] == ["met"]
     assert found([("sharp", 900)], usual=0) == []
-    # A few single places between others are no doubt, many of them are.
-    (one,) = found([("no_wall", 2)] * 4, usual=0)
-    assert one[0] == "met" and "4 single places" in one[2]
-    assert [f[0] for f in found([("no_wall", 2)] * 11)] == ["not_checked"]
-    assert [f[0] for f in found([("no_wall", 2), ("no_wall", 4)])] == ["met", "not_checked"]
-    assert [f[0] for f in found([("sharp", 2)])] == ["not_checked"]
+    # A single place is a doubt too, unless it lies right at a sharp corner.
+    assert [f[0] for f in found([("no_wall", 2)], usual=0)] == ["not_checked"]
+    assert [f[0] for f in found([("no_wall", 2)], usual=0, corner=1.9)] == ["met"]
+    (one,) = found([("unclear", 2)], corner=0)
+    assert one[0] == "met" and "sharp corner" in one[2]
+    assert [f[0] for f in found([("no_wall", 2)], corner=2.5)] == ["not_checked"]
+    assert [f[0] for f in found([("no_wall", 4)], corner=0)] == ["not_checked"]
+    assert [f[0] for f in found([("sharp", 2)], corner=0)] == ["not_checked"]
     assert [f[0] for f in found([("unclear", 900)], usual=None)] == ["not_checked"]
 
     uneven = {"kind": "uneven_round"}
