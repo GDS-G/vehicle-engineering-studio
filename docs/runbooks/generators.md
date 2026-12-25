@@ -386,7 +386,21 @@ is a node with its name in `extras.ves_part`.
 of each part, all in vehicle coordinates. The role of a panel comes from its `panel` field: `hood`,
 `trunk-lid`, `front-door`, `rear-door`, `front-bumper`, `rear-bumper`, and `panel` for any other.
 `vehicle` is the vehicle ID of the project, or the name of a blueprint that belongs to none. `places`
-is empty so far.
+says where the rules have to look. Each place comes from a line that the generator cut along:
+
+| Place | Rules | From |
+| --- | --- | --- |
+| `seam-<part>` | S1, S2 | The panel line, for each door, hood or lid that is a part of its own |
+| `trunk-opening` | B6 | The opening cut for the trunk, down to where it was cut |
+| `door-pillar-left`, `-right` | B7 | The skin between the openings of the front and rear door |
+| `roof-front-edge` | B5 | The upper edge of the windshield opening, laid on the planned skin |
+
+Corners of a seam are those that the drawing has, and where a wheel arch cuts the panel. A kink that
+only comes from the straight pieces of a curve is a fault, and S2 reports it. Where the generator has no exact
+line, or had to assume it, the place is missing, and `details.places_left_out` in `report.json` gives
+the reason. If one seam or one pillar is missing, all of its kind are, so that no rule is met for a car
+of which a part was not looked at. A seam whose skin partly leans too far is stated, and the check
+answers that it could not look there. Slope and ledge at the windshield (B3, B4) have no place yet, because the body has neither.
 
 ## Checks
 

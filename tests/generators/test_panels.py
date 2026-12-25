@@ -8,6 +8,7 @@ import random
 
 import pytest
 
+from ves.buildrules.subject import Subject
 from ves.cad.recipe import Recipe
 from ves.contracts import VehicleConcern
 from ves.generators import build, fair, outlines, panels, vehicle
@@ -508,6 +509,11 @@ def test_car_with_doors_hood_and_trunk_lid_is_built(car_with_trunk_open, tmp_pat
     # Least and largest for each of the six panels, along its line and beside its corners.
     corners = [c for c in gaps if "in a corner" in c["sentence"]]
     assert len(corners) == 12 and len(gaps) == 24
+    subject = Subject.model_validate_json((tmp_path / "out/subject.json").read_text("utf-8"))
+    seams = {p.name: p for p in subject.places if p.kind == "seam"}
+    assert len(seams) == 6 and seams["seam-front-door-left"].skin.expected_count >= 1
+    assert seams["seam-front-door-left"].parts[:2] == ["front-door-left", "body"]
+    assert {p.kind for p in subject.places} == {"seam", "opening", "edge", "pillar"}
 
 
 @pytest.mark.cad
