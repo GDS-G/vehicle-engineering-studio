@@ -122,9 +122,11 @@ export interface Accepted {
 }
 /**
  * One picture that an AI client read, or one deletion. It never holds the picture.
+ *
+ * build_picture_read is a picture of a built vehicle, all others are about drawings or job files.
  */
 export interface Activity {
-  action: "drawing_read" | "drawing_deleted" | "job_files_deleted";
+  action: "drawing_read" | "build_picture_read" | "drawing_deleted" | "job_files_deleted";
   at: string;
   by: "person" | "ai" | "command_line";
   name: string | null;

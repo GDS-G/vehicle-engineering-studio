@@ -528,10 +528,13 @@ Asker = Literal["person", "ai", "command_line"]
 
 
 class Activity(Contract):
-    """One picture that an AI client read, or one deletion. It never holds the picture."""
+    """One picture that an AI client read, or one deletion. It never holds the picture.
+
+    build_picture_read is a picture of a built vehicle, all others are about drawings or job files.
+    """
 
     at: str
-    action: Literal["drawing_read", "drawing_deleted", "job_files_deleted"]
+    action: Literal["drawing_read", "build_picture_read", "drawing_deleted", "job_files_deleted"]
     by: Asker  # The way in that was used. Whoever holds the REST token counts as a person.
     project_id: UUID | None
     subject: str  # The digest of the drawing, or the job ID.

@@ -57,8 +57,9 @@ Vehicle Engineering Studio builds a draft car from outlines that are traced on d
    person what no drawing shows, such as unibody or ladder frame. Leave unknown what is unknown.
 4. check_vehicle with plan=true. Tell the person what is missing or assumed.
 5. submit_job vehicle-build, which takes minutes. Poll get_job.
-6. submit_job build-rules-check with the ID of that build. Read get_rule_report and list_concerns.
-   get_job with whole=true lists what the build assumed. Tell the person.
+6. submit_job build-rules-check with the ID of that build. Read get_rule_report and list_concerns,
+   and look at the car with get_build_picture. get_job with whole=true lists what the
+   build assumed. Tell the person.
 Frame: X forward, Y left, Z up, in mm. The origin is on the ground, on the centre line, midway
 between the axles.
 A job that succeeded has only run to its end. Whether the car is right stands in report.result, in
@@ -384,6 +385,29 @@ def create_server(root: Path | None = None) -> FastMCP:
         """
         data, kind = drawings.show(UUID(project_id), sha256)
         return [Image(data=data, format=kind.removeprefix("image/")), *pixels(data)]
+
+    @server.tool(structured_output=False)
+    def get_build_picture(
+        job_id: str,
+        view: Literal["left", "front", "rear", "top", "three_quarter"],
+        about: str | None = None,
+    ) -> Image:
+        """Show the vehicle that a vehicle-build job made. Look at it before you call it right.
+
+        Each part has its own colour, and a part that could not be built is named as missing. A
+        straight view has one scale, so compare it with the drawing. The person must share the
+        drawings of the project first, and the studio records for them that you looked. With the
+        ID of a rule or of a concern of this build in about, its words are written on the picture.
+        """
+        words = ""
+        if about is not None:
+            found = concerns(jobs.get(UUID(job_id)))
+            texts = {e.rule.rule_id: e.rule.text for e in rules.rules().rules}
+            texts |= {c.id: c.title for c in found.concerns}
+            if about not in texts:
+                raise DomainError("not_found", "There is no such rule or concern of this build")
+            words = f"{about}: {texts[about]}"
+        return Image(data=drawings.show_build(jobs, UUID(job_id), view, words), format="png")
 
     @server.tool()
     def delete_unused_drawings(project_id: str | None = None) -> DrawingsDeleted:

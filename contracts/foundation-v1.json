@@ -67,11 +67,12 @@
       "$defs": {
         "Activity": {
           "additionalProperties": false,
-          "description": "One picture that an AI client read, or one deletion. It never holds the picture.",
+          "description": "One picture that an AI client read, or one deletion. It never holds the picture.\n\nbuild_picture_read is a picture of a built vehicle, all others are about drawings or job files.",
           "properties": {
             "action": {
               "enum": [
                 "drawing_read",
+                "build_picture_read",
                 "drawing_deleted",
                 "job_files_deleted"
               ],

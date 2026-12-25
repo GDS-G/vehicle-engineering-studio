@@ -114,6 +114,7 @@ ADDED_TABLES = {
     "build_rules",
 }
 ACTIVITIES = 10_000
+READS = "('drawing_read','build_picture_read')"  # All other activities are deletions.
 
 
 # Receipts name the command behind each older revision. Nothing recorded its time. Every lookup uses
@@ -163,11 +164,11 @@ def record_activity(
         fields,
     ).lastrowid
     # Reads and deletions have their own room, so that no number of reads pushes a deletion out.
-    same = "(action IS 'drawing_read')=?"
+    same = f"coalesce(action IN {READS},0)=?"
     db.execute(
         f"""DELETE FROM activity WHERE {same} AND id<=(SELECT id FROM activity WHERE {same}
             ORDER BY id DESC LIMIT 1 OFFSET ?)""",
-        (*[action == "drawing_read"] * 2, ACTIVITIES),
+        (*[action in READS] * 2, ACTIVITIES),
     )
     return last
 
@@ -601,7 +602,7 @@ class ProjectService:
                     FROM activity a LEFT JOIN drawings d ON d.project_id=a.project_id
                     AND d.sha256=a.subject AND d.state='kept'
                     WHERE (? IS NULL OR a.project_id=?)
-                    AND NOT (? AND a.action IS 'drawing_read') ORDER BY a.id DESC LIMIT ?""",
+                    AND NOT (? AND coalesce(a.action IN {READS},0)) ORDER BY a.id DESC LIMIT ?""",
                 (*[project_id and str(project_id)] * 2, deletions, page_size(limit)),
             ).fetchall()
         entries, unreadable = [], 0
