@@ -580,6 +580,8 @@ class _Line:
         # Past the edge of A, which a leaning wall moves on, by more than its round.
         far = reach + apart + (1.2 + abs(other.dot(up) / other.dot(out))) * self.depth
         way = self.across(at, up, out, far)
+        if way is None:
+            return {**found, "fault": "no_skin"}
         near = [self.height(self.skin, at, up, way * -part) for part in (far / 2, far)]
         there = self.height(self.a, at, up, way * far)
         if None in near or there is None:
@@ -594,33 +596,33 @@ class _Line:
         )
         return found
 
-    def across(self, at: Vector, up: Vector, out: Vector, far: float) -> Vector:
+    def across(self, at: Vector, up: Vector, out: Vector, far: float) -> Vector | None:
         """The way over the gap on which both skins are compared, 1 mm long square to the line.
 
-        Next to a crease that crosses the gap at a slant it runs along the crease, or it would end
-        beyond it on a skin that leans otherwise. At a small slant that way is long, so there it
-        turns towards the crease only as far as it must not to cross it.
+        On a skin that leans otherwise beyond a crease it must not cross one, on B behind the line
+        or on A in front of it. So near creases that meet the line at a slant it turns, as little
+        as it can. None if there is no such way, as between creases that meet each other here.
         """
-        nearest = None
+        aside = out.cross(up).normalized()
+        creases = []
         for end, way in self.creases:
             way, to = way - up * way.dot(up), at - end
-            slant = way.dot(out) / way.length if way.length else 0.0
-            if slant < LINE_SLANT:
+            if not way.length or way.dot(out) / way.length < LINE_SLANT:
                 continue  # it leaves the skin along the line, or the other way
             way = way / way.dot(out)
-            # From the end of the crease along the line to here, and how far straight across the
-            # crease is met: on B behind the line, on A in front of it.
-            along = to - up * to.dot(up) - way * to.dot(out)
-            side = way - out
-            beside = along.length
-            if slant > 0.5:
-                near = to.length <= 2 * far
-            else:
-                near = beside <= 1.2 * far * side.length and to.length <= 2 * far * way.length
-            if near and (nearest is None or beside < nearest[0]):
-                turn = 1.0 if slant > 0.5 else 1 - beside / (1.2 * far * side.length)
-                nearest = beside, out + side * turn
-        return nearest[1] if nearest else out
+            if to.length <= 2 * far * way.length:
+                creases.append((way.dot(aside), abs((to - way * to.dot(out)).dot(aside))))
+
+        def between(reach: float) -> tuple[float, float]:
+            least = max((turn - beside / reach for turn, beside in creases), default=0.0)
+            return least, min((turn + beside / reach for turn, beside in creases), default=0.0)
+
+        # With some room to each crease if there is any. The turn changes gradually from place to
+        # place, so no stretch of the other part is left out.
+        least, most = between(1.2 * far)
+        turn = min(max(0.0, least), most) if least <= most else (least + most) / 2
+        least, most = between(far)
+        return out + aside * min(max(turn, least), most) if least <= most else None
 
     def walls(self, at: Vector, out: Vector, up: Vector) -> tuple | str:
         """Way to B's wall and its normal, way from there to A's and its normal, or what is missing.
@@ -668,9 +670,10 @@ class _Line:
             radius = aside * normal.dot(out) / (1 - normal.dot(up))
         return down, normal, radius
 
-    def profile(self, index: int, share: float, down) -> tuple[list[float], str]:
+    def profile(self, index: int, share: float, down, usual=None) -> tuple[list[float], str]:
         """How far the edge stands out over an even round, on ROUND_WAYS ways from its middle, and
-        why it could not be read, or nothing. down is what the method of that name gives.
+        why it could not be read, or nothing. down is what the method of that name gives; usual is
+        a radius to take in place of the one read there.
 
         The radius comes from the wall some way down, so on a leaning skin it is a little wrong.
         An error of the radius shows as error * (1 - cos) of the angle from the skin; that much
@@ -683,6 +686,7 @@ class _Line:
         _, wall, radius = down
         if not radius > ROUND_MM:
             return unread, "unclear" if math.isnan(radius) else "sharp"
+        radius = usual or radius
         for end, way in self.creases:
             # There the rounds of both sides of a crease meet, further along the smaller its slant.
             slant = abs(way.dot(out))
@@ -749,7 +753,7 @@ def _smoothness(line: _Line) -> dict:
     the outline is moved by as much. A flaw in the edge alone changes no lean, and stays.
     """
     joints, points, ups, outs, downs, normals, radii, walled = {}, [], [], [], [], [], [], []
-    profiles, pieces = [], []
+    looks, pieces = [], []
     for index in range(len(line.edges)):
         ends = [line.edges[i][0] for i in (index - 1, index)]
         ways = [line.edges[i][2] for i in (index - 1, index)]
@@ -769,7 +773,7 @@ def _smoothness(line: _Line) -> dict:
             normals.append(tuple(down[1]) if down else (0, 0, 0))
             radii.append(down[2] if down else math.nan)
             walled.append(down is not None)
-            profiles.append(line.profile(index, (i + 0.5) / count, down))
+            looks.append((index, (i + 0.5) / count, down))
             pieces.append(line.lengths[index] / count)
     places, ups, downs, count = np.array(points), np.array(ups), np.array(downs), len(points)
     outs, walled = np.array(outs), np.array(walled)
@@ -838,6 +842,15 @@ def _smoothness(line: _Line) -> dict:
         deepest = (first + int(depth.argmax())) % count
         dents.append((float(depth.max()), length, turn, Vector(*places[deepest])))
         no_wall.append(not walled[inside].all())
+    profiles = [line.profile(*look) for look in looks]
+    # In a tight corner of a leaning wall the radius read there is wrong. If the usual round of the
+    # line fits better, that is the one.
+    rounds = [radius for radius in clear if radius > ROUND_MM]
+    for i, (profile, why) in enumerate(profiles):
+        if not why and max(map(abs, profile)) > UNEVEN_MM / 2:
+            other = line.profile(*looks[i], usual=float(np.median(rounds)))
+            if not other[1] and max(map(abs, other[0])) < max(map(abs, profile)):
+                profiles[i] = other
     # Every place with a round is looked at, also if the line is sharp for the most part. A sharp
     # place is only worth a word where the line has a round.
     reasons = [why if radius or why != "sharp" else "" for _, why in profiles]
