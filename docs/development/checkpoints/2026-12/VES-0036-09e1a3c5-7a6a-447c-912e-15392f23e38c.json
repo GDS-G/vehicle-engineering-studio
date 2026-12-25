@@ -1,0 +1,38 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Fixes the review findings J245-1 and J245-2 of PR 245. create_project and set_keep_drawings built their request inside the tool, so a wrong name, key or version was reported as damaged stored data. They now name the field. The introduction says that get_job with whole=true lists the assumptions of a build.",
+  "design_refs": [
+    "docs/adr/009-vehicle-build.md"
+  ],
+  "changed_interfaces": [
+    "Text of MCP errors of create_project and set_keep_drawings",
+    "MCP server instructions, step 6"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/test_core.py tests/test_jobs.py tests/test_adapters.py tests/test_drawings.py tests/test_vehicle_job.py tests/test_rule_store.py tests/test_rule_job.py tests/test_data_folder.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux: 339 passed, 1 skipped at 0bfc982; the five new tests failed without the fix"
+    }
+  ],
+  "risks": [
+    "Not yet run on Windows or in full"
+  ],
+  "next_action": "Repeated review and CI, then a tool that compares two builds.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "09e1a3c5-7a6a-447c-912e-15392f23e38c",
+  "timestamp_utc": "2026-12-25T05:23:23.732962+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "0bfc982ffa42dbd0a7d85b15578b8c8e92fa931c",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
