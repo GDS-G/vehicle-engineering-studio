@@ -51,6 +51,7 @@ class Gap(NamedTuple):
     width: float = PANEL_GAP_MM
     tolerance: float = GAP_TOLERANCE_MM
     rule: str | None = None
+    words: str = ""  # What the rules say, for a person.
 
 
 WALL = 30.0  # The floor structure must fit inside it, so both generators use this value.

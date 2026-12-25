@@ -32,6 +32,11 @@ def test_every_place_of_a_car_with_doors_hood_and_trunk_lid(car_with_trunk_open)
     assert set(missing) == {"slope-to-firewall", "windshield-ledge"}  # Not built yet.
     kinds = [p["kind"] for p in found.values()]
     assert {k: kinds.count(k) for k in kinds} == {"seam": 6, "opening": 1, "edge": 1, "pillar": 2}
+    # The kernel's own box of a curved skin reaches further than the part. On a sedan it was 16 mm.
+    for place in found.values():
+        if place["kind"] == "seam":
+            assert max(place["skin"]["minimum_mm"]) <= -3100
+            assert min(place["skin"]["maximum_mm"]) >= 3100
     trunk = next(c for c in made.body.cuts if c.name == "opening-trunk-bay")
     opening = found["trunk-opening"]
     assert opening["free_down_to_mm"] == trunk.low

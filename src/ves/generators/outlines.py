@@ -1441,19 +1441,17 @@ def panel_seams(inputs: Inputs, body: BodyShape) -> list:
     found = _one_line(inputs, body, _one_each(inputs, body, found))
     _made_smooth(inputs, body, found)
     for seam in found:
-        seam.beside = [
-            (other.ring, other.gap.width)
-            for other in found
-            if other.view == seam.view and other.gap.width != seam.gap.width
-        ]
-        for ring, width in seam.beside:
-            other = next(s for s in found if s.ring is ring)
-            if seam.name < other.name and panels.meet(seam, other):
+        for other in found if inputs.rules else ():
+            if other is seam or other.view != seam.view or not panels.meet(seam, other):
+                continue
+            gap = inputs.rules.gap(role(seam.kind), role(other.kind))
+            seam.beside += panels.beside(seam, other, gap)
+            if seam.name < other.name and "the mean of" in gap.words:
                 inputs.assume(
                     f"{seam.name}_{other.name}_gap",
-                    (seam.gap.width + width) / 2,
-                    f"Rules give {seam.gap.width:g} mm to {seam.name} and {width:g} mm to "
-                    f"{other.name}. Between the two there is only one gap, so both keep the mean",
+                    gap.width,
+                    f"Between {seam.name} and {other.name} there is only one gap, and two rules "
+                    f"of the same rank count for it: {gap.words}",
                 )
     return [seam for seam in found if _can_be_set_back(inputs, body, seam)]
 

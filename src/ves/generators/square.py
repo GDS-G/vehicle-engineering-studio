@@ -92,8 +92,7 @@ class Ways:
     def __init__(self, body, seam, side: int):
         self.body, self.seam, self.side = body, seam, side
         self.out = tuple(-v for v in panels.inward(body, seam, side))
-        ring = seam.ring if panels.area(seam.ring) > 0 else seam.ring[::-1]
-        self.ring = panels._follows(body, seam.view, ring)
+        self.ring = panels.known(body, seam)
         self.along = fair._lengths([*self.ring, self.ring[0]])
         normals = [panels.normal(body, seam, p, side) for p in self.ring]
         self.raw = normals

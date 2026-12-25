@@ -14,6 +14,9 @@ from ves.generators.body_shape import WALL, BodyShape
 Flat = tuple[float, float]
 LOOK_MM = 0.4  # Below the skin, in the middle of a sheet of 1 mm.
 CORNER_DEGREES = 10.0  # As in `ves.cad.fit`: from here on a turn is a corner or a bend.
+# The kernel's box of a curved face also holds the points that steer it, which lay 16 mm outside the
+# hood of a sedan. A panel is one solid, so nothing else gets into a box that is too large.
+ROUND_IT_MM = 200.0
 BESIDE_MM = 60.0  # `ves.cad` looks this far for the neighbour of an edge.
 REACH_MM = 30.0
 END_MM = 5.0  # The guide of the roof edge ends this far before the corners of the windshield.
@@ -199,8 +202,8 @@ def _seam(made, measured: dict, part: str) -> dict:
         "source": f"The line {seam.name}, along which the panel and the body were cut",
         "parts": [part, "body", *beside][:32],
         "skin": {
-            "minimum_mm": [v - 1 for v in boxes[part]["minimum_mm"]],
-            "maximum_mm": [v + 1 for v in boxes[part]["maximum_mm"]],
+            "minimum_mm": [v - ROUND_IT_MM for v in boxes[part]["minimum_mm"]],
+            "maximum_mm": [v + ROUND_IT_MM for v in boxes[part]["maximum_mm"]],
             "facing": outward(made.body, seam, side),
             "within_degrees": skin["within_degrees"],
             "expected_count": count,
