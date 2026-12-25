@@ -839,7 +839,11 @@ def _thin(made, checks: list[dict]) -> list[dict]:
 
     A finished panel is measured, and then the check says it.
     """
-    checked = {c.get("part") for c in checks if ": thickness of its sheet" in c["check"]}
+    checked = {
+        c.get("part")
+        for c in checks
+        if ": thickness of its sheet" in c["check"] and c["result"] != "not_measured"
+    }
     found = []
     for part, (seam, side) in made.panels.items():
         if (

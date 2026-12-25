@@ -191,9 +191,10 @@ def test_parts_are_measured_without_a_body(car):
 # to empty this list; a value that gets better or worse has to change it too.
 KNOWN = {
     **{
-        f"{door}-door-{side}: thickness of its sheet, least": value
+        f"{door}-door-{side}: thickness of its sheet, {what}": value
         for side in ("left", "right")
-        for door, value in (("front", 0.86), ("rear", 0.89))
+        for door, both in (("front", (0.86, 1.12)), ("rear", (0.89, 1.12)))
+        for what, value in zip(("least", "largest"), both, strict=True)
     },
     **{
         f"front-door-{side}: gap to its neighbours, {what}": value
@@ -210,7 +211,7 @@ def test_whole_car_follows_its_drawings(tmp_path, car):
     assert [p["name"] for p in report["parts"] if not p["built"]] == []
     checks = {c["check"]: c for c in report["details"]["checks"]}
     failed = {n: c["measured"] for n, c in checks.items() if c["result"] == "fail"}
-    assert failed == pytest.approx(KNOWN, abs=0.1)
+    assert failed == pytest.approx(KNOWN, abs=0.03)
     lines = {n: c for n, c in checks.items() if "distance to the" in n}
     assert {c["result"] for c in lines.values()} == {"pass"} and len(lines) >= 12
     hood = checks["body: distance to the section-hood outline, largest"]

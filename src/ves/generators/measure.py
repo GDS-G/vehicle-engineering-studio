@@ -27,6 +27,8 @@ Range = tuple[float, float]
 SHEET_PLACES = 200  # On each face of a panel, for the thickness of its sheet.
 SAME_WAY = 0.95  # Cosine between both sides of a sheet, a little less where it bends.
 THIN_MM = 1.5  # A sheet of 1 mm has its other side nearer than this, straight behind it.
+WIDE_MM = 100.0  # Between two places where a sheet is measured.
+READ_MM = 6.0  # So far a place that is too thick is still measured.
 NO_GAP = {  # Faults of `read_line` where nothing could be measured, in the words of rule S1.
     "no_wall": "the edge has no wall at this depth",
     "no_neighbour": "no other part lies beside the edge",
@@ -124,22 +126,52 @@ def _skin_faces(solid, facing: list[float]) -> dict:
     turned = [(face.normal_at().get_angle(way), face) for face in solid.faces()]
     # Close to a corner of the sheet, its cut edge lies nearer than its inner side.
     rays = _shooter([face for angle, face in turned if angle >= 90])
-    skin, rest, thick = [], [], []
+    skin, rest, thick, unread = [], [], [], 0
     for angle, face in turned:
         if angle < 90:
             found = _through(face, rays)
-            (skin if found and found[0][0] is not None else rest).append(angle)
-            thick += [(v, at) for v, at in found if v is not None]
+            if found and found[0][0] is not None and found[0][0] <= THIN_MM:
+                skin.append(angle)
+                thick += [(v, at) for v, at in found if v is not None]
+                unread += sum(v is None and not _at_the_edge(face, at) for v, at in found)
+            else:
+                rest.append(angle)
     first = min(rest, default=90.0)
     taken = [a for a in skin if a < first]
     between = (max(taken, default=0.0) + first) / 2
-    least = min(thick, default=None)
     return {
         "faces": len(taken),
         "leaning": len(skin) - len(taken),
         "within_degrees": round(between, 3) or 45.0,
-        "sheet": least and {"least": least[0], "at": list(least[1]), "places": len(thick)},
+        "sheet": thick
+        and {
+            "least": _reading(min(thick)),
+            "largest": _reading(max(thick)),
+            "places": len(thick) + unread,
+            "places_measured": len(thick),
+        },
     }
+
+
+def _small(span: list) -> list[list]:
+    """A triangle in halves until no side is longer than `WIDE_MM`. A flat face has only two."""
+    sides = [(span[i] - span[i - 1]).length for i in range(3)]
+    i = max(range(3), key=sides.__getitem__)
+    if sides[i] <= WIDE_MM:
+        return [span]
+    middle, tip = (span[i] + span[i - 1]) * 0.5, span[i - 2]
+    return [*_small([span[i - 1], middle, tip]), *_small([middle, span[i], tip])]
+
+
+def _at_the_edge(face, at: tuple) -> bool:
+    """So close to it that a straight look through the sheet can miss the other side."""
+    from build123d import Vertex
+
+    return any(edge.distance_to(Vertex(*at)) < THIN_MM for edge in face.edges())
+
+
+def _reading(found: tuple[float, tuple]) -> dict:
+    return {"value": found[0], "at": list(found[1])}
 
 
 def _through(face, rays) -> list[tuple[float | None, tuple]]:
@@ -153,8 +185,10 @@ def _through(face, rays) -> list[tuple[float | None, tuple]]:
     from OCP.gp import gp_Pnt
 
     corners, triangles = face.tessellate(0.5, 0.3)
-    spans = [[corners[i] for i in t] for t in triangles]
+    spans = [s for t in triangles for s in _small([corners[i] for i in t])]
     spans.sort(key=lambda s: -(s[1] - s[0]).cross(s[2] - s[0]).length)
+    if not spans:  # The kernel could not mesh it. Then it is no skin that anybody can look at.
+        return []
     surface, found = BRep_Tool.Surface_s(face.wrapped), []
     for a, b, c in [spans[0], *spans[1 :: max(1, len(spans) // SHEET_PLACES)]]:
         # A flat triangle lies beside a curved face, so its middle is moved onto the face.
@@ -180,7 +214,7 @@ def _shooter(faces: list):
     finder.Load(Compound(faces).wrapped, 1e-6)
 
     def shoot(start, way):
-        finder.Perform(gp_Lin(gp_Pnt(*start), gp_Dir(*way)), 0.05, THIN_MM)
+        finder.Perform(gp_Lin(gp_Pnt(*start), gp_Dir(*way)), 0.05, READ_MM)
         hits = range(1, finder.NbPnt() + 1)
         if not hits:
             return None

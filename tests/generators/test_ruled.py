@@ -85,6 +85,14 @@ def test_two_doors_with_different_gaps_share_the_mean():
     for p in shared:
         assert panels.gap_at(front, p) == pytest.approx(3.5)
         assert panels.gap_at(rear, p) == pytest.approx(3.5)
+    # Neither door has the gap of its own rule there, and the check says why.
+    x, z = shared[0]
+    worst = {"value": 3.5, "at_mm": [x, 700.0, z]}
+    found = {"least": worst, "largest": worst, "places": 1, "places_measured": 1, "lost": []}
+    for seam in (front, rear):
+        gap = seam.gap._replace(tolerance=0.4)
+        for check in build._whole_gap(seam.name, found, gap, seam):
+            assert check["result"] == "fail" and "3.5 mm was planned here" in check["reason"]
     [said] = [
         a for a in made.record()["parts"]["body"]["assumptions"] if "Rules give" in a["reason"]
     ]
@@ -103,6 +111,36 @@ def test_what_is_not_followed_is_named_with_its_reason(doors):
     active = {r.rule_id for r in public_rules() if r.state == "active"}
     assert active - {"S1"} <= named
     assert made.panels["front-door-left"][0].gap.width == 3.0
+
+
+def test_seam_rule_beside_s1_says_that_s1_counted(doors):
+    beside = own(1, 4.0).model_copy(update={"replaces": None})
+    made = planned(doors, beside)
+    left = {r["rule_id"]: r["reason"] for r in made.record()["rules_not_followed"]}
+    assert "does not replace S1" in left["L1"]
+    assert made.panels["front-door-left"][0].gap.width == 3.0
+
+
+def test_outranked_rule_names_the_one_that_counts(doors):
+    made = planned(doors, own(1, 4.0), own(2, 5.0, ["front-door"]))
+    left = {r["rule_id"]: r["reason"] for r in made.record()["rules_not_followed"]}
+    assert left["S1"] == "Another rule counts instead: L1 for rear-door; L2 for front-door"
+    all_doors = [own(1, 4.0, ["front-door"]), own(2, 5.0, ["front-door", "rear-door"])]
+    with pytest.raises(GeneratorError):  # Two of one rank for the front doors.
+        planned(doors, *all_doors)
+    vehicle_id = "7b0c3f2e-52f5-4f0e-9d0c-0d6a5a3f1c11"
+    ours = own(2, 5.0, vehicle=vehicle_id)
+    made = planned(doors | {"vehicle_id": vehicle_id}, own(1, 4.0, ["front-door"]), ours)
+    left = {r["rule_id"]: r["reason"] for r in made.record()["rules_not_followed"]}
+    assert left["L1"] == "Another rule counts instead: L2 for front-door"
+
+
+def test_rule_of_a_part_that_was_not_built_is_not_claimed(doors):
+    made = planned(doors, own(1, 4.0, ["front-door"]))
+    made.rules.built({"rear-door"})  # The front doors came out broken.
+    assert [r["rule_id"] for r in made.rules.used()] == ["S1"]
+    left = {r["rule_id"]: r["reason"] for r in made.rules.not_followed()}
+    assert "no part with this gap was built" in left["L1"]
 
 
 def test_proposed_rule_changes_nothing(doors):

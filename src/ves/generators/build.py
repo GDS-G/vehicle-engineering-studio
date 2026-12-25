@@ -71,7 +71,6 @@ MINIMUM_OVERLAP_MM3 = 1000.0  # A control must find at least this much.
 
 
 REASONS = {
-    "roundtrip_mismatch": "its shape came out broken",
     "invalid_solid": "its shape came out broken",
     "self_intersection": "its surfaces cross each other",
     "empty_result": "nothing was left of it after the cuts",
@@ -84,6 +83,27 @@ REASONS = {
 OWN_FAULTS = {"invalid_recipe", "invalid_request", "invalid_report", "output_exists"}
 
 
+CHANGED = {
+    "centroid_mm": ("its centre moved by", " mm"),
+    "bounds_mm": ("its size changed by", " mm"),
+    "volume_relative": ("its volume changed by a share of", ""),
+    "area_relative": ("its surface changed by a share of", ""),
+}
+
+
+def _changed_by_its_file(message: str) -> str:
+    key, _, rest = message.partition(" deviates by ")
+    value, _, limit = rest.partition("; limit ")
+    how = ""
+    if key in CHANGED and limit:
+        what, unit = CHANGED[key]
+        how = f": {what} {float(value):.6f}{unit}, limit {float(limit):.6f}{unit}"
+    return (
+        f"writing it to its file and reading it back changed it{how}. This is a fault of the "
+        "program that makes the shapes. Another design can avoid it, but none is sure to"
+    )
+
+
 def in_words(error: CadError) -> str:
     """Why a part is missing, for a person who does not know the kernel. The plan keeps its own
     message. A line or profile that cannot be used is said by the kernel in plain words already."""
@@ -93,6 +113,8 @@ def in_words(error: CadError) -> str:
             "the program asked for a shape in a way that cannot work. That is a fault of the "
             f"program, not of the drawings ({error.code}{at})"
         )
+    if error.code == "roundtrip_mismatch":
+        return _changed_by_its_file(error.message)
     if error.code.startswith("invalid_") and error.code != "invalid_solid":
         return "one of its lines or profiles cannot be used"
     return REASONS.get(error.code, "the program that makes the shapes could not finish it")
@@ -966,7 +988,7 @@ def _seam_lines(made: Plan, parts: dict) -> dict[str, dict]:
     return found
 
 
-def _whole_gap(part: str, line: dict, gap: body_shape.Gap) -> list[dict]:
+def _whole_gap(part: str, line: dict, gap: body_shape.Gap, seam=None) -> list[dict]:
     """Narrowest and widest gap along the whole edge, measured and limited as in rule S1."""
     checks = []
     for word in ("least", "largest"):
@@ -979,6 +1001,13 @@ def _whole_gap(part: str, line: dict, gap: body_shape.Gap) -> list[dict]:
         share = {"places": line["places"], "places_measured": line["places_measured"]}
         at = [round(v, 1) for v in worst["at_mm"]]
         checks.append({**found, **share, "part": part, "seam": "gap", "seam_at": at})
+        if found["result"] == "fail" and seam and seam.beside:
+            planned = panels.gap_at(seam, (at[0], abs(at[1]) if seam.view == "plan" else at[2]))
+            if abs(planned - gap.width) > gap.tolerance:
+                checks[-1]["reason"] = (
+                    f"The rule of its neighbour wants another gap than the {gap.width:g} mm of its "
+                    f"own. Between the two there is only one, so {planned:.2g} mm was planned here"
+                )
         if found["result"] == "pass" and (lost := line["lost"]):
             # A gap that is right where it could be read says nothing about the rest.
             why = (
@@ -1011,7 +1040,7 @@ def _seam_checks(made: Plan, found: dict[str, dict], lines: dict[str, dict]) -> 
         share |= {"places_measured": len(values)}
         whole = lines.get(part)
         if whole is not None:
-            checks += _whole_gap(part, whole, own)
+            checks += _whole_gap(part, whole, own, made.panels[part][0])
         for seam, word, size, pick, wanted, limit, those in (
             ("gap", "least", "gap_mm", min, gap, spare, values),
             ("gap", "largest", "gap_mm", max, gap, spare, values),
@@ -1041,15 +1070,23 @@ def _seam_checks(made: Plan, found: dict[str, dict], lines: dict[str, dict]) -> 
 
 
 def _sheet_checks(skins: dict[str, dict]) -> list[dict]:
-    """The outer sheet of each panel, straight through it at its thinnest place."""
+    """The outer sheet of each panel, straight through it at its thinnest and thickest place."""
     checks = []
     for part, found in skins.items():
-        if (sheet := found["sheet"]) is None:
-            continue
-        name = f"{part}: thickness of its sheet, least"
-        check = _near(name, sheet["least"], panels.SHEET_MM, SHEET_TOLERANCE_MM)
-        share = {"places": sheet["places"], "places_measured": sheet["places"]}
-        checks.append({**check, **share, "part": part, "at": [round(v, 1) for v in sheet["at"]]})
+        for word in ("least", "largest"):
+            name, sheet = f"{part}: thickness of its sheet, {word}", found["sheet"]
+            if not sheet:
+                reason = "Nowhere its inner side lies about 1 mm behind the skin"
+                check = {"check": name, "result": "not_measured", "reason": reason}
+                checks.append({**check, "part": part})
+                continue
+            check = _near(name, sheet[word]["value"], panels.SHEET_MM, SHEET_TOLERANCE_MM)
+            check |= {k: sheet[k] for k in ("places", "places_measured")}
+            check |= {"part": part, "at": [round(v, 1) for v in sheet[word]["at"]]}
+            if (unread := sheet["places"] - sheet["places_measured"]) and check["result"] == "pass":
+                reason = f"At {unread} places no inner side lies behind the skin"
+                check |= {"result": "not_measured", "reason": reason}
+            checks.append(check)
     return checks
 
 
@@ -1196,6 +1233,14 @@ def build(
     # A part that failed is missing from the vehicle, and nothing below measures it.
     record["left_out"] |= {f"build: {name}": [why] for name, why in failed.items()}
     made.recipes = {n: r for n, r in made.recipes.items() if n in built}
+    # A gap lies between a panel and the body, so without one of them no rule shaped it.
+    made.rules.built(
+        {role(s.kind) for n, (s, _) in made.panels.items() if n in built and "body" in built}
+    )
+    record |= {
+        "rules_used": made.rules.used(),
+        "rules_not_followed": made.rules.not_followed(),
+    }
     record["checks"] = _change_checks(made)
     if "body" in built:
         # A check without anything to measure must not read as passed.

@@ -23,6 +23,9 @@ NOT_READ = {
     "S3": "It draws no creases or ridges with a radius or size of their own yet",
     "S4": "The rule holds no number that it can read, so the outer sheet of a panel stays 1 mm",
 }
+NOT_IN_ITS_PLACE = (
+    "It does not replace S1, so the gap of S1 was used. A vehicle cannot meet two different gaps"
+)
 ONLY_CHECKED = "It does not read this rule. Only a check of the finished vehicle can tell"
 
 
@@ -39,6 +42,8 @@ class Rules:
         self.rules = [r for r in rules if r.state == "active"]
         self._used: dict[tuple, dict] = {}
         self._refused: dict[str, str] = {}
+        self._counted: dict[str, str] = {}  # For each panel of the vehicle the rule of its gap.
+        self._lost: set[str] = set()  # Rules that shaped only parts that were not built.
 
     def gap(self, part: str) -> Gap:
         """Between a part with this role and its neighbours. Without rules the usual one."""
@@ -48,6 +53,7 @@ class Rules:
             rule = counting(self.rules, "S1", part, self.vehicle)
         except ValueError as error:  # Two rules that contradict each other. Its text says which.
             raise GeneratorError("rules_contradict", str(error)) from error
+        self._counted[part] = rule.rule_id
         width, (least, most) = rule.check.gap_mm, GAPS_MM
         if not least <= width <= most:
             self._refused[rule.rule_id] = (
@@ -74,10 +80,26 @@ class Rules:
         for key, entry in list(self._used.items()):
             entry["roles"] = sorted(roles & set(entry["roles"]))
             if not entry["roles"]:
+                self._lost.add(entry["rule_id"])
                 del self._used[key]
 
+    def _instead(self, rule: Rule) -> str:
+        """Why a rule for the gap that could be followed was not."""
+        if rule.rule_id in self._lost:
+            return "It was planned with, but no part with this gap was built"
+        others: dict[str, list[str]] = {}
+        for part, name in sorted(self._counted.items()):
+            if name != rule.rule_id and (not rule.parts or part in rule.parts):
+                others.setdefault(name, []).append(part)
+        if not others:
+            return "No part of this vehicle needs it"
+        return "Another rule counts instead: " + "; ".join(
+            f"{name} for {', '.join(parts)}" for name, parts in sorted(others.items())
+        )
+
     def used(self) -> list[dict]:
-        """Rules whose value shaped a part, and the roles of those parts."""
+        """Rules that a built part was planned with, and the roles of those parts. Whether the
+        finished part meets the rule is for its check to say."""
         return [self._used[key] for key in sorted(self._used)]
 
     def not_followed(self) -> list[dict]:
@@ -92,6 +114,8 @@ class Rules:
             reason = self._refused.get(rule.rule_id) or NOT_READ.get(of, ONLY_CHECKED)
             if of == "S1" and rule.rule_id not in self._refused:
                 exact = of == rule.rule_id or takes_place(rule, public[of])
-                reason = "No part of this vehicle needs it" if exact else ONLY_CHECKED
+                reason = self._instead(rule) if exact else ONLY_CHECKED
+            elif not rule.replaces and rule.check and rule.check.kind == "seam_width":
+                reason = self._refused.get(rule.rule_id, NOT_IN_ITS_PLACE)
             found.append({"rule_id": rule.rule_id, "version": rule.version, "reason": reason})
         return found

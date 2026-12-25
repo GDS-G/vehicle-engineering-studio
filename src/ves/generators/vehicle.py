@@ -769,7 +769,7 @@ def _describe(check: dict, blueprint: Blueprint, names=PARTS) -> dict:
     if at and result == "fail":
         named = (f"{a} {_number(v)}" for a, v in zip("xyz", at, strict=True) if v is not None)
         sentence += f", at {', '.join(named)}"
-    if result == "not_measured" and check.get("reason"):
+    if result != "pass" and check.get("reason"):
         sentence += f". {check['reason']}"
     field = None
     for view, target in (("side", SIDE), ("plan", PLAN)):

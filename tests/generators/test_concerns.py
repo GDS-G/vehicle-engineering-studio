@@ -330,5 +330,10 @@ def test_line_that_is_off_only_on_average_is_named_too(car):
 def test_fault_of_the_program_is_not_blamed_on_the_drawing():
     own = build.in_words(CadError("invalid_report", "No solid", "skin"))
     assert "not of the drawings (invalid_report, step skin)" in own
+    moved = "centroid_mm deviates by 0.000176; limit 0.0001"
+    told = build.in_words(CadError("roundtrip_mismatch", moved))
+    assert "its centre moved by 0.000176 mm, limit 0.000100 mm" in told
+    assert "none is sure to" in told and "broken" not in told
+    assert "none is sure" in build.in_words(CadError("roundtrip_mismatch", "faces changed"))
     drawn = build.in_words(CadError("invalid_profile", "Crosses itself", "skin"))
     assert drawn == "one of its lines or profiles cannot be used"

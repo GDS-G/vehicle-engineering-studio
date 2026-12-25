@@ -265,6 +265,9 @@ class Traced:
     flat: float = FLAT  # The open underside runs flatter than this slope.
     rises: float = 1.0  # How far up the underside may reach, as a share of the usual limits.
     _levels: dict[float, Curve] = field(default_factory=dict)
+    # Answers of `upper` and `side_skin`. The panel lines ask for the same places again and again.
+    _uppers: dict[Flat, float] = field(default_factory=dict, init=False, repr=False, compare=False)
+    _sides: dict[Flat, float] = field(default_factory=dict, init=False, repr=False, compare=False)
 
     @property
     def floor_line(self) -> float:
@@ -534,6 +537,11 @@ class Traced:
 
     def upper(self, x: float, y: float) -> float:
         """Height of hood, glass and roof, with the ends falling back towards the sides."""
+        if (x, y) not in self._uppers:
+            self._uppers[x, y] = self._upper(x, y)
+        return self._uppers[x, y]
+
+    def _upper(self, x: float, y: float) -> float:
         front, rear = (f(y) for f in self.setbacks)
         at, ahead, behind = x, 0.0, 0.0
         for _ in range(12):
@@ -2394,6 +2402,8 @@ def side_skin(body: BodyShape, x: float, z: float) -> float | None:
             if a[1] != b[1] and min(a[1], b[1]) <= z <= max(a[1], b[1])
         )
     traced = body.traced
+    if (x, z) in traced._sides:
+        return traced._sides[x, z]
     if traced.top(x) <= z:
         return None
     inner, outer = 0.0, traced.width(x, z)
@@ -2401,6 +2411,7 @@ def side_skin(body: BodyShape, x: float, z: float) -> float | None:
         for _ in range(20):
             y = (inner + outer) / 2
             inner, outer = (y, outer) if traced.upper(x, y) > z else (inner, y)
+    traced._sides[x, z] = outer
     return outer
 
 

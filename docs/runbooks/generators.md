@@ -273,9 +273,14 @@ stay.
   over 60 mm, and is listed as an assumption with both names.
 - **Two rules that contradict each other** end the build before it starts (`rules_contradict`).
 
-The report has `rules_used` (rule, version, field, value and the roles it shaped) and
-`rules_not_followed` (every other active rule for this vehicle, with the reason). A rule is never
-called used because a check of the finished vehicle happens to pass.
+The report has `rules_used` (rule, version, field, value and roles) and `rules_not_followed` (every
+other active rule for this vehicle, with the reason). `rules_used` says what the parts that were built
+were **planned with**. Whether the finished part keeps to it is said by its check, such as
+`front-door-left: gap to its neighbours, least`. A rule that another one outranks names that one.
+
+**Known limit.** By chance, writing a large part to its file and reading it back can move its centre by
+a little more than the limit of 0.0001 mm. The part is then refused, and the report says by how much.
+One case is known: the invented hatchback with a gap of 5 mm at the front doors alone.
 
 ### Smooth lines
 
@@ -496,7 +501,7 @@ beside each size.
 | Flange round a door opening, every 40 mm, except where an arch or a window takes it | at least 5 mm thick |
 | The same flange, how deep it lies behind the skin of the closed door | 20 mm, 10 mm more or less |
 | The same gap 5 mm from each corner of a panel | 3 mm, 1 mm more or less |
-| Outer sheet of a panel, straight through it at its thinnest place | 1 mm, 0.1 mm more or less |
+| Outer sheet of a panel, straight through it at its thinnest and thickest place | 1 mm, 0.1 mm more or less |
 | Step between a panel and its neighbours, along the lines | 0.5 mm |
 | Length, width and height | of the body together with its panels |
 | Parts that belong together touch: the bar below the rear window and the body | gap up to 0.05 mm, shared volume up to 10 mm³ |

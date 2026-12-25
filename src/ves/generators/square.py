@@ -149,6 +149,8 @@ class Ways:
         count, best = len(self.ring), (math.inf, 0, 0.0)
         for i, a in enumerate(self.ring):
             b = self.ring[(i + 1) % count]
+            if math.dist(p, a) - (self.along[i + 1] - self.along[i]) > best[0] + 1e-6:
+                continue  # No place of this piece is nearer.
             away, q = fair.nearest(p, [a, b])
             best = min(best, (away, i, math.dist(a, q) / (math.dist(a, b) or 1.0)))
         _, i, t = best
