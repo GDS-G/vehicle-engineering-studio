@@ -18,7 +18,6 @@ from ves.capabilities import capabilities
 from ves.contracts import (
     OPERATIONS,
     BuildRules,
-    BuildRulesReport,
     Command,
     Contract,
     CreateProject,
@@ -429,15 +428,21 @@ def create_server(root: Path | None = None) -> FastMCP:
         return proposed(rules.propose("ai", request), rules.rules())
 
     @server.tool()
-    def get_rule_report(job_id: str) -> BuildRulesReport:
+    def get_rule_report(job_id: str, whole: bool = False) -> dict[str, Any]:
         """Read what a build does about each build rule.
 
         After every vehicle-build job that succeeded, submit a build-rules-check job with
         {"build_job_id": ...} and read this. Tell the person which rules are not met, which could
         not be checked and which are only proposed. Do not call a vehicle right because nothing
-        was found: not_checked means that nobody looked.
+        was found: not_checked means that nobody looked, and open_places names the seams and other
+        places that could not be measured, with the reason. missing are planned parts that were
+        not built. places gives numbers; whole=true gives the names of the places.
         """
-        return rule_job.overview(jobs, UUID(job_id))
+        report = rule_job.overview(jobs, UUID(job_id)).model_dump(mode="json")
+        for entry in [] if whole else (report, *report["rules"]):
+            if entry["places"] is not None:
+                entry["places"] = {state: len(names) for state, names in entry["places"].items()}
+        return report
 
     @server.tool()
     def get_rule_findings(job_id: str, rule_id: str, limit: int = 50) -> RuleFindings:

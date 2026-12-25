@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import sys
 import tempfile
+from collections import Counter
 from pathlib import Path
 from uuid import UUID
 
@@ -23,6 +24,7 @@ from ves.contracts import (
     BuildRulesReport,
     Job,
     NumberedFinding,
+    PartRole,
     RuleFindings,
     RuleSummary,
 )
@@ -31,6 +33,7 @@ from ves.service import DomainError, validation_reasons
 
 JOB_TYPE = "build-rules-check"
 SUBJECT, REPORT = "subject.json", "rule-report.json"
+MOST_REASONS = 5  # For each rule in the overview.
 
 
 class BuildRulesParams(Contract):
@@ -126,6 +129,7 @@ def summary(result: RuleResult) -> RuleSummary:
     def count(status):
         return sum(f.status == status for f in result.findings)
 
+    reasons = Counter(f.reason for f in result.findings if f.status != "met" and f.reason)
     return RuleSummary(
         rule_id=result.rule_id,
         version=result.version,
@@ -133,17 +137,25 @@ def summary(result: RuleResult) -> RuleSummary:
         proposed=result.proposed,
         limits_basis=result.limits_basis,
         status=result.status,
+        places=result.places,
         met=count("met"),
         not_met=count("not_met"),
         accepted=sum(f.accepted is not None for f in result.findings),
         not_checked=count("not_checked"),
+        reasons=[text for text, _ in reasons.most_common(MOST_REASONS)],
     )
 
 
 def overview(jobs, job_id: UUID) -> BuildRulesReport:
     job, report = load(jobs, job_id)
     return BuildRulesReport(
-        job_id=job_id, rules=[summary(result) for result in report.results], **job.report
+        job_id=job_id,
+        parts=[PartRole(name=part.name, role=part.role) for part in report.parts],
+        missing=report.missing,
+        places=report.places,
+        open_places=report.open_places,
+        rules=[summary(result) for result in report.results],
+        **job.report,
     )
 
 

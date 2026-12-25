@@ -29,8 +29,9 @@ from ves.assembly import (
 )
 from ves.buildrules.book import Deviation
 from ves.buildrules.report import Finding as MeasuredFinding
-from ves.buildrules.report import Status
+from ves.buildrules.report import OpenPlace, Places, Status
 from ves.buildrules.rules import Check, Decider, Rule, RuleId
+from ves.buildrules.subject import MissingPart
 from ves.graph import GenerationGraph, GraphNode, GraphStatus, NodeRef
 from ves.outline import Coordinate, Outline, Pixels, View
 
@@ -650,16 +651,26 @@ class RuleSummary(Contract):
     proposed: bool
     limits_basis: Literal["decided", "proposed"] | None
     status: Status
+    places: Places | None = None  # Null for a rule that is not about places, or an older report.
     met: int
     not_met: int
     accepted: int  # Of those that are not met.
     not_checked: int
+    # Why findings are not met or not checked: the most frequent texts, at most five.
+    reasons: list[str] = Field(default_factory=list)
+
+
+class PartRole(Contract):
+    name: Slug
+    role: Slug  # What it is, such as front-door.
 
 
 class BuildRulesReport(Contract):
     """What a build does about each rule. It judges no build: that is Job.checks of the build.
 
-    unreadable names rules and deviations of this data folder that could not be used.
+    unreadable names rules and deviations of this data folder that could not be used. missing are
+    planned parts that the build does not have. No rule that is not met says little while places
+    were not measured: open_places names them with the reason.
     """
 
     job_id: UUID
@@ -668,6 +679,10 @@ class BuildRulesReport(Contract):
     vehicle: str
     counts: dict[str, int]
     unreadable: list[str]
+    parts: list[PartRole] = Field(default_factory=list)  # Those that were built.
+    missing: list[MissingPart] = Field(default_factory=list)
+    places: Places | None = None
+    open_places: list[OpenPlace] = Field(default_factory=list)
     rules: list[RuleSummary]
 
 

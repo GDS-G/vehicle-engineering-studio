@@ -749,6 +749,140 @@
     },
     "BuildRulesReport": {
       "$defs": {
+        "MissingPart": {
+          "additionalProperties": false,
+          "description": "A part that was planned and is not in the build. No rule that needs it can be met.",
+          "properties": {
+            "name": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Name",
+              "type": "string"
+            },
+            "reason": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Reason",
+              "type": "string"
+            },
+            "role": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Role",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "role",
+            "reason"
+          ],
+          "title": "MissingPart",
+          "type": "object"
+        },
+        "OpenPlace": {
+          "additionalProperties": false,
+          "description": "A place that was measured partly or not at all, for a person to read.",
+          "properties": {
+            "kind": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Kind",
+              "type": "string"
+            },
+            "name": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Name",
+              "type": "string"
+            },
+            "parts": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "Parts",
+              "type": "array"
+            },
+            "reason": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Reason",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "kind",
+            "reason"
+          ],
+          "title": "OpenPlace",
+          "type": "object"
+        },
+        "PartRole": {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Name",
+              "type": "string"
+            },
+            "role": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Role",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "role"
+          ],
+          "title": "PartRole",
+          "type": "object"
+        },
+        "Places": {
+          "additionalProperties": false,
+          "description": "The planned places, such as the seams of the doors, by how far they were measured.\n\nWithout it \"0 not met\" reads as good, even if nobody could look at the places.",
+          "properties": {
+            "measured": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "title": "Measured",
+              "type": "array"
+            },
+            "not_measured": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "title": "Not Measured",
+              "type": "array"
+            },
+            "partly": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "title": "Partly",
+              "type": "array"
+            }
+          },
+          "title": "Places",
+          "type": "object"
+        },
         "RuleSummary": {
           "additionalProperties": false,
           "description": "One rule in a report, with the number of findings of each kind.",
@@ -784,9 +918,27 @@
               "title": "Not Met",
               "type": "integer"
             },
+            "places": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Places"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "proposed": {
               "title": "Proposed",
               "type": "boolean"
+            },
+            "reasons": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Reasons",
+              "type": "array"
             },
             "rule_id": {
               "pattern": "^[A-Z][1-9][0-9]{0,3}$",
@@ -828,7 +980,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What a build does about each rule. It judges no build: that is Job.checks of the build.\n\nunreadable names rules and deviations of this data folder that could not be used.",
+      "description": "What a build does about each rule. It judges no build: that is Job.checks of the build.\n\nunreadable names rules and deviations of this data folder that could not be used. missing are\nplanned parts that the build does not have. No rule that is not met says little while places\nwere not measured: open_places names them with the reason.",
       "properties": {
         "build_job_id": {
           "format": "uuid",
@@ -850,6 +1002,38 @@
           "format": "uuid",
           "title": "Job Id",
           "type": "string"
+        },
+        "missing": {
+          "items": {
+            "$ref": "#/$defs/MissingPart"
+          },
+          "title": "Missing",
+          "type": "array"
+        },
+        "open_places": {
+          "items": {
+            "$ref": "#/$defs/OpenPlace"
+          },
+          "title": "Open Places",
+          "type": "array"
+        },
+        "parts": {
+          "items": {
+            "$ref": "#/$defs/PartRole"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "places": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Places"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "rules": {
           "items": {
@@ -7638,6 +7822,44 @@
           "title": "NumberedFinding",
           "type": "object"
         },
+        "Places": {
+          "additionalProperties": false,
+          "description": "The planned places, such as the seams of the doors, by how far they were measured.\n\nWithout it \"0 not met\" reads as good, even if nobody could look at the places.",
+          "properties": {
+            "measured": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "title": "Measured",
+              "type": "array"
+            },
+            "not_measured": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "title": "Not Measured",
+              "type": "array"
+            },
+            "partly": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "title": "Partly",
+              "type": "array"
+            }
+          },
+          "title": "Places",
+          "type": "object"
+        },
         "RuleFinding": {
           "additionalProperties": false,
           "description": "Its own name, because the check of an assembly has a Finding too.",
@@ -7880,9 +8102,27 @@
               "title": "Not Met",
               "type": "integer"
             },
+            "places": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Places"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "proposed": {
               "title": "Proposed",
               "type": "boolean"
+            },
+            "reasons": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Reasons",
+              "type": "array"
             },
             "rule_id": {
               "pattern": "^[A-Z][1-9][0-9]{0,3}$",

@@ -54,17 +54,21 @@ export interface Contracts {
   MateRef: MateRef;
   Material: Material;
   MaterialSlot: MaterialSlot;
+  MissingPart: MissingPart;
   NoSharedVolume: NoSharedVolume;
   NoWayThrough: NoWayThrough;
   NodeRef: NodeRef;
   NumberedFinding: NumberedFinding;
+  OpenPlace: OpenPlace;
   Outline: Outline;
   OutlineDrawing: OutlineDrawing;
   OutlineRef: OutlineRef;
   PartDefinition: PartDefinition;
   PartInstance: PartInstance;
+  PartRole: PartRole;
   PlaceDrawing: PlaceDrawing;
   PlacedDrawing: PlacedDrawing;
+  Places: Places;
   ProjectStorage: ProjectStorage;
   ProjectSummary: ProjectSummary;
   ProposeRule: ProposeRule;
@@ -435,7 +439,9 @@ export interface Replaces {
 /**
  * What a build does about each rule. It judges no build: that is Job.checks of the build.
  *
- * unreadable names rules and deviations of this data folder that could not be used.
+ * unreadable names rules and deviations of this data folder that could not be used. missing are
+ * planned parts that the build does not have. No rule that is not met says little while places
+ * were not measured: open_places names them with the reason.
  */
 export interface BuildRulesReport {
   build_job_id: string;
@@ -444,9 +450,47 @@ export interface BuildRulesReport {
     [k: string]: number;
   };
   job_id: string;
+  missing?: MissingPart[];
+  open_places?: OpenPlace[];
+  parts?: PartRole[];
+  places?: Places | null;
   rules: RuleSummary[];
   unreadable: string[];
   vehicle: string;
+}
+/**
+ * A part that was planned and is not in the build. No rule that needs it can be met.
+ */
+export interface MissingPart {
+  name: string;
+  reason: string;
+  role: string;
+}
+/**
+ * A place that was measured partly or not at all, for a person to read.
+ */
+export interface OpenPlace {
+  kind: string;
+  name: string;
+  /**
+   * @maxItems 32
+   */
+  parts?: string[];
+  reason: string;
+}
+export interface PartRole {
+  name: string;
+  role: string;
+}
+/**
+ * The planned places, such as the seams of the doors, by how far they were measured.
+ *
+ * Without it "0 not met" reads as good, even if nobody could look at the places.
+ */
+export interface Places {
+  measured?: string[];
+  not_measured?: string[];
+  partly?: string[];
 }
 /**
  * One rule in a report, with the number of findings of each kind.
@@ -457,7 +501,9 @@ export interface RuleSummary {
   met: number;
   not_checked: number;
   not_met: number;
+  places?: Places | null;
   proposed: boolean;
+  reasons?: string[];
   rule_id: string;
   status: "met" | "not_met" | "not_checked";
   text: string;
