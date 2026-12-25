@@ -26,7 +26,7 @@ LARGEST = 4 * 1024 * 1024
 Who = Literal["person", "ai"]
 # Checks that look at one part at a time. The others look at several together, such as at each
 # pair, and what lies between the parts of two rules would be left out.
-ONE_PART = {"seam_width", "smooth_edge", "flush_seam", "valid_solid"}
+ONE_PART = {"seam_width", "smooth_edge", "flush_seam", "valid_solid", "sheet_thickness"}
 
 
 class RuleError(ValueError):

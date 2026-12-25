@@ -541,18 +541,28 @@ NOT_SMOOTH = {"dent", "kink", "corners", "inward_bends", "uneven_round"}
 OF_OTHERS = {"overlap", "gap_too_small", "gap_too_large", "not_flush"}
 
 
-def unknown_faults(seen: dict) -> list[dict]:
-    """A kind of fault that no rule knows is a doubt. Left out, it would read as a good edge."""
+WHOLE_EDGE = 0.99  # Share of the outline of the skin that has to be measured.
+
+
+def left_open(seen: dict) -> list[dict]:
+    """What keeps every rule about this edge from being met: a part of the edge that was not
+    measured, or a kind of fault that no rule knows. Left out, it would read as a good edge."""
     known = {*NOT_MEASURED, *NOT_SMOOTH, *OF_OTHERS}
     found = [f for f in seen["line"]["faults"] if f["kind"] not in known]
     found += [k for k in seen["kinks"] if k["kind"] not in ("kink", "corner")]
     found += [d for d in seen["dents"] if d["kind"] not in ("dent", "inward_bend", "long_curve")]
     found += [r for r in seen.get("rounds", ()) if r["kind"] != "uneven_round"]
     reason = "The measurement reports a fault that this rule does not know: "
-    return [
+    made = [
         {"status": "not_checked", "reason": reason + f["kind"], "at_mm": tuple(f["at_mm"])}
         for f in found
     ]
+    outline = seen.get("outline", {"share": 1})
+    if not outline["share"] >= WHOLE_EDGE:
+        reason = f"Only {outline['read_mm']:.0f} of {outline['expected_mm']:.0f} mm of the edge "
+        reason += "were measured. The skin falls apart into separate pieces"
+        made.append({"status": "not_checked", "reason": reason})
+    return made
 
 
 @_of_places
@@ -621,7 +631,7 @@ def seam_width(parts: Parts, check: dict, place: dict) -> list[dict]:
         if why := NOT_MEASURED.get(fault["kind"]):
             reason = f"At {fault['count']} of {line['points']} places {why}"
             found.append({"status": "not_checked", "reason": reason, "at_mm": fault["at_mm"]})
-    return found + unknown_faults(seen)
+    return found + left_open(seen)
 
 
 SAME_GAP = 1e-6  # mm. The same line meets the same wall.
@@ -741,7 +751,7 @@ def flush_seam(parts: Parts, check: dict, place: dict) -> list[dict]:
             faults += [common | f | {"value": abs(f["value"]), "reason": reason} for f in own]
         faults.sort(key=lambda f: -f["value"])
         found += [f | {"status": "not_met"} for f in faults]
-    return found + unknown_faults(seen)
+    return found + left_open(seen)
 
 
 def stretches(wrong: list[bool]) -> list[list[int]]:
@@ -887,7 +897,7 @@ def smooth_edge(parts: Parts, check: dict, place: dict) -> list[dict]:
                 reason = "The round of the edge is uneven here"
                 common = {"unit": "mm", "value": value, "limit": fault["limit"], "at_mm": at}
                 found.append(common | {"status": "not_met", "reason": reason})
-    return found + unread_rounds(seen) + unknown_faults(seen)
+    return found + unread_rounds(seen) + left_open(seen)
 
 
 def unread_rounds(seen: dict) -> list[dict]:
