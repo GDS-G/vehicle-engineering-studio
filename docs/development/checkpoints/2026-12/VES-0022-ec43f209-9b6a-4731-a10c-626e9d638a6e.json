@@ -1,0 +1,47 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "K268-1: a crease that runs along the gap close behind an edge read as a step of up to 4.4 mm on a perfect pair (3.16 mm on the hatchback's front doors in rule S7). Only the strip of skin between the edge and the crease is compared now, on either side of the gap.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad/test_cad_fit.py (Linux)",
+      "evidence": "126 passed, 13 of them new; 12 of these fail without the change"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/buildrules (Linux)",
+      "evidence": "205 passed on dbdeee1 with this change, before a line was added to the runbook"
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "uv run pytest (whole suite), Windows, and rule S7 of PR 268 on the hatchback",
+      "evidence": "Suite left to CI. The line of the hatchback's front door was read directly: up to 11.9 mm before, 0.04 mm now."
+    }
+  ],
+  "risks": [
+    "Most places of the hatchback's roof line stay unread as before.",
+    "Slope up to 2 degrees off beside a rounded crease; a skin that curves can show as a step where the gap is very wide."
+  ],
+  "next_action": "VES_Foundation_Review: review. VES_CAD_Kernel: rounds beside a crease, sheet at ribs, comparison of a redrawn part.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "ec43f209-9b6a-4731-a10c-626e9d638a6e",
+  "timestamp_utc": "2026-12-25T16:23:32.974752+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "f639ba5cb05b14ca1db2e89855841de48a65af44",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
