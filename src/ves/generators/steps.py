@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import math
 
+from ves.generators import fair
+
 MOST_TOOLS = 64  # Limit of one recipe step.
+LONG_MM = 60.0  # Longer than between two points on any finished curve.
+STRAIGHT_MM = 0.01
+APART_MM = 10.0  # Between the tops of two tools from above.
 HALF = math.sqrt(0.5)
 FACING_X = [0.5, 0.5, 0.5, 0.5]  # Sketch x to +Y, sketch y to +Z, normal to +X.
 FACING_Y = [-HALF, 0.0, 0.0, HALF]  # Sketch x to +X, sketch y to -Z, normal to +Y.
@@ -16,6 +21,47 @@ def _points(points) -> list[list[float]]:
 
 def polygon(points) -> dict:
     return {"kind": "polygon", "points": _points(points)}
+
+
+def smooth(points, ends=()) -> dict:
+    """A closed line through finished points: one curve from each corner to the next.
+
+    On a curve the points lie close together, so a long piece between two of them is straight. A
+    curve also ends where it would swing out of a straight piece, and at each of `ends`, where
+    another part shares only the piece from there on.
+    """
+    points = _points(points)
+    count, marks = len(points), set(fair.sharp(points))
+    marks |= {points.index(p) for p in _points(ends)}
+    long = [math.dist(p, points[(i + 1) % count]) > LONG_MM for i, p in enumerate(points)]
+    marks = sorted(marks | {j % count for i in range(count) if long[i] for j in (i, i + 1)})
+    if count < 4 or len(marks) == count:
+        return polygon(points)
+    if not marks:
+        # The closed curve has no ends, so look at it with a few points more at both of them.
+        around = [points[i % count] for i in range(-4, count + 5)]
+        if (corner := fair.swung(around)) is None:
+            return {"kind": "closed_spline", "points": points}
+        marks = [(corner - 4) % count]
+    if len(marks) == 1:  # The kernel wants two pieces.
+        marks = sorted({*marks, (marks[0] + count // 2) % count})
+    segments, left = [], list(zip(marks, [*marks[1:], marks[0] + count], strict=True))
+    while left:
+        a, b = left.pop(0)
+        run = [points[i % count] for i in range(a, b + 1)]
+        if (corner := fair.swung(run)) is not None:
+            left[:0] = [(a, a + corner), (a + corner, b)]
+            continue
+        if max(fair.nearest(p, [run[0], run[-1]])[0] for p in run) < STRAIGHT_MM:
+            segments.append({"kind": "line", "to": run[-1]})
+        else:
+            segments.append({"kind": "spline", "through": run[1:-1], "to": run[-1]})
+    return {"kind": "curve", "start": points[marks[0]], "segments": segments}
+
+
+def _ends(a: float, b: float) -> list[float]:
+    """Rounded before the distance is taken, so that tools which end level are exactly level."""
+    return sorted((round(float(a), 4), round(float(b), 4)))
 
 
 def _extrude(name: str, profile: dict, origin, rotation, distance: float) -> dict:
@@ -31,14 +77,20 @@ def _extrude(name: str, profile: dict, origin, rotation, distance: float) -> dic
 
 def along_x(name: str, points, x0: float, x1: float) -> dict:
     """points are (y, z)."""
-    low, high = sorted((x0, x1))
+    low, high = _ends(x0, x1)
     return _extrude(name, polygon(points), (low, 0, 0), FACING_X, high - low)
 
 
 def across(name: str, profile: dict, y0: float, y1: float) -> dict:
     """profile is drawn in (x, -z), the sketch axes of a plane facing the left side."""
-    low, high = sorted((y0, y1))
+    low, high = _ends(y0, y1)
     return _extrude(name, profile, (0, low, 0), FACING_Y, high - low)
+
+
+def smooth_x(name: str, points, x0: float, x1: float) -> dict:
+    """Like `along_x`, for a finished line with smooth curves."""
+    low, high = _ends(x0, x1)
+    return _extrude(name, smooth(points), (low, 0, 0), FACING_X, high - low)
 
 
 def along_y(name: str, points, y0: float, y1: float) -> dict:
@@ -46,10 +98,26 @@ def along_y(name: str, points, y0: float, y1: float) -> dict:
     return across(name, polygon([(x, -z) for x, z in points]), y0, y1)
 
 
+def smooth_y(name: str, points, y0: float, y1: float) -> dict:
+    """Like `along_y`, for a finished line with smooth curves."""
+    return across(name, smooth([(x, -z) for x, z in points]), y0, y1)
+
+
 def along_z(name: str, profile: dict, z0: float, z1: float) -> dict:
     """profile is drawn in (x, y)."""
-    low, high = sorted((z0, z1))
+    low, high = _ends(z0, z1)
     return _extrude(name, profile, (0, 0, low), [0.0, 0.0, 0.0, 1.0], high - low)
+
+
+def end_apart(tools: list[dict]):
+    """Lets tools from above end at different heights, all of them above the car.
+
+    Where the tops of two joined tools differ by a rounding error, a wall of 0.0001 mm stays between
+    them, and the kernel does not come back from measuring it.
+    """
+    upright = [t for t in tools if t["op"] == "extrude" and t["placement"]["rotation_xyzw"][3] == 1]
+    for i, tool in enumerate(upright):
+        tool["distance"] = round(tool["distance"] + i * APART_MM, 4)
 
 
 def section(profile: dict, x: float) -> dict:
@@ -73,7 +141,7 @@ def box(name: str, x, y, z) -> dict:
 
 
 def axle_cylinder(name: str, x: float, z: float, radius: float, y0: float, y1: float) -> dict:
-    low, high = sorted((y0, y1))
+    low, high = _ends(y0, y1)
     profile = {"kind": "circle", "radius": round(radius, 4)}
     return _extrude(name, profile, (x, low, z), FACING_Y, high - low)
 

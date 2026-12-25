@@ -912,7 +912,8 @@ def test_ends_follow_the_plan_outline_round_the_corners(rounded, car_with_doors)
             f(shape.moved(px, pz, y)[0] for px, pz in shape.ring if pz > shape.low + 300)
             for f in (min, max)
         ]
-        wide = max(shape.width(x, z) for z in shape.heights)
+        # Above the hood or trunk there is no body whose width could be seen.
+        wide = max(shape.width(x, z) for z in shape.heights if z < shape.top(x))
         return ends[0] <= x <= ends[1] and y <= wide
 
     points = list(line.points)
