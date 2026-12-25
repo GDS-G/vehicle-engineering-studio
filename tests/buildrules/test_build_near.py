@@ -146,7 +146,7 @@ def distance(point, tris):
         if min(shares) >= 0 and sum(shares) <= 1:
             best = min(best, numpy.linalg.norm(a + shares @ numpy.stack([b - a, c - a]) - point))
         for p, q in ((a, b), (b, c), (c, a)):
-            share = numpy.clip((point - p) @ (q - p) / ((q - p) @ (q - p)), 0, 1)
+            share = numpy.clip((point - p) @ (q - p) / ((q - p) @ (q - p) or 1), 0, 1)
             best = min(best, numpy.linalg.norm(p + share * (q - p) - point))
     return best
 
