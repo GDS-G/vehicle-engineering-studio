@@ -143,7 +143,8 @@ def test_gap_is_judged_along_the_whole_edge_as_in_the_build_rule(car):
     places = build._seam_places(made, dict.fromkeys(made.recipes, ""))
     good = {n: {"to": "body", "gap_mm": 3.0, "step_mm": 0.0} for n in places}
     line = {"least": {"value": 1.9, "at_mm": [200.0, 670.0, 1300.0]}, "places": 900}
-    line |= {"largest": {"value": 3.1, "at_mm": [0.0, 0.0, 0.0]}, "places_measured": 898}
+    line |= {"largest": {"value": 3.1, "at_mm": [0.0, 0.0, 0.0]}, "places_measured": 900}
+    line |= {"lost": []}
     lines = {p: line for p in made.panels}
 
     def gaps(lines):
@@ -153,11 +154,23 @@ def test_gap_is_judged_along_the_whole_edge_as_in_the_build_rule(car):
     least, largest = gaps(lines)
     assert (least["result"], largest["result"]) == ("fail", "pass")
     assert least["seam_at"] == [200.0, 670.0, 1300.0] and least["places"] == 900
+    # A gap that is right where it could be read is not good while another place is not known.
+    lost = [{"kind": "no_neighbour", "count": 300, "at_mm": [1.0, 2.0, 3.0]}]
+    least, largest = gaps({p: line | {"places_measured": 600, "lost": lost} for p in lines})
+    assert (least["result"], largest["result"]) == ("fail", "not_measured")
+    assert largest["reason"] == (
+        "At 300 of 900 places no other part lies beside the edge, first at x 1, y 2, z 3"
+    )
     # An edge that could not be read is not good, even if the places in between are.
     unread = {p: {"reason": "3 faces lean too far"} for p in made.panels}
     found = {c["check"].partition(", ")[2]: c["result"] for c in gaps(unread)}
     assert found["least"] == found["largest"] == "not_measured"
     assert found["least of the places that could be measured"] == "pass"
+    one = next(n for n in good if n.startswith("front-door-left@") and "corner" not in n)
+    good[one] = {"to": None, "gap_mm": None, "step_mm": None}
+    found = {c["check"].partition(", ")[2]: c for c in gaps(unread)}
+    beside = found["least of the places that could be measured"]
+    assert beside["result"] == "not_measured" and beside["reason"].startswith("At 1 places")
 
 
 def test_parts_are_measured_without_a_body(car):

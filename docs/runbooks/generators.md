@@ -472,6 +472,8 @@ is needed, and the check its reason. Only `pass` ends with code 0. A failed chec
 
 The gap is read by the function of rule S1. Where the skin leans so far that it cannot tell the
 faces apart, that check is `not_measured`, and about 60 places along the line are measured instead.
+A gap that is right wherever it could be read, but was not readable everywhere, is `not_measured`
+too, with the number of places, the reason and the first place. One place that is wrong is a `fail`.
 Two parts that touch are looked at twice: the CAD kernel can miss even deep overlaps, so its answer
 "nothing shared" counts only when the look with lines from `ves.buildrules` says the same. Where
 that look has a doubt, the check is `not_measured`.

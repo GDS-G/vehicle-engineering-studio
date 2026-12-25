@@ -33,7 +33,7 @@ from ves.generators.body_shape import ARCH_MM
 from ves.generators.concerns import concerns
 from ves.generators.fit import WRITTEN, Moved, fitted
 from ves.generators.inputs import Inputs, MissingInput
-from ves.generators.measure import LOOK_MM, MESH_MM, measure
+from ves.generators.measure import LOOK_MM, MESH_MM, NO_GAP, measure
 from ves.generators.tilt import Straightened, straightened
 
 REPORT_VERSION = "ves.generators.report.v1"
@@ -971,6 +971,15 @@ def _whole_gap(part: str, line: dict) -> list[dict]:
         share = {"places": line["places"], "places_measured": line["places_measured"]}
         at = [round(v, 1) for v in worst["at_mm"]]
         checks.append({**found, **share, "part": part, "seam": "gap", "seam_at": at})
+        if found["result"] == "pass" and (lost := line["lost"]):
+            # A gap that is right where it could be read says nothing about the rest.
+            why = (
+                f"At {f['count']} of {line['places']} places {NO_GAP[f['kind']]}, first at "
+                + ", ".join(f"{a} {v:.0f}" for a, v in zip("xyz", f["at_mm"], strict=True))
+                for f in lost
+            )
+            checks[-1] |= {"result": "not_measured", "reason": ". ".join(why)}
+            checks[-1]["seam_at"] = [round(v, 1) for v in lost[0]["at_mm"]]
     return checks
 
 
@@ -1009,11 +1018,16 @@ def _seam_checks(made: Plan, found: dict[str, dict], lines: dict[str, dict]) -> 
             if whole is not None and seam == "gap":
                 name += " of the places that could be measured"
             at = [round(v, 1) for v in places[worst]["at"]]
-            count = (
-                {"places": len(those), "places_measured": len(those)} if those is corners else {}
-            )
+            count = {}
+            if those is corners:
+                asked = sum("@corner-" in k for k in looked)
+                count = {"places": asked, "places_measured": len(those)}
             found_here = _near(name, size[worst], wanted, limit)
             checks.append({**found_here, **share, **count, "seam": seam, "seam_at": at})
+            unread = checks[-1]["places"] - checks[-1]["places_measured"]
+            if unread and found_here["result"] == "pass":
+                reason = f"At {unread} places nothing lies beside the edge"
+                checks[-1] |= {"result": "not_measured", "reason": reason}
     return checks
 
 

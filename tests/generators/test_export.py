@@ -115,3 +115,28 @@ def test_part_beside_a_bump_is_not_taken_for_far_away():
     # By the tight box they lie more than NEAR_MM apart, and their true distance was never taken.
     gap = measure._parts_gap(measure._Part(solid), measure._Part(over))
     assert gap == pytest.approx(measure.NEAR_MM - 3, abs=0.3)
+
+
+@pytest.mark.cad
+@pytest.mark.parametrize("sides", [0, 1, 3])
+def test_gap_without_a_neighbour_at_some_places_is_not_good(sides):
+    """The gap of a panel was good if one single place of its edge could be read."""
+    from build123d import Box, Pos
+
+    from ves.generators import build, measure
+    from ves.generators.body_shape import PANEL_GAP_MM
+
+    wide = 2 * PANEL_GAP_MM
+    body = Box(1600, 1600, 20) - Box(600 + wide, 400 + wide, 40)
+    right, left = (Pos(x, 0) * Box(500, 1700, 40) for x in (550, -550))
+    for cut in (right, left, Pos(0, 500) * Box(1700, 600, 40))[:sides]:
+        body -= cut
+    shapes = {"hood": Box(600, 400, 20).solids()[0], "body": body}
+    line = {"facing": [0, 0, 1], "depth_mm": 10.0, "corners": 4, "inward_bends": 0}
+    line |= {"others": ["body"]}
+    found = measure._whole_edge(shapes, "hood", line, {"leaning": 0, "faces": 1})
+    checks = build._whole_gap("hood", found)
+    assert [round(c["measured"], 2) for c in checks] == [3.0, 3.0]
+    assert {c["result"] for c in checks} == {"not_measured" if sides else "pass"}
+    if sides:
+        assert "places no other part lies beside the edge" in checks[0]["reason"]

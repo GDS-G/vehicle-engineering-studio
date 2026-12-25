@@ -29,8 +29,11 @@ KINDS = {
 LEANING = {f"front-door-{side}: gap to its neighbours, least": 1.65 for side in ("left", "right")}
 
 
-def not_passed(checks):
-    return {c["check"]: c.get("measured") for c in checks if c["result"] != "pass"}
+def failed(checks):
+    """What is wrong. Places that could not be read are named, and are neither right nor wrong."""
+    unread = [c for c in checks if c["result"] == "not_measured"]
+    assert all("gap to its" in c["check"] and " places " in c["reason"] for c in unread)
+    return {c["check"]: c["measured"] for c in checks if c["result"] == "fail"}
 
 
 def with_panels(data, *names):
@@ -510,7 +513,7 @@ def test_parts_that_should_touch_are_a_concern_when_they_do_not(pair, open_car):
 def test_car_with_doors_hood_and_trunk_lid_is_built(car_with_trunk_open, tmp_path):
     blueprint = Blueprint.model_validate(with_panels(car_with_trunk_open))
     report = vehicle.build_vehicle(blueprint, tmp_path / "out", 1700, lambda *_: None)
-    assert not_passed(report["details"]["checks"]) == pytest.approx(LEANING, abs=0.15)
+    assert failed(report["details"]["checks"]) == pytest.approx(LEANING, abs=0.15)
     assert report["result"] == "fail" and len(report["parts"]) == 8
     names = {p["name"] for p in report["parts"]}
     assert {f"{n}.step" for n in names} <= {p.name for p in (tmp_path / "out").iterdir()}
@@ -541,7 +544,7 @@ def test_doors_on_one_line_are_built_with_a_pillar(car_with_doors, tmp_path):
             assert check["measured"] == pytest.approx(20, abs=4)
         else:
             assert check["measured"] > 7
-    assert not_passed(made["checks"]) == pytest.approx(LEANING, abs=0.15)
+    assert failed(made["checks"]) == pytest.approx(LEANING, abs=0.15)
 
 
 def test_tools_from_above_end_at_different_heights(car_with_trunk_open):

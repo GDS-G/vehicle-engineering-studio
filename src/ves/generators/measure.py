@@ -25,7 +25,12 @@ MEMORY_LIMIT_BYTES = 4 * 1024**3
 NEAR_MM = 50.0  # Parts further apart than this need no exact distance.
 Range = tuple[float, float]
 EDGE_MM = 3.0  # A face of a panel narrower than this is an edge of its sheet.
-NO_GAP = ("no_wall", "no_neighbour", "in_round", "no_skin")  # Faults of `read_line`.
+NO_GAP = {  # Faults of `read_line` where nothing could be measured, in the words of rule S1.
+    "no_wall": "the edge has no wall at this depth",
+    "no_neighbour": "no other part lies beside the edge",
+    "in_round": "the edge is still round at this depth",
+    "no_skin": "there is no skin beside the edge",
+}
 SEAM_MM = 25.0  # Edges further from a panel line do not belong to its gap.
 LOOK_MM = 100.0  # Skin further than this from its place is missing.
 SKIN_OFF_MM = 15.0  # A door further from its planned place is not taken for the skin there.
@@ -430,12 +435,13 @@ def _whole_edge(shapes: dict, part: str, line: dict, skin: dict) -> dict:
         found = read_line([shapes[n] for n in line["others"]], [shapes[part]], rule)["line"]
     except CadError as error:
         return {"reason": f"The edge could not be measured: {error.message}"}
-    lost = sum(f["count"] for f in found["faults"] if f["kind"] in NO_GAP)
+    lost = [f for f in found["faults"] if f["kind"] in NO_GAP]
     return {
         "least": found["gap_smallest"],
         "largest": found["gap_largest"],
         "places": found["points"],
-        "places_measured": found["points"] - lost,
+        "places_measured": found["points"] - sum(f["count"] for f in lost),
+        "lost": [{k: f[k] for k in ("kind", "count", "at_mm")} for f in lost],
     }
 
 
