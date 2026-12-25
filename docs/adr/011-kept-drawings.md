@@ -42,10 +42,14 @@ The service stores the setting and the window acts on it. A change deletes nothi
 | Size, dates, digest and use of a drawing | yes | yes | yes |
 | Name, views and outlines of a drawing | yes | only if shared | only if shared |
 | See the picture | yes | only if shared, up to 5 MiB | no |
+| See a picture of a finished build | the model itself | only if shared | no |
 | Delete unused drawings | yes | yes | yes |
 | Delete a drawing in use or placed | after confirming | no | with `--in-use` |
 | Delete files of failed or cancelled jobs | yes | older than 24 hours | yes |
 | Share the drawings of a project with AI clients | yes | no | no |
+
+A picture of a finished build shows what the drawings show, so the same switch counts for it, and each one
+that an AI client reads is recorded. It is drawn from the model and never contains the drawing.
 
 Sharing is off for every project at first. A picture that an AI client reads goes to the company that
 runs that AI, and the window says so beside the switch.

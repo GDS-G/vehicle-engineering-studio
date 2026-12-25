@@ -17,11 +17,12 @@ from uuid import UUID
 from pydantic import ValidationError
 
 from ves.buildrules import book as books
-from ves.buildrules.book import Book, Deviation, RuleError
+from ves.buildrules.book import Book, Deviation, RuleError, StaleRule
 from ves.buildrules.report import RuleReport, said
-from ves.buildrules.rules import Rule
+from ves.buildrules.rules import Rule, public_rules
 from ves.contracts import (
     AcceptDeviation,
+    ActivateRule,
     BuildRules,
     ChangeRule,
     ConfirmRule,
@@ -29,6 +30,8 @@ from ves.contracts import (
     ProposeRule,
     ReplaceRule,
     RuleEntry,
+    RuleFields,
+    RuleProject,
     SettleDeviation,
 )
 from ves.service import (
@@ -127,13 +130,32 @@ class RuleStore:
         with self.projects._connect() as db:
             kept, times, lost = self._read(db)
         found = books.present(Book(rules=kept[RULE]))
+        projects = self._projects() if any(rule.vehicle for rule in found) else {}
         return BuildRules(
             rules=[
-                RuleEntry(rule=rule, local=rule.local, recorded_at=times.get(rule.rule_id))
+                RuleEntry(
+                    rule=rule,
+                    local=rule.local,
+                    recorded_at=times.get(rule.rule_id),
+                    projects=None if rule.vehicle is None else projects.get(rule.vehicle, []),
+                )
                 for rule in found
             ],
             unreadable=[name for name in lost if not name.startswith(f"{DEVIATION} ")],
         )
+
+    def _projects(self) -> dict[str, list[RuleProject]]:
+        """The readable projects by the ID of their present vehicle."""
+        with self.projects._connect() as db:
+            ids = [UUID(name) for (name,) in db.execute("SELECT id FROM projects ORDER BY id")]
+        found = defaultdict(list)
+        for project_id in ids:
+            with suppress(DomainError, ValidationError):
+                project = self.projects.get_project(project_id)
+                if spec := project.vehicle_spec:
+                    entry = RuleProject(project_id=project_id, name=project.name)
+                    found[str(spec.vehicle_id)].append(entry)
+        return found
 
     def _vehicle(self, project_id: UUID) -> str:
         spec = self.projects.get_project(project_id).vehicle_spec
@@ -174,6 +196,8 @@ class RuleStore:
                     raise DomainError("rule_unreadable", "This entry is damaged", 409) from error
             try:
                 _, entry = change(db, self._book(db))
+            except StaleRule as error:
+                raise DomainError("stale_version", str(error), 409) from error
             except RuleError as error:
                 raise DomainError("rule_refused", str(error), 409) from error
             except ValidationError as error:
@@ -209,7 +233,9 @@ class RuleStore:
 
     def propose(self, by: str, request: ProposeRule) -> Rule:
         """A new rule. One from an AI stays proposed until a person confirms it."""
-        fields = request.model_dump(exclude={"idempotency_key"})
+        fields = request.model_dump(exclude={"idempotency_key", "only_project"})
+        if request.only_project is not None:
+            fields["vehicle"] = self._vehicle(request.only_project)
 
         def change(db, book):
             self._room(book.rules)
@@ -222,27 +248,58 @@ class RuleStore:
         content = {"add_rule": request.model_dump(mode="json"), "by": by}
         return self._add(RULE, request.idempotency_key, content, change)
 
-    def _on_rule(self, rule_id: str, request, name: str, call: Callable) -> Rule:
+    def _on_rule(self, rule_id: str, request, name: str, call: Callable, **more) -> Rule:
         def change(_db, book):
             self._seen([r for r in book.rules if r.rule_id == rule_id], request.expected_version)
             return call(book)
 
-        content = {name: request.model_dump(mode="json"), "rule_id": rule_id}
+        content = {name: request.model_dump(mode="json") | more, "rule_id": rule_id}
         return self._add(RULE, request.idempotency_key, content, change)
 
     def change(self, by: str, rule_id: str, request: ChangeRule) -> Rule:
-        fields = request.model_dump(exclude={"idempotency_key", "expected_version"})
-        return self._on_rule(
-            rule_id, request, "change", lambda book: books.change_rule(book, by, rule_id, **fields)
-        )
+        """What the request does not name stays, so that no older client ends a field by accident.
 
-    def confirm(self, rule_id: str, request: ConfirmRule) -> Rule:
+        The stored request says what was left out. It would otherwise look like one with nulls.
+        """
+        named = request.model_fields_set - {"idempotency_key", "expected_version"}
+        fields = {name: getattr(request, name) for name in named}
+        kept = sorted(set(RuleFields.model_fields) - named - {"replaces"})
+        more = {"kept": kept} if kept else {}
+        if "replaces" in named:
+            more["replaces"] = request.replaces and request.replaces.model_dump(mode="json")
         return self._on_rule(
             rule_id,
             request,
-            "confirm",
-            lambda book: books.confirm_rule(book, "person", rule_id, request.expected_version),
+            "change",
+            lambda book: books.change_rule(book, by, rule_id, **fields),
+            **more,
         )
+
+    def confirm(self, rule_id: str, request: ActivateRule) -> Rule:
+        def confirm(book):
+            rule = [r for r in book.rules if r.rule_id == rule_id][-1]  # It is there: see _on_rule.
+            if rule.state == "proposed":
+                self._told(rule, request)
+            return books.confirm_rule(book, "person", rule_id, request.expected_version)
+
+        return self._on_rule(rule_id, request, "confirm", confirm)
+
+    @staticmethod
+    def _told(rule: Rule, request: ActivateRule):
+        """Refuses a rule if the client did not say what the person must know before confirming."""
+        effects = []
+        if rule.replaces != request.replaces:
+            if rule.replaces:
+                name = rule.replaces.rule_id
+                text = next((r.text for r in public_rules() if r.rule_id == name), "")
+                effects.append(f"would switch off the rule {name} '{text}'")
+            else:
+                effects.append("switches off no other rule")
+        if rule.vehicle != request.vehicle:
+            effects.append("is for one vehicle only" if rule.vehicle else "is for every vehicle")
+        if effects:
+            message = f"This rule {' and '.join(effects)}. This version of the window cannot show "
+            raise DomainError("not_shown", message + "that yet, so it was not confirmed", 409)
 
     def withdraw(self, rule_id: str, request: ConfirmRule) -> Rule:
         return self._on_rule(

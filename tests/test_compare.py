@@ -264,3 +264,15 @@ def test_a_moved_worst_place_and_a_lost_part_are_no_noise(car):
     thin = car.build("fail", [pillar(1290, "fail")], ("body",))
     (one,) = compare.builds(car.jobs, second, thin).checks
     assert one.what == "body: pillar beside the glass, least" and one.after.startswith("Failed")
+
+
+def test_one_readable_report_is_compared_by_the_words_of_both(car):
+    # The generator's name goes on where the cut sentence ends.
+    names = "depth of the flange, worst place", "opening-hood is open"
+    listed = [check("pass", f"{name} is 20 mm") for name in names]
+    raw = {"checks": [{"check": f"door: {name}", "result": "pass"} for name in names]}
+    whole = car.build("pass", listed, full={"checks": listed, "details": raw})
+    lost = car.build("pass", listed, full=b"no report")
+    for pair in ((whole, lost), (lost, whole), (whole, whole)):
+        found = compare.builds(car.jobs, *pair)
+        assert not found.checks and "only the build after" not in found.note

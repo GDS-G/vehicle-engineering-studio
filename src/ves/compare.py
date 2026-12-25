@@ -70,7 +70,9 @@ def builds(jobs: JobService, before: UUID, after: UUID) -> BuildChanges:
     lacking = [name for name, r in zip(("before", "after"), checked, strict=True) if r is None]
     note = "Nothing here says that a build is right."
     full = [_full(jobs, j) for j in (old, new)]
-    differ, same, fresh = _differ(*map(_checks, full), "pass")
+    # Both by the same kind of name, or a check of one build would not find itself in the other.
+    named = all(_raw(report) for report in full)
+    differ, same, fresh = _differ(*(_checks(report, named) for report in full), "pass")
     gone = [n for n in were if n not in are]
     # A lost part takes all its checks along, such as one for each part that it does not touch.
     own = [c for c in differ if c.after is None and c.before.startswith("Good")]
@@ -209,14 +211,19 @@ def _full(jobs: JobService, job: Job) -> dict:
     return job.report
 
 
-def _checks(report: dict) -> dict[tuple, tuple[str, str]]:
+def _raw(report: dict) -> list:
+    details = report.get("details")
+    raw = details.get("checks") if isinstance(details, dict) else None
+    return raw if isinstance(raw, list) else []
+
+
+def _checks(report: dict, named: bool) -> dict[tuple, tuple[str, str]]:
     """Each check by its part and its name, which stays the same whatever was measured."""
     found: dict[tuple, tuple[str, str]] = {}
-    checks, details = report.get("checks"), report.get("details")
+    checks = report.get("checks")
     checks = checks if isinstance(checks, list) else []
-    raw = details.get("checks") if isinstance(details, dict) else None
     # The generator describes its checks in their order, and adds some that have only a sentence.
-    raw = raw if isinstance(raw, list) else []
+    raw = _raw(report) if named else []
     for check, own in zip_longest(checks, raw[: len(checks)]):
         part, name = check.get("part"), _name(check["sentence"], own)
         key = part, name if part is None else f"{part}: {name}"

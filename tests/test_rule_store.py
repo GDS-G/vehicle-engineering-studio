@@ -22,9 +22,9 @@ from ves.buildrules.report import CheckedPart, Finding, make_report
 from ves.buildrules.rules import public_rules
 from ves.contracts import (
     AcceptDeviation,
+    ActivateRule,
     ChangeRule,
     Command,
-    ConfirmRule,
     CreateProject,
     ProposeRule,
     ReplaceRule,
@@ -55,16 +55,16 @@ def propose(store, key="new", by="ai", **changes):
     return store.propose(by, ProposeRule(**FIELDS | changes, idempotency_key=key))
 
 
-def seen(version, key, model=ConfirmRule, **fields):
+def seen(version, key, model=ActivateRule, **fields):
     return model(expected_version=version, idempotency_key=key, **fields)
 
 
-def vehicle(store, name="car"):
+def vehicle(store, name="car", vehicle_id=None):
     service = store.projects
     pid = service.create_project(CreateProject(name=name, creation_key=name)).project_id
     sizes = "length_mm width_mm height_mm wheelbase_mm front_overhang_mm rear_overhang_mm track_mm"
     spec = {
-        "vehicle_id": str(uuid4()),
+        "vehicle_id": vehicle_id or str(uuid4()),
         "name": name,
         "unknown_reasons": dict.fromkeys([*sizes.split(), "rim_diameter_in"], "invented"),
         "provenance": "invented",
@@ -489,3 +489,114 @@ def test_a_proposed_rule_comes_with_the_rules_of_its_kind(folder):
     assert propose("b", seam, "hood") == ("L2", ["S1"])
     assert propose("c", seam) == ("L3", ["S1", "L1", "L2"])
     assert propose("d", {"kind": "valid_solid"})[1] == ["S6"]
+
+
+SEAM = {"check": {"kind": "seam_width", "gap_mm": 4, "tolerance_mm": 0.5}, "unchecked": None}
+SEAM |= {"limits_basis": "decided", "parts": ["front-door"]}
+FOR_S1 = SEAM | {"replaces": {"rule_id": "S1", "version": 1}}
+
+
+def test_a_rule_replaces_a_public_one_and_says_so(store):
+    rule = propose(store, **FOR_S1)
+    assert (rule.state, rule.replaces.rule_id, rule.vehicle) == ("proposed", "S1", None)
+    assert propose(store, **FOR_S1) == rule  # The same request again.
+    assert (
+        refused(propose, store, "old", **SEAM, replaces={"rule_id": "S1", "version": 9})
+        == "stale_version"
+    )
+    assert (
+        refused(propose, store, "no", **SEAM, replaces={"rule_id": "S99", "version": 1})
+        == "rule_refused"
+    )
+    told = {"replaces": FOR_S1["replaces"]}
+    store.confirm("L1", seen(1, "yes", **told))
+    second = propose(store, "two", **FOR_S1)
+    assert refused(store.confirm, second.rule_id, seen(1, "both", **told)) == "stale_version"
+    # The window sends these fields and does not know replaces.
+    window = ("text", "check_text", "decided_by", "check", "unchecked", "limits_basis", "parts")
+    fields = {"check_text": None} | FIELDS | SEAM | {"text": "Better words"}
+    words = seen(2, "words", ChangeRule, **{name: fields[name] for name in window})
+    changed = store.change("person", "L1", words)
+    assert (changed.text, changed.state) == ("Better words", "active")
+    assert changed.replaces.rule_id == "S1"
+    assert refused(store.confirm, second.rule_id, seen(1, "still", **told)) == "stale_version"
+    # Only an explicit null ends it, and that is another request than the one without it.
+    null = fields | {"replaces": None}
+    again = words.model_copy(update={"replaces": None})
+    assert "replaces" in again.model_fields_set
+    assert refused(store.change, "person", "L1", again) == "idempotency_conflict"
+    ended = store.change("person", "L1", seen(3, "end", ChangeRule, **null))
+    assert ended.replaces is None
+    assert store.change("person", "L1", seen(3, "end", ChangeRule, **null)) == ended
+    assert refused(store.change, "person", "L1", seen(3, "end", ChangeRule, **fields)) == (
+        "idempotency_conflict"
+    )
+    store.confirm(second.rule_id, seen(1, "now", **told))
+
+
+def test_a_change_keeps_every_field_that_it_does_not_name(store):
+    rule = propose(store, **FOR_S1, check_text="With a gauge")
+    few = {"text": "Shorter", "decided_by": "team"}
+    changed = store.change("person", "L1", seen(1, "few", ChangeRule, **few))
+    same = {"version": 2, "text": "Shorter"}
+    assert changed == rule.model_copy(update=same)
+    assert store.change("person", "L1", seen(1, "few", ChangeRule, **few)) == changed
+    empty = seen(1, "few", ChangeRule, **few, parts=[])
+    assert refused(store.change, "person", "L1", empty) == "idempotency_conflict"
+    cleared = store.change("person", "L1", seen(2, "none", ChangeRule, **few, check_text=None))
+    assert (cleared.check_text, cleared.parts) == (None, ["front-door"])
+
+
+def test_todays_window_confirms_no_rule_whose_effect_it_does_not_show(store):
+    pid = vehicle(store)
+    client = TestClient(create_app(store.projects.root, TOKEN))
+    client.headers["Authorization"] = f"Bearer {TOKEN}"
+
+    def confirm(rule, key, **more):  # Without more, this is what the window sends.
+        body = {"expected_version": rule.version, "idempotency_key": key} | more
+        return client.post(f"/v1/build-rules/{rule.rule_id}/confirm", json=body)
+
+    instead = propose(store, "a", **FOR_S1)
+    own = propose(store, "b", only_project=pid)
+    plain = propose(store, "c")
+    refusal = confirm(instead, "a1")
+    assert refusal.status_code == 409 and refusal.json()["error"]["code"] == "not_shown"
+    message = refusal.json()["error"]["message"]
+    assert "switch off the rule S1 '" in message and "it was not confirmed" in message
+    other = {"replaces": {"rule_id": "S1", "version": 2}}
+    assert confirm(instead, "a2", **other).json()["error"]["code"] == "not_shown"
+    assert "for one vehicle only" in confirm(own, "b1").json()["error"]["message"]
+    assert confirm(plain, "c1", vehicle="x").json()["error"]["code"] == "not_shown"
+    assert {r.rule.state for r in store.rules().rules if r.local} == {"proposed"}
+    assert confirm(instead, "a3", replaces=FOR_S1["replaces"]).is_success
+    assert confirm(own, "b2", vehicle=own.vehicle).is_success
+    assert confirm(plain, "c2").is_success
+    assert store.withdraw("L1", seen(2, "end")).state == "withdrawn"
+
+
+def test_a_rule_for_one_project_names_every_project_with_that_vehicle(store):
+    service, pid = store.projects, vehicle(store)
+    rule = propose(store, **FOR_S1, only_project=pid)
+    own = str(service.get_project(pid).vehicle_spec.vehicle_id)
+    assert rule.vehicle == own
+    listed = lambda: store.rules().rules[-1].projects  # noqa: E731
+    assert [(p.project_id, p.name) for p in listed()] == [(pid, "car")]
+    assert store.rules().rules[0].projects is None
+    twin = vehicle(store, "twin", own)
+    assert {p.name for p in listed()} == {"car", "twin"}
+    with service._connect() as db:  # A project that cannot be read hides no other one.
+        db.execute("UPDATE revision_data SET data=x'00' WHERE project_id=?", (str(twin),))
+    assert {p.name for p in listed()} == {"car"}
+    rolled = {"project_id": str(pid), "base_revision": 1, "idempotency_key": "back"}
+    rolled |= {"schema_version": "1.2", "operation": "rollback", "args": {"revision": 0}}
+    service.submit(Command.model_validate(rolled))
+    assert listed() == []
+    changed = store.change("person", "L1", seen(1, "more", ChangeRule, **FIELDS | FOR_S1))
+    assert changed.vehicle == own
+    empty = service.create_project(CreateProject(name="e", creation_key="e")).project_id
+    assert refused(propose, store, "e", **SEAM, only_project=empty) == "no_vehicle"
+
+
+def test_the_request_of_an_older_client_is_still_the_same(store):
+    request = ProposeRule(**FIELDS, idempotency_key="old").model_dump(mode="json")
+    assert not {"replaces", "only_project"} & set(request)

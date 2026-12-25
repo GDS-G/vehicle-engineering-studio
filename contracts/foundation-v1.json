@@ -63,15 +63,88 @@
       "title": "AcceptDeviation",
       "type": "object"
     },
+    "ActivateRule": {
+      "$defs": {
+        "Replaces": {
+          "additionalProperties": false,
+          "description": "The public rule that a rule counts instead of, in the version that the person has read.",
+          "properties": {
+            "rule_id": {
+              "pattern": "^[A-Z][1-9][0-9]{0,3}$",
+              "title": "Rule Id",
+              "type": "string"
+            },
+            "version": {
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "rule_id",
+            "version"
+          ],
+          "title": "Replaces",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "replaces and vehicle are those of the rule. They say that the person has seen that it counts\ninstead of a public rule, or for one vehicle only. A rule with one that is not named here is\nnot confirmed.",
+      "properties": {
+        "expected_version": {
+          "minimum": 1,
+          "title": "Expected Version",
+          "type": "integer"
+        },
+        "idempotency_key": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Idempotency Key",
+          "type": "string"
+        },
+        "replaces": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Replaces"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "vehicle": {
+          "anyOf": [
+            {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vehicle"
+        }
+      },
+      "required": [
+        "expected_version",
+        "idempotency_key"
+      ],
+      "title": "ActivateRule",
+      "type": "object"
+    },
     "ActivityList": {
       "$defs": {
         "Activity": {
           "additionalProperties": false,
-          "description": "One picture that an AI client read, or one deletion. It never holds the picture.",
+          "description": "One picture that an AI client read, or one deletion. It never holds the picture.\n\nbuild_picture_read is a picture of a built vehicle, all others are about drawings or job files.",
           "properties": {
             "action": {
               "enum": [
                 "drawing_read",
+                "build_picture_read",
                 "drawing_deleted",
                 "job_files_deleted"
               ],
@@ -139,7 +212,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "Newest first. Only the last 10,000 are kept.",
+      "description": "Newest first. Only the last 10,000 reads and the last 10,000 deletions are kept.",
       "properties": {
         "entries": {
           "items": {
@@ -624,10 +697,26 @@
         },
         "RuleEntry": {
           "additionalProperties": false,
+          "description": "projects are those with the vehicle of the rule, or null for a rule for every vehicle.\n\nMore than one can have the same vehicle. None is left if its vehicle was changed.",
           "properties": {
             "local": {
               "title": "Local",
               "type": "boolean"
+            },
+            "projects": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/RuleProject"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Projects"
             },
             "recorded_at": {
               "anyOf": [
@@ -650,6 +739,28 @@
             "recorded_at"
           ],
           "title": "RuleEntry",
+          "type": "object"
+        },
+        "RuleProject": {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "maxLength": 160,
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            },
+            "project_id": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "project_id",
+            "name"
+          ],
+          "title": "RuleProject",
           "type": "object"
         },
         "SeamWidth": {
@@ -749,6 +860,162 @@
     },
     "BuildRulesReport": {
       "$defs": {
+        "MissingPart": {
+          "additionalProperties": false,
+          "description": "A part that was planned and is not in the build. No rule that needs it can be met.",
+          "properties": {
+            "name": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Name",
+              "type": "string"
+            },
+            "reason": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Reason",
+              "type": "string"
+            },
+            "role": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Role",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "role",
+            "reason"
+          ],
+          "title": "MissingPart",
+          "type": "object"
+        },
+        "OpenPlace": {
+          "additionalProperties": false,
+          "description": "A place that was measured partly or not at all, for a person to read.",
+          "properties": {
+            "kind": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Kind",
+              "type": "string"
+            },
+            "name": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Name",
+              "type": "string"
+            },
+            "parts": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "Parts",
+              "type": "array"
+            },
+            "reason": {
+              "maxLength": 2000,
+              "minLength": 1,
+              "title": "Reason",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "kind",
+            "reason"
+          ],
+          "title": "OpenPlace",
+          "type": "object"
+        },
+        "PartRole": {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Name",
+              "type": "string"
+            },
+            "role": {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "title": "Role",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "role"
+          ],
+          "title": "PartRole",
+          "type": "object"
+        },
+        "Places": {
+          "additionalProperties": false,
+          "description": "The planned places, such as the seams of the doors, by how far they were measured.\n\nWithout it \"0 not met\" reads as good, even if nobody could look at the places.",
+          "properties": {
+            "measured": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "title": "Measured",
+              "type": "array"
+            },
+            "not_measured": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "title": "Not Measured",
+              "type": "array"
+            },
+            "partly": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "title": "Partly",
+              "type": "array"
+            }
+          },
+          "title": "Places",
+          "type": "object"
+        },
+        "Replaces": {
+          "additionalProperties": false,
+          "description": "The public rule that a rule counts instead of, in the version that the person has read.",
+          "properties": {
+            "rule_id": {
+              "pattern": "^[A-Z][1-9][0-9]{0,3}$",
+              "title": "Rule Id",
+              "type": "string"
+            },
+            "version": {
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "rule_id",
+            "version"
+          ],
+          "title": "Replaces",
+          "type": "object"
+        },
         "RuleSummary": {
           "additionalProperties": false,
           "description": "One rule in a report, with the number of findings of each kind.",
@@ -784,9 +1051,38 @@
               "title": "Not Met",
               "type": "integer"
             },
+            "places": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Places"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "proposed": {
               "title": "Proposed",
               "type": "boolean"
+            },
+            "reasons": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Reasons",
+              "type": "array"
+            },
+            "replaces": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Replaces"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             },
             "rule_id": {
               "pattern": "^[A-Z][1-9][0-9]{0,3}$",
@@ -828,7 +1124,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "What a build does about each rule. It judges no build: that is Job.checks of the build.\n\nunreadable names rules and deviations of this data folder that could not be used.",
+      "description": "What a build does about each rule. It judges no build: that is Job.checks of the build.\n\nunreadable names rules and deviations of this data folder that could not be used. missing are\nplanned parts that the build does not have. No rule that is not met says little while places\nwere not measured: open_places names them with the reason.",
       "properties": {
         "build_job_id": {
           "format": "uuid",
@@ -850,6 +1146,38 @@
           "format": "uuid",
           "title": "Job Id",
           "type": "string"
+        },
+        "missing": {
+          "items": {
+            "$ref": "#/$defs/MissingPart"
+          },
+          "title": "Missing",
+          "type": "array"
+        },
+        "open_places": {
+          "items": {
+            "$ref": "#/$defs/OpenPlace"
+          },
+          "title": "Open Places",
+          "type": "array"
+        },
+        "parts": {
+          "items": {
+            "$ref": "#/$defs/PartRole"
+          },
+          "title": "Parts",
+          "type": "array"
+        },
+        "places": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Places"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "rules": {
           "items": {
@@ -1096,6 +1424,28 @@
           "title": "NoWayThrough",
           "type": "object"
         },
+        "Replaces": {
+          "additionalProperties": false,
+          "description": "The public rule that a rule counts instead of, in the version that the person has read.",
+          "properties": {
+            "rule_id": {
+              "pattern": "^[A-Z][1-9][0-9]{0,3}$",
+              "title": "Rule Id",
+              "type": "string"
+            },
+            "version": {
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "rule_id",
+            "version"
+          ],
+          "title": "Replaces",
+          "type": "object"
+        },
         "SeamWidth": {
           "additionalProperties": false,
           "properties": {
@@ -1167,7 +1517,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "All fields, as they should be afterwards.",
+      "description": "A field that the request leaves out stays as it is. Only an explicit null clears it.\n\nSo a client that does not know a field cannot end it by accident. With replaces null, the public\nrule counts again. The vehicle of a rule never changes.",
       "properties": {
         "check": {
           "anyOf": [
@@ -1285,6 +1635,17 @@
           "maxItems": 32,
           "title": "Parts",
           "type": "array"
+        },
+        "replaces": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Replaces"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "text": {
           "maxLength": 2000,
@@ -6805,6 +7166,28 @@
           "title": "NoWayThrough",
           "type": "object"
         },
+        "Replaces": {
+          "additionalProperties": false,
+          "description": "The public rule that a rule counts instead of, in the version that the person has read.",
+          "properties": {
+            "rule_id": {
+              "pattern": "^[A-Z][1-9][0-9]{0,3}$",
+              "title": "Rule Id",
+              "type": "string"
+            },
+            "version": {
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "rule_id",
+            "version"
+          ],
+          "title": "Replaces",
+          "type": "object"
+        },
         "SeamWidth": {
           "additionalProperties": false,
           "properties": {
@@ -6876,6 +7259,7 @@
         }
       },
       "additionalProperties": false,
+      "description": "With only_project, the rule is for the vehicle of that project alone.",
       "properties": {
         "check": {
           "anyOf": [
@@ -6979,6 +7363,19 @@
           "default": null,
           "title": "Limits Basis"
         },
+        "only_project": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Only Project"
+        },
         "parts": {
           "items": {
             "maxLength": 96,
@@ -6988,6 +7385,17 @@
           "maxItems": 32,
           "title": "Parts",
           "type": "array"
+        },
+        "replaces": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Replaces"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "text": {
           "maxLength": 2000,
@@ -7048,7 +7456,7 @@
     },
     "RevisionSummary": {
       "additionalProperties": false,
-      "description": "operation is the command that made this revision, or create_project for revision 0.\n\nA null operation or time was not recorded. Revisions made by older builds have no time.",
+      "description": "operation is the command that made this revision, or create_project for revision 0.\n\nA null operation or time was not recorded. Revisions made by older builds have no time.\nname is that of the outline, part, material, vehicle or checkpoint that the command set.",
       "properties": {
         "created_at": {
           "anyOf": [
@@ -7060,6 +7468,18 @@
             }
           ],
           "title": "Created At"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
         },
         "operation": {
           "anyOf": [
@@ -7638,6 +8058,66 @@
           "title": "NumberedFinding",
           "type": "object"
         },
+        "Places": {
+          "additionalProperties": false,
+          "description": "The planned places, such as the seams of the doors, by how far they were measured.\n\nWithout it \"0 not met\" reads as good, even if nobody could look at the places.",
+          "properties": {
+            "measured": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "title": "Measured",
+              "type": "array"
+            },
+            "not_measured": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "title": "Not Measured",
+              "type": "array"
+            },
+            "partly": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "title": "Partly",
+              "type": "array"
+            }
+          },
+          "title": "Places",
+          "type": "object"
+        },
+        "Replaces": {
+          "additionalProperties": false,
+          "description": "The public rule that a rule counts instead of, in the version that the person has read.",
+          "properties": {
+            "rule_id": {
+              "pattern": "^[A-Z][1-9][0-9]{0,3}$",
+              "title": "Rule Id",
+              "type": "string"
+            },
+            "version": {
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "rule_id",
+            "version"
+          ],
+          "title": "Replaces",
+          "type": "object"
+        },
         "RuleFinding": {
           "additionalProperties": false,
           "description": "Its own name, because the check of an assembly has a Finding too.",
@@ -7880,9 +8360,38 @@
               "title": "Not Met",
               "type": "integer"
             },
+            "places": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Places"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "proposed": {
               "title": "Proposed",
               "type": "boolean"
+            },
+            "reasons": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Reasons",
+              "type": "array"
+            },
+            "replaces": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Replaces"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             },
             "rule_id": {
               "pattern": "^[A-Z][1-9][0-9]{0,3}$",
@@ -10580,6 +11089,78 @@
     },
     "VehicleConcerns": {
       "$defs": {
+        "AddedConcern": {
+          "additionalProperties": false,
+          "description": "A concern from an AI client and not from the studio. Only a person can close it.\n\nconcern.id is made by the store and is a UUID, so no concern of the report has it.",
+          "properties": {
+            "added_at": {
+              "title": "Added At",
+              "type": "string"
+            },
+            "by": {
+              "const": "ai",
+              "title": "By",
+              "type": "string"
+            },
+            "closed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Closed At"
+            },
+            "concern": {
+              "$ref": "#/$defs/VehicleConcern"
+            },
+            "job_id": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Reason"
+            },
+            "state": {
+              "default": "open",
+              "enum": [
+                "open",
+                "closed"
+              ],
+              "title": "State",
+              "type": "string"
+            },
+            "version": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "job_id",
+            "by",
+            "added_at",
+            "concern"
+          ],
+          "title": "AddedConcern",
+          "type": "object"
+        },
         "ConcernPicture": {
           "additionalProperties": false,
           "description": "The drawing that a concern is about. box_px is left, top, right and bottom in it.",
@@ -10872,8 +11453,20 @@
         }
       },
       "additionalProperties": false,
-      "description": "The concerns of one vehicle build, high ones first. Empty until the build has succeeded.\n\nnot_listed counts the entries that are missing here: the report was shortened, or an entry\ncannot be read. The file report.json of the build has all of them.",
+      "description": "The concerns of one vehicle build, high ones first. Empty until the build has succeeded.\n\nnot_listed counts the entries that are missing here: the report was shortened, or an entry\ncannot be read. The file report.json of the build has all of them.\n\nadded holds those of AI clients, oldest first, also closed ones. They are no part of the report.",
       "properties": {
+        "added": {
+          "items": {
+            "$ref": "#/$defs/AddedConcern"
+          },
+          "title": "Added",
+          "type": "array"
+        },
+        "added_unreadable": {
+          "default": 0,
+          "title": "Added Unreadable",
+          "type": "integer"
+        },
         "concerns": {
           "items": {
             "$ref": "#/$defs/VehicleConcern"
