@@ -601,6 +601,8 @@ counts the sharp corners of the design, and `inward_bends` its rounded bends to 
 - **A flaw inside the round of an edge** is `uneven_round`, from 0.05 mm on: how far the round stands out or back against an even one, looked at
   every 2 mm or so on 6 ways from its middle. A scoop of 0.2 mm in a round of 2 mm reads 0.12 mm; one of 0.1 mm is not seen. Rounds of
   different sizes and an edge with a chamfer all along are no flaw. A sharp edge is not looked at in this way; there a scoop is a dent or kink.
+- **Where a round could not be read, the result says so.** `round_mm` is the usual radius (0 for a sharp edge) and `round_unread_mm` the length without a
+  reading; no `uneven_round` means nothing there. Next to a crease this is normal, about 8 mm for a round of 2 mm, more at a slant.
 - **Limits:** a wave on a tight curve that only weakens the bend, and never turns it round, is not a dent; if the other side has
   no such wave, the gap shows it. Only B's outline is checked for smoothness: swap the parts for the other side. A burr
   narrower than `step_mm` can be missed.

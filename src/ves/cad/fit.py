@@ -187,6 +187,10 @@ class LineMeasurement(Contract):
     gap is square to the wall of A. flush is how far the skin of A stands out over the skin of B,
     carried on across the gap; it is negative where A lies lower. dent is the deepest stretch where
     the outline bends the wrong way over less than 300 mm.
+
+    round_mm is the usual radius of the edge, 0 if it is sharp. round_unread_mm is the length along
+    which the shape of the round could not be read, so that nothing is known about it there. Both
+    are missing in reports from before this was measured, round_mm also if no place was clear.
     """
 
     length_mm: Length
@@ -201,6 +205,8 @@ class LineMeasurement(Contract):
     sharpest_kink: Place | None
     corners: Annotated[int, Field(ge=0)]
     inward_bends: Annotated[int, Field(ge=0)]
+    round_mm: Length | None = None
+    round_unread_mm: Length | None = None
     faults: list[LineFault]
 
 

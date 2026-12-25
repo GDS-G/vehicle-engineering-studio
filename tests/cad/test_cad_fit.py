@@ -799,7 +799,7 @@ def pair_with_a_crease(bend, angle, rounds=0.0, low=0.0):
     limits = {"gap_mm": 3, "gap_tolerance_mm": 0.5, "flush_tolerance_mm": 0.5}
     rule = SeamLine(faces_b=everything, depth_mm=5, **limits)
     none = {"overlap_mm3": 0, "overlap_bounds": None}
-    return fit_kernel.measure_line(faces, [body], [door], rule, none)
+    return fit_kernel._read_line(faces, [body], [door], rule, none)
 
 
 @pytest.mark.parametrize(
@@ -807,15 +807,46 @@ def pair_with_a_crease(bend, angle, rounds=0.0, low=0.0):
     [(4, 8, 2), (12, 15, 0), (25, 8, 0), (25, 20, 2), (12, 25, 2), (25, 60, 2), (12, 90, 2)],
 )
 def test_a_crease_at_any_angle_to_the_gap_is_no_flaw(bend, angle, rounds):
-    line = pair_with_a_crease(bend, angle, rounds)
+    line = pair_with_a_crease(bend, angle, rounds)["line"]
     assert line["faults"] == []
     assert line["flush_lowest"]["value"] == pytest.approx(0, abs=0.01)
     assert line["flush_highest"]["value"] == pytest.approx(0, abs=0.01)
 
 
+def test_a_round_that_cannot_be_read_is_reported():
+    """At a crease the rounds of its two sides meet, so nothing can be said there."""
+    read = pair_with_a_crease(12, 90, rounds=2)
+    assert read["line"]["round_mm"] == pytest.approx(2, abs=0.01)
+    assert [one["reason"] for one in read["unread_rounds"]] == ["crease", "crease"]
+    assert all(abs(one["at_mm"][0]) < 2 for one in read["unread_rounds"])
+    lengths = [one["length_mm"] for one in read["unread_rounds"]]
+    assert lengths == pytest.approx([8, 8], abs=2.1)
+    assert read["line"]["round_unread_mm"] == pytest.approx(sum(lengths))
+    LineMeasurement.model_validate(read["line"])
+    # A sharp edge has no round to read.
+    sharp = pair_with_a_crease(12, 90)
+    assert sharp["line"]["round_mm"] == sharp["line"]["round_unread_mm"] == 0
+    assert sharp["rounds"] == sharp["unread_rounds"] == []
+
+
+def test_a_round_without_a_wall_or_missing_for_a_stretch_is_unread():
+    from ves.cad.fit_kernel import _unread
+
+    places = [(i, 0, 0) for i in range(8)]
+    reasons = ["sharp", "", "", "no_wall", "no_wall", "no_wall", "", "sharp"]
+    found = _unread(reasons, [2.0] * 8, places)
+    assert [(one["reason"], one["points"], one["length_mm"]) for one in found] == [
+        ("no_wall", 3, 6),
+        ("sharp", 2, 4),
+    ]
+    assert found[0]["at_mm"] == (4, 0, 0)
+    assert _unread([""] * 8, [2.0] * 8, places) == []
+    assert _unread(["unclear"] * 8, [2.0] * 8, places)[0]["length_mm"] == 16
+
+
 @pytest.mark.parametrize("angle", [8, 20, 60])
 def test_a_low_door_with_a_slanted_crease_is_not_flush(angle):
-    line = pair_with_a_crease(12, angle, low=0.8)
+    line = pair_with_a_crease(12, angle, low=0.8)["line"]
     assert [fault["kind"] for fault in line["faults"]] == ["not_flush"]
     assert abs(line["flush_highest"]["value"]) == pytest.approx(0.8, abs=0.02)
 
