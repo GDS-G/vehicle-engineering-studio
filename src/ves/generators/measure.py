@@ -659,11 +659,14 @@ def _whole_edge(shapes: dict, part: str, line: dict, skin: dict) -> dict:
         inward_bends=line["inward_bends"],
     )
     try:
-        found = read_line([shapes[n] for n in line["others"]], [shapes[part]], rule)["line"]
+        found = read_line([shapes[n] for n in line["others"]], [shapes[part]], rule)
+        found, places = found["line"], found["places"]
     except CadError as error:
         return {"reason": f"The edge could not be measured: {error.message}"}
     lost = [f for f in found["faults"] if f["kind"] in NO_GAP]
+    each = [[*p["at_mm"], p["gap_mm"]] for p in places if p["gap_mm"] is not None]
     return {
+        **({"each": each} if line.get("each") else {}),
         "least": found["gap_smallest"],
         "largest": found["gap_largest"],
         "places": found["points"],

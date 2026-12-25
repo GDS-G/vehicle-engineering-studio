@@ -269,8 +269,13 @@ stay.
 
 - **S1, gap between parts:** its width and tolerance are planned, built and checked, from 1.5 to
   8 mm. Another width is not built; the usual 3 mm is used, and the report says so.
-- **Two neighbours with different gaps** share the mean of both. It fades into each part's own gap
-  over 60 mm, and is listed as an assumption with both names.
+- **Between two panels** the rule of the higher rank counts (`ves.buildrules.rules.seam_target`): one
+  for this vehicle, then one for all, then the public one. Two of the same rank give the mean, which
+  is listed as an assumption with both names. So 5 mm at the front doors alone means 5 mm all round
+  them, and 3 mm at the rear doors except toward the front doors.
+- **Where the width changes,** both gaps keep their width up to the end of the line that the panels
+  share. An edge that runs on there, such as the opening in the body above two doors, moves slowly
+  over 120 mm to each side. The part opposite steps back by the rest.
 - **Two rules that contradict each other** end the build before it starts (`rules_contradict`).
 
 The report has `rules_used` (rule, version, field, value and roles) and `rules_not_followed` (every
@@ -280,7 +285,10 @@ were **planned with**. Whether the finished part keeps to it is said by its chec
 
 **Known limit.** By chance, writing a large part to its file and reading it back can move its centre by
 a little more than the limit of 0.0001 mm. The part is then refused, and the report says by how much.
-One case is known: the invented hatchback with a gap of 5 mm at the front doors alone.
+
+Where a wide gap puts the edge of a panel on a fold of the skin, the edge lies on one side of the
+fold here and on the other there. In a side view it is still smooth, but rule S2 finds a dip. The
+invented hatchback with 5 mm at the front doors shows this at the top edge (2.6 mm).
 
 ### Smooth lines
 
