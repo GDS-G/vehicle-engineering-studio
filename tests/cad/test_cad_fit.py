@@ -1514,3 +1514,29 @@ def test_a_crease_across_the_gap_is_no_flaw_but_a_dent_beside_it_is():
     found = measure_line(skin, [body[0]], [scooped], rule, none)
     assert {fault["kind"] for fault in found["faults"]} == {"dent", "uneven_round", "kink"}
     assert found["deepest_dent"]["value"] == pytest.approx(0.3, abs=0.05)
+
+
+@pytest.mark.parametrize("low", [0, 0.3])
+def test_a_face_that_ends_in_a_point_at_the_line_is_read(low):
+    """At the nose of a hood a strip of skin, 218 mm long, narrowed to nothing at its ends."""
+    from build123d import Box, Pos, Rot
+
+    from ves.cad import fit_kernel
+
+    # The crease leaves the edge of the door at y = 0, by 1.5 degrees. The skin falls beyond it.
+    falling = Rot(0, 0, 1.5) * Rot(0, 5, 0) * Pos(0, 0, -200) * Box(900, 900, 400)
+    flat = Pos(0, 0, -200) * Box(900, 900, 400)
+    door = (Pos(-100, 100, -10) * Box(200, 200, 40)) & falling & flat
+    body = Pos(0, 0, -low) * ((Pos(103, 100, -10) * Box(200, 260, 40)) & falling)
+    skins = [face for face in door.faces() if face.normal_at().Z > 0.9]
+    assert len(skins) == 2
+    everything = {"minimum_mm": (-1e3,) * 3, "maximum_mm": (1e3,) * 3, "expected_count": 2}
+    limits = {"gap_mm": 3, "gap_tolerance_mm": 0.5, "flush_tolerance_mm": 0.5}
+    rule = SeamLine(faces_b=everything, depth_mm=0.4, step_mm=1, **limits)
+    none = {"overlap_mm3": 0, "overlap_bounds": None}
+    places = fit_kernel._read_line(skins, body.solids(), door.solids(), rule, none)["places"]
+    beside = [p for p in places if abs(p["at_mm"][0]) < 0.1 and 0.2 < p["at_mm"][1] < 150]
+    assert len(beside) > 120
+    assert {place["fault"] for place in beside} == {None}  # the first few were no_skin
+    assert all(place["flush_mm"] == pytest.approx(-low, abs=0.02) for place in beside)
+    assert all(abs(place["slope_degrees"]) < 0.2 for place in beside)
