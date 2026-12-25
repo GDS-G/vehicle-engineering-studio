@@ -48,6 +48,9 @@ LINE_EVEN_PARTS = (1, 0.7, 0.5, 0.35, 0.25, 0.17, 0.12, 0.08, 0.05)  # of the us
 LINE_STRIP_PLACES, LINE_STRIP_CHANGE = 32, 2.0  # degrees from which a crease lies between
 LINE_CHAMFER_DEGREES = 10.0  # by which it is worse than the skin behind it
 LINE_BELOW_MM = 1.0  # for a skin that bends between its edge and the place looked at
+LINE_LIKE_SKIN = 0.77  # what leans less than 40 degrees from the skin is no wall
+LINE_CHAMFER_MM = 2.0  # how wide a flat chamfer at an edge can be, which does not count
+LINE_SUNK_MM = 10.0  # how much deeper the edge of a skin that sinks is looked for
 LINE_JOIN_MM = 0.1  # between the ends of two edges of an outline, and the shortest edge
 LINE_STEP_MM, LINE_SAME_WAY = 3.0, 0.9998  # a step where a round crosses a crease
 LINE_LEAST_SHARE = 0.99  # of an outline must close, or it was not read
@@ -490,7 +493,9 @@ class _Skin:
             ways = np.array([kernel._xyz(one), kernel._xyz(other)])
             off = goal - kernel._xyz(there)
             square = ways @ ways.T
-            if np.linalg.det(square) <= 1e-12 * square[0, 0] * square[1, 1]:
+            long = square[0, 0], square[1, 1]
+            # At the pole of a sphere one way has no length, and the normal from both is noise.
+            if min(long) <= 1e-12 * max(long) or np.linalg.det(square) <= 1e-12 * long[0] * long[1]:
                 break
             step = np.linalg.solve(square, ways @ off)
             u, v = u + float(step[0]), v + float(step[1])
@@ -681,8 +686,16 @@ class _Line:
         if isinstance(wall, str):
             return {**found, "fault": wall}
         reach, normal, apart, other = wall
+        depth = self.depth
+        if other.dot(up) > LINE_LIKE_SKIN:
+            # Without an edge further down it is a wall that leans a lot, or a skin without an end.
+            edge = self.sunk_edge(at, up, out, reach, apart)
+            depth, apart, other = edge or (depth, apart, other)
         # A little deeper both walls must lean the same way, or this is still inside a round.
         deeper = self.walls(at - up * (self.depth + LINE_DEEPER_MM), out, up)
+        if depth > self.depth and not isinstance(deeper, str):
+            below = self.first_wall(at + out * reach - up * (depth + LINE_DEEPER_MM), out)
+            deeper = (*deeper[:2], *(below or (apart, other)))
         if not isinstance(deeper, str) and any(
             abs(before.get_angle(up) - after.get_angle(up)) > LINE_TURN_DEGREES
             for before, after in ((normal, deeper[1]), (other, deeper[3]))
@@ -690,7 +703,8 @@ class _Line:
             return {**found, "fault": "in_round"}
         found["gap"] = apart * -out.dot(other)
         # Past the edge of A, which a leaning wall moves on, by more than its round.
-        far = reach + apart + (1.2 + abs(other.dot(up) / other.dot(out))) * self.depth
+        past = depth if depth == self.depth else max(depth, LINE_CHAMFER_MM)
+        far = reach + apart + (1.2 + abs(other.dot(up) / other.dot(out))) * past
         way = self.across(at, up, out, far)
         if way is None:
             return {**found, "fault": "no_skin"}
@@ -711,7 +725,7 @@ class _Line:
         if abs(found["slope"]) > LINE_EVEN_DEGREES:
             # The skin of A can have a crease close behind its edge. The strip before it counts,
             # unless that is a chamfer.
-            strip = self.strip(at, up, way, reach + apart, far)
+            strip = self.strip(at, up, way, reach + apart, far, depth)
             if strip:
                 flush, slope = compare(*strip)
                 other = abs(slope - found["slope"]) > LINE_STRIP_CHANGE
@@ -720,19 +734,21 @@ class _Line:
         if narrow and abs(found["slope"]) > LINE_STRIP_CHANGE:
             # That was the round or a chamfer of the edge, or another skin.
             return {**{key: found[key] for key in ("at", "gap")}, "fault": "no_skin"}
-        if not self.is_skin(there, up, way, far - reach - apart):
+        if not self.is_skin(there, up, way, far - reach - apart, depth):
             # Where the gap widens aside, a slanted way can end in it, above a floor or the frame.
             return {**{key: found[key] for key in ("at", "gap")}, "fault": "no_skin"}
         return found
 
-    def is_skin(self, there: tuple[float, Vector], up: Vector, way: Vector, beyond: float) -> bool:
+    def is_skin(
+        self, there: tuple[float, Vector], up: Vector, way: Vector, beyond: float, depth: float
+    ) -> bool:
         """Whether a height and normal of A, so far beyond its wall, are those of its skin.
 
-        The wall was found at `depth`, so the skin carried back to it must end above that place.
+        The wall was found at this depth, so the skin carried back to it must end above that place.
         """
         height, normal = there
         back = height - beyond * math.tan(math.radians(_rise(normal, up, way)))
-        return back > -self.depth - LINE_BELOW_MM
+        return back > -depth - LINE_BELOW_MM
 
     def even_skin(self, at: Vector, up: Vector, way: Vector, far: float) -> tuple | None:
         """The parabola through the edge along which B's skin comes to it: bend and slope.
@@ -756,7 +772,7 @@ class _Line:
                 return bend, slope
         return None
 
-    def strip(self, at: Vector, up: Vector, way: Vector, start: float, far: float):
+    def strip(self, at: Vector, up: Vector, way: Vector, start: float, far: float, depth: float):
         """The skin of A next to its edge, where the round of that ends: height and normal
         there, and how far that is from the edge of B. start is where the wall of A stands."""
         rises, step = [], (far - start) / LINE_STRIP_PLACES
@@ -766,9 +782,9 @@ class _Line:
             if there:
                 rises.append((_rise(there[1], up, way), there, aside))
         # A round of the edge turns by more than this from place to place.
-        turn = math.degrees(step / (1.2 * self.depth))
+        turn = math.degrees(step / (1.2 * depth))
         for (rise, *_), (after, there, aside) in itertools.pairwise(rises):
-            if abs(after - rise) < turn and self.is_skin(there, up, way, aside - start):
+            if abs(after - rise) < turn and self.is_skin(there, up, way, aside - start, depth):
                 return there, aside
         return None
 
@@ -809,11 +825,27 @@ class _Line:
         if own is None:
             return "no_wall"
         reach, wall = own
-        hits = self.a.hits(at + out * reach, out, LINE_REACH_MM)
-        others = [hit for hit in hits if hit[1].dot(out) < -LINE_FACING]
-        if not others:
-            return "no_neighbour"
-        return reach, wall, *others[0]
+        other = self.first_wall(at + out * reach, out)
+        return (reach, wall, *other) if other else "no_neighbour"
+
+    def first_wall(self, at: Vector, out: Vector) -> tuple[float, Vector] | None:
+        """How far A begins from here, and its normal there."""
+        hits = self.a.hits(at, out, LINE_REACH_MM)
+        return next((hit for hit in hits if hit[1].dot(out) < -LINE_FACING), None)
+
+    def sunk_edge(
+        self, at: Vector, up: Vector, out: Vector, reach: float, before: float
+    ) -> tuple[float, float, Vector] | None:
+        """The edge of A where its skin sinks towards the gap: depth, way from B, and normal.
+
+        At `depth` the line then meets that skin, `before` mm from B, and not the wall below it.
+        """
+        for step in range(1, round(LINE_SUNK_MM / LINE_DEEPER_MM) + 1):
+            depth = self.depth + step * LINE_DEEPER_MM
+            wall = self.first_wall(at + out * reach - up * depth, out)
+            if wall and wall[0] < before and wall[1].dot(up) <= LINE_LIKE_SKIN:
+                return depth, *wall
+        return None
 
     def own_wall(self, at: Vector, out: Vector, up: Vector) -> tuple[float, Vector] | None:
         back = LINE_BACK_MM + 2 * self.depth  # a wall can lean far under the skin
