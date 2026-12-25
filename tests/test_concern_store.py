@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi.testclient import TestClient
 from mcp.server.fastmcp.exceptions import ToolError
+from pydantic import ValidationError
 
 import ves.concern_store
 from ves.api import create_app
@@ -145,3 +146,9 @@ def test_an_ai_client_adds_and_only_the_window_closes(store):
         assert client.post(url, json=close | {"idempotency_key": "x"}).status_code == 409
         (entry,) = client.get(f"/v1/jobs/{job}/concerns").json()["added"]
     assert (entry["state"], entry["version"]) == ("closed", 2)
+
+
+@pytest.mark.parametrize("field", ["title", "part", "unclear", "assumed", "settle"])
+def test_a_concern_needs_words(field):
+    with pytest.raises(ValidationError):
+        concern(**{field: " \n"})

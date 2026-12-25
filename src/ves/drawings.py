@@ -359,17 +359,26 @@ class DrawingService:
             data = b"".join(file)
         finally:
             file.close()
-        with self.projects._connect() as db:  # Without a record there is no picture.
-            record_activity(db, "drawing_read", "ai", str(project_id), digest, len(data))
+        self._record_picture("drawing_read", project_id, digest, len(data))
         return data, drawing.media_type
 
     def _must_be_shared(self, project_id: UUID):
         with self.projects._connect() as db:
-            self._head(db, str(project_id))
-            if not self._ai_may_see(db, str(project_id)):
-                message = "The person has not shared the drawings of this project with AI clients."
-                message += " Only they can do that, in the studio window"
-                raise DomainError("drawings_not_shared", message, 403)
+            self._check_shared(db, str(project_id))
+
+    def _check_shared(self, db, project: str):
+        self._head(db, project)
+        if not self._ai_may_see(db, project):
+            message = "The person has not shared the drawings of this project with AI clients."
+            message += " Only they can do that, in the studio window"
+            raise DomainError("drawings_not_shared", message, 403)
+
+    def _record_picture(self, action: str, project_id: UUID, subject: str, size: int):
+        """Without a record there is no picture. Nor if the person ended the sharing meanwhile."""
+        with self.projects._connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            self._check_shared(db, str(project_id))
+            record_activity(db, action, "ai", str(project_id), subject, size)
 
     def show_build(self, jobs: JobService, job_id: UUID, view: str, about: str = "") -> bytes:
         """A PNG picture of a built vehicle for an AI client. It shows what the drawings show."""
@@ -393,9 +402,7 @@ class DrawingService:
             raise DomainError("cad_missing", "Pictures need the CAD packages", 503) from error
         except pictures.Unreadable as error:
             raise DomainError("no_picture", f"The model cannot be drawn: {error}", 409) from error
-        with self.projects._connect() as db:  # Without a record there is no picture.
-            project = str(job.project_id)
-            record_activity(db, "build_picture_read", "ai", project, str(job_id), len(data))
+        self._record_picture("build_picture_read", job.project_id, str(job_id), len(data))
         return data
 
     # --- Places ----------------------------------------------------------------------------------

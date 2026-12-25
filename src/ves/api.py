@@ -25,6 +25,7 @@ from ves.concern_store import ConcernStore
 from ves.contracts import (
     MAX_REQUEST_BYTES,
     AcceptDeviation,
+    ActivateRule,
     ActivityList,
     AddedConcern,
     BuildRules,
@@ -359,7 +360,7 @@ def create_app(
         return rules.change("person", rule_id, request)
 
     @app.post("/v1/build-rules/{rule_id}/confirm", response_model=Rule)
-    def confirm_build_rule(rule_id: RuleId, request: ConfirmRule):
+    def confirm_build_rule(rule_id: RuleId, request: ActivateRule):
         return rules.confirm(rule_id, request)
 
     @app.post("/v1/build-rules/{rule_id}/withdraw", response_model=Rule)

@@ -607,7 +607,11 @@ class ProposeRule(RuleFields):
 
 
 class ChangeRule(RuleFields):
-    """All fields, as they should be afterwards. The vehicle of a rule stays as it is."""
+    """A field that the request leaves out stays as it is. Only an explicit null clears it.
+
+    So a client that does not know a field cannot end it by accident. With replaces null, the public
+    rule counts again. The vehicle of a rule never changes.
+    """
 
     expected_version: SeenVersion
     idempotency_key: RequestKey
@@ -616,6 +620,15 @@ class ChangeRule(RuleFields):
 class ConfirmRule(Contract):
     expected_version: SeenVersion
     idempotency_key: RequestKey
+
+
+class ActivateRule(ConfirmRule):
+    """replaces and vehicle are those of the rule. They say that the person has seen that it counts
+    instead of a public rule, or for one vehicle only. A rule with one that is not named here is
+    not confirmed."""
+
+    replaces: Replaces | None = Field(default=None, exclude_if=lambda value: value is None)
+    vehicle: Slug | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ReplaceRule(ConfirmRule):
@@ -803,15 +816,15 @@ class VehicleConcern(Contract):
         return self
 
 
-ConcernText = Annotated[str, Field(min_length=1, max_length=1000)]
+ConcernText = Annotated[str, Field(min_length=1, max_length=1000, pattern=r"\S")]
 
 
 class AddConcern(Contract):
     """What an AI client noticed in a finished build. The fields are those of VehicleConcern."""
 
     kind: Literal["unclear", "design"]
-    title: Annotated[str, Field(min_length=1, max_length=200)]
-    part: Annotated[str, Field(min_length=1, max_length=128)] | None = None
+    title: Annotated[str, Field(min_length=1, max_length=200, pattern=r"\S")]
+    part: Annotated[str, Field(min_length=1, max_length=128, pattern=r"\S")] | None = None
     unclear: ConcernText | None = None
     assumed: ConcernText | None = None
     settle: ConcernText | None = None
@@ -963,6 +976,7 @@ def contract_schema() -> dict:
                 Rule,
                 ProposeRule,
                 ChangeRule,
+                ActivateRule,
                 ConfirmRule,
                 ReplaceRule,
                 BuildRules,

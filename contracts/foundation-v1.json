@@ -63,6 +63,78 @@
       "title": "AcceptDeviation",
       "type": "object"
     },
+    "ActivateRule": {
+      "$defs": {
+        "Replaces": {
+          "additionalProperties": false,
+          "description": "The public rule that a rule counts instead of, in the version that the person has read.",
+          "properties": {
+            "rule_id": {
+              "pattern": "^[A-Z][1-9][0-9]{0,3}$",
+              "title": "Rule Id",
+              "type": "string"
+            },
+            "version": {
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "rule_id",
+            "version"
+          ],
+          "title": "Replaces",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "description": "replaces and vehicle are those of the rule. They say that the person has seen that it counts\ninstead of a public rule, or for one vehicle only. A rule with one that is not named here is\nnot confirmed.",
+      "properties": {
+        "expected_version": {
+          "minimum": 1,
+          "title": "Expected Version",
+          "type": "integer"
+        },
+        "idempotency_key": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Idempotency Key",
+          "type": "string"
+        },
+        "replaces": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Replaces"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "vehicle": {
+          "anyOf": [
+            {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vehicle"
+        }
+      },
+      "required": [
+        "expected_version",
+        "idempotency_key"
+      ],
+      "title": "ActivateRule",
+      "type": "object"
+    },
     "ActivityList": {
       "$defs": {
         "Activity": {
@@ -1445,7 +1517,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "All fields, as they should be afterwards. The vehicle of a rule stays as it is.",
+      "description": "A field that the request leaves out stays as it is. Only an explicit null clears it.\n\nSo a client that does not know a field cannot end it by accident. With replaces null, the public\nrule counts again. The vehicle of a rule never changes.",
       "properties": {
         "check": {
           "anyOf": [
