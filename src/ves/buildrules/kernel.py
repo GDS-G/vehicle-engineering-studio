@@ -557,37 +557,124 @@ def unknown_faults(seen: dict) -> list[dict]:
 
 @_of_places
 def seam_width(parts: Parts, check: dict, place: dict) -> list[dict]:
+    """The gap along the whole edge, each stretch against what counts beside the part there."""
     seen = seam_line(parts, place)
     if "reason" in seen:
         return [{"status": "not_checked", "reason": seen["reason"]}]
     line, found = seen["line"], []
     gaps = [(p["gap_mm"], tuple(p["at_mm"]), p["length_mm"]) for p in seen["places"]]
-    for name, way in (("gap_smallest", -1), ("gap_largest", 1)):
-        if line[name] is None:
-            continue
-        worst, limit = line[name], check["gap_mm"] + way * check["tolerance_mm"]
-        common = {"unit": "mm", "limit": limit, "worse": "higher" if way > 0 else "lower"}
-        common["spacing_mm"] = line["spacing_mm"]
-        if way * (worst["value"] - limit) <= 0:
-            found.append(common | worst | {"status": "met"})
-            continue
-        wrong = stretches([g[0] is not None and way * (g[0] - limit) > 0 for g in gaps])
-        faults = [stretch(gaps, run, way) for run in wrong]
-        # The worst place was also searched between the measured ones. It belongs to its stretch.
-        near = sorted(range(len(gaps)), key=lambda i: math.dist(gaps[i][1], worst["at_mm"]))[:2]
-        own = next((n for i in near for n, run in enumerate(wrong) if i in run), None)
-        if own is None:
-            at = worst["at_mm"]
-            faults.append(worst | {"middle_mm": at, "length_mm": line["spacing_mm"]})
+    groups: list[tuple[dict, list[str]]] = []  # What counts, and beside which parts.
+    for name in place["parts"][1:]:
+        target = place.get("targets", {}).get(name, check)
+        same = next((names for known, names in groups if known == target), None)
+        if same is None:
+            groups.append((target, [name]))
         else:
-            faults[own] |= worst
-        faults.sort(key=lambda f: -way * f["value"])
-        found += [common | f | {"status": "not_met"} for f in faults]
+            same.append(name)
+    if len(groups) == 1:
+        beside = [{0}] * len(gaps)
+    else:
+        beside = lies_beside(parts, place, gaps, [names for _, names in groups])
+    for number, (target, names) in enumerate(groups):
+        own = [g if b == {number} else (None, *g[1:]) for g, b in zip(gaps, beside, strict=True)]
+        if all(g[0] is None for g in own):
+            continue
+        about = {} if len(groups) == 1 else {"parts": [place["parts"][0], *names]}
+        if "words" in target:
+            about["reason"] = f"What counts here is {target['words']}"
+        for way, name in ((-1, "gap_smallest"), (1, "gap_largest")):
+            worst = line[name] if len(groups) == 1 else worst_of(own, gaps, line[name], way)
+            found += [about | f for f in too_far(own, worst, way, target, line["spacing_mm"])]
+    unclear = []
+    for (gap, at, length), numbers in zip(gaps, beside, strict=True):
+        able = [groups[n][0] for n in numbers]
+        if len(able) > 1 and not all(abs(gap - t["gap_mm"]) <= t["tolerance_mm"] for t in able):
+            unclear.append((at, length))
+    for way, name in ((-1, "gap_smallest"), (1, "gap_largest")):
+        # The kernel also looked between the places. Between two groups one of them has to fit.
+        if len(groups) == 1 or line[name] is None:
+            continue
+        value, at = line[name]["value"], line[name]["at_mm"]
+        if any(g[0] is not None and way * (value - g[0]) <= SAME_GAP for g in gaps):
+            continue  # That is a measured place, which was judged above.
+        near = sorted(range(len(gaps)), key=lambda i: math.dist(gaps[i][1], at))[:2]
+        able = [groups[n][0] for n in set().union(*(beside[i] for i in near))]
+        if len(able) > 1 and not any(
+            way * (value - t["gap_mm"]) <= t["tolerance_mm"] for t in able
+        ):
+            unclear.append((at, line["spacing_mm"]))
+    if unclear:
+        reason = (
+            f"Along {sum(u[1] for u in unclear):.0f} mm it is not clear which part lies beside "
+        )
+        reason += "the edge, and so which width counts"
+        found.append({"status": "not_checked", "reason": reason, "at_mm": unclear[0][0]})
     for fault in line["faults"]:
         if why := NOT_MEASURED.get(fault["kind"]):
             reason = f"At {fault['count']} of {line['points']} places {why}"
             found.append({"status": "not_checked", "reason": reason, "at_mm": fault["at_mm"]})
     return found + unknown_faults(seen)
+
+
+SAME_GAP = 1e-6  # mm. The same line meets the same wall.
+
+
+def lies_beside(parts: Parts, place: dict, gaps: list, groups: list[list[str]]) -> list[set[int]]:
+    """For each place on the edge, which of these groups of parts can be the one beside it.
+
+    The edge is measured again with each group alone. Where that gives the same gap, the wall
+    belongs to it. Where none does, or where it could not be measured, every group stays possible.
+    """
+    found: list[set[int]] = [set() for _ in gaps]
+    for number, names in enumerate(groups):
+        alone = seam_line(
+            parts,
+            place
+            | {"name": f"{place['name']}|{'|'.join(names)}", "parts": [place["parts"][0], *names]},
+        )
+        again = alone.get("places", [])
+        fits = [tuple(p["at_mm"]) for p in again] == [g[1] for g in gaps]
+        for i, (gap, *_) in enumerate(gaps):
+            if gap is None:
+                continue
+            other = again[i]["gap_mm"] if fits else gap
+            if other is not None and abs(other - gap) <= SAME_GAP:
+                found[i].add(number)
+    whole = set(range(len(groups)))
+    return [b or (whole if g[0] is not None else b) for b, g in zip(found, gaps, strict=True)]
+
+
+def worst_of(own: list[tuple], gaps: list[tuple], searched: dict | None, way: int) -> dict:
+    """The worst gap of some places of an edge. `searched` is that of the whole edge, for which
+    the kernel also looked between the places. It counts for them if both places beside it do."""
+    value, at, _ = max((g for g in own if g[0] is not None), key=lambda g: way * g[0])
+    if searched is not None and way * (searched["value"] - value) > 0:
+        near = sorted(range(len(gaps)), key=lambda i: math.dist(gaps[i][1], searched["at_mm"]))[:2]
+        if all(own[i][0] is not None for i in near):
+            return searched
+    return {"value": value, "at_mm": at}
+
+
+def too_far(gaps: list[tuple], worst: dict | None, way: int, target: dict, spacing: float):
+    """The worst gap to one side, or each stretch on which it is too narrow (-1) or wide (1)."""
+    if worst is None:
+        return []
+    limit = target["gap_mm"] + way * target["tolerance_mm"]
+    common = {"unit": "mm", "limit": limit, "worse": "higher" if way > 0 else "lower"}
+    common["spacing_mm"] = spacing
+    if way * (worst["value"] - limit) <= 0:
+        return [common | worst | {"status": "met"}]
+    wrong = stretches([g[0] is not None and way * (g[0] - limit) > 0 for g in gaps])
+    faults = [stretch(gaps, run, way) for run in wrong]
+    # The worst place was also searched between the measured ones. It belongs to its stretch.
+    near = sorted(range(len(gaps)), key=lambda i: math.dist(gaps[i][1], worst["at_mm"]))[:2]
+    own = next((n for i in near for n, run in enumerate(wrong) if i in run), None)
+    if own is None:
+        faults.append(worst | {"middle_mm": worst["at_mm"], "length_mm": spacing})
+    else:
+        faults[own] |= worst
+    faults.sort(key=lambda f: -way * f["value"])
+    return [common | f | {"status": "not_met"} for f in faults]
 
 
 @_of_places

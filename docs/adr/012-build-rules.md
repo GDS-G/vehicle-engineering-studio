@@ -151,6 +151,11 @@ rule counts for a part, for the check and for the build: a rule for this vehicle
 then the public one, and on each level one with `parts` first. It never chooses between two confirmed rules of the same level
 and the same parts; confirming the second is refused. The new rule has the same kind of check, so none is switched off. Checks that
 look at several parts together (S5, B6, B7) are replaced for all parts only, or the pairs between two groups would be left out.
+One gap between two parts has one width. `seam_target` gives it to the build and to the check from the rules that count for the
+two parts: the one with the higher rank, in the order above. Two of the same rank give the mean, with the smaller tolerance,
+and the report names both. S1 measures each stretch of an edge against the width that counts beside the part that lies there.
+The edge is measured once more with each group of parts alone to tell which one that is. Where it stays unclear and not
+every width that could count is kept, the edge is `not_checked`.
 A public rule that is replaced for everything in a build has no result; the other one says what it replaces. After a withdrawal it
 counts again. An accepted deviation is a fault that a person lets pass and no value to build to.
 
