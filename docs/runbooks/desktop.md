@@ -311,7 +311,8 @@ top, each with its reason. It can name only the parts that the report of the bui
 **Noted by an AI** lists what an AI client added to a build. It stands apart from what the studio found, and the studio did
 not check it. Only you can **Close** a note, with a reason if you like. Closed notes stay in a list below.
 
-If the build says which rules it followed, they are named too. **Rules that this build did not follow** gives the reason for each.
+The build also names the rules that it followed. **Rules that this build did not follow** gives each reason once, with its rules.
+If the build does not say this, or if something cannot be read, the window says so.
 
 ### Check the build rules
 
