@@ -1211,6 +1211,17 @@ def test_a_flat_hollow_is_as_deep_as_its_bottom(bottom):
     assert [dent["kind"] for dent in read_all(plate, door)["dents"]] == ["dent"]
 
 
+@pytest.mark.parametrize("piece, within", [(20, 14), (70, 10), (95, 8)])
+def test_how_much_a_bend_turns_within_300_mm_is_told(piece, within):
+    """Seven kinks of 2 degrees are one bend, however gentle. The rear edge of a hood is no bend."""
+    line = pieces((-4 * piece, 0), [-7 + 2 * k for k in range(8)], piece)
+    ends = [(-460, line[0][1]), *line, (460, line[-1][1])]
+    (bend,) = [d for d in read_all(*plate_with_upper_line(ends))["dents"] if d["value"] > 0.01]
+    assert bend["kind"] == "inward_bend"
+    assert bend["turn_degrees"] == pytest.approx(14, abs=0.1)
+    assert bend["turn_within_300_degrees"] == pytest.approx(within, abs=0.5)
+
+
 def test_a_stated_bend_beside_long_straight_sides_is_no_dent():
     bend = [(-200, 60), (-20, 60), (0, 40), (0, 0), (200, 0)]
     line = line_of(*plate_with_upper_line(bend), corners=7, inward_bends=1, step_mm=20)
