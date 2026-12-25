@@ -326,7 +326,8 @@ The rules themselves are on the start page, under **Build rules**. You can add y
 for all projects. A rule of yours is not measured by the studio: reports list it for a person to look at. Rules that an AI proposes
 stand on top until you confirm or reject them. If a rule is new or changes while you read the list, press **I have read it**
 before you can decide. The buttons also rest for a moment when the list moves, so that a double click cannot decide twice.
-The public rules can only be read here.
+A proposal can replace a public rule, for example for the doors only. The list shows both texts. Once you confirm it, it
+counts for all vehicles, and if you withdraw it, the old rule applies again. The public rules can only be read here.
 
 ## Start a job
 

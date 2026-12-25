@@ -141,6 +141,42 @@ test('a click cannot decide about a text that arrives with it', async ({ page })
   await expect(box.locator('summary')).toContainText('3 to decide');
 });
 
+test('a proposal that replaces a public rule shows both, and the person reads the newest one first', async ({ page }) => {
+  // The service has no such rules yet, so this one answers in the agreed form.
+  const base = { check: null, check_text: null, unchecked: 'A person looks', limits_basis: null, decided_by: 'team', replaced_by: null };
+  const old = { ...base, rule_id: 'S1', version: 2, state: 'active', text: 'Seams are 3.2 mm.', parts: [] };
+  const next = { ...base, rule_id: 'L9', version: 1, state: 'proposed', text: 'Door gaps are 4 mm.', parts: ['front-door'], replaces: { rule_id: 'S1', version: 1 } };
+  const sent: Record<string, unknown>[] = [];
+  await page.route('**/v1/build-rules', (r) => r.fulfill({ json: { rules: [{ rule: old, local: false }, { rule: next, local: true }], unreadable: [] } }));
+  await page.route('**/v1/build-rules/L9', (r) => {
+    sent.push(JSON.parse(r.request().postData()!));
+    Object.assign(next, { version: next.version + 1, replaces: sent.at(-1)!.replaces });
+    return r.fulfill({ json: next });
+  });
+  let refuse = true;
+  await page.route('**/v1/build-rules/L9/*', (r) => {
+    if (refuse) return r.fulfill({ status: 409, json: { error: { code: 'stale_version', message: 'Rule L4 already replaces S1 for front-door' } } });
+    Object.assign(next, { version: next.version + 1, state: 'active' });
+    return r.fulfill({ json: next });
+  });
+  const box = await rules(page);
+  const row = box.getByRole('listitem').filter({ hasText: 'Door gaps' });
+  await expect(row).toContainText('Replaces rule S1 for front-door. Rule S1 says: Seams are 3.2 mm.');
+  await expect(row).toContainText('Once confirmed, it applies to all vehicles from now on. If you withdraw it later, rule S1 applies again.');
+  await expect(row.getByRole('button', { name: 'Confirm rule L9' })).toHaveCount(0);
+  await row.getByRole('button', { name: 'I have read rule S1' }).click();
+  await row.getByRole('button', { name: 'Confirm rule L9' }).click();
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ text: 'Door gaps are 4 mm.', parts: ['front-door'], expected_version: 1, replaces: { rule_id: 'S1', version: 2 } });
+  await expect(box.getByRole('alert')).toContainText('Rule L4 already replaces S1 for front-door.');
+  refuse = false;
+  await row.getByRole('button', { name: 'Confirm rule L9' }).click();
+  await expect(box.getByRole('status')).toHaveText('Rule L9 applies from now on.');
+  await expect(box.getByRole('listitem').filter({ hasText: 'Seams are 3.2 mm.' }).first()).toContainText('Rule L9 counts instead for front-door.');
+  await row.getByRole('button', { name: 'Withdraw rule L9' }).click();
+  await expect(row).toContainText('Rule S1 applies again.');
+});
+
 /**
  * Stores a finished build of invented boxes, and what a check found in it. A real one takes several minutes.
  * With `again` it stores only a second check of that build, which knows what was accepted.

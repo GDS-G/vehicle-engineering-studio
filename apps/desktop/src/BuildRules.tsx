@@ -50,6 +50,9 @@ export function useRest(): [boolean, () => void] {
   return [resting, rest];
 }
 const REST_MS = 700; // Longer than a double click.
+/** The public rule that a rule takes the place of, for its own parts, and the version of it that was read. */
+const replacesOf = (rule: Rule) => (rule as Rule & { replaces?: { rule_id: string; version: number } | null }).replaces ?? null;
+const forParts = (rule: Rule) => (rule.parts?.length ? `for ${rule.parts.join(', ')}` : 'for all parts');
 const versions = ({ rules }: Rules) => Object.fromEntries(rules.map(({ rule }) => [rule.rule_id, rule.version]));
 
 export function BuildRules() {
@@ -101,7 +104,7 @@ export function BuildRules() {
   }, [load]);
 
   /** Returns whether it was saved. */
-  async function send(what: unknown, act: (key: string) => Promise<Rule>, done: (rule: Rule) => string): Promise<boolean> {
+  async function send(what: unknown, act: (key: string) => Promise<Rule>, done: (rule: Rule) => string, replacing = false): Promise<boolean> {
     const content = JSON.stringify(what);
     const key = keys.current.get(content) ?? crypto.randomUUID();
     keys.current.set(content, key);
@@ -120,7 +123,9 @@ export function BuildRules() {
         status === 0
           ? `No answer arrived. ${message} Try the same again. It cannot be saved twice.`
           : code === 'stale_version'
-            ? 'This rule has changed meanwhile. Read it again, then decide.'
+            ? replacing // More than one thing can be out of date, and the service says which.
+              ? `Nothing was saved. ${message.replace(/\.?$/, '.')} Read the rules again, then decide.`
+              : 'This rule has changed meanwhile. Read it again, then decide.'
             : `Nothing was saved. ${message}`;
     }
     await load();
@@ -129,13 +134,25 @@ export function BuildRules() {
     setSending(false);
     return !wrong;
   }
-  const settle = async ({ rule_id, version = 1 }: Rule, how: 'confirm' | 'withdraw', done: string) => {
-    if (await send([rule_id, how, version], (key) => api.settleRule(rule_id, how, version, key), () => done)) setAsked(null);
+  const settle = async (rule: Rule, how: 'confirm' | 'withdraw', done: string) => {
+    const { rule_id, version = 1 } = rule;
+    if (await send([rule_id, how, version], (key) => api.settleRule(rule_id, how, version, key), () => done, replacesOf(rule) !== null)) setAsked(null);
+  };
+  /** Records which version of the old rule the person has read. The proposal stays one until they confirm it. */
+  const haveReadOld = (rule: Rule, old: Rule) => {
+    const { rule_id, version = 1 } = rule;
+    const fields = { ...changeable(rule), replaces: { rule_id: old.rule_id, version: old.version ?? 1 } };
+    return send(
+      [rule_id, version, fields.replaces],
+      (idempotency_key) => api.changeRule(rule_id, { ...fields, expected_version: version, idempotency_key }),
+      () => `You have read rule ${old.rule_id}, version ${old.version}. Now you can decide about rule ${rule_id}.`,
+      true,
+    );
   };
   async function save(next: Written) {
     const old = edited;
     if (!old) return;
-    const fields = { check: null, ...next, parts: old === 'new' ? [] : old.parts };
+    const fields = { check: null, ...next, parts: old === 'new' ? [] : old.parts, ...(old !== 'new' && replacesOf(old) && { replaces: replacesOf(old) }) };
     const saved = await (old === 'new'
       ? send(['new', fields], (idempotency_key) => api.addRule({ ...fields, idempotency_key }), (rule) => `Added rule ${rule.rule_id}.`)
       : send(
@@ -152,6 +169,10 @@ export function BuildRules() {
     const proposed = rule.state === 'proposed';
     const changing = edited !== null && edited !== 'new' && edited.rule_id === rule.rule_id;
     const unread = local && read[rule.rule_id] !== rule.version;
+    const replaces = replacesOf(rule);
+    const old = replaces && list.rules.find((each) => each.rule.rule_id === replaces.rule_id)?.rule;
+    const outdated = proposed && replaces !== null && old?.version !== replaces.version;
+    const by = list.rules.filter((each) => each.rule.state === 'active' && replacesOf(each.rule)?.rule_id === rule.rule_id);
     const haveRead = () => setRead((now) => ({ ...now, [rule.rule_id]: rule.version }));
     return (
       <li key={rule.rule_id}>
@@ -164,6 +185,16 @@ export function BuildRules() {
             {rule.limits_basis === 'proposed' && ' The limits are only proposed.'}
             {rule.parts && rule.parts.length > 0 && ` For: ${rule.parts.join(', ')}.`}
           </span>
+          {by.map(({ rule: next }) => (
+            <span key={next.rule_id}>
+              Rule {next.rule_id} counts instead {forParts(next)}.
+            </span>
+          ))}
+          {replaces && (
+            <span className="replaces">
+              Replaces rule {replaces.rule_id} {forParts(rule)}. {old ? `Rule ${replaces.rule_id} says: ${old.text}` : `Rule ${replaces.rule_id} is no longer in the list.`}
+            </span>
+          )}
           <span className="muted">
             {rule.decided_by === 'owner' ? 'Decided by the owner' : 'Decided by the team'}
             {local && `, kept on this computer, version ${rule.version}${recorded_at ? `, ${when(recorded_at)}` : ''}`}.
@@ -171,7 +202,7 @@ export function BuildRules() {
         </div>
         {local && !changing && !unread ? (
           <span className="actions">
-            {proposed && (
+            {proposed && !outdated && (
               <button className="primary" disabled={busy} onClick={() => void settle(rule, 'confirm', `Rule ${rule.rule_id} applies from now on.`)}>
                 Confirm<span className="sr"> rule {rule.rule_id}</span>
               </button>
@@ -186,6 +217,20 @@ export function BuildRules() {
           </span>
         ) : (
           <span />
+        )}
+        {proposed && !changing && !unread && (
+          <p className="hint consequence">
+            Once confirmed, it applies to all vehicles from now on.
+            {replaces && ` If you withdraw it later, rule ${replaces.rule_id} applies again.`}
+          </p>
+        )}
+        {outdated && !changing && !unread && old && (
+          <div className="notice" role="group" aria-label={`Rule ${old.rule_id} has changed`}>
+            <p className="warn">Rule {old.rule_id} has changed since this was proposed. Read what it says now before you decide.</p>
+            <button disabled={busy} onClick={() => void haveReadOld(rule, old)}>
+              I have read rule {old.rule_id}
+            </button>
+          </div>
         )}
         {unread && !changing && (
           <div className="notice" role="group" aria-label={`Rule ${rule.rule_id} is new`}>
@@ -213,7 +258,7 @@ export function BuildRules() {
         {asked?.rule_id === rule.rule_id && asked.version === rule.version && !unread && (
           <div className="notice" role="group" aria-label={`${proposed ? 'Reject' : 'Withdraw'} rule ${rule.rule_id}`}>
             <p className="warn">
-              {proposed ? `Reject rule ${rule.rule_id}? It leaves this list and is not checked.` : `Withdraw rule ${rule.rule_id}? It is no longer checked or shown. Old reports keep it.`}
+              {proposed ? `Reject rule ${rule.rule_id}? It leaves this list and is not checked.` : `Withdraw rule ${rule.rule_id}? It is no longer checked or shown. Old reports keep it.${replaces ? ` Rule ${replaces.rule_id} applies again.` : ''}`}
             </p>
             <button disabled={busy} onClick={() => void settle(asked, 'withdraw', `Rule ${rule.rule_id} is no longer in the list.`)}>
               {proposed ? 'Reject it' : 'Withdraw it'}
@@ -270,6 +315,10 @@ export function BuildRules() {
     </details>
   );
 }
+
+/** What a change of a rule may carry. */
+const changeable = ({ text, check_text, decided_by, check, unchecked, limits_basis, parts }: Rule) =>
+  ({ text, check_text, decided_by, check, unchecked, limits_basis, parts });
 
 type Written = Pick<Rule, 'text' | 'check_text' | 'decided_by' | 'check' | 'unchecked' | 'limits_basis'>;
 
