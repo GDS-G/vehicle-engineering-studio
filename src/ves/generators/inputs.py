@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 
 from pydantic import Field
 
 from ves.assembly import Contract, Finite, Slug
 from ves.generators.blueprint import PlacedBlueprint
+
+if TYPE_CHECKING:
+    from ves.generators.ruled import Rules
 
 # Whose problem a changed value is: the generator cannot build it, or the blueprint's values
 # cannot all be true.
@@ -46,6 +49,12 @@ class MissingInput(Exception):
         self.step, self.missing = step, list(missing)
 
 
+class GeneratorError(RuntimeError):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code, self.message = code, message
+
+
 class Inputs:
     """Reads one blueprint for one part and records each assumption and skipped step once."""
 
@@ -54,6 +63,7 @@ class Inputs:
             raise TypeError("Generators work in the project frame; use placed(blueprint)")
         self.blueprint = blueprint
         self.used: dict[str, float] = {}
+        self.rules: Rules | None = None  # The build rules that are active.
         self.relief: dict[str, tuple[float, float, float]] = {}  # Of the built skin.
         self._assumed: dict[str, Assumption] = {}
         self._changed: dict[str, Changed] = {}

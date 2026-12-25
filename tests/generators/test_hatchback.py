@@ -159,7 +159,8 @@ def test_gap_is_judged_along_the_whole_edge_as_in_the_build_rule(car):
     least, largest = gaps({p: line | {"places_measured": 600, "lost": lost} for p in lines})
     assert (least["result"], largest["result"]) == ("fail", "not_measured")
     assert largest["reason"] == (
-        "At 300 of 900 places no other part lies beside the edge, first at x 1, y 2, z 3"
+        "At 300 of 900 places no other part lies beside the edge, first at x 1, y 2, z 3. "
+        "This is a known limit of the builder, not a fault of the design"
     )
     # An edge that could not be read is not good, even if the places in between are.
     unread = {p: {"reason": "3 faces lean too far"} for p in made.panels}
@@ -189,16 +190,16 @@ def test_parts_are_measured_without_a_body(car):
 # leaning skin, with what is measured there. The report calls each a failure. The square cut has
 # to empty this list; a value that gets better or worse has to change it too.
 KNOWN = {
-    "hood: gap to its neighbours, least": 2.2,
     **{
-        f"{door}-door-{side}: gap to its neighbours, {what}": value
+        f"{door}-door-{side}: thickness of its sheet, {what}": value
         for side in ("left", "right")
-        for door, what, value in (
-            ("front", "least of the places that could be measured", 2.4),
-            ("front", "largest of the places that could be measured", 3.6),
-            ("front", "largest in a corner of the places that could be measured", 4.2),
-            ("rear", "least", 2.1),
-        )
+        for door, both in (("front", (0.86, 1.12)), ("rear", (0.89, 1.12)))
+        for what, value in zip(("least", "largest"), both, strict=True)
+    },
+    **{
+        f"front-door-{side}: gap to its neighbours, {what}": value
+        for side in ("left", "right")
+        for what, value in (("least", 2.38), ("largest", 3.63))
     },
 }
 
@@ -210,13 +211,17 @@ def test_whole_car_follows_its_drawings(tmp_path, car):
     assert [p["name"] for p in report["parts"] if not p["built"]] == []
     checks = {c["check"]: c for c in report["details"]["checks"]}
     failed = {n: c["measured"] for n, c in checks.items() if c["result"] == "fail"}
-    assert failed == pytest.approx(KNOWN, abs=0.15)
+    assert failed == pytest.approx(KNOWN, abs=0.03)
     lines = {n: c for n, c in checks.items() if "distance to the" in n}
     assert {c["result"] for c in lines.values()} == {"pass"} and len(lines) >= 12
     hood = checks["body: distance to the section-hood outline, largest"]
     assert hood["places_measured"] > 0.6 * hood["places"]
     # What the check could not read is said, and keeps the car from being called good.
     assert all(c["reason"] for c in checks.values() if c["result"] == "not_measured")
+    # Every door is read along its whole edge, also where the skin leans more than 45 degrees.
+    gaps = [c for n, c in checks.items() if "gap to its" in n]
+    assert len(gaps) == 10 and all(c["places_measured"] > 0.9 * c["places"] for c in gaps)
+    assert min(c["places"] for c in gaps) > 1800
     assert report["result"] == "fail"
     for check in report["checks"]:
         if check["result"] == "fail":

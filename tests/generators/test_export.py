@@ -124,7 +124,7 @@ def test_gap_without_a_neighbour_at_some_places_is_not_good(sides):
     from build123d import Box, Pos
 
     from ves.generators import build, measure
-    from ves.generators.body_shape import PANEL_GAP_MM
+    from ves.generators.body_shape import PANEL_GAP_MM, Gap
 
     wide = 2 * PANEL_GAP_MM
     body = Box(1600, 1600, 20) - Box(600 + wide, 400 + wide, 40)
@@ -134,9 +134,86 @@ def test_gap_without_a_neighbour_at_some_places_is_not_good(sides):
     shapes = {"hood": Box(600, 400, 20).solids()[0], "body": body}
     line = {"facing": [0, 0, 1], "depth_mm": 10.0, "corners": 4, "inward_bends": 0}
     line |= {"others": ["body"]}
-    found = measure._whole_edge(shapes, "hood", line, {"leaning": 0, "faces": 1})
-    checks = build._whole_gap("hood", found)
+    found = measure._whole_edge(
+        shapes, "hood", line, {"leaning": 0, "faces": 1, "within_degrees": 45.0}
+    )
+    checks = build._whole_gap("hood", found, Gap())
     assert [round(c["measured"], 2) for c in checks] == [3.0, 3.0]
     assert {c["result"] for c in checks} == {"not_measured" if sides else "pass"}
     if sides:
         assert "places no other part lies beside the edge" in checks[0]["reason"]
+
+
+@pytest.mark.cad
+def test_skin_that_leans_far_is_told_from_the_edges_of_its_sheet():
+    """The upper part of a door leans more than 45 degrees, and its edges look outward too."""
+    from build123d import Plane, Polyline, Vector, extrude, make_face
+
+    from ves.generators import measure
+
+    skin = [(0, 0), (0, 600), (-300, 800), (-420, 830)]  # Upright, then 56 and 76 degrees.
+    # One millimetre behind it.
+    inner = [(-420.243, 829.03), (-300.41, 799.072), (-1, 599.465), (-1, 0)]
+    section = make_face(Plane.XZ * Polyline(*skin, *inner, close=True))
+    sheet = extrude(section, 900).solids()[0]
+    found = measure._skin_faces(sheet, [1, 0, 0])
+    assert (found["faces"], found["leaning"]) == (3, 0) and 76 < found["within_degrees"] < 90
+    sheet_found = found["sheet"]
+    assert sheet_found["least"]["value"] == pytest.approx(1.0, abs=0.01)
+    assert sheet_found["places"] == sheet_found["places_measured"] > 3
+    turned = [f for f in sheet.faces() if f.normal_at().get_angle(Vector(1, 0, 0)) < 90]
+    chosen = [
+        f for f in turned if f.normal_at().get_angle(Vector(1, 0, 0)) <= found["within_degrees"]
+    ]
+    assert all(f.area > 1e5 for f in chosen) and len(chosen) == 3
+
+
+@pytest.mark.cad
+def test_sheet_that_was_moved_one_way_is_thin_where_it_leans():
+    """The inner side is the outer one moved straight in, as the inner side of a door is."""
+    from build123d import Plane, Polyline, extrude, make_face
+
+    from ves.generators import build, measure
+
+    skin = [(0, 0), (0, 600), (-346.4, 800)]  # Upright, then 60 degrees.
+    inner = [(x - 1, z) for x, z in reversed(skin)]
+    sheet = extrude(make_face(Plane.XZ * Polyline(*skin, *inner, close=True)), 900).solids()[0]
+    found = measure._skin_faces(sheet, [1, 0, 0])
+    assert (found["faces"], found["leaning"]) == (2, 0)
+    check, _ = build._sheet_checks({"front-door-left": found})
+    assert check["result"] == "fail" and check["measured"] == pytest.approx(0.5, abs=0.01)
+    assert check["at"][2] > 600
+
+
+@pytest.mark.cad
+def test_sheet_that_is_too_thick_is_not_passed_over():
+    from build123d import Box, Pos
+
+    from ves.generators import build, measure
+
+    def checked(sheet):
+        return build._sheet_checks({"hood": measure._skin_faces(sheet, [0, 0, 1])})
+
+    # Two millimetres everywhere: no face is told as the skin of a sheet, and both checks say so.
+    whole = checked(Box(400, 400, 2).solids()[0])
+    assert [c["result"] for c in whole] == ["not_measured"] * 2 and all(c["reason"] for c in whole)
+    # A thicker strip below a good sheet is measured.
+    strip = (Box(400, 400, 1) + Pos(150, 0, -1) * Box(60, 400, 2)).solids()[0]
+    least, largest = checked(strip)
+    assert least["result"] == "pass" and least["places"] == least["places_measured"]
+    assert (largest["result"], largest["measured"]) == ("fail", pytest.approx(2.5, abs=0.01))
+
+
+@pytest.mark.cad
+def test_place_without_an_inner_side_is_counted():
+    """Deeper than any sheet, so that nothing is found behind the skin there."""
+    from build123d import Box, Pos
+
+    from ves.generators import build, measure
+
+    sheet = (Box(400, 400, 1) + Pos(150, 0, -10) * Box(60, 400, 20)).solids()[0]
+    found = measure._skin_faces(sheet, [0, 0, 1])["sheet"]
+    assert 0 < found["places_measured"] < found["places"]
+    assert {c["result"] for c in build._sheet_checks({"hood": {"sheet": found}})} == {
+        "not_measured"
+    }

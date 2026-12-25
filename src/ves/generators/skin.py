@@ -8,7 +8,7 @@ from pathlib import Path
 
 from ves.generators.measure import run_worker, work
 
-STEP_MM = 3.0  # To each side of a place, for the slope.
+STEP_MM = 1.0  # To each side of a place, for the slope.
 AROUND = ((0.0, 0.0), (STEP_MM, 0.0), (-STEP_MM, 0.0), (0.0, STEP_MM), (0.0, -STEP_MM))
 FAR_MM = 1e5
 
