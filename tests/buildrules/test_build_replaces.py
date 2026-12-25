@@ -184,3 +184,48 @@ def test_a_check_of_pairs_is_replaced_as_a_whole(tmp_path):
         found = {r.rule_id: r.status for r in report.results}
         assert "S5" not in found and len({"L1", "L2"} & set(found)) == 1
     assert found["L2"] == "not_met"
+
+
+@pytest.mark.cad
+@pytest.mark.skipif(
+    importlib.util.find_spec("build123d") is None, reason="Optional CAD extra absent"
+)
+def test_a_place_that_was_left_out_lets_no_rule_pass(tmp_path):
+    from test_build_checks import subject
+    from test_build_lines import SEAM, lid_in_plate
+
+    from ves.buildrules.check import check_build
+    from ves.buildrules.subject import Subject
+
+    made = lid_in_plate()
+    whole = subject(
+        tmp_path, {"lid": ("hood", made["lid"]), "plate": ("body", made["plate"])}, [SEAM]
+    )
+
+    def said(book=None, **change):
+        one = {"kind": "seam", "name": "other", "reason": "its line has a hole"} | change
+        gone = Subject(**(whole.model_dump() | {"left_out": [one]}))
+        found = check_build(gone, tmp_path, book).results
+        return {r.rule_id: r for r in found if r.rule_id in ("S1", "S2", "L1", "B7")}
+
+    assert {r.status for r in check_build(whole, tmp_path).results if r.rule_id == "S1"} == {"met"}
+    for change in ({"parts": ["lid", "plate"]}, {}):
+        found = said(**change)
+        assert (found["S1"].status, found["S2"].status) == ("not_checked", "not_checked")
+        assert sorted((f.place, f.status) for f in found["S1"].findings)[-1] == (
+            "other",
+            "not_checked",
+        )
+        assert any(f.status == "met" and f.place == "lid" for f in found["S1"].findings)
+        assert any("its line has a hole" in (f.reason or "") for f in found["S1"].findings)
+    only = said(kind="pillar")["B7"]
+    assert "its line has a hole" in only.findings[0].reason
+    door = {k: v for k, v in DOOR.items() if k != "replaces"} | {"parts": ["hood"]}
+    book, _ = books.add_rule(Book(), "person", **door)
+    of_body = said(book, parts=["plate"])  # Not a seam of the hood, so L1 is not about it.
+    assert "other" not in {f.place for f in of_body["L1"].findings}
+    assert of_body["S1"].status == "not_checked"
+    with pytest.raises(ValueError, match="its own name"):
+        said(name="lid")
+    with pytest.raises(ValueError, match="unknown part"):
+        said(parts=["nobody"])

@@ -127,6 +127,8 @@ def valid_solid(parts: Parts, names: list[str], check: dict, places) -> list[dic
                 if len(bad) > MOST_SHOWN:
                     why = f"{why}; {MOST_SHOWN} of them are shown"
                 spots = bad[:MOST_SHOWN]
+                if len(bad) > MOST_SHOWN:  # Without a place, so it is not accepted with them.
+                    spots.append(None)
         elif not all(shell.wrapped.Closed() for shell in solids[0].shells()):
             why = "The solid is not closed"
         elif solids[0].volume <= 0:

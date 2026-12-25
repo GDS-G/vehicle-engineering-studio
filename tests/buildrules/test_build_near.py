@@ -297,6 +297,7 @@ def test_each_bad_face_has_its_place_and_the_order_stays(monkeypatch):
     for count, shown in ((3, 3), (25, 20)):
         monkeypatch.setattr("ves.buildrules.kernel.bad_faces", lambda _, n=count: spots[:n])
         found = valid_solid(parts(a=box), ["a"], {}, [])
-        assert [f["at_mm"] for f in found] == spots[:shown]
+        rest = [None] if count > shown else []  # The others need an answer of their own.
+        assert [f["at_mm"] for f in found] == spots[:shown] + rest
         assert all(f"{count} of its 6 faces are wrong" in f["reason"] for f in found)
         assert ("are shown" in found[0]["reason"]) == (count > shown)

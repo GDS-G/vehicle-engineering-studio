@@ -34,7 +34,8 @@ A check is a kind from a fixed list with numbers. A rule can never bring code, a
 A build is described by a `Subject`: its parts with role, STEP or BREP file and digest, and its named places. Every part
 lies where it belongs in the vehicle. A place says where to look, such as an outline in one view, with its source. The vehicle
 generator can fill in places from the blueprint. A part that was planned and is not in the build stands in `missing` with
-the reason. S6 is then `not_met`, and what needs the part is `not_checked`, so a car without a body passes nothing. For parts that were made in another way a person or an AI states them.
+the reason. S6 is then `not_met`, and what needs the part is `not_checked`, so a car without a body passes nothing. A place that the build could not state stands in
+`left_out` with the reason, and each rule that looks at such places is `not_checked` there. For parts that were made in another way a person or an AI states them.
 Without its place a rule is `not_checked`. Places are never guessed.
 
 | Rule | Kind | Measured | Needs |

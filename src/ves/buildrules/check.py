@@ -21,7 +21,7 @@ from ves.generators.measure import run_worker
 from .book import ONE_PART, Book, accepted, present
 from .report import CheckedPart, Finding, RuleReport, make_report
 from .rules import Contradiction, Rule, counting, takes_place
-from .subject import Subject
+from .subject import LeftOut, Subject
 
 TIMEOUT_S = 1800.0
 # Which kind of place a check looks at. Those that are not here look at whole parts.
@@ -92,12 +92,13 @@ def check_build(
             continue
         kind = PLACES.get(rule.check.kind)
         names = {p.name for p in planned if not rule.parts or p.role in rule.parts}
-        places = [p for p in subject.places if p.kind == kind]
+        places = [p for p in (*subject.places, *subject.left_out) if p.kind == kind]
         if rule.check.kind in ONE_PART:
             # The first part of a place is the one it is about, such as the door in its opening.
-            places = [p for p in places if p.parts[0] in names]
+            # One that was left out without its part can belong to every rule.
+            places = [p for p in places if not p.parts or p.parts[0] in names]
             own = {n for n in names if role_of[n] in left}
-            still = [p for p in places if p.parts[0] in own]
+            still = [p for p in places if not p.parts or p.parts[0] in own]
             if (places and not still) or (not kind and names and not own):
                 rules.remove(rule)  # Others count for everything that there is.
                 continue
@@ -108,6 +109,11 @@ def check_build(
                 reason += f" of: {', '.join(rule.parts)}"
             findings[rule.rule_id] = [Finding(status="not_checked", reason=reason)]
             continue
+        if gone := [p for p in places if isinstance(p, LeftOut)]:
+            findings[rule.rule_id] = [_unseen(p) for p in gone]
+            places = [p for p in places if p not in gone]
+            if not places:
+                continue
         asked.append(
             {
                 "rule_id": rule.rule_id,
@@ -133,7 +139,7 @@ def check_build(
                 if log is not None and (written := Path(name) / "rules.log").exists():
                     shutil.copyfile(written, log)
         for rule_id, found in made["findings"].items():
-            findings[rule_id] = shortened(read(found))
+            findings[rule_id] = shortened(findings.get(rule_id, []) + read(found))
     progress("Done", 2, 2)
     parts = [CheckedPart(name=p.name, role=p.role, sha256=p.sha256) for p in subject.parts]
     return make_report(
@@ -144,6 +150,11 @@ def check_build(
         accepted(book, subject.vehicle),
         subject.missing,
     )
+
+
+def _unseen(place: LeftOut) -> Finding:
+    reason = f"The build could not say where this is: {place.reason}"
+    return Finding(status="not_checked", place=place.name, parts=place.parts, reason=reason)
 
 
 def _replaced(rules: list[Rule], rule: Rule, role: str, vehicle: str) -> bool:
