@@ -2228,6 +2228,10 @@ def test_exact_borders_leave_a_seam_and_good_edges_alone():
         BRep_Builder().UpdateEdge(edge.wrapped, 0.001)
     (again,) = kernel._with_exact_borders([with_a_border_beside_its_edge(body, 0.004)])
     assert kernel.compare(before, kernel.measure(again))["centroid_mm"] < 1e-7
+    # A good solid beside a spoiled one stays as it is.
+    clean = solids(box())[0]
+    pair = kernel._with_exact_borders([with_a_border_beside_its_edge(body, 0.004), clean])
+    assert kernel.compare(before, kernel.measure(pair[0])) and pair[1] is clean
     # Nothing to draw anew: the first answer counts.
     assert kernel._with_exact_borders(solids(box())) is None
 

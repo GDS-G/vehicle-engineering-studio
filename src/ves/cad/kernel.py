@@ -3354,14 +3354,14 @@ def _kernel_version() -> str:
 
 
 def _with_exact_borders(solids: list[Solid]) -> list[Solid] | None:
-    """Copies whose faces end exactly at their edges, or None if that is not possible.
+    """Copies whose faces end exactly at their edges, or None if that changes nothing or fails.
 
     An edge has a curve in space and one on each of its two faces. After cuts and unions the ones
     on the faces can lie some 0.001 mm beside it, within the tolerance of the edge. Volume and
     centre are summed up to there. The STEP reader draws them anew, exactly, and so reads another
     volume. Here they are drawn anew too; no surface and no curve in space changes.
     """
-    found = []
+    found, changed = [], False
     for solid in solids:
         copy = Solid(TopoDS.Solid(BRepBuilderAPI_Copy(solid.wrapped).Shape()))
         coarse = max(BRep_Tool.Tolerance_s(edge.wrapped) for edge in copy.edges())
@@ -3380,10 +3380,11 @@ def _with_exact_borders(solids: list[Solid]) -> list[Solid] | None:
         for edge in drawn:
             ShapeFix_Edge().FixSameParameter(edge, EXACT_EDGE_MM)
         coarser = any(BRep_Tool.Tolerance_s(edge) > coarse * 1.001 for edge in drawn)
-        if not drawn or coarser or not copy.is_valid:
+        if coarser or not copy.is_valid:
             return None
-        found.append(copy)
-    return found
+        found.append(copy if drawn else solid)
+        changed = changed or bool(drawn)
+    return found if changed else None
 
 
 def build(recipe: Recipe, output: Path) -> dict:
