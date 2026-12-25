@@ -1,0 +1,46 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "Reading the gap along a panel edge is 2.5 to 4 times as fast, with the same results. The normal at a hit comes from the place the ray knows, a ray is tried only on faces whose boxes it crosses, and what is known about a place on an edge is kept.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad/test_cad_fit.py tests/buildrules (Linux)",
+      "evidence": "338 passed on the head of PR 273 with this change"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Every value of six readings of the traced hatchback before and after (front door, rear door, hood; at 0.4 and 5 mm depth)",
+      "evidence": "No value differs by more than 1e-9. 49 to 11 s, 55 to 14 s, 86 to 34 s at 0.4 mm depth."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "uv run pytest (whole suite), Windows, and a whole vehicle build",
+      "evidence": "Suite left to CI; VES_Vehicle_Generator offered to test it on a whole car"
+    }
+  ],
+  "risks": [
+    "The times are from one machine; other panels were not timed."
+  ],
+  "next_action": "VES_Vehicle_Generator: whole car. VES_Foundation_Review: review. VES_CAD_Kernel: K273-3, finished locally.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "70003319-0e79-4b71-b5f0-895b1f7a295c",
+  "timestamp_utc": "2026-12-25T19:08:07.494473+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "19d94ac820afacff357d7d30129f066f1241619b",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
