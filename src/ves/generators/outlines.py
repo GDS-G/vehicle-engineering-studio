@@ -518,8 +518,13 @@ class Traced:
         return self.scale * self._levels[z](x)
 
     def reached(self, arches: list[tuple[Flat, float]]) -> float:
-        """Largest half width of the loft where no wheel arch cuts it away."""
-        xs = [self.tail + 20 * i for i in range(1, int((self.nose - self.tail) / 20))]
+        """Largest half width of the loft where no wheel arch cuts it away.
+
+        Read at the stations of the loft, where the built body has the planned width. Between
+        two of them a curve through the widths can rise higher than the built skin does, and a
+        body made to reach the written width there came out narrower.
+        """
+        xs = [x for x in self.xs if self.tail < x < self.nose]
         zs = [self.low + 10 * i for i in range(1, int((self.high - self.low) / 10))]
         widest = max(self.plan(x) for x in xs)
         xs = [x for x in xs if self.plan(x) > 0.99 * widest]
