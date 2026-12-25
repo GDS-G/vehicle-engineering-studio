@@ -6,7 +6,7 @@ import pytest
 
 from ves.buildrules import book as books
 from ves.buildrules.book import Book, RuleError, StaleRule, present
-from ves.buildrules.rules import Replaces, Rule, counting, public_rules
+from ves.buildrules.rules import Contradiction, Replaces, Rule, counting, public_rules
 
 S1 = next(r for r in public_rules() if r.rule_id == "S1")
 WIDTH = {"kind": "seam_width", "gap_mm": 4, "tolerance_mm": 0.5}
@@ -20,8 +20,8 @@ DOOR = {
 }
 
 
-def gap(book, role):
-    return counting(present(book), "S1", role).check.gap_mm
+def gap(book, role, vehicle="test-car"):
+    return counting(present(book), "S1", role, vehicle).check.gap_mm
 
 
 def test_the_confirmed_value_counts_for_its_parts_only():
@@ -36,6 +36,29 @@ def test_the_confirmed_value_counts_for_its_parts_only():
     assert gap(book, "front-door") == 5
     book, _ = books.withdraw_rule(book, "person", "L2")
     assert (gap(book, "front-door"), gap(book, "hood")) == (3, 3)
+
+
+def test_a_rule_for_one_vehicle_goes_before_the_others():
+    book, _ = books.add_rule(Book(), "person", **DOOR)
+    own = DOOR | {"parts": [], "check": WIDTH | {"gap_mm": 6}, "vehicle": "test-car"}
+    book, _ = books.add_rule(book, "person", **own)
+    assert [gap(book, "front-door", car) for car in ("test-car", "other")] == [6, 4]
+    assert [gap(book, "hood", car) for car in ("test-car", "other")] == [6, 3]
+    door = own | {"parts": ["front-door"], "check": WIDTH | {"gap_mm": 7}}
+    book, _ = books.add_rule(book, "person", **door)
+    assert (gap(book, "front-door"), gap(book, "hood")) == (7, 6)
+    with pytest.raises(StaleRule, match="L3 replaces S1"):
+        books.add_rule(book, "person", **door)
+    book, _ = books.add_rule(book, "person", **(door | {"vehicle": "other"}))
+    with pytest.raises(RuleError, match="no other confirmed rule L2"):
+        books.replace_rule(book, "person", "L1", "L2")
+
+
+def test_a_contradiction_is_said_and_never_decided():
+    rules = [*public_rules(), *(Rule(**DOOR, rule_id=f"L{n}") for n in (1, 2))]
+    with pytest.raises(Contradiction, match="L1 and L2 both replace S1"):
+        counting(rules, "S1", "front-door", None)
+    assert counting(rules, "S1", "hood", None).rule_id == "S1"
 
 
 def test_a_replacement_never_switches_a_check_off():
@@ -87,7 +110,7 @@ def test_each_seam_is_measured_against_the_rule_that_counts(tmp_path):
 
     from ves.buildrules.check import check_build
 
-    def seams(rules, roles=("front-door", "hood")):
+    def seams(rules, roles=("front-door", "hood"), start=None):
         """Two panels, each with a gap of 4 mm; the second lies a metre further along X."""
         shapes, places = {}, []
         for i, role in enumerate(roles):
@@ -99,7 +122,7 @@ def test_each_seam_is_measured_against_the_rule_that_counts(tmp_path):
                 skin[end] = (SKIN[end][0] + 1000 * i, *SKIN[end][1:])
             change = {"name": f"seam{i}", "parts": [f"p{i}", f"around{i}"], "skin": skin}
             places.append(type(SEAM)(**(SEAM.model_dump() | change)))
-        book = Book()
+        book = start or Book()
         for rule in rules:
             book, _ = books.add_rule(book, "person", **rule)
         report = check_build(subject(tmp_path, shapes, places), tmp_path, book)
@@ -128,3 +151,36 @@ def test_each_seam_is_measured_against_the_rule_that_counts(tmp_path):
     }
     beside = {k: v for k, v in DOOR.items() if k != "replaces"}
     assert seams([beside])[0] == {"S1": ("not_met", both), "L1": ("met", {"seam0"})}
+    car = everywhere | {"vehicle": "test-car", "check": WIDTH | {"gap_mm": 2}}
+    assert seams([DOOR, car])[0] == {"L2": ("not_met", both)}
+    assert seams([car | {"vehicle": "other"}])[0] == {"S1": ("not_met", both)}
+    two = Book(rules=[Rule(**DOOR, rule_id=f"L{n}") for n in (1, 2)])
+    said, found = seams([], start=two)
+    assert {status for status, _ in said.values()} == {"not_checked"} and len(said) == 3
+    assert "both replace S1" in found["L1"].findings[0].reason
+
+
+@pytest.mark.cad
+@pytest.mark.skipif(
+    importlib.util.find_spec("build123d") is None, reason="Optional CAD extra absent"
+)
+def test_a_check_of_pairs_is_replaced_as_a_whole(tmp_path):
+    from test_build_checks import box, subject
+
+    from ves.buildrules.check import check_build
+
+    shapes = {
+        "a": ("body", box((0, 100), (0, 100), (0, 100))),
+        "b": ("frame", box((95, 200), (0, 10), (0, 10))),  # They share 500 mm3.
+    }
+    version = next(r.version for r in public_rules() if r.rule_id == "S5")
+    book = Book()
+    for noise, vehicle in ((1000, None), (100, "test-car")):
+        check = {"kind": "no_shared_volume", "noise_mm3": noise}
+        change = {"parts": [], "check": check, "vehicle": vehicle}
+        change["replaces"] = {"rule_id": "S5", "version": version}
+        book, _ = books.add_rule(book, "person", **(DOOR | change))
+        report = check_build(subject(tmp_path, shapes), tmp_path, book)
+        found = {r.rule_id: r.status for r in report.results}
+        assert "S5" not in found and len({"L1", "L2"} & set(found)) == 1
+    assert found["L2"] == "not_met"

@@ -20,7 +20,7 @@ from ves.generators.measure import run_worker
 
 from .book import ONE_PART, Book, accepted, present
 from .report import CheckedPart, Finding, RuleReport, make_report
-from .rules import Rule, counting, takes_place
+from .rules import Contradiction, Rule, counting, takes_place
 from .subject import Subject
 
 TIMEOUT_S = 1800.0
@@ -56,7 +56,7 @@ def check_build(
     is written even if the process fails.
     """
     book, folder = book or Book(), Path(folder)
-    rules = present(book)
+    rules = [r for r in present(book) if r.vehicle in (None, subject.vehicle)]
     progress("Reading the parts", 0, 2)
     wrong, files = {}, {}
     for part in subject.parts:
@@ -75,11 +75,19 @@ def check_build(
     planned = [*subject.parts, *subject.missing]
     role_of = {p.name: p.role for p in planned}
     # One that is replaced for all parts has no result. The rule that counts instead names it.
-    every = rules
-    rules = [r for r in every if not any(takes_place(o, r) and not o.parts for o in every)]
+    every, rules = rules, []
     findings: dict[str, list[Finding]] = {}
     asked = []
-    for rule in list(rules):
+    for rule in every:
+        try:
+            if not rule.parts and _replaced(every, rule, "", subject.vehicle):
+                continue
+            left = {p.role for p in planned if not _replaced(every, rule, p.role, subject.vehicle)}
+        except Contradiction as error:
+            rules.append(rule)
+            findings[rule.rule_id] = [Finding(status="not_checked", reason=str(error))]
+            continue
+        rules.append(rule)
         if rule.check is None or rule.check.kind not in READY:
             continue
         kind = PLACES.get(rule.check.kind)
@@ -88,12 +96,12 @@ def check_build(
         if rule.check.kind in ONE_PART:
             # The first part of a place is the one it is about, such as the door in its opening.
             places = [p for p in places if p.parts[0] in names]
-            left = {n for n in names if not _replaced(every, rule, role_of[n])}
-            still = [p for p in places if p.parts[0] in left]
-            if (places and not still) or (not kind and names and not left):
+            own = {n for n in names if role_of[n] in left}
+            still = [p for p in places if p.parts[0] in own]
+            if (places and not still) or (not kind and names and not own):
                 rules.remove(rule)  # Others count for everything that there is.
                 continue
-            names, places = left, still
+            names, places = own, still
         if kind and not places:
             reason = f"The build states no {kind}"
             if rule.parts:
@@ -138,13 +146,13 @@ def check_build(
     )
 
 
-def _replaced(rules: list[Rule], rule: Rule, role: str) -> bool:
+def _replaced(rules: list[Rule], rule: Rule, role: str, vehicle: str) -> bool:
     """Whether another rule counts instead of this one for a part with this role."""
     asked = rule.replaces.rule_id if rule.replaces else rule.rule_id
     public = next((r for r in rules if r.rule_id == asked), None)
     if public is None or not (rule is public or takes_place(rule, public)):
         return False
-    return counting(rules, asked, role).rule_id != rule.rule_id
+    return counting(rules, asked, role, vehicle).rule_id != rule.rule_id
 
 
 def read(found: list[dict]) -> list[Finding]:

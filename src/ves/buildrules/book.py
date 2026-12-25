@@ -145,7 +145,9 @@ def _can_replace(book: Book, rule: Rule) -> None:
     if rule.state != "active":
         return
     for other in present(book):
-        if other.rule_id == rule.rule_id or not takes_place(other, public):
+        if other.rule_id == rule.rule_id or other.vehicle != rule.vehicle:
+            continue
+        if not takes_place(other, public):
             continue
         if set(other.parts) & set(rule.parts) or not (other.parts or rule.parts):
             raise StaleRule(f"{other.rule_id} replaces {public.rule_id} for the same parts already")
@@ -203,7 +205,8 @@ def replace_rule(book: Book, by: Who, rule_id: str, replaced_by: str) -> tuple[B
     old = _local(book, rule_id)
     if by != "person":
         raise RuleError("Only a person can replace a rule")
-    active = {r.rule_id for r in present(book) if r.state == "active"}
+    fits = (None, old.vehicle)  # One for a single vehicle cannot end a rule for all.
+    active = {r.rule_id for r in present(book) if r.state == "active" and r.vehicle in fits}
     if replaced_by == rule_id or replaced_by not in active:
         raise RuleError(f"There is no other confirmed rule {replaced_by}")
     change = {"state": "replaced", "replaced_by": replaced_by, "version": old.version + 1}
@@ -227,6 +230,8 @@ def accept(book: Book, by: Who, **fields) -> tuple[Book, Deviation]:
     rule = next((r for r in present(book) if r.rule_id == deviation.rule_id), None)
     if rule is None or rule.version != deviation.rule_version:
         raise RuleError(f"There is no rule {deviation.rule_id} in version {deviation.rule_version}")
+    if rule.vehicle not in (None, deviation.vehicle):
+        raise RuleError(f"{rule.rule_id} is for another vehicle")
     if any(d.deviation_id == deviation.deviation_id for d in book.deviations):
         raise RuleError("This deviation is there already")
     return _with_deviation(book, deviation), deviation
