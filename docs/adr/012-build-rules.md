@@ -104,7 +104,7 @@ metal; a part of any other role is `not_checked`. Straight through a rim is the 
 on slanted lines all round. A wrong value counts if three places beside each other show it. Single ones can be where two sheets meet,
 and the result says how many there were and how large an area can be missed. A single thin place is looked at again within 10 mm, because
 a narrow strip has room for one place only. Where the line does not run square through both faces (more than 15 degrees off), it cuts off
-the corner of a slanted rim: that is no thin sheet. Such places are left out and counted, and more than one percent of them is `not_checked`.
+the corner of a slanted rim if the metal goes on to one side only: that is no thin sheet. At a nick or a fold it goes on to two, and the place counts. Such places are left out and counted, and more than one percent of them is `not_checked`.
 
 B2 and B9 look only at joints that the build states, and only between parts of the roles that the rule names. Touching and a gap of a set
 width are two findings, so a mean of both cannot pass.

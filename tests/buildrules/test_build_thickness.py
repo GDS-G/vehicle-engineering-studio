@@ -106,6 +106,30 @@ def test_a_thin_sheet_beside_a_slanted_rim_is_still_too_thin():
     assert thin["at_mm"][0] == pytest.approx(190.5, abs=8)
 
 
+@pytest.mark.parametrize(("wide", "deep"), [(4, 0.9), (4, 0.6), (3, 0.8), (2, 0.6), (1, 0.8)])
+def test_a_sharp_nick_is_no_rim(wide, deep):
+    """Its sides lean like those of a rim, but the sheet goes on behind it."""
+    from build123d import Box, Polyline, Pos, Rot, extrude, make_face
+
+    v = Polyline((-wide / 2, 0.5), (wide / 2, 0.5), (0, 0.5 - deep), close=True)
+    cut = extrude(Rot(90, 0, 0) * make_face(v), 600, both=True)
+    nicked = Box(1000, 1000, 1) - Pos(120, 0, 0) * cut
+    assert len(nicked.solids()) == 1 and nicked.volume < 1e6 - 1
+    thin, _ = measured(nicked.solid())
+    assert thin["status"] == "not_met" and thin["value"] < 0.9
+    assert thin["at_mm"][0] == pytest.approx(120, abs=wide / 2)
+
+
+def test_a_nick_in_a_sharp_fold_is_no_rim():
+    from build123d import Box, Polyline, Pos, Rot, extrude, make_face
+
+    fold = Pos(-200, 0, 0.5) * Box(400, 1000, 1) + Pos(-0.5, 0, -199.5) * Box(1, 1000, 401)
+    v = Polyline((-8, 1), (-4, 1), (-6, 0.3), close=True)
+    cut = extrude(Rot(90, 0, 0) * make_face(v), 600, both=True)
+    thin, _ = measured((fold - cut).solid())
+    assert thin["status"] == "not_met"
+
+
 def test_a_part_that_is_mostly_slanted_rim_does_not_simply_pass():
     assert "not_checked" in {f["status"] for f in measured(slanted(20, 3))}
 

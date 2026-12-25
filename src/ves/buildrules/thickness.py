@@ -11,7 +11,8 @@ BESIDE = 2.0  # Two places lie together up to this many times the distance betwe
 SURE = 10.0  # With so many places on an area, chance leaves fewer than PATCH once in 350 times.
 ENOUGH = 200  # Wrong places after which a part is certainly wrong and nobody needs more.
 OPEN = 0.01  # Share of the places that can stay without an answer.
-SQUARE = 15.0  # Degrees. Sheet whose faces lean more ends in an edge within 4 mm of here.
+SQUARE = 15.0  # Degrees. Where the faces of a sheet lean more, there is a rim, a nick or a fold.
+ROUND, LOOKS = (4.0, 8.0), 120  # So far from there, and in so many directions, metal is looked for.
 CLOSE, STEP = 10.0, 2.5  # How far round a single thin place to look again, and how closely.
 AGAIN = 50  # So many single places are looked at again, the thinnest first.
 TURNS, SLANT = 16, math.sqrt(0.5)  # Slanted lines all round, at 45 degrees.
@@ -26,8 +27,8 @@ def thicknesses(hits, tris, wanted: float, tolerance: float, thicker: bool = Fal
     Those come out too small beside an edge, so they show only what is too thick.
 
     A line that comes out through a slanted rim cuts off a corner. That is no thin sheet, so such
-    places are left out and counted. Around a single thin place more lines are measured, because
-    a narrow strip has room for one only.
+    places are left out and counted. At a nick the metal goes on behind it, so that counts.
+    Around a single thin place more lines are measured, because a narrow strip has room for one.
     """
     import numpy
 
@@ -47,7 +48,7 @@ def thicknesses(hits, tris, wanted: float, tolerance: float, thicker: bool = Fal
 
     def thinnest(limit) -> list[dict]:
         thin = numpy.flatnonzero(thick < limit - 1e-9)
-        rim = [i for i in thin if not metal.square(tris, points[i], normals[i], own[i])]
+        rim = [i for i in thin if metal.at_rim(tris, points[i], normals[i], own[i])]
         least = thick.copy()
         least[rim] = math.nan
         one = judged(least, limit, -1, len(points) - unknown - len(rim))
@@ -176,8 +177,8 @@ class _Metal:
         pairs = list(zip(ends[::2], ends[1::2], strict=True))
         return min(pairs, key=lambda e: max(e[0], -e[1]), default=None)
 
-    def square(self, tris, point, way, ends) -> bool:
-        """Whether the line runs square through the surface at both ends of the metal."""
+    def at_rim(self, tris, point, way, ends) -> bool:
+        """Whether the line cuts off the corner of a slanted rim, where the sheet ends."""
         import numpy
 
         a, b, c = tris[:, 0], tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0]
@@ -192,13 +193,40 @@ class _Metal:
             met = (abs(size) > 1e-12) & (s >= -1e-6) & (t >= -1e-6) & (s + t <= 1 + 1e-6)
         met = numpy.flatnonzero(met)
         if not len(met):
-            return True  # Nothing says that it is a rim, so the place counts.
+            return False  # Nothing says that it is a rim, so the place counts.
+        both = []
         for end in ends:
             one = met[abs(far[met] - end).argmin()]
             normal = numpy.cross(b[one], c[one])
-            if abs(normal @ way) < math.cos(math.radians(SQUARE)) * numpy.linalg.norm(normal):
-                return False
-        return True
+            both.append(normal / numpy.linalg.norm(normal))
+        if min(abs(n @ way) for n in both) >= math.cos(math.radians(SQUARE)):
+            return False
+        along = numpy.cross(*both)  # The two faces meet in this direction.
+        if numpy.linalg.norm(along) < math.sin(math.radians(SQUARE / 2)):
+            return False
+        along /= numpy.linalg.norm(along)
+        middle = point + way * (ends[0] + ends[1]) / 2
+        return all(self.sides(middle, along, far) < 2 for far in ROUND)
+
+    def sides(self, middle, along, far: float) -> int:
+        """On how many sides, seen in this direction, the metal goes on from here.
+
+        One at a rim, two at a nick or a fold.
+        """
+        import numpy
+
+        first = numpy.cross(along, numpy.eye(3)[abs(along).argmin()])
+        first /= numpy.linalg.norm(first)
+        second = numpy.cross(along, first)
+        inside = []
+        for i in range(LOOKS):
+            angle = 2 * math.pi * i / LOOKS
+            aside = math.cos(angle) * first + math.sin(angle) * second
+            ends = self(middle + far * aside, along)
+            inside.append(ends is not None and ends[0] <= 0 <= ends[1])
+        return sum(
+            now and not before for now, before in zip(inside, [inside[-1], *inside], strict=False)
+        )
 
     def around(self, tris, point, normal, limit: float):
         """The least that PATCH places near this one share, if they are all under the limit."""
@@ -215,7 +243,7 @@ class _Metal:
                 # Beside the sheet the line meets other metal, or none.
                 if ends is None or min(map(abs, ends)) > 1 or ends[1] - ends[0] >= limit:
                     continue
-                if self.square(tris, spot, normal, ends):
+                if not self.at_rim(tris, spot, normal, ends):
                     thin.append(ends[1] - ends[0])
                     at.append(spot + normal * ends[1])
         order = numpy.argsort(thin)
