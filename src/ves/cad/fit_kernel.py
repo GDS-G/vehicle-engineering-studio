@@ -697,9 +697,9 @@ class _Line:
         there = self.height(self.a, at, up, way * far)
         if there is None or self.height(self.skin, at, up, way * -far) is None:
             return {**found, "fault": "no_skin"}
+        # A face can end in a point at the line, too narrow for a strip. Its slope there counts.
         even = self.even_skin(at, up, way, far)
-        if even is None:
-            return {**found, "fault": "no_skin"}
+        narrow, even = even is None, even or (0.0, 0.0)
 
         def compare(there: tuple[float, Vector], aside: float) -> tuple[float, float]:
             """How far A stands out over B's skin carried on to there, and how much steeper."""
@@ -717,6 +717,9 @@ class _Line:
                 other = abs(slope - found["slope"]) > LINE_STRIP_CHANGE
                 if other and abs(slope) < abs(found["slope"]) + LINE_CHAMFER_DEGREES:
                     found["flush"], found["slope"], there, far = flush, slope, *strip
+        if narrow and abs(found["slope"]) > LINE_STRIP_CHANGE:
+            # That was the round or a chamfer of the edge, or another skin.
+            return {**{key: found[key] for key in ("at", "gap")}, "fault": "no_skin"}
         if not self.is_skin(there, up, way, far - reach - apart):
             # Where the gap widens aside, a slanted way can end in it, above a floor or the frame.
             return {**{key: found[key] for key in ("at", "gap")}, "fault": "no_skin"}
