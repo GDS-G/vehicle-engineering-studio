@@ -646,12 +646,34 @@ EVERYWHERE = {"minimum_mm": (-1e3,) * 3, "maximum_mm": (1e3,) * 3, "within_degre
 def test_a_step_beside_a_crease_is_found_and_a_crease_alone_is_none(tmp_path, bend, angle):
     skin = EVERYWHERE | {"facing": (0, 0, 1), "expected_count": 2}
     seam = Seam(name="door", source="test", parts=["door", "body"], skin=skin, depth_mm=5)
-    assert check(tmp_path, creased_pair(bend, angle), seam)["S7"].status == "met"
+    good = check(tmp_path, creased_pair(bend, angle), seam)
+    assert [good[rule].status for rule in ("S1", "S2", "S7")] == ["met"] * 3
     found = check(tmp_path, creased_pair(bend, angle, step=1.5), seam)["S7"]
     worst = found.findings[0]
     assert (found.status, worst.unit) == ("not_met", "mm")
     assert worst.value == pytest.approx(1.5, abs=0.15) and "lower" in worst.reason
     assert math.dist(worst.at_mm[:2], (3, 100)) < 15
+
+
+@pytest.mark.cad
+@kernel
+@pytest.mark.parametrize("bend, angle", [(12, 30), (40, 60)])
+def test_a_gap_and_a_bite_are_found_on_a_creased_door(tmp_path, bend, angle):
+    from build123d import Box, Cylinder, Pos
+
+    skin = EVERYWHERE | {"facing": (0, 0, 1), "expected_count": 2}
+    seam = Seam(name="door", source="test", parts=["door", "body"], skin=skin, depth_mm=5)
+    # The long side with the crease a millimetre too low, and a flat bite of 0.6 mm in the other.
+    for less, rule, gap in (
+        (Pos(0, 149, 0) * Box(900, 100, 900), "S1", 4.0),
+        (Pos(60, -159.4, 0) * Cylinder(60, 400), "S2", 3.6),
+    ):
+        made = creased_pair(bend, angle)
+        made["door"] = max((made["door"] - less).solids(), key=lambda s: s.volume)
+        found = check(tmp_path, made, seam)
+        assert found[rule].status == "not_met"
+        worst = max(f.value for f in found["S1"].findings if f.unit == "mm")
+        assert worst == pytest.approx(gap, abs=0.02)
 
 
 @pytest.mark.cad
