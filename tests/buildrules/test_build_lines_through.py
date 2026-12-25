@@ -419,12 +419,13 @@ def test_a_whole_part_that_only_the_kernel_puts_in_the_other_is_left_open(monkey
         assert check(block, inside)[0]["status"] == "not_met"
 
 
-def test_a_bump_that_the_tight_box_cuts_off_does_not_skip_the_pair():
+@pytest.mark.parametrize("height", [12, 25])
+def test_a_bump_that_the_tight_box_cuts_off_does_not_skip_the_pair(height):
     """The tight box of the kernel ends far below the bump, so the parts looked far apart."""
     from build123d import Box, Pos, Solid, Vector
     from test_build_near import uneven_skin
 
-    skin = uneven_skin(3.3, 12, 2)
+    skin = uneven_skin(3.3, height, 2)
     body = Solid.extrude(skin, Vector(0, 0, -20))
     top = max(skin.position_at(0.5 + i / 9000, 0.5 + i / 9000).Z for i in range(900))
     assert _box(body)[2][1] >= top > body.bounding_box().max.Z + 1
