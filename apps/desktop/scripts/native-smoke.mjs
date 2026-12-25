@@ -15,10 +15,11 @@ const application = path.join(app, 'src-tauri/target/window-test/debug', `ves-de
 const out = path.resolve(app, '../../Build/desktop-native');
 mkdirSync(out, { recursive: true });
 // Outside the repository, because the service keeps no drawings below a Git checkout.
-const data = mkdtempSync(path.join(realpathSync.native(tmpdir()), 'ves-native-'));
+const home = mkdtempSync(path.join(realpathSync.native(tmpdir()), 'ves-native-'));
+const data = path.join(home, 'projects');
 // The app saves into the Downloads folder. On Linux this test has its own; on Windows it removes what it saved.
-const config = path.join(data, 'config');
-const downloads = path.join(data, 'Downloads');
+const config = path.join(home, 'config');
+const downloads = path.join(home, 'Downloads');
 mkdirSync(config);
 mkdirSync(downloads);
 writeFileSync(path.join(config, 'user-dirs.dirs'), `XDG_DOWNLOAD_DIR="${downloads}"\n`);
@@ -28,10 +29,10 @@ const { start, stop } = windowOf(application, {
   ...(!windows && { XDG_CONFIG_HOME: config }),
 });
 
+const repo = process.env.VES_REPO ?? path.resolve(app, '../..');
+const python = process.env.VES_PYTHON ?? path.join(repo, windows ? '.venv/Scripts/python.exe' : '.venv/bin/python');
 /** Blender is not installed here, so store an invented export while the service is stopped. */
 function storeExport(project, file) {
-  const repo = process.env.VES_REPO ?? path.resolve(app, '../..');
-  const python = process.env.VES_PYTHON ?? path.join(repo, windows ? '.venv/Scripts/python.exe' : '.venv/bin/python');
   const script = `
 import json, sqlite3, sys, uuid
 from pathlib import Path
@@ -52,6 +53,17 @@ db.close()
 `;
   const args = ['-c', script, data, project.project_id, String(project.revision)];
   execFileSync(python, args, { input: Buffer.from(file), stdio: ['pipe', 'inherit', 'inherit'] });
+}
+/** Types a path into the system dialog that asks where to save, and presses Enter. */
+function answerDialog(place) {
+  const keys = place.replace(/[+^%~(){}[\]]/g, '{$&}');
+  const script = `
+$shell = New-Object -ComObject WScript.Shell
+for ($i = 0; $i -lt 60 -and -not $shell.AppActivate('Save a backup of all projects'); $i++) { Start-Sleep -Milliseconds 500 }
+if ($i -eq 60) { throw 'The dialog did not open.' }
+Start-Sleep -Seconds 1
+$shell.SendKeys($env:VES_KEYS + '{ENTER}')`;
+  execFileSync('powershell', ['-NoProfile', '-Command', script], { env: { ...process.env, VES_KEYS: keys }, stdio: 'inherit' });
 }
 async function stops(how, end) {
   assert.ok(processes(data).length > 0, 'the API is running');
@@ -171,6 +183,23 @@ try {
   await stops('closed', window.close);
 
   window = await start();
+  await window.click('//summary[.="Settings and disk space"]');
+  await window.click('//button[.="Back up all projects"]');
+  if (windows) answerDialog(path.join(downloads, 'invented backup.zip'));
+  const report = await until('the backup', async () => {
+    const text = await window.text('//section[@aria-label="Backup"]');
+    assert.doesNotMatch(text, /No backup was saved/);
+    return text.includes('Saved and checked') && text;
+  });
+  assert.match(report, /1 project, 1 drawing,/);
+  const [backup] = readdirSync(downloads);
+  assert.match(backup, windows ? /^invented backup\.zip$/ : /^Studio backup \d{4}-\d\d-\d\d \d\d\.\d\d\.zip$/);
+  assert.ok(report.includes(path.join(downloads, backup)), 'the window shows the full path of the backup');
+  const verify = 'from ves.cli import main; raise SystemExit(main())';
+  const verified = JSON.parse(execFileSync(python, ['-c', verify, 'verify-backup', path.join(downloads, backup)]));
+  assert.deepEqual([verified.status, verified.projects, verified.drawings], ['ok', 1, 1]);
+  writeFileSync(path.join(out, 'backup.png'), await window.screenshot());
+  console.log('Saved a backup of all projects, and checked it.');
   await window.click('//button[.="Native window"]');
   await window.click('//button[.="Left"]');
   await window.click('//button[.="Drawing"]');
@@ -185,6 +214,6 @@ try {
   await stops('killed', () => processes(application).forEach((pid) => process.kill(pid, 'SIGKILL')));
 } finally {
   stop();
-  rmSync(data, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 }
 process.exit(); // Playwright may still hold its connection to the closed window.
