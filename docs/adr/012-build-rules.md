@@ -115,6 +115,13 @@ The kernel runs in a worker process, as for `ves.generators.measure` and `ves.ca
 where they fit. Lines through a part have a stated spacing. A hole smaller than that can be missed, so the spacing is part
 of the result.
 
+The measuring is cut into shares, and up to four processes work on them side by side. How it is cut depends on the
+vehicle and the rules alone, never on the number of processes, so one process gives the same report as four. All rules
+about one edge are in one share, because reading an edge takes the longest and serves them all. The pairs of parts are
+divided only where there are many, because each share makes the triangles of all parts again. A process that fails ends
+the check with an error, and so does a share that leaves one of its questions unanswered. The check reads the parts
+itself and takes no measurement over from the build.
+
 All other rules are listed as `not_checked` with the reason, such as "needs the front view" or "a person looks".
 
 ## Result
