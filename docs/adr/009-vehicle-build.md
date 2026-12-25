@@ -86,9 +86,10 @@ A build gets every rule of the data folder as it is when the job is submitted, s
 reach a waiting job. Only confirmed rules count, and `ves.buildrules.rules.counting` alone decides which one
 counts for a part. `report.rules_given` lists the confirmed rules with their versions. That the generator got
 them does not say that it used each one: that is in its own `rules_used` and `rules_not_followed`. A
-generator that cannot take rules yet builds with its fixed sizes, and `rules_given` is then absent. Two rules
-that contradict each other end the build with `rules_contradict`. An accepted deviation is never a value to
-build to.
+generator that cannot take rules yet builds with its fixed sizes. The build then says so: `rules_given` and
+`rules_used` are empty, and `rules_not_followed` names each confirmed rule of the data folder with that reason.
+Two rules that contradict each other end the build with `rules_contradict`. An accepted deviation is never a
+value to build to.
 
 ## Limits
 

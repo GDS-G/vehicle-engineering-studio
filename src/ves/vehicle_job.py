@@ -33,6 +33,8 @@ from ves.service import DomainError, ProjectService, validation_reasons
 GENERATOR = "ves.generators.vehicle"
 JOB_TYPE = "vehicle-build"
 RESULTS = ("pass", "incomplete", "fail")
+MOST_RULES = 100  # In the summary of a build, which has a limited size.
+NO_RULES = "This version of the vehicle generator takes no rules. It built with its fixed sizes"
 NO_SPECIFICATION = VehicleItem(
     code="no_specification", sentence="The project has no vehicle specification yet"
 )
@@ -181,8 +183,26 @@ def build(context) -> dict:
     named = [name for item in (summary, *parts) for name in item.get("files", {}).values() if name]
     if lost := [name for name in named if not (context.output / name).is_file()]:
         raise JobFailure("invalid_output", f"The report names files that are not there: {lost}")
+    return (
+        summary
+        | told(rules, bool(taken), str(context.project.vehicle_spec.vehicle_id))
+        | {"rules_unreadable": given.get("unreadable", [])[:MOST_RULES]}
+    )
+
+
+def told(rules: list[Rule], taken: bool, vehicle: str) -> dict:
+    """What a build says about the confirmed rules. It never stays silent when it ignored them."""
+    counted = [r for r in rules if r.state == "active" and r.vehicle in (None, vehicle)]
     if taken:
-        counted = [r for r in rules if r.state == "active"]
-        summary["rules_given"] = [{"rule_id": r.rule_id, "version": r.version} for r in counted]
-        summary["rules_unreadable"] = given.get("unreadable", [])[:100]
-    return summary
+        listed = [{"rule_id": r.rule_id, "version": r.version} for r in counted]
+        left_out = {"rules_not_listed": max(0, len(listed) - MOST_RULES)}
+        return {"rules_given": listed[:MOST_RULES]} | left_out
+    # The public rules are what the fixed sizes are made for. Those of the data folder are not.
+    ignored = [{"rule_id": r.rule_id, "version": r.version, "reason": NO_RULES} for r in counted]
+    ignored = [entry for entry, r in zip(ignored, counted, strict=True) if r.local]
+    return {
+        "rules_given": [],
+        "rules_used": [],
+        "rules_not_followed": ignored[:MOST_RULES],
+        "rules_not_listed": max(0, len(ignored) - MOST_RULES),
+    }
