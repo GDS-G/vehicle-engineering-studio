@@ -10,9 +10,10 @@ from pathlib import Path
 
 from ves.generators.measure import SLACK_MM, _boxes_apart, work
 
-from .lines import ALIKE, WIDE, Inside, Look, confirmed, said, second_look_with, why_not
+from .lines import ALIKE, Inside, Look, confirmed, said, second_look_with, why_not
 from .near import both_views, box_of, surfaces_apart
 from .report import MOST_PARTS, NEAR_MM
+from .shares import whole_answer
 from .subject import STEP_FILES
 from .thickness import area, thicknesses
 
@@ -173,6 +174,13 @@ def bad_faces(solid) -> list[tuple[float, float, float]]:
 
 def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> list[dict]:
     """One finding for each place where two parts share more than the limit."""
+    found, tally = shared_volumes(parts, names, check)
+    return whole_answer(found, [tally], check)
+
+
+def shared_volumes(parts: Parts, names: list[str], check: dict, share=(0, 1)):
+    """The findings of every n-th pair, and what `whole_answer` needs to know of the others."""
+    number, count = share
     found, most, unseen, denied = unread(parts, names), 0.0, 0.0, 0.0
     limit, compared, apart = check["noise_mm3"], 0, 0
     solids = {}
@@ -183,7 +191,9 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
             continue
         reason = "Its solid is inside out" if own else "It has no solid"
         found.append({"status": "not_checked", "parts": [name], "reason": reason})
-    for a, b in itertools.combinations(solids, 2):
+    if number:
+        found = []  # What concerns one part alone is said by the first share.
+    for a, b in itertools.islice(itertools.combinations(solids, 2), number, None, count):
         if _boxes_apart(parts.boxes[a], parts.boxes[b]) > 0:
             continue
         start = time.perf_counter()
@@ -254,21 +264,8 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
             }
             for value, at, reason in large
         ]
-    if len(solids) > 1 or not found:
-        pairs = math.comb(len(solids), 2)
-        reason = f"{compared + apart} of {pairs} pairs were looked at, the boxes of the others are "
-        reason += f"apart; {apart} of those looked at do not touch"
-        if unseen:
-            reason += f". An overlap less than {math.ceil(unseen * 10) / 10:g} mm deep or less "
-            reason += f"than {WIDE:g} mm wide can be missed, and a bump of a surface between the "
-            reason += "places where its distance from the triangles was measured"
-        if denied > limit:
-            reason += f". Lines find up to {denied:.0f} mm3 between two parts, within the error of "
-            reason += "their triangles; the solids deny it"
-        found.append(
-            {"status": "met", "reason": reason, "value": most, "unit": "mm3", "limit": limit}
-        )
-    return found
+    tally = {"solids": len(solids), "compared": compared, "apart": apart, "most": most}
+    return found, tally | {"unseen": unseen, "denied": denied}
 
 
 def _wrongly_whole(parts: Parts, a: str, b: str, shared, solids):
@@ -1216,17 +1213,21 @@ CHECKS = {
 
 
 def run(request: dict) -> dict:
-    parts, found = Parts(request["parts"], request["missing"]), {}
+    """One answer for each piece that is asked, see `shares.py`."""
+    parts, answers = Parts(request["parts"], request["missing"]), []
     for asked in request["asked"]:
-        check = asked["check"]
+        check, names, tally = asked["check"], asked["parts"], None
         try:
-            made = CHECKS[check["kind"]](parts, asked["parts"], check, asked["places"])
+            if "share" in asked:
+                found, tally = shared_volumes(parts, names, check, asked["share"])
+            else:
+                found = CHECKS[check["kind"]](parts, names, check, asked["places"])
         except Exception as error:  # One check that fails must not lose the others.
+            print(f"{asked['rule_id']}: stopped, {said(error)}", flush=True)
             reason = f"The check failed: {type(error).__name__}"
-            made = [{"status": "not_checked", "reason": reason}]
-        none = [{"status": "not_checked", "reason": "The build has no part of this kind"}]
-        found[asked["rule_id"]] = made or none
-    return {"findings": found}
+            found = [{"status": "not_checked", "reason": reason}]
+        answers.append({"piece": asked["piece"], "findings": found, "tally": tally})
+    return {"answers": answers}
 
 
 if __name__ == "__main__":
