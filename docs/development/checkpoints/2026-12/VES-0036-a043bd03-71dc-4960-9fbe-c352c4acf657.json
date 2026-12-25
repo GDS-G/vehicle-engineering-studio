@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Adds two read-only MCP tools that compare two vehicle builds of a project or two of its revisions: changed sizes and outlines, parts lost or gained, checks and rules that changed or are still not met. submit_command over MCP answers without the whole project, and propose_build_rule names the other rules of the same kind for the same kinds of part. All come from the second rehearsal.",
+  "design_refs": [
+    "docs/adr/009-vehicle-build.md"
+  ],
+  "changed_interfaces": [
+    "MCP tools compare_builds and compare_revisions",
+    "Answer of MCP tool submit_command: no snapshot",
+    "Answer of MCP tool propose_build_rule: rule and same_kind"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/test_compare.py tests/test_outlines.py tests/test_rule_store.py tests/test_rule_job.py tests/test_adapters.py tests/test_core.py tests/test_vehicle_job.py tests/test_drawings.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux: 294 passed at ceac098, on core/parent 42d7ecc"
+    }
+  ],
+  "risks": [
+    "Not yet run on Windows or in full at this head"
+  ],
+  "next_action": "Independent review and CI, then the contract pull request for the rules that reach a build.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a043bd03-71dc-4960-9fbe-c352c4acf657",
+  "timestamp_utc": "2026-12-25T09:27:54.849082+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "ceac0989d9e556e84ed8ea08bfa8fb58b58f2915",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
