@@ -1096,6 +1096,9 @@ export interface JobRequest {
   };
   project_id: string;
   schema_version?: "1.2";
+  /**
+   * Seconds until the job is stopped. Best left out: then the limit of the job type applies, 1800 for vehicle-build and build-rules-check and 120 for the others. list_capabilities has the present limit of each type.
+   */
   timeout_s?: number;
 }
 /**

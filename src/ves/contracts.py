@@ -343,6 +343,10 @@ class Artifact(Contract):
     size_bytes: int
 
 
+def _without_default(schema: dict) -> None:
+    del schema["default"]
+
+
 class JobRequest(Contract):
     """Queue one allowlisted job. A retry with the same key and input returns the same job.
 
@@ -357,7 +361,15 @@ class JobRequest(Contract):
     job_type: Slug | None = None
     params: dict[str, Any] = Field(default_factory=dict)
     node_id: Slug | None = None
-    timeout_s: Annotated[int, Field(ge=1, le=3600, strict=True)] = 120
+    # Left out, the limit of the job type applies. The 120 stays in the stored request only, so that
+    # an old request still equals its retry. The schema must not show it as what applies.
+    timeout_s: Annotated[int, Field(ge=1, le=3600, strict=True)] = Field(
+        default=120,
+        description="Seconds until the job is stopped. Best left out: then the limit of the job "
+        "type applies, 1800 for vehicle-build and build-rules-check and 120 for the others. "
+        "list_capabilities has the present limit of each type.",
+        json_schema_extra=_without_default,
+    )
     max_attempts: Annotated[int, Field(ge=1, le=5, strict=True)] = 3
 
     @model_validator(mode="after")

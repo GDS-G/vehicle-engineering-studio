@@ -6696,7 +6696,7 @@
           "type": "string"
         },
         "timeout_s": {
-          "default": 120,
+          "description": "Seconds until the job is stopped. Best left out: then the limit of the job type applies, 1800 for vehicle-build and build-rules-check and 120 for the others. list_capabilities has the present limit of each type.",
           "maximum": 3600,
           "minimum": 1,
           "title": "Timeout S",

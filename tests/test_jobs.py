@@ -817,6 +817,18 @@ def test_job_type_time_limit_applies_when_none_is_named(bench, monkeypatch):
     assert bench.submit("named", limits={"timeout_s": 120}).timeout_s == 120
 
 
+def test_the_schema_says_which_time_limit_applies(bench):
+    said = JobRequest.model_json_schema()["properties"]["timeout_s"]
+    assert "default" not in said and (said["minimum"], said["maximum"]) == (1, 3600)
+    assert "timeout_s" not in JobRequest.model_json_schema()["required"]
+    long = {name for name, kind in JOB_TYPES.items() if kind.timeout_s != 120}
+    assert {JOB_TYPES[name].timeout_s for name in long} == {1800}
+    assert f"1800 for {' and '.join(sorted(long, reverse=True))} and 120" in said["description"]
+    # An old stored request holds the 120, so a retry that leaves it out is still the same one.
+    first = bench.submit("same", limits={"timeout_s": 120})
+    assert bench.submit("same").job_id == first.job_id
+
+
 @pytest.mark.skipif(not MEMORY_LIMITED, reason="No memory limit on this system")
 def test_job_type_memory_limit_reaches_the_worker(bench, monkeypatch):
     low = replace(JOB_TYPES["mock"], memory_bytes=8 * 1024**2)  # Too little to start.
