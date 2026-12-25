@@ -538,6 +538,7 @@ def unknown_faults(seen: dict) -> list[dict]:
     found = [f for f in seen["line"]["faults"] if f["kind"] not in known]
     found += [k for k in seen["kinks"] if k["kind"] not in ("kink", "corner")]
     found += [d for d in seen["dents"] if d["kind"] not in ("dent", "inward_bend", "long_curve")]
+    found += [r for r in seen.get("rounds", ()) if r["kind"] != "uneven_round"]
     reason = "The measurement reports a fault that this rule does not know: "
     return [
         {"status": "not_checked", "reason": reason + f["kind"], "at_mm": tuple(f["at_mm"])}
@@ -718,10 +719,39 @@ def smooth_edge(parts: Parts, check: dict, place: dict) -> list[dict]:
             reason = f"The edge has {fault['value']:g} {what}; the design has {fault['limit']:g}"
             found.append({"status": "not_met", "reason": reason, "at_mm": fault["at_mm"]})
         elif fault["kind"] == "uneven_round":
-            reason = f"The round of the edge is uneven, at {fault['count']} places"
-            common = {"unit": "mm", "value": fault["value"], "limit": fault["limit"]}
-            found.append(common | {"status": "not_met", "reason": reason, "at_mm": fault["at_mm"]})
-    return found + unknown_faults(seen)
+            uneven = [f for f in seen.get("rounds", ()) if f["kind"] == "uneven_round"] or [fault]
+            for value, at in worst_by_place([(f["value"], tuple(f["at_mm"])) for f in uneven]):
+                reason = "The round of the edge is uneven here"
+                common = {"unit": "mm", "value": value, "limit": fault["limit"], "at_mm": at}
+                found.append(common | {"status": "not_met", "reason": reason})
+    return found + unread_rounds(seen) + unknown_faults(seen)
+
+
+def unread_rounds(seen: dict) -> list[dict]:
+    """Where the round of an edge could not be read, nothing is known about it.
+
+    Beside each crease that is so on some millimetres, and an edge that is sharp all along has no
+    round. Neither is a doubt about the edge.
+    """
+    why = {
+        "no_wall": "the edge has no wall there",
+        "unclear": "its shape is not clear",
+        "sharp": "the edge is sharp there, and round elsewhere",
+        "crease": "a crease crosses the edge there, which is no fault",
+    }
+    by_reason: dict = {}
+    for one in seen.get("unread_rounds", ()):
+        if one["reason"] != "sharp" or seen["line"].get("round_mm") != 0:
+            by_reason.setdefault(one["reason"], []).append(one)
+    found = []
+    for name, group in by_reason.items():
+        length = sum(one["length_mm"] for one in group)
+        longest = max(group, key=lambda one: one["length_mm"])
+        reason = f"The round of the edge could not be read along {length:.0f} mm: "
+        reason += why.get(name, name)
+        status = "met" if name == "crease" else "not_checked"
+        found.append({"status": status, "reason": reason, "at_mm": tuple(longest["at_mm"])})
+    return found
 
 
 STEP = 2.0  # Between two places along an edge.

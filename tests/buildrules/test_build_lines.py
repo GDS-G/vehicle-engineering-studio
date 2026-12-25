@@ -456,3 +456,34 @@ def test_every_fault_of_the_measurement_has_a_rule():
 
     kinds = set(get_args(LineFault.model_fields["kind"].annotation))
     assert kinds <= {*NOT_MEASURED, *NOT_SMOOTH, *OF_OTHERS}
+
+
+def test_a_round_that_could_not_be_read_is_a_doubt_except_at_a_crease():
+    class Stand:
+        wrong: dict = {}  # noqa: RUF012
+
+    def found(unread, usual=2.0, rounds=()):
+        parts = Stand()
+        worst = max(rounds, key=lambda r: r["value"], default=None)
+        faults = [worst | {"count": len(rounds), "limit": 0.05}] if worst else []
+        parts.seams = {"s": {
+            "line": {"faults": faults, "round_mm": usual}, "kinks": [], "dents": [],
+            "rounds": list(rounds), "unread_rounds": [
+                {"at_mm": (i, 0, 0), "length_mm": length, "points": 4, "reason": reason}
+                for i, (reason, length) in enumerate(unread)
+            ],
+        }}  # fmt: skip
+        check = {"dent_mm": 0.05, "kink_degrees": 0.5}
+        made = smooth_edge(parts, ["a"], check, [{"name": "s", "parts": ["a", "b"]}])
+        return [(f["status"], f["at_mm"][0], f["reason"]) for f in made if f.get("reason")]
+
+    for reason in ("no_wall", "unclear", "sharp", "something new"):
+        (one,) = found([(reason, 8), (reason, 30)])
+        assert one[:2] == ("not_checked", 1) and "along 38 mm" in one[2]
+    assert [f[0] for f in found([("crease", 8)])] == ["met"]
+    assert found([("sharp", 900)], usual=0) == []
+    assert [f[0] for f in found([("unclear", 900)], usual=None)] == ["not_checked"]
+
+    uneven = {"kind": "uneven_round"}
+    rounds = [uneven | {"value": v, "at_mm": (x, 0, 0)} for v, x in ((0.4, 0), (0.1, 500))]
+    assert [f[:2] for f in found([], rounds=rounds)] == [("not_met", 0), ("not_met", 500)]
