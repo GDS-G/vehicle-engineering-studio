@@ -93,8 +93,9 @@ def test_a_place_that_the_kernel_loses_is_not_hidden_by_another(monkeypatch):
 
     plate = Box(600, 100, 10)
     comb = Pos(0, 0, 20) * Box(500, 10, 12)
-    for x, deep in ((-200, 9), (200, 1)):  # 900 and 100 mm3, the second within the 10 percent.
-        comb += Pos(x, 0, 10 - deep) * Box(10, 10, 10)
+    for x, deep in ((-200, 9), (200, 1)):  # 900 and 100 mm3, so the volumes differ by a tenth.
+        comb += Pos(x, 0, 12.5 - deep / 2) * Box(10, 10, 15 + deep)
+    assert len(comb.solids()) == 1
     whole = sum(p[0] for p in kernel.shared_pieces(plate, comb))
     first = max(kernel.shared_pieces(plate, comb))
     monkeypatch.setattr(kernel, "shared_pieces", lambda *_: [first])
