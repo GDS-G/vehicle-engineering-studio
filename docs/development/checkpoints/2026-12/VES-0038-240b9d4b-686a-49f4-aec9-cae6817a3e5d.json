@@ -1,0 +1,37 @@
+{
+  "task_id": "VES-0038",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Follow-up on S5. PR 239 left 61 of the pairs of a build of 47 parts not checked. Now: what only the lines find and the solids deny is met with its volume if it stays below the limit; the error of a mesh is measured per triangle, in portions, and counts only where both parts come close; a face without triangles is meshed alone or covered with balls; errors are named with the part. Also: every place that the kernel loses is named, volumes that differ by more than 10 percent are given as about, and the second look works for two solids alone (for ves.generators). No contract change.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md",
+    "docs/vehicle-build-rules.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/buildrules",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "120 of 120 rule tests on Linux, among them a small real pair cut out of an invented car where the kernel's cut is empty. On the invented car all pushed doors are not met and all parts in their right place are met. New rules switched off one by one: their tests fail."
+    }
+  ],
+  "risks": [
+    "How many of the 61 doubts remain is not known; the lead repeats the run.",
+    "About 6 to 8 s for each pair of the invented car that is not proven apart.",
+    "Not run on Windows yet; CI does."
+  ],
+  "next_action": "Repeat on the 47 parts by the lead, independent review, CI, merge. Then the contract change.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "240b9d4b-686a-49f4-aec9-cae6817a3e5d",
+  "timestamp_utc": "2026-12-25T04:36:53.105038+00:00",
+  "branch": "claude/generators/ves-0038-build-rules",
+  "source_sha": "787f87e4bfd0c3346949af5ec97c9ac6024405df",
+  "base_sha": "6b97aa2d597e87db132da9e4eed1c5c92e2ca82e",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

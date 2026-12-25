@@ -36,7 +36,7 @@ def test_file_round_trip(tmp_path):
 
 def test_committed_fixtures_hold_only_invented_data():
     paths = sorted(FIXTURES.glob("*.json"))
-    assert len(paths) == 9 and all(p.name.startswith("invented-") for p in paths)
+    assert len(paths) == 10 and all(p.name.startswith("invented-") for p in paths)
     for path in FIXTURES.glob("invented-*-*.json"):
         blueprint = load_blueprint(path)
         assert blueprint.purpose == "synthetic_test"

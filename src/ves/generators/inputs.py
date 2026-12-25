@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import Annotated, Literal
 
 from pydantic import Field
@@ -110,6 +110,11 @@ class Inputs:
         elif name in self._assumed:
             self.assume(name, value, self._assumed[name].reason)
         return value
+
+    def drop(self, names: Iterable[str]) -> None:
+        """Assumptions that turned out to shape nothing, because a drawing shows it after all."""
+        for name in names:
+            self._assumed.pop(name, None)
 
     def skip(self, step: str, missing: Sequence[str], needed: bool = True):
         self.skipped.append(Skipped(step=step, missing=list(missing), needed=needed))

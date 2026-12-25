@@ -1,0 +1,41 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "A body with a crease and a door opening is no longer refused: faces whose border has small gaps are measured right, the round trip tolerance stays at 1e-6. Dents, kinks and corners along a door gap count only as far as the wall turns, so a crease across the gap is no flaw. Skin faces can be chosen within a stated angle; K237-1 is fixed.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad tests/buildrules tests/test_coordination.py (Linux)",
+      "evidence": "472 passed"
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "uv run pytest (whole suite), and Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "A dent only at the very top of an edge, where the wall below is straight, no longer counts.",
+    "Across a sharp crease a recess with a foot radius of 6 mm fails; 3 mm works."
+  ],
+  "next_action": "VES_Foundation_Review: review commit by commit. VES_CAD_Kernel: rounded crease edges stay local until the contract file is handed back.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "d4f1ce37-9641-4075-8872-f8f962745c58",
+  "timestamp_utc": "2026-12-25T04:12:39.543282+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "1e52d03de1fd68491d66300dc1ce9c2d15b04cf6",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

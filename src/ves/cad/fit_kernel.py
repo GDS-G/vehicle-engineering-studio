@@ -38,12 +38,17 @@ SEAM_POINTS = 1000  # at most; each one costs a search over the whole other part
 SEAM_REACH = 0.25  # of the largest chosen face; sparser points say too little
 SEAM_TRIANGLES = 200_000
 LINE_POINTS = 5000
-LINE_JOIN_MM = 1e-3  # between the ends of two edges of an outline
+LINE_JOIN_MM = 0.1  # between the ends of two edges of an outline, and the shortest edge
+LINE_STEP_MM, LINE_SAME_WAY = 3.0, 0.9998  # a step where a round crosses a crease
 LINE_BACK_MM = 6.0  # how far inside B the search for its wall starts
 LINE_REACH_MM = 60.0  # how far a neighbour is looked for
 LINE_FACING = 0.1  # a wall of B looks outward; a floor does not
+LINE_ACROSS = 0.7  # a wall that stands more across the line than this belongs to another side
 LINE_REFINE = 6
 LINE_DEEPER_MM, LINE_TURN_DEGREES = 0.25, 1.0
+LINE_CHANGE_MM = 0.05  # to see how fast the skin tilts at the end of an edge
+ROUND_MM = 0.05  # a smaller radius is no round
+ONE_CUT = 1e-4  # how far the walls may turn from one common way, as a sine
 SMOOTH_STEP_MM, SMOOTH_SPAN = 2.0, 2  # bends are measured over twice 4 mm
 SMOOTH_TURN = 1e-6  # radians for each step; over 300 mm this is a dent of 0.006 mm
 SMOOTH_PIECE_MM = 100.0  # longest straight piece inside one bend
@@ -319,7 +324,8 @@ def _chosen_faces(solids: list[Solid], rule) -> list:
             a - 1e-6 <= b and c <= d + 1e-6
             for a, b, c, d in zip(rule.minimum_mm, low, high, rule.maximum_mm, strict=True)
         ):
-            if rule.facing is None or face.normal_at().get_angle(Vector(*rule.facing)) <= 45:
+            facing = rule.facing and Vector(*rule.facing)
+            if not facing or face.normal_at().get_angle(facing) <= rule.within_degrees:
                 chosen.append(face)
     if len(chosen) != rule.expected_count:
         raise CadError(
@@ -463,23 +469,46 @@ class _Rays:
         return sorted(found, key=lambda hit: hit[0])
 
 
-def _outline(faces: list) -> list[tuple]:
-    """The longest closed line around the faces: each edge with its face and its direction."""
+def _outline(faces: list) -> tuple[list[tuple], list[tuple[Vector, Vector]]]:
+    """The longest closed line around the faces: each edge with its face and its direction. And
+    where the edges between the faces end, with the way in which they would go on."""
     edges = [(edge, face) for face in faces for edge in face.edges()]
     alone = [
         (edge, face) for edge, face in edges if sum(edge.is_same(other) for other, _ in edges) == 1
     ]
+    creases = [
+        (edge.position_at(end), edge.tangent_at(end) * (1 if end else -1))
+        for edge, _ in edges
+        if sum(edge.is_same(other) for other, _ in edges) > 1
+        for end in (0, 1)
+    ]
+
+    def is_step(edge) -> bool:
+        """Where a round crosses a sharp crease, its border has a step: the last bit of the crease
+        belongs to one of the faces only. It grows with the round, the crease and its slant."""
+        if edge.length > LINE_STEP_MM:
+            return False
+        ways = [(edge.position_at(end), edge.tangent_at(end)) for end in (0, 1)]
+        return edge.length <= LINE_JOIN_MM or any(
+            (at - end).length < 1e-3 and abs(way.dot(on)) > LINE_SAME_WAY
+            for at, way in ways
+            for end, on in creases
+        )
+
+    steps = [edge.length for edge, _ in alone if is_step(edge)]
+    join = max([LINE_JOIN_MM, *(1.01 * step for step in steps)])
+    alone = [(edge, face) for edge, face in alone if not is_step(edge)]
     loops = []
     while alone:
         edge, face = alone.pop()
         loop, start, end = [(edge, face, True)], edge.position_at(0), edge.position_at(1)
-        while (end - start).length > LINE_JOIN_MM or not loop:
+        while (end - start).length > join or not loop:
             ways = [
                 ((other.position_at(0 if forward else 1) - end).length, i, forward)
                 for i, (other, _) in enumerate(alone)
                 for forward in (True, False)
             ]
-            if not ways or min(ways)[0] > LINE_JOIN_MM:
+            if not ways or min(ways)[0] > join:
                 loop = []
                 break
             _, i, forward = min(ways)
@@ -490,14 +519,14 @@ def _outline(faces: list) -> list[tuple]:
             loops.append(loop)
     if not loops:
         raise CadError("face_selection", "The chosen faces have no closed outline")
-    return max(loops, key=lambda loop: sum(edge.length for edge, *_ in loop))
+    return max(loops, key=lambda loop: sum(edge.length for edge, *_ in loop)), creases
 
 
 class _Line:
     """The outline of B, and what is found at a place on it."""
 
     def __init__(self, faces: list, first: list[Solid], second: list[Solid], depth: float):
-        self.edges, self.depth = _outline(faces), depth
+        (self.edges, self.creases), self.depth = _outline(faces), depth
         self.lengths = [edge.length for edge, *_ in self.edges]
         self.skin = _Rays(faces)
         self.a, self.b = (_Rays([f for s in own for f in s.faces()]) for own in (first, second))
@@ -520,12 +549,12 @@ class _Line:
     def measure(self, index: int, share: float) -> dict:
         at, up, out = self.frame(index, share)
         found = {"at": at}
-        wall = self.walls(at - up * self.depth, out)
+        wall = self.walls(at - up * self.depth, out, up)
         if isinstance(wall, str):
             return {**found, "fault": wall}
         reach, normal, apart, other = wall
         # A little deeper both walls must lean the same way, or this is still inside a round.
-        deeper = self.walls(at - up * (self.depth + LINE_DEEPER_MM), out)
+        deeper = self.walls(at - up * (self.depth + LINE_DEEPER_MM), out, up)
         if not isinstance(deeper, str) and any(
             abs(before.get_angle(up) - after.get_angle(up)) > LINE_TURN_DEGREES
             for before, after in ((normal, deeper[1]), (other, deeper[3]))
@@ -534,8 +563,9 @@ class _Line:
         found["gap"] = apart * -out.dot(other)
         # Past the edge of A, which a leaning wall moves on, by more than its round.
         far = reach + apart + (1.2 + abs(other.dot(up) / other.dot(out))) * self.depth
-        near = [self.height(self.skin, at, up, out * -part) for part in (far / 2, far)]
-        there = self.height(self.a, at, up, out * far)
+        way = self.across(at, up, out, far)
+        near = [self.height(self.skin, at, up, way * -part) for part in (far / 2, far)]
+        there = self.height(self.a, at, up, way * far)
         if None in near or there is None:
             return {**found, "fault": "no_skin"}
         near, (there, normal) = [height for height, _ in near], there
@@ -544,16 +574,29 @@ class _Line:
         bend, slope = 2 * (full - 2 * half) / far**2, (full - 4 * half) / far
         found["flush"] = there - (bend * far**2 + slope * far)
         found["slope"] = math.degrees(
-            math.atan(-normal.dot(out) / normal.dot(up)) - math.atan(2 * bend * far + slope)
+            math.atan(-normal.dot(way) / normal.dot(up)) - math.atan(2 * bend * far + slope)
         )
         return found
 
-    def walls(self, at: Vector, out: Vector) -> tuple | str:
+    def across(self, at: Vector, up: Vector, out: Vector, far: float) -> Vector:
+        """The way over the gap on which both skins are compared, 1 mm long square to the line.
+
+        Next to a crease that crosses the gap at a slant it runs along the crease, or it would end
+        beyond it on a skin that leans otherwise.
+        """
+        ends = [((end - at).length, i) for i, (end, _) in enumerate(self.creases)]
+        if not ends or min(ends)[0] > 2 * far:
+            return out
+        way = self.creases[min(ends)[1]][1]
+        way = way - up * way.dot(up)
+        return way / way.dot(out) if way.dot(out) > 0.5 * way.length else out
+
+    def walls(self, at: Vector, out: Vector, up: Vector) -> tuple | str:
         """Way to B's wall and its normal, way from there to A's and its normal, or what is missing.
 
         The line runs along the skin, so it also meets the edge of a thin sheet on a leaning skin.
         """
-        own = self.own_wall(at, out)
+        own = self.own_wall(at, out, up)
         if own is None:
             return "no_wall"
         reach, wall = own
@@ -563,17 +606,57 @@ class _Line:
             return "no_neighbour"
         return reach, wall, *others[0]
 
-    def own_wall(self, at: Vector, out: Vector) -> tuple[float, Vector] | None:
+    def own_wall(self, at: Vector, out: Vector, up: Vector) -> tuple[float, Vector] | None:
         back = LINE_BACK_MM + 2 * self.depth  # a wall can lean far under the skin
         hits = self.b.hits(at - out * back, out, back + LINE_REACH_MM)
-        walls = [(way - back, normal) for way, normal in hits if normal.dot(out) > LINE_FACING]
+        walls = [
+            (way - back, normal)
+            for way, normal in hits
+            if normal.dot(out) > LINE_FACING and _is_along(normal, out, up)
+        ]
         return min(walls, key=lambda hit: abs(hit[0]), default=None)  # not a rib further inside
 
-    def down(self, index: int, share: float) -> Vector | None:
-        """The way along B's wall, square to the line."""
+    def down(self, index: int, share: float) -> tuple[Vector, Vector, float] | None:
+        """The way along B's wall, square to the line, the normal of the wall, and the radius of
+        the round between skin and wall, or nan if it is not clear."""
         at, up, out = self.frame(index, share)
-        own = self.own_wall(at - up * self.depth, out)
-        return own and own[1].cross(out.cross(up)).normalized()
+        own = self.own_wall(at - up * self.depth, out, up)
+        if own is None:
+            return None
+        normal = own[1]
+        down = normal.cross(out.cross(up)).normalized()
+        # On this straight way a curved wall comes closer or goes away by a parabola. Its slope at
+        # two depths gives the bend, and that the place on top, where the edge was without a round.
+        depths, way = (self.depth, self.depth + LINE_DEEPER_MM), down / down.dot(up)
+        walls = [self.own_wall(at - way * deep, out, up) for deep in depths]
+        radius = math.nan
+        if None not in walls:
+            slopes = [facing.dot(way) / facing.dot(out) for _, facing in walls]
+            bend = (slopes[1] - slopes[0]) / LINE_DEEPER_MM / 2
+            aside = walls[0][0] - slopes[0] * self.depth + bend * self.depth**2
+            radius = aside * normal.dot(out) / (1 - normal.dot(up))
+        return down, normal, radius
+
+    def without_round(self, index: int, radius: float, down) -> tuple[Vector, Vector]:
+        """The ways of the line into and out of the joint before this edge, as they would be
+        without a round of this radius. down is the way along B's wall at the joint.
+        """
+        ways = []
+        for number, start in ((index - 1, False), (index, True)):
+            number %= len(self.edges)
+            step = min(LINE_CHANGE_MM, self.lengths[number] / 3)
+            edge, _, forward = self.edges[number]
+            moves = []
+            for part in (0, step / self.lengths[number]):
+                share = part if start else 1 - part
+                _, up, out = self.frame(number, share)
+                along = edge.tangent_at(share if forward else 1 - share)
+                wall = along.cross(Vector(*down)).normalized()
+                lean = abs(wall.dot(out)) and wall.dot(up) * math.copysign(1, wall.dot(out))
+                moves.append(out * (radius * math.sqrt((1 - lean) / (1 + lean))))
+            way = edge.tangent_at(0 if start == forward else 1) * (1 if forward else -1)
+            ways.append(way + (moves[1] - moves[0]) * ((1 if start else -1) / step))
+        return ways[0], ways[1]
 
     def height(self, rays: _Rays, at: Vector, up: Vector, aside: Vector) -> tuple | None:
         """How far the skin lies above the plane that touches B at this place, and its normal."""
@@ -583,51 +666,87 @@ class _Line:
         return min(heights, key=lambda one: abs(one[0]), default=None)
 
 
+def _is_along(normal: Vector, out: Vector, up: Vector) -> bool:
+    """Whether a wall runs along the line. On a leaning skin the way straight down from a place
+    near a sharp corner leaves the part, and next to it stands the wall of the other side."""
+    return abs(normal.dot(out.cross(up))) < LINE_ACROSS
+
+
 def _smoothness(line: _Line) -> dict:
     """Kinks between the edges, and stretches of the outline that bend against its direction.
 
     Bends are seen along B's wall. A straight cut through a crowned skin leaves a flat wall, but in
     the skin itself its edge is bent wherever the skin leans away from the cut.
+
+    A round starts further from the wall where the skin leans more: by radius * (1 - lean). So a
+    crease across the line bends its outline, though the wall is straight. That is no flaw, and
+    the outline is moved by as much. A flaw in the edge alone changes no lean, and stays.
     """
-    kinks, joints, points, ups, downs, walled = [], {}, [], [], [], []
+    joints, points, ups, outs, downs, normals, radii, walled = {}, [], [], [], [], [], [], []
     for index in range(len(line.edges)):
         ends = [line.edges[i][0] for i in (index - 1, index)]
         ways = [line.edges[i][2] for i in (index - 1, index)]
         before = ends[0].tangent_at(1 if ways[0] else 0) * (1 if ways[0] else -1)
         after = ends[1].tangent_at(0 if ways[1] else 1) * (1 if ways[1] else -1)
-        kinks.append((before.get_angle(after), line.frame(index, 0)[0]))
-        joints[len(points)] = kinks[-1][0]
+        joints[len(points)] = index, before, after
         count = max(2, round(line.lengths[index] / SMOOTH_STEP_MM))
         for i in range(count):
-            at, up, _ = line.frame(index, i / count)
+            at, up, out = line.frame(index, i / count)
             points.append(tuple(at))
             ups.append(tuple(up))
+            outs.append(tuple(out))
             # At its very start an edge can lie on the wall of the edge before. Without a wall the
             # bend is seen from straight above the skin.
             down = line.down(index, max(i, 0.5) / count)
-            downs.append(tuple(down or up))
+            downs.append(tuple(down[0] if down else up))
+            normals.append(tuple(down[1]) if down else (0, 0, 0))
+            radii.append(down[2] if down else math.nan)
             walled.append(down is not None)
-    points, ups, downs, count = np.array(points), np.array(ups), np.array(downs), len(points)
-    walled = np.array(walled)
+    places, ups, downs, count = np.array(points), np.array(ups), np.array(downs), len(points)
+    outs, walled = np.array(outs), np.array(walled)
     downs /= np.einsum("ij,ij->i", downs, ups)[:, None]
+    leans = _leans(np.array(normals), ups, outs)
+    # The usual radius of the whole line: a flaw in the edge looks like another radius, and must
+    # not explain itself, however long it is.
+    clear = [radius for radius in radii if not math.isnan(radius)]
+    radius = float(np.median(clear)) if clear else 0.0
+    radius = radius if radius > ROUND_MM else 0.0
+    asides = radius * np.sqrt((1 - leans) / (1 + leans))
+    points = places + outs * asides[:, None]
     chords = np.roll(points, -SMOOTH_SPAN, 0) - points
 
-    def seen(ways):
+    def seen(ways, at=slice(None)):
         """Ways as they look along the wall, on the plane that touches the skin."""
-        ways = ways - np.einsum("ij,ij->i", ways, ups)[:, None] * downs
+        ways = ways - np.einsum("ij,ij->i", ways, ups[at])[:, None] * downs[at]
         return ways / np.linalg.norm(ways, axis=1)[:, None]
+
+    kinks = []
+    for i, (index, before, after) in joints.items():
+        angle = before.get_angle(after)
+        if walled[i]:
+            if radius and angle < CORNER_DEGREES:
+                before, after = line.without_round(index, radius, downs[i])
+            ways = seen(np.array([tuple(before), tuple(after)]), [i, i])
+            angle = math.degrees(math.atan2(np.linalg.norm(np.cross(*ways)), ways[0] @ ways[1]))
+        joints[i] = angle
+        kinks.append((angle, Vector(*places[i])))
 
     turns = np.cross(seen(np.roll(chords, SMOOTH_SPAN, 0)), seen(chords))
     turns = np.einsum("ij,ij->i", turns, ups)
     turns = np.arcsin(turns.clip(-1, 1)) / SMOOTH_SPAN  # for each step along the line
     main = 1 if turns.sum() > 0 else -1
-    dents, no_wall = [], []
+    dents, no_wall, listed = [], [], set()
     turns_in, steps = turns * main, np.linalg.norm(points - np.roll(points, 1, 0), axis=1)
     for start, size in _stretches(turns_in, steps):
         inside = np.arange(start, start + size) % count
         turn = math.degrees(abs(turns[inside].sum()))
         around = _to_outward(turns_in, steps, start, size) if turn < CORNER_DEGREES else None
         first, last = around or (start - 1, start + size)
+        # Both ends of a hollow with a long flat bottom lead to the same places.
+        there = first % count, last % count
+        if around and there in listed:
+            continue
+        listed.add(there)
         # One kink alone is no dent: over so few places its depth would come from the step size.
         kink = max(joints.get(int(i), 0) for i in inside)
         if turn < CORNER_DEGREES and last - first <= 4 * SMOOTH_SPAN and kink > 0.9 * turn:
@@ -644,9 +763,41 @@ def _smoothness(line: _Line) -> dict:
         offsets -= np.outer(offsets @ chord / length**2, chord)
         side = np.cross(chord / length, up)
         depth = np.abs(offsets @ side)
-        dents.append((float(depth.max()), length, turn, Vector(*chosen[int(depth.argmax())])))
+        deepest = (first + int(depth.argmax())) % count
+        dents.append((float(depth.max()), length, turn, Vector(*places[deepest])))
         no_wall.append(not walled[inside].all())
     return {"kinks": kinks, "dents": dents, "no_wall": no_wall}
+
+
+def _leans(normals: np.ndarray, ups: np.ndarray, outs: np.ndarray) -> np.ndarray:
+    """How far B's wall faces up at each place of the line, seen from the skin, as a sine.
+
+    normals are those of the wall some way down, 0 without a wall. On a leaning skin that is some
+    mm further along the line. Walls of one cut, also with a draft, all lean alike against its
+    way. That gives the wall at the place itself.
+    """
+    known = np.flatnonzero(normals.any(axis=1))
+    if not len(known):
+        return np.zeros(len(normals))
+    # Without a draft the walls stand square to the way; few flat walls do not tell more.
+    for middle in (np.zeros(3), normals[known].mean(axis=0)):
+        _, sizes, ways = np.linalg.svd(normals[known] - middle, full_matrices=False)
+        if len(sizes) < 3 or sizes[2] > ONE_CUT * math.sqrt(len(known)):
+            continue
+        way, draft = ways[2], middle @ ways[2]
+        alongs = np.cross(ups, outs)
+        square = way - (alongs @ way)[:, None] * alongs  # the way, as far as square to the line
+        long = np.linalg.norm(square, axis=1)
+        if (long <= abs(draft)).any():
+            continue
+        square /= long[:, None]
+        share = draft / long
+        aside = np.cross(alongs, square)
+        aside *= np.sign(np.einsum("ij,ij->i", aside, outs))[:, None]
+        walls = share[:, None] * square + np.sqrt(1 - share**2)[:, None] * aside
+        return np.einsum("ij,ij->i", walls, ups)
+    leans = np.einsum("ij,ij->i", normals[known], ups[known])
+    return np.interp(np.arange(len(normals)), known, leans, period=len(normals))
 
 
 def _stretches(turns, steps) -> list[tuple[int, int]]:
