@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections.abc import Iterable
 from importlib import resources
 from typing import Annotated, Literal
 
@@ -106,6 +107,13 @@ Check = Annotated[
 ]
 
 
+class Replaces(Contract):
+    """The public rule that a rule counts instead of, in the version that the person has read."""
+
+    rule_id: RuleId
+    version: Version
+
+
 class Rule(Contract):
     """One version of a rule. A change makes a new version; the old ones are kept."""
 
@@ -113,6 +121,9 @@ class Rule(Contract):
     version: Version = 1
     state: Literal["proposed", "active", "replaced", "withdrawn"] = "active"
     replaced_by: RuleId | None = None
+    # A local rule that counts instead of this public one, for its `parts` or, without, for all.
+    replaces: Replaces | None = None
+    vehicle: Slug | None = None  # The ID of the only vehicle that it is for. Null: every one.
     decided_by: Decider
     text: Text
     check_text: Text | None = None  # How a person checks it.
@@ -131,6 +142,10 @@ class Rule(Contract):
             raise ValueError("Only a replaced rule names the one that replaced it")
         if self.replaced_by == self.rule_id:
             raise ValueError("A rule cannot replace itself")
+        if self.replaces and (not self.local or self.replaces.rule_id.startswith(LOCAL)):
+            raise ValueError("Only a rule of a data folder replaces one, and only a public one")
+        if self.vehicle and not self.local:
+            raise ValueError("A public rule is for every vehicle")
         return self
 
     @property
@@ -140,6 +155,9 @@ class Rule(Contract):
     def digest(self) -> str:
         """Of what the rule says. Its number and its state do not count."""
         said = self.model_dump(mode="json", exclude={"version", "state", "replaced_by"})
+        for name in ("replaces", "vehicle"):  # Newer than the first digests, which stay.
+            if said[name] is None:
+                del said[name]
         return "sha256:" + hashlib.sha256(json.dumps(said, sort_keys=True).encode()).hexdigest()
 
 
@@ -148,6 +166,44 @@ def order(rule: Rule) -> tuple:
     groups = "TDBS"
     group = rule.rule_id[0]
     return groups.find(group) % 100, group, int(rule.rule_id[1:])
+
+
+class Contradiction(ValueError):
+    """Two confirmed rules say something else for the same parts. Its message is for a person."""
+
+
+def takes_place(rule: Rule, of: Rule) -> bool:
+    """Whether this rule counts instead of that public one, at least for some parts."""
+    if rule.state != "active" or not rule.replaces or rule.replaces.rule_id != of.rule_id:
+        return False
+    # The public rule can have got another kind of check since. Then both count.
+    return of.check is None or (rule.check is not None and rule.check.kind == of.check.kind)
+
+
+def counting(rules: Iterable[Rule], rule_id: str, role: str, vehicle: str | None) -> Rule:
+    """The rule that counts for a part with this role where the public rule `rule_id` is asked.
+
+    The one place where this is decided, for the build and for the check. `rules` are those of
+    `book.present`, `vehicle` is the ID that `Subject` and `Deviation` hold. A rule for this
+    vehicle goes before one for all; among those, a rule for certain parts before one for all.
+    An accepted deviation changes nothing here: it lets a fault pass and is no value to build to.
+    """
+    rules = list(rules)
+    public = next((r for r in rules if r.rule_id == rule_id), None)
+    if public is None:
+        raise ValueError(f"There is no rule {rule_id}")
+    levels: dict[tuple[bool, bool], list[Rule]] = {}
+    for rule in rules:
+        own = rule.vehicle in (None, vehicle) and (not rule.parts or role in rule.parts)
+        if own and takes_place(rule, public):
+            levels.setdefault((rule.vehicle is not None, bool(rule.parts)), []).append(rule)
+    if not levels:
+        return public
+    first, *more = levels[max(levels)]
+    if more:
+        names = f"{first.rule_id} and {more[0].rule_id}"
+        raise Contradiction(f"{names} both replace {rule_id} for the same parts. Withdraw one")
+    return first
 
 
 def public_rules() -> list[Rule]:

@@ -10,50 +10,129 @@ from __future__ import annotations
 import math
 
 DEFLECTION = 0.1  # How far the kernel is asked to keep the triangles off the surface, in mm.
+FINER = (0.05, 0.03, 0.01)  # The same for a face alone that has no triangles, one after another.
 SPARE = 0.2  # Added to how far they really are.
 LARGEST = 12.8  # Radius of the ball around a triangle at the start, in mm.
+NEAR = 3.2  # The same for the question how much an overlap can hide.
+FINE = 0.5  # If it is no more than this, in mm, one need not look closer.
 SMALLEST = 0.8  # The same at which two triangles count as near.
 MOST = 2_000_000  # Triangles of one part, and pairs at one time.
+PORTION = 200_000  # Parts of triangles measured at one time, so that it fits in the memory.
 AREA = 0.98  # Share of a face that its triangles cover.
 ROUND = 20.0  # Small rounds lose more, in mm2.
 BETWEEN = 1.5  # The largest distance can lie beside the measured places.
 
 
 def triangles(shape):
-    """The surface as an array of triangles, and for each how far its face lies off them at most.
+    """The surface as an array of triangles, and for each how far the surface lies off it at most.
 
-    None if they do not cover each face. The kernel does not keep to the distance it is asked for,
-    above all on free surfaces, so it is measured.
+    The kernel does not keep to the distance it is asked for, above all on free surfaces, so it is
+    measured. Seen from outside the metal the corners of a triangle run against the clock. Where a
+    face has no triangles, or their distance is not known, balls that surely hold it are added:
+    triangles without a size, with the radius as distance. None if there is no face.
     """
     import numpy
     from build123d import Shape
-    from OCP.BRep import BRep_Tool
     from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
     from OCP.BRepMesh import BRepMesh_IncrementalMesh
-    from OCP.TopLoc import TopLoc_Location
 
     # On a copy: a mesh that stays on the part would change its box and other measurements.
     shape = Shape.cast(BRepBuilderAPI_Copy(shape.wrapped, True, False).Shape())
     BRepMesh_IncrementalMesh(shape.wrapped, DEFLECTION, False, 0.5, True)
     found, off = [], []
     for face in shape.faces():
-        place = TopLoc_Location()
-        mesh = BRep_Tool.Triangulation_s(face.wrapped, place)
-        if mesh is None or not mesh.NbTriangles():
-            return None
-        move = place.Transformation()
-        nodes = [mesh.Node(i + 1).Transformed(move) for i in range(mesh.NbNodes())]
-        nodes = numpy.array([(p.X(), p.Y(), p.Z()) for p in nodes])
-        corners = [mesh.Triangle(i + 1).Get() for i in range(mesh.NbTriangles())]
-        corners = numpy.array(corners) - 1
-        found.append(nodes[corners])
-        if numpy.linalg.norm(_across(found[-1]), axis=1).sum() / 2 < AREA * face.area - ROUND:
-            return None
-        far = _off_face(face, mesh, nodes, corners), _off_edges(face, mesh, place, nodes)
-        if None in far:
-            return None
-        off.append(numpy.full(len(corners), max(DEFLECTION, BETWEEN * max(far))))
+        got = _mesh_of(face)
+        for finer in FINER:  # At times the kernel leaves a face out, or a part of it.
+            if got and got[-1]:
+                break
+            alone = Shape.cast(BRepBuilderAPI_Copy(face.wrapped, True, False).Shape())
+            BRepMesh_IncrementalMesh(alone.wrapped, finer, False, 0.5, True)
+            if (again := _mesh_of(alone)) and (again[-1] or not got):
+                face, got = alone, again
+        most = numpy.full(1, math.inf)
+        if got:
+            mesh, place, nodes, corners, whole = got
+            found.append(nodes[corners])
+            most = numpy.full(len(corners), math.inf)
+            if whole:
+                most = _off_face(face, mesh, nodes, corners)
+                most = numpy.maximum(most, _off_edges(face, mesh, place, nodes, corners))
+                most = numpy.maximum(DEFLECTION, BETWEEN * most)
+            off.append(numpy.where(numpy.isfinite(most), most, DEFLECTION))
+        if not numpy.isfinite(most).all():
+            middle, radius = _balls_around(face)
+            found.append(numpy.repeat(middle[:, None], 3, 1))
+            off.append(radius)
     return (numpy.concatenate(found), numpy.concatenate(off)) if found else None
+
+
+def _mesh_of(face):
+    """The mesh, its place, nodes and corners, and whether it covers the face. None without one."""
+    import numpy
+    from OCP.BRep import BRep_Tool
+    from OCP.TopAbs import TopAbs_REVERSED
+    from OCP.TopLoc import TopLoc_Location
+
+    place = TopLoc_Location()
+    mesh = BRep_Tool.Triangulation_s(face.wrapped, place)
+    if mesh is None or not mesh.NbTriangles():
+        return None
+    move = place.Transformation()
+    nodes = [mesh.Node(i + 1).Transformed(move) for i in range(mesh.NbNodes())]
+    nodes = numpy.array([(p.X(), p.Y(), p.Z()) for p in nodes])
+    corners = [mesh.Triangle(i + 1).Get() for i in range(mesh.NbTriangles())]
+    corners = numpy.array(corners) - 1
+    if (face.wrapped.Orientation() == TopAbs_REVERSED) != move.IsNegative():
+        corners = corners[:, ::-1]
+    area = numpy.linalg.norm(_across(nodes[corners]), axis=1).sum() / 2
+    return mesh, place, nodes, corners, area >= AREA * face.area - ROUND
+
+
+def _balls_around(face):
+    """Middles and radii of balls that surely hold a face. Many small ones on a free surface."""
+    import numpy
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.BRepBndLib import BRepBndLib
+    from OCP.GeomAbs import GeomAbs_BSplineSurface
+
+    surface = BRepAdaptor_Surface(face.wrapped)
+    if surface.GetType() == GeomAbs_BSplineSurface:
+        own = surface.BSpline()
+        if own.IsUPeriodic() or own.IsVPeriodic():
+            own = own.Copy()
+            own.SetUNotPeriodic()
+            own.SetVNotPeriodic()
+        first = [_first_poles(surface, own, along) for along in "UV"]
+        wide = [getattr(own, f"{along}Degree")() + 1 for along in "UV"]
+        if 0 < len(first[0]) * len(first[1]) <= MOST / 10:
+            rows, columns = (range(1, getattr(own, f"Nb{along}Poles")() + 1) for along in "UV")
+            poles = [[own.Pole(i, j) for j in columns] for i in rows]
+            poles = numpy.array([[(p.X(), p.Y(), p.Z()) for p in row] for row in poles])
+            # A piece between two knots lies within the hull of the poles that it depends on.
+            seen = numpy.lib.stride_tricks.sliding_window_view(poles, wide, (0, 1))
+            seen = seen[numpy.ix_(*first)].reshape(-1, 3, wide[0] * wide[1])
+            middle = (seen.max(2) + seen.min(2)) / 2
+            return middle, numpy.linalg.norm(seen - middle[:, :, None], axis=1).max(1) + 0.01
+    box = Bnd_Box()
+    BRepBndLib.Add_s(face.wrapped, box, False)
+    low, high = (numpy.array((p.X(), p.Y(), p.Z())) for p in (box.CornerMin(), box.CornerMax()))
+    return (low + high)[None] / 2, numpy.linalg.norm(high - low)[None] / 2
+
+
+def _first_poles(surface, own, along: str) -> list[int]:
+    """The first pole of each piece between two knots that a face uses."""
+    ends = [getattr(surface, f"{end}{along}Parameter")() for end in ("First", "Last")]
+    count = getattr(own, f"Nb{along}Knots")()
+    knots = [getattr(own, f"{along}Knot")(i + 1) for i in range(count)]
+    around, first, passed = knots[-1] - knots[0], [], 0
+    whole = not (knots[0] - 1e-9 <= ends[0] and ends[1] <= knots[-1] + 1e-9 * abs(around))
+    for i in range(count - 1):
+        passed += getattr(own, f"{along}Multiplicity")(i + 1)
+        if whole or (knots[i + 1] > ends[0] - 1e-9 and knots[i] < ends[1] + 1e-9):
+            first.append(passed - getattr(own, f"{along}Degree")() - 1)
+    poles = getattr(own, f"Nb{along}Poles")()
+    return first if all(0 <= k < poles - getattr(own, f"{along}Degree")() for k in first) else []
 
 
 def _spans(shape, along: str = ""):
@@ -91,11 +170,11 @@ def _spans(shape, along: str = ""):
     return numpy.array(ends), 3  # Straight or round.
 
 
-def _off_face(face, mesh, nodes, corners) -> float | None:
-    """How far the surface lies off its triangles, in each piece of the surface.
+def _off_face(face, mesh, nodes, corners):
+    """How far the surface lies off each triangle, in each piece of the surface.
 
     Each triangle is cut along the borders of the pieces, and a few times between them. Of each
-    part the middle and the middles of its sides are measured. None if that takes too many.
+    part the middle and the middles of its sides are measured. Infinite if that takes too many.
     """
     import numpy
     from OCP.BRepAdaptor import BRepAdaptor_Surface
@@ -103,39 +182,59 @@ def _off_face(face, mesh, nodes, corners) -> float | None:
 
     surface = BRepAdaptor_Surface(face.wrapped)
     if surface.GetType() == GeomAbs_Plane:
-        return 0.0
+        return numpy.zeros(len(corners))
+    unknown = numpy.full(len(corners), math.inf)
     if not mesh.HasUVNodes():
-        return None
+        return unknown
     flat = [mesh.UVNode(i + 1) for i in range(mesh.NbNodes())]
     flat = numpy.array([(p.X(), p.Y()) for p in flat])
-    flat, ends_at, corners = _without_poles(face, nodes, corners, flat)
-    whole = numpy.arange(len(corners))
-    # Where the corners of a part lie in its triangle, as shares of the triangle's corners.
-    shares = numpy.broadcast_to(numpy.eye(3), (len(corners), 3, 3))
-    for axis, along in enumerate("UV"):
+    flat, ends_at, source = _without_poles(face, nodes, corners, flat)
+    lines = []
+    for along in "UV":
         pieces = _spans(surface, along)
         if pieces is None:
-            return None
+            return unknown
         ends, degree = pieces
         steps = numpy.arange(max(2, degree)) / max(2, degree)
-        lines = (ends[:-1, None] + numpy.diff(ends)[:, None] * steps).ravel()
-        cut = _cut(flat[:, :, axis], whole, shares, lines)
-        if cut is None:
-            return None
-        whole, shares = cut
+        lines.append((ends[:-1, None] + numpy.diff(ends)[:, None] * steps).ravel())
+    most, used = numpy.zeros(len(corners)), 0
+    waiting = [
+        numpy.arange(k, min(k + PORTION // 4, len(flat))) for k in range(0, len(flat), PORTION // 4)
+    ]
+    while waiting:
+        own = waiting.pop()
+        shares = numpy.broadcast_to(numpy.eye(3), (len(own), 3, 3))
+        cut = (own, shares) if used < MOST else None
+        for axis in range(2):
+            cut = cut and _cut(flat[:, :, axis], *cut, lines[axis])
+        if cut:
+            used += len(cut[0])
+            far = _off_parts(surface, nodes, corners[source], ends_at, flat, *cut)
+            numpy.maximum.at(most, source[cut[0]], far)
+        elif len(own) > 1 and used < MOST:
+            waiting += [own[: len(own) // 2], own[len(own) // 2 :]]
+        else:
+            most[source[own]] = math.inf
+    return most
+
+
+def _off_parts(surface, nodes, corners, ends_at, flat, whole, shares):
+    """The same for parts of triangles. `shares` says where the corners of a part lie in it."""
+    import numpy
+
     places = numpy.array([[1, 1, 1], [1.5, 1.5, 0], [0, 1.5, 1.5], [1.5, 0, 1.5]]) / 3
     uncut = (shares == numpy.eye(3)).all((1, 2))
-    most = 0.0
+    most = numpy.zeros(len(whole))
     # The corners that a cut has made are no nodes, so the surface can lie off them too.
     for own, looked in ((uncut, places), (~uncut, numpy.concatenate((places, numpy.eye(3))))):
         at = looked @ shares[own]
         spots, there = at @ nodes[ends_at[whole[own]]], at @ flat[whole[own]]
-        most = max(most, _measured(surface, nodes[corners[whole[own]]], spots, there))
+        most[own] = _measured(surface, nodes[corners[whole[own]]], spots, there)
     return most
 
 
 def _without_poles(face, nodes, corners, flat):
-    """The triangles on the flat sheet of the surface, their nodes, and the triangles in space.
+    """The triangles on the flat sheet of the surface, their nodes, and from which each comes.
 
     A whole side of the sheet can be one point, as at the pole of a ball. A triangle that ends
     there covers four corners of the sheet, so it becomes two.
@@ -148,6 +247,7 @@ def _without_poles(face, nodes, corners, flat):
     from OCP.TopoDS import TopoDS
 
     flat, ends_at, surface = flat[corners], corners, BRepAdaptor_Surface(face.wrapped)
+    source = numpy.arange(len(corners))
     found = TopExp_Explorer(face.wrapped, TopAbs_EDGE)  # `face.edges()` leaves such a side out.
     while found.More():
         edge = TopoDS.Edge(found.Current())
@@ -163,7 +263,7 @@ def _without_poles(face, nodes, corners, flat):
         there = numpy.linalg.norm(nodes[ends_at] - pole, axis=2) < 1e-6
         there &= abs(flat[:, :, 1 - free] - fixed) < 1e-6
         keep = there.sum(1) < 2  # The others are only a line.
-        flat, ends_at, corners, there = flat[keep], ends_at[keep], corners[keep], there[keep]
+        flat, ends_at, source, there = flat[keep], ends_at[keep], source[keep], there[keep]
         own = numpy.flatnonzero(there.any(1))
         turn = (there[own].argmax(1)[:, None] + numpy.arange(3)) % 3  # The pole comes first.
         sheet = numpy.take_along_axis(flat[own], turn[:, :, None], 1)
@@ -174,8 +274,8 @@ def _without_poles(face, nodes, corners, flat):
         rest = ~there.any(1)
         flat = numpy.concatenate((flat[rest], sheet, other))
         ends_at = numpy.concatenate((ends_at[rest], nodes_at, nodes_at[:, [0, 0, 2]]))
-        corners = numpy.concatenate((corners[rest], corners[own], corners[own]))
-    return flat, ends_at, corners
+        source = numpy.concatenate((source[rest], source[own], source[own]))
+    return flat, ends_at, source
 
 
 def _cut(places, whole, shares, lines):
@@ -195,7 +295,7 @@ def _cut(places, whole, shares, lines):
         done.append((whole[ready], shares[ready]))
         count += len(done[-1][0])
         whole, shares, at = whole[~ready], shares[~ready], at[~ready]
-        if count + 3 * len(whole) > MOST:
+        if count + 3 * len(whole) > PORTION:
             return None
         line = lines[((start + stop) // 2)[~ready]]
         order = at.argsort(1)
@@ -216,8 +316,8 @@ def _cut(places, whole, shares, lines):
     return numpy.concatenate([w for w, _ in done]), numpy.concatenate([s for _, s in done])
 
 
-def _measured(surface, tris, spots, at) -> float:
-    """The largest way from places of the surface to their triangles, on which the `spots` lie."""
+def _measured(surface, tris, spots, at):
+    """For each triangle the largest way from places of the surface to it. The `spots` lie on it."""
     import numpy
 
     # Neighbours share most places, so each is asked for once. As complex numbers they sort quickly.
@@ -238,17 +338,21 @@ def _measured(surface, tris, spots, at) -> float:
     inside = (first >= 0) & (second >= 0) & (first + second <= 1)
     down = abs(numpy.einsum("ijk,ijk->ij", p - a, normal)) / numpy.sqrt(size)
     most[good] = numpy.where(inside, down, most[good])
-    return float(most.max(initial=0.0))
+    return most.max(1, initial=0.0)
 
 
-def _off_edges(face, mesh, place, nodes) -> float | None:
+def _off_edges(face, mesh, place, nodes, corners):
     """How far the edges of a face lie off the sides of the triangles along them."""
     import numpy
     from OCP.BRep import BRep_Tool
     from OCP.BRepAdaptor import BRepAdaptor_Curve
     from OCP.GeomAbs import GeomAbs_Line
 
-    most = 0.0
+    most, unknown = numpy.zeros(len(corners)), numpy.full(len(corners), math.inf)
+    sides_of = numpy.sort(numpy.stack([corners, numpy.roll(corners, -1, 1)], 2), 2)
+    sides_of = sides_of @ (len(nodes), 1)
+    order = sides_of.ravel().argsort()
+    names = sides_of.ravel()[order]
     for edge in face.edges():
         if BRep_Tool.Degenerated_s(edge.wrapped):
             continue
@@ -257,13 +361,13 @@ def _off_edges(face, mesh, place, nodes) -> float | None:
             continue
         line = BRep_Tool.PolygonOnTriangulation_s(edge.wrapped, mesh, place)
         if line is None or not line.HasParameters():
-            return None
+            return unknown
         count = line.NbNodes()
-        ends = nodes[[line.Node(i + 1) - 1 for i in range(count)]]
+        nodes_of = numpy.array([line.Node(i + 1) - 1 for i in range(count)])
         nodes_at = numpy.array([line.Parameter(i + 1) for i in range(count)])
         pieces = _spans(curve)
         if pieces is None:
-            return None
+            return unknown
         knots, degree = pieces
         knots = knots[(knots > nodes_at.min()) & (knots < nodes_at.max())]
         cuts = numpy.unique(numpy.concatenate((nodes_at, knots)))
@@ -272,7 +376,8 @@ def _off_edges(face, mesh, place, nodes) -> float | None:
             (knots, (cuts[:-1, None] + numpy.diff(cuts)[:, None] * steps).ravel())
         )
         if nodes_at[0] > nodes_at[-1]:
-            nodes_at, ends = nodes_at[::-1], ends[::-1]
+            nodes_at, nodes_of = nodes_at[::-1], nodes_of[::-1]
+        ends = nodes[nodes_of]
         own = (numpy.searchsorted(nodes_at, at) - 1).clip(0, count - 2)
         true = [curve.Value(t) for t in at.tolist()]
         true = numpy.array([(p.X(), p.Y(), p.Z()) for p in true]).reshape(-1, 3)
@@ -280,7 +385,15 @@ def _off_edges(face, mesh, place, nodes) -> float | None:
         length = numpy.maximum(numpy.einsum("ij,ij->i", sides, sides), 1e-18)
         share = (numpy.einsum("ij,ij->i", away, sides) / length).clip(0, 1)
         far = numpy.linalg.norm(away - share[:, None] * sides, axis=1)
-        most = max(most, float(far.max(initial=0.0)))
+        worst = numpy.zeros(count - 1)
+        numpy.maximum.at(worst, own, far)
+        name = numpy.sort(numpy.stack([nodes_of[1:], nodes_of[:-1]], 1), 1) @ (len(nodes), 1)
+        start, stop = (numpy.searchsorted(names, name, side) for side in ("left", "right"))
+        for k in range(count - 1):
+            beside = order[start[k] : stop[k]] // 3  # Without one it could be any of them.
+            most[beside if len(beside) else slice(None)] = numpy.maximum(
+                most[beside if len(beside) else slice(None)], worst[k]
+            )
     return most
 
 
@@ -364,6 +477,46 @@ def _by_planes(own, other, slack):
     return unclear, above
 
 
+def _beside(a, off_a, b, off_b):
+    """The triangles of `a` that can be near those of `b` at all."""
+    far = SPARE + off_a[:, None]
+    low = (b.min(1) - off_b[:, None]).min(0) - far
+    high = (b.max(1) + off_b[:, None]).max(0) + far
+    keep = ((a.max(1) >= low) & (a.min(1) <= high)).all(1)
+    return a[keep], off_a[keep]
+
+
+def off_where_near(one, two) -> float:
+    """How far both surfaces together lie off their triangles at most, where they may be near.
+
+    An overlap deeper than this shows in the triangles. Both as `triangles` gives them.
+    """
+
+    radius = LARGEST
+    while True:
+        for _ in range(2):
+            one, two = two, (_beside(*one, *two) if len(two[0]) else one)
+        if not len(one[0]) or not len(two[0]):
+            return 0.0
+        most = float(one[1].max() + two[1].max())  # If it takes too many, this is all we know.
+        cut = _halved(*one, radius), _halved(*two, radius)
+        if None in cut:
+            return most
+        (a, off_a), (b, off_b) = one, two = cut
+        most, left_a, left_b = 0.0, a[:, 0, 0] != a[:, 0, 0], b[:, 0, 0] != b[:, 0, 0]
+        for i, j in _close_pairs(a, off_a, b, off_b):
+            for turn in (False, True):
+                own, other = (b[j], a[i]) if turn else (a[i], b[j])
+                unclear, _ = _by_planes(own, other, off_a[i] + off_b[j])
+                i, j = i[unclear], j[unclear]
+            left_a[i] = left_b[j] = True
+            most = max(most, float((off_a[i] + off_b[j]).max(initial=0.0)))
+        if radius <= NEAR or most <= FINE:
+            return most
+        one, two = (a[left_a], off_a[left_a]), (b[left_b], off_b[left_b])
+        radius /= 2
+
+
 def surfaces_apart(one, two) -> bool:
     """True only if no point of one surface is near the other. Both as `triangles` gives them."""
     import numpy
@@ -372,10 +525,7 @@ def surfaces_apart(one, two) -> bool:
     radius = LARGEST
     while radius >= SMALLEST:
         for _ in range(2):  # What lies outside the box of the other part cannot be near it.
-            far = off_b.max() + SPARE + off_a[:, None]
-            low, high = b.min((0, 1)) - far, b.max((0, 1)) + far
-            keep = ((a.max(1) >= low) & (a.min(1) <= high)).all(1)
-            a, off_a, b, off_b = b, off_b, a[keep], off_a[keep]
+            a, off_a, b, off_b = b, off_b, *_beside(a, off_a, b, off_b)
             if not len(b):
                 return True
         cut = _halved(a, off_a, radius), _halved(b, off_b, radius)

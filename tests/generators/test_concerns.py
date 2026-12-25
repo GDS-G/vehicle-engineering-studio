@@ -2,19 +2,22 @@
 
 import json
 import math
+import re
 from pathlib import Path
 
 import pytest
 
+from ves.cad.report import CadError
 from ves.contracts import VehicleConcern
 from ves.generators import build
-from ves.generators.blueprint import Blueprint
+from ves.generators.blueprint import Blueprint, Conflict, conflict_ids, find_conflicts
 from ves.generators.concerns import _concern, concerns
+from ves.generators.curves import interpolate
 
 FIXTURE = Path(__file__).resolve().parents[2] / "fixtures/generators/invented-traced-sedan.json"
 KEYS = {
     "id", "kind", "code", "title", "part", "unclear", "assumed", "settle", "value", "field", "view",
-    "box_mm", "picture", "camera",
+    "box_mm", "picture", "camera", "severity", "outline", "conflict",
 }  # fmt: skip
 
 
@@ -27,15 +30,19 @@ def found(car, **more):
     listed = concerns(build.plan(Blueprint.model_validate(car)), **more)
     for c in listed:
         assert set(c) == KEYS and c["kind"] in ("unclear", "design")
+        assert c["severity"] in ("high", "low")
+        VehicleConcern.model_validate(c)
+        if c["code"] == "sources_disagree":
+            continue  # It names two sources, not a place.
         low, high = c["box_mm"][:3], c["box_mm"][3:]
         assert all(a < b for a, b in zip(low, high, strict=True)), c
-        VehicleConcern.model_validate(c)
     assert len({c["id"] for c in listed}) == len(listed)
     return {c["id"]: c for c in listed}
 
 
 def test_vehicle_with_every_drawing_has_no_concern(car):
-    assert found(car) == {}
+    # The only one: its front view is some 20 mm wider at the hood than its plan.
+    assert set(found(car)) == {"moved-plan-width-at-hood"}
 
 
 def test_unknown_tunnel_is_built_with_an_assumption_and_shown(car):
@@ -205,3 +212,123 @@ def test_numbers_that_are_none_never_reach_the_list():
         made = _concern("a", "unclear", "b", "c", value={"amount": bad, "unit": "mm"}, box_mm=whole)
         assert made["value"] is None and made["box_mm"] == whole
     assert _concern("a", "unclear", "b", "c", box_mm=broken)["box_mm"] is None
+
+
+def test_planned_part_that_failed_is_a_high_concern(car):
+    listed = found(car, failed={"body": "The file read back as an invalid solid"})
+    first = next(iter(listed.values()))
+    assert (first["id"], first["code"], first["severity"]) == (
+        "missing-body",
+        "part_missing",
+        "high",
+    )
+    assert "invalid solid" in first["unclear"] and first["part"] == "body"
+
+
+def test_severity(car):
+    del car["dimensions"]["tunnel_half_width"], car["outlines"]["plan"]
+    listed = found(car)
+    assert listed["assumed-tunnel_half_width"]["severity"] == "low"  # Hidden, though over 10 mm.
+    assert listed["assumed-end_bow"]["severity"] == "high"
+    car["dimensions"]["height"]["value"] = 1480.0  # 40 mm away from the drawing.
+    failed = [{"check": "body: pillar, least", "result": "fail", "measured": 0.0, "at_least": 20.0}]
+    listed = list(found(car, failed={"frame": "Its solid was invalid"}, checks=failed).values())
+    assert next(c for c in listed if c["id"] == "moved-side-roof")["severity"] == "high"
+    # A missing part, then a broken rule, then the largest differences.
+    assert [c["code"] for c in listed[:2]] == ["part_missing", "check_failed"]
+    off = [c["value"]["amount"] for c in listed[2:] if c["severity"] == "high" and c["value"]]
+    assert off == sorted(off, reverse=True)
+    ranks = [c["severity"] for c in listed]
+    assert ranks == sorted(ranks)  # High ones first.
+
+
+def test_conflict_is_listed_once_and_named_by_its_id(car):
+    car["dimensions"]["height"]["value"] = 1480.0
+    blueprint = Blueprint.model_validate(car)
+    conflicts = find_conflicts(blueprint)
+    ids = [i for i, _ in conflict_ids(conflicts)]
+    assert "drawing-height" in ids
+    listed = found(car, conflicts=conflicts)
+    assert listed["moved-side-roof"]["conflict"] == "drawing-height"
+    assert "conflict-drawing-height" not in listed
+    named = [c["conflict"] for c in listed.values() if c["conflict"]]
+    assert sorted(named) == sorted(ids)
+    twice = [Conflict(subject="height", detail=d) for d in ("one", "other")]
+    assert [i for i, _ in conflict_ids(twice)] == ["height", "height-2"]
+
+
+def test_contact_and_shared_space_are_told_apart(car):
+    checks = [
+        {"check": "no overlap: frame/body", "result": "fail", "gap_mm": 0.0, "overlap_mm3": 2500.0},
+        {"check": "does not touch: body/tyre", "result": "fail", "gap_mm": 0.0, "overlap_mm3": 0.0},
+        {"check": "no overlap: body/tyre", "result": "pass", "gap_mm": 0.0, "overlap_mm3": 0.0},
+    ]
+    listed = concerns(build.plan(Blueprint.model_validate(car)), checks)
+    codes = {c["code"]: c for c in listed}
+    assert set(codes) == {"parts_overlap", "parts_touch", "drawing_against_size"}
+    assert "2.50 cubic" in codes["parts_overlap"]["unclear"]
+
+
+def test_sources_a_little_apart_do_not_hide_what_matters(car):
+    conflicts = [
+        Conflict(subject="length", detail="A little", apart_mm=9.0),
+        Conflict(subject="height", detail="Far", apart_mm=16.0),
+    ]
+    listed = found(car, conflicts=conflicts)
+    assert listed["conflict-length"]["severity"] == "low"
+    assert listed["conflict-height"]["severity"] == "high"
+    assert list(listed).index("conflict-height") < list(listed).index("conflict-length")
+
+
+def test_every_failed_check_is_named(car):
+    checks = [
+        {"check": "body: pillar, least", "result": "fail", "measured": 0.0, "at_least": 20.0},
+        {"check": "body: length", "result": "pass", "measured": 4780.0},
+        {"check": "body: height", "result": "not_measured"},
+    ]
+    listed = found(car, checks=checks)
+    [pillar] = [c for c in listed.values() if c["code"] == "check_failed"]
+    assert (pillar["part"], pillar["severity"]) == ("body", "high")
+    assert pillar["title"] == "Pillar, least"
+    assert pillar["unclear"] == "It is 0 mm, not at least 20 mm"
+
+
+@pytest.mark.parametrize("factor", [1.1, 1.3])
+def test_section_wider_than_the_vehicle_is_named_with_its_own_width(car, factor):
+    """For example a front drawing with its mirrors. The body cannot follow it."""
+    drawn = max(p[0] for p in car["outlines"]["hood"]["points"]) * factor
+    for p in car["outlines"]["hood"]["points"]:
+        p[0] *= factor
+    conflicts = find_conflicts(Blueprint.model_validate(car))
+    listed = found(car, conflicts=conflicts)
+    [moved] = [c for c in listed.values() if c["conflict"] == "section-hood-plan"]
+    xs, ys = zip(*sorted(car["outlines"]["plan"]["points"]), strict=True)
+    plan = interpolate(xs, ys, car["outlines"]["hood"]["x"])
+    assert moved["value"]["amount"] == pytest.approx(drawn - plan, abs=3)
+    assert moved["severity"] == "high"
+    wide = re.search(r"The section is (\d+) mm wide, more than the whole", moved["assumed"])
+    assert float(wide[1]) == pytest.approx(2 * drawn, abs=2)  # The smooth line is measured.
+    assert "1810 mm" in moved["assumed"]
+    [conflict] = [c for c in conflicts if c.subject == "section-hood-plan"]
+    assert "1810.0 mm is used" in conflict.detail and "section is used" not in conflict.detail
+
+
+def test_line_that_is_off_only_on_average_is_named_too(car):
+    line = "body: distance to the cabin outline"
+    average = {"check": f"{line}, average", "measured": 3.9, "expected": 0.0, "tolerance": 2.0}
+    largest = {"check": f"{line}, largest", "expected": 0.0, "tolerance": 10.0, "at": [0, 0, 900]}
+    near = [average | {"result": "fail"}, largest | {"result": "pass", "measured": 6.0}]
+    [failed] = [c for c in found(car, checks=near).values() if c["code"] == "check_failed"]
+    assert failed["unclear"] == "It is 3.9 mm, not 0 mm, with a limit of 2 mm"
+    more = {"measured": 14.0, "body_is": "too large there"}
+    far = [average | {"result": "fail"}, largest | {"result": "fail"} | more]
+    listed = found(car, checks=far)
+    assert "off-cabin" in listed  # Named once, with its worst place.
+    assert not [c for c in listed.values() if c["code"] == "check_failed"]
+
+
+def test_fault_of_the_program_is_not_blamed_on_the_drawing():
+    own = build.in_words(CadError("invalid_report", "No solid", "skin"))
+    assert "not of the drawings (invalid_report, step skin)" in own
+    drawn = build.in_words(CadError("invalid_profile", "Crosses itself", "skin"))
+    assert drawn == "one of its lines or profiles cannot be used"

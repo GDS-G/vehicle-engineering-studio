@@ -400,6 +400,28 @@
           "title": "NoWayThrough",
           "type": "object"
         },
+        "Replaces": {
+          "additionalProperties": false,
+          "description": "The public rule that a rule counts instead of, in the version that the person has read.",
+          "properties": {
+            "rule_id": {
+              "pattern": "^[A-Z][1-9][0-9]{0,3}$",
+              "title": "Rule Id",
+              "type": "string"
+            },
+            "version": {
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "rule_id",
+            "version"
+          ],
+          "title": "Replaces",
+          "type": "object"
+        },
         "Rule": {
           "additionalProperties": false,
           "description": "One version of a rule. A change makes a new version; the old ones are kept.",
@@ -524,6 +546,17 @@
               "default": null,
               "title": "Replaced By"
             },
+            "replaces": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Replaces"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
+            },
             "rule_id": {
               "pattern": "^[A-Z][1-9][0-9]{0,3}$",
               "title": "Rule Id",
@@ -559,6 +592,20 @@
               ],
               "default": null,
               "title": "Unchecked"
+            },
+            "vehicle": {
+              "anyOf": [
+                {
+                  "maxLength": 96,
+                  "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Vehicle"
             },
             "version": {
               "default": 1,
@@ -7252,6 +7299,28 @@
           "title": "NoWayThrough",
           "type": "object"
         },
+        "Replaces": {
+          "additionalProperties": false,
+          "description": "The public rule that a rule counts instead of, in the version that the person has read.",
+          "properties": {
+            "rule_id": {
+              "pattern": "^[A-Z][1-9][0-9]{0,3}$",
+              "title": "Rule Id",
+              "type": "string"
+            },
+            "version": {
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "rule_id",
+            "version"
+          ],
+          "title": "Replaces",
+          "type": "object"
+        },
         "SeamWidth": {
           "additionalProperties": false,
           "properties": {
@@ -7445,6 +7514,17 @@
           "default": null,
           "title": "Replaced By"
         },
+        "replaces": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Replaces"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "rule_id": {
           "pattern": "^[A-Z][1-9][0-9]{0,3}$",
           "title": "Rule Id",
@@ -7480,6 +7560,20 @@
           ],
           "default": null,
           "title": "Unchecked"
+        },
+        "vehicle": {
+          "anyOf": [
+            {
+              "maxLength": 96,
+              "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Vehicle"
         },
         "version": {
           "default": 1,

@@ -1,0 +1,53 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 240 merged. PR 241 at a0aeb06 does not pass yet: K241-1, medium, a flaw in the visible edge above the measured depth is no longer reported; low K241-2. PR 242 at e8f3f6c does not pass yet: P242-1, high, a large shared place that the solids do not confirm is dropped when a small one is confirmed, which can end as met; P239-1 and P239-2 are closed by it. Correction in the report on PR 239: P239-2 occurs in nature."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr239-review.md",
+    "docs/reviews/VES-0023-pr241-review.md",
+    "docs/reviews/VES-0023-pr242-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/cad at a0aeb06: 352 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/buildrules at e8f3f6c: 120 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe of 12 scoops in a door edge at a0aeb06: none reported, all 12 at the base",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "Reviewer probe of a hollow ball and a box with an empty cut at e8f3f6c: met although 34,280 mm3 are shared",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Retest PR 241 and PR 242 when their fixes arrive, then the seventh combined run",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a4186bb9-f0c2-4c12-8fff-4dc5708688b5",
+  "timestamp_utc": "2026-12-25T04:50:29.676587+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "4166236e40c39802ade2434f7886405b5287ec2b",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

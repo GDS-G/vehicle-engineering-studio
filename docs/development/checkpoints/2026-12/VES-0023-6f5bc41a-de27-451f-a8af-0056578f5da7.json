@@ -1,0 +1,64 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 235 merged. PR 236 at 0940c18 (B231-1 closed), PR 237 at 35f8ef1 (K225-1 and F233-1 closed, low K237-1), PR 238 at ae10cee (sixth combined run) and PR 239 at 4d6e22d (S5-1 closed, low P239-1 and P239-2) pass once CI is green. S5-1, high: rule S5 could be met for parts that overlap; reproduced on a car of the reviewer in 4 of 6 positions."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr236-review.md",
+    "docs/reviews/VES-0023-pr237-review.md",
+    "docs/reviews/VES-0023-pr238-review.md",
+    "docs/reviews/VES-0023-pr239-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/mesh at 0940c18: 120 passed, 1 skipped",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/cad at 35f8ef1: 347 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/generators without CAD at ae10cee: 391 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "playwright at ae10cee: 97 passed, 1 skipped",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/buildrules at 4d6e22d: 109 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest at ae10cee without generators and depth: 1221 passed, 2 skipped, 3 Blender tests failed only because the glTF validator is not installed here",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the seventh combined run with the fix of S5, and the fix of G232-2",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "6f5bc41a-de27-451f-a8af-0056578f5da7",
+  "timestamp_utc": "2026-12-25T03:25:27.765362+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "6d26904bda17c68d06a72e9f859a29fad7836815",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

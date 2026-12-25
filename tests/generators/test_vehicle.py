@@ -11,12 +11,15 @@ from uuid import uuid5
 import pytest
 from project import SPACE, project_outlines, specification
 
+from ves.cad.worker import load_recipe
+from ves.contracts import VehicleSpec
 from ves.generators import build as builder
 from ves.generators import vehicle
 from ves.generators.build import GeneratorError
 from ves.generators.concerns import concerns
 from ves.outline import Outline, OutlineDrawing, curve
 
+FIXTURES = Path(__file__).resolve().parents[2] / "fixtures/generators"
 TYRES = {"tyre_diameter_mm": 670.0, "tyre_width_mm": 225.0}
 
 
@@ -130,6 +133,15 @@ def test_named_panel_of_the_project_becomes_a_part_of_its_kind():
     assert low[1] > 500
 
 
+def test_open_panel_line_is_named_before_the_build():
+    ring = [(500, 600), (500, 300), (-300, 300), (-300, 600)]
+    lines = [*project_outlines(), panel_line("door-line", "front_door", ring, closed=False)]
+    check = vehicle.quick_check(blueprint(lines))
+    [item] = [i for i in check.left_out if i.code == "panel_left_out"]
+    assert "door-line is open" in item.sentence and "no part is made" in item.sentence
+    assert item in check.missing and check.buildable
+
+
 def test_glass_and_ground_clearance_are_measured_on_the_side_outline():
     found = builder.placed(blueprint())
     foot, head, back = (
@@ -173,7 +185,7 @@ def test_check_without_planning_says_that_its_assumptions_are_not_complete():
     assert not quick.assumptions_complete and full.assumptions_complete
     assert len(full.assumptions) > len(quick.assumptions) + 10
     names = [i.sentence.split(":")[0] for i in full.assumptions]
-    assert "A pillar base, height above the ground" in names
+    assert "Roof peak, height above the ground" in names
     assert not [n for n in names if n.endswith((".x", ".y", ".z")) or "_" in n]
     assert not full.left_out
     assert any(i.sentence.startswith("Tunnel half width") for i in full.assumptions)
@@ -267,6 +279,25 @@ def test_output_of_a_project_stays_outside_a_checkout(outside):
     assert vehicle.unsuitable_folder("synthetic_test", outside) is None
 
 
+def test_loose_parts_are_listed_with_what_they_wait_for():
+    built = {"frame": {"result": "pass"}, "body": {"result": "pass"}}
+
+    def listed(**gaps):
+        pairs = {k.replace("__", "/").replace("_", "-"): {"gap_mm": v} for k, v in gaps.items()}
+        found = vehicle.not_modelled({"build": built, "measured": {"pairs": pairs}})
+        return {i["name"]: (i["waits_for"], i["unattached"]) for i in found}
+
+    tyre = {"frame__tyre_front_left": 50.0, "body__tyre_front_left": 40.0}
+    wrong = {"frame__misplaced_tyre_frame": 0.0}  # A control, not a part of the vehicle.
+    assert listed(frame__body=12.0, **tyre, **wrong) == {
+        "mounts": (["body-mount"], [{"part": "frame", "gap_mm": 12.0}]),
+        "wheel-hubs": (["wheel-hub"], [{"part": "tyre-front-left", "gap_mm": 40.0}]),
+    }
+    assert listed(frame__body=0.0) == {}
+    far = listed(frame__body=50.0)["mounts"][1]
+    assert far == [{"part": "frame", "gap_mm": None}]
+
+
 def test_long_reports_are_shortened_and_say_so():
     check = {"code": "x", "field": None, "part": "body", "sentence": "s" * 400}
     report = {
@@ -306,7 +337,12 @@ def test_part_that_fails_is_reported_and_the_other_is_written(outside, monkeypat
     assert report["result"] == "fail"
     parts = {p["name"]: p for p in report["parts"]}
     assert parts["frame"]["built"] and not parts["body"]["built"]
-    assert parts["body"]["message"] == "The invented failure"
+    # In words for the window, which shows them as they are.
+    assert "could not finish it" in parts["body"]["message"]
+    assert "invented" not in parts["body"]["message"]
+    assert "The body is missing" in "".join(i["sentence"] for i in report["left_out"])
+    first = report["concerns"][0]
+    assert (first["id"], first["severity"]) == ("missing-body", "high")
     assert parts["body"]["files"] == {"step": None}
     assert {n["name"] for n in _glb(outside / "new/vehicle.glb")["nodes"]} == {"vehicle", "frame"}
 
@@ -525,3 +561,35 @@ def test_car_from_outlines_clicked_by_hand_is_built(outside):
     shown = {c["id"] for c in report["concerns"]}
     assert {"assumed-tunnel_half_width", "moved-side-nose", "moved-plan-nose"} <= shown
     assert vehicle.summary(report)["concerns"] == report["concerns"]
+
+
+def clicked_sedan(**changes):
+    """A project whose body once got lost: the solid read back as invalid, and nothing said so."""
+    data = json.loads((FIXTURES / "invented-project.json").read_text("utf-8"))
+    lines = [
+        Outline(outline_id=uuid5(SPACE, o["slug"]), **o | changes.get(o["slug"], {}))
+        for o in data["outlines"]
+    ]
+    spec = VehicleSpec.model_validate(data["specification"])
+    return vehicle.project_blueprint(spec, lines, "clicked-sedan")
+
+
+def test_clicked_sedan_says_before_the_build_what_it_lacks():
+    check = vehicle.quick_check(clicked_sedan(), plan=True)
+    assert check.missing == check.left_out == []
+    guessed = " ".join(i.sentence for i in check.assumptions)
+    assert "Roof width" not in guessed  # A section through the cabin shows it.
+    assert "Belt height: 951.611 mm. Measured on the lower edge" in guessed
+    [conflict] = check.conflicts
+    assert "the section is used" in conflict.sentence
+    line = {"closed": False, "corners": [0, 1, 2]}
+    line["points"] = [[894.5, 301.8], [874.5, 901.8], [437.0, 1354.2]]
+    check = vehicle.quick_check(clicked_sedan(**{"front-door-line": line}))
+    assert [i.code for i in check.left_out] == ["panel_left_out"]
+
+
+@pytest.mark.cad
+def test_body_of_the_clicked_sedan_is_a_valid_solid(tmp_path):
+    pytest.importorskip("build123d")
+    recipe = load_recipe(builder.plan(clicked_sedan()).recipes["body"])
+    assert builder.run_recipe(recipe, tmp_path / "body", timeout_s=900)

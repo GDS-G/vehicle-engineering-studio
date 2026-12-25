@@ -7,17 +7,19 @@ from the centre plane. Every movement is reported; nothing is stretched silently
 Coordinates are those of the blueprint, with the origin below the front axle.
 """
 
+from bisect import bisect_right
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from .blueprint import SUM_TOLERANCE_MM, Blueprint, Outline
-from .curves import built_line
+from .curves import built_line, interpolate
 from .outlines import plan_line, section_line, side_runs
 
 Flat = tuple[float, float]
 Map = Callable[[float], float]
 WRITTEN = ("stated", "proposed")  # The others were read from a drawing themselves.
 FRONT = "front_view"  # Stands in place of a written size.
+BESIDE = "width at "  # A place on the plan outline, followed by the name of a section.
 LEAST_MOVE_MM = 0.05
 PASSES = 5
 
@@ -33,6 +35,7 @@ class Moved:
     drawn_mm: float
     used_mm: float
     scale: float  # Of the stretch between the fixed place and this one.
+    asked_mm: float | None = None  # What the section shows, if the vehicle is not that wide.
 
 
 def _written(bp: Blueprint, name: str) -> float | None:
@@ -95,7 +98,63 @@ def fitted(bp: Blueprint) -> tuple[Blueprint, list[Moved]]:
         found, more = _once(found)
         if not more:
             break
-    return found, moved
+    found, wider = _to_sections(found)
+    return found, moved + wider
+
+
+def _to_sections(bp: Blueprint) -> tuple[Blueprint, list[Moved]]:
+    """The plan outline with the widths that the sections show, because the front view counts.
+
+    Between two sections the correction blends over, and it ends at nose and tail. A section that
+    nobody drew changes nothing, and the full width of the vehicle stays.
+    """
+    plans = bp.traced("silhouette", "plan")
+    sections = {n: o for n, o in bp.traced("section").items() if o.basis != "proposed"}
+    if len(plans) != 1 or not sections:
+        return bp, []
+    ((name, plan),) = plans.items()
+    line = sorted(plan_line(plan))
+    xs, ys = [p[0] for p in line], [p[1] for p in line]
+    most = max(ys)
+    drawn = {}
+    for section, o in sections.items():
+        asked = max(y for y, _ in section_line(o))
+        if xs[0] < o.x < xs[-1] and asked > drawn.get(o.x, (0.0,) * 4)[3]:
+            drawn[o.x] = min(asked, most), interpolate(xs, ys, o.x), section, asked
+    if all(abs(asked - given) <= SUM_TOLERANCE_MM / 2 for _, given, _, asked in drawn.values()):
+        return bp, []
+    stations = sorted(drawn)
+    away = {x: 0.0 for x in stations}
+    for _ in range(PASSES):  # The smooth line through few points moves a little less than they do.
+        line = sorted(plan_line(plan))
+        xs, ys = [p[0] for p in line], [p[1] for p in line]
+        away = {x: away[x] + drawn[x][0] - interpolate(xs, ys, x) for x in stations}
+        knots = [xs[0], *stations, xs[-1]]
+        off = [0.0, *away.values(), 0.0]
+
+        def wider(p: Flat, knots=knots, off=off) -> Flat:
+            i = min(max(bisect_right(knots, p[0]) - 1, 0), len(knots) - 2)
+            t = min(max((p[0] - knots[i]) / (knots[i + 1] - knots[i]), 0.0), 1.0)
+            t = t * t * (3 - 2 * t)
+            return p[0], min(max(p[1] + off[i] * (1 - t) + off[i + 1] * t, 0.0), most)
+
+        first = bp.outlines[name]
+        plan = first.model_copy(update={"points": [wider(p) for p in first.points]})
+    moved = [
+        Moved(
+            name,
+            "plan",
+            FRONT,
+            f"{BESIDE}{at}",
+            round(given, 2),
+            round(own, 2),
+            1.0,
+            round(asked, 2) if asked > most + LEAST_MOVE_MM else None,
+        )
+        for own, given, at, asked in drawn.values()
+        if abs(asked - given) > LEAST_MOVE_MM
+    ]
+    return bp.model_copy(update={"outlines": {**bp.outlines, name: plan}}), moved
 
 
 def _once(bp: Blueprint) -> tuple[Blueprint, list[Moved]]:

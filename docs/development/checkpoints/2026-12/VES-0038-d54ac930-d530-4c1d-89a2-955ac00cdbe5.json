@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0038",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Finding P242-1 (high, new in PR 242): in hollow sheet metal a large place that the solids did not confirm was left out beside a small confirmed one, so S5 could say met for 34,000 mm3 and replace a right answer of the kernel. Now the solids are asked at up to 24 places of each piece; what they do not confirm is a doubt with its place, unless all that is found for the pair is below the limit or within the error of the triangles, which the result names. Each piece is measured in the direction with most lines.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md",
+    "docs/vehicle-build-rules.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/buildrules",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Rule tests on Linux, with the reviewer's hollow ball. 640 runs with random hollow shapes, half of them with the kernel's cut switched off: no overlap over 40 mm3 is met, no doubt, volumes 0.83 to 1.07 of the kernel's. Three parts of the fix switched off one by one: their tests fail."
+    }
+  ],
+  "risks": [
+    "How many of the 61 doubts on the 47 parts remain is not known; the lead repeats the run.",
+    "About 7 to 12 s for each pair of the invented car that is not proven apart.",
+    "Not run on Windows yet; CI does."
+  ],
+  "next_action": "Repeat on the 47 parts by the lead, independent review, CI, merge. Then the contract change.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "d54ac930-d530-4c1d-89a2-955ac00cdbe5",
+  "timestamp_utc": "2026-12-25T05:03:39.290145+00:00",
+  "branch": "claude/generators/ves-0038-build-rules",
+  "source_sha": "4990a667420d2a48734eaee8daed3c76fcbc0d55",
+  "base_sha": "6b97aa2d597e87db132da9e4eed1c5c92e2ca82e",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/adr/012-build-rules.md"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
