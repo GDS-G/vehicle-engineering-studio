@@ -188,9 +188,10 @@ class LineMeasurement(Contract):
     carried on across the gap; it is negative where A lies lower. dent is the deepest stretch where
     the outline bends the wrong way over less than 300 mm.
 
-    round_mm is the usual radius of the edge, 0 if it is sharp. round_unread_mm is the length along
-    which the shape of the round could not be read, so that nothing is known about it there. Both
-    are missing in reports from before this was measured, round_mm also if no place was clear.
+    round_mm is the usual radius of the edge, 0 if it is sharp for the most part. round_unread_mm
+    is the length along which the shape of the round could not be read, so that nothing is known
+    about it there. Both are missing in reports from before this was measured, round_mm also if no
+    place was clear.
     """
 
     length_mm: Length

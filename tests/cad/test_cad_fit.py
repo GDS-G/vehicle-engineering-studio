@@ -757,6 +757,25 @@ def test_a_flaw_inside_a_round_is_found(deep, seen):
         assert abs(faults[0].at_mm[0]) < 15 and faults[0].at_mm[1] > 145
 
 
+@pytest.mark.parametrize("edges", [1, 3])
+def test_a_flaw_is_found_where_only_some_edges_have_a_round(edges):
+    """With one round edge of four the usual radius is 0, but that edge is still looked at."""
+    from build123d import Axis, Box, Cylinder, Pos
+
+    door = Box(300, 300, 15)
+    top = door.faces().sort_by(Axis.Z)[-1].edges().sort_by(Axis.Y)
+    door = door.fillet(2, top[-edges:]).solid()
+    body = (Box(700, 700, 15) - Box(306, 306, 30)).solid()
+    line = line_of(body, door, corners=4)
+    assert line.faults == []
+    # Where the line has a round for the most part, its sharp edge is named as not read.
+    assert line.round_unread_mm == pytest.approx(296 if edges == 3 else 0, abs=3)
+    scooped = (door - Pos(0, 150 - 1 + 40, 7.5) * Cylinder(40, 4)).solid()
+    faults = line_of(body, scooped, corners=4).faults
+    assert [fault.kind for fault in faults] == ["uneven_round"]
+    assert faults[0].value == pytest.approx(0.8, abs=0.05)
+
+
 def test_rounds_of_two_sizes_are_both_even():
     from build123d import Axis, Box
 

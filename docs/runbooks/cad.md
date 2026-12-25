@@ -600,8 +600,8 @@ counts the sharp corners of the design, and `inward_bends` its rounded bends to 
 - **Walls with a draft** are read right if the draft is the same all round. With a draft on some walls only, a skin that leans 20 degrees can show a false dent of 0.06 mm with rounds of 2 mm and 0.12 mm with 5 mm. With one draft, only a lean of 35 degrees or more with rounds of 5 mm does, about 0.1 mm.
 - **A flaw inside the round of an edge** is `uneven_round`, from 0.05 mm on: how far the round stands out or back against an even one, looked at
   every 2 mm or so on 6 ways from its middle. A scoop of 0.2 mm in a round of 2 mm reads 0.12 mm; one of 0.1 mm is not seen. Rounds of
-  different sizes and an edge with a chamfer all along are no flaw. A sharp edge is not looked at in this way; there a scoop is a dent or kink.
-- **Where a round could not be read, the result says so.** `round_mm` is the usual radius (0 for a sharp edge) and `round_unread_mm` the length without a
+  different sizes and an edge with a chamfer all along are no flaw. In a sharp edge a scoop is a dent or kink, and can be an `uneven_round` as well.
+- **Where a round could not be read, the result says so.** `round_mm` is the usual radius (0 if the edge is sharp for the most part; its round stretches are read all the same) and `round_unread_mm` the length without a
   reading; no `uneven_round` means nothing there. Next to a crease this is normal, about 8 mm for a round of 2 mm, more at a slant.
 - **Limits:** a wave on a tight curve that only weakens the bend, and never turns it round, is not a dent; if the other side has
   no such wave, the gap shows it. Only B's outline is checked for smoothness: swap the parts for the other side. A burr

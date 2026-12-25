@@ -838,12 +838,17 @@ def _smoothness(line: _Line) -> dict:
         deepest = (first + int(depth.argmax())) % count
         dents.append((float(depth.max()), length, turn, Vector(*places[deepest])))
         no_wall.append(not walled[inside].all())
-    result = {"kinks": kinks, "dents": dents, "no_wall": no_wall, "uneven": [], "unread": []}
-    if radius:
-        result["uneven"] = _uneven([profile for profile, _ in profiles], places)
-    if radius or not clear:  # along a sharp edge there is no round to read
-        result["unread"] = _unread([why for _, why in profiles], pieces, places)
-    return result | {"round": radius if clear else None}
+    # Every place with a round is looked at, also if the line is sharp for the most part. A sharp
+    # place is only worth a word where the line has a round.
+    reasons = [why if radius or why != "sharp" else "" for _, why in profiles]
+    return {
+        "kinks": kinks,
+        "dents": dents,
+        "no_wall": no_wall,
+        "uneven": _uneven([profile for profile, _ in profiles], places),
+        "unread": _unread(reasons, pieces, places),
+        "round": radius if clear else None,
+    }
 
 
 def _unread(reasons: list[str], pieces: list[float], places: np.ndarray) -> list[dict]:
@@ -979,7 +984,7 @@ def read_line(first: list[Solid], second: list[Solid], rule, overlap: dict | Non
     - `rounds`, every stretch where the round of the edge is uneven: `value` in mm and `at_mm`.
     - `unread_rounds`, every stretch where nothing is known about the round: `at_mm`, `length_mm`,
       `points` and `reason`: `no_wall`, `crease` (the rounds of its two sides meet), `sharp` (no
-      round there, though the line has one) or `unclear`. A sharp edge all along has none.
+      round there, though most of the line has one) or `unclear`.
     """
     overlap = overlap or {"overlap_mm3": 0.0, "overlap_bounds": None}
     return _read_line(_chosen_faces(second, rule.faces_b), first, second, rule, overlap)
