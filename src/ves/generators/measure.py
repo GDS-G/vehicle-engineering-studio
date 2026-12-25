@@ -308,6 +308,25 @@ def _parts_gap(a: _Part, b: _Part) -> float:
     return 0.0 if inside else gap
 
 
+def _overlap(a, b, limit: float) -> dict:
+    """What two parts that touch share. Next to none is believed only after a second look.
+
+    The kernel can miss even parts that lie deep in each other. The build rules look with lines,
+    without its intersections, and say when they cannot tell.
+    """
+    from ves.buildrules.lines import second_look
+
+    volume = _shared_volume(a, b)
+    if volume > limit:
+        return {"overlap_mm3": volume}
+    look = second_look(a, b, limit)
+    seen = math.fsum(piece[0] for piece in look.pieces)
+    found = {"overlap_mm3": max(volume, seen), "doubt": look.doubt}
+    if seen > limit:
+        found["at"] = list(max(look.pieces, key=lambda piece: piece[0])[1])
+    return found
+
+
 def _shared_volume(a, b) -> float:
     """Volume in both of two parts that touch.
 
@@ -480,8 +499,10 @@ def run(request: dict) -> dict:
     for a, b in request["pairs"]:
         gap = _parts_gap(whole[a], whole[b])
         # The distance does not depend on the kernel's intersections, which have failed before.
-        volume = _shared_volume(shapes[a], shapes[b]) if gap < 1e-6 else 0.0
-        result["pairs"][f"{a}/{b}"] = {"gap_mm": gap, "overlap_mm3": volume}
+        found = {"gap_mm": gap, "overlap_mm3": 0.0}
+        if gap < 1e-6:
+            found |= _overlap(shapes[a], shapes[b], request["overlap_limit_mm3"])
+        result["pairs"][f"{a}/{b}"] = found
     return result
 
 

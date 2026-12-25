@@ -472,6 +472,9 @@ is needed, and the check its reason. Only `pass` ends with code 0. A failed chec
 
 The gap is read by the function of rule S1. Where the skin leans so far that it cannot tell the
 faces apart, that check is `not_measured`, and about 60 places along the line are measured instead.
+Two parts that touch are looked at twice: the CAD kernel can miss even deep overlaps, so its answer
+"nothing shared" counts only when the look with lines from `ves.buildrules` says the same. Where
+that look has a doubt, the check is `not_measured`.
 
 Outlines are compared at the points of the drawing, not at the reduced points used for building. The
 skin is met from outside, so its inner side never counts, and a value below 0 means that the body is

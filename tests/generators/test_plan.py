@@ -179,6 +179,13 @@ def test_checks_fail_on_wrong_sizes_and_overlaps():
         "no overlap: body/tyre",
         "control: must overlap",
     }
+    unsure = clear | {"gap_mm": 0.0, "doubt": "Too many triangles"}
+    pairs = {"a/b": unsure, "a/c": unsure | {"overlap_mm3": 5e5}}
+    checks = build._fit_checks(made, found | {"pairs": pairs}, {}, {})
+    checks = {c["check"]: c for c in checks if c["check"].startswith("no overlap")}
+    assert checks["no overlap: a/b"]["result"] == "not_measured"
+    assert checks["no overlap: a/b"]["reason"] == "Too many triangles"
+    assert checks["no overlap: a/c"]["result"] == "fail"
 
 
 @pytest.fixture

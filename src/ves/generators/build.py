@@ -889,6 +889,8 @@ def _fit_checks(made: Plan, found: dict, request: dict, controls: dict[str, str]
     joined = {f"body/{part}" for part, (seam, _) in made.panels.items() if seam.touching}
     for pair, value in found["pairs"].items():
         gap, overlap = value["gap_mm"], value["overlap_mm3"]
+        doubt = value.get("doubt") if overlap <= TOUCH_MM3 else None
+        more = {"at": [round(v, 1) for v in value["at"]]} if "at" in value else {}
         if pair in joined:
             name, good = f"touch: {pair}", gap <= TOUCH_MM and overlap <= TOUCH_MM3
         elif pair in controls:
@@ -899,7 +901,10 @@ def _fit_checks(made: Plan, found: dict, request: dict, controls: dict[str, str]
             if good and gap <= 0:
                 values = {"gap_mm": 0.0, "overlap_mm3": round(overlap, 1)}
                 checks.append(_check(f"does not touch: {pair}", False, **values))
-        checks.append(_check(name, good, gap_mm=round(gap, 3), overlap_mm3=round(overlap, 1)))
+        found_here = _check(name, good, gap_mm=round(gap, 3), overlap_mm3=round(overlap, 1), **more)
+        if good and doubt:
+            found_here |= {"result": "not_measured", "reason": doubt}
+        checks.append(found_here)
     return checks
 
 
@@ -1053,6 +1058,7 @@ def _request(made: Plan, output: Path) -> tuple[dict, dict[str, str]]:
         "points": points,
         "skin": skin,
         "pairs": pairs,
+        "overlap_limit_mm3": TOUCH_MM3,
         "lines": _surface_lines(made) if "body" in parts else {},
         "walls": _wall_rays(made) if "body" in parts else {},
         "seen": {n: [s.up, s.at] for n, s in _seen_places(made).items()} if "body" in parts else {},

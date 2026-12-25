@@ -864,7 +864,7 @@ def _touching(made, checks: list[dict]) -> list[dict]:
     """Parts that belong together but lie apart, or take the same space."""
     found = []
     for c in checks:
-        if not c["check"].startswith("touch: ") or c["result"] == "pass":
+        if not c["check"].startswith("touch: ") or c["result"] != "fail":
             continue
         other, part = c["check"].removeprefix("touch: ").split("/")
         seam, side = made.panels[part]
@@ -922,7 +922,7 @@ def _overlaps(made, checks: list[dict]) -> list[dict]:
     found = []
     for c in checks:
         kind, _, pair = c["check"].partition(": ")
-        if kind not in ("no overlap", "does not touch") or c["result"] == "pass":
+        if kind not in ("no overlap", "does not touch") or c["result"] != "fail":
             continue
         shared = kind == "no overlap"
         parts = pair.split("/")
@@ -941,7 +941,9 @@ def _overlaps(made, checks: list[dict]) -> list[dict]:
                 assumed="Both parts are built as planned",
                 settle="More room between the lines or sizes that shape them",
                 view=seam.view if seam else None,
-                box_mm=_around([on_skin(made.body, seam, p, side) for p in seam.ring])
+                box_mm=[v + s * AROUND_MM for s in (-1, 1) for v in c["at"]]
+                if "at" in c
+                else _around([on_skin(made.body, seam, p, side) for p in seam.ring])
                 if seam
                 else None,
             )
