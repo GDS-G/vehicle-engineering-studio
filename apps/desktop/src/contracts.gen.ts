@@ -6,6 +6,7 @@ export interface Contracts {
   Accepted: Accepted;
   Activity: Activity;
   ActivityList: ActivityList;
+  AddedConcern: AddedConcern;
   Amount: Amount;
   Artifact: Artifact;
   Assembly: Assembly;
@@ -140,6 +141,62 @@ export interface Activity {
 export interface ActivityList {
   entries: Activity[];
   unreadable: number;
+}
+/**
+ * A concern from an AI client and not from the studio. Only a person can close it.
+ *
+ * concern.id is made by the store and is a UUID, so no concern of the report has it.
+ */
+export interface AddedConcern {
+  added_at: string;
+  by: "ai";
+  closed_at?: string | null;
+  concern: VehicleConcern;
+  job_id: string;
+  reason?: string | null;
+  state?: "open" | "closed";
+  version?: number;
+}
+/**
+ * An entry of "concerns" in the report of a vehicle build, for a person to look at.
+ *
+ * unclear is a place that was built with an assumption, design a flaw of the design itself.
+ * A concern never changes checks, whatever its severity: high is for a person to look at first,
+ * and null means not judged. conflict is the id of the entry of "conflicts" that says the same, so
+ * that it is shown once. box_mm has the lowest and then the highest x, y and z in the
+ * project frame of ADR-002.
+ */
+export interface VehicleConcern {
+  assumed?: string | null;
+  box_mm?: [number, number, number, number, number, number] | null;
+  camera?: {
+    [k: string]: unknown;
+  } | null;
+  code: string;
+  conflict?: string | null;
+  field?: string | null;
+  id: string;
+  kind: "unclear" | "design";
+  outline?: string | null;
+  part?: string | null;
+  picture?: ConcernPicture | null;
+  settle?: string | null;
+  severity?: ("high" | "low") | null;
+  title: string;
+  unclear?: string | null;
+  value?: ConcernValue | null;
+  view?: ("side" | "plan" | "front" | "rear") | null;
+}
+/**
+ * The drawing that a concern is about. box_px is left, top, right and bottom in it.
+ */
+export interface ConcernPicture {
+  box_px?: [number, number, number, number] | null;
+  sha256: string;
+}
+export interface ConcernValue {
+  amount: number;
+  unit: string;
 }
 export interface Amount {
   count: number;
@@ -771,17 +828,6 @@ export interface GenerationGraph {
    */
   nodes?: GraphNode[];
 }
-/**
- * The drawing that a concern is about. box_px is left, top, right and bottom in it.
- */
-export interface ConcernPicture {
-  box_px?: [number, number, number, number] | null;
-  sha256: string;
-}
-export interface ConcernValue {
-  amount: number;
-  unit: string;
-}
 export interface ConfirmRule {
   expected_version: number;
   idempotency_key: string;
@@ -1205,42 +1251,16 @@ export interface VehicleItem {
   sentence: string;
 }
 /**
- * An entry of "concerns" in the report of a vehicle build, for a person to look at.
- *
- * unclear is a place that was built with an assumption, design a flaw of the design itself.
- * A concern never changes checks, whatever its severity: high is for a person to look at first,
- * and null means not judged. conflict is the id of the entry of "conflicts" that says the same, so
- * that it is shown once. box_mm has the lowest and then the highest x, y and z in the
- * project frame of ADR-002.
- */
-export interface VehicleConcern {
-  assumed?: string | null;
-  box_mm?: [number, number, number, number, number, number] | null;
-  camera?: {
-    [k: string]: unknown;
-  } | null;
-  code: string;
-  conflict?: string | null;
-  field?: string | null;
-  id: string;
-  kind: "unclear" | "design";
-  outline?: string | null;
-  part?: string | null;
-  picture?: ConcernPicture | null;
-  settle?: string | null;
-  severity?: ("high" | "low") | null;
-  title: string;
-  unclear?: string | null;
-  value?: ConcernValue | null;
-  view?: ("side" | "plan" | "front" | "rear") | null;
-}
-/**
  * The concerns of one vehicle build, high ones first. Empty until the build has succeeded.
  *
  * not_listed counts the entries that are missing here: the report was shortened, or an entry
  * cannot be read. The file report.json of the build has all of them.
+ *
+ * added holds those of AI clients, oldest first, also closed ones. They are no part of the report.
  */
 export interface VehicleConcerns {
+  added?: AddedConcern[];
+  added_unreadable?: number;
   concerns: VehicleConcern[];
   job_id: string;
   not_listed: number;

@@ -57,6 +57,10 @@ concern gives it as `conflict`, so that the window shows it once.
 first, without the rest of the report. `not_listed` counts what the shortened report left out and entries
 that cannot be read. A build that has not succeeded gives an empty list and its status.
 
+An AI client can add a concern to a finished build with the MCP tool `add_concern`. It stands in the list
+`added`, apart from those of the report, and changes no check. Only a person can close it, in the studio
+window, with the version that they read. Nothing is deleted: a closed concern stays in the list.
+
 ## Before the build
 
 `GET /v1/projects/{id}/vehicle-check?revision=N`, the MCP tool `check_vehicle` and `ves vehicle-check` answer

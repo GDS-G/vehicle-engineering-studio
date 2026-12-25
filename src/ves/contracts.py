@@ -803,11 +803,55 @@ class VehicleConcern(Contract):
         return self
 
 
+ConcernText = Annotated[str, Field(min_length=1, max_length=1000)]
+
+
+class AddConcern(Contract):
+    """What an AI client noticed in a finished build. The fields are those of VehicleConcern."""
+
+    kind: Literal["unclear", "design"]
+    title: Annotated[str, Field(min_length=1, max_length=200)]
+    part: Annotated[str, Field(min_length=1, max_length=128)] | None = None
+    unclear: ConcernText | None = None
+    assumed: ConcernText | None = None
+    settle: ConcernText | None = None
+    value: ConcernValue | None = None
+    field: Annotated[str, Field(min_length=1, max_length=200)] | None = None
+    view: View | None = None
+    box_mm: tuple[Finite, Finite, Finite, Finite, Finite, Finite] | None = None
+    severity: Literal["high", "low"] | None = None
+    idempotency_key: RequestKey
+
+
+class AddedConcern(Contract):
+    """A concern from an AI client and not from the studio. Only a person can close it.
+
+    concern.id is made by the store and is a UUID, so no concern of the report has it.
+    """
+
+    job_id: UUID  # The vehicle build.
+    by: Literal["ai"]
+    added_at: str
+    version: Annotated[int, Field(ge=1)] = 1
+    state: Literal["open", "closed"] = "open"
+    closed_at: str | None = None
+    reason: Reason | None = None  # Of the person who closed it.
+    concern: VehicleConcern
+
+
+class CloseConcern(ConfirmRule):
+    """expected_version is the version that the person has read."""
+
+    reason: Reason | None = None
+
+
 class VehicleConcerns(Contract):
     """The concerns of one vehicle build, high ones first. Empty until the build has succeeded.
 
     not_listed counts the entries that are missing here: the report was shortened, or an entry
     cannot be read. The file report.json of the build has all of them.
+
+    added holds those of AI clients, oldest first, also closed ones. They are no part of the report.
     """
 
     job_id: UUID
@@ -815,6 +859,8 @@ class VehicleConcerns(Contract):
     status: Literal["queued", "running", "succeeded", "failed", "cancelled"]
     concerns: list[VehicleConcern]
     not_listed: int
+    added: list[AddedConcern] = Field(default_factory=list)
+    added_unreadable: int = 0
 
 
 class JobError(Contract):

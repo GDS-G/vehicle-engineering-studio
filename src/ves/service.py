@@ -102,7 +102,12 @@ TABLES = """
     CREATE TABLE IF NOT EXISTS build_rules (
         kind TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL, data TEXT NOT NULL,
         key TEXT UNIQUE NOT NULL, request TEXT NOT NULL, created_at TEXT NOT NULL,
-        PRIMARY KEY(kind, id, version))
+        PRIMARY KEY(kind, id, version));
+    CREATE TABLE IF NOT EXISTS added_concerns (
+        job_id TEXT NOT NULL REFERENCES jobs(id), id TEXT NOT NULL, version INTEGER NOT NULL,
+        data TEXT NOT NULL, key TEXT UNIQUE NOT NULL, request TEXT NOT NULL,
+        PRIMARY KEY(id, version));
+    CREATE INDEX IF NOT EXISTS added_concerns_by_job ON added_concerns(job_id);
 """
 # Added within version 3. Older builds ignore them, and opening a store adds them.
 ADDED_TABLES = {
@@ -112,6 +117,7 @@ ADDED_TABLES = {
     "drawing_views",
     "activity",
     "build_rules",
+    "added_concerns",
 }
 ACTIVITIES = 10_000
 READS = "('drawing_read','build_picture_read')"  # All other activities are deletions.

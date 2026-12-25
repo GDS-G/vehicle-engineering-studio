@@ -15,8 +15,11 @@ from ves import compare, rule_job
 from ves.assembly import Finding
 from ves.buildrules.rules import Rule
 from ves.capabilities import capabilities
+from ves.concern_store import ConcernStore
 from ves.contracts import (
     OPERATIONS,
+    AddConcern,
+    AddedConcern,
     BuildRules,
     Command,
     Contract,
@@ -45,7 +48,7 @@ from ves.drawings import DrawingService
 from ves.jobs import JobRunner, JobService
 from ves.rule_store import RuleStore
 from ves.service import DomainError, ProjectService, default_folder, validation_reasons
-from ves.vehicle_job import concerns, vehicle_check
+from ves.vehicle_job import vehicle_check
 
 LONG_PARAMS = 5000  # Characters of a parameter schema that is listed only when asked for.
 INSTRUCTIONS = """\
@@ -176,6 +179,7 @@ def create_server(root: Path | None = None) -> FastMCP:
     service = ProjectService(root or default_folder())
     jobs, runner, drawings = JobService(service), JobRunner(service), DrawingService(service)
     rules = RuleStore(service)
+    added = ConcernStore(jobs)
 
     @asynccontextmanager
     async def lifespan(_server):
@@ -328,9 +332,19 @@ def create_server(root: Path | None = None) -> FastMCP:
 
         Each entry is a place that was built with an assumption (unclear) or a flaw of the design.
         High ones come first. They never change the result of the checks. While status is queued
-        or running the list is empty and means nothing. You cannot add a concern; tell the person.
+        or running the list is empty and means nothing. What AI clients added is in the list added.
         """
-        return concerns(jobs.get(UUID(job_id)))
+        return added.all(UUID(job_id))
+
+    @server.tool()
+    def add_concern(job_id: str, concern: AddConcern) -> AddedConcern:
+        """Add what looks wrong or unclear to you in a finished vehicle build.
+
+        First read list_concerns, so that nothing is there twice. The person sees it marked as
+        coming from an AI client. Say where it is and what could settle it. It changes no check,
+        and only the person can close it.
+        """
+        return added.add(UUID(job_id), concern)
 
     @server.tool()
     def list_kept_files(limit: int = 100) -> KeptFilesList:
@@ -401,9 +415,10 @@ def create_server(root: Path | None = None) -> FastMCP:
         """
         words = ""
         if about is not None:
-            found = concerns(jobs.get(UUID(job_id)))
+            found = added.all(UUID(job_id))
             texts = {e.rule.rule_id: e.rule.text for e in rules.rules().rules}
-            texts |= {c.id: c.title for c in found.concerns}
+            listed = [*found.concerns, *(e.concern for e in found.added)]
+            texts |= {c.id: c.title for c in listed}
             if about not in texts:
                 raise DomainError("not_found", "There is no such rule or concern of this build")
             words = f"{about}: {texts[about]}"

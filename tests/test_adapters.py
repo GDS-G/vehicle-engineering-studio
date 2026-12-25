@@ -452,6 +452,7 @@ def test_real_local_mcp_stdio_uses_same_store(tmp_path):
                     "compare_builds",
                     "compare_revisions",
                     "list_concerns",
+                    "add_concern",
                     "list_kept_files",
                     "delete_old_kept_files",
                     "get_storage",

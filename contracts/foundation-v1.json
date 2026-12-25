@@ -11017,6 +11017,78 @@
     },
     "VehicleConcerns": {
       "$defs": {
+        "AddedConcern": {
+          "additionalProperties": false,
+          "description": "A concern from an AI client and not from the studio. Only a person can close it.\n\nconcern.id is made by the store and is a UUID, so no concern of the report has it.",
+          "properties": {
+            "added_at": {
+              "title": "Added At",
+              "type": "string"
+            },
+            "by": {
+              "const": "ai",
+              "title": "By",
+              "type": "string"
+            },
+            "closed_at": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Closed At"
+            },
+            "concern": {
+              "$ref": "#/$defs/VehicleConcern"
+            },
+            "job_id": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            },
+            "reason": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Reason"
+            },
+            "state": {
+              "default": "open",
+              "enum": [
+                "open",
+                "closed"
+              ],
+              "title": "State",
+              "type": "string"
+            },
+            "version": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "job_id",
+            "by",
+            "added_at",
+            "concern"
+          ],
+          "title": "AddedConcern",
+          "type": "object"
+        },
         "ConcernPicture": {
           "additionalProperties": false,
           "description": "The drawing that a concern is about. box_px is left, top, right and bottom in it.",
@@ -11309,8 +11381,20 @@
         }
       },
       "additionalProperties": false,
-      "description": "The concerns of one vehicle build, high ones first. Empty until the build has succeeded.\n\nnot_listed counts the entries that are missing here: the report was shortened, or an entry\ncannot be read. The file report.json of the build has all of them.",
+      "description": "The concerns of one vehicle build, high ones first. Empty until the build has succeeded.\n\nnot_listed counts the entries that are missing here: the report was shortened, or an entry\ncannot be read. The file report.json of the build has all of them.\n\nadded holds those of AI clients, oldest first, also closed ones. They are no part of the report.",
       "properties": {
+        "added": {
+          "items": {
+            "$ref": "#/$defs/AddedConcern"
+          },
+          "title": "Added",
+          "type": "array"
+        },
+        "added_unreadable": {
+          "default": 0,
+          "title": "Added Unreadable",
+          "type": "integer"
+        },
         "concerns": {
           "items": {
             "$ref": "#/$defs/VehicleConcern"
