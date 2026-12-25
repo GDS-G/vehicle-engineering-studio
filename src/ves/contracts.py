@@ -652,6 +652,21 @@ class RuleProject(Contract):
     name: Label
 
 
+class RuleStep(Contract):
+    """One version of a rule: who made it and by which way, as the service noted it.
+
+    by is person or ai. way is api (the window, or another program with the token of this service),
+    mcp, cli, or code for a script past the service. null means that it was not recorded. This is a
+    trace and no proof: a script on this computer can write anything here.
+    """
+
+    version: int
+    state: str
+    recorded_at: str
+    by: str | None
+    way: str | None
+
+
 class RuleEntry(Contract):
     """projects are those with the vehicle of the rule, or null for a rule for every vehicle.
 
@@ -662,6 +677,7 @@ class RuleEntry(Contract):
     local: bool  # A rule of this data folder. The others come with VES and never change here.
     recorded_at: str | None
     projects: list[RuleProject] | None = None
+    history: list[RuleStep] = Field(default_factory=list)  # The last 20 versions, oldest first.
 
 
 class BuildRules(Contract):

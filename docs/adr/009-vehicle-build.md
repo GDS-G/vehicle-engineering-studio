@@ -94,7 +94,9 @@ value to build to.
 The store keeps with each version of a rule or deviation who made it (`by`: person or ai) and the way in (`way`:
 api, mcp, cli, or code for a script that uses the store itself, past the window). The service sets both; a
 client cannot. api means the token of the service, which the window holds. Entries from before this say
-nothing about the way, and that is never filled in. No answer of the service shows it yet.
+nothing about the way, and that is never filled in. The list of rules names both for the last 20 versions of each
+rule (`history`), with null for not recorded. It is a trace and no proof: a script on the same computer can
+write anything into the store.
 
 ## Limits
 

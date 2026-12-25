@@ -86,6 +86,7 @@ export interface Contracts {
   RuleFinding: RuleFinding;
   RuleFindings: RuleFindings;
   RuleProject: RuleProject;
+  RuleStep: RuleStep;
   RuleSummary: RuleSummary;
   SeamWidth: SeamWidth;
   SetDrawingAccess: SetDrawingAccess;
@@ -417,10 +418,25 @@ export interface BuildRules {
  * More than one can have the same vehicle. None is left if its vehicle was changed.
  */
 export interface RuleEntry {
+  history?: RuleStep[];
   local: boolean;
   projects?: RuleProject[] | null;
   recorded_at: string | null;
   rule: Rule;
+}
+/**
+ * One version of a rule: who made it and by which way, as the service noted it.
+ *
+ * by is person or ai. way is api (the window, or another program with the token of this service),
+ * mcp, cli, or code for a script past the service. null means that it was not recorded. This is a
+ * trace and no proof: a script on this computer can write anything here.
+ */
+export interface RuleStep {
+  by: string | null;
+  recorded_at: string;
+  state: string;
+  version: number;
+  way: string | null;
 }
 export interface RuleProject {
   name: string;

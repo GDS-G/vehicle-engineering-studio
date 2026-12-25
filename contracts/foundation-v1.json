@@ -793,6 +793,13 @@
           "additionalProperties": false,
           "description": "projects are those with the vehicle of the rule, or null for a rule for every vehicle.\n\nMore than one can have the same vehicle. None is left if its vehicle was changed.",
           "properties": {
+            "history": {
+              "items": {
+                "$ref": "#/$defs/RuleStep"
+              },
+              "title": "History",
+              "type": "array"
+            },
             "local": {
               "title": "Local",
               "type": "boolean"
@@ -855,6 +862,55 @@
             "name"
           ],
           "title": "RuleProject",
+          "type": "object"
+        },
+        "RuleStep": {
+          "additionalProperties": false,
+          "description": "One version of a rule: who made it and by which way, as the service noted it.\n\nby is person or ai. way is api (the window, or another program with the token of this service),\nmcp, cli, or code for a script past the service. null means that it was not recorded. This is a\ntrace and no proof: a script on this computer can write anything here.",
+          "properties": {
+            "by": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "By"
+            },
+            "recorded_at": {
+              "title": "Recorded At",
+              "type": "string"
+            },
+            "state": {
+              "title": "State",
+              "type": "string"
+            },
+            "version": {
+              "title": "Version",
+              "type": "integer"
+            },
+            "way": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Way"
+            }
+          },
+          "required": [
+            "version",
+            "state",
+            "recorded_at",
+            "by",
+            "way"
+          ],
+          "title": "RuleStep",
           "type": "object"
         },
         "SeamWidth": {

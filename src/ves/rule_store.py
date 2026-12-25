@@ -32,6 +32,7 @@ from ves.contracts import (
     RuleEntry,
     RuleFields,
     RuleProject,
+    RuleStep,
     SettleDeviation,
 )
 from ves.service import (
@@ -46,6 +47,7 @@ from ves.service import (
 RULE, DEVIATION = "rule", "deviation"
 MODELS = {RULE: Rule, DEVIATION: Deviation}
 MOST_PROPOSED = 100  # That wait for a person, before an AI client can add another one.
+MOST_STEPS = 20  # Versions of a rule whose origin an answer names.
 MOST_BEFORE_NEW = 4000  # Versions. A book holds 5000.
 
 
@@ -143,6 +145,7 @@ class RuleStore:
         """Every rule that applies or is proposed, the public ones first."""
         with self.projects._connect() as db:
             kept, times, lost = self._read(db)
+            steps = self._steps(db, kept[RULE])
         found = books.present(Book(rules=kept[RULE]))
         projects = self._projects() if any(rule.vehicle for rule in found) else {}
         return BuildRules(
@@ -152,11 +155,40 @@ class RuleStore:
                     local=rule.local,
                     recorded_at=times.get(rule.rule_id),
                     projects=None if rule.vehicle is None else projects.get(rule.vehicle, []),
+                    history=steps[rule.rule_id][-MOST_STEPS:],
                 )
                 for rule in found
             ],
             unreadable=[name for name in lost if not name.startswith(f"{DEVIATION} ")],
         )
+
+    @staticmethod
+    def _steps(db, rules: list[Rule]) -> dict[str, list[RuleStep]]:
+        """Who made each version. What an entry does not say stays open and is not guessed."""
+        rows = {
+            (name, version): (request, time)
+            for name, version, request, time in db.execute(
+                """SELECT CAST(id AS BLOB),version,CAST(request AS BLOB),CAST(created_at AS BLOB)
+                   FROM build_rules WHERE CAST(kind AS TEXT)='rule'"""
+            )
+        }
+        found = defaultdict(list)
+        for rule in rules:
+            request, time = rows[rule.rule_id.encode(), rule.version]
+            noted = {}
+            with suppress(ValueError, TypeError):
+                noted = dict(json.loads(request))
+            by, way = (v if isinstance(v := noted.get(k), str) else None for k in ("by", "way"))
+            found[rule.rule_id].append(
+                RuleStep(
+                    version=rule.version,
+                    state=rule.state,
+                    recorded_at=time.decode("utf-8", "replace"),
+                    by=by,
+                    way=way,
+                )
+            )
+        return found
 
     def _projects(self) -> dict[str, list[RuleProject]]:
         """The readable projects by the ID of their present vehicle."""

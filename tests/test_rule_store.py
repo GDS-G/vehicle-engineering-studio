@@ -185,6 +185,34 @@ def test_a_request_from_before_the_way_was_stored_can_still_be_repeated(store):
     run_sql(store, f"UPDATE build_rules SET request={old} WHERE version=2")
     assert RuleStore(store.projects, "api").confirm("L1", seen(1, "yes")) == done
     assert not {"by", "way"} & stored_requests(store)[1].keys()  # Nobody fills it in by a guess.
+    listed = [e for e in store.rules().rules if e.local][0].history
+    assert [(s.version, s.state, s.by, s.way) for s in listed] == [
+        (1, "proposed", "ai", "code"),
+        (2, "active", None, None),
+    ]
+
+
+def test_the_list_says_who_made_the_last_versions(store):
+    """Newest last. The public rules have none, and a damaged note does not hide its rule."""
+    propose(store)
+    RuleStore(store.projects, "api").confirm("L1", seen(1, "yes"))
+    for version in range(2, 25):
+        fields = FIELDS | {"text": f"Holes {version}."}
+        change = seen(version, f"c{version}", ChangeRule, **fields)
+        store.change("person", "L1", change)
+    with store.projects._connect() as db:
+        db.execute("UPDATE build_rules SET request='{' WHERE version=25")
+        db.execute('UPDATE build_rules SET request=\'{"by":7,"way":"next"}\' WHERE version=24')
+    entries = store.rules().rules
+    assert not any(e.history for e in entries if not e.local)
+    history = entries[-1].history
+    assert [s.version for s in history] == list(range(6, 26))
+    assert entries[-1].recorded_at == history[-1].recorded_at
+    assert [(s.by, s.way) for s in history[-3:]] == [
+        ("person", "code"),
+        (None, "next"),
+        (None, None),
+    ]
     assert refused(store.withdraw, "L1", seen(1, "yes")) == "idempotency_conflict"
     run_sql(store, "UPDATE build_rules SET request='{' WHERE version=2")
     assert refused(store.confirm, "L1", seen(1, "yes")) == "idempotency_conflict"
