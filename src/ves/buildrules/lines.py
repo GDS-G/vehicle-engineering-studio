@@ -17,6 +17,7 @@ TURN = 0.5536  # The grid is turned, in radians: a strip along it would get a ro
 SHORTEST = 0.05  # A shorter stretch in both parts does not count, in mm.
 WIDEST = 10.0  # Radius of the ball around a triangle, so that its box is not much larger than it.
 CELLS = 4_000_000  # Places of the grid looked at in one go.
+LINES = 300_000  # Lines whose hits are held at one time.
 
 ASKED = 40  # Pieces about which the solids are asked. Each place takes a moment.
 PLACES = 8  # Stretches of one piece about which they are asked.
@@ -242,10 +243,27 @@ def _along(axis: int, a, off_a, b, off_b, low, high):
         for ray, *_ in _hits(tris, axis, flat, start, count, seen):
             met[ray] = True
         seen = met
+    used = numpy.add.reduceat(seen, numpy.arange(0, len(seen), count[1]), dtype=int)
+    share = numpy.cumsum(used) // LINES
+    made = []
+    for k in numpy.unique(share[used > 0]):
+        rows = numpy.flatnonzero(share == k)[[0, -1]]
+        both = (a, off_a), (b, off_b)
+        made.append(_in_both(axis, flat, both, start, count, seen, rows))
+    if not made:
+        return numpy.empty((0, 3)), *[numpy.empty(0)] * 2, numpy.empty(0, bool), 0, 0
+    *found, lines, lost = zip(*made, strict=True)
+    return *(numpy.concatenate(kind) for kind in found), sum(lines), sum(lost)
+
+
+def _in_both(axis: int, flat: list[int], both, start, count, seen, rows):
+    """The same for the lines in some rows of the grid, so that their hits fit in the memory."""
+    import numpy
+
     events = []
-    for part, (tris, off) in enumerate(((a, off_a), (b, off_b))):
+    for part, (tris, off) in enumerate(both):
         across = _across(tris)
-        for ray, height, way, own in _hits(tris, axis, flat, start, count, seen):
+        for ray, height, way, own in _hits(tris, axis, flat, start, count, seen, rows):
             slope = abs(across[own, axis]) / numpy.linalg.norm(across[own], axis=1)
             events.append((ray, height, way, numpy.full(len(ray), part), off[own] / slope, slope))
     if not events:
@@ -287,7 +305,7 @@ def _turn():
     return numpy.array([(c, -s), (s, c)])
 
 
-def _hits(tris, axis: int, flat: list[int], start, count, seen):
+def _hits(tris, axis: int, flat: list[int], start, count, seen, rows=None):
     """In portions: line, height, +1 into the metal or -1 out of it, and triangle of each hit."""
     import numpy
 
@@ -295,6 +313,9 @@ def _hits(tris, axis: int, flat: list[int], start, count, seen):
     corners = (tris[:, :, flat] @ _turn() - start) / STEP
     least = numpy.maximum(numpy.ceil(corners.min(1)).astype(int), 0)
     most = numpy.minimum(numpy.floor(corners.max(1)).astype(int), count - 1)
+    if rows is not None:
+        least[:, 0] = numpy.maximum(least[:, 0], rows[0])
+        most[:, 0] = numpy.minimum(most[:, 0], rows[1])
     size = numpy.maximum(most - least + 1, 0)
     cells = size[:, 0] * size[:, 1]
     used = numpy.flatnonzero((cells > 0) & (across != 0))

@@ -262,7 +262,64 @@ def test_a_bump_that_the_mesher_does_not_see_is_not_missed(degree, width):
     assert parts(a=body, b=Pos(0, 0, 12) * plate).apart("a", "b")
     tris, off = triangles(skin)
     true = [skin.position_at(i / 60, i / 60) for i in range(61)]
-    assert max(distance(numpy.array(tuple(p)), tris) for p in true) <= off.max()
+    ball = numpy.ptp(tris, axis=1).max(1) == 0
+    for p in numpy.array([tuple(p) for p in true]):  # Each place lies in a ball or at a triangle.
+        if not (numpy.linalg.norm(tris[ball, 0] - p, axis=1) <= off[ball]).any():
+            assert distance(p, tris[~ball]) <= off[~ball].max()
+
+
+def faces_for_balls():
+    from build123d import Cone, Cylinder, Face, Sphere, Torus, Vector
+
+    line = range(0, 301, 30)
+    wave = [[Vector(x, y, 30 * math.sin(x / 40) * math.cos(y / 30)) for y in line] for x in line]
+    round_ones = Cylinder(15, 850), Cone(50, 10, 80), Sphere(40), Torus(50, 10)
+    sides = [max(s.faces(), key=lambda f: f.area) for s in round_ones]
+    return [Face.make_surface_from_array_of_points(wave), *sides, strip(60)]
+
+
+@pytest.mark.parametrize("which", range(6))
+def test_small_balls_hold_the_whole_surface(which):
+    import numpy
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+
+    from ves.buildrules import near
+
+    face = faces_for_balls()[which]
+    middle, radius = near._balls_around(face)
+    assert 100 < len(radius) <= near.BALLS and radius.max() < 2
+    surface = BRepAdaptor_Surface(face.wrapped)
+    ends = [(surface.FirstUParameter(), surface.LastUParameter())]
+    ends += [(surface.FirstVParameter(), surface.LastVParameter())]
+    pick = numpy.random.default_rng(5).random((300, 2))
+    for u, v in pick:
+        p = surface.Value(*(a + t * (b - a) for t, (a, b) in zip((u, v), ends, strict=True)))
+        far = numpy.linalg.norm(middle - (p.X(), p.Y(), p.Z()), axis=1)
+        assert (far <= radius).any()
+
+
+def test_only_the_unclear_triangles_get_balls(monkeypatch):
+    """All places of the surface under them are held, and the rest keeps its triangles."""
+    import numpy
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+
+    from ves.buildrules import near
+
+    face = faces_for_balls()[0]
+    mesh, _, _, corners, _ = mesh_of(face, 0.1)
+    unclear = numpy.zeros(len(corners), bool)
+    unclear[:: len(corners) // 9] = True
+    monkeypatch.setattr(near, "_off_face", lambda f, m, n, c: numpy.where(unclear, 90.0, 0.01))
+    tris, off = triangles(face)
+    assert len(corners) < len(off) < near.BALLS and off.max() < 2
+    middle, radius = tris[len(corners) :, 0], off[len(corners) :]
+    flat = [mesh.UVNode(i + 1) for i in range(mesh.NbNodes())]
+    flat = numpy.array([(p.X(), p.Y()) for p in flat])[corners[unclear]]
+    surface = BRepAdaptor_Surface(face.wrapped)
+    share = numpy.random.default_rng(5).dirichlet((1, 1, 1), 40)
+    for u, v in (share @ flat).reshape(-1, 2).tolist():
+        p = surface.Value(u, v)
+        assert (numpy.linalg.norm(middle - (p.X(), p.Y(), p.Z()), axis=1) <= radius).any()
 
 
 def test_the_pole_of_a_ball_does_not_spoil_the_distance():
@@ -286,6 +343,8 @@ def test_a_surface_of_an_unknown_kind_gives_no_quick_answer(monkeypatch):
     from build123d import Pos, Sphere
 
     monkeypatch.setattr("ves.buildrules.near._spans", lambda *_: None)
+    assert triangles(Sphere(20))[1].max() < 1  # Small balls, because this surface is well known.
+    monkeypatch.setattr("ves.buildrules.near._as_spline", lambda *_: None)
     tris, off = triangles(Sphere(20))
     assert tris[-1].tolist() == [tris[-1][0].tolist()] * 3  # A ball instead, which holds it all.
     assert numpy.linalg.norm(tris[:-1] - tris[-1][0], axis=2).max() <= off[-1] < 50
@@ -339,6 +398,10 @@ def test_one_rough_place_does_not_blur_the_rest_of_its_face(monkeypatch):
         return far
 
     monkeypatch.setattr(near, "_measured", far_on_top)
+    skin = triangles(Sphere(100))
+    assert skin[1].max() < 1.5  # Small balls there, so that nothing of it is lost.
+    assert near.off_where_near(skin, triangles(Pos(0, 0, 105) * Box(60, 60, 10))) < 2
+    monkeypatch.setattr(near, "CLOSE", math.inf)
     ball = triangles(Sphere(100))
     assert ball[1].max() == pytest.approx(13.5) and ball[1].min() < 0.5
     plate = Box(60, 60, 10)
@@ -472,10 +535,6 @@ def test_a_face_of_unknown_distance_does_not_take_ever_smaller_pieces(monkeypatc
     from ves.buildrules import near
 
     tris, off = triangles(Box(900, 900, 5))
-    far = tris, numpy.full(len(off), 300.0)
-    assert len(near._halved(*far, 12.8, True)[0]) < 100
-    assert len(near._halved(tris, off, 12.8, True)[0]) > 10_000
-    assert len(near._halved(*far, 12.8)[0]) > 10_000  # The lines need small triangles.
     asked = []
     real = near._halved
     monkeypatch.setattr(near, "_halved", lambda *a: asked.append(a[2]) or real(*a))

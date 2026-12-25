@@ -311,3 +311,23 @@ def test_what_is_small_is_counted_with_all_that_is_found_for_the_pair(blind, mon
     assert check(block, two)[0]["status"] == "not_met"  # 11 mm3 together.
     monkeypatch.setattr(Parts, "holds", lambda self, n, at: at[0] < 0 and real(self, n, at))
     assert "not_checked" in [f["status"] for f in check(block, two)]
+
+
+def test_lines_in_portions_give_the_same_answer(monkeypatch):
+    import numpy
+
+    from ves.buildrules import lines
+    from ves.buildrules.near import triangles
+
+    build123d = pytest.importorskip("build123d")
+    one = triangles(build123d.Sphere(20))
+    two = triangles(build123d.Pos(30, 3, 2) * build123d.Sphere(20))
+    low, high = numpy.array([5.0, -20, -20]), numpy.array([25.0, 20, 20])
+    for axis in range(3):
+        whole = lines._along(axis, *one, *two, low, high)
+        with monkeypatch.context() as small:
+            small.setattr(lines, "LINES", 50)
+            parts = lines._along(axis, *one, *two, low, high)
+        assert len(whole[0]) > 100 and whole[4:] == parts[4:]
+        for a, b in zip(whole[:4], parts[:4], strict=True):
+            assert numpy.array_equal(a, b)
