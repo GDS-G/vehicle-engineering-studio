@@ -18,9 +18,10 @@ from pydantic import ValidationError
 
 from ves.generators.measure import run_worker
 
-from .book import Book, accepted, present
+from .book import ONE_PART, Book, accepted, present
 from .report import CheckedPart, Finding, RuleReport, make_report
-from .subject import Subject
+from .rules import Contradiction, Rule, counting, takes_place
+from .subject import LeftOut, Subject
 
 TIMEOUT_S = 1800.0
 # Which kind of place a check looks at. Those that are not here look at whole parts.
@@ -55,7 +56,7 @@ def check_build(
     is written even if the process fails.
     """
     book, folder = book or Book(), Path(folder)
-    rules = present(book)
+    rules = [r for r in present(book) if r.vehicle in (None, subject.vehicle)]
     progress("Reading the parts", 0, 2)
     wrong, files = {}, {}
     for part in subject.parts:
@@ -69,31 +70,64 @@ def check_build(
             wrong[part.name] = "Its file is not the one that the build names"
         else:
             files[part.name] = str(path.resolve())
+    for part in subject.missing:
+        wrong[part.name] = f"It was planned but is not in the build: {part.reason}"
+    planned = [*subject.parts, *subject.missing]
+    role_of = {p.name: p.role for p in planned}
+    # One that is replaced for all parts has no result. The rule that counts instead names it.
+    every, rules = rules, []
     findings: dict[str, list[Finding]] = {}
     asked = []
-    for rule in rules:
+    for rule in every:
+        try:
+            if not rule.parts and _replaced(every, rule, "", subject.vehicle):
+                continue
+            left = {p.role for p in planned if not _replaced(every, rule, p.role, subject.vehicle)}
+        except Contradiction as error:
+            rules.append(rule)
+            findings[rule.rule_id] = [Finding(status="not_checked", reason=str(error))]
+            continue
+        rules.append(rule)
         if rule.check is None or rule.check.kind not in READY:
             continue
-        roles = {p.name for p in subject.parts if not rule.parts or p.role in rule.parts}
         kind = PLACES.get(rule.check.kind)
-        places = [p for p in subject.places if p.kind == kind]
+        names = {p.name for p in planned if not rule.parts or p.role in rule.parts}
+        places = [p for p in (*subject.places, *subject.left_out) if p.kind == kind]
+        if rule.check.kind in ONE_PART:
+            # The first part of a place is the one it is about, such as the door in its opening.
+            # One that was left out without its part can belong to every rule.
+            places = [p for p in places if not p.parts or p.parts[0] in names]
+            own = {n for n in names if role_of[n] in left}
+            still = [p for p in places if not p.parts or p.parts[0] in own]
+            if (places and not still) or (not kind and names and not own):
+                rules.remove(rule)  # Others count for everything that there is.
+                continue
+            names, places = own, still
         if kind and not places:
             reason = f"The build states no {kind}"
+            if rule.parts:
+                reason += f" of: {', '.join(rule.parts)}"
             findings[rule.rule_id] = [Finding(status="not_checked", reason=reason)]
             continue
+        if gone := [p for p in places if isinstance(p, LeftOut)]:
+            findings[rule.rule_id] = [_unseen(p) for p in gone]
+            places = [p for p in places if p not in gone]
+            if not places:
+                continue
         asked.append(
             {
                 "rule_id": rule.rule_id,
                 "check": rule.check.model_dump(mode="json"),
-                "parts": sorted(roles),
+                "parts": sorted(names),
                 "places": [p.model_dump(mode="json") for p in places],
             }
         )
     request = {
         "parts": [
             {"name": p.name, "role": p.role, "file": files.get(p.name), "wrong": wrong.get(p.name)}
-            for p in subject.parts
+            for p in planned
         ],
+        "missing": [p.name for p in subject.missing],
         "asked": asked,
     }
     if asked:
@@ -105,10 +139,31 @@ def check_build(
                 if log is not None and (written := Path(name) / "rules.log").exists():
                     shutil.copyfile(written, log)
         for rule_id, found in made["findings"].items():
-            findings[rule_id] = shortened(read(found))
+            findings[rule_id] = shortened(findings.get(rule_id, []) + read(found))
     progress("Done", 2, 2)
     parts = [CheckedPart(name=p.name, role=p.role, sha256=p.sha256) for p in subject.parts]
-    return make_report(subject.vehicle, parts, rules, findings, accepted(book, subject.vehicle))
+    return make_report(
+        subject.vehicle,
+        parts,
+        rules,
+        findings,
+        accepted(book, subject.vehicle),
+        subject.missing,
+    )
+
+
+def _unseen(place: LeftOut) -> Finding:
+    reason = f"The build could not say where this is: {place.reason}"
+    return Finding(status="not_checked", place=place.name, parts=place.parts, reason=reason)
+
+
+def _replaced(rules: list[Rule], rule: Rule, role: str, vehicle: str) -> bool:
+    """Whether another rule counts instead of this one for a part with this role."""
+    asked = rule.replaces.rule_id if rule.replaces else rule.rule_id
+    public = next((r for r in rules if r.rule_id == asked), None)
+    if public is None or not (rule is public or takes_place(rule, public)):
+        return False
+    return counting(rules, asked, role, vehicle).rule_id != rule.rule_id
 
 
 def read(found: list[dict]) -> list[Finding]:

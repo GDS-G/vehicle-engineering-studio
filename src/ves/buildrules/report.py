@@ -14,7 +14,8 @@ from pydantic import Field, model_validator
 from ves.assembly import Contract, Digest, Finite, Slug, Text, Vec3
 
 from .book import Deviation, in_force
-from .rules import Rule, RuleId, Version
+from .rules import Replaces, Rule, RuleId, Version
+from .subject import MissingPart
 
 Status = Literal["met", "not_met", "not_checked"]
 SAME = 1e-6  # Share of a value that is not a change for the worse.
@@ -72,6 +73,7 @@ class RuleResult(Contract):
     rule_id: RuleId
     version: Version
     text: Text
+    replaces: Replaces | None = None  # The public rule that it counts instead of.
     proposed: bool  # Nobody has confirmed the rule yet.
     limits_basis: Literal["decided", "proposed"] | None
     status: Status
@@ -88,6 +90,7 @@ class RuleReport(Contract):
     schema_version: Literal["ves.buildrules.report.v1"] = "ves.buildrules.report.v1"
     vehicle: Slug
     parts: Annotated[list[CheckedPart], Field(max_length=500)]
+    missing: Annotated[list[MissingPart], Field(max_length=500)] = []  # Planned and not built.
     rules_sha256: Digest  # Of all rules that were used, with their versions.
     results: Annotated[list[RuleResult], Field(max_length=6000)]
 
@@ -168,6 +171,7 @@ def judged(
         rule_id=rule.rule_id,
         version=rule.version,
         text=rule.text,
+        replaces=rule.replaces if rule.state == "active" else None,
         proposed=rule.state == "proposed",
         limits_basis=rule.limits_basis,
         status=overall(done),
@@ -181,6 +185,7 @@ def make_report(
     rules: Sequence[Rule],
     measured: Mapping[str, Sequence[Finding]],
     deviations: Sequence[Deviation] = (),
+    missing: Sequence[MissingPart] = (),
 ) -> RuleReport:
     """Every rule has a result. One that nobody measured is `not_checked` and says why.
 
@@ -200,6 +205,7 @@ def make_report(
     return RuleReport(
         vehicle=vehicle,
         parts=list(parts),
+        missing=list(missing),
         rules_sha256="sha256:" + hashlib.sha256(used.encode()).hexdigest(),
         results=results,
     )
