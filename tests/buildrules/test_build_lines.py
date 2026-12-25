@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import math
 from datetime import date
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -562,6 +563,37 @@ def test_a_seam_whose_height_is_unknown_in_places_is_not_flush():
     both = found([0, 0.6, -0.8, 0], [0, 0, 0, 0])
     assert [f["value"] for f in both] == [0.8, 0.6, 0]
     assert "lower" in both[0]["reason"] and "higher" in both[1]["reason"]
+
+
+def test_an_edge_that_was_measured_in_part_meets_no_rule(monkeypatch):
+    from ves.buildrules import kernel
+
+    worst = {"value": 3.0, "at_mm": (0, 0, 0)}
+    line = {"faults": [], "points": 9, "length_mm": 90, "spacing_mm": 2, "round_mm": 0}
+    line |= {"deepest_dent": None, "sharpest_kink": None}
+    line |= {"gap_smallest": worst, "gap_largest": worst}
+    line |= {"flush_lowest": worst | {"value": 0.0}, "flush_highest": worst | {"value": 0.0}}
+    one = {"at_mm": (0, 0, 0), "length_mm": 2, "gap_mm": 3.0, "flush_mm": 0, "slope_degrees": 0}
+    place = {"name": "s", "parts": ["a", "b"]}
+    checks = (
+        (kernel.seam_width, {"gap_mm": 3, "tolerance_mm": 0.5}),
+        (smooth_edge, {"dent_mm": 0.05, "kink_degrees": 0.5}),
+        (kernel.flush_seam, {"step_mm": 0.5, "slope_degrees": 1}),
+    )
+    for share, expected in (
+        (1.0, []),
+        (0.992, []),
+        (0.01, ["not_checked"]),
+        (math.nan, ["not_checked"]),
+    ):
+        outline = {"read_mm": 90 * share, "expected_mm": 90, "share": share}
+        seen = {"line": line, "places": [one], "kinks": [], "dents": [], "outline": outline}
+        for measured, check in checks:
+            parts = SimpleNamespace(wrong={}, seams={"s": seen})
+            made = measured(parts, ["a"], check, [place])
+            found = [f for f in made if f["status"] != "met"]
+            assert [f["status"] for f in found] == expected
+            assert all("mm of the edge were measured" in f["reason"] for f in found)
 
 
 def creased_pair(bend=12, angle=90, step=0.0):
