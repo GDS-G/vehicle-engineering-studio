@@ -61,7 +61,7 @@ export type Concern = {
 export const SIDES = ['side', 'plan', 'front', 'rear'] as const;
 const LISTS = ['missing', 'conflicts', 'left_out', 'assumptions', 'changed'] as const;
 export type Lists = Record<(typeof LISTS)[number], Item[]>;
-export type Report = { result: Result | null; parts: BuiltPart[]; checks: Check[]; lists: Lists; shortened: Record<string, number>; concerns: Concern[]; views: ViewMatch[]; files: Record<string, string> };
+export type Report = { result: Result | null; parts: BuiltPart[]; checks: Check[]; lists: Lists; shortened: Record<string, number>; concerns: Concern[]; views: ViewMatch[]; files: Record<string, string>; used: string[]; notFollowed: { rule: string; reason: string | null }[]; unreadRules: number };
 
 // The report comes from a generator with its own version, so nothing in it is taken for granted.
 type Loose = Record<string, unknown>;
@@ -112,7 +112,7 @@ function readCheck(value: unknown): Check {
     numbers: words.length ? `${words.join(', ')}${text(unit) ? ` ${unit}` : ''}` : '',
   };
 }
-function readConcern(value: unknown, index: number): Concern {
+export function readConcern(value: unknown, index: number): Concern {
   const { sentence, part, field } = readItem(value);
   const { kind, title, unclear, assumed, settle, value: size, view, box_mm, picture } = record(value);
   const { amount, unit } = record(size);
@@ -170,6 +170,12 @@ export function readReport(value: unknown): Report {
       const [average, largest, share, all, not] = [average_mm, largest_mm, overlap, places, not_measured].map(count);
       return name === null ? [] : { view: name, outline: text(outline), average, largest, overlap: share, places: all, notMeasured: not };
     }),
+    used: list(report.rules_used).flatMap((each) => text(record(each).rule_id) ?? []),
+    notFollowed: list(report.rules_not_followed).flatMap((each) => {
+      const { rule_id, reason } = record(each);
+      return text(rule_id) ? [{ rule: text(rule_id)!, reason: text(reason) }] : [];
+    }),
+    unreadRules: list(report.rules_unreadable).length,
     files: Object.fromEntries(Object.entries(record(report.files)).filter(([, name]) => text(name))) as Record<string, string>,
   };
 }
