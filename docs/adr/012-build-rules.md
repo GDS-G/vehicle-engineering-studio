@@ -166,9 +166,7 @@ A confirmed rule of the data folder can count instead of a public one, for its `
 rule counts for a part, for the check and for the build: a rule for this vehicle, then a rule of the data folder for all,
 then the public one, and on each level one with `parts` first. It never chooses between two confirmed rules of the same level
 and the same parts; confirming the second is refused. The new rule has the same kind of check, so none is switched off. Checks that
-look at several parts together (S5, B6, B7) are replaced for all parts only, or the pairs between two groups would be left out.
-Known limit of S7: where a crease runs along a seam within about 10 mm, the reading of the edge can take the other side of the
-crease for a step, so a flush seam can be `not_met` there. That comes from `read_line` and is open with `ves.cad` (K268-1).
+look at several parts together (S5, S10, B6, B7) are replaced for all parts only, or the pairs between two groups would be left out.
 
 One gap between two parts has one width. `seam_target` gives it to the build and to the check from the rules that count for the
 two parts: the one with the higher rank, in the order above. Two of the same rank give the mean, with the smaller tolerance,

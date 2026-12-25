@@ -1,9 +1,11 @@
 """Hollows of the outer skin, on invented sheets seen from the left."""
 
-import numpy
 import pytest
 
-from ves.buildrules.hollows import hollows
+pytest.importorskip("build123d")  # With it come numpy and scipy.
+import numpy  # noqa: E402
+
+from ves.buildrules.hollows import hollows  # noqa: E402
 
 
 def sheet(shape, wide=1200, high=900, step=10, hole=None):
@@ -146,3 +148,47 @@ def test_a_part_that_nobody_can_see_does_not_pass():
     made.roles = {"a": "body", "c": "trim"}
     (found,) = no_hollow(made, ["a", "c"], HOLLOW, [])
     assert found["status"] == "not_checked" and "hide most of it" in found["reason"]
+
+
+def car(tmp_path, shape, places=()):
+    from test_build_checks import subject
+
+    from ves.buildrules.check import check_build
+    from ves.buildrules.subject import Subject
+
+    whole = subject(tmp_path, {"body": ("body", shape)})
+    whole = Subject(**(whole.model_dump() | {"places": list(places)}))
+    (found,) = [r for r in check_build(whole, tmp_path).results if r.rule_id == "S10"]
+    return found
+
+
+def test_a_whole_check_of_a_smooth_and_a_dented_part(tmp_path):
+    from build123d import Box, Pos, Sphere
+
+    smooth = Box(1200, 200, 900)
+    assert car(tmp_path, smooth.solid()).status == "met"
+    # A ball that dips 10 mm into the left side, about 300 mm wide.
+    dented = smooth - Pos(100, 100 + 1130 - 10, 50) * Sphere(1130)
+    found = car(tmp_path, dented.solid())
+    assert found.status == "not_met"
+    (fault,) = [f for f in found.findings if f.status == "not_met"]
+    assert fault.value == pytest.approx(10, abs=0.5)
+    assert fault.at_mm == pytest.approx((100, 90, 50), abs=25)
+
+
+def test_the_build_states_the_ridges(tmp_path):
+    from build123d import Box, Plane, Polyline, extrude, make_face
+
+    from ves.buildrules.subject import Line
+
+    body, lines = Box(1200, 200, 900), []
+    for at in (-100, 100):
+        foot = (99, at - 12.5), (99, at + 12.5), (105, at)
+        ridge = make_face(Plane.YZ * Polyline(*foot, close=True))
+        body += extrude(ridge, 300, both=True)
+        points = [(-300, 105, at), (300, 105, at)]
+        name = f"ridge-{at + 100}"
+        look = {"part": "body", "form": "ridge", "outward": (0, 1, 0), "source": "test"}
+        lines.append(Line(name=name, points=points, **look))
+    assert car(tmp_path, body.solid()).status != "met"
+    assert car(tmp_path, body.solid(), lines).status == "met"
