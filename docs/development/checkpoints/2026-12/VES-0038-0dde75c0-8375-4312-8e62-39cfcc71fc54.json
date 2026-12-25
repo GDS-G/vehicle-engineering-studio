@@ -1,0 +1,56 @@
+{
+  "task_id": "VES-0038",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "New rule S10: the outer skin has no hollow that no drawing shows. A new kind of check, no_hollow, measures the depth below straight lines of 400 mm on connected skin, seen from five sides; at most 3 mm (proposed). The crest of a stated ridge is no end of a line. What only the outline of the whole vehicle shows, what lies between two steps, and what could not be read or seen is not_checked. S2: a drawn bend that the curved skin flattens is not_checked with a place instead of not_met. The K268-1 limit is removed from ADR-012, and the shared memory limit on Windows is named there.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md",
+    "docs/vehicle-build-rules.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/buildrules tests/test_rule_job.py tests/test_rule_store.py tests/test_vehicle_job.py tests/generators/test_measure.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "374 passed on Linux; two more tests of S10 added afterwards and passed"
+    },
+    {
+      "command": "check_build on an invented sedan with one and with four processes",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Reports byte-identical, 263 s and 114 s"
+    },
+    {
+      "command": "npm run typecheck, npm test, npm run build (apps/desktop)",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "75 tests passed"
+    },
+    {
+      "command": "tools/check_contracts.py, ruff check, ruff format --check",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "no difference"
+    }
+  ],
+  "risks": [
+    "Places are 10 mm apart, so a narrower fold can be missed.",
+    "A drawn hollow stays not_met until a person accepts it with the drawing as the reason.",
+    "The invented sedan has 28 hollows over 3 mm, many small; the limit is proposed.",
+    "The whole Python suite was not run locally; CI does."
+  ],
+  "next_action": "Independent review by VES_Foundation_Review, then merge by VES_Integration. Next rule: S8.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "0dde75c0-8375-4312-8e62-39cfcc71fc54",
+  "timestamp_utc": "2026-12-25T21:24:54.155623+00:00",
+  "branch": "claude/generators/ves-0038-build-rules",
+  "source_sha": "dd8aaf68c850d70ef569959c827d7a0469b1682e",
+  "base_sha": "6b97aa2d597e87db132da9e4eed1c5c92e2ca82e",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
