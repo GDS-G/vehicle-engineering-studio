@@ -607,6 +607,160 @@ def test_line_with_waves_is_not_smooth():
     assert 0.1 < wavy.deepest_dent.value < 0.4
 
 
+def leaning_door(lean, bow=0.0, dent=0.0, rounds=0.0):
+    """A door cut along one direction out of a crowned skin that leans away from it.
+
+    Its long upper edge is straight, bulges by `bow`, or has a dent of 60 mm in the middle.
+    """
+    from build123d import Axis, Cylinder, Face, Line, Plane, Pos, Rot, Spline, Wire, extrude
+    from build123d import ThreePointArc as Arc
+
+    cut = Plane.XY.rotated((lean, 0, 0))
+
+    def outline(off):
+        def high(x):
+            inward = dent * math.cos(math.pi * x / 60) ** 2 if abs(x) < 30 else 0
+            return 100 + off + bow * (1 - (x / 110) ** 2) - inward
+
+        w, r = 150 + off, 40 + off
+        upper = [(x, high(x)) for x in range(110, -111, -2)]
+        upper = Spline(*upper) if bow or dent else Line(upper[0], upper[-1])
+
+        def corner(x, y, one, other):
+            middle = (x * (110 + r * math.sqrt(0.5)), y * (60 + r * math.sqrt(0.5)))
+            return Arc(one, middle, other)
+
+        h = 100 + off
+        edges = [
+            Line((-110, -h), (110, -h)),
+            corner(1, -1, (110, -h), (w, -60)),
+            Line((w, -60), (w, 60)),
+            corner(1, 1, (w, 60), (110, h)),
+            upper,
+            corner(-1, 1, (-110, h), (-w, 60)),
+            Line((-w, 60), (-w, -60)),
+            corner(-1, -1, (-w, -60), (-110, -h)),
+        ]
+        return extrude(cut.offset(-200) * Face(Wire(edges)), 400)
+
+    skin = Pos(0, 0, -1500) * Rot(90, 0, 0) * (Cylinder(1500, 900) - Cylinder(1460, 900))
+    parts = [part.solids().sort_by(Axis.Z)[-1] for part in (skin - outline(3), skin & outline(0))]
+    if rounds:
+        top = max(parts[1].faces(), key=lambda f: (f.normal_at().Z > 0.8, f.center().Z))
+        parts[1] = parts[1].fillet(rounds, top.outer_wire().edges()).solid()
+    return parts
+
+
+@pytest.mark.parametrize("lean", [0, 20, -35])
+def test_line_cut_straight_through_a_leaning_skin_has_no_dent(lean):
+    """In the skin itself such an edge is bent by up to 2.7 mm, which used to count as a dent."""
+    for shape in ({}, {"bow": 1.5}, {"rounds": 2}):
+        line = line_of(*leaning_door(lean, **shape), step_mm=20)
+        assert "dent" not in kinds(line)
+        assert line.deepest_dent is None or line.deepest_dent.value < 0.01
+
+
+@pytest.mark.parametrize("lean", [0, 20, -35])
+def test_dent_in_a_line_is_found_however_the_skin_leans(lean):
+    line = line_of(*leaning_door(lean, dent=0.2), step_mm=20)
+    assert "dent" in kinds(line)
+    # Seen from the skin. The hollow part of the dent is about half as deep as the whole.
+    assert 0.1 < line.deepest_dent.value < 0.15
+    assert abs(line.deepest_dent.at_mm[0]) < 5
+    small = line_of(*leaning_door(lean, dent=0.04), step_mm=20)
+    assert "dent" not in kinds(small) and small.deepest_dent.value > 0.015
+
+
+def plate_with_upper_line(points):
+    """A door 200 mm high with this upper line, and a plate around it with a gap of 3 mm."""
+    from build123d import Plane, Polygon, extrude
+
+    def block(*corners):
+        flat = Polygon(*corners, align=None)
+        return extrude(Plane.XY.offset(-20) * flat, 20, dir=(0, 0, 1))
+
+    (left, first), (right, last) = points[0], points[-1]
+    door = block(*points, (right, -200), (left, -200)).solid()
+    raised = [(a, b + 3) for a, b in points]
+    hole = [(left - 3, first + 3), *raised, (right + 3, last + 3)]
+    hole += [(right + 3, -203), (left - 3, -203)]
+    plate = (block((-500, -500), (500, -500), (500, 500), (-500, 500)) - block(*hole)).solid()
+    return plate, door
+
+
+def pieces(at, ways, length):
+    points = [at]
+    for way in ways:
+        x, y = points[-1]
+        points.append(
+            (x + length * math.cos(math.radians(way)), y + length * math.sin(math.radians(way)))
+        )
+    return points
+
+
+def test_a_kink_between_straight_pieces_is_not_a_dent_too():
+    plate, door = plate_with_upper_line([(-100, 0), (0, -1.5), (100, 0)])
+    line = line_of(plate, door, corners=4, step_mm=20)
+    assert kinds(line) == {"kink"}
+    assert line.sharpest_kink.value == pytest.approx(1.719, abs=0.01)
+    assert line.deepest_dent is None or line.deepest_dent.value < 1e-6
+
+
+def test_a_bend_in_straight_pieces_is_one_bend():
+    """Traced lines consist of such pieces. A kink of up to 0.5 degrees alone is no fault."""
+    # A hollow of 14 pieces of 15 mm between two straight stretches.
+    turned = [0.45 * k for k in (-1, -2, -3, -3, -2, -1, 0, 0, 1, 2, 3, 3, 2, 1)]
+    hollow = pieces((-105, 0), turned, 15)
+    plate, door = plate_with_upper_line([(-250, 0), *hollow, (250, hollow[-1][1])])
+    line = line_of(plate, door, corners=4, step_mm=20)
+    assert kinds(line) == {"dent"}
+    # The part that bends inwards is the six pieces in the middle, and some mm on both sides.
+    deep = 15 * sum(math.sin(math.radians(way)) for way in (0.9, 0.45))
+    assert deep < line.deepest_dent.value < deep + 0.12
+    assert abs(line.deepest_dent.at_mm[0]) < 20
+    # Seven pieces that turn by 3 degrees each are one rounded bend to the inside.
+    arch = pieces((-100, 0), [-9 + 3 * k for k in range(7)], 25)
+    line = line_of(*plate_with_upper_line(arch), corners=4, inward_bends=1, step_mm=20)
+    assert kinds(line) == {"kink"} and line.inward_bends == 1
+
+
+def test_everything_along_a_line_can_be_read():
+    from ves.cad import fit_kernel
+
+    points = [(-250, 0), (-100, 0), (-60, -0.3), (-20, 0), (100, 0), (175, -20), (250, 0)]
+    plate, door = plate_with_upper_line(points)
+    skin = {"minimum_mm": (-300, -300, -0.1), "maximum_mm": (300, 300, 0.1), "expected_count": 1}
+    rule = SeamLine(faces_b=skin, depth_mm=5, corners=6, step_mm=10)
+    read = fit_kernel.read_line([plate], [door], rule)
+    assert read["line"] == fit_kernel.measure_line(
+        [f for f in door.faces() if f.center().Z > -0.01],
+        [plate],
+        [door],
+        rule,
+        {"overlap_mm3": 0, "overlap_bounds": None},
+    )
+    places = read["places"]
+    assert sum(p["length_mm"] for p in places) == pytest.approx(
+        sum(edge.length for edge in door.faces().sort_by()[-1].edges())
+    )
+    measured = [p for p in places if p["fault"] is None]
+    assert len(measured) > 0.9 * len(places)
+    assert min(p["gap_mm"] for p in measured) > 2.8 and "flush_mm" in measured[0]
+    # Neighbours in the list are neighbours on the line.
+    steps = [math.dist(a["at_mm"], b["at_mm"]) for a, b in zip(places, places[1:], strict=False)]
+    assert max(steps) < 11
+    kinks = [k for k in read["kinks"] if k["value"] > 1e-6]
+    assert sum(k["kind"] == "corner" for k in kinks) == 6
+    assert sorted(round(k["value"], 2) for k in kinks if k["kind"] == "kink") == [0.43, 0.43, 0.86]
+    (bend,) = [d for d in read["dents"] if d["kind"] == "inward_bend"]
+    assert bend["turn_degrees"] == pytest.approx(29.9, abs=0.2) and not bend["no_wall"]
+    assert bend["at_mm"][0] == pytest.approx(175, abs=3)
+    # Below the walls there is nothing to see the bends along.
+    deep = fit_kernel.read_line([plate], [door], rule.model_copy(update={"depth_mm": 25}))
+    assert {p["fault"] for p in deep["places"]} == {"no_wall"}
+    assert deep["dents"] and all(d["no_wall"] for d in deep["dents"])
+
+
 def test_line_finds_a_narrow_burr():
     from build123d import Box, Pos
 
