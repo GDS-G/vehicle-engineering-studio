@@ -20,8 +20,8 @@ from ves.generators.measure import run_worker
 
 from .book import ONE_PART, Book, accepted, present
 from .report import CheckedPart, Finding, RuleReport, make_report, seen
-from .rules import Contradiction, Rule, counting, takes_place
-from .subject import LeftOut, Subject
+from .rules import Contradiction, Rule, counting, seam_target, takes_place
+from .subject import Joint, LeftOut, Subject
 
 TIMEOUT_S = 1800.0
 # Which kind of place a check looks at. Those that are not here look at whole parts.
@@ -29,12 +29,14 @@ PLACES = {
     "free_opening": "opening",
     "no_way_through": "pillar",
     "seam_width": "seam",
+    "flush_seam": "seam",
+    "joint_width": "joint",
     "smooth_edge": "seam",
     "bends_one_way": "edge",
     "falls_between": "slope",
     "ledge_width": "ledge",
 }
-READY = {*PLACES, "no_shared_volume", "valid_solid"}
+READY = {*PLACES, "no_shared_volume", "sheet_thickness", "valid_solid"}
 LONGEST = 2000  # Characters of a reason, see `Text`.
 MOST = 500  # Findings of one rule in a report. A build has at most as many parts.
 
@@ -89,6 +91,8 @@ def check_build(
             # The first part of a place is the one it is about, such as the door in its opening.
             # One that was left out without its part can belong to every rule.
             places = [p for p in places if not p.parts or p.parts[0] in names]
+        if kind == "joint":
+            places = [p for p in places if _between(p, rule.check.between, planned)]
         try:
             if not rule.parts and _replaced(every, rule, "", subject.vehicle):
                 continue
@@ -127,7 +131,10 @@ def check_build(
                 "rule_id": rule.rule_id,
                 "check": rule.check.model_dump(mode="json"),
                 "parts": sorted(names),
-                "places": [p.model_dump(mode="json") for p in places],
+                "places": [
+                    p.model_dump(mode="json") | _targets(every, rule, p, role_of, subject.vehicle)
+                    for p in places
+                ],
             }
         )
     request = {
@@ -167,6 +174,36 @@ def said(what: str, reason: str) -> str:
     """The reason that the build states, which can be as long as a reason of the report alone."""
     text = f"{what}: {reason}"
     return text if len(text) <= LONGEST else text[: LONGEST - 1] + "\u2026"
+
+
+def _between(joint: Joint | LeftOut, between: list[list[str]], planned: list) -> bool:
+    """Whether a rule is about this joint. One left out without its parts can belong to each."""
+    roles = [p.role for name in joint.parts for p in planned if p.name == name]
+    one, other = between
+    pairs = [roles, roles[::-1]]
+    return len(roles) < 2 or any(a in one and b in other for a, b in pairs)
+
+
+def _targets(rules: list[Rule], rule: Rule, place, role_of: dict, vehicle: str) -> dict:
+    """What the gap to each part around a seam has to be, where the rules for both parts count.
+
+    A local rule that replaces none, or is only proposed, says the same for the whole edge.
+    """
+    if rule.check.kind != "seam_width":
+        return {}
+    asked = rule.replaces.rule_id if rule.replaces else rule.rule_id
+    public = next((r for r in rules if r.rule_id == asked), None)
+    if public is None or not (rule is public and not rule.local or takes_place(rule, public)):
+        return {}
+    own, *others = place.parts
+    found = {}
+    for name in others:
+        # Two rules for the same part contradict each other. Then this rule was left open before.
+        target = seam_target(rules, role_of[own], role_of[name], vehicle, asked)
+        found[name] = {"gap_mm": target.gap_mm, "tolerance_mm": target.tolerance_mm}
+        if [r.rule_id for r in target.rules] != [rule.rule_id]:
+            found[name]["words"] = target.words
+    return {"targets": found}
 
 
 def _unseen(place: LeftOut) -> Finding:

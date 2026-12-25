@@ -1,0 +1,37 @@
+{
+  "task_id": "VES-0038",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "New checks: thickness of sheet metal (S4), joints between body and frame (B2, B9), flush seams (S7) and uneven rounds of an edge (S2). One gap between two parts has one target from seam_target, for the build and the check. An unread place of a round and an unknown kind of fault keep a rule at not_checked. The volume of an overlap counts only what the solids confirm (N251-5). Contract snapshot and desktop types regenerated.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md",
+    "docs/vehicle-build-rules.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/buildrules tests/test_rule_job.py tests/test_rule_store.py tests/test_vehicle_job.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "333 tests on Linux. Desktop: 74 tests, typecheck and build pass. The whole Python suite was not run here."
+    }
+  ],
+  "risks": [
+    "A rounded edge that a crease crosses cannot be met in S2 until the kernel can read the round there.",
+    "The generator does not use seam_target yet, so a vehicle with different rules for its doors can be built with another gap than S1 asks for.",
+    "Limits marked proposed are not confirmed."
+  ],
+  "next_action": "Independent review, CI, merge by the lead. Then S1 and S2 across a crease and seam faces by angle.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "fdd6af79-55cc-48fd-99d6-4cd80b7bc5cc",
+  "timestamp_utc": "2026-12-25T14:09:03.733259+00:00",
+  "branch": "claude/generators/ves-0038-build-rules",
+  "source_sha": "f604b22f70790df26f38e13e1a16078eb2c1509c",
+  "base_sha": "6b97aa2d597e87db132da9e4eed1c5c92e2ca82e",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

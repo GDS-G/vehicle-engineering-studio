@@ -34,6 +34,7 @@ export interface Contracts {
   DrawingsDeleted: DrawingsDeleted;
   FallsBetween: FallsBetween;
   Finding: Finding;
+  FlushSeam: FlushSeam;
   FreeOpening: FreeOpening;
   GenerationGraph: GenerationGraph;
   GraphNode: GraphNode;
@@ -47,6 +48,7 @@ export interface Contracts {
   JobRequest: JobRequest;
   Joint: Joint;
   JointRef: JointRef;
+  JointWidth: JointWidth;
   KeptFiles: KeptFiles;
   KeptFilesCleared: KeptFilesCleared;
   KeptFilesDeleted: KeptFilesDeleted;
@@ -90,6 +92,7 @@ export interface Contracts {
   Settings: Settings;
   SettleDeviation: SettleDeviation;
   SharedDrawings: SharedDrawings;
+  SheetThickness: SheetThickness;
   SmoothEdge: SmoothEdge;
   Snapshot: Snapshot;
   Socket: Socket;
@@ -436,6 +439,9 @@ export interface Rule {
         | NoWayThrough
         | HiddenBy
         | SeamWidth
+        | FlushSeam
+        | JointWidth
+        | SheetThickness
         | NoSharedVolume
         | ValidSolid
       )
@@ -509,6 +515,51 @@ export interface HiddenBy {
 export interface SeamWidth {
   gap_mm: number;
   kind?: "seam_width";
+  tolerance_mm: number;
+}
+/**
+ * Both skins beside a seam have the same height and the same slope there.
+ */
+export interface FlushSeam {
+  kind?: "flush_seam";
+  slope_degrees: number;
+  step_mm: number;
+}
+/**
+ * The gap along each joint between two parts with these roles.
+ */
+export interface JointWidth {
+  /**
+   * @minItems 2
+   * @maxItems 2
+   */
+  between: string[][];
+  gap_mm: number;
+  kind?: "joint_width";
+  may_touch?: boolean;
+  tolerance_mm: number;
+}
+/**
+ * Sheets are this thick, and the parts of `thicker` are thicker everywhere.
+ *
+ * A role in none of the three lists is `not_checked`, so that a new kind of part is noticed.
+ */
+export interface SheetThickness {
+  kind?: "sheet_thickness";
+  /**
+   * @maxItems 64
+   */
+  no_metal?: string[];
+  /**
+   * @minItems 1
+   * @maxItems 32
+   */
+  sheets: string[];
+  thick_mm: number;
+  /**
+   * @maxItems 32
+   */
+  thicker?: string[];
   tolerance_mm: number;
 }
 export interface NoSharedVolume {
@@ -609,6 +660,9 @@ export interface ChangeRule {
         | NoWayThrough
         | HiddenBy
         | SeamWidth
+        | FlushSeam
+        | JointWidth
+        | SheetThickness
         | NoSharedVolume
         | ValidSolid
       )
@@ -1155,6 +1209,9 @@ export interface ProposeRule {
         | NoWayThrough
         | HiddenBy
         | SeamWidth
+        | FlushSeam
+        | JointWidth
+        | SheetThickness
         | NoSharedVolume
         | ValidSolid
       )

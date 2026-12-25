@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 from collections.abc import Iterable
+from dataclasses import dataclass
 from importlib import resources
 from typing import Annotated, Literal
 
@@ -83,6 +84,41 @@ class SeamWidth(Contract):
     tolerance_mm: Limit
 
 
+class FlushSeam(Contract):
+    """Both skins beside a seam have the same height and the same slope there."""
+
+    kind: Literal["flush_seam"] = "flush_seam"
+    step_mm: Limit
+    slope_degrees: Limit
+
+
+Roles = Annotated[list[Slug], Field(min_length=1, max_length=32)]
+
+
+class JointWidth(Contract):
+    """The gap along each joint between two parts with these roles."""
+
+    kind: Literal["joint_width"] = "joint_width"
+    between: Annotated[list[Roles], Field(min_length=2, max_length=2)]
+    gap_mm: Limit
+    tolerance_mm: Limit
+    may_touch: bool = False  # Then a place without a gap is right too.
+
+
+class SheetThickness(Contract):
+    """Sheets are this thick, and the parts of `thicker` are thicker everywhere.
+
+    A role in none of the three lists is `not_checked`, so that a new kind of part is noticed.
+    """
+
+    kind: Literal["sheet_thickness"] = "sheet_thickness"
+    thick_mm: Limit
+    tolerance_mm: Limit
+    sheets: Roles
+    thicker: Annotated[list[Slug], Field(max_length=32)] = []
+    no_metal: Annotated[list[Slug], Field(max_length=64)] = []
+
+
 class NoSharedVolume(Contract):
     kind: Literal["no_shared_volume"] = "no_shared_volume"
     noise_mm3: Limit = 10  # What the kernel may find where two parts only touch.
@@ -101,6 +137,9 @@ Check = Annotated[
     | NoWayThrough
     | HiddenBy
     | SeamWidth
+    | FlushSeam
+    | JointWidth
+    | SheetThickness
     | NoSharedVolume
     | ValidSolid,
     Field(discriminator="kind"),
@@ -204,6 +243,50 @@ def counting(rules: Iterable[Rule], rule_id: str, role: str, vehicle: str | None
         names = f"{first.rule_id} and {more[0].rule_id}"
         raise Contradiction(f"{names} both replace {rule_id} for the same parts. Withdraw one")
     return first
+
+
+@dataclass(frozen=True)
+class SeamTarget:
+    """How wide the gap between two parts has to be, and the one or two rules that say so."""
+
+    gap_mm: float
+    tolerance_mm: float
+    rules: tuple[Rule, ...]
+
+    @property
+    def words(self) -> str:
+        """For a person, such as `4 mm, the mean of L1 (5 mm) and S1 (3 mm)`."""
+        named = [f"{r.rule_id} ({r.check.gap_mm:g} mm)" for r in self.rules]
+        if len(named) == 1:
+            return f"{self.gap_mm:g} mm by rule {self.rules[0].rule_id}"
+        return f"{self.gap_mm:g} mm, the mean of {named[0]} and {named[1]}"
+
+
+def seam_target(
+    rules: Iterable[Rule], one: str, other: str, vehicle: str | None, rule_id: str = "S1"
+) -> SeamTarget:
+    """What counts for the one gap between parts with these two roles.
+
+    The one place where this is decided, for the build and for the check. The order of the roles
+    does not matter. Of the two rules that `counting` gives for them, the one with the higher rank
+    counts: for this vehicle, then for all vehicles, then public; and among those of a data folder
+    one for certain parts before one for all. Two of the same rank give the mean, with the smaller
+    tolerance. Raises Contradiction only if two rules say something else for the same part.
+    """
+    rules = list(rules)
+    found = {
+        r.rule_id: r for r in (counting(rules, rule_id, role, vehicle) for role in (one, other))
+    }
+
+    def rank(rule: Rule) -> tuple[bool, bool, bool]:
+        return rule.local, rule.vehicle is not None, bool(rule.parts)
+
+    highest = max(rank(r) for r in found.values())
+    chosen = sorted((r for r in found.values() if rank(r) == highest), key=order)
+    if len({(r.check.gap_mm, r.check.tolerance_mm) for r in chosen}) == 1:
+        chosen = chosen[:1]
+    gap = sum(r.check.gap_mm for r in chosen) / len(chosen)
+    return SeamTarget(gap, min(r.check.tolerance_mm for r in chosen), tuple(chosen))
 
 
 def public_rules() -> list[Rule]:
