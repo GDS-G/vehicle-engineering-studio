@@ -441,17 +441,17 @@ def _balls(tris):
     return middle, numpy.linalg.norm(tris - middle[:, None], axis=2).max(1)
 
 
-def _halved(tris, off, radius: float):
+def _halved(tris, off, radius: float, far: bool = False):
     """Cuts each triangle across its longest edge until its ball is small enough.
 
-    Or no larger than its distance from the surface: a cut does not make that any smaller, so the
-    pieces would stay near everything that the whole triangle is near.
+    With `far` a ball no larger than the distance of the surface is small enough too: a cut does
+    not make that distance smaller, so the pieces would stay near all that the whole one is near.
     """
     import numpy
 
     done, count = [], 0
     while len(tris):
-        small = _balls(tris)[1] <= numpy.maximum(radius, off)
+        small = _balls(tris)[1] <= (numpy.maximum(radius, off) if far else radius)
         done.append((tris[small], off[small]))
         count += len(done[-1][0])
         tris, off = tris[~small], numpy.tile(off[~small], 2)
@@ -534,7 +534,7 @@ def off_where_near(one, two) -> float:
         if not len(one[0]) or not len(two[0]):
             return 0.0
         most = float(one[1].max() + two[1].max())  # If it takes too many, this is all we know.
-        cut = _halved(*one, radius), _halved(*two, radius)
+        cut = _halved(*one, radius, True), _halved(*two, radius, True)
         if None in cut:
             return most
         (a, off_a), (b, off_b) = one, two = cut
@@ -564,7 +564,7 @@ def surfaces_apart(one, two) -> bool:
             a, off_a, b, off_b = b, off_b, *_beside(a, off_a, b, off_b)
             if not len(b):
                 return True
-        cut = _halved(a, off_a, radius), _halved(b, off_b, radius)
+        cut = _halved(a, off_a, radius, True), _halved(b, off_b, radius, True)
         if None in cut:
             return False
         (a, off_a), (b, off_b) = cut

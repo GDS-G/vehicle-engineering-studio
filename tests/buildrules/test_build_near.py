@@ -437,8 +437,9 @@ def test_a_face_of_unknown_distance_does_not_take_ever_smaller_pieces(monkeypatc
 
     tris, off = triangles(Box(900, 900, 5))
     far = tris, numpy.full(len(off), 300.0)
-    assert len(near._halved(*far, 12.8)[0]) < 100
-    assert len(near._halved(tris, off, 12.8)[0]) > 10_000
+    assert len(near._halved(*far, 12.8, True)[0]) < 100
+    assert len(near._halved(tris, off, 12.8, True)[0]) > 10_000
+    assert len(near._halved(*far, 12.8)[0]) > 10_000  # The lines need small triangles.
     asked = []
     real = near._halved
     monkeypatch.setattr(near, "_halved", lambda *a: asked.append(a[2]) or real(*a))
