@@ -621,13 +621,18 @@ def _smoothness(line: _Line) -> dict:
     turns = np.einsum("ij,ij->i", turns, ups)
     turns = np.arcsin(turns.clip(-1, 1)) / SMOOTH_SPAN  # for each step along the line
     main = 1 if turns.sum() > 0 else -1
-    dents, no_wall = [], []
+    dents, no_wall, listed = [], [], set()
     turns_in, steps = turns * main, np.linalg.norm(points - np.roll(points, 1, 0), axis=1)
     for start, size in _stretches(turns_in, steps):
         inside = np.arange(start, start + size) % count
         turn = math.degrees(abs(turns[inside].sum()))
         around = _to_outward(turns_in, steps, start, size) if turn < CORNER_DEGREES else None
         first, last = around or (start - 1, start + size)
+        # Both ends of a hollow with a long flat bottom lead to the same places.
+        there = first % count, last % count
+        if around and there in listed:
+            continue
+        listed.add(there)
         # One kink alone is no dent: over so few places its depth would come from the step size.
         kink = max(joints.get(int(i), 0) for i in inside)
         if turn < CORNER_DEGREES and last - first <= 4 * SMOOTH_SPAN and kink > 0.9 * turn:
