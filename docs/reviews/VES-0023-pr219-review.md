@@ -3,7 +3,7 @@
 Task VES-0023, independent Claude review. PR 219, head `4c78112dee4fb21b925f8cf392bb67aa90ce863a`, base `ba74de4`.
 The reviewer shares a model with the author. Owner acceptance is open. All shapes are invented.
 
-**Verdict: not passed yet** because of G219-1. The source was tested at `037319b`; it is the same at this head.
+**Verdict: not passed yet** because of G219-1, also at `fcb841c`, see the retest below. The first source was tested at `037319b`; it is the same at this head.
 
 **Findings**, reproduced
 
@@ -24,3 +24,12 @@ The reviewer shares a model with the author. Owner acceptance is open. All shape
 **Not covered**
 
 - Windows. The time on a real assembly.
+
+## Retest at `fcb841c614de283aec198789e9298d37096972db`
+
+- The distance between triangles and surface is now measured on each part. On 112 faces of the sample car's body at 0.5 to 2.2 times their size,
+  91 random skins and 22 other shapes the true distance was at most 0.81 of the one assumed.
+- **G219-1 stays open: overlaps are called apart.** A skin of 300 mm with a few narrow spans in its spline gets only 4 triangles, and no measured place
+  falls on its bump. A plate 0.75 mm above the skin over a bump 1.33 mm high shares 35.7, 142.7 and 571 mm3 with it (bumps 40, 80 and 160 mm wide);
+  rule S5 says "met". Remedy: look at the surface in every span of its spline.
+- The place of a bad face now lies on its edge. 91 rule tests pass on Linux.
