@@ -299,7 +299,7 @@ def test_mcp_carries_outlines(tmp_path):
             request = command(studio.id, 0, "define_outline", item)
             result = await session.call_tool("submit_command", {"command": request})
             assert not result.isError, result.content
-            assert result.structuredContent["snapshot"]["outlines"] == [item]
+            assert result.structuredContent["new_revision"] == 1
             read_back = await session.call_tool("get_project", {"project_id": str(studio.id)})
             assert read_back.structuredContent["outlines"] == [item]
 

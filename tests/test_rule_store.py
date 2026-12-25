@@ -30,6 +30,7 @@ from ves.contracts import (
     ReplaceRule,
     SettleDeviation,
 )
+from ves.mcp import create_server
 from ves.rule_store import RuleStore
 from ves.service import DomainError, ProjectService
 
@@ -450,7 +451,7 @@ def test_an_ai_client_can_only_propose(store, folder):
             assert "before you build" in tools["list_build_rules"].description
             request = {**FIELDS, "idempotency_key": "ai"}
             done = await session.call_tool("propose_build_rule", {"request": request})
-            assert done.structuredContent["state"] == "proposed"
+            assert done.structuredContent["rule"]["state"] == "proposed"
             listed = await session.call_tool("list_build_rules", {})
             assert listed.structuredContent["rules"][-1]["rule"]["state"] == "proposed"
             found = await session.call_tool("list_deviations", {"project_id": str(pid)})
@@ -472,3 +473,19 @@ def test_command_line(store, folder):
     assert run("propose-build-rule", str(request))["state"] == "proposed"
     assert run("build-rules")["rules"][-1]["rule"]["rule_id"] == "L1"
     assert run("deviations", str(pid)) == {"deviations": [], "unreadable": []}
+
+
+def test_a_proposed_rule_comes_with_the_rules_of_its_kind(folder):
+    server = create_server(folder)
+
+    def propose(key, check, *parts):
+        request = {"text": "Wider", "parts": parts, "check": check, "decided_by": "owner"}
+        request |= {"limits_basis": "proposed", "idempotency_key": key}
+        _, found = asyncio.run(server.call_tool("propose_build_rule", {"request": request}))
+        return found["rule"]["rule_id"], [r["rule_id"] for r in found["same_kind"]]
+
+    seam = {"kind": "seam_width", "gap_mm": 4, "tolerance_mm": 0.5}
+    assert propose("a", seam, "front-door") == ("L1", ["S1"])
+    assert propose("b", seam, "hood") == ("L2", ["S1"])
+    assert propose("c", seam) == ("L3", ["S1", "L1", "L2"])
+    assert propose("d", {"kind": "valid_solid"})[1] == ["S6"]
