@@ -20,7 +20,7 @@ from uuid import UUID
 
 from pydantic import Field, ValidationError, model_validator
 
-from ves.assembly import Contract, Coordinate, Digest, Reason, Slug
+from ves.assembly import Contract, Coordinate, Digest, Finite, Reason, Slug
 from ves.outline import Use, View, check_line
 
 BLUEPRINT_VERSION = "ves.blueprint.v1"
@@ -277,6 +277,7 @@ class Conflict(Contract):
 
     subject: Slug
     detail: Annotated[str, Field(min_length=1, max_length=500)]
+    apart_mm: Finite | None = None  # How far both are apart, where that is a length.
 
 
 class Blueprint(Contract):
@@ -425,11 +426,15 @@ def _section_conflicts(blueprint: Blueprint, name: str, line: Outline) -> list[C
                 continue
             own, given = share * max(p[axis] for p in line.points), share * max(there)
             if abs(own - given) > SUM_TOLERANCE_MM:
+                # A front view stands above a plan, if somebody drew it.
+                drawn = view == "plan" and line.basis != "proposed"
+                used = "section" if drawn else f"{view} outline"
                 found.append(
                     Conflict(
                         subject=f"section-{name}-{view}",
                         detail=f"At its {what} place the section {name} says {own:.1f} mm, the "
-                        f"{view} outline says {given:.1f} mm; the {view} outline is used",
+                        f"{view} outline says {given:.1f} mm; the {used} is used",
+                        apart_mm=abs(own - given),
                     )
                 )
     return found
@@ -447,6 +452,7 @@ def find_conflicts(blueprint: Blueprint) -> list[Conflict]:
                 Conflict(
                     subject="length",
                     detail=f"Overall length is {off:+.1f} mm from wheelbase plus overhangs",
+                    apart_mm=abs(off),
                 )
             )
     head, hinge = (blueprint.coordinate(n, "x") for n in ("a_pillar_top", "rear_closure_hinge"))
@@ -465,6 +471,7 @@ def find_conflicts(blueprint: Blueprint) -> list[Conflict]:
                 Conflict(
                     subject="roof_length",
                     detail=f"The roof ends {behind:.1f} mm behind the rear hinge",
+                    apart_mm=behind,
                 )
             )
     # Views that disagree are reported and never averaged.
@@ -487,6 +494,7 @@ def find_conflicts(blueprint: Blueprint) -> list[Conflict]:
                         subject=f"drawing-{name}",
                         detail=f"The {name} is {given[high]:.1f} mm in {high} and "
                         f"{given[low]:.1f} mm in {low}",
+                        apart_mm=given[high] - given[low],
                     )
                 )
     for name, line in blueprint.traced("section").items():
@@ -497,6 +505,7 @@ def find_conflicts(blueprint: Blueprint) -> list[Conflict]:
             Conflict(
                 subject="height",
                 detail=f"Roof peak is {peak - size('height'):+.1f} mm from the overall height",
+                apart_mm=abs(peak - size("height")),
             )
         )
     floor, rail = size("floor_height"), blueprint.rail_path
@@ -512,8 +521,18 @@ def find_conflicts(blueprint: Blueprint) -> list[Conflict]:
                     Conflict(
                         subject="floor_height",
                         detail=f"Cabin floor is {max(tops) - floor:.1f} mm below the rail top",
+                        apart_mm=max(tops) - floor,
                     )
                 )
+    return found
+
+
+def conflict_ids(conflicts: list[Conflict]) -> list[tuple[str, Conflict]]:
+    """Each with a name of its own; two sources can disagree twice about one thing."""
+    found, seen = [], {}
+    for c in conflicts:
+        seen[c.subject] = count = seen.get(c.subject, 0) + 1
+        found.append((c.subject if count == 1 else f"{c.subject}-{count}", c))
     return found
 
 

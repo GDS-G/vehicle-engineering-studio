@@ -26,13 +26,16 @@ from ves.generators.blueprint import (
     Blueprint,
     Conflict,
     blueprint_text,
+    conflict_ids,
     explain,
     find_conflicts,
 )
-from ves.generators.build import GeneratorError
+from ves.generators.body_shape import MEASURED
+from ves.generators.build import TYRES, GeneratorError
 from ves.generators.curves import built_line
 from ves.generators.export import ASSEMBLY, GLB, export
 from ves.generators.fit import FRONT
+from ves.generators.measure import NEAR_MM
 from ves.generators.outlines import OUTSIDE, side_runs
 from ves.outline import Outline, half_widths
 
@@ -212,7 +215,8 @@ def _overhangs(spec: VehicleSpec, ends: Flat | None) -> tuple[dict[str, float], 
                 f"The length is {spec.length_mm:g} mm, but wheelbase plus overhangs give "
                 f"{spec.wheelbase_mm + front + rear:g} mm. The overhangs were {way} to fit, {by}"
             )
-            found.append({"subject": "length", "detail": detail})
+            off = abs(front + rear - both)
+            found.append({"subject": "length", "detail": detail, "apart_mm": off})
             return {"front_overhang": both * ratio, "rear_overhang": both * (1 - ratio)}, found
         if front is None and rear is None and ends:
             front, rear = (both * end / sum(ends) for end in ends)
@@ -226,7 +230,8 @@ def _overhangs(spec: VehicleSpec, ends: Flat | None) -> tuple[dict[str, float], 
                 f"The {name} overhang is {written[name]:g} mm, but the side outline shows "
                 f"{drawn:.0f} mm; the written size is used"
             )
-            found.append({"subject": f"{name}-overhang", "detail": detail})
+            off = abs(written[name] - drawn)
+            found.append({"subject": f"{name}-overhang", "detail": detail, "apart_mm": off})
     return {"front_overhang": front, "rear_overhang": rear}, found
 
 
@@ -304,7 +309,8 @@ def project_blueprint(spec: VehicleSpec, outlines: list[Outline], slug: str) -> 
                 f"The {end} track is {track:g} mm, wider than the vehicle with {width:g} mm. "
                 "The wheels stand outside the body"
             )
-            conflicts.append({"subject": f"{end}-track", "detail": detail})
+            off = track - width
+            conflicts.append({"subject": f"{end}-track", "detail": detail, "apart_mm": off})
 
     points = {}
 
@@ -413,7 +419,18 @@ def _left_out(left: dict[str, list[str]]) -> list[Item]:
     items = []
     for key, names in left.items():
         part, _, step = key.partition(": ")
-        if part == "check":
+        if part == "build":
+            text = f"The {step.replace('-', ' ')} is missing: {names[0]}"
+            items.append(_item("part_missing", text, None, step))
+        elif part == "panel":
+            why = (
+                "is open: its two ends do not meet"
+                if names == ["open"]
+                else "cannot be used: it crosses itself or leaves hardly any panel"
+            )
+            text = f"The panel line {step} {why}. So no part is made from it, and the skin stays "
+            items.append(_item("panel_left_out", f"{text}closed there. Draw one closed line"))
+        elif part == "check":
             items.append(
                 _item("not_measured", f"Not measured: {step}. Needed: {', '.join(names)}", SIDE)
             )
@@ -482,7 +499,9 @@ def _assumption_items(parts: dict[str, dict]) -> list[Item]:
             name, _, axis = a["name"].partition(".")
             name = name.replace("_", " ").replace("-", " ") + PLACES.get(axis, "")
             text = f"{name[:1].upper()}{name[1:]}: {value}{unit}. {a['reason']}"
-            items.append(_item("assumed", text, None, part))
+            measured = a["reason"].startswith(MEASURED)
+            code, field = ("measured_from_outline", SIDE) if measured else ("assumed", None)
+            items.append(_item(code, text, field, part))
     return items
 
 
@@ -750,7 +769,10 @@ def _report(blueprint: Blueprint, record: dict) -> dict:
         text = f"The parts could not be measured: {record['measuring_failed']}"
         checks.append(_check_item("measuring", "fail", text))
     # A gap must never read as passed, so each one is also a check without a result.
-    checks += [i.model_dump() | {"result": "not_measured"} for i in left_out]
+    checks += [
+        i.model_dump() | {"result": "fail" if i.code == "part_missing" else "not_measured"}
+        for i in left_out
+    ]
     parts = []
     for name, title in titles.items():
         built = record["build"].get(name)
@@ -760,7 +782,7 @@ def _report(blueprint: Blueprint, record: dict) -> dict:
             result, message = "incomplete", None
             message = " ".join(f"{i.sentence}." for i in left_out if i.part == name) or None
         elif not good:
-            result, message = "fail", built["message"]
+            result, message = "fail", next(iter(record["left_out"][f"build: {name}"]))
         else:
             results = {c["result"] for c in own}
             gaps = [i for i in left_out if i.part == name]
@@ -823,8 +845,12 @@ def _report(blueprint: Blueprint, record: dict) -> dict:
         "left_out": [i.model_dump() for i in left_out],
         "assumptions": [i.model_dump() for i in assumed],
         "changed": changed,
-        "conflicts": [_conflict_item(Conflict(**c)).model_dump() for c in record["conflicts"]],
+        "conflicts": [
+            _conflict_item(c).model_dump() | {"id": ident}
+            for ident, c in conflict_ids([Conflict(**c) for c in record["conflicts"]])
+        ],
         "concerns": record["concerns"],
+        "not_modelled": not_modelled(record),
         "views": _views(blueprint, record),
         "files": {
             "assembly": None,
@@ -834,6 +860,49 @@ def _report(blueprint: Blueprint, record: dict) -> dict:
         },
         "details": record,
     }
+
+
+def not_modelled(record: dict) -> list[dict]:
+    """What the generator does not make yet, with the parts that hang loose without it.
+
+    `waits_for` is the role that the missing part will have. Each loose part has its distance from
+    the nearest other part, or null if that is not known. Only what this build leaves loose counts.
+    """
+    near: dict[str, list[float]] = {}
+    for pair, value in record.get("measured", {}).get("pairs", {}).items():
+        parts = pair.split("/")
+        if not any(p.startswith("misplaced-") for p in parts):
+            for part in parts:
+                near.setdefault(part, []).append(value["gap_mm"])
+    built = [n for n, b in record["build"].items() if b["result"] == "pass"]
+    kinds = (
+        (
+            "mounts",
+            "Body mounts",
+            "No mounts are built yet, so the frame lies below the body without touching it",
+            "body-mount",
+            ["frame"] if "frame" in built and len(built) > 1 else [],
+        ),
+        (
+            "wheel-hubs",
+            "Wheel hubs and suspension",
+            "No hubs and no suspension are built yet, so nothing holds the wheels",
+            "wheel-hub",
+            [t for t in TYRES if t in near],
+        ),
+    )
+    found = []
+    for name, title, reason, role, parts in kinds:
+        loose = []
+        for part in parts:
+            gap = min(near.get(part, [NEAR_MM]))
+            if gap > 0:
+                known = round(gap, 2) if gap < NEAR_MM else None
+                loose.append({"part": part, "gap_mm": known})
+        if loose:
+            texts = {"name": name, "title": title, "reason": reason}
+            found.append(texts | {"waits_for": [role], "unattached": loose})
+    return found
 
 
 def summary(report: dict) -> dict:

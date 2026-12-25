@@ -5,14 +5,20 @@ that the drawing and the model can be shown there side by side.
 """
 
 import math
+import re
 from collections.abc import Iterable
 
-from .fit import FRONT
+from .blueprint import conflict_ids
+from .fit import BESIDE, FRONT
 from .outlines import NARROW_MM, OUTLINE_CLOSE_MM, PLANNED, _nearest, clearance, section_line, wall
 from .panels import SHEET_MM, on_skin, thinnest
 from .tilt import UNSURE_MM
 
 Box = list[float]
+FAR_OFF_MM = 10.0  # The accuracy that the owner wants. More than that is a miss.
+NOT_OFF = {"panel_thin"}  # Its value is what is left of the sheet, not how far something is off.
+MISSING = {"part_missing", "panel_open", "panel_unusable"}  # A drawn part is not there.
+SEEN = {"section", "roof_section", "end_bow"}  # Assumptions that shape the visible skin.
 THIN_SHARE = 0.6  # Of the sheet. Less than that at a panel edge is listed.
 UNEVEN_LISTED_MM = 10.0  # Difference between left and right from which an opening is listed.
 AROUND_MM = 150.0  # Shown to each side of a single place.
@@ -60,6 +66,7 @@ ASSUMED = {
 def _concern(ident: str, kind: str, code: str, title: str, **values) -> dict:
     empty = dict.fromkeys(
         ("part", "unclear", "assumed", "settle", "value", "field", "view", "box_mm", "picture")
+        + ("outline", "conflict")
     )
     found = {"id": ident, "kind": kind, "code": code, "title": title} | empty | values
     # A number that is none would end the job that writes this list. The place is still shown.
@@ -68,17 +75,36 @@ def _concern(ident: str, kind: str, code: str, title: str, **values) -> dict:
     box = found["box_mm"]
     if box is not None:
         found["box_mm"] = [round(v, 1) for v in box] if all(map(math.isfinite, box)) else None
-    return found | {"camera": None}
+    return found | {"severity": _severity(found), "camera": None}
 
 
-def _picture(made, outline: str) -> dict | None:
-    """The picture that an outline was traced on. Its size is not known, so no place in it."""
-    line = made.placed.outlines.get(outline)
-    if line is None and (found := made.placed.traced("silhouette", outline)):
-        line = next(iter(found.values()))
-    if line is None or line.picture_sha256 is None:
-        return None
-    return {"sha256": line.picture_sha256, "box_px": None}
+def _severity(concern: dict) -> str:
+    """High for a person to look at first: a missing part, a rule or a design that is broken,
+    a guess at a shape that everybody sees, and what is off by more than `FAR_OFF_MM`.
+
+    Sources that disagree by less are low, or the important ones would drown among them."""
+    code, value = concern["code"], concern["value"]
+    if code == "assumed":
+        return "high" if concern["id"].removeprefix("assumed-") in SEEN else "low"
+    far = code not in NOT_OFF and value is not None and abs(value["amount"]) > FAR_OFF_MM
+    return "high" if _broken(concern) or code in MISSING or far else "low"
+
+
+def _broken(concern: dict) -> bool:
+    """Whether a rule is not kept or the design has a flaw."""
+    return concern["kind"] == "design" and concern["code"] != "sources_disagree"
+
+
+def _traced(made, name: str | None) -> dict:
+    """The outline that a concern comes from, by its name or its view, and its picture if known.
+
+    The size of the picture is not known, so no place in it.
+    """
+    lines = made.placed.outlines
+    if name not in lines:
+        name = next(iter(made.placed.traced("silhouette", name)), None) if name else None
+    picture = lines[name].picture_sha256 if name else None
+    return {"outline": name, "picture": picture and {"sha256": picture, "box_px": None}}
 
 
 def _mm(amount: float) -> dict:
@@ -145,15 +171,15 @@ def _assumed(made, whole: Box | None) -> list[dict]:
                     value=_mm(a.value) if number else None,
                     view="side" if a.name == "underside_straight" else "front",
                     box_mm=_where(made, a.name, whole),
-                    picture=_picture(made, "side") if a.name == "underside_straight" else None,
+                    **_traced(made, "side" if a.name == "underside_straight" else None),
                 )
             )
     return found
 
 
-def _moved(made, whole: Box | None) -> list[dict]:
+def _moved(made, whole: Box | None, conflicts: Iterable) -> list[dict]:
     """Outlines that had to be moved further than the art may be off."""
-    found = []
+    found, ids = [], {i for i, _ in conflict_ids(list(conflicts))}
     for m in made.moved:
         off = m.used_mm - m.drawn_mm
         if abs(off) <= OUTLINE_CLOSE_MM or whole is None:
@@ -166,8 +192,16 @@ def _moved(made, whole: Box | None) -> list[dict]:
             "roof": [x0, y0, (z0 + z1) / 2, x1, y1, z1],
             "underside": [x0, y0, z0, x1, y1, (z0 + z1) / 2],
         }.get(m.place, whole)
+        if beside := m.place.startswith(BESIDE):
+            section = m.place.removeprefix(BESIDE)
+            at = made.placed.outlines[section].x
+            box = [at - AROUND_MM, y0, z0, at + AROUND_MM, y1, z1]
         size = m.size.replace("_", " ")
         written = m.size != FRONT
+        # The sizes that the drawings have, against the written ones: a conflict says the same.
+        same = f"drawing-{'width' if m.size == 'body_width' else m.size}"
+        if beside:
+            same = f"section-{section}-plan"
         found.append(
             _concern(
                 f"moved-{m.outline}-{m.place.replace(' ', '-')}",
@@ -175,16 +209,20 @@ def _moved(made, whole: Box | None) -> list[dict]:
                 "drawing_against_size",
                 f"The {m.view} drawing and the {'written ' if written else ''}{size} disagree",
                 part="body",
-                unclear=f"The {m.place} is drawn {abs(off):.0f} mm away from the "
+                unclear=f"There the plan drawing is {abs(off):.0f} mm "
+                f"{'narrower' if off > 0 else 'wider'} on each side than the section"
+                if beside
+                else f"The {m.place} is drawn {abs(off):.0f} mm away from the "
                 f"{'written size' if written else 'height in the front view'}",
                 assumed=f"The {'written size' if written else size} counts, and the drawn line was "
                 "moved to it",
                 settle=f"A {m.view} drawing at the written size, or another {size}",
                 value=_mm(off),
+                conflict=same if same in ids else None,
                 field=f"outline:{m.view}",
                 view=m.view,
                 box_mm=box,
-                picture=_picture(made, m.outline),
+                **_traced(made, m.outline),
             )
         )
     return found
@@ -223,7 +261,7 @@ def _heights(made, whole: Box | None) -> list[dict]:
             field="outline:side",
             view="side",
             box_mm=whole,
-            picture=_picture(made, name),
+            **_traced(made, name),
         )
     ]
 
@@ -254,7 +292,7 @@ def _tilted(made, whole: Box | None) -> list[dict]:
                         value=_mm(off),
                         view=view,
                         box_mm=whole,
-                        picture=_picture(made, name),
+                        **_traced(made, name),
                     )
                 )
     found += _heights(made, whole)
@@ -279,7 +317,7 @@ def _tilted(made, whole: Box | None) -> list[dict]:
                 view="side",
                 box_mm=[rear, whole[1], min(bottom) - AROUND_MM, front, whole[4]]
                 + [max(bottom) + AROUND_MM],
-                picture=_picture(made, seen.outline),
+                **_traced(made, seen.outline),
             )
         )
     if seen.alone and seen.alone_mm > UNSURE_MM:
@@ -321,7 +359,7 @@ def _tilted(made, whole: Box | None) -> list[dict]:
                 field="outline:side",
                 view="side",
                 box_mm=whole,
-                picture=_picture(made, seen.outline),
+                **_traced(made, seen.outline),
             )
         )
     if seen.unsure_mm <= UNSURE_MM:
@@ -342,7 +380,7 @@ def _tilted(made, whole: Box | None) -> list[dict]:
             field="outline:side",
             view="side",
             box_mm=whole,
-            picture=_picture(made, seen.outline),
+            **_traced(made, seen.outline),
         )
     ]
 
@@ -369,7 +407,7 @@ def _guessed(made, whole: Box | None, compared: list[dict]) -> list[dict]:
                 value=_mm(far["measured"]) if far else None,
                 view=line.view,
                 box_mm=box,
-                picture=_picture(made, name),
+                **_traced(made, name),
             )
         )
     return found
@@ -414,7 +452,7 @@ def _ends(made, whole: Box | None) -> list[dict]:
             value=_mm(off),
             view="front",
             box_mm=_near(whole, (None, None, level)),
-            picture=_picture(made, "front"),
+            **_traced(made, "front"),
         )
     ]
 
@@ -441,7 +479,7 @@ def _windows(made, whole: Box | None) -> list[dict]:
                     value=_mm(off),
                     view=seam.view,
                     box_mm=_near(whole, at),
-                    picture=_picture(made, opening),
+                    **_traced(made, opening),
                 )
             )
             continue
@@ -459,7 +497,7 @@ def _windows(made, whole: Box | None) -> list[dict]:
                 value=_mm(off),
                 view="plan",
                 box_mm=_near(whole, at),
-                picture=_picture(made, name.removeprefix("opening-")),
+                **_traced(made, name.removeprefix("opening-")),
             )
         )
     return found
@@ -500,7 +538,7 @@ def _sides(made, whole: Box | None) -> list[dict]:
                 value=_mm(off),
                 view=line.view if line else None,
                 box_mm=_near(whole, made.body.openings[name]),
-                picture=_picture(made, opening),
+                **_traced(made, opening),
             )
         )
     return found
@@ -530,7 +568,7 @@ def _bars(made, whole: Box | None) -> list[dict]:
                 value=_mm(left),
                 view="rear",
                 box_mm=_near(whole, (at[0], None, at[2])),
-                picture=_picture(made, tail),
+                **_traced(made, tail),
             )
         )
     return found
@@ -566,14 +604,14 @@ def _off(made, whole: Box | None, checks: list[dict]) -> list[dict]:
                 field=f"outline:{view}" if view in ("side", "plan") else None,
                 view=view,
                 box_mm=_near(whole, at),
-                picture=_picture(made, line),
+                **_traced(made, line),
             )
         )
     return found
 
 
-def _wheels(made, whole: Box | None) -> list[dict]:
-    size, found = made.placed.size, []
+def _wheels(made, whole: Box | None, conflicts: Iterable) -> list[dict]:
+    size, found, ids = made.placed.size, [], {i for i, _ in conflict_ids(list(conflicts))}
     for end, sign in (("front", 1), ("rear", -1)):
         track, width = size(f"{end}_track"), size("body_width")
         if track is None or width is None:
@@ -581,6 +619,7 @@ def _wheels(made, whole: Box | None) -> list[dict]:
         x, radius = sign * (size("wheelbase") or 0.0) / 2, (size("tyre_diameter") or 700.0) / 2
         values = {
             "part": None,
+            "conflict": f"{end}-track" if f"{end}-track" in ids else None,
             "settle": f"A smaller {end} track or a wider body",
             "field": f"{end}_track_mm",
             "view": "front",
@@ -666,7 +705,7 @@ def _twice(made) -> list[dict]:
                 settle="One closed line for each panel",
                 view=seam.view,
                 box_mm=_around(at),
-                picture=_picture(made, name),
+                **_traced(made, name),
             )
         )
     return found
@@ -739,7 +778,7 @@ def _open_lines(made) -> list[dict]:
                 box_mm=_around([on_skin(made.body, line, p, 1) for p in line.points])
                 if flat
                 else None,
-                picture=_picture(made, name),
+                **_traced(made, name),
             )
         )
     return found
@@ -836,16 +875,140 @@ def _touching(made, checks: list[dict]) -> list[dict]:
     return found
 
 
-def concerns(made, checks: list[dict] = (), compared: list[dict] = ()) -> list[dict]:
-    """Everything to look at, places with the largest differences first.
+def _missing_parts(made, failed: dict[str, str], whole: Box | None) -> list[dict]:
+    """Planned parts that are not in the finished vehicle."""
+    found = []
+    for part, reason in failed.items():
+        seam, side = made.panels.get(part, (None, None))
+        found.append(
+            _concern(
+                f"missing-{part}",
+                "unclear",
+                "part_missing",
+                f"{seam.title(side) if seam else part.capitalize()} is missing",
+                part=part,
+                unclear=f"It was planned, but {reason}"[:1000],
+                assumed="The rest of the vehicle is built without it",
+                settle="Another build after a change of its lines or sizes",
+                view=seam.view if seam else None,
+                box_mm=_around([on_skin(made.body, seam, p, side) for p in seam.ring])
+                if seam
+                else whole,
+                **_traced(made, seam.name if seam else None),
+            )
+        )
+    return found
+
+
+def _overlaps(made, checks: list[dict]) -> list[dict]:
+    """Parts that take the same space, or touch where a gap was planned."""
+    found = []
+    for c in checks:
+        kind, _, pair = c["check"].partition(": ")
+        if kind not in ("no overlap", "does not touch") or c["result"] == "pass":
+            continue
+        shared = kind == "no overlap"
+        parts = pair.split("/")
+        seam, side = next((made.panels[p] for p in parts if p in made.panels), (None, None))
+        names = " and ".join(p.replace("-", " ") for p in parts)
+        found.append(
+            _concern(
+                f"{'overlap' if shared else 'contact'}-{'-'.join(parts)}",
+                "design",
+                "parts_overlap" if shared else "parts_touch",
+                f"{names.capitalize()} {'take the same space' if shared else 'touch'}",
+                part=next((p for p in parts if p in made.panels), parts[0]),
+                unclear=f"They share {c['overlap_mm3'] / 1000:.2f} cubic centimetres"
+                if shared
+                else "There is no gap between them at one place at least",
+                assumed="Both parts are built as planned",
+                settle="More room between the lines or sizes that shape them",
+                view=seam.view if seam else None,
+                box_mm=_around([on_skin(made.body, seam, p, side) for p in seam.ring])
+                if seam
+                else None,
+            )
+        )
+    return found
+
+
+def _failed(made, whole: Box | None, checks: list[dict]) -> list[dict]:
+    """Checks that failed and that no concern with a place of its own names."""
+    found = []
+    for c in checks:
+        name = c["check"]
+        if c["result"] != "fail" or "seam_at" in c or "distance to the" in name:
+            continue
+        if name.startswith(("touch: ", "no overlap: ", "does not touch: ")):
+            continue
+        part, colon, text = name.partition(": ")
+        part, text = (part, text) if colon and part in made.recipes else (c.get("part"), name)
+        said = [
+            f"{word} {c[key]:g} mm"
+            for key, word in (
+                ("measured", "It is"),
+                ("expected", "not"),
+                ("at_least", "not at least"),
+            )
+            if isinstance(c.get(key), int | float)
+        ]
+        found.append(
+            _concern(
+                f"check-{re.sub('[^a-z0-9]+', '-', name.lower()).strip('-')}"[:128],
+                "design",
+                "check_failed",
+                f"{text[:1].upper()}{text[1:]}"[:500],
+                part=part,
+                unclear=", ".join(said) or "This check of the finished vehicle failed",
+                assumed="It is built this way",
+                settle="A look at the lines and sizes that shape this place",
+                box_mm=whole,
+            )
+        )
+    return found
+
+
+def _disagreements(conflicts: Iterable, named: set[str]) -> list[dict]:
+    """Sources that cannot all be right, but for those that another concern already names."""
+    return [
+        _concern(
+            f"conflict-{ident}",
+            "design",
+            "sources_disagree",
+            "Two sources of the design disagree",
+            unclear=c.detail,
+            settle="One value for both",
+            value=None if c.apart_mm is None else _mm(c.apart_mm),
+            conflict=ident,
+        )
+        for ident, c in conflict_ids(list(conflicts))
+        if ident not in named
+    ]
+
+
+def concerns(
+    made,
+    checks: list[dict] = (),
+    compared: list[dict] = (),
+    failed: dict[str, str] | None = None,
+    conflicts: Iterable = (),
+) -> list[dict]:
+    """Everything to look at: missing parts, broken rules, then the largest differences.
 
     checks are those of the finished parts, compared what was measured against proposed outlines.
+    failed has the reason for each planned part that is not there.
     """
-    whole = _whole(made)
+    whole, conflicts = _whole(made), list(conflicts)
+    moved = _moved(made, whole, conflicts)
+    wheels = _wheels(made, whole, conflicts)
     found = [
-        *_wheels(made, whole),
+        *_missing_parts(made, failed or {}, whole),
+        *_disagreements(conflicts, {c["conflict"] for c in (*moved, *wheels)}),
+        *_overlaps(made, checks),
+        *_failed(made, whole, checks),
+        *wheels,
         *_off(made, whole, checks),
-        *_moved(made, whole),
+        *moved,
         *_gaps(made, checks),
         *_touching(made, checks),
         *_twice(made),
@@ -862,4 +1025,10 @@ def concerns(made, checks: list[dict] = (), compared: list[dict] = ()) -> list[d
         *_guessed(made, whole, compared),
         *_assumed(made, whole),
     ]
-    return sorted(found, key=lambda c: -abs((c["value"] or {"amount": 0})["amount"]))
+
+    def rank(concern: dict) -> tuple:
+        off = abs((concern["value"] or {"amount": 0})["amount"])
+        missing, high = concern["code"] in MISSING, concern["severity"] == "high"
+        return not missing, not high, not _broken(concern), -off
+
+    return sorted(found, key=rank)

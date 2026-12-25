@@ -29,6 +29,7 @@ from ves.generators.blueprint import (
     find_conflicts,
     placed,
 )
+from ves.generators.body_shape import ARCH_MM
 from ves.generators.concerns import concerns
 from ves.generators.fit import WRITTEN, Moved, fitted
 from ves.generators.inputs import Inputs, MissingInput
@@ -59,11 +60,29 @@ OUTLINE_LARGEST_MM = outlines.OUTLINE_CLOSE_MM
 LEAST_WALL_MM = 20.0  # The body is planned with 30 mm; no cavity or opening may leave less.
 OPENING_MM = 40.0  # The middle of a window must be at least this far from the body,
 OPENING_SHARE = 0.8  # or this share of the way to its own edge.
-ARCH_MM = 40.0  # Room between a tyre and its arch.
 LEAST_PLACES = 0.5  # Of the side and plan outline. With fewer measured there is no result.
 LEAST_SECTION = 0.25  # The same for a section, which doors and arches cut away more often.
 UNEVEN_MM = 15.0  # Left and right half of a traced window may differ by this much.
 MINIMUM_OVERLAP_MM3 = 1000.0  # A control must find at least this much.
+
+
+REASONS = {
+    "roundtrip_mismatch": "its shape came out broken",
+    "invalid_solid": "its shape came out broken",
+    "self_intersection": "its surfaces cross each other",
+    "empty_result": "nothing was left of it after the cuts",
+    "too_complex": "its shape has too many details",
+    "timeout": "it took too long to build",
+    "cancelled": "the build was stopped",
+}
+
+
+def in_words(error: CadError) -> str:
+    """Why a part is missing, for a person who does not know the kernel. The plan keeps its own
+    message. A line or profile that cannot be used is said by the kernel in plain words already."""
+    if error.code.startswith("invalid_") and error.code != "invalid_solid":
+        return "one of its lines or profiles cannot be used"
+    return REASONS.get(error.code, "the program that makes the shapes could not finish it")
 
 
 class GeneratorError(RuntimeError):
@@ -91,6 +110,11 @@ class Plan:
     def left_out(self) -> dict[str, list[str]]:
         """Parts and steps that a complete vehicle needs, with what is missing for each."""
         found = dict(self.failed)
+        if self.body is not None:
+            for name, line in sorted(self.placed.traced("panel").items()):
+                if line.panel is not None and not line.closed:
+                    found[f"panel: {name}"] = ["open"]
+            found |= {f"panel: {seam.name}": ["unusable"] for seam in self.body.unusable}
         for part, inputs in self.inputs.items():
             if part not in self.failed:
                 found |= {f"{part}: {s.step}": s.missing for s in inputs.skipped if s.needed}
@@ -814,7 +838,11 @@ def _fit_checks(made: Plan, found: dict, request: dict, controls: dict[str, str]
         elif pair in controls:
             name, good = f"control: {controls[pair]}", overlap > MINIMUM_OVERLAP_MM3
         else:
-            name, good = f"no overlap: {pair}", gap > 0 and overlap == 0
+            # The measuring error where two parts only touch is no shared space. As in rule S5.
+            name, good = f"no overlap: {pair}", overlap <= TOUCH_MM3
+            if good and gap <= 0:
+                values = {"gap_mm": 0.0, "overlap_mm3": round(overlap, 1)}
+                checks.append(_check(f"does not touch: {pair}", False, **values))
         checks.append(_check(name, good, gap_mm=round(gap, 3), overlap_mm3=round(overlap, 1)))
     return checks
 
@@ -1010,6 +1038,9 @@ def build(
         for name, r in results.items()
     }
     built = {n for n, r in results.items() if not isinstance(r, CadError)}
+    failed = {n: in_words(r) for n, r in results.items() if isinstance(r, CadError)}
+    # A part that failed is missing from the vehicle, and nothing below measures it.
+    record["left_out"] |= {f"build: {name}": [why] for name, why in failed.items()}
     made.recipes = {n: r for n, r in made.recipes.items() if n in built}
     record["checks"] = _change_checks(made)
     if "body" in built:
@@ -1053,6 +1084,8 @@ def build(
     )
     # Every check can pass on what was built while something is still missing from the vehicle.
     record["result"] = ("incomplete" if record["left_out"] else "pass") if good else "fail"
-    record["concerns"] = concerns(made, record["checks"], record.get("compared", []))
+    disagree = find_conflicts(made.straight or blueprint)
+    compared = record.get("compared", [])
+    record["concerns"] = concerns(made, record["checks"], compared, failed, disagree)
     write_json(output / "report.json", record)
     return record

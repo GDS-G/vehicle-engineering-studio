@@ -1,0 +1,66 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "The six findings of the rehearsal: every planned part is in the report with a reason, severity by 10 mm, open panel lines are named before the build, one answer for shared volume and contact, belt and width measured on the drawings, front view before plan. Also: written width without the wheel arches, cavity with the stations of the skin, spare points for the side volume, and not_modelled.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/runbooks/generators.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest -m 'not cad' tests/generators tests/buildrules tests/test_outline.py tests/test_outlines.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "600 passed"
+    },
+    {
+      "command": "pytest -m cad tests/generators/test_side_tilt.py test_vehicle.py test_fit.py test_build.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "12 passed"
+    },
+    {
+      "command": "pytest -m cad tests/generators, one commit earlier",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "18 passed, 1 failed (tilted drawing); corrected since, that test passes"
+    }
+  ],
+  "risks": [
+    "S1 and S2 are not met at the front doors of the invented sedan; the square seam cut follows",
+    "B3 and B4 have no place, because the body has no slope and no ledge below the windshield yet"
+  ],
+  "next_action": "Review by VES_Foundation_Review; then the second look at overlaps after PR 242, then the findings of the second rehearsal.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "8d6f7772-1f75-4938-a6a7-f9f805e45601",
+  "timestamp_utc": "2026-12-25T05:16:01.830202+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "739e16b95cf4c29f77a132cfa43bd2af4ba7348a",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/generators.md",
+    "fixtures/generators/invented-project.json",
+    "src/ves/generators/blueprint.py",
+    "src/ves/generators/body.py",
+    "src/ves/generators/body_shape.py",
+    "src/ves/generators/build.py",
+    "src/ves/generators/concerns.py",
+    "src/ves/generators/fit.py",
+    "src/ves/generators/inputs.py",
+    "src/ves/generators/outlines.py",
+    "src/ves/generators/vehicle.py",
+    "tests/generators/test_blueprint.py",
+    "tests/generators/test_concerns.py",
+    "tests/generators/test_fit.py",
+    "tests/generators/test_plan.py",
+    "tests/generators/test_side_tilt.py",
+    "tests/generators/test_vehicle.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
