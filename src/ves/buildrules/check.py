@@ -19,7 +19,7 @@ from pydantic import ValidationError
 from ves.generators.measure import run_worker
 
 from .book import ONE_PART, Book, accepted, present
-from .report import CheckedPart, Finding, RuleReport, make_report
+from .report import CheckedPart, Finding, RuleReport, make_report, seen
 from .rules import Contradiction, Rule, counting, takes_place
 from .subject import LeftOut, Subject
 
@@ -77,8 +77,17 @@ def check_build(
     # One that is replaced for all parts has no result. The rule that counts instead names it.
     every, rules = rules, []
     findings: dict[str, list[Finding]] = {}
+    planned_places = [*subject.places, *subject.left_out]
+    about: dict[str, list[str]] = {}  # The names of the places that each rule is about.
     asked = []
     for rule in every:
+        kind = PLACES.get(rule.check.kind) if rule.check else None
+        names = {p.name for p in planned if not rule.parts or p.role in rule.parts}
+        places = [p for p in planned_places if kind and p.kind == kind]
+        if kind and rule.check.kind in ONE_PART:
+            # The first part of a place is the one it is about, such as the door in its opening.
+            # One that was left out without its part can belong to every rule.
+            places = [p for p in places if not p.parts or p.parts[0] in names]
         try:
             if not rule.parts and _replaced(every, rule, "", subject.vehicle):
                 continue
@@ -86,23 +95,21 @@ def check_build(
         except Contradiction as error:
             rules.append(rule)
             findings[rule.rule_id] = [Finding(status="not_checked", reason=str(error))]
+            if kind:
+                about[rule.rule_id] = [p.name for p in places]
             continue
         rules.append(rule)
         if rule.check is None or rule.check.kind not in READY:
             continue
-        kind = PLACES.get(rule.check.kind)
-        names = {p.name for p in planned if not rule.parts or p.role in rule.parts}
-        places = [p for p in (*subject.places, *subject.left_out) if p.kind == kind]
         if rule.check.kind in ONE_PART:
-            # The first part of a place is the one it is about, such as the door in its opening.
-            # One that was left out without its part can belong to every rule.
-            places = [p for p in places if not p.parts or p.parts[0] in names]
             own = {n for n in names if role_of[n] in left}
             still = [p for p in places if not p.parts or p.parts[0] in own]
             if (places and not still) or (not kind and names and not own):
                 rules.remove(rule)  # Others count for everything that there is.
                 continue
             names, places = own, still
+        if kind:
+            about[rule.rule_id] = [p.name for p in places]
         if kind and not places:
             reason = f"The build states no {kind}"
             if rule.parts:
@@ -139,16 +146,19 @@ def check_build(
                 if log is not None and (written := Path(name) / "rules.log").exists():
                     shutil.copyfile(written, log)
         for rule_id, found in made["findings"].items():
-            findings[rule_id] = shortened(findings.get(rule_id, []) + read(found))
+            findings[rule_id] = findings.get(rule_id, []) + read(found)
+    looked = {rule_id: seen(findings[rule_id], names) for rule_id, names in about.items()}
     progress("Done", 2, 2)
     parts = [CheckedPart(name=p.name, role=p.role, sha256=p.sha256) for p in subject.parts]
     return make_report(
         subject.vehicle,
         parts,
         rules,
-        findings,
+        {rule_id: shortened(found) for rule_id, found in findings.items()},
         accepted(book, subject.vehicle),
         subject.missing,
+        looked,
+        [p.name for p in planned_places],
     )
 
 

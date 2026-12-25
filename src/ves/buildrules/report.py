@@ -67,6 +67,20 @@ class Finding(Contract):
         return self
 
 
+Seen = Literal["measured", "partly", "not_measured"]
+
+
+class PlaceCount(Contract):
+    """How many of the planned places, such as the seams of the doors, were measured.
+
+    Without it "0 not met" reads as good, even if nobody could look at the places.
+    """
+
+    measured: Annotated[int, Field(ge=0)]  # In whole.
+    partly: Annotated[int, Field(ge=0)]  # Something there could not be measured.
+    not_measured: Annotated[int, Field(ge=0)]
+
+
 class RuleResult(Contract):
     """The text is that of the version that was used, so an old report stays readable."""
 
@@ -77,12 +91,15 @@ class RuleResult(Contract):
     proposed: bool  # Nobody has confirmed the rule yet.
     limits_basis: Literal["decided", "proposed"] | None
     status: Status
+    places: PlaceCount | None = None  # None if the rule is not about places of the build.
     findings: Annotated[list[Finding], Field(min_length=1, max_length=5000)]
 
     @model_validator(mode="after")
     def check(self):
         if self.status != overall(self.findings):
             raise ValueError("The status of a rule follows from its findings")
+        if self.status == "met" and self.places and self.places.partly + self.places.not_measured:
+            raise ValueError("A rule is met only if all its places were measured")
         return self
 
 
@@ -91,6 +108,8 @@ class RuleReport(Contract):
     vehicle: Slug
     parts: Annotated[list[CheckedPart], Field(max_length=500)]
     missing: Annotated[list[MissingPart], Field(max_length=500)] = []  # Planned and not built.
+    # Over all rules. A place counts as measured if each rule that looks there could measure it.
+    places: PlaceCount | None = None
     rules_sha256: Digest  # Of all rules that were used, with their versions.
     results: Annotated[list[RuleResult], Field(max_length=6000)]
 
@@ -110,6 +129,33 @@ def overall(findings: Sequence[Finding]) -> Status:
     if "not_met" in kinds:
         return "not_met"
     return "not_checked" if "not_checked" in kinds or not kinds else "met"
+
+
+def seen(findings: Sequence[Finding], places: Sequence[str]) -> dict[str, Seen]:
+    """How far each place was measured. One that no finding names was not.
+
+    What is open without a place, such as a part that could not be read, is open for all of them.
+    """
+    found, everywhere = {}, {False for f in findings if not f.place and f.status == "not_checked"}
+    for place in places:
+        kinds = {f.status != "not_checked" for f in findings if f.place == place}
+        whole = "partly" if False in kinds | everywhere else "measured"
+        found[place] = whole if True in kinds else "not_measured"
+    return found
+
+
+def together(rules: Sequence[Mapping[str, Seen]], places: Sequence[str]) -> dict[str, Seen]:
+    """The same over all rules. A place at which no rule looks was not measured."""
+    found = {}
+    for place in places:
+        states = {r[place] for r in rules if place in r} or {"not_measured"}
+        found[place] = states.pop() if len(states) == 1 else "partly"
+    return found
+
+
+def counted(places: Mapping[str, Seen]) -> PlaceCount:
+    states = list(places.values())
+    return PlaceCount(**{s: states.count(s) for s in ("measured", "partly", "not_measured")})
 
 
 def said(finding: Finding, parts: Sequence[CheckedPart]) -> dict:
@@ -158,6 +204,7 @@ def judged(
     findings: Sequence[Finding],
     deviations: Sequence[Deviation],
     parts: Sequence[CheckedPart],
+    places: PlaceCount | None = None,
 ) -> RuleResult:
     done, left = [], list(deviations)
     for finding in findings:
@@ -175,6 +222,7 @@ def judged(
         proposed=rule.state == "proposed",
         limits_basis=rule.limits_basis,
         status=overall(done),
+        places=places,
         findings=done,
     )
 
@@ -186,26 +234,31 @@ def make_report(
     measured: Mapping[str, Sequence[Finding]],
     deviations: Sequence[Deviation] = (),
     missing: Sequence[MissingPart] = (),
+    looked: Mapping[str, Mapping[str, Seen]] | None = None,
+    planned: Sequence[str] | None = None,
 ) -> RuleReport:
     """Every rule has a result. One that nobody measured is `not_checked` and says why.
 
-    Of the deviations only those count that are in force for this vehicle.
+    Of the deviations only those count that are in force for this vehicle. `looked` has for each
+    rule about places how far it measured them, and `planned` the names of all places.
     """
     deviations = in_force(deviations, vehicle)
     if unknown := set(measured) - {r.rule_id for r in rules}:
         raise ValueError(f"Measured for rules that are not used: {', '.join(sorted(unknown))}")
-    results = []
+    results, looked = [], looked or {}
     for rule in rules:
         findings = measured.get(rule.rule_id)
         if not findings:
             why = rule.unchecked or "The studio cannot check this yet"
             findings = [Finding(status="not_checked", reason=why)]
-        results.append(judged(rule, findings, deviations, parts))
+        places = counted(looked[rule.rule_id]) if rule.rule_id in looked else None
+        results.append(judged(rule, findings, deviations, parts, places))
     used = json.dumps([r.model_dump(mode="json") for r in rules], sort_keys=True)
     return RuleReport(
         vehicle=vehicle,
         parts=list(parts),
         missing=list(missing),
+        places=None if planned is None else counted(together(list(looked.values()), planned)),
         rules_sha256="sha256:" + hashlib.sha256(used.encode()).hexdigest(),
         results=results,
     )

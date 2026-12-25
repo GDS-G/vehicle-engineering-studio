@@ -38,6 +38,11 @@ the reason. S6 is then `not_met`, and what needs the part is `not_checked`, so a
 `left_out` with the reason, and each rule that looks at such places is `not_checked` there. For parts that were made in another way a person or an AI states them.
 Without its place a rule is `not_checked`. Places are never guessed.
 
+The report says how many of the planned places were looked at, because "0 not met" also stands where nobody could measure.
+`places` counts them as `measured`, `partly` (something there stayed open) and `not_measured`, for each rule that is about
+places and for the whole report. In the whole report a place counts as measured only if each rule that looks there could
+measure it, and a place at which no rule looks yet is not measured. Rules about parts or pairs of parts have no such count.
+
 | Rule | Kind | Measured | Needs |
 | --- | --- | --- | --- |
 | B3 | `falls_between` | Height of the panel from the glass to the firewall, in several planes across the vehicle | Lines from the foot of the glass to the firewall |

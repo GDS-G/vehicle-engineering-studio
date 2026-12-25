@@ -225,7 +225,7 @@ class Subject(Contract):
         for place in places:
             if place.kind == "pillar" and (wrong := doors & set(place.parts)):
                 raise ValueError(f"{place.name} is closed without its door: {sorted(wrong)[0]}")
-            own = {place.part} if place.kind == "line" else set(getattr(place, "parts", ()))
+            own = {place.part} if isinstance(place, Line) else set(getattr(place, "parts", ()))
             if missing := own - known:
                 raise ValueError(f"{place.name} names an unknown part: {sorted(missing)[0]}")
         return self
