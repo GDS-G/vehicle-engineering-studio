@@ -39,12 +39,15 @@ SWELL = {
     "shoulder_band": 0.07,
     "side_glass_band": 0.03,
 }
+ARCH_MM = 40.0  # Room between a tyre and its arch.
 PANEL_GAP_MM = 3.0  # Between two parts, measured along the skin.
 WALL = 30.0  # The floor structure must fit inside it, so both generators use this value.
 # A loft through few, evenly spaced sections stays closest to the lines; many make it wobble.
 SPACING = 300.0
 LONGEST = 2400.0  # Nine sections cannot hold the lines of a longer loft closely enough.
 OVERRUN = 25.0  # The lofts reach past the ends, so that the rounded end surface cuts them whole.
+MEASURED = "Measured on the"  # Begins the reason of a value that a drawing gives.
+LOWEST_BELT = 0.4  # Of the height above the ground clearance.
 SHAPE = "No drawing shows it; a plain proportion is used"
 DESIGN = "Generator design value; no blueprint field covers it"
 
@@ -122,6 +125,20 @@ def _traced(line) -> Line:
     )
 
 
+def _largest_window(bp, lowest: float) -> tuple[str, float] | None:
+    """Name and lower edge of the longest window in the side view. A door reaches further down."""
+    windows = [
+        (
+            max(x for x, _ in o.points) - min(x for x, _ in o.points),
+            name,
+            min(z for _, z in o.points),
+        )
+        for name, o in bp.traced("opening", "side").items()
+        if o.basis != "proposed" and min(z for _, z in o.points) > lowest
+    ]
+    return max(windows)[1:] if windows else None
+
+
 def shape(inputs: Inputs) -> BodyShape:
     bp = inputs.blueprint
     step = "body"
@@ -144,7 +161,11 @@ def shape(inputs: Inputs) -> BodyShape:
 
     peak_x = inputs.get("roof_peak.x", (head_x * 2 + tail) / 3, SHAPE)
     peak_z = inputs.get("roof_peak.z", height, "Taken from the overall height")
-    belt = inputs.get("belt_height", clearance + 0.62 * (height - clearance), SHAPE)
+    belt, seen = clearance + 0.62 * (height - clearance), SHAPE
+    if (window := _largest_window(bp, clearance + LOWEST_BELT * (height - clearance))) is not None:
+        name, belt = window
+        seen = f"{MEASURED} lower edge of the opening {name}"
+    belt = inputs.get("belt_height", belt, seen)
     hood_z = inputs.get("hood_front_height", 0.92 * base_z, SHAPE)
     foot_y = inputs.get("a_pillar_base.y", 0.86 * half, SHAPE)
     foot_z = inputs.get("a_pillar_base.z", base_z, "Level with the windshield base")

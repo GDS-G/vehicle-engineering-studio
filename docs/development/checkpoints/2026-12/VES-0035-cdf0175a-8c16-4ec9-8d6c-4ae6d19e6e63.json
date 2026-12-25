@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "New kinds of checks and new recorded actions no longer break the type check of the window. A kind, limit or list of parts without a name in the window is shown by its own name instead of being left out. Names for joint_width and sheet_thickness are in.",
+  "design_refs": [
+    "Request of the lead on 2026-12-25"
+  ],
+  "tests": [
+    {
+      "command": "npx playwright test and npm test on Linux",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "98 of 98 browser tests, 74 unit tests."
+    },
+    {
+      "command": "npx tsc --noEmit with a new check kind and a new action added to the generated types",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "The old code fails with TS2741 in BuildRules.tsx and Settings.tsx, the new code passes."
+    }
+  ],
+  "risks": [
+    "The fields of joint_width and sheet_thickness come from VES_Depth_From_Images and may change in review. Then the window shows them by their own names."
+  ],
+  "next_action": "CI and the independent review, then the seventh combined run if it is in time.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "cdf0175a-8c16-4ec9-8d6c-4ae6d19e6e63",
+  "timestamp_utc": "2026-12-25T06:17:20.438959+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "806ac6ef9864e67b70e6faa348685ff1c7ffe4be",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

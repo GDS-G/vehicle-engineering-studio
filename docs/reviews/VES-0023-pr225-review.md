@@ -3,7 +3,7 @@
 Task VES-0023, independent Claude review. PR 225, head `eb345ff8402f1ccb3bc37d3d8d37803345fc72b0`, base `6213ec8`.
 The reviewer shares a model with the author. Owner acceptance is open. All shapes are invented.
 
-**Verdict: PASS** once CI is green, with one low finding. K218-1 is closed.
+**Verdict at `eb345ff` and at `94e0a25`: PASS** once CI is green, with one low finding. K218-1 is closed. See the retest below.
 
 **Findings**, reproduced
 
@@ -30,3 +30,8 @@ The reviewer shares a model with the author. Owner acceptance is open. All shape
 Both Foundation jobs are red, each through one test: `test_a_straight_edge_on_a_curved_skin_has_no_dent` accepts only "not_checked", while "met" is right.
 1,847 tests pass on Ubuntu and 1,838 on Windows; the steps after the tests did not run. With the corrected test it passes here on Linux.
 The change is not merged red. It waits until the corrected test is in main, and the verdict stays "PASS once CI is green".
+
+## Retest at `94e0a258904a3dabda6ae9a39deba05aa6e86a42`
+
+The merge of main brings the corrected test. It is an automatic merge, and nothing else of the change differs. The 22 tests of `test_build_lines` and the
+contract check pass here. **PASS** once CI is green. K225-1 stays open; the author brings the fix with a later pull request.

@@ -1,0 +1,65 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 230 merged. PR 231 at 356c55a (low B231-1), PR 232 at 5d94fb9 (P232-1 closed; medium G232-2 is older), PR 233 at 906fda6 (R210-6 closed; low F233-1 is older), PR 234 at 065a1a4 and PR 225 at 94e0a25 pass once CI is green."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr225-review.md",
+    "docs/reviews/VES-0023-pr231-review.md",
+    "docs/reviews/VES-0023-pr232-review.md",
+    "docs/reviews/VES-0023-pr233-review.md",
+    "docs/reviews/VES-0023-pr234-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/generators without CAD at 32e706a: 390 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/generators/test_places.py without CAD at 5d94fb9: 8 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/buildrules at 906fda6: 102 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest of the mesh tests at 356c55a: 114 passed, 1 skipped",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "playwright at 065a1a4: 97 passed, 1 skipped",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/buildrules/test_build_lines.py at 94e0a25: 22 passed",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the sixth combined run and the fix of G232-2",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "d2b9d3c5-68dc-40ae-907a-149521200818",
+  "timestamp_utc": "2026-12-25T02:07:01.635331+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "b53fc8c295a58ae47a2ab50968cdc8b4b1702361",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

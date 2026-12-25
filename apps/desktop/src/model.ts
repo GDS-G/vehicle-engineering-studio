@@ -446,3 +446,53 @@ export function setSize(form: SpecForm, size: Size, text: string, from?: 'drawin
     provenance: added ? `${kept} ${added}`.trim() : named ? kept : form.provenance,
   };
 }
+
+/** Names for the kinds of checks. A newer service may know more, so none of them has to be here. */
+const CHECKS: Partial<Record<string, string>> = {
+  falls_between: 'The panel falls all the way between two places',
+  ledge_width: 'Width of the ledge',
+  bends_one_way: 'The edge bends one way',
+  smooth_edge: 'The edge is smooth',
+  free_opening: 'The opening is free from above',
+  no_way_through: 'No way through from the side',
+  hidden_by: 'Pressed shapes are covered',
+  seam_width: 'Width of the gap',
+  no_shared_volume: 'Parts do not overlap',
+  valid_solid: 'Each part is one closed solid',
+  joint_width: 'Width of the joint between two parts',
+  sheet_thickness: 'Thickness of the sheet metal',
+};
+/** The numbers of a check that a person can change, with a name and a unit. */
+export const LIMITS: Record<string, [string, string]> = {
+  longest_mm: ['at most', 'mm long'],
+  flattest_degrees: ['at least', '° steep'],
+  widest_mm: ['at most', 'mm wide'],
+  dent_mm: ['no dent over', 'mm'],
+  kink_degrees: ['no kink over', '°'],
+  margin_mm: ['edge left out', 'mm'],
+  spacing_mm: ['one line every', 'mm'],
+  pressed_mm: ['counts from', 'mm'],
+  gap_mm: ['gap', 'mm'],
+  thick_mm: ['thickness', 'mm'],
+  tolerance_mm: ['plus or minus', 'mm'],
+  noise_mm3: ['ignored up to', 'mm³'],
+};
+const UNITS: [ending: string, unit: string][] = [['_mm3', ' mm³'], ['_mm2', ' mm²'], ['_mm', ' mm'], ['_degrees', '°']];
+const NAMES: Partial<Record<string, string>> = { may_touch: 'may touch', covers: 'covered by', sheets: 'sheet metal', thicker: 'must be thicker', no_metal: 'not looked at' };
+const spaced = (name: string) => (Object.hasOwn(NAMES, name) && NAMES[name]) || name.replaceAll('_', ' ');
+export const limitsOf = (check: object) =>
+  Object.entries(check).filter((entry): entry is [string, number] => Object.hasOwn(LIMITS, entry[0]) && typeof entry[1] === 'number');
+/** What a check does and its limits. A kind or a limit without a name here is shown by its own, never left out. */
+export function checkInWords(check: { kind?: string }): string {
+  const { kind = 'unknown check', ...fields } = check;
+  const words = Object.entries(fields).flatMap(([name, value]: [string, unknown]) => {
+    if (typeof value === 'boolean') return `${spaced(name)}: ${value ? 'yes' : 'no'}`;
+    // Parts by their roles. A list in a list offers a choice, as in "between frame and inner-fender or engine-bay".
+    if (Array.isArray(value)) return value.length ? `${spaced(name)} ${value.map((each) => (Array.isArray(each) ? each.join(' or ') : each)).join(' and ')}` : [];
+    if (typeof value !== 'number') return [];
+    if (Object.hasOwn(LIMITS, name)) return `${LIMITS[name][0]} ${number(value, 3)} ${LIMITS[name][1]}`.replace(' °', '°');
+    const [ending, unit] = UNITS.find(([end]) => name.endsWith(end)) ?? ['', ''];
+    return `${spaced(name.slice(0, name.length - ending.length))} ${number(value, 3)}${unit}`;
+  });
+  return [(Object.hasOwn(CHECKS, kind) && CHECKS[kind]) || spaced(kind), ...words].join(', ');
+}

@@ -1,0 +1,48 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "Fix for K241-1 and K241-2: along a door gap, only the shift that a round makes where the skin leans is taken off the outline. Shallow scoops in the edge, long or short, and kinks followed by a tight curve count in full again, and a crease across the gap is still no flaw.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad/test_cad_fit.py (Linux)",
+      "evidence": "80 passed; five of them fail on the version before"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/buildrules tests/test_coordination.py (Linux)",
+      "evidence": "passed"
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "uv run pytest (whole suite), and Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "One radius is used for the whole line; with rounds of different sizes a crease can show as a small flaw.",
+    "A flaw that stays inside a round is not seen, as before.",
+    "Across a sharp crease a recess with a foot radius of 6 mm fails; 3 mm works."
+  ],
+  "next_action": "VES_Foundation_Review: check K241-1 and K241-2 again.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "4b34f82e-ed7e-47f8-a9dc-7f4b5e13061e",
+  "timestamp_utc": "2026-12-25T04:57:08.049881+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "9c860185c8cb4e5a5ef253248c5bddc7fc214d8d",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
