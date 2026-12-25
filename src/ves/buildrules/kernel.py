@@ -795,7 +795,8 @@ def unread_rounds(seen: dict) -> list[dict]:
         "no_wall": "the edge has no wall there",
         "unclear": "its shape is not clear",
         "sharp": "the edge is sharp there, and round elsewhere",
-        "crease": "a crease crosses the edge there",
+        "crease": "a crease crosses the edge there. The studio cannot read a round beside a crease "
+        "yet, and no change to the design cures that",
     }
     corners = [k["at_mm"] for k in seen["kinks"] if k["kind"] == "corner"]
 

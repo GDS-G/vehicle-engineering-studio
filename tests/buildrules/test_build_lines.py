@@ -490,6 +490,7 @@ def test_a_round_that_could_not_be_read_is_a_doubt_except_at_a_corner():
         (one,) = found([(reason, 8), (reason, 30)])
         assert one[:2] == ("not_checked", 1) and "along 38 mm" in one[2]
     assert found([("sharp", 900)], usual=0) == []
+    assert "no change to the design" in found([("crease", 8)])[0][2]
     # A single place is a doubt too, unless it lies right at a sharp corner.
     assert [f[0] for f in found([("no_wall", 2)], usual=0)] == ["not_checked"]
     assert [f[0] for f in found([("no_wall", 2)], usual=0, corner=1.9)] == ["met"]
