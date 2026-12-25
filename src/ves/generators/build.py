@@ -921,7 +921,9 @@ def _fit_checks(made: Plan, found: dict, request: dict, controls: dict[str, str]
         checks.append({**largest, "at": place, "body_is": _side(values[worst]), **share})
     checks += _seen_checks(made, found.get("seen", {}))
     checks += _seam_checks(made, found.get("seams", {}), found.get("seam_lines", {}))
-    checks += _sheet_checks(found.get("skins", {}))
+    # A welded part goes on from the wall of the body and is as thick as that.
+    single = {p: s for p, s in found.get("skins", {}).items() if not made.panels[p][0].touching}
+    checks += _sheet_checks(single)
     guessed = {f"body: distance to the {name} outline" for name in _proposed(made)}
     for check in checks:
         if check["check"].partition(",")[0] in guessed:

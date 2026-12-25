@@ -7,7 +7,8 @@ from statistics import median
 import pytest
 
 from ves.buildrules.rules import Rule, public_rules
-from ves.generators import build, outlines, panels, vehicle
+from ves.contracts import VehicleConcern
+from ves.generators import build, concerns, outlines, panels, vehicle
 from ves.generators.blueprint import Blueprint
 from ves.generators.inputs import GeneratorError
 from ves.generators.ruled import Rules
@@ -93,6 +94,12 @@ def test_two_doors_with_different_gaps_share_the_mean():
         gap = seam.gap._replace(tolerance=0.4)
         for check in build._whole_gap(seam.name, found, gap, seam):
             assert check["result"] == "fail" and "3.5 mm was planned here" in check["reason"]
+    # Nobody should move a good line because of two rules.
+    checks = build._whole_gap("front-door-left", found, front.gap._replace(tolerance=0.4), front)
+    [concern] = concerns._gaps(made, checks)
+    VehicleConcern.model_validate(concern)
+    assert "3.5 mm was planned here" in concern["unclear"]
+    assert concern["settle"] == "A rule with the same gap for both parts"
     [said] = [
         a for a in made.record()["parts"]["body"]["assumptions"] if "Rules give" in a["reason"]
     ]

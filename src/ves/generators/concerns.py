@@ -676,6 +676,11 @@ def _gaps(made, checks: list[dict]) -> list[dict]:
             if step
             else f"The gap is {c['measured']:.1f} mm there instead of {c['expected']:.1f} mm"
         )
+        settle = "A line that keeps clear of sharp bends in the skin"
+        if c["result"] == "fail" and c.get(
+            "reason"
+        ):  # Two rules, and nothing is wrong with a line.
+            what, settle = f"{what}. {c['reason']}", "A rule with the same gap for both parts"
         at = c["seam_at"]
         found[key] = {
             "off": off,
@@ -687,7 +692,7 @@ def _gaps(made, checks: list[dict]) -> list[dict]:
                 part=part,
                 unclear=what,
                 assumed="It is built this way",
-                settle="A line that keeps clear of sharp bends in the skin",
+                settle=settle,
                 value=_mm(off),
                 view=made.panels[part][0].view,
                 box_mm=[v - AROUND_MM for v in at] + [v + AROUND_MM for v in at],
