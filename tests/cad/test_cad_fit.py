@@ -736,6 +736,8 @@ def test_a_flat_hollow_is_as_deep_as_its_bottom(bottom):
     line = line_of(plate, door, corners=4, step_mm=20)
     assert "dent" in kinds(line)
     assert line.deepest_dent.value == pytest.approx(deep, abs=0.1)
+    # Its two ends turn inwards apart from each other, but it is one dent.
+    assert [dent["kind"] for dent in read_all(plate, door)["dents"]] == ["dent"]
 
 
 def test_a_stated_bend_beside_long_straight_sides_is_no_dent():
@@ -744,19 +746,35 @@ def test_a_stated_bend_beside_long_straight_sides_is_no_dent():
     assert "dent" not in kinds(line)
 
 
-def places_of(first, second):
+def read_all(first, second, step=10):
     from ves.cad.fit_kernel import _read_line
 
     anywhere = {"minimum_mm": (-1e3,) * 3, "maximum_mm": (1e3,) * 3, "expected_count": 1}
-    line = SeamLine(faces_b=anywhere, depth_mm=5, step_mm=10)
-    skin = [max(second.faces(), key=lambda f: (f.normal_at().Z > 0.9, f.center().Z))]
+    line = SeamLine(faces_b=anywhere, depth_mm=5, step_mm=step)
+    skin = [max(second.faces(), key=lambda f: (f.normal_at().Z > 0.8, f.center().Z))]
     none = {"overlap_mm3": 0, "overlap_bounds": None}
-    return _read_line(skin, [first], [second], line, none)["places"]
+    return _read_line(skin, [first], [second], line, none)
+
+
+def test_the_gap_at_a_sharp_corner_on_a_leaning_skin_is_not_taken_from_another_side():
+    """Straight down from the skin, places near such a corner lie outside of the part."""
+    from build123d import Axis, Pos, Rectangle, Sphere, extrude
+
+    def cut(more):
+        return extrude(Pos(525, 425) * Rectangle(250 + more, 250 + more), 2000)
+
+    shell = Sphere(1500) - Sphere(1480)
+    door = (shell & cut(0)).solids().sort_by(Axis.Z)[-1]
+    body = ((shell & cut(300)) - cut(6)).solids().sort_by(Axis.Z)[-1]
+    places = read_all(body, door, step=2)["places"]
+    gaps = [place["gap_mm"] for place in places if place["gap_mm"] is not None]
+    assert len(gaps) > 0.9 * len(places)
+    assert gaps == pytest.approx([3] * len(gaps), abs=0.01)
 
 
 @pytest.mark.parametrize("rounds", [0, 2])
 def test_slope_across_a_seam_of_a_crowned_skin_is_zero(rounds):
-    places = places_of(*door_pair(rounds=rounds))
+    places = read_all(*door_pair(rounds=rounds))["places"]
     slopes = [p["slope_degrees"] for p in places if p["fault"] is None]
     assert len(slopes) == len(places)
     assert max(map(abs, slopes)) < 0.1
@@ -771,7 +789,7 @@ def test_slope_across_a_seam_is_the_angle_between_both_skins(turn):
         return extrude(Plane.XY.offset(-20) * Rectangle(width, height), 20)
 
     plate, door = (block(500, 400) - block(306, 206)).solid(), block(300, 200).solid()
-    places = places_of(plate, Rot(turn, 0, 0) * door)
+    places = read_all(plate, Rot(turn, 0, 0) * door)["places"]
     sides = {"upper": [], "lower": [], "ends": []}
     for place in places:
         x, y, _ = place["at_mm"]

@@ -1,0 +1,59 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "Four fixes without a contract line: F233-1, a gap is taken only between walls that run along the line; K225-1, a sheet is measured where the calculation expects the largest errors, with 1 mm at sharp panel corners, named as an assumption, and 0.3 mm elsewhere; a union with a wall 0.0001 mm high comes back; a dent with a long flat bottom is listed once.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad/test_cad_fit.py tests/cad/test_cad_jobs.py tests/cad/test_cad_recipes.py (Linux)",
+      "evidence": "150 passed"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad/test_cad_operations.py -k 'sheet or sums or low or union or volume or merge' (Linux)",
+      "evidence": "43 passed, 154 deselected"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/buildrules tests/test_coordination.py (Linux)",
+      "evidence": "120 passed"
+    },
+    {
+      "result": "fail",
+      "exit_code": 1,
+      "command": "uv run pytest, whole suite on a local state on eb345ff with the rounded crease edges and without F233-1 (Linux)",
+      "evidence": "1 failed, 1851 passed, 52 skipped. The failure is the VES-0038 test that PR 227 corrected."
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "uv run pytest (whole suite) on this head, and Windows",
+      "evidence": "Left to CI."
+    }
+  ],
+  "risks": [
+    "Places right at a sharp corner on a leaning skin have no wall at the measuring depth and are named as not measurable.",
+    "A sharp panel corner may be up to 1 mm off the stated height; the report names it."
+  ],
+  "next_action": "VES_Foundation_Review: review commit by commit. VES_CAD_Kernel: rounded crease edges stay local until the contract file is handed back.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "5c996583-8e3b-477f-8a2f-45914700843d",
+  "timestamp_utc": "2026-12-25T02:23:53.629231+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "44ff9975087ff19777191fcbb1c9a3e7bab47c60",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

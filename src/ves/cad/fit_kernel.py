@@ -42,6 +42,7 @@ LINE_JOIN_MM = 1e-3  # between the ends of two edges of an outline
 LINE_BACK_MM = 6.0  # how far inside B the search for its wall starts
 LINE_REACH_MM = 60.0  # how far a neighbour is looked for
 LINE_FACING = 0.1  # a wall of B looks outward; a floor does not
+LINE_ACROSS = 0.7  # a wall that stands more across the line than this belongs to another side
 LINE_REFINE = 6
 LINE_DEEPER_MM, LINE_TURN_DEGREES = 0.25, 1.0
 SMOOTH_STEP_MM, SMOOTH_SPAN = 2.0, 2  # bends are measured over twice 4 mm
@@ -520,12 +521,12 @@ class _Line:
     def measure(self, index: int, share: float) -> dict:
         at, up, out = self.frame(index, share)
         found = {"at": at}
-        wall = self.walls(at - up * self.depth, out)
+        wall = self.walls(at - up * self.depth, out, up)
         if isinstance(wall, str):
             return {**found, "fault": wall}
         reach, normal, apart, other = wall
         # A little deeper both walls must lean the same way, or this is still inside a round.
-        deeper = self.walls(at - up * (self.depth + LINE_DEEPER_MM), out)
+        deeper = self.walls(at - up * (self.depth + LINE_DEEPER_MM), out, up)
         if not isinstance(deeper, str) and any(
             abs(before.get_angle(up) - after.get_angle(up)) > LINE_TURN_DEGREES
             for before, after in ((normal, deeper[1]), (other, deeper[3]))
@@ -548,31 +549,37 @@ class _Line:
         )
         return found
 
-    def walls(self, at: Vector, out: Vector) -> tuple | str:
+    def walls(self, at: Vector, out: Vector, up: Vector) -> tuple | str:
         """Way to B's wall and its normal, way from there to A's and its normal, or what is missing.
 
         The line runs along the skin, so it also meets the edge of a thin sheet on a leaning skin.
         """
-        own = self.own_wall(at, out)
+        own = self.own_wall(at, out, up)
         if own is None:
             return "no_wall"
         reach, wall = own
         hits = self.a.hits(at + out * reach, out, LINE_REACH_MM)
-        others = [hit for hit in hits if hit[1].dot(out) < -LINE_FACING]
+        others = [
+            hit for hit in hits if hit[1].dot(out) < -LINE_FACING and _is_along(hit[1], out, up)
+        ]
         if not others:
             return "no_neighbour"
         return reach, wall, *others[0]
 
-    def own_wall(self, at: Vector, out: Vector) -> tuple[float, Vector] | None:
+    def own_wall(self, at: Vector, out: Vector, up: Vector) -> tuple[float, Vector] | None:
         back = LINE_BACK_MM + 2 * self.depth  # a wall can lean far under the skin
         hits = self.b.hits(at - out * back, out, back + LINE_REACH_MM)
-        walls = [(way - back, normal) for way, normal in hits if normal.dot(out) > LINE_FACING]
+        walls = [
+            (way - back, normal)
+            for way, normal in hits
+            if normal.dot(out) > LINE_FACING and _is_along(normal, out, up)
+        ]
         return min(walls, key=lambda hit: abs(hit[0]), default=None)  # not a rib further inside
 
     def down(self, index: int, share: float) -> Vector | None:
         """The way along B's wall, square to the line."""
         at, up, out = self.frame(index, share)
-        own = self.own_wall(at - up * self.depth, out)
+        own = self.own_wall(at - up * self.depth, out, up)
         return own and own[1].cross(out.cross(up)).normalized()
 
     def height(self, rays: _Rays, at: Vector, up: Vector, aside: Vector) -> tuple | None:
@@ -581,6 +588,12 @@ class _Line:
         hits = [hit for hit in rays.hits(start, up * -1, 2 * LINE_REACH_MM) if hit[1].dot(up) > 0]
         heights = ((LINE_REACH_MM - way, normal) for way, normal in hits)
         return min(heights, key=lambda one: abs(one[0]), default=None)
+
+
+def _is_along(normal: Vector, out: Vector, up: Vector) -> bool:
+    """Whether a wall runs along the line. On a leaning skin the way straight down from a place
+    near a sharp corner leaves the part, and next to it stands the wall of the other side."""
+    return abs(normal.dot(out.cross(up))) < LINE_ACROSS
 
 
 def _smoothness(line: _Line) -> dict:
@@ -621,13 +634,18 @@ def _smoothness(line: _Line) -> dict:
     turns = np.einsum("ij,ij->i", turns, ups)
     turns = np.arcsin(turns.clip(-1, 1)) / SMOOTH_SPAN  # for each step along the line
     main = 1 if turns.sum() > 0 else -1
-    dents, no_wall = [], []
+    dents, no_wall, listed = [], [], set()
     turns_in, steps = turns * main, np.linalg.norm(points - np.roll(points, 1, 0), axis=1)
     for start, size in _stretches(turns_in, steps):
         inside = np.arange(start, start + size) % count
         turn = math.degrees(abs(turns[inside].sum()))
         around = _to_outward(turns_in, steps, start, size) if turn < CORNER_DEGREES else None
         first, last = around or (start - 1, start + size)
+        # Both ends of a hollow with a long flat bottom lead to the same places.
+        there = first % count, last % count
+        if around and there in listed:
+            continue
+        listed.add(there)
         # One kink alone is no dent: over so few places its depth would come from the step size.
         kink = max(joints.get(int(i), 0) for i in inside)
         if turn < CORNER_DEGREES and last - first <= 4 * SMOOTH_SPAN and kink > 0.9 * turn:
