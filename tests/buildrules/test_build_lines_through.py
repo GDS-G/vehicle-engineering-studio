@@ -1,8 +1,10 @@
 """The second look at two parts, for when the kernel finds nothing although they overlap."""
 
 import importlib.util
+import lzma
 import math
 import random
+from pathlib import Path
 
 import pytest
 
@@ -19,10 +21,19 @@ pytestmark = [
 ]
 
 
+DATA = Path(__file__).parent / "data"
+
+
 @pytest.fixture
 def blind(monkeypatch):
     """The kernel's cut finds nothing and reports no error, as for some free surfaces."""
     monkeypatch.setattr(kernel, "shared_pieces", lambda *_: [])
+
+
+def inside(shape, at) -> bool:
+    parts = Parts([])
+    parts.shapes = {"p": shape}
+    return parts.holds("p", at)
 
 
 def check(a, b):
@@ -41,7 +52,7 @@ def test_an_overlap_that_the_kernel_does_not_see_is_found(blind):
     assert found["status"] == "not_met" and found["parts"] == ["a", "b"]
     assert found["value"] == pytest.approx(cap, rel=0.15)
     assert found["at_mm"] == pytest.approx((0, 0, 199), abs=3)
-    assert "the kernel finds 0 mm3" in found["reason"]
+    assert "About; the kernel finds 0 mm3" in found["reason"]
     assert [f["status"] for f in rest] == ["met"]
 
 
@@ -70,13 +81,54 @@ def test_a_much_too_small_answer_of_the_kernel_is_not_kept(monkeypatch):
     from build123d import Box, Pos
 
     a, b = Box(50, 50, 50), Pos(48, 0, 0) * Box(50, 50, 50)  # They share 5000 mm3.
-    for said, value in ((20.0, 5000), (4000.0, 4000)):
+    for said, value in ((20.0, 5000), (4000.0, 5000), (5100.0, 5100)):
         monkeypatch.setattr(kernel, "shared_pieces", lambda *_, v=said: [(v, (24, 0, 0))])
-        assert check(a, b)[0]["value"] == pytest.approx(value, rel=0.05)
+        found = check(a, b)[0]
+        assert found["value"] == pytest.approx(value, rel=0.03)
+        assert ("About" in (found.get("reason") or "")) == (said < 5000)
+
+
+def test_a_place_that_the_kernel_loses_is_not_hidden_by_another(monkeypatch):
+    from build123d import Box, Pos
+
+    plate = Box(600, 100, 10)
+    comb = Pos(0, 0, 20) * Box(500, 10, 12)
+    for x, deep in ((-200, 9), (200, 1)):  # 900 and 100 mm3, the second within the 10 percent.
+        comb += Pos(x, 0, 10 - deep) * Box(10, 10, 10)
+    whole = sum(p[0] for p in kernel.shared_pieces(plate, comb))
+    first = max(kernel.shared_pieces(plate, comb))
+    monkeypatch.setattr(kernel, "shared_pieces", lambda *_: [first])
+    places = [f["at_mm"][0] for f in check(plate, comb) if f["status"] == "not_met"]
+    assert whole > first[0] and sorted(round(x, -2) for x in places) == [-200, 200]
+
+
+def test_a_door_in_the_body_that_the_kernel_misses(tmp_path):
+    """Cut out of an invented car, the door pushed 6 mm forward. The kernel finds nothing here."""
+    from build123d import Pos, import_brep
+
+    parts = []
+    for name in ("body", "door"):
+        file = tmp_path / f"{name}.brep"
+        file.write_bytes(lzma.decompress((DATA / f"overlap-{name}.brep.xz").read_bytes()))
+        parts.append(import_brep(file))
+    body, door = parts
+    found = check(body, door)[0]
+    assert found["status"] == "not_met" and found["value"] == pytest.approx(247, rel=0.05)
+    assert [f["status"] for f in check(body, Pos(-6, 0, 0) * door)] == ["met"]
+
+
+def test_a_strip_along_the_lines_has_the_right_volume():
+    from build123d import Box, Pos
+
+    plate = Box(100, 100, 10)
+    for wide in (3.05, 3.5, 3.95):
+        for size in ((80, wide, 10), (wide, 80, 10)):
+            seen = shared(covered(plate), covered(Pos(0, 0, 9) * Box(*size)))
+            assert sum(p[0] for p in seen.pieces) == pytest.approx(80 * wide, rel=0.04)
 
 
 def test_parts_that_touch_are_no_false_alarm():
-    from build123d import Box, Cylinder, Pos, Rot, Sphere
+    from build123d import Box, Cylinder, Pos, Rot, Sphere, Torus
 
     turned = Rot(20, 30, 40)
     pin, block = Cylinder(30, 80), Box(120, 120, 80) - Cylinder(30, 80)
@@ -86,6 +138,7 @@ def test_parts_that_touch_are_no_false_alarm():
         (turned * Box(50, 50, 50), turned * (Pos(50, 5, 0) * Box(50, 50, 50))),
         (turned * pin.solid(), turned * block.solid()),
         (ball, Box(330, 330, 330) - ball),
+        (Cylinder(60, 20) - Torus(60, 8), Torus(60, 8)),
     ):
         (found,) = check(a, b)
         assert found["status"] == "met", found
@@ -103,7 +156,8 @@ def test_a_shallow_overlap_at_the_stated_size_is_never_missed(blind):
         a = by * turn * Box(40, 40, 40)
         b = by * turn * (Pos(3, 2, 30 - depth) * Box(WIDE, WIDE, 20))
         seen = shared(covered(a), covered(b))
-        assert seen.depth <= depth and seen.sure.any()
+        assert seen.depth <= depth and len(seen.at)
+        assert any(all(inside(p, at) for p in (a, b)) for at in seen.at.tolist())
 
 
 def test_a_look_that_fails_or_disagrees_is_no_pass(blind, monkeypatch):

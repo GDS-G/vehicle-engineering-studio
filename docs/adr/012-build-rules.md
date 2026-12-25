@@ -60,8 +60,9 @@ the kernel looks as before. The time for each pair is in the log of the check, w
 
 The kernel's cut at times finds nothing shared although two parts overlap, and reports no error. So S5 never believes an
 empty answer. `lines.py` runs lines 1 mm apart along X, Y and Z through the triangles of both parts and adds up where a line is in
-both. Whether such a place lies in both is then asked of the solids themselves. If so, and the kernel finds less than half or more
-than twice as much, the volume of the lines counts. If the two looks contradict each other, or a surface is so uneven that an
+both. Whether such a place lies in both is then asked of the solids themselves. If so, and the two volumes differ by more
+than 10 percent, or the lines show more places than the kernel, the volume of the lines counts and the result says "about" with both. Where only a few lines meet an overlap, they are given more room. On an invented car the lines along X, Y and Z
+agreed within 2 percent where the kernel found a third less. If the two looks contradict each other, or a surface is so uneven that an
 overlap 1 mm deep could hide, the pair is `not_checked`. How deep and wide an overlap can be without being seen follows
 from how far the triangles lie off the surface, and stands in the result.
 
