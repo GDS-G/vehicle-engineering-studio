@@ -9,7 +9,7 @@ import math
 from collections.abc import Iterable
 
 from ves.generators import curves, outlines, panels
-from ves.generators.body_shape import PANEL_GAP_MM, WALL, BodyShape
+from ves.generators.body_shape import WALL, BodyShape
 
 Flat = tuple[float, float]
 LOOK_MM = 0.4  # Below the skin, in the middle of a sheet of 1 mm.
@@ -155,11 +155,11 @@ def shape_of(body: BodyShape, seam, drawn: Iterable[Flat]) -> tuple[int, int]:
     A corner counts where the drawing has one. One that only the straight pieces of a curve make
     is a fault, which the check has to find.
     """
-    ring = panels.set_back(body, seam.view, seam.ring, PANEL_GAP_MM / 2)
+    ring = panels.edge(body, seam, 1)
     marks = [p for p in drawn]
     if seam.view == "plan":
         marks += [(x, -y) for x, y in marks]
-    near = outlines.ONE_LINE_MM + PANEL_GAP_MM
+    near = outlines.ONE_LINE_MM + seam.gap.width
     corners = {
         min((math.dist(p, m), p) for p in ring)[1]
         for m in marks
@@ -202,6 +202,7 @@ def _seam(made, measured: dict, part: str) -> dict:
             "minimum_mm": [v - 1 for v in boxes[part]["minimum_mm"]],
             "maximum_mm": [v + 1 for v in boxes[part]["maximum_mm"]],
             "facing": outward(made.body, seam, side),
+            "within_degrees": skin["within_degrees"],
             "expected_count": count,
         },
         "depth_mm": LOOK_MM,

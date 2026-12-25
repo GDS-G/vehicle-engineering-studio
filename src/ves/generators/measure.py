@@ -24,7 +24,11 @@ MIRROR_POINTS = 200
 MEMORY_LIMIT_BYTES = 4 * 1024**3
 NEAR_MM = 50.0  # Parts further apart than this need no exact distance.
 Range = tuple[float, float]
-EDGE_MM = 3.0  # A face of a panel narrower than this is an edge of its sheet.
+SHEET_PLACES = 200  # On each face of a panel, for the thickness of its sheet.
+SAME_WAY = 0.95  # Cosine between both sides of a sheet, a little less where it bends.
+THIN_MM = 1.5  # A sheet of 1 mm has its other side nearer than this, straight behind it.
+WIDE_MM = 100.0  # Between two places where a sheet is measured.
+READ_MM = 6.0  # So far a place that is too thick is still measured.
 NO_GAP = {  # Faults of `read_line` where nothing could be measured, in the words of rule S1.
     "no_wall": "the edge has no wall at this depth",
     "no_neighbour": "no other part lies beside the edge",
@@ -109,22 +113,116 @@ def _mesh_points(shape) -> list[tuple[float, float, float]]:
     return points
 
 
-def _skin_faces(solid, facing: list[float]) -> dict[str, int]:
-    """Faces of a sheet that look outward, and those that lean too far to be chosen by that.
+def _skin_faces(solid, facing: list[float]) -> dict:
+    """Faces of the outer skin of a sheet, and the angle that tells them from all its other faces.
 
-    Counted like `ves.cad.fit.FaceSelector` does: up to 45 degrees. The edges of the sheet also
-    look partly outward on a leaning skin, but they are only as wide as the sheet is thick.
+    `ves.cad.fit.FaceSelector` takes faces by how far they look away from `facing`. The angle lies
+    midway between the last face of the skin and the first other one. Where they overlap, `leaning`
+    counts the faces of the skin that no angle can take alone.
     """
     from build123d import Vector
 
-    way, found = Vector(*facing).normalized(), {"faces": 0, "leaning": 0}
-    for face in solid.faces():
-        lean = face.normal_at().dot(way)
-        if lean >= math.cos(math.radians(45)):
-            found["faces"] += 1
-        elif lean > 0 and 2 * face.area > EDGE_MM * sum(e.length for e in face.edges()):
-            found["leaning"] += 1
+    way = Vector(*facing)
+    turned = [(face.normal_at().get_angle(way), face) for face in solid.faces()]
+    # Close to a corner of the sheet, its cut edge lies nearer than its inner side.
+    rays = _shooter([face for angle, face in turned if angle >= 90])
+    skin, rest, thick, unread = [], [], [], 0
+    for angle, face in turned:
+        if angle < 90:
+            found = _through(face, rays)
+            if found and found[0][0] is not None and found[0][0] <= THIN_MM:
+                skin.append(angle)
+                thick += [(v, at) for v, at in found if v is not None]
+                unread += sum(v is None and not _at_the_edge(face, at) for v, at in found)
+            else:
+                rest.append(angle)
+    first = min(rest, default=90.0)
+    taken = [a for a in skin if a < first]
+    between = (max(taken, default=0.0) + first) / 2
+    return {
+        "faces": len(taken),
+        "leaning": len(skin) - len(taken),
+        "within_degrees": round(between, 3) or 45.0,
+        "sheet": thick
+        and {
+            "least": _reading(min(thick)),
+            "largest": _reading(max(thick)),
+            "places": len(thick) + unread,
+            "places_measured": len(thick),
+        },
+    }
+
+
+def _small(span: list) -> list[list]:
+    """A triangle in halves until no side is longer than `WIDE_MM`. A flat face has only two."""
+    sides = [(span[i] - span[i - 1]).length for i in range(3)]
+    i = max(range(3), key=sides.__getitem__)
+    if sides[i] <= WIDE_MM:
+        return [span]
+    middle, tip = (span[i] + span[i - 1]) * 0.5, span[i - 2]
+    return [*_small([span[i - 1], middle, tip]), *_small([middle, span[i], tip])]
+
+
+def _at_the_edge(face, at: tuple) -> bool:
+    """So close to it that a straight look through the sheet can miss the other side."""
+    from build123d import Vertex
+
+    return any(edge.distance_to(Vertex(*at)) < THIN_MM for edge in face.edges())
+
+
+def _reading(found: tuple[float, tuple]) -> dict:
+    return {"value": found[0], "at": list(found[1])}
+
+
+def _through(face, rays) -> list[tuple[float | None, tuple]]:
+    """Thickness of the sheet at places of a face, the middle of its largest triangle first.
+
+    None where the other side of the sheet is not right behind it, as behind each of its edges.
+    """
+    from build123d import Vector
+    from OCP.BRep import BRep_Tool
+    from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
+    from OCP.gp import gp_Pnt
+
+    corners, triangles = face.tessellate(0.5, 0.3)
+    spans = [s for t in triangles for s in _small([corners[i] for i in t])]
+    spans.sort(key=lambda s: -(s[1] - s[0]).cross(s[2] - s[0]).length)
+    if not spans:  # The kernel could not mesh it. Then it is no skin that anybody can look at.
+        return []
+    surface, found = BRep_Tool.Surface_s(face.wrapped), []
+    for a, b, c in [spans[0], *spans[1 :: max(1, len(spans) // SHEET_PLACES)]]:
+        # A flat triangle lies beside a curved face, so its middle is moved onto the face.
+        beside = (a + b + c) * (1 / 3)
+        foot = GeomAPI_ProjectPointOnSurf(gp_Pnt(*beside), surface).NearestPoint()
+        at = Vector(foot.X(), foot.Y(), foot.Z())
+        out = face.normal_at(at)
+        behind = rays(tuple(at), tuple(out * -1))
+        good = behind is not None and abs(behind[1].dot(out)) > SAME_WAY
+        found.append((behind[0] if good else None, tuple(at)))
+        if len(found) == 1 and not good:
+            break
     return found
+
+
+def _shooter(faces: list):
+    """Gives the way to the first of these faces behind a place, and which way that face lies."""
+    from build123d import Compound, Face
+    from OCP.gp import gp_Dir, gp_Lin, gp_Pnt
+    from OCP.IntCurvesFace import IntCurvesFace_ShapeIntersector
+
+    finder = IntCurvesFace_ShapeIntersector()
+    finder.Load(Compound(faces).wrapped, 1e-6)
+
+    def shoot(start, way):
+        finder.Perform(gp_Lin(gp_Pnt(*start), gp_Dir(*way)), 0.05, READ_MM)
+        hits = range(1, finder.NbPnt() + 1)
+        if not hits:
+            return None
+        i = min(hits, key=finder.WParameter)
+        at = finder.Pnt(i)
+        return finder.WParameter(i), Face(finder.Face(i)).normal_at((at.X(), at.Y(), at.Z()))
+
+    return shoot
 
 
 def _seen(shape, places: dict) -> dict:
@@ -417,7 +515,7 @@ def _whole_edge(shapes: dict, part: str, line: dict, skin: dict) -> dict:
     from ves.cad.fit_kernel import read_line
 
     if skin["leaning"]:
-        # The selector takes faces by where they look, up to 45 degrees.
+        # The selector takes faces by where they look, and edges of the sheet look there too.
         return {"reason": f"{skin['leaning']} faces of the skin lean too far to be told apart"}
     low, high = _box_corners(shapes[part])
     rule = SeamLine(
@@ -425,6 +523,7 @@ def _whole_edge(shapes: dict, part: str, line: dict, skin: dict) -> dict:
             minimum_mm=[v - 1 for v in low],
             maximum_mm=[v + 1 for v in high],
             facing=line["facing"],
+            within_degrees=skin["within_degrees"],
             expected_count=max(skin["faces"], 1),
         ),
         depth_mm=line["depth_mm"],

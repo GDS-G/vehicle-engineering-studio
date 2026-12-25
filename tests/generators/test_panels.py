@@ -26,7 +26,11 @@ KINDS = {
 
 # A real fault: where the skin leans, a door cut straight across comes too close to the body. The
 # square cut has to empty this list; a value that gets better or worse has to change it too.
-LEANING = {f"front-door-{side}: gap to its neighbours, least": 1.65 for side in ("left", "right")}
+LEANING = {
+    f"front-door-{side}: thickness of its sheet, {what}": value
+    for side in ("left", "right")
+    for what, value in (("least", 0.89), ("largest", 1.12))
+}
 
 
 def failed(checks):
@@ -79,9 +83,9 @@ def test_body_and_panel_end_half_a_gap_beside_the_line(car_with_doors):
                 away = outlines.clearance(p, seam.ring)
                 # Seen from the side, a gap in a leaning roof looks narrower than it is.
                 assert 0.2 < side * away < PANEL_GAP_MM
-        # Where the skin stands upright nothing looks narrower.
+        # Where the skin stands nearly upright it looks hardly narrower.
         low = [p for p in panel if p[1] < 700]
-        assert max(-outlines.clearance(p, seam.ring) for p in low) == pytest.approx(1.5, abs=0.05)
+        assert 1.42 < max(-outlines.clearance(p, seam.ring) for p in low) < 1.501
 
 
 def shared_line(data):
@@ -513,7 +517,7 @@ def test_parts_that_should_touch_are_a_concern_when_they_do_not(pair, open_car):
 def test_car_with_doors_hood_and_trunk_lid_is_built(car_with_trunk_open, tmp_path):
     blueprint = Blueprint.model_validate(with_panels(car_with_trunk_open))
     report = vehicle.build_vehicle(blueprint, tmp_path / "out", 1700, lambda *_: None)
-    assert failed(report["details"]["checks"]) == pytest.approx(LEANING, abs=0.15)
+    assert failed(report["details"]["checks"]) == pytest.approx(LEANING, abs=0.03)
     assert report["result"] == "fail" and len(report["parts"]) == 8
     names = {p["name"] for p in report["parts"]}
     assert {f"{n}.step" for n in names} <= {p.name for p in (tmp_path / "out").iterdir()}
@@ -544,7 +548,7 @@ def test_doors_on_one_line_are_built_with_a_pillar(car_with_doors, tmp_path):
             assert check["measured"] == pytest.approx(20, abs=4)
         else:
             assert check["measured"] > 7
-    assert failed(made["checks"]) == pytest.approx(LEANING, abs=0.15)
+    assert failed(made["checks"]) == pytest.approx(LEANING, abs=0.03)
 
 
 def test_tools_from_above_end_at_different_heights(car_with_trunk_open):
@@ -582,7 +586,10 @@ def test_cut_edge_stays_beside_the_drawn_line_on_every_panel(car_with_trunk_open
         drawn = [outlines.curve(points, True, list(marks))]
         if seam.view == "plan":  # Only one half may be drawn, or both a little different.
             drawn.append([(x, -y) for x, y in drawn[0]])
-        profile = next(s for s in made.recipes[part]["steps"] if s["id"] == "seam")["profile"]
+        tool = next(s for s in made.recipes[part]["steps"] if s["id"] == "seam")
+        if tool["op"] == "loft":  # Square to the skin, see test_cut_meets_the_skin_on_the_line.
+            continue
+        profile = tool["profile"]
         turned = -1 if seam.view == "side" else 1  # Seen from the side, the sketch looks down.
         off = [
             min(fair.nearest((x, turned * y), line)[0] for line in drawn) for x, y in edge(profile)
