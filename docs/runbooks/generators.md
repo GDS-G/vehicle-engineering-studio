@@ -145,6 +145,10 @@ assumptions and are listed in the report:
 The belt is the lower edge of the longest window in the side view, if no size gives it. A plain
 proportion that a drawing replaces is not listed as an assumption.
 
+All widths are scaled by up to 1 % so that the widest place of the body has the written width. That
+place is read at the stations of the loft, where the built skin has the planned width; the built body
+can still be up to 0.5 mm wider, because the skin between two stations is not a curve through them.
+
 Few points stand for a side outline, chosen on the centre plane. Where nose and tail fall back towards the
 sides, a line gets more points until its sections there are within 3 mm, as far as a recipe has room.
 
@@ -165,9 +169,10 @@ both values and says which one is used: the side outline for heights, a drawn se
 The built body is compared with the outlines as used. Where a section and the side outline disagree
 about the height, the concern names the station of the section. If the side outline is more than
 10 mm higher there, the side can have a shallow hollow beside the section, and the concern says so:
-on an invented van with 64 mm between both lines it was 7 mm deep in the built body. Where a section fits side and top
-view within 10 mm at some other station, the conflict names that station. A section that fits
-nowhere is a contradiction between the drawings, and no other place is proposed for it.
+on an invented van with 64 mm between both lines, rule S10 found it 14 mm deep in the built body.
+Where a section fits side and top view within 10 mm at some other station, the conflict names that
+station. A section that fits nowhere is a contradiction between the drawings, and no other place is
+proposed for it.
 
 A windshield or rear window traced across the centre is made even: both halves get their mean. The
 glass is cut only where the side outline slopes, so a lower edge that reaches below the hood or trunk
