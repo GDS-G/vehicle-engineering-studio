@@ -769,6 +769,57 @@ def test_rounds_of_two_sizes_are_both_even():
     assert "uneven_round" not in kinds(line_of(body, door, corners=4))
 
 
+def pair_with_a_crease(bend, angle, rounds=0.0, low=0.0):
+    """Door and body from one skin; its crease meets the long edge at (0, 100) at this angle."""
+    from build123d import Plane, Polyline, Pos, RectangleRounded, Rot, extrude, make_face
+
+    from ves.cad import fit_kernel
+
+    side, fall = 700, 700 * math.tan(math.radians(bend / 2))
+    top = [(-side, -fall), (0, 0), (side, -fall)]
+    section = make_face(Polyline(*top, *((x, z - 15) for x, z in reversed(top)), close=True))
+    skin = Pos(0, 100, 0) * Rot(0, 0, angle - 90) * extrude(Plane.XZ * section, side, both=True)
+
+    def cut(more):
+        outline = RectangleRounded(300 + 2 * more, 200 + 2 * more, 40 + more)
+        return extrude(outline, 300, both=True)
+
+    def skins(solid):
+        return [f for f in solid.faces() if f.normal_at().Z > 0.8 and f.area > 500]
+
+    body = max((skin - cut(3)).solids(), key=lambda solid: solid.volume)
+    door = (skin & cut(0)).solid()
+    if rounds:
+        edges = [edge for face in skins(door) for edge in face.edges()]
+        edges = [e for e in edges if sum(e.is_same(other) for other in edges) == 1]
+        door = door.fillet(rounds, edges).solid()
+    door = Pos(0, 0, -low) * door
+    faces = sorted(skins(door), key=lambda face: -face.area)[:2]
+    everything = {"minimum_mm": (-1e3,) * 3, "maximum_mm": (1e3,) * 3, "expected_count": 2}
+    limits = {"gap_mm": 3, "gap_tolerance_mm": 0.5, "flush_tolerance_mm": 0.5}
+    rule = SeamLine(faces_b=everything, depth_mm=5, **limits)
+    none = {"overlap_mm3": 0, "overlap_bounds": None}
+    return fit_kernel.measure_line(faces, [body], [door], rule, none)
+
+
+@pytest.mark.parametrize(
+    "bend, angle, rounds",
+    [(4, 8, 2), (12, 15, 0), (25, 8, 0), (25, 20, 2), (12, 25, 2), (25, 60, 2), (12, 90, 2)],
+)
+def test_a_crease_at_any_angle_to_the_gap_is_no_flaw(bend, angle, rounds):
+    line = pair_with_a_crease(bend, angle, rounds)
+    assert line["faults"] == []
+    assert line["flush_lowest"]["value"] == pytest.approx(0, abs=0.01)
+    assert line["flush_highest"]["value"] == pytest.approx(0, abs=0.01)
+
+
+@pytest.mark.parametrize("angle", [8, 20, 60])
+def test_a_low_door_with_a_slanted_crease_is_not_flush(angle):
+    line = pair_with_a_crease(12, angle, low=0.8)
+    assert [fault["kind"] for fault in line["faults"]] == ["not_flush"]
+    assert abs(line["flush_highest"]["value"]) == pytest.approx(0.8, abs=0.02)
+
+
 def test_a_kink_with_a_tight_curve_back_keeps_its_size():
     from build123d import Face, Line, Pos, ThreePointArc, Wire, extrude
 

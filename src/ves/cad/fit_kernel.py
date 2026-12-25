@@ -42,6 +42,7 @@ LINE_POINTS = 5000
 LINE_JOIN_MM = 0.1  # between the ends of two edges of an outline, and the shortest edge
 LINE_STEP_MM, LINE_SAME_WAY = 3.0, 0.9998  # a step where a round crosses a crease
 LINE_ON_CREASE = 0.98  # how far the way over such a step may turn from the crease
+LINE_SLANT = 0.08  # a crease within 5 degrees of the line runs along it, not across
 LINE_BACK_MM = 6.0  # how far inside B the search for its wall starts
 LINE_REACH_MM = 60.0  # how far a neighbour is looked for
 LINE_FACING = 0.1  # a wall of B looks outward; a floor does not
@@ -597,14 +598,29 @@ class _Line:
         """The way over the gap on which both skins are compared, 1 mm long square to the line.
 
         Next to a crease that crosses the gap at a slant it runs along the crease, or it would end
-        beyond it on a skin that leans otherwise.
+        beyond it on a skin that leans otherwise. At a small slant that way is long, so there it
+        turns towards the crease only as far as it must not to cross it.
         """
-        ends = [((end - at).length, i) for i, (end, _) in enumerate(self.creases)]
-        if not ends or min(ends)[0] > 2 * far:
-            return out
-        way = self.creases[min(ends)[1]][1]
-        way = way - up * way.dot(up)
-        return way / way.dot(out) if way.dot(out) > 0.5 * way.length else out
+        nearest = None
+        for end, way in self.creases:
+            way, to = way - up * way.dot(up), at - end
+            slant = way.dot(out) / way.length if way.length else 0.0
+            if slant < LINE_SLANT:
+                continue  # it leaves the skin along the line, or the other way
+            way = way / way.dot(out)
+            # From the end of the crease along the line to here, and how far straight across the
+            # crease is met: on B behind the line, on A in front of it.
+            along = to - up * to.dot(up) - way * to.dot(out)
+            side = way - out
+            beside = along.length
+            if slant > 0.5:
+                near = to.length <= 2 * far
+            else:
+                near = beside <= 1.2 * far * side.length and to.length <= 2 * far * way.length
+            if near and (nearest is None or beside < nearest[0]):
+                turn = 1.0 if slant > 0.5 else 1 - beside / (1.2 * far * side.length)
+                nearest = beside, out + side * turn
+        return nearest[1] if nearest else out
 
     def walls(self, at: Vector, out: Vector, up: Vector) -> tuple | str:
         """Way to B's wall and its normal, way from there to A's and its normal, or what is missing.
@@ -660,6 +676,11 @@ class _Line:
         is taken off, up to a tenth of the radius.
         """
         at, up, out = self.frame(index, share)
+        for end, way in self.creases:
+            # There the rounds of both sides of a crease meet, further along the smaller its slant.
+            slant = abs(way.dot(out))
+            if (at - end).length * slant < 2 * radius * way.length and slant > LINE_SLANT:
+                return [math.nan] * ROUND_WAYS
         middle, aside = at - up * radius, (wall - up * wall.dot(up)).normalized()
         angle, found, bows = math.acos(max(-1.0, min(1.0, wall.dot(up)))), [], []
         for i in range(1, ROUND_WAYS + 1):
@@ -767,12 +788,15 @@ def _smoothness(line: _Line) -> dict:
 
     kinks = []
     for i, (index, before, after) in joints.items():
-        angle = before.get_angle(after)
-        if walled[i]:
-            if radius and angle < CORNER_DEGREES:
-                before, after = line.without_round(index, radius, downs[i])
+
+        def angle_seen(before, after, i=i):
             ways = seen(np.array([tuple(before), tuple(after)]), [i, i])
-            angle = math.degrees(math.atan2(np.linalg.norm(np.cross(*ways)), ways[0] @ ways[1]))
+            return math.degrees(math.atan2(np.linalg.norm(np.cross(*ways)), ways[0] @ ways[1]))
+
+        # A crease with a round bends the line in space, but not as seen along the wall.
+        angle = angle_seen(before, after) if walled[i] else before.get_angle(after)
+        if walled[i] and radius and angle < CORNER_DEGREES:
+            angle = angle_seen(*line.without_round(index, radius, downs[i]))
         joints[i] = angle
         kinks.append((angle, Vector(*places[i])))
 
