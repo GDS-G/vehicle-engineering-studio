@@ -76,8 +76,11 @@ overlap 1 mm deep could hide, the pair is `not_checked`. The solids are asked at
 each piece. What they do not confirm is a doubt with its place, unless all that the lines find for the pair stays below the limit of the
 rule, or the error of the triangles explains it; then the result names it. The lines never replace a larger answer of the kernel if
 the solids deny a part of what they find. The distance between triangles and surface is measured for each triangle, and
-counts only where both surfaces come close to each other. A face without triangles is meshed alone, more finely; a face whose distance
-stays unknown is covered with balls that surely hold it. How deep and wide an overlap can be without being seen follows
+counts only where both surfaces come close to each other. A face without triangles is meshed alone, more finely.
+Its triangles cover a face if only the sides along its edges belong to a single triangle; area is no measure, because a
+narrow strip with round edges always loses some. Where there is a hole, or a triangle is more than 0.5 mm off, balls
+surely hold the surface instead: each small piece lies within the hull of its own poles. They are about 0.5 mm wide, and wider only
+if one face would need more than 150,000 of them. How deep and wide an overlap can be without being seen follows
 from how far the triangles lie off the surface, and stands in the result.
 
 S1 and S2 read the edge with `read_line` of `ves.cad`. It sees a bend along the wall of the part, so an edge that was cut
