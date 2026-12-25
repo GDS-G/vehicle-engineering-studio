@@ -1716,7 +1716,6 @@
       "permitted_paths": [
         "src/ves/rule_job.py",
         "tests/test_rule_job.py",
-        "src/ves/contracts.py",
         "src/ves/jobs.py",
         "src/ves/process.py",
         "src/ves/service.py",
@@ -1728,7 +1727,6 @@
         "src/ves/vehicle_job.py",
         "apps/desktop/scripts/studio.mjs",
         "tests/test_core.py",
-        "tests/test_jobs.py",
         "tests/test_process.py",
         "tests/test_adapters.py",
         "tests/test_backup.py",
@@ -1833,7 +1831,9 @@
         "tests/buildrules/",
         "docs/adr/012-build-rules.md",
         "contracts/foundation-v1.json",
-        "apps/desktop/src/contracts.gen.ts"
+        "apps/desktop/src/contracts.gen.ts",
+        "src/ves/contracts.py",
+        "tests/test_jobs.py"
       ],
       "protected_paths": [
         "uv.lock",
