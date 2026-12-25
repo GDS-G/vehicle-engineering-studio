@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0038",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Fix of a wrong met that the review found in PR 251 (N251-1, high). The small balls prove where a surface is, but lines through the triangles do not see them. What can hide from the lines now follows from the whole distance of each triangle, and a hole counts with its full size, also at its border. A hole along an edge inside a face is seen (N251-2). A surface with a gap is named as the reason of a doubt.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/buildrules tests/test_rule_job.py tests/test_rule_store.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "239 tests on Linux before the last change of a reason and its test, then the 30 tests of that file. 320 random bumps and dents that the mesher misses, with the cut of the kernel switched off: no wrong met."
+    }
+  ],
+  "risks": [
+    "More doubts than on the head before are likely where a triangle is really far off.",
+    "The distance of a triangle is measured at places in each smooth piece of the surface, not proven for all of it.",
+    "The kernel can miss overlaps and once named a whole plate that lies outside; the lines catch the first kind only."
+  ],
+  "next_action": "Retest by the reviewer, run of the lead on the 47 parts, CI, merge. Then S4, B2 and B9.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "bf66e229-3c5e-45c0-8a34-5b13fe84046e",
+  "timestamp_utc": "2026-12-25T07:59:35.603821+00:00",
+  "branch": "claude/generators/ves-0038-build-rules",
+  "source_sha": "498557ce53dbf67d58e4ec56b5270d65ecdf46b9",
+  "base_sha": "6b97aa2d597e87db132da9e4eed1c5c92e2ca82e",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "src/ves/buildrules/lines.py",
+    "tests/buildrules/test_build_lines_through.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

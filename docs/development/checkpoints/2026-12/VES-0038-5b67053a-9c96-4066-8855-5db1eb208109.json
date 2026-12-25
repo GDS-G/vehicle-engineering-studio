@@ -1,0 +1,35 @@
+{
+  "task_id": "VES-0038",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "The box that lets a pair or a part in an opening be left out is now proven to hold the part, for each kind of surface that the kernel knows. The box of the push before was too small on tilted rings and on some Bezier surfaces and led to a wrong met (N251-4, high). Where nothing is proven the box is endless and nothing is left out.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md"
+  ],
+  "tests": [
+    {
+      "command": "uv run pytest tests/buildrules tests/test_rule_job.py tests/test_rule_store.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "257 tests on Linux, with the cases of N251-1 to N251-4 together. Ten kinds of surface, each in 30 random tilted places, whole and cut out. 120 random rings against a plate, 160 random bumps and dents and 120 random runs of hollow parts without a wrong met."
+    }
+  ],
+  "risks": [
+    "More pairs than before are looked at, because the boxes are larger; an invented car has 26 instead of 12.",
+    "The distance of a triangle is measured at places in each smooth piece of the surface; a bump between them can be missed. The result says so."
+  ],
+  "next_action": "Retest, CI, run of the lead, merge. Then S4, B2 and B9.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "5b67053a-9c96-4066-8855-5db1eb208109",
+  "timestamp_utc": "2026-12-25T08:55:16.156863+00:00",
+  "branch": "claude/generators/ves-0038-build-rules",
+  "source_sha": "7d631fb1bfffe83503e486725d038a2b7ca57699",
+  "base_sha": "6b97aa2d597e87db132da9e4eed1c5c92e2ca82e",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

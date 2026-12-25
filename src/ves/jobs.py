@@ -307,6 +307,7 @@ register(
         check_ready=vehicle_job.check_ready,
         uses_project=True,
         check_project=vehicle_job.check_project,
+        freeze=vehicle_job.freeze,
         reports_checks=True,
     )
 )

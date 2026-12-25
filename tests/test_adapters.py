@@ -431,7 +431,10 @@ def test_real_local_mcp_stdio_uses_same_store(tmp_path):
                 for step in ("list_build_rules", "check_vehicle", "submit_job", "get_rule_report"):
                     assert step in hello.instructions and step in named
                 # A picture has no schema.
-                assert {t.name for t in tools.tools if t.outputSchema is None} == {"get_drawing"}
+                assert {t.name for t in tools.tools if t.outputSchema is None} == {
+                    "get_drawing",
+                    "get_build_picture",
+                }
                 assert {t.name for t in tools.tools} == {
                     "list_capabilities",
                     "create_project",
@@ -446,7 +449,10 @@ def test_real_local_mcp_stdio_uses_same_store(tmp_path):
                     "get_job",
                     "list_jobs",
                     "cancel_job",
+                    "compare_builds",
+                    "compare_revisions",
                     "list_concerns",
+                    "add_concern",
                     "list_kept_files",
                     "delete_old_kept_files",
                     "get_storage",
@@ -454,6 +460,7 @@ def test_real_local_mcp_stdio_uses_same_store(tmp_path):
                     "set_keep_drawings",
                     "list_drawings",
                     "get_drawing",
+                    "get_build_picture",
                     "delete_unused_drawings",
                     "list_build_rules",
                     "propose_build_rule",
@@ -557,7 +564,8 @@ def test_an_ai_client_reads_only_what_is_wrong_with_its_own_command(tmp_path):
     for wrong in ([], None, {}):
         found = called(server, "submit_command", command=command | {"operation": wrong})
         assert "command.operation" in found and "MaterialArgs" not in found and len(found) < 1500
-    assert called(server, "submit_command", command=command)["new_revision"] == 1
+    done = called(server, "submit_command", command=command)
+    assert done["new_revision"] == 1 and "snapshot" not in done
 
 
 def test_an_ai_client_first_gets_what_failed():

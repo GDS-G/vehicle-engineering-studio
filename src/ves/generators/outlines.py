@@ -42,6 +42,7 @@ Flat = tuple[float, float]
 Place = tuple[float, float, float]
 PILLAR_REACH = 400.0  # A side opening further behind the glass leaves more than a pillar.
 CUT_MARGIN = 45.0  # Nothing is measured this close to an opening.
+BESIDE_MM = 35.0  # Beside a window the skin is looked at this far from the side of the body.
 CUT_EDGE = 12.0  # Places on a traced outline may lie closer to it.
 STRETCH = 20.0  # Of the outline, for finding its height at a place.
 TURN = 1.8  # Slope of the plan outline at which nose and tail hand over to the sides.
@@ -1410,11 +1411,8 @@ def panel_seams(inputs: Inputs, body: BodyShape) -> list:
     """The closed panel lines that become parts of their own."""
     found = []
     for name, line in sorted(inputs.blueprint.traced("panel").items()):
-        if not line.closed:
-            continue
-        if line.view not in ("side", "plan"):
-            inputs.skip(f"panel-{name}", ["a panel line in the side or top view"])
-            continue
+        if not line.closed or line.view not in ("side", "plan"):
+            continue  # Said by `Plan.left_out`.
         ring, sides = opening_line(line), (1, -1)
         if line.view == "plan":
             ring = _to_the_middle(inputs, name, ring)
@@ -1761,6 +1759,8 @@ def cut_openings(inputs: Inputs, body: BodyShape) -> tuple[list[dict], set[str],
         body.room[step] = -clearance((a, b), points)
         if line.view == "side" or window:
             views.add(line.view)
+    if any(seam.view == "side" and seam.windows for seam in seams):
+        views.add("side")  # Drawn inside a door, so they are cut into that panel.
     if whole_rear is not None:
         _rear_bar(inputs, body, whole_rear, rear_lid)
         _shared_with_the_bar(body, whole_rear, made)
@@ -2125,6 +2125,7 @@ class Spot:
     along: str = ""
     why: str = ""
     reduced: bool = False
+    part: str = ""  # The panel that closes the opening here, if the place lies on one.
 
 
 def _gone(body: BodyShape, point: Place) -> str:
@@ -2158,6 +2159,7 @@ def comparison(
     traced = body.traced
     found: dict[str, dict[str, Spot]] = {"side": {}}
     glass = [g for g in (body.windshield, body.backlight) if g]
+    lids = {f"opening-{s.name}" for s in body.seams if s.view == "plan" and s.sides == (0,)}
     for i, (x, z) in enumerate(traced.ring):
         nx, nz = _outward(traced.ring, i, True)
         if traced.under((x, z)):
@@ -2168,13 +2170,26 @@ def comparison(
         y = 0.0
         if any(min(a[0], b[0]) - 30 < x < max(a[0], b[0]) + 30 for a, b in glass):
             # The window is open in the middle, so the pillar beside it is measured.
-            y = body.at("roof_rail", x)[0] - 35
+            y = body.at("roof_rail", x)[0] - BESIDE_MM
+        elif (
+            any(c.name in lids and c.rear < x < c.front for c in body.cuts) and z > traced.belt / 2
+        ):
+            # The closed hood or trunk lid has the drawn line itself. `build` looks at that part.
+            found["side"][str(i)] = Spot((x, 0.0, z), (nx, 0.0, nz), "", "opening")
+            continue
         elif bays := [c for c in body.cuts if c.view == "plan" and c.rear < x < c.front]:
             # The hood or trunk is open in the middle, so the skin beside the opening is measured.
             y = max(_reach(c.ring, x) for c in bays) + CUT_MARGIN + 5
             if z < traced.belt - 200 or y > body.at("roof_rail", x)[0] - 10:
                 y = 0.0
         at = traced.moved(x, z, y)
+        for _ in range(3):
+            # A steep tail is narrower at this height than the edge of the roof is there.
+            wide = traced.wanted(*at)
+            if not y or y <= wide - BESIDE_MM / 2:
+                break
+            y = max(wide - BESIDE_MM, 0.0)
+            at = traced.moved(x, z, y)
         place = (at[0], y, at[1])
         why = blocked(place) if y else _gone(body, place)
         found["side"][str(i)] = Spot(place, (nx, 0.0, nz), "" if y else "y", why, y > 0)

@@ -1,0 +1,51 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 253 and PR 255 merged. PR 251 at 7f648f5 passes the review once CI is green. Closed in it: N251-1 and N251-4, high, wrong met answers of rule S5 at earlier heads; N251-2; N251-3; D247-1. New low finding N251-5: next to a dent that the mesher misses the shared volume can be reported three times too large, the verdict is right."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr251-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/buildrules at 7f648f5: 205 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe at 7f648f5: 250 tilted round shapes and 290 revolved, extruded and offset faces, none reaches out of its box",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe at 8869c59: S5 says met for a tilted ring and a plate that share about 7,700 mm3; found at 7f648f5",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "Reviewer probe at 7f648f5: shared volume 1,748 mm3 reported where the exact surface gives 573",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the next pull requests; retest the box in src/ves/generators/measure.py and K253-1 when their fixes arrive",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "86493d29-3685-4928-92bc-20dcf1166c8d",
+  "timestamp_utc": "2026-12-25T09:09:02.878355+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "e5d3a2a4359054595abaae765a237bbcbdb78855",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

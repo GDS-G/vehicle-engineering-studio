@@ -11,7 +11,7 @@ import pytest
 from ves.buildrules import kernel, lines
 from ves.buildrules.kernel import Parts, _box, no_shared_volume
 from ves.buildrules.lines import WIDE, second_look, shared
-from ves.buildrules.near import triangles
+from ves.buildrules.near import both_views, triangles
 
 pytestmark = [
     pytest.mark.cad,
@@ -179,14 +179,15 @@ def test_a_look_that_fails_or_disagrees_is_no_pass(blind, monkeypatch):
             "not_checked", "Lines find about 2501 mm3 in both parts that the solids do not confirm"
         )  # fmt: skip
     with monkeypatch.context() as change:
-        change.setattr(kernel, "triangles", lambda _: None)
+        change.setattr(kernel, "both_views", lambda _: None)
         assert said(touching)[0] == "not_checked"
     with monkeypatch.context() as change:
         change.setattr(lines, "shared", lambda *_: 1 / 0)
         assert said(touching)[0] == "not_checked"
     with monkeypatch.context() as change:
         rough = triangles(a)[0], triangles(a)[1] * 0 + 0.6
-        change.setattr(kernel, "triangles", lambda shape: rough if shape is a else triangles(shape))
+        views = lambda shape: (rough, rough) if shape is a else both_views(shape)  # noqa: E731
+        change.setattr(kernel, "both_views", views)
         assert said(touching)[0] == "met"
         change.setattr(lines, "UNSEEN_MM", 0.7)
         assert "too uneven" in said(touching)[1]
@@ -224,7 +225,7 @@ def test_a_part_that_needs_too_much_memory_is_named(blind, monkeypatch, capsys):
             raise MemoryError("no room")
         return triangles(shape)
 
-    monkeypatch.setattr(kernel, "triangles", fails)
+    monkeypatch.setattr(kernel, "both_views", fails)
     found = check(a, b)[0]
     assert found["status"] == "not_checked"
     assert found["reason"].endswith("b could not be measured, there was not enough memory")
@@ -240,7 +241,7 @@ def test_the_second_look_works_for_two_solids_alone(monkeypatch):
     assert look.doubt is None and sum(p[0] for p in look.pieces) == pytest.approx(5000, rel=0.03)
     touching = second_look(a, Pos(50, 0, 0) * Box(50, 50, 50), 10)
     assert touching.pieces == [] and touching.doubt is None and touching.depth < 0.5
-    monkeypatch.setattr(lines, "triangles", lambda _: 1 / 0)
+    monkeypatch.setattr(lines, "both_views", lambda _: 1 / 0)
     assert "ZeroDivisionError" in second_look(a, a, 10).doubt
 
 
@@ -311,3 +312,249 @@ def test_what_is_small_is_counted_with_all_that_is_found_for_the_pair(blind, mon
     assert check(block, two)[0]["status"] == "not_met"  # 11 mm3 together.
     monkeypatch.setattr(Parts, "holds", lambda self, n, at: at[0] < 0 and real(self, n, at))
     assert "not_checked" in [f["status"] for f in check(block, two)]
+
+
+def test_lines_in_portions_give_the_same_answer(monkeypatch):
+    import numpy
+
+    from ves.buildrules import lines
+    from ves.buildrules.near import triangles
+
+    build123d = pytest.importorskip("build123d")
+    one = triangles(build123d.Sphere(20))
+    two = triangles(build123d.Pos(30, 3, 2) * build123d.Sphere(20))
+    low, high = numpy.array([5.0, -20, -20]), numpy.array([25.0, 20, 20])
+    for axis in range(3):
+        whole = lines._along(axis, *one, *two, low, high)
+        with monkeypatch.context() as small:
+            small.setattr(lines, "LINES", 50)
+            parts = lines._along(axis, *one, *two, low, high)
+        assert len(whole[0]) > 100 and whole[4:] == parts[4:]
+        for a, b in zip(whole[:4], parts[:4], strict=True):
+            assert numpy.array_equal(a, b)
+
+
+@pytest.mark.parametrize(("width", "above"), [(4, 6.7), (7, 6.7), (10, 6.7), (10, 2.2), (10, 10.8)])
+def test_a_bump_that_the_triangles_miss_is_no_pass(blind, width, above):
+    """Balls hold the bump, but lines through the triangles do not see it.
+
+    In the last case the plate meets the bump low on its side, where the surface is near the
+    triangles, and yet it holds nearly the whole bump.
+    """
+    from build123d import Box, Pos, Solid, Vector
+    from test_build_near import uneven_skin
+
+    skin = uneven_skin(width, 25, 3)
+    top = max(skin.position_at(0.53 + i / 2000, 0.53 + i / 2000).Z for i in range(1, 11))
+    body = Solid.extrude(skin, Vector(0, 0, -20))
+    plate = (Pos(159, 159, top - above + 5) * Box(40, 40, 10)).solid()
+    assert (body & plate).solids()
+    found = check(body, plate)
+    assert found[0]["status"] == "not_checked" and "too uneven" in found[0]["reason"]
+
+
+@pytest.mark.parametrize("size", [12, 19.4])
+def test_what_comes_in_through_a_hole_in_the_triangles_is_no_pass(blind, monkeypatch, size):
+    """Also if it fills the hole up to its border, where the triangles are near."""
+    from build123d import Box, Pos, Rectangle
+    from OCP.BRepMesh import BRepMesh_IncrementalMesh
+
+    from ves.buildrules import near
+
+    real = near._mesh_of
+
+    def with_hole(face):
+        got = real(face)
+        middle = tuple(face.center())
+        if got is None or middle != pytest.approx((0, 0, 30), abs=1e-3) or face.area < 9000:
+            return got
+        rim = (Pos(0, 0, 30) * Rectangle(100, 100) - Pos(0, 0, 30) * Rectangle(20, 20)).face()
+        BRepMesh_IncrementalMesh(rim.wrapped, 0.1, False, 0.5, True)
+        return *real(rim)[:4], False
+
+    monkeypatch.setattr(near, "_mesh_of", with_hole)
+    block, rod = Box(100, 100, 60).solid(), (Pos(0, 0, 40) * Box(size, size, 60)).solid()
+    found = check(block, rod)
+    assert found[0]["status"] == "not_met"  # Lines along the plate see it from the side.
+
+
+@pytest.mark.parametrize("width", [4, 10])
+def test_a_dent_that_the_triangles_miss_is_no_overlap(blind, width):
+    """The triangles run across the dent, so lines find metal where there is none."""
+    from build123d import Box, Pos, Solid, Vector
+    from test_build_near import uneven_skin
+
+    body = Solid.extrude(uneven_skin(width, 25, 3), Vector(0, 0, 20))
+    peg = (Pos(159, 159, 1) * Box(width / 4, width / 4, 6)).solid()
+    assert not (body & peg).solids()
+    assert check(body, peg)[0]["status"] == "not_checked"
+    deeper = (Pos(159, 159, 10) * Box(width / 4, width / 4, 40)).solid()  # This one gets to metal.
+    assert (body & deeper).solids()
+    assert check(body, deeper)[0]["status"] in ("not_met", "not_checked")
+
+
+def test_a_surface_with_a_gap_is_named_as_the_reason(blind, monkeypatch):
+    from build123d import Box, Pos
+
+    real = lines.shared
+    monkeypatch.setattr(lines, "shared", lambda *two: real(*two)._replace(lost=0.04))
+    found = check(Box(50, 50, 50), Pos(50, 0, 0) * Box(50, 50, 50))[0]
+    assert found["status"] == "not_checked" and "has a gap" in found["reason"]
+
+
+def test_a_whole_part_that_only_the_kernel_puts_in_the_other_is_left_open(monkeypatch):
+    from build123d import Box, Pos
+
+    block, plate = Box(50, 50, 50).solid(), (Pos(0, 0, 30.5) * Box(20, 10, 11)).solid()
+    beside = (Pos(0, 0, 30.5) * Box(20, 10, 11)).solid()  # It stands on the block.
+    real, whole = kernel.shared_pieces, [(20 * 10 * 11, (0, 0, 30.5))]
+    monkeypatch.setattr(kernel, "shared_pieces", lambda *_: whole)
+    found = check(block, beside)[0]
+    assert found["status"] == "not_checked" and "whole solid" in found["reason"]
+    assert found["at_mm"] == (0, 0, 30.5)
+    monkeypatch.setattr(kernel, "shared_pieces", real)
+    assert check(block, plate)[0]["status"] == "met"
+    for wide in (20, 1.2):  # Really inside. The second is thin for the lines.
+        inside = (Pos(0.2, 0.2, 0.2) * Box(wide, wide, 11)).solid()
+        assert check(block, inside)[0]["status"] == "not_met"
+
+
+@pytest.mark.parametrize("height", [12, 25])
+def test_a_bump_that_the_tight_box_cuts_off_does_not_skip_the_pair(height):
+    """The tight box of the kernel ends far below the bump, so the parts looked far apart."""
+    from build123d import Box, Pos, Solid, Vector
+    from test_build_near import uneven_skin
+
+    skin = uneven_skin(3.3, height, 2)
+    body = Solid.extrude(skin, Vector(0, 0, -20))
+    top = max(skin.position_at(0.5 + i / 9000, 0.5 + i / 9000).Z for i in range(900))
+    assert _box(body)[2][1] >= top > body.bounding_box().max.Z + 1
+    plate = (Pos(159, 159, top - 5 + 5) * Box(20, 20, 10)).solid()
+    assert check(body, plate)[0]["status"] != "met"
+
+
+def any_surface(kind: str, r):
+    """A large untrimmed surface of each kind that the kernel knows, and where to cut it."""
+    from OCP.collections import Array2_double, Array2_gp_Pnt
+    from OCP.GC import GC_MakeArcOfCircle
+    from OCP.Geom import (
+        Geom_BezierSurface,
+        Geom_ConicalSurface,
+        Geom_CylindricalSurface,
+        Geom_OffsetSurface,
+        Geom_Plane,
+        Geom_SphericalSurface,
+        Geom_SurfaceOfLinearExtrusion,
+        Geom_SurfaceOfRevolution,
+        Geom_ToroidalSurface,
+    )
+    from OCP.GeomConvert import GeomConvert
+    from OCP.gp import gp_Ax1, gp_Ax3, gp_Dir, gp_Pnt
+
+    u, size, around = r.uniform, r.uniform(20, 300), (0, 2 * math.pi)
+
+    def poles():
+        net = Array2_gp_Pnt(1, 5, 1, 4)
+        weights = Array2_double(1, 5, 1, 4)
+        for i in range(5):
+            for j in range(4):
+                net.SetValue(i + 1, j + 1, gp_Pnt(60 * i, 70 * j, u(-90, 90)))
+                weights.SetValue(i + 1, j + 1, u(0.3, 3))
+        return Geom_BezierSurface(net, weights)
+
+    def line():
+        bow = [gp_Pnt(size + x, 0, z) for x, z in ((0, -80), (u(20, 90), 0), (0, 80))]
+        return GeomConvert.CurveToBSplineCurve_s(GC_MakeArcOfCircle(*bow).Value())
+
+    if kind == "plane":
+        return Geom_Plane(gp_Ax3()), (-200, 200, -200, 200)
+    if kind == "cylinder":
+        return Geom_CylindricalSurface(gp_Ax3(), size), (*around, -200, 200)
+    if kind == "cone":
+        return Geom_ConicalSurface(gp_Ax3(), u(0.1, 1.2), size), (*around, 0, 300)
+    if kind == "sphere":
+        return Geom_SphericalSurface(gp_Ax3(), size), (*around, -math.pi / 2, math.pi / 2)
+    if kind == "torus":
+        return Geom_ToroidalSurface(gp_Ax3(), size + 90, u(9, 80)), around * 2
+    if kind == "extrusion":
+        way = gp_Dir(u(-0.3, 0.3), 1, 0)
+        return Geom_SurfaceOfLinearExtrusion(made := line(), way), (*ends(made), -200, 200)
+    if kind == "revolution":
+        axis = gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1))
+        return Geom_SurfaceOfRevolution(made := line(), axis), (*around, *ends(made))
+    if kind == "bezier":
+        return poles(), (0, 1, 0, 1)
+    made = GeomConvert.SurfaceToBSplineSurface_s(poles())
+    if kind == "offset":
+        return Geom_OffsetSurface(made, u(-30, 30)), (0, 1, 0, 1)
+    return made, (0, 1, 0, 1)
+
+
+def ends(curve):
+    return curve.FirstParameter(), curve.LastParameter()
+
+
+KINDS = {
+    "plane": "Plane", "cylinder": "Cylinder", "cone": "Cone", "sphere": "Sphere",
+    "torus": "Torus", "extrusion": "SurfaceOfExtrusion", "revolution": "SurfaceOfRevolution",
+    "bezier": "BezierSurface", "spline": "BSplineSurface", "offset": "OffsetSurface",
+}  # fmt: skip
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_the_box_holds_every_kind_of_surface(kind):
+    """In random tilted places, whole and cut out of a larger one."""
+    from build123d import Face, Location
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+
+    r = random.Random(kind)
+    for turn in range(30):
+        surface, (a, b, c, d) = any_surface(kind, r)
+        if turn % 3:
+            a, b = sorted(a + (b - a) * share for share in (r.random(), r.random()))
+            c, d = sorted(c + (d - c) * share for share in (r.random(), r.random()))
+        if min(b - a, d - c) < 1e-3:
+            continue
+        face = Face(BRepBuilderAPI_MakeFace(surface, a, b, c, d, 1e-6).Face())
+        at = [r.uniform(-900, 900) for _ in range(3)], [r.uniform(0, 360) for _ in range(3)]
+        face = face.moved(Location(*at))
+        seen = BRepAdaptor_Surface(face.wrapped)
+        assert seen.GetType().name == f"GeomAbs_{KINDS[kind]}"
+        low, high = zip(*_box(face), strict=True)
+        assert all(math.isfinite(v) for v in (*low, *high))
+        for i in range(31):
+            for j in range(31):
+                p = seen.Value(a + (b - a) * i / 30, c + (d - c) * j / 30)
+                p = p.X(), p.Y(), p.Z()
+                assert all(x <= y <= z for x, y, z in zip(low, p, high, strict=True))
+
+
+def test_a_tilted_ring_is_not_skipped_because_of_its_box(blind):
+    from build123d import Box, Location, Pos, Torus
+
+    ring = (Location((0, 0, 0), (239.6, 48.0, 179.2)) * Torus(311, 148)).solid()
+    plate = (Pos(0, 0, 437.88 + 20) * Box(1200, 1200, 40)).solid()
+    found = check(ring, plate)[0]
+    assert found["status"] == "not_met" and 5000 < found["value"] < 9000
+
+
+def test_a_part_without_a_known_box_is_looked_at(blind, monkeypatch):
+    from build123d import Box, Pos
+
+    from ves.buildrules import near
+
+    monkeypatch.setattr("ves.cad.kernel._outer_box", lambda _: ((-math.inf,) * 3, (math.inf,) * 3))
+    monkeypatch.setattr(near, "_as_spline", lambda *_: None)
+    block, other = Box(50, 50, 50).solid(), (Pos(40, 0, 0) * Box(50, 50, 50)).solid()
+    assert not math.isfinite(_box(block)[0][0])
+    assert check(block, other)[0]["status"] == "not_met"
+    assert check(block, (Pos(99, 0, 0) * Box(9, 9, 9)).solid())[0]["status"] == "met"
+    # Lines that look down start from a fixed height then.
+    parts = Parts([])
+    parts.shapes, parts.roles, parts.boxes = {"b": block}, {"b": "body"}, {"b": _box(block)}
+    place = {"name": "trunk", "outline": [(-20, -20), (20, -20), (20, 20), (-20, 20)]}
+    rule = {"closed_by": [], "spacing_mm": 10, "margin_mm": 2}
+    for down_to, status in ((20, "not_met"), (26, "met")):
+        found = kernel.free_opening(parts, ["b"], rule, [place | {"free_down_to_mm": down_to}])[0]
+        assert found["status"] == status

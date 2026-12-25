@@ -1,0 +1,42 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "Review of PR 257: a round is looked at wherever a door edge has one, also if the line is sharp for the most part. Before, a flaw there was neither found nor named as unread.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad/test_cad_fit.py (Linux)",
+      "evidence": "103 passed; new case with one and with three round edges of four"
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "uv run pytest (whole suite), and Windows",
+      "evidence": "Left to CI, with the build rule tests."
+    }
+  ],
+  "risks": [
+    "Closer than 8 degrees to the gap, or at 8 degrees with a bend of 25 and a round of 2 mm, a crease can still show false faults on a perfect pair.",
+    "Next to a crease the shape of a round is not judged; round_unread_mm gives the length.",
+    "Measuring a large door takes about 20 percent longer."
+  ],
+  "next_action": "VES_Foundation_Review: review. VES_CAD_Kernel: rounded crease edges wait for the contract file.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "359df57e-f434-4948-b3f5-ff15fe737870",
+  "timestamp_utc": "2026-12-25T09:33:30.217025+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "5cc32a0fd2b869c18aa65de6aa4cb6cb4674d082",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

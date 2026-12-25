@@ -1052,6 +1052,13 @@ def test_revisions_are_listed_in_pages(service):
         (1, "create_checkpoint"),
         (0, "create_project"),
     ]
+    label = checkpoint(pid).args.label
+    assert [r.name for r in listed] == [None, part()["slug"], label, None]
+    with service._connect() as db:  # A damaged receipt hides its own name and no other.
+        db.execute("UPDATE receipts SET request='{' WHERE json_extract(result,'$.new_revision')=2")
+    names = [r.name for r in service.list_revisions(pid)]
+    assert names == [None, None, label, None]
+    listed = service.list_revisions(pid)
     times = [datetime.fromisoformat(r.created_at) for r in listed]
     assert times == sorted(times, reverse=True) and times[0].utcoffset() == timedelta(0)
     assert service.list_revisions(pid, 2) == listed[:2]

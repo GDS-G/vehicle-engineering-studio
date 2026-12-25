@@ -179,6 +179,13 @@ def test_checks_fail_on_wrong_sizes_and_overlaps():
         "no overlap: body/tyre",
         "control: must overlap",
     }
+    unsure = clear | {"gap_mm": 0.0, "doubt": "Too many triangles"}
+    pairs = {"a/b": unsure, "a/c": unsure | {"overlap_mm3": 5e5}}
+    checks = build._fit_checks(made, found | {"pairs": pairs}, {}, {})
+    checks = {c["check"]: c for c in checks if c["check"].startswith("no overlap")}
+    assert checks["no overlap: a/b"]["result"] == "not_measured"
+    assert checks["no overlap: a/b"]["reason"] == "Too many triangles"
+    assert checks["no overlap: a/c"]["result"] == "fail"
 
 
 @pytest.fixture
@@ -660,7 +667,8 @@ def test_outline_without_places_does_not_read_as_passed(monkeypatch, car_with_do
     monkeypatch.setattr(build, "_outline_spots", lambda made: spots)
     request, controls = build._request(made, Path("unused"))
     # As if every place were met exactly.
-    found = {"heights": {}, "walls": {"side": 30.0}, "depths": {}, "pairs": {}}
+    found = {"heights": {}, "walls": {"nose@0": 30.0}, "depths": {}, "pairs": {}}
+    request["walls"] = {"nose@0": [[2300, 0, 300], [1, 0, 0]]}
     found["points"] = {n: 99.0 if n.startswith("opening") else 0.0 for n in request["points"]}
     found["skin"] = dict.fromkeys(request["skin"], 0.0)
     checks = {c["check"]: c for c in build._fit_checks(made, found, request, controls)}
@@ -1317,11 +1325,13 @@ def test_least_distance_between_two_openings():
 
 
 def test_missing_and_thin_walls_are_reported():
-    good = build._wall_check({"nose@0, 300": 31.0, "shoulder-1@0": 28.0})
+    rays = {"nose@0, 300": [[2200, 0, 300], [1, 0, 0]], "shoulder-1@0": [[0, 900, 700], [0, 1, 0]]}
+    good = build._wall_check({"nose@0, 300": 31.0, "shoulder-1@0": 28.0}, rays)
     assert good["result"] == "pass" and good["measured"] == 28.0
-    thin = build._wall_check({"nose@0, 300": 12.0, "shoulder-1@0": 28.0})
+    thin = build._wall_check({"nose@0, 300": 12.0, "shoulder-1@0": 28.0}, rays)
     assert thin["result"] == "fail" and "nose@0, 300" in thin["check"]
-    gone = build._wall_check({"nose@0, 300": None, "shoulder-1@0": 28.0})
+    assert thin["at"] == [2200, 0, 300]
+    gone = build._wall_check({"nose@0, 300": None, "shoulder-1@0": 28.0}, rays)
     assert gone["result"] == "fail" and gone["measured"] == 0
 
 

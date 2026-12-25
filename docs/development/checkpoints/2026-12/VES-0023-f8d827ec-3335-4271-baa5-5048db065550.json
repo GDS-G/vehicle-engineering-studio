@@ -1,0 +1,63 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 251, 254 and 256 merged. PR 257 at cb99764, PR 258 at 5cd4ca9, PR 259 at ec6b9af (register only) and PR 260 at bbec1ae pass the review once CI is green. Closed in them after a first head failed: K257-1 high, G258-1, C260-1 and C260-2 medium. Closed besides: K253-1, N251-3. Open: K257-2 and K257-3 medium, K257-4, G258-2 and C260-3 low."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr257-review.md",
+    "docs/reviews/VES-0023-pr258-review.md",
+    "docs/reviews/VES-0023-pr260-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/cad/test_cad_fit.py at cb99764: 103 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/generators at 7280cf3: 420 without CAD and 14 of the hatchback passed; gap tests at 5cd4ca9: 3 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest of the four affected files at bbec1ae: 109 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe at cb99764: a step of 1.5 mm beside a crease at 30 to 60 degrees is missed",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "Reviewer probe at 62c90bf: false uneven_round on skins leaning 30 degrees or more",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "Reviewer probe at 5cd4ca9: a gap with 200 of 1000 places read is not_measured; at 7280cf3 it passed",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the next pull requests; retest K257-2 and K257-3 when their fixes arrive",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "f8d827ec-3335-4271-baa5-5048db065550",
+  "timestamp_utc": "2026-12-25T10:26:50.039791+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "024d378171eb8fe9ecc75614df8fb8775f8d9035",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

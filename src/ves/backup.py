@@ -30,6 +30,7 @@ from pydantic import Field, TypeAdapter, ValidationError, model_validator
 
 from ves.assembly import Contract
 from ves.capabilities import installed_version
+from ves.concern_store import ConcernStore
 from ves.contracts import JobArtifact, Snapshot
 from ves.jobs import JobService
 from ves.rule_store import RuleStore
@@ -217,6 +218,9 @@ def examine(path: Path) -> Contents:
             examine_drawings(db, found)
         if has_table(db, "build_rules"):
             found.damage += [f"build {name} cannot be read" for name in RuleStore._read(db)[2]]
+        if has_table(db, "added_concerns"):
+            lost = ConcernStore.read(db)[1]
+            found.damage += [f"added concern {name} cannot be read" for name in lost]
         return found
     finally:
         db.close()

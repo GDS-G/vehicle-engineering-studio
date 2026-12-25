@@ -25,8 +25,15 @@ MEMORY_LIMIT_BYTES = 4 * 1024**3
 NEAR_MM = 50.0  # Parts further apart than this need no exact distance.
 Range = tuple[float, float]
 EDGE_MM = 3.0  # A face of a panel narrower than this is an edge of its sheet.
+NO_GAP = {  # Faults of `read_line` where nothing could be measured, in the words of rule S1.
+    "no_wall": "the edge has no wall at this depth",
+    "no_neighbour": "no other part lies beside the edge",
+    "in_round": "the edge is still round at this depth",
+    "no_skin": "there is no skin beside the edge",
+}
 SEAM_MM = 25.0  # Edges further from a panel line do not belong to its gap.
 LOOK_MM = 100.0  # Skin further than this from its place is missing.
+SKIN_OFF_MM = 15.0  # A door further from its planned place is not taken for the skin there.
 WALL_REACH_MM = 200.0  # Rays through a wall run this far to both sides of the skin.
 ENVIRONMENT = {
     "APPDATA", "HOME", "LANG", "LC_ALL", "LD_LIBRARY_PATH", "LOCALAPPDATA", "PATH", "SYSTEMROOT",
@@ -285,8 +292,16 @@ class _Part:
 
 
 def _box(shape) -> list[Range]:
-    found = shape.bounding_box()
-    return list(zip(tuple(found.min), tuple(found.max), strict=True))
+    """A box that surely holds the shape. The kernel's tight one can be too small round a free
+    surface, and then a part that is close by looks far away. This one holds the poles.
+    """
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
+
+    found = Bnd_Box()
+    BRepBndLib.Add_s(shape.wrapped, found, False)
+    low, high = found.CornerMin(), found.CornerMax()
+    return [(low.X(), high.X()), (low.Y(), high.Y()), (low.Z(), high.Z())]
 
 
 def _boxes_apart(one: list[Range], two: list[Range]) -> float:
@@ -305,6 +320,25 @@ def _parts_gap(a: _Part, b: _Part) -> float:
         p.shape.is_inside(q.shape.vertices()[0].center(), 1e-6) for p, q in ((a, b), (b, a))
     )
     return 0.0 if inside else gap
+
+
+def _overlap(a, b, limit: float) -> dict:
+    """What two parts that touch share. Next to none is believed only after a second look.
+
+    The kernel can miss even parts that lie deep in each other. The build rules look with lines,
+    without its intersections, and say when they cannot tell.
+    """
+    from ves.buildrules.lines import second_look
+
+    volume = _shared_volume(a, b)
+    if volume > limit:
+        return {"overlap_mm3": volume}
+    look = second_look(a, b, limit)
+    seen = math.fsum(piece[0] for piece in look.pieces)
+    found = {"overlap_mm3": max(volume, seen), "doubt": look.doubt}
+    if seen > limit:
+        found["at"] = list(max(look.pieces, key=lambda piece: piece[0])[1])
+    return found
 
 
 def _shared_volume(a, b) -> float:
@@ -374,9 +408,62 @@ def _seam(edges: dict, seam: dict) -> dict:
     return {"to": other, "gap_mm": math.hypot(*between), "step_mm": step}
 
 
+def _whole_edge(shapes: dict, part: str, line: dict, skin: dict) -> dict:
+    """The gap all along the edge of a panel, read by the function that rule S1 uses."""
+    from ves.cad.fit import FaceSelector, SeamLine
+    from ves.cad.worker import load_kernel
+
+    load_kernel()
+    from ves.cad.fit_kernel import read_line
+
+    if skin["leaning"]:
+        # The selector takes faces by where they look, up to 45 degrees.
+        return {"reason": f"{skin['leaning']} faces of the skin lean too far to be told apart"}
+    low, high = _box_corners(shapes[part])
+    rule = SeamLine(
+        faces_b=FaceSelector(
+            minimum_mm=[v - 1 for v in low],
+            maximum_mm=[v + 1 for v in high],
+            facing=line["facing"],
+            expected_count=max(skin["faces"], 1),
+        ),
+        depth_mm=line["depth_mm"],
+        corners=line["corners"],
+        inward_bends=line["inward_bends"],
+    )
+    try:
+        found = read_line([shapes[n] for n in line["others"]], [shapes[part]], rule)["line"]
+    except CadError as error:
+        return {"reason": f"The edge could not be measured: {error.message}"}
+    lost = [f for f in found["faults"] if f["kind"] in NO_GAP]
+    return {
+        "least": found["gap_smallest"],
+        "largest": found["gap_largest"],
+        "places": found["points"],
+        "places_measured": found["points"] - sum(f["count"] for f in lost),
+        "lost": [{k: f[k] for k in ("kind", "count", "at_mm")} for f in lost],
+    }
+
+
+def _from_covers(shapes: dict, request: dict, depths: dict) -> None:
+    """Depths under a closed door count from the door's own skin, which can lie some millimetres
+    off the planned one. Where the door has a window or a gap, they stay as they are.
+    """
+    covers = request.get("covers", {})
+    for part in sorted(set(covers.values())):
+        rays = {n: request["walls"][n] for n, p in covers.items() if p == part}
+        for name, off in _walls(shapes[part], rays)[1].items():
+            if off is not None and abs(off) <= SKIN_OFF_MM and depths[name] is not None:
+                depths[name] -= off
+
+
+def _box_corners(shape) -> tuple[list[float], list[float]]:
+    box = _box(shape)
+    return [low for low, _ in box], [high for _, high in box]
+
+
 def _boxed_edges(solid) -> list[tuple]:
-    boxes = [(edge.bounding_box(), edge) for edge in solid.edges()]
-    return [(tuple(b.min), tuple(b.max), edge) for b, edge in boxes]
+    return [(*map(tuple, _box_corners(edge)), edge) for edge in solid.edges()]
 
 
 def run(request: dict) -> dict:
@@ -418,22 +505,31 @@ def run(request: dict) -> dict:
         result["heights"] = _heights(shapes["body"], request["lines"])
     if request["walls"]:
         result["walls"], result["depths"] = _walls(shapes["body"], request["walls"])
+        _from_covers(shapes, request, result["depths"])
     if request["skin"]:
-        result["skin"] = _skin(shapes["body"], request["skin"])
+        for part in {spot["part"] for spot in request["skin"].values()}:
+            own = {n: s for n, s in request["skin"].items() if s["part"] == part}
+            result["skin"] |= _skin(shapes[part], own)
     result["skins"] = {n: _skin_faces(shapes[n], w) for n, w in request.get("skins", {}).items()}
     seams = request.get("seams", {})
     named = {n for seam in seams.values() for n in (seam["part"], *seam["others"])}
     edges = {n: _boxed_edges(shapes[n]) for n in named}
     for name, seam in seams.items():
         result["seams"][name] = _seam(edges, seam)
+    result["seam_lines"] = {
+        part: _whole_edge(shapes, part, line, result["skins"][part])
+        for part, line in request.get("seam_lines", {}).items()
+    }
     if request.get("seen"):
         result["seen"] = _seen(shapes["body"], request["seen"])
     whole = {n: _Part(shapes[n]) for n in {n for pair in request["pairs"] for n in pair}}
     for a, b in request["pairs"]:
         gap = _parts_gap(whole[a], whole[b])
         # The distance does not depend on the kernel's intersections, which have failed before.
-        volume = _shared_volume(shapes[a], shapes[b]) if gap < 1e-6 else 0.0
-        result["pairs"][f"{a}/{b}"] = {"gap_mm": gap, "overlap_mm3": volume}
+        found = {"gap_mm": gap, "overlap_mm3": 0.0}
+        if gap < 1e-6:
+            found |= _overlap(shapes[a], shapes[b], request["overlap_limit_mm3"])
+        result["pairs"][f"{a}/{b}"] = found
     return result
 
 

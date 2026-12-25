@@ -102,7 +102,12 @@ TABLES = """
     CREATE TABLE IF NOT EXISTS build_rules (
         kind TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL, data TEXT NOT NULL,
         key TEXT UNIQUE NOT NULL, request TEXT NOT NULL, created_at TEXT NOT NULL,
-        PRIMARY KEY(kind, id, version))
+        PRIMARY KEY(kind, id, version));
+    CREATE TABLE IF NOT EXISTS added_concerns (
+        job_id TEXT NOT NULL REFERENCES jobs(id), id TEXT NOT NULL, version INTEGER NOT NULL,
+        data TEXT NOT NULL, key TEXT UNIQUE NOT NULL, request TEXT NOT NULL,
+        PRIMARY KEY(id, version));
+    CREATE INDEX IF NOT EXISTS added_concerns_by_job ON added_concerns(job_id);
 """
 # Added within version 3. Older builds ignore them, and opening a store adds them.
 ADDED_TABLES = {
@@ -112,8 +117,10 @@ ADDED_TABLES = {
     "drawing_views",
     "activity",
     "build_rules",
+    "added_concerns",
 }
 ACTIVITIES = 10_000
+READS = "('drawing_read','build_picture_read')"  # All other activities are deletions.
 
 
 # Receipts name the command behind each older revision. Nothing recorded its time. Every lookup uses
@@ -135,6 +142,17 @@ FILL_REVISION_LOG = (
 )
 
 
+# What the command behind each revision was about, for revisions from the second to the third value.
+NAMES = """
+    SELECT made, CAST(CASE WHEN json_valid(request) THEN coalesce(
+        json_extract(request, '$.args.slug'), json_extract(request, '$.args.name'),
+        json_extract(request, '$.args.label')) END AS BLOB)
+    FROM (SELECT request, CASE WHEN json_valid(result)
+              THEN json_extract(result, '$.new_revision') END made
+          FROM receipts WHERE project_id=?)
+    WHERE made BETWEEN ? AND ?"""
+
+
 def stored_name(create_request: bytes) -> str | None:
     try:
         return CreateProject.model_validate_json(create_request).name
@@ -152,11 +170,11 @@ def record_activity(
         fields,
     ).lastrowid
     # Reads and deletions have their own room, so that no number of reads pushes a deletion out.
-    same = "(action IS 'drawing_read')=?"
+    same = f"coalesce(action IN {READS},0)=?"
     db.execute(
         f"""DELETE FROM activity WHERE {same} AND id<=(SELECT id FROM activity WHERE {same}
             ORDER BY id DESC LIMIT 1 OFFSET ?)""",
-        (*[action == "drawing_read"] * 2, ACTIVITIES),
+        (*[action in READS] * 2, ACTIVITIES),
     )
     return last
 
@@ -570,7 +588,14 @@ class ProjectService:
                    WHERE project_id=? AND revision<? ORDER BY revision DESC LIMIT ?""",
                 (str(project_id), head[0] + 1 if before is None else before, page_size(limit)),
             ).fetchall()
-        return [RevisionSummary(revision=r, operation=o, created_at=t) for r, o, t in rows]
+            names = {}
+            if rows:
+                span = (str(project_id), rows[-1][0], rows[0][0])
+                names = {r: n.decode("utf-8", "replace") for r, n in db.execute(NAMES, span) if n}
+        return [
+            RevisionSummary(revision=r, operation=o, created_at=t, name=names.get(r))
+            for r, o, t in rows
+        ]
 
     def activity(
         self, project_id: UUID | None = None, limit: int = 100, deletions: bool = False
@@ -583,7 +608,7 @@ class ProjectService:
                     FROM activity a LEFT JOIN drawings d ON d.project_id=a.project_id
                     AND d.sha256=a.subject AND d.state='kept'
                     WHERE (? IS NULL OR a.project_id=?)
-                    AND NOT (? AND a.action IS 'drawing_read') ORDER BY a.id DESC LIMIT ?""",
+                    AND NOT (? AND coalesce(a.action IN {READS},0)) ORDER BY a.id DESC LIMIT ?""",
                 (*[project_id and str(project_id)] * 2, deletions, page_size(limit)),
             ).fetchall()
         entries, unreadable = [], 0

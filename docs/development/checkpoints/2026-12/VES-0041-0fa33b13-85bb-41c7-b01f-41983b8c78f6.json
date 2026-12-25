@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0041",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "Merged into the integration branch: PR 262 (confirmed rules reach a build, open places in the reports, rules that replace another or hold for one vehicle, pictures and concerns for an AI client), 260 (comparison of two builds), 258 (missing parts and warnings, gap over the whole edge, second look at overlaps), 251 (rule S5: safe boxes, fewer doubts, faster), 253, 257 and 263 (readings at creases and in the round of an edge), 254 (browser test on Windows), 250, 255, 256 and 261 (review reports).",
+    "The vehicle generator takes no rules yet, a build says so by name.",
+    "Tooling: PR 264, the contract files move to VES-0038."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base e062c0911bab44339a93fe3cddb7b3f2b3fa6ccf",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "Confirmed rules do not change a build until the generator takes them; the report names each one that was not used. The window cannot confirm a rule that replaces another or holds for one vehicle until its new screens are in."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "0fa33b13-85bb-41c7-b01f-41983b8c78f6",
+  "timestamp_utc": "2026-12-25T12:33:08.706390+00:00",
+  "branch": "claude/tooling/integration",
+  "source_sha": "84a5fa97c48eb62fe709cfb127f818579a6d73be",
+  "base_sha": "2bc5c9b75e1e78038cf967be3f79410b0c631c12",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
