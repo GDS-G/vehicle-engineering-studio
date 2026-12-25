@@ -1,0 +1,65 @@
+{
+  "task_id": "VES-0040",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Quality checks on a whole assembly, on claude/mesh/parent at 3e2c6bdf: loose, overlapping, swallowed, hidden and coincident parts and triangles without area are concerns for a person, each with part instances and place. Known loose or hidden parts can be accepted with a reason and stay listed. Pushed only after the owner approves the new branch. Shared live record ID: VES-0040-Start-20261225.",
+  "design_refs": [
+    "docs/runbooks/assembly-quality.md"
+  ],
+  "tests": [
+    {
+      "command": "full suite in six parallel parts, Blender 4.5.9 and glTF Validator required",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "1910 passed, 1 skipped, on Linux x64"
+    },
+    {
+      "command": "check of four invented sedans built with claude/generators/parent 5431c746",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "5 to 46 s. No false alarm at 3 mm gaps or for a bar resting on the body; frame and tyres are listed as loose, because mounts and hubs are not modelled"
+    },
+    {
+      "command": "planted faults on the sedan with 12 parts",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "A trunk lid raised 10 mm and two doors moved 6 mm were found"
+    },
+    {
+      "command": "ves.cad.fit on those two doors",
+      "result": "fail",
+      "exit_code": null,
+      "evidence": "boolean_mismatch, no volume. Such a pair is an open concern, not-measured"
+    },
+    {
+      "command": "ruff check, ruff format --check, check_contracts.py, ves doctor",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": ".github/workflows/blender.yml on Windows and Linux",
+      "result": "not_run",
+      "exit_code": null
+    }
+  ],
+  "risks": [
+    "Not run on Windows yet",
+    "A real vehicle is not measured",
+    "The function cannot tell who calls it; a service has to refuse the accepted list from an AI client",
+    "Build rule S5 can miss an overlap; its owner has the case"
+  ],
+  "next_action": "Owner approves the push of the new branch. Then the pull request into claude/mesh/parent, CI and review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a505480f-7d76-46dd-8076-61dc9505fe0c",
+  "timestamp_utc": "2026-12-25T03:10:15.036183+00:00",
+  "branch": "claude/mesh/ves-0040-assembly-quality",
+  "source_sha": "f79ee466ace4980797755f529603f76999c1b205",
+  "base_sha": "fe35b3794aeadc456ba4b6739d746cb2efd64898",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
