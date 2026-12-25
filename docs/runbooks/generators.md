@@ -162,7 +162,12 @@ frame ends ahead of the bumpers' lips.
 
 Where the stated sizes, the side outline and the sections disagree, the report lists a conflict with
 both values and says which one is used: the side outline for heights, a drawn section for the width.
-The built body is compared with the outlines as used.
+The built body is compared with the outlines as used. Where a section and the side outline disagree
+about the height, the concern names the station of the section. If the side outline is more than
+10 mm higher there, the side can have a shallow hollow beside the section, and the concern says so:
+on an invented van with 65 mm between both lines it was 7 mm deep in the built body. Where a section fits side and top
+view within 10 mm at some other station, the conflict names that station. A section that fits
+nowhere is a contradiction between the drawings, and no other place is proposed for it.
 
 A windshield or rear window traced across the centre is made even: both halves get their mean. The
 glass is cut only where the side outline slopes, so a lower edge that reaches below the hood or trunk

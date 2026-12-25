@@ -26,6 +26,7 @@ from ves.outline import ACROSS_MM, Use, View, check_line, crossing
 BLUEPRINT_VERSION = "ves.blueprint.v1"
 MAX_BLUEPRINT_BYTES = 4 * 1024 * 1024
 SUM_TOLERANCE_MM = 1.0
+FITS_MM = 10.0  # A section this close to side and top view stands at a good place.
 
 Basis = Literal["stated", "derived", "proposed", "traced"]
 Positive = Annotated[float, Field(gt=0, le=50_000, allow_inf_nan=False)]
@@ -453,7 +454,8 @@ def better_station(blueprint: Blueprint, name: str) -> float | None:
     xs = [p[0] for p in sides[0].points]
     places = {x: off(x) for x in range(math.ceil(min(xs)), math.floor(max(xs)) + 1, 5)}
     least = min(places.values())
-    if off(line.x) - least <= SUM_TOLERANCE_MM:
+    # Where it fits badly everywhere, the lines disagree and another place does not cure that.
+    if off(line.x) - least <= SUM_TOLERANCE_MM or least > FITS_MM:
         return None
     return float(
         min((x for x, v in places.items() if v <= least + 1), key=lambda x: abs(x - line.x))

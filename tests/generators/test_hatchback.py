@@ -122,6 +122,10 @@ def test_better_place_for_a_section_is_named(car):
     car["outlines"]["section-hood"]["x"] = 400.0
     moved = better_station(Blueprint.model_validate(car), "section-hood")
     assert math.isclose(moved, 165.0, abs_tol=30)
+    # A section that fits badly everywhere is a contradiction, and moving it does not help.
+    line = car["outlines"]["section-hood"]
+    line["points"] = [[y, 0.9 * z] for y, z in line["points"]]
+    assert better_station(Blueprint.model_validate(car), "section-hood") is None
 
 
 def test_failed_check_names_its_place(car):
