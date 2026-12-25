@@ -1,0 +1,44 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "An AI client that had only the MCP tools went from three invented drawings to five builds and five rule checks. No build passed its own checks. The list of obstacles is with the lead. This change fixes the small ones in the MCP server: an introduction with the order of steps and the frame, errors only for the chosen operation, short lists, and correct statements about vehicle builds.",
+  "design_refs": [
+    "docs/adr/009-vehicle-build.md",
+    "docs/adr/012-build-rules.md",
+    "docs/runbooks/operators.md"
+  ],
+  "changed_interfaces": [
+    "MCP server instructions",
+    "MCP list_capabilities takes job_type and leaves out long parameter schemas",
+    "MCP list_jobs gives no reports",
+    "Text of an MCP argument error"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/test_adapters.py tests/test_core.py tests/test_jobs.py tests/test_rule_job.py tests/test_drawings.py tests/test_vehicle_job.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux: 281 passed at baebfe0"
+    }
+  ],
+  "risks": [
+    "Not yet run on Windows or in full",
+    "An MCP client that read reports from list_jobs has to call get_job",
+    "A build without a body still counts as succeeded and meets rule S6; that is with VES-0026 and VES-0038"
+  ],
+  "next_action": "Independent review and CI. Then pictures of the built car for AI clients, their quality concerns, and rules that replace another.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "5fb14486-9c2d-4e76-b6d4-aae4825e6d0e",
+  "timestamp_utc": "2026-12-25T00:25:24.806646+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "baebfe056c3d888f55a26d538969c3dc232f4944",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
