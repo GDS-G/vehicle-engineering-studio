@@ -25,3 +25,8 @@ The reviewer shares a model with the author. Owner acceptance is open. All shape
 **Not covered**
 
 - Windows, except by CI. The real parts.
+
+## Correction
+
+P239-2 does occur in nature: the author found it on the front left door of an invented car, pushed by 6 mm. The kernel gave one place of 1,502 mm3
+and lost a second of 714 mm3. The verdict stays, because the pair is "not met" either way.
