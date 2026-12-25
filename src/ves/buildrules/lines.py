@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
-from .near import _across, _halved, off_where_near, triangles
+from .near import _across, _halved, both_views, off_where_near
 
 STEP = 1.0  # Between two lines, in mm.
 WIDE = 3.0  # On an overlap at least so wide a line of one of the three directions falls, in mm.
@@ -99,14 +99,16 @@ def second_look(one, two, limit: float) -> Look:
     found by it is no answer yet. What two parts that touch share is an empty list without a doubt.
     """
     try:
-        meshes = [triangles(shape) for shape in (one, two)]
+        meshes = [(m := both_views(shape)) and m[1] for shape in (one, two)]
     except Exception as error:
         return Look([], 0.0, 0.0, f"A second look was not possible: {why_not(error)}")
     return second_look_with((one, two), meshes, [Inside(s) for s in (one, two)], limit)
 
 
 def second_look_with(shapes, meshes, holds, limit: float, why=(), name: str = "pair") -> Look:
-    """The same with triangles and tests that are there already. `why` says why one is missing.
+    """The same with the second view of `both_views` and with tests that are there already.
+
+    `why` says why one is missing.
 
     The triangles only show where to look: that a place lies in both parts is said by the solids.
     What they do not confirm is never left out silently: it is a doubt, unless it is small or the
@@ -159,7 +161,7 @@ def second_look_with(shapes, meshes, holds, limit: float, why=(), name: str = "p
 
 
 def shared(one, two) -> Shared | None:
-    """Both as `triangles` gives them. None if that takes too many triangles."""
+    """Both as the second view of `both_views`. None if that takes too many triangles."""
     import numpy
 
     cut = _halved(*one, WIDEST), _halved(*two, WIDEST)

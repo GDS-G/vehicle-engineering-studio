@@ -11,7 +11,7 @@ from pathlib import Path
 from ves.generators.measure import SLACK_MM, _box, _boxes_apart, work
 
 from .lines import ALIKE, WIDE, Inside, Look, said, second_look_with, why_not
-from .near import surfaces_apart, triangles
+from .near import both_views, surfaces_apart
 from .report import MOST_PARTS, NEAR_MM
 from .subject import STEP_FILES
 
@@ -75,13 +75,13 @@ class Parts:
             if name not in self.meshes:
                 self.meshes[name] = None  # So that a part that fails is not tried for each pair.
                 try:
-                    self.meshes[name] = triangles(self.shapes[name])
+                    self.meshes[name] = both_views(self.shapes[name])
                 except Exception as error:
                     print(f"{name}: no triangles, {said(error)}", flush=True)
                     self.unmeshed[name] = why_not(error)
         if self.meshes[a] is None or self.meshes[b] is None:
             return False
-        if not surfaces_apart(self.meshes[a], self.meshes[b]):
+        if not surfaces_apart(self.meshes[a][0], self.meshes[b][0]):
             return False
         # Their surfaces never meet, so each solid lies wholly inside the other part or outside.
         for one, other in ((a, b), (b, a)):
@@ -245,7 +245,7 @@ def second_look(parts: Parts, a: str, b: str, limit: float) -> Look:
     why = [f"{n} could not be measured, {parts.unmeshed[n]}" for n in names if n in parts.unmeshed]
     return second_look_with(
         [parts.shapes[n] for n in names],
-        [parts.meshes[n] for n in names],
+        [(m := parts.meshes[n]) and m[1] for n in names],
         [lambda at, n=n: parts.holds(n, at) for n in names],
         limit,
         why,

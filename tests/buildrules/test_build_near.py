@@ -286,7 +286,7 @@ def test_small_balls_hold_the_whole_surface(which):
     from ves.buildrules import near
 
     face = faces_for_balls()[which]
-    middle, radius = near._balls_around(face)
+    middle, radius, _ = near._balls_around(face)
     assert 100 < len(radius) <= near.BALLS and radius.max() < 2
     surface = BRepAdaptor_Surface(face.wrapped)
     ends = [(surface.FirstUParameter(), surface.LastUParameter())]
@@ -541,3 +541,51 @@ def test_a_face_of_unknown_distance_does_not_take_ever_smaller_pieces(monkeypatc
     ball = numpy.zeros((1, 3, 3)), numpy.full(1, 300.0)
     assert near.off_where_near(ball, (tris, off)) > 300
     assert asked == [near.LARGEST] * 2  # After one round it is clear that no other helps.
+
+
+def test_lines_get_the_whole_distance_of_a_triangle_and_no_balls():
+    """The balls hold the bump, but a line does not see them."""
+    from ves.buildrules.near import both_views
+
+    held, seen = both_views(uneven_skin(10, 25))
+    assert held[1].max() < 1.5 and len(held[0]) > len(seen[0])
+    assert 11 < seen[1].max() < 20
+
+
+def test_a_hole_counts_with_its_size_also_at_its_border():
+    import numpy
+
+    from ves.buildrules import near
+
+    flat = numpy.array([(x, y, 0.0) for x in range(-50, 51, 10) for y in range(-50, 51, 10)])
+    tris = []
+    for x in range(10):
+        for y in range(10):
+            a, b, c, d = (11 * (x + i) + y + j for i, j in ((0, 0), (1, 0), (1, 1), (0, 1)))
+            if not (x in (4, 5) and y in (4, 5)):  # A hole of 20 x 20 mm.
+                tris += [flat[[a, b, c]], flat[[a, c, d]]]
+    grid = numpy.arange(-50, 50.1, 0.5)
+    middle = numpy.array([(x, y, 0.0) for x in grid for y in grid])
+    dots, size = near._in_holes(numpy.array(tris), middle, numpy.full(len(middle), 0.36), 141.0)
+    for x, y in ((0, 0), (9.5, 0), (9.9, 9.9)):
+        beside = numpy.linalg.norm(dots - (x, y, 0), axis=1) <= size
+        assert size[beside].max() >= 10
+    far = numpy.linalg.norm(dots, axis=1) > 25
+    assert far.any() and size[far].max() < 0.5  # The rest of the face stays clear.
+
+
+def test_a_hole_along_an_edge_inside_a_face_is_seen():
+    from build123d import Circle, Face, Rectangle
+    from OCP.BRep import BRep_Builder
+    from OCP.TopAbs import TopAbs_INTERNAL
+
+    from ves.buildrules import near
+
+    face = Rectangle(100, 100).face()
+    ring = Circle(20).wire().wrapped
+    face.wrapped.Free(True)
+    BRep_Builder().Add(face.wrapped, ring.Oriented(TopAbs_INTERNAL))
+    mesh, place, nodes, corners, whole = mesh_of(Face(face.wrapped), 0.1)
+    inside = (nodes[corners][:, :, :2] ** 2).sum(2).max(1) < 20.01**2
+    assert whole and inside.any() and not inside.all()
+    assert not near._covers(face, mesh, place, corners[~inside])
