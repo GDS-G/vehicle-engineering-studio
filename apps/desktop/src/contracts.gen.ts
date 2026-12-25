@@ -32,6 +32,7 @@ export interface Contracts {
   DrawingsDeleted: DrawingsDeleted;
   FallsBetween: FallsBetween;
   Finding: Finding;
+  FlushSeam: FlushSeam;
   FreeOpening: FreeOpening;
   GenerationGraph: GenerationGraph;
   GraphNode: GraphNode;
@@ -345,6 +346,7 @@ export interface Rule {
         | NoWayThrough
         | HiddenBy
         | SeamWidth
+        | FlushSeam
         | JointWidth
         | SheetThickness
         | NoSharedVolume
@@ -421,6 +423,14 @@ export interface SeamWidth {
   gap_mm: number;
   kind?: "seam_width";
   tolerance_mm: number;
+}
+/**
+ * Both skins beside a seam have the same height and the same slope there.
+ */
+export interface FlushSeam {
+  kind?: "flush_seam";
+  slope_degrees: number;
+  step_mm: number;
 }
 /**
  * The gap along each joint between two parts with these roles.
@@ -518,6 +528,7 @@ export interface ChangeRule {
         | NoWayThrough
         | HiddenBy
         | SeamWidth
+        | FlushSeam
         | JointWidth
         | SheetThickness
         | NoSharedVolume
@@ -1073,6 +1084,7 @@ export interface ProposeRule {
         | NoWayThrough
         | HiddenBy
         | SeamWidth
+        | FlushSeam
         | JointWidth
         | SheetThickness
         | NoSharedVolume

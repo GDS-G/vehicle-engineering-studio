@@ -590,6 +590,54 @@ def seam_width(parts: Parts, check: dict, place: dict) -> list[dict]:
     return found + unknown_faults(seen)
 
 
+@_of_places
+def flush_seam(parts: Parts, check: dict, place: dict) -> list[dict]:
+    """Height and slope of the skin across the gap, against this part's skin carried on to there."""
+    seen = seam_line(parts, place)
+    if "reason" in seen:
+        return [{"status": "not_checked", "reason": seen["reason"]}]
+    line, places, found = seen["line"], seen["places"], []
+    # The highest and the lowest place were also searched between the measured ones.
+    ends = [line[name] for name in ("flush_lowest", "flush_highest") if line[name]]
+    if missing := [p for p in places if None in (p["flush_mm"], p["slope_degrees"])]:
+        length, at = sum(p["length_mm"] for p in missing), tuple(missing[0]["at_mm"])
+        reason = f"Height and slope of both skins are not known along {length:.0f} mm of the edge"
+        found.append({"status": "not_checked", "reason": reason, "at_mm": at})
+    for name, limit, unit, words, between in (
+        ("flush_mm", check["step_mm"], "mm", ("lies lower", "stands higher"), ends),
+        ("slope_degrees", check["slope_degrees"], "degrees", ("falls off", "rises"), []),
+    ):
+        known = [(p[name], tuple(p["at_mm"]), p["length_mm"]) for p in places]
+        worst = [(b["value"], tuple(b["at_mm"]), 0.0) for b in between]
+        worst += [k for k in known if k[0] is not None]
+        if not worst:
+            continue
+        common = {"unit": unit, "limit": limit, "spacing_mm": line["spacing_mm"]}
+        value, at, _ = max(worst, key=lambda k: abs(k[0]))
+        if abs(value) <= limit:
+            found.append(common | {"status": "met", "value": abs(value), "at_mm": at})
+            continue
+        faults = []
+        for way in (-1, 1):  # Higher and lower are two faults, also where they lie side by side.
+            runs = stretches([k[0] is not None and way * k[0] > limit for k in known])
+            own = [stretch(known, run, way) for run in runs]
+            for top, spot, _ in (w for w in worst[: len(between)] if way * w[0] > limit):
+                near = min(range(len(known)), key=lambda i: math.dist(known[i][1], spot))
+                same = next((n for n, run in enumerate(runs) if near in run), None)
+                if same is None:
+                    length = line["spacing_mm"]
+                    own.append(
+                        {"value": top, "at_mm": spot, "middle_mm": spot, "length_mm": length}
+                    )
+                elif way * top > way * own[same]["value"]:
+                    own[same] |= {"value": top, "at_mm": spot}
+            reason = f"The skin beside this part {words[way > 0]}"
+            faults += [common | f | {"value": abs(f["value"]), "reason": reason} for f in own]
+        faults.sort(key=lambda f: -f["value"])
+        found += [f | {"status": "not_met"} for f in faults]
+    return found + unknown_faults(seen)
+
+
 def stretches(wrong: list[bool]) -> list[list[int]]:
     """Runs of neighbours on a closed line, so the last place lies beside the first."""
     if all(wrong):
@@ -1031,6 +1079,7 @@ CHECKS = {
     "joint_width": joint_width,
     "sheet_thickness": sheet_thickness,
     "seam_width": seam_width,
+    "flush_seam": flush_seam,
     "smooth_edge": smooth_edge,
     "bends_one_way": bends_one_way,
     "falls_between": falls_between,

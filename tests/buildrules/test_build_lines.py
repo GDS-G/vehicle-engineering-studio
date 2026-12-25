@@ -14,6 +14,7 @@ from ves.buildrules.kernel import (
     _smooth,
     along,
     bends,
+    flush_seam,
     seam_width,
     smooth_edge,
     stretches,
@@ -487,3 +488,61 @@ def test_a_round_that_could_not_be_read_is_a_doubt_except_at_a_crease():
     uneven = {"kind": "uneven_round"}
     rounds = [uneven | {"value": v, "at_mm": (x, 0, 0)} for v, x in ((0.4, 0), (0.1, 500))]
     assert [f[:2] for f in found([], rounds=rounds)] == [("not_checked", 0), ("not_checked", 500)]
+
+
+@pytest.mark.cad
+@kernel
+def test_both_sides_of_a_seam_have_the_same_height_and_slope(tmp_path):
+    from build123d import Pos, Rot
+
+    def found(move):
+        parts = lid_in_plate()
+        parts["plate"] = (move * parts["plate"]).solid()
+        return check(tmp_path, parts, SEAM)["S7"]
+
+    good = found(Pos(0, 0, 0))
+    assert good.status == "met"
+    assert [(f.value, f.unit, f.limit) for f in good.findings] == [
+        (pytest.approx(0, abs=1e-3), "mm", 0.5), (pytest.approx(0, abs=1e-3), "degrees", 1),
+    ]  # fmt: skip
+    assert found(Pos(0, 0, -0.45)).status == "met"
+    for up, word in ((0.6, "higher"), (-0.6, "lower")):
+        (step,) = [f for f in found(Pos(0, 0, up)).findings if f.status == "not_met"]
+        assert (step.value, step.unit) == (pytest.approx(0.6, abs=1e-3), "mm")
+        assert word in step.reason and step.length_mm > 900  # All around the lid.
+    # Turned about X: at one long side higher, at the other lower, and too steep at both.
+    faults = [f for f in found(Rot(1.2, 0, 0)).findings if f.status == "not_met"]
+    steps = [f for f in faults if f.unit == "mm"]
+    assert {f.reason.split()[-1] for f in steps} == {"higher", "lower"}
+    assert max(f.value for f in steps) == pytest.approx(103 * math.sin(math.radians(1.2)), abs=0.2)
+    assert max(f.value for f in faults if f.unit == "degrees") == pytest.approx(1.2, abs=0.05)
+
+
+def test_a_seam_whose_height_is_unknown_in_places_is_not_flush():
+    class Stand:
+        wrong: dict = {}  # noqa: RUF012
+
+    def found(steps, slopes, lowest=None, highest=None):
+        parts = Stand()
+        places = [
+            {"flush_mm": a, "slope_degrees": b, "at_mm": (10.0 * i, 0, 0), "length_mm": 10.0}
+            for i, (a, b) in enumerate(zip(steps, slopes, strict=True))
+        ]
+        line = {"faults": [], "spacing_mm": 10, "flush_lowest": lowest, "flush_highest": highest}
+        parts.seams = {"s": {"line": line, "places": places, "kinks": [], "dents": []}}
+        limits = {"step_mm": 0.5, "slope_degrees": 1}
+        return flush_seam(parts, ["a"], limits, [{"name": "s", "parts": ["a", "b"]}])
+
+    doubt, *rest = found([0, None, 0], [0, None, 0])
+    assert (doubt["status"], doubt["at_mm"]) == ("not_checked", (10, 0, 0))
+    assert "along 10 mm" in doubt["reason"] and [f["status"] for f in rest] == ["met", "met"]
+    assert [f["status"] for f in found([None] * 3, [None] * 3)] == ["not_checked"]
+    # The worst place between two measured ones counts alone, or for its own stretch.
+    peak = {"value": 0.7, "at_mm": (11, 0, 0)}
+    (alone, _) = found([0, 0.4, 0, 0], [0] * 4, highest=peak)
+    assert (alone["status"], alone["value"], alone["length_mm"]) == ("not_met", 0.7, 10)
+    (joined, _) = found([0, 0.6, 0.6, 0], [0] * 4, highest=peak)
+    assert (joined["value"], joined["length_mm"]) == (0.7, 20)
+    both = found([0, 0.6, -0.8, 0], [0, 0, 0, 0])
+    assert [f["value"] for f in both] == [0.8, 0.6, 0]
+    assert "lower" in both[0]["reason"] and "higher" in both[1]["reason"]

@@ -53,6 +53,7 @@ person or an AI has to read it.
 | S4 | Sheet metal is 1 mm. Frame parts are thicker (owner; 0.1 mm tolerance is proposed). | Measured on the part. The generator does not reach this yet: it builds the body with a 30 mm wall. |
 | S5 | Parts never overlap. Trim the simpler of the two. | Shared volume of every pair is at most 10 mm³, the measuring error where parts touch. |
 | S6 | Every part is one valid, closed solid. | CAD kernel check after each step. |
+| S7 | Both sides of a seam are flush, with the same height and slope (0.5 mm and 1 degree are proposed). | Step across the seam along its whole length. |
 
 ## What the studio may do with a rule
 

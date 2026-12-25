@@ -57,6 +57,7 @@ measure it, and a place at which no rule looks yet is not measured. Rules about 
 | S4 | `sheet_thickness` | Thickness of the metal at places spread over the whole surface of a part | Nothing more |
 | S5 | `no_shared_volume` | Shared volume of each pair whose boxes meet | Nothing more |
 | S6 | `valid_solid` | One closed, valid solid for each part | Nothing more |
+| S7 | `flush_seam` | Height and slope of the skin across the gap, against the skin of the part carried on to there | The same as S1 |
 
 Parts that overlap in several places have a finding for each place, so that an accepted overlap cannot hide a new one.
 The same goes for each wrong face of a part (S6, at most 20) and each stretch of a seam that is too narrow or too wide, with its length, and for each dent or kink of an

@@ -83,6 +83,14 @@ class SeamWidth(Contract):
     tolerance_mm: Limit
 
 
+class FlushSeam(Contract):
+    """Both skins beside a seam have the same height and the same slope there."""
+
+    kind: Literal["flush_seam"] = "flush_seam"
+    step_mm: Limit
+    slope_degrees: Limit
+
+
 Roles = Annotated[list[Slug], Field(min_length=1, max_length=32)]
 
 
@@ -128,6 +136,7 @@ Check = Annotated[
     | NoWayThrough
     | HiddenBy
     | SeamWidth
+    | FlushSeam
     | JointWidth
     | SheetThickness
     | NoSharedVolume

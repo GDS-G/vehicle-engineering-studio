@@ -29,6 +29,7 @@ PLACES = {
     "free_opening": "opening",
     "no_way_through": "pillar",
     "seam_width": "seam",
+    "flush_seam": "seam",
     "joint_width": "joint",
     "smooth_edge": "seam",
     "bends_one_way": "edge",

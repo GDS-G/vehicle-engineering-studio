@@ -258,6 +258,36 @@
           "title": "FallsBetween",
           "type": "object"
         },
+        "FlushSeam": {
+          "additionalProperties": false,
+          "description": "Both skins beside a seam have the same height and the same slope there.",
+          "properties": {
+            "kind": {
+              "const": "flush_seam",
+              "default": "flush_seam",
+              "title": "Kind",
+              "type": "string"
+            },
+            "slope_degrees": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Slope Degrees",
+              "type": "number"
+            },
+            "step_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Step Mm",
+              "type": "number"
+            }
+          },
+          "required": [
+            "step_mm",
+            "slope_degrees"
+          ],
+          "title": "FlushSeam",
+          "type": "object"
+        },
         "FreeOpening": {
           "additionalProperties": false,
           "description": "Lines straight down through an opening meet no part above a height that the place states.\n\nParts with these roles close the opening and do not count.",
@@ -485,6 +515,7 @@
                     "mapping": {
                       "bends_one_way": "#/$defs/BendsOneWay",
                       "falls_between": "#/$defs/FallsBetween",
+                      "flush_seam": "#/$defs/FlushSeam",
                       "free_opening": "#/$defs/FreeOpening",
                       "hidden_by": "#/$defs/HiddenBy",
                       "joint_width": "#/$defs/JointWidth",
@@ -522,6 +553,9 @@
                     },
                     {
                       "$ref": "#/$defs/SeamWidth"
+                    },
+                    {
+                      "$ref": "#/$defs/FlushSeam"
                     },
                     {
                       "$ref": "#/$defs/JointWidth"
@@ -1078,6 +1112,36 @@
           "title": "FallsBetween",
           "type": "object"
         },
+        "FlushSeam": {
+          "additionalProperties": false,
+          "description": "Both skins beside a seam have the same height and the same slope there.",
+          "properties": {
+            "kind": {
+              "const": "flush_seam",
+              "default": "flush_seam",
+              "title": "Kind",
+              "type": "string"
+            },
+            "slope_degrees": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Slope Degrees",
+              "type": "number"
+            },
+            "step_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Step Mm",
+              "type": "number"
+            }
+          },
+          "required": [
+            "step_mm",
+            "slope_degrees"
+          ],
+          "title": "FlushSeam",
+          "type": "object"
+        },
         "FreeOpening": {
           "additionalProperties": false,
           "description": "Lines straight down through an opening meet no part above a height that the place states.\n\nParts with these roles close the opening and do not count.",
@@ -1416,6 +1480,7 @@
                 "mapping": {
                   "bends_one_way": "#/$defs/BendsOneWay",
                   "falls_between": "#/$defs/FallsBetween",
+                  "flush_seam": "#/$defs/FlushSeam",
                   "free_opening": "#/$defs/FreeOpening",
                   "hidden_by": "#/$defs/HiddenBy",
                   "joint_width": "#/$defs/JointWidth",
@@ -1453,6 +1518,9 @@
                 },
                 {
                   "$ref": "#/$defs/SeamWidth"
+                },
+                {
+                  "$ref": "#/$defs/FlushSeam"
                 },
                 {
                   "$ref": "#/$defs/JointWidth"
@@ -6911,6 +6979,36 @@
           "title": "FallsBetween",
           "type": "object"
         },
+        "FlushSeam": {
+          "additionalProperties": false,
+          "description": "Both skins beside a seam have the same height and the same slope there.",
+          "properties": {
+            "kind": {
+              "const": "flush_seam",
+              "default": "flush_seam",
+              "title": "Kind",
+              "type": "string"
+            },
+            "slope_degrees": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Slope Degrees",
+              "type": "number"
+            },
+            "step_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Step Mm",
+              "type": "number"
+            }
+          },
+          "required": [
+            "step_mm",
+            "slope_degrees"
+          ],
+          "title": "FlushSeam",
+          "type": "object"
+        },
         "FreeOpening": {
           "additionalProperties": false,
           "description": "Lines straight down through an opening meet no part above a height that the place states.\n\nParts with these roles close the opening and do not count.",
@@ -7248,6 +7346,7 @@
                 "mapping": {
                   "bends_one_way": "#/$defs/BendsOneWay",
                   "falls_between": "#/$defs/FallsBetween",
+                  "flush_seam": "#/$defs/FlushSeam",
                   "free_opening": "#/$defs/FreeOpening",
                   "hidden_by": "#/$defs/HiddenBy",
                   "joint_width": "#/$defs/JointWidth",
@@ -7285,6 +7384,9 @@
                 },
                 {
                   "$ref": "#/$defs/SeamWidth"
+                },
+                {
+                  "$ref": "#/$defs/FlushSeam"
                 },
                 {
                   "$ref": "#/$defs/JointWidth"
@@ -7527,6 +7629,36 @@
             }
           },
           "title": "FallsBetween",
+          "type": "object"
+        },
+        "FlushSeam": {
+          "additionalProperties": false,
+          "description": "Both skins beside a seam have the same height and the same slope there.",
+          "properties": {
+            "kind": {
+              "const": "flush_seam",
+              "default": "flush_seam",
+              "title": "Kind",
+              "type": "string"
+            },
+            "slope_degrees": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Slope Degrees",
+              "type": "number"
+            },
+            "step_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Step Mm",
+              "type": "number"
+            }
+          },
+          "required": [
+            "step_mm",
+            "slope_degrees"
+          ],
+          "title": "FlushSeam",
           "type": "object"
         },
         "FreeOpening": {
@@ -7889,6 +8021,7 @@
                 "mapping": {
                   "bends_one_way": "#/$defs/BendsOneWay",
                   "falls_between": "#/$defs/FallsBetween",
+                  "flush_seam": "#/$defs/FlushSeam",
                   "free_opening": "#/$defs/FreeOpening",
                   "hidden_by": "#/$defs/HiddenBy",
                   "joint_width": "#/$defs/JointWidth",
@@ -7926,6 +8059,9 @@
                 },
                 {
                   "$ref": "#/$defs/SeamWidth"
+                },
+                {
+                  "$ref": "#/$defs/FlushSeam"
                 },
                 {
                   "$ref": "#/$defs/JointWidth"

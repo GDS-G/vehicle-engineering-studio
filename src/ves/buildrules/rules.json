@@ -459,6 +459,24 @@
    "digests": [
     "sha256:05b909c7cb84af74673db1686c10114629d8cf5fb40da7338ab3cf1e52d0c338"
    ]
+  },
+  {
+   "rule": {
+    "rule_id": "S7",
+    "decided_by": "team",
+    "text": "Both sides of a seam are flush, with the same height and slope (0.5 mm and 1 degree are proposed).",
+    "check_text": "Step across the seam along its whole length.",
+    "check": {
+     "kind": "flush_seam",
+     "step_mm": 0.5,
+     "slope_degrees": 1.0
+    },
+    "limits_basis": "proposed",
+    "version": 1
+   },
+   "digests": [
+    "sha256:dba83126dd6c1e07b9959644b3666e887ddd5e2db9e77eee51d72e1fad74b979"
+   ]
   }
  ]
 }
