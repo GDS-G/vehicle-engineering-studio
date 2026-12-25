@@ -1,0 +1,38 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": [
+    "contracts.py and tests/test_jobs.py go back to VES-0036, the two generated contract files go to VES-0022.",
+    "T274-1: a folder in the lists of the split test run fails every part."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base bd1e5ff19fdf119859f3bec209f7185e4807f1a3",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "None known."
+  ],
+  "next_action": "Goes to main with the ninth combined run.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "73fe7382-e498-4a52-9845-48e5897fbf4a",
+  "timestamp_utc": "2026-12-25T19:22:27.003564+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "bd1e5ff19fdf119859f3bec209f7185e4807f1a3",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    ".github/workflows/foundation.yml",
+    "docs/development/register.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

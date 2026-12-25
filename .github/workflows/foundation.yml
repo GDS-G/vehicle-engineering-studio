@@ -48,6 +48,8 @@ jobs:
             *) exit 1 ;;
           esac
           select=""
+          # A folder in the lists would be left out here and ignored in part 4.
+          for file in $PART_1 $PART_2 $PART_3; do if [ -d "$file" ]; then exit 1; fi; done
           for file in $files; do if [ -f "$file" ]; then select="$select $file"; fi; done
           if [ ${{ matrix.part }} = 4 ]; then
             for file in $PART_1 $PART_2 $PART_3; do select="$select --ignore=$file"; done
