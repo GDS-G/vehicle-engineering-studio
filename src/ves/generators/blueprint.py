@@ -21,7 +21,7 @@ from uuid import UUID
 from pydantic import Field, ValidationError, model_validator
 
 from ves.assembly import Contract, Coordinate, Digest, Finite, Reason, Slug
-from ves.outline import Use, View, check_line
+from ves.outline import ACROSS_MM, Use, View, check_line, crossing
 
 BLUEPRINT_VERSION = "ves.blueprint.v1"
 MAX_BLUEPRINT_BYTES = 4 * 1024 * 1024
@@ -375,6 +375,20 @@ def placed(blueprint: Blueprint) -> PlacedBlueprint:
     return _shifted(blueprint, (blueprint.size("wheelbase") or 0.0) / 2)
 
 
+def _whole(line: Outline) -> Outline:
+    """A left half of a panel seen from above that ends on the centre plane is a closed line."""
+    ends = line.points[0], line.points[-1]
+    if (
+        line.closed
+        or (line.use, line.view) != ("panel", "plan")
+        or len(line.points) < 4
+        or max(abs(p[1]) for p in ends) > ACROSS_MM
+        or crossing(line.points, True) is not None
+    ):
+        return line
+    return line.model_copy(update={"closed": True})
+
+
 def _shifted(blueprint: Blueprint, ahead: float) -> PlacedBlueprint:
     def moved(line, along: bool = True):
         change = {"points": [(p[0] + ahead, *p[1:]) for p in line.points]} if along else {}
@@ -394,7 +408,7 @@ def _shifted(blueprint: Blueprint, ahead: float) -> PlacedBlueprint:
         "accent_lines": {k: moved(v) for k, v in blueprint.accent_lines.items()},
         # Front and rear views show no x; only the station of a section moves.
         "outlines": {
-            k: moved(v, v.view in ("side", "plan")) for k, v in blueprint.outlines.items()
+            k: moved(_whole(v), v.view in ("side", "plan")) for k, v in blueprint.outlines.items()
         },
     }
     return PlacedBlueprint.model_construct(**values)
@@ -411,20 +425,50 @@ def drawn_sizes(blueprint: Blueprint) -> dict[str, float]:
     return found
 
 
+def _reached(line: Outline, x: float) -> float | None:
+    """The highest or widest place of a silhouette at x."""
+    points = [*line.points, line.points[0]] if line.closed else line.points
+    there = [
+        a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])
+        for a, b in zip(points, points[1:], strict=False)
+        if a[0] != b[0] and min(a[0], b[0]) <= x <= max(a[0], b[0])
+    ]
+    return max(there, default=None)
+
+
+def better_station(blueprint: Blueprint, name: str) -> float | None:
+    """Where a section is as high and wide as side and top view say, if not where it stands."""
+    line = blueprint.outlines[name]
+    sides = [next(iter(blueprint.traced("silhouette", v).values()), None) for v in ("side", "plan")]
+    if None in sides:
+        return None
+    high, half = (max(p[i] for p in line.points) for i in (1, 0))
+
+    def off(x: float) -> float:
+        there = [_reached(side, x) for side in sides]
+        if None in there:
+            return math.inf
+        return max(abs(there[0] - high), 2 * abs(there[1] - half))
+
+    xs = [p[0] for p in sides[0].points]
+    places = {x: off(x) for x in range(math.ceil(min(xs)), math.floor(max(xs)) + 1, 5)}
+    least = min(places.values())
+    if off(line.x) - least <= SUM_TOLERANCE_MM:
+        return None
+    return float(
+        min((x for x, v in places.items() if v <= least + 1), key=lambda x: abs(x - line.x))
+    )
+
+
 def _section_conflicts(blueprint: Blueprint, name: str, line: Outline) -> list[Conflict]:
     """The highest and widest place of a section against the other views at its station."""
     found = []
     for view, what, axis, share in (("side", "highest", 1, 1), ("plan", "widest", 0, 2)):
         for other in blueprint.traced("silhouette", view).values():
-            points = [*other.points, other.points[0]] if other.closed else other.points
-            there = [
-                a[1] + (b[1] - a[1]) * (line.x - a[0]) / (b[0] - a[0])
-                for a, b in zip(points, points[1:], strict=False)
-                if a[0] != b[0] and min(a[0], b[0]) <= line.x <= max(a[0], b[0])
-            ]
-            if not there:
+            there = _reached(other, line.x)
+            if there is None:
                 continue
-            own, given = share * max(p[axis] for p in line.points), share * max(there)
+            own, given = share * max(p[axis] for p in line.points), share * there
             if abs(own - given) > SUM_TOLERANCE_MM:
                 # A front view stands above a plan, if somebody drew it.
                 drawn = view == "plan" and line.basis != "proposed"

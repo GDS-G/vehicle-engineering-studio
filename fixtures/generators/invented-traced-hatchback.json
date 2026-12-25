@@ -1,0 +1,1291 @@
+{
+ "schema_version": "ves.blueprint.v1",
+ "purpose": "synthetic_test",
+ "slug": "invented-traced-hatchback",
+ "construction": "unibody",
+ "body_type": "two_box",
+ "sources": [
+  {
+   "source_id": "invented",
+   "kind": "invented",
+   "title": "Invented for tests. Not a real or planned vehicle",
+   "sha256": null,
+   "note": ""
+  }
+ ],
+ "dimensions": {
+  "length": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 4120.0
+  },
+  "body_width": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 1760.0
+  },
+  "height": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 1490.0
+  },
+  "wheelbase": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 2560.0
+  },
+  "front_overhang": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 830.0
+  },
+  "rear_overhang": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 730.0
+  },
+  "front_track": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 1530.0
+  },
+  "rear_track": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 1530.0
+  },
+  "tyre_diameter": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 610.0
+  },
+  "tyre_width": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 190.0
+  },
+  "ground_clearance": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": null,
+   "value": 172.2
+  }
+ },
+ "points": {
+  "windshield_base": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": "The side view shows no width",
+   "x": -189.7,
+   "y": null,
+   "z": 951.2
+  },
+  "a_pillar_top": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": "The side view shows no width",
+   "x": -849.7,
+   "y": null,
+   "z": 1410.1
+  },
+  "rear_closure_hinge": {
+   "source": "invented",
+   "basis": "proposed",
+   "reason": "The side view shows no width",
+   "x": -2860.7,
+   "y": null,
+   "z": 1390.1
+  }
+ },
+ "rail_path": null,
+ "members": [],
+ "feature_lines": {},
+ "accent_lines": {},
+ "drawings": {},
+ "outlines": {
+  "side-silhouette": {
+   "accuracy_mm": 5.0,
+   "width_basis": null,
+   "height_basis": null,
+   "source": "invented",
+   "basis": "traced",
+   "reason": null,
+   "view": "side",
+   "use": "silhouette",
+   "drawing": null,
+   "closed": true,
+   "x": null,
+   "depth": null,
+   "corners": [
+    0,
+    7,
+    11,
+    21,
+    24,
+    33,
+    43
+   ],
+   "points": [
+    [
+     747.8,
+     747.8
+    ],
+    [
+     658.9,
+     785.6
+    ],
+    [
+     563.3,
+     816.7
+    ],
+    [
+     363.3,
+     863.3
+    ],
+    [
+     258.9,
+     885.6
+    ],
+    [
+     141.1,
+     905.6
+    ],
+    [
+     -36.7,
+     932.2
+    ],
+    [
+     -198.9,
+     952.2
+    ],
+    [
+     -347.8,
+     1070.0
+    ],
+    [
+     -492.2,
+     1176.7
+    ],
+    [
+     -658.9,
+     1290.0
+    ],
+    [
+     -841.1,
+     1407.8
+    ],
+    [
+     -1003.3,
+     1445.6
+    ],
+    [
+     -1147.8,
+     1465.6
+    ],
+    [
+     -1370.0,
+     1483.3
+    ],
+    [
+     -1614.4,
+     1490.0
+    ],
+    [
+     -1858.9,
+     1487.8
+    ],
+    [
+     -2125.6,
+     1478.9
+    ],
+    [
+     -2347.8,
+     1463.3
+    ],
+    [
+     -2570.0,
+     1438.9
+    ],
+    [
+     -2725.6,
+     1414.4
+    ],
+    [
+     -2872.2,
+     1387.8
+    ],
+    [
+     -2974.4,
+     1267.8
+    ],
+    [
+     -3065.6,
+     1134.4
+    ],
+    [
+     -3150.0,
+     1001.1
+    ],
+    [
+     -3192.2,
+     954.4
+    ],
+    [
+     -3230.0,
+     881.1
+    ],
+    [
+     -3258.9,
+     790.0
+    ],
+    [
+     -3281.1,
+     667.8
+    ],
+    [
+     -3290.0,
+     556.7
+    ],
+    [
+     -3287.8,
+     445.6
+    ],
+    [
+     -3272.2,
+     345.6
+    ],
+    [
+     -3245.6,
+     278.9
+    ],
+    [
+     -3212.2,
+     232.2
+    ],
+    [
+     -2930.0,
+     194.4
+    ],
+    [
+     -2681.1,
+     193.1
+    ],
+    [
+     -2276.7,
+     190.0
+    ],
+    [
+     -1792.2,
+     187.8
+    ],
+    [
+     -1258.9,
+     185.6
+    ],
+    [
+     -770.0,
+     182.2
+    ],
+    [
+     -281.1,
+     178.9
+    ],
+    [
+     1.1,
+     175.6
+    ],
+    [
+     418.9,
+     174.4
+    ],
+    [
+     705.6,
+     192.2
+    ],
+    [
+     747.8,
+     223.3
+    ],
+    [
+     785.6,
+     278.9
+    ],
+    [
+     814.4,
+     367.8
+    ],
+    [
+     830.0,
+     485.6
+    ],
+    [
+     821.1,
+     601.1
+    ],
+    [
+     794.4,
+     690.0
+    ]
+   ]
+  },
+  "plan-silhouette": {
+   "accuracy_mm": 5.0,
+   "width_basis": null,
+   "height_basis": null,
+   "source": "invented",
+   "basis": "traced",
+   "reason": null,
+   "view": "plan",
+   "use": "silhouette",
+   "drawing": null,
+   "closed": false,
+   "x": null,
+   "depth": null,
+   "corners": [],
+   "points": [
+    [
+     830.0,
+     0.0
+    ],
+    [
+     827.8,
+     156.7
+    ],
+    [
+     823.3,
+     267.8
+    ],
+    [
+     812.2,
+     356.7
+    ],
+    [
+     796.7,
+     452.2
+    ],
+    [
+     774.4,
+     523.3
+    ],
+    [
+     745.6,
+     583.3
+    ],
+    [
+     696.7,
+     652.2
+    ],
+    [
+     641.1,
+     712.2
+    ],
+    [
+     570.0,
+     763.3
+    ],
+    [
+     474.4,
+     801.1
+    ],
+    [
+     363.3,
+     832.2
+    ],
+    [
+     163.3,
+     858.9
+    ],
+    [
+     -58.9,
+     871.1
+    ],
+    [
+     -458.9,
+     877.8
+    ],
+    [
+     -903.3,
+     879.6
+    ],
+    [
+     -1347.8,
+     880.0
+    ],
+    [
+     -1792.2,
+     879.3
+    ],
+    [
+     -2236.7,
+     876.0
+    ],
+    [
+     -2636.7,
+     866.7
+    ],
+    [
+     -2903.3,
+     843.3
+    ],
+    [
+     -3036.7,
+     810.0
+    ],
+    [
+     -3121.1,
+     772.2
+    ],
+    [
+     -3158.9,
+     741.1
+    ],
+    [
+     -3198.9,
+     690.0
+    ],
+    [
+     -3236.7,
+     601.1
+    ],
+    [
+     -3258.9,
+     512.2
+    ],
+    [
+     -3276.7,
+     401.1
+    ],
+    [
+     -3283.3,
+     267.8
+    ],
+    [
+     -3287.8,
+     134.4
+    ],
+    [
+     -3290.0,
+     0.0
+    ]
+   ]
+  },
+  "front-silhouette": {
+   "accuracy_mm": 5.0,
+   "width_basis": null,
+   "height_basis": null,
+   "source": "invented",
+   "basis": "traced",
+   "reason": null,
+   "view": "front",
+   "use": "silhouette",
+   "drawing": null,
+   "closed": false,
+   "x": null,
+   "depth": null,
+   "corners": [],
+   "points": [
+    [
+     794.4,
+     174.4
+    ],
+    [
+     827.8,
+     256.7
+    ],
+    [
+     850.0,
+     350.0
+    ],
+    [
+     867.8,
+     478.9
+    ],
+    [
+     876.7,
+     601.1
+    ],
+    [
+     880.0,
+     690.0
+    ],
+    [
+     876.7,
+     801.1
+    ],
+    [
+     867.8,
+     890.0
+    ],
+    [
+     856.7,
+     943.3
+    ],
+    [
+     827.8,
+     1012.2
+    ],
+    [
+     772.2,
+     1145.6
+    ],
+    [
+     721.1,
+     1250.0
+    ],
+    [
+     665.6,
+     1343.3
+    ],
+    [
+     625.6,
+     1401.1
+    ],
+    [
+     563.3,
+     1436.7
+    ],
+    [
+     498.9,
+     1454.4
+    ],
+    [
+     376.7,
+     1472.2
+    ],
+    [
+     221.1,
+     1484.4
+    ],
+    [
+     0.0,
+     1490.0
+    ]
+   ]
+  },
+  "rear-silhouette": {
+   "accuracy_mm": 5.0,
+   "width_basis": null,
+   "height_basis": null,
+   "source": "invented",
+   "basis": "traced",
+   "reason": null,
+   "view": "rear",
+   "use": "silhouette",
+   "drawing": null,
+   "closed": false,
+   "x": null,
+   "depth": null,
+   "corners": [],
+   "points": [
+    [
+     794.4,
+     174.4
+    ],
+    [
+     827.8,
+     256.7
+    ],
+    [
+     850.0,
+     350.0
+    ],
+    [
+     867.8,
+     478.9
+    ],
+    [
+     876.7,
+     601.1
+    ],
+    [
+     880.0,
+     690.0
+    ],
+    [
+     876.7,
+     801.1
+    ],
+    [
+     867.8,
+     890.0
+    ],
+    [
+     856.7,
+     943.3
+    ],
+    [
+     827.8,
+     1012.2
+    ],
+    [
+     772.2,
+     1145.6
+    ],
+    [
+     721.1,
+     1250.0
+    ],
+    [
+     665.6,
+     1343.3
+    ],
+    [
+     625.6,
+     1401.1
+    ],
+    [
+     563.3,
+     1436.7
+    ],
+    [
+     498.9,
+     1454.4
+    ],
+    [
+     376.7,
+     1472.2
+    ],
+    [
+     221.1,
+     1484.4
+    ],
+    [
+     0.0,
+     1490.0
+    ]
+   ]
+  },
+  "section-cabin": {
+   "accuracy_mm": 5.0,
+   "width_basis": null,
+   "height_basis": null,
+   "source": "invented",
+   "basis": "traced",
+   "reason": null,
+   "view": "front",
+   "use": "section",
+   "drawing": null,
+   "closed": false,
+   "x": -1610.0,
+   "depth": null,
+   "corners": [],
+   "points": [
+    [
+     794.4,
+     174.4
+    ],
+    [
+     827.8,
+     256.7
+    ],
+    [
+     850.0,
+     350.0
+    ],
+    [
+     867.8,
+     478.9
+    ],
+    [
+     876.7,
+     601.1
+    ],
+    [
+     880.0,
+     690.0
+    ],
+    [
+     876.7,
+     801.1
+    ],
+    [
+     867.8,
+     890.0
+    ],
+    [
+     856.7,
+     943.3
+    ],
+    [
+     827.8,
+     1012.2
+    ],
+    [
+     772.2,
+     1145.6
+    ],
+    [
+     721.1,
+     1250.0
+    ],
+    [
+     665.6,
+     1343.3
+    ],
+    [
+     625.6,
+     1401.1
+    ],
+    [
+     563.3,
+     1436.7
+    ],
+    [
+     498.9,
+     1454.4
+    ],
+    [
+     376.7,
+     1472.2
+    ],
+    [
+     221.1,
+     1484.4
+    ],
+    [
+     0.0,
+     1490.0
+    ]
+   ]
+  },
+  "section-hood": {
+   "accuracy_mm": 5.0,
+   "width_basis": null,
+   "height_basis": null,
+   "source": "invented",
+   "basis": "traced",
+   "reason": null,
+   "view": "front",
+   "use": "section",
+   "drawing": null,
+   "closed": false,
+   "x": 160.0,
+   "depth": null,
+   "corners": [],
+   "points": [
+    [
+     783.3,
+     174.4
+    ],
+    [
+     821.1,
+     256.7
+    ],
+    [
+     843.3,
+     345.6
+    ],
+    [
+     856.7,
+     467.8
+    ],
+    [
+     861.1,
+     534.4
+    ],
+    [
+     856.7,
+     614.4
+    ],
+    [
+     838.9,
+     712.2
+    ],
+    [
+     816.7,
+     761.1
+    ],
+    [
+     761.1,
+     805.6
+    ],
+    [
+     621.1,
+     850.0
+    ],
+    [
+     476.7,
+     870.0
+    ],
+    [
+     265.6,
+     886.7
+    ],
+    [
+     0.0,
+     893.3
+    ]
+   ]
+  },
+  "window-front-door": {
+   "accuracy_mm": 5.0,
+   "width_basis": null,
+   "height_basis": null,
+   "source": "invented",
+   "basis": "traced",
+   "reason": null,
+   "view": "side",
+   "use": "opening",
+   "drawing": null,
+   "closed": true,
+   "x": null,
+   "depth": null,
+   "corners": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "points": [
+    [
+     -545.6,
+     992.2
+    ],
+    [
+     -812.2,
+     1318.9
+    ],
+    [
+     -1221.1,
+     1385.6
+    ],
+    [
+     -1245.6,
+     992.2
+    ]
+   ]
+  },
+  "window-rear-door": {
+   "accuracy_mm": 5.0,
+   "width_basis": null,
+   "height_basis": null,
+   "source": "invented",
+   "basis": "traced",
+   "reason": null,
+   "view": "side",
+   "use": "opening",
+   "drawing": null,
+   "closed": true,
+   "x": null,
+   "depth": null,
+   "corners": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "points": [
+    [
+     -1325.6,
+     1385.6
+    ],
+    [
+     -2036.7,
+     1374.4
+    ],
+    [
+     -2341.1,
+     1290.0
+    ],
+    [
+     -2418.9,
+     992.2
+    ],
+    [
+     -1345.6,
+     992.2
+    ]
+   ]
+  },
+  "windscreen": {
+   "accuracy_mm": 5.0,
+   "width_basis": null,
+   "height_basis": null,
+   "source": "invented",
+   "basis": "traced",
+   "reason": null,
+   "view": "front",
+   "use": "opening",
+   "drawing": null,
+   "closed": true,
+   "x": null,
+   "depth": null,
+   "corners": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "points": [
+    [
+     -515.6,
+     1367.8
+    ],
+    [
+     515.6,
+     1367.8
+    ],
+    [
+     658.9,
+     1001.1
+    ],
+    [
+     -658.9,
+     1001.1
+    ]
+   ]
+  },
+  "rear-window": {
+   "accuracy_mm": 5.0,
+   "width_basis": null,
+   "height_basis": null,
+   "source": "invented",
+   "basis": "traced",
+   "reason": null,
+   "view": "rear",
+   "use": "opening",
+   "drawing": null,
+   "closed": true,
+   "x": null,
+   "depth": null,
+   "corners": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "points": [
+    [
+     -531.1,
+     1341.1
+    ],
+    [
+     531.1,
+     1341.1
+    ],
+    [
+     608.9,
+     1032.2
+    ],
+    [
+     -608.9,
+     1032.2
+    ]
+   ]
+  },
+  "front-door": {
+   "accuracy_mm": 5.0,
+   "width_basis": null,
+   "height_basis": null,
+   "source": "invented",
+   "basis": "traced",
+   "reason": null,
+   "view": "side",
+   "use": "panel",
+   "drawing": null,
+   "closed": true,
+   "x": null,
+   "depth": null,
+   "corners": [
+    0,
+    1,
+    2,
+    7,
+    8
+   ],
+   "panel": "front_door",
+   "points": [
+    [
+     -417.8,
+     932.2
+    ],
+    [
+     -821.1,
+     1332.2
+    ],
+    [
+     -1271.1,
+     1397.8
+    ],
+    [
+     -1281.1,
+     1245.6
+    ],
+    [
+     -1292.2,
+     1090.0
+    ],
+    [
+     -1296.7,
+     992.2
+    ],
+    [
+     -1296.7,
+     756.7
+    ],
+    [
+     -1296.7,
+     292.2
+    ],
+    [
+     -411.1,
+     300.0
+    ],
+    [
+     -396.7,
+     445.6
+    ],
+    [
+     -388.9,
+     556.7
+    ],
+    [
+     -390.0,
+     690.0
+    ],
+    [
+     -394.4,
+     801.1
+    ]
+   ]
+  },
+  "rear-door": {
+   "accuracy_mm": 5.0,
+   "width_basis": null,
+   "height_basis": null,
+   "source": "invented",
+   "basis": "traced",
+   "reason": null,
+   "view": "side",
+   "use": "panel",
+   "drawing": null,
+   "closed": true,
+   "x": null,
+   "depth": null,
+   "corners": [
+    0,
+    1,
+    2,
+    3,
+    6,
+    9,
+    10
+   ],
+   "panel": "rear_door",
+   "points": [
+    [
+     -1271.1,
+     1397.8
+    ],
+    [
+     -2058.9,
+     1384.4
+    ],
+    [
+     -2381.1,
+     1301.1
+    ],
+    [
+     -2474.4,
+     992.2
+    ],
+    [
+     -2445.6,
+     878.9
+    ],
+    [
+     -2392.2,
+     778.9
+    ],
+    [
+     -2263.3,
+     636.7
+    ],
+    [
+     -2198.9,
+     512.2
+    ],
+    [
+     -2170.0,
+     401.1
+    ],
+    [
+     -2160.0,
+     292.2
+    ],
+    [
+     -1296.7,
+     292.2
+    ],
+    [
+     -1296.7,
+     756.7
+    ],
+    [
+     -1296.7,
+     992.2
+    ],
+    [
+     -1292.2,
+     1090.0
+    ],
+    [
+     -1281.1,
+     1245.6
+    ]
+   ]
+  },
+  "hood": {
+   "accuracy_mm": 5.0,
+   "width_basis": null,
+   "height_basis": null,
+   "source": "invented",
+   "basis": "traced",
+   "reason": null,
+   "view": "plan",
+   "use": "panel",
+   "drawing": null,
+   "closed": true,
+   "x": null,
+   "depth": null,
+   "corners": [
+    0,
+    7,
+    12,
+    17
+   ],
+   "panel": "hood",
+   "points": [
+    [
+     752.2,
+     0.0
+    ],
+    [
+     755.6,
+     90.0
+    ],
+    [
+     754.4,
+     190.0
+    ],
+    [
+     743.3,
+     290.0
+    ],
+    [
+     718.9,
+     396.7
+    ],
+    [
+     687.8,
+     481.1
+    ],
+    [
+     645.6,
+     572.2
+    ],
+    [
+     600.0,
+     640.0
+    ],
+    [
+     507.8,
+     674.4
+    ],
+    [
+     285.6,
+     727.8
+    ],
+    [
+     96.7,
+     750.0
+    ],
+    [
+     -58.9,
+     755.6
+    ],
+    [
+     -281.1,
+     747.8
+    ],
+    [
+     -261.1,
+     645.6
+    ],
+    [
+     -243.3,
+     530.0
+    ],
+    [
+     -225.6,
+     356.7
+    ],
+    [
+     -212.2,
+     156.7
+    ],
+    [
+     -211.1,
+     0.0
+    ]
+   ]
+  },
+  "tailgate": {
+   "accuracy_mm": 5.0,
+   "width_basis": null,
+   "height_basis": null,
+   "source": "invented",
+   "basis": "traced",
+   "reason": null,
+   "view": "rear",
+   "use": "panel",
+   "drawing": null,
+   "closed": true,
+   "x": null,
+   "depth": null,
+   "corners": [
+    0,
+    1,
+    2,
+    3,
+    4
+   ],
+   "panel": "trunk",
+   "points": [
+    [
+     0.0,
+     1398.9
+    ],
+    [
+     573.3,
+     1370.0
+    ],
+    [
+     713.3,
+     981.1
+    ],
+    [
+     688.9,
+     561.1
+    ],
+    [
+     0.0,
+     561.1
+    ]
+   ]
+  }
+ },
+ "conflicts": [],
+ "not_imported": []
+}
