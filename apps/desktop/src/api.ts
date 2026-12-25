@@ -3,6 +3,9 @@
 import { specVersion } from './model';
 import { invoke, isTauri } from '@tauri-apps/api/core';
 import type {
+  ActivateRule,
+  ConfirmRule,
+  AddedConcern,
   AcceptDeviation,
   ActivityList,
   Assembly,
@@ -45,6 +48,7 @@ import type {
   Settings,
   Snapshot,
   Storage,
+  VehicleConcerns,
   VehicleSpec,
 } from './contracts.gen';
 
@@ -275,9 +279,9 @@ export const api = {
   buildRules: () => request<BuildRules>('GET', '/v1/build-rules'),
   addRule: (rule: ProposeRule) => request<Rule>('POST', '/v1/build-rules', rule),
   changeRule: (id: string, rule: ChangeRule) => request<Rule>('PUT', `/v1/build-rules/${id}`, rule),
-  /** version is the one that the person has read. */
-  settleRule: (id: string, how: 'confirm' | 'withdraw', version: number, key: string) =>
-    request<Rule>('POST', `/v1/build-rules/${id}/${how}`, { expected_version: version, idempotency_key: key }),
+  /** All of it is what the person has read: the version, the rule that it switches off, and the vehicle that it is for. */
+  confirmRule: (id: string, seen: ActivateRule) => request<Rule>('POST', `/v1/build-rules/${id}/confirm`, seen),
+  withdrawRule: (id: string, seen: ConfirmRule) => request<Rule>('POST', `/v1/build-rules/${id}/withdraw`, seen),
   /** What a build-rules-check job found, rule by rule, and the places of one rule. */
   rulesReport: (jobId: string) => request<BuildRulesReport>('GET', `/v1/jobs/${jobId}/build-rules`),
   ruleFindings: (jobId: string, rule: string, limit: number) =>
@@ -286,6 +290,10 @@ export const api = {
   acceptDeviation: (id: string, change: AcceptDeviation) => request<Deviation>('POST', `/v1/projects/${id}/deviations`, change),
   settleDeviation: (id: string, deviation: string, change: SettleDeviation) =>
     request<Deviation>('POST', `/v1/projects/${id}/deviations/${deviation}/settle`, change),
+  /** The quality concerns of a build. Those that an AI client added stand in a list of their own. */
+  concerns: (jobId: string) => request<Full<VehicleConcerns>>('GET', `/v1/jobs/${jobId}/concerns`),
+  closeConcern: (jobId: string, concern: string, change: { expected_version: number; idempotency_key: string; reason: string | null }) =>
+    request<Full<AddedConcern>>('POST', `/v1/jobs/${jobId}/added-concerns/${concern}/close`, change),
   cancelJob: (jobId: string) => request<JobData>('POST', `/v1/jobs/${jobId}/cancel`),
   submit: (command: Command) =>
     request<{ new_revision: CommandResult['new_revision'] }>('POST', `/v1/projects/${command.project_id}/commands`, command),

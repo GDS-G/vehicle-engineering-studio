@@ -235,6 +235,9 @@ test('a report in the form of the generator is read part by part', async ({ page
       left_out: [{ sentence: tunnel, part: 'frame', field: null }],
       assumptions: [{ sentence: 'Roof width 1300 mm', part: 'frame' }, { sentence: 'Roof width 1300 mm', part: 'body' }],
       shortened: { assumptions: 12, checks: 418 },
+      rules_used: [{ rule_id: 'S1', version: 1 }, { rule_id: 'L1', version: 2 }],
+      rules_not_followed: [{ rule_id: 'B8', version: 1, reason: 'It makes no ribs yet' }],
+      rules_unreadable: ['L7'],
     },
   });
   const rows = panel.getByRole('table', { name: 'Built parts' }).getByRole('row');
@@ -244,10 +247,63 @@ test('a report in the form of the generator is read part by part', async ({ page
   const assumed = panel.getByRole('region', { name: 'Assumed' });
   await expect(assumed.getByRole('listitem')).toHaveText(['frame, body: Roof width 1300 mm']);
   await expect(assumed).toContainText('12 more in the full report, which is among the files.');
+  await expect(panel).toContainText('This build followed the rules S1, L1.');
+  await expect(panel.getByRole('region', { name: 'Rules that this build did not follow' }).getByRole('listitem')).toHaveText(['B8: It makes no ribs yet']);
+  await expect(panel).toContainText('1 build rule was damaged, so this build did not get it.');
 });
 
 const near = (canvas: ReturnType<Page['locator']>, x: number, y: number) =>
   canvas.evaluate((c: HTMLCanvasElement, [px, py]) => [...c.getContext('2d')!.getImageData(px * c.width, py * c.height, 1, 1).data.slice(0, 3)], [x, y]);
+
+test('what an AI noted stands apart, and only a person closes it', async ({ page }) => {
+  const service = await fake(page);
+  const note = (id: string, title: string) => ({
+    ...{ job_id: 'j', by: 'ai', added_at: '2026-01-01T00:00:00+00:00', version: 1, state: 'open', closed_at: null, reason: null },
+    concern: { id, code: 'from_ai_client', kind: 'design', title, part: 'body', unclear: 'It looks thin.', box_mm: [2000, -800, 200, 2400, 800, 400], view: 'side' },
+  });
+  const added = [note('a1', 'Thin pillar'), note('a2', 'Sharp corner')];
+  const closed: Record<string, unknown>[] = [];
+  await page.route('**/concerns', (r) => r.fulfill({ json: { job_id: 'j', status: 'succeeded', revision: 0, concerns: [], not_listed: 0, added, added_unreadable: 1 } }));
+  await page.route('**/added-concerns/*/close', (r) => {
+    const body = JSON.parse(r.request().postData()!);
+    closed.push(body);
+    if (closed.length === 1) return r.abort(); // The first answer gets lost.
+    Object.assign(added.find((a) => r.request().url().includes(a.concern.id))!, { state: 'closed', version: 2, closed_at: '2026-01-02T00:00:00+00:00', reason: body.reason });
+    return r.fulfill({ json: added[0] });
+  });
+  const panel = await open(page, 'Notes of an AI');
+  await panel.getByRole('button', { name: 'Build revision 0' }).click();
+  await expect(panel).toContainText('Building');
+  service.finish({ report: { ...REPORT, concerns: [{ id: '1', kind: 'design', title: 'Found by the studio' }] } });
+  const own = panel.getByRole('region', { name: 'Design notes' });
+  const ai = panel.getByRole('region', { name: 'Noted by an AI' });
+  await expect(own.getByRole('listitem')).toHaveCount(1);
+  await expect(own).not.toContainText('Thin pillar');
+  await expect(ai.getByRole('heading')).toHaveText('Noted by an AI (2)');
+  await expect(ai).toContainText('The studio did not check them.');
+  await expect(ai).toContainText('1 more cannot be read.');
+  await expect(ai.getByRole('listitem').first()).toContainText('From an AI, ');
+
+  await panel.getByRole('button', { name: 'Show in view' }).click();
+  await ai.getByRole('button', { name: 'Show the place of: Thin pillar' }).click();
+  await expect(ai.getByRole('button', { name: /^Remove the mark/ })).toHaveCount(1);
+  await expect(own.getByRole('button', { name: /^Remove the mark/ })).toHaveCount(0);
+
+  await ai.getByRole('button', { name: 'Close the note: Thin pillar' }).click();
+  expect(closed).toHaveLength(0); // Not before the second step.
+  await ai.getByLabel(/^Why/).fill('It is a sketch');
+  await ai.getByRole('button', { name: 'Close it' }).click();
+  await expect(ai.getByRole('alert')).toContainText('No answer arrived.');
+  await ai.getByRole('button', { name: 'Close it' }).click();
+  await expect(ai.getByRole('heading')).toHaveText('Noted by an AI (1)');
+  expect(closed[0]).toMatchObject({ expected_version: 1, reason: 'It is a sketch' });
+  expect(closed[1]).toEqual(closed[0]);
+  await ai.getByText('Closed (1)').click();
+  await expect(ai).toContainText('Thin pillar. It is a sketch. Closed ');
+  // A note that arrives later appears by itself.
+  added.push(note('a3', 'Late note'));
+  await expect(ai).toContainText('Late note', { timeout: 8000 });
+});
 
 test('a concern shows the same place in the drawing and in the model', async ({ page }) => {
   const words = { unclear: 'The edge is blurred.', assumed: 'A flat floor.', settle: 'A sharper drawing.' };

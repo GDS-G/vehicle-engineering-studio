@@ -92,6 +92,8 @@ input::placeholder { color: #6a7579; }
 .rules li > b { font-variant-numeric: tabular-nums; }
 .rules li > div:not(.notice) { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .rules li > form { grid-column: 2 / -1; }
+.rules .replaces { margin: 4px 0; padding: 4px 8px; background: var(--alert-wash); }
+.rules .consequence { grid-column: 2 / -1; margin: 0; }
 .rules .proposed { padding-left: 8px; border-left: 3px solid var(--select); }
 .rules h3 { margin: 18px 0 6px; }
 .browser .rules form { display: grid; gap: 8px; max-width: 620px; margin: 10px 0; }
@@ -317,7 +319,12 @@ dt, dd { overflow-wrap: anywhere; }
 .concerns dl { display: block; margin: 4px 0; }
 .concerns dt { color: var(--muted); }
 .concerns dd { margin: 0 0 4px; }
-.concerns .link + .link { margin-left: 12px; }
+.concerns .link + .link, .concerns .link + .muted { margin-left: 12px; }
+.from-ai { padding-left: 8px; border-left: 3px solid var(--select); }
+.concerns form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin-top: 6px; }
+.concerns form label { flex: 1; min-width: 220px; }
+.concerns form input { display: block; width: 100%; padding: 4px 8px; }
+.concerns form p { width: 100%; }
 .pictures { display: flex; gap: 8px; }
 .pictures figure { width: 240px; margin: 0; }
 .pictures canvas, .pictures p { display: grid; place-items: center; box-sizing: border-box; width: 240px; height: 160px; border: 1px solid var(--line); }

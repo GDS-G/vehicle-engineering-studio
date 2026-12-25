@@ -1,9 +1,9 @@
 // What a finished build does about each build rule. It reports, and never rejects a design.
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { api, jobBody, type ApiError, type JobData } from './api';
+import { api, jobBody, type ApiError, type Full, type JobData } from './api';
 import { useRest } from './BuildRules';
 import type { Compare } from './BuildPanel';
-import type { AcceptDeviation, BuildRulesReport, Deviation, NumberedFinding, RuleFinding, RuleSummary } from './contracts.gen';
+import type { AcceptDeviation, BuildRulesReport, Deviation, NumberedFinding, OpenPlace, Places as Found, RuleFinding, RuleSummary } from './contracts.gen';
 import type { Shapes } from './exported';
 import { number, vector } from './model';
 import { progressOf } from './useBuild';
@@ -19,6 +19,25 @@ const MARKS = 1_000_000; // Above the numbers that the quality concerns use for 
 const active = (job: JobData) => job.status === 'queued' || job.status === 'running';
 const UNIT = { mm: ' mm', mm3: ' mm³', degrees: '°', percent: ' %' } as const;
 const size = (value: number, unit: RuleFinding['unit']) => `${number(value, 2)}${unit ? UNIT[unit] : ''}`;
+
+type Places = Full<Found>;
+/** The planned places of a rule, by how far they were measured. null: the rule is not about places, or the report is older. */
+const seenOf = (rule: RuleSummary) => (rule.places as Places | null | undefined) ?? null;
+const openIn = (places: Places) => places.partly.length + places.not_measured.length;
+/** Some of its places were measured, but not all. Nobody may read that as met. */
+const isPartly = (rule: RuleSummary) => {
+  const places = seenOf(rule);
+  return rule.status === 'not_checked' && places !== null && places.measured.length + places.partly.length > 0;
+};
+/** What the reasons of a rule are about. Those of a broken rule can say what is wrong or what was not checked. */
+const headOf = (rule: RuleSummary) => {
+  if (rule.status === 'not_met') return `Not met: ${rule.not_met}${rule.not_checked ? `. Not checked: ${rule.not_checked}` : ''}`;
+  return isPartly(rule) ? 'Not all checked' : 'Not checked';
+};
+export function placesInWords({ measured, partly, not_measured }: Places): string {
+  const rest = [partly.length && `${partly.length} only partly`, not_measured.length && `${not_measured.length} not`].filter(Boolean);
+  return [`${measured.length} ${measured.length === 1 ? 'place' : 'places'} measured`, ...rest].join(', ');
+}
 
 /** How large a deviation is, in one sentence. */
 export function sizeOf({ value, limit, unit, worse }: RuleFinding): string {
@@ -152,19 +171,65 @@ function Report({ job, projectId, shapes, compare }: { job: JobData; projectId: 
     r.status === 'not_met' && r.accepted === r.not_met && r.not_checked === 0 && (counted[r.rule_id] ?? []).every(holds);
   const groups: [string, RuleSummary[]][] = [
     ['Not met', report.rules.filter((r) => r.status === 'not_met' && !settled(r))],
-    ['Not checked', report.rules.filter((r) => r.status === 'not_checked')],
+    ['Only partly checked', report.rules.filter(isPartly)],
+    ['Not checked', report.rules.filter((r) => r.status === 'not_checked' && !isPartly(r))],
     ['Not met, but accepted', report.rules.filter(settled)],
     ['Met', report.rules.filter((r) => r.status === 'met')],
   ];
   const waiting = deviations.filter((d) => d.state === 'proposed');
+  const { places, open_places: open, missing, parts } = report as Full<BuildRulesReport>;
+  /** The first part is the one that the place is about. People know it by its role, such as front door. */
+  const about = (place: OpenPlace) => {
+    const name = place.parts?.[0];
+    return name && ([...parts, ...missing].find((each) => each.name === name)?.role ?? name);
+  };
+  const planned = places ? places.measured.length + openIn(places) : 0;
   const lost = [...new Set([...report.unreadable, ...unreadable])];
   return (
     <>
+      {places && openIn(places) > 0 && (
+        <p className="warn">
+          Not all places were measured: {openIn(places)} of {planned} {openIn(places) === 1 ? 'is' : 'are'} open.
+        </p>
+      )}
+      {!places && <p className="hint">This report does not say how many places were measured.</p>}
       <p>
         {groups.filter(([, some]) => some.length).map(([name, some]) => `${name}: ${some.length}`).join('. ')}. A rule that is not met does not stop
         anything. You decide what to do about it.
       </p>
       {error && <p className="form-error" role="alert">{error}</p>}
+      {missing.length > 0 && (
+        <section aria-label="Parts that were not built" className="build-more">
+          <h5>Parts that were not built ({missing.length})</h5>
+          <ul className="findings">
+            {missing.map((part) => (
+              <li key={part.name}>
+                <span>
+                  <b>{whereOf({ parts: [part.role] })}.</b> {part.reason.replace(/\.?$/, '.')}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {open.length > 0 && (
+        <section aria-label="Places still to measure" className="build-more">
+          <details>
+            <summary>Places still to measure ({open.length})</summary>
+            <ul className="findings">
+              {open.map((place) => (
+                <li key={place.name}>
+                  <span>
+                    <b>{whereOf({ place: about(place) || place.name })}.</b>{' '}
+                    {places?.partly.includes(place.name) ? 'Only partly measured' : 'Not measured'}. {reasonOf(place.reason)}
+                    {about(place) && <span className="muted"> {whereOf({ place: place.name })}.</span>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        </section>
+      )}
       {lost.length > 0 && <p className="warn">Cannot be read, and not used: {lost.join(', ')}.</p>}
       {waiting.length > 0 && <Accepted name="An AI proposes to accept" list={waiting} projectId={projectId} resting={resting} reload={load} />}
       {groups.map(
@@ -210,9 +275,10 @@ function RuleLine({ job, rule, projectId, shapes, compare, deviations, first, ma
   const [found, setFound] = useState<{ findings: NumberedFinding[]; more: number } | null>(null);
   const [error, setError] = useState('');
   const [asked, setAsked] = useState<number | null>(null);
-  const why = rule.status === 'not_checked'; // The reason stands below the rule without opening it.
+  const places = seenOf(rule);
+  const { replaces, reasons } = rule as Full<RuleSummary>;
   useEffect(() => {
-    if ((!open && !why) || found || error) return;
+    if (!open || found || error) return;
     let live = true;
     api.ruleFindings(job.job_id, rule.rule_id, LISTED).then(
       ({ findings, not_listed }) => live && setFound({ findings, more: not_listed }),
@@ -221,8 +287,7 @@ function RuleLine({ job, rule, projectId, shapes, compare, deviations, first, ma
     return () => {
       live = false;
     };
-  }, [open, why, found, error, job.job_id, rule.rule_id]);
-  const reasons = why ? [...new Set(found?.findings.flatMap(({ finding }) => (finding.status === 'not_checked' && finding.reason) || []))] : [];
+  }, [open, found, error, job.job_id, rule.rule_id]);
   return (
     <li>
       <details open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
@@ -230,11 +295,12 @@ function RuleLine({ job, rule, projectId, shapes, compare, deviations, first, ma
           {rule.text}{' '}
           <span className="muted">
             {rule.rule_id}
+            {replaces && `, instead of rule ${replaces.rule_id}`}
             {rule.proposed && ', only proposed by an AI'}
             {rule.limits_basis === 'proposed' && ', limits only proposed'}
           </span>
-          {!open && reasons.length > 0 && <span className="why">Not checked. {reasons.map(reasonOf).join(' ')}</span>}
-          {!open && why && error && <span className="why">Not checked. The reason could not be read.</span>}
+          {places && places.measured.length + openIn(places) > 0 && <span className="why">{placesInWords(places)}.</span>}
+          {!open && reasons.length > 0 && <span className="why">{headOf(rule)}. {reasons.map(reasonOf).join(' ')}</span>}
         </summary>
         {error && (
           <p className="form-error" role="alert">

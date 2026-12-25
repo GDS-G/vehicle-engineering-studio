@@ -489,7 +489,8 @@ export function checkInWords(check: { kind?: string }): string {
     if (typeof value === 'boolean') return `${spaced(name)}: ${value ? 'yes' : 'no'}`;
     // Parts by their roles. A list in a list offers a choice, as in "between frame and inner-fender or engine-bay".
     if (Array.isArray(value)) return value.length ? `${spaced(name)} ${value.map((each) => (Array.isArray(each) ? each.join(' or ') : each)).join(' and ')}` : [];
-    if (typeof value !== 'number') return [];
+    if (value === null || value === undefined) return [];
+    if (typeof value !== 'number') return `${spaced(name)} ${typeof value === 'string' ? spaced(value) : JSON.stringify(value)}`;
     if (Object.hasOwn(LIMITS, name)) return `${LIMITS[name][0]} ${number(value, 3)} ${LIMITS[name][1]}`.replace(' °', '°');
     const [ending, unit] = UNITS.find(([end]) => name.endsWith(end)) ?? ['', ''];
     return `${spaced(name.slice(0, name.length - ending.length))} ${number(value, 3)}${unit}`;
