@@ -19,6 +19,7 @@ SLACK = 1.0  # Two places hang together if their heights fit the slopes of both 
 STEP_DOWN = 60.0  # A jump up to here can be the wall of a groove. A deeper one is an opening.
 OPEN_WAYS = 6  # Of nine ways out of a place. Behind a window or a door most are blocked.
 RIDGE_MM = 20.0  # Skin this near the crest of a stated ridge belongs to it.
+SHOWN = 0.2  # A part shows from one side if this share of it is in front of all others.
 SAME_MM = 20.0  # Places this near each other are the same, seen from two sides.
 
 # From where: the two axes of the map, the axis of the heights, and its sign towards the eye.
@@ -129,18 +130,20 @@ def open_ways(blocking, at, out) -> int:
     return free
 
 
-def hollows(skins: dict, others: list, limit: float, reach: float, ridges=()) -> list[Hollow]:
-    """All that are deeper than the limit, the deepest first.
+def hollows(skins: dict, others: list, limit: float, reach: float, ridges=()):
+    """All that are deeper than the limit, the deepest first, and the parts seen from outside.
 
     skins and others are triangles: the parts looked at, and what else can stand before them.
     ridges are the crests of stated ridges as lists of points.
     """
     blocking, found = numpy.concatenate([*skins.values(), *others]), []
-    crests = _dense(ridges)
+    crests, visible = _dense(ridges), set()
     for view, (u, v, w, sign) in VIEWS.items():
         step, maps = STEP, {}
         for part, tris in skins.items():
             maps[part] = heights(tris, view, step)
+        behind = [heights(tris, view, step) for tris in others]
+        visible |= _outermost(maps, behind, step)
         outlines = [_outline(maps.values(), axis, step, reach) for axis in (0, 1)]
         for part, one in maps.items():
             seen = numpy.isfinite(one.height) & (numpy.hypot(*one.slopes) < STEEP)
@@ -185,7 +188,27 @@ def hollows(skins: dict, others: list, limit: float, reach: float, ridges=()) ->
                     at = tuple(map(float, places[i, j]))
                     hollow = Hollow(part, view, float(depth[i, j]), at, way, size)
                     found.append((hollow, places[box][inside]))
-    return _once(found)
+    return _once(found), visible
+
+
+def _outermost(maps: dict, others: list, step: float) -> set[str]:
+    """The parts of which more than a thin gap between others would show is in front."""
+    every = [*maps.values(), *others]
+    axes = [numpy.concatenate([_index(m.axes[i], step) for m in every]) for i in (0, 1)]
+    low = [int(a.min()) for a in axes]
+    top = numpy.full([int(a.max()) - i + 1 for a, i in zip(axes, low, strict=True)], -numpy.inf)
+
+    def spot(one: Map):
+        return numpy.ix_(*(_index(a, step) - i for a, i in zip(one.axes, low, strict=True)))
+
+    for one in every:
+        top[spot(one)] = numpy.maximum(top[spot(one)], one.height)
+    front = set()
+    for name, one in maps.items():
+        there = numpy.isfinite(one.height)
+        if (there & (one.height >= top[spot(one)])).sum() > SHOWN * there.sum():
+            front.add(name)
+    return front
 
 
 def _index(axis, step: float):

@@ -1218,6 +1218,81 @@ def sheet_thickness(parts: Parts, names: list[str], check: dict, places) -> list
     return found
 
 
+HOLLOW = {
+    "skin": ("not_met", "The skin has a hollow here"),
+    "outline": (
+        "not_checked",
+        "The outline of the whole vehicle bends inward here. Compare it with the drawing. If the "
+        "drawing shows it, accept it with the drawing as the reason",
+    ),
+    "steps": (
+        "not_checked",
+        "The skin sinks here between two steps. It can be a groove, a pressed shape or an "
+        "unwanted fold. Look at it",
+    ),
+}
+
+
+def no_hollow(parts: Parts, names: list[str], check: dict, ridges) -> list[dict]:
+    from .hollows import STEP, hollows
+
+    named = [n for n in names if parts.roles[n] in check["skin"]]
+    found, skins, others = unread(parts, named), {}, []
+    for name in names:
+        if parts.roles[name] not in {*check["skin"], *check["inside"]}:
+            reason = f"The rule does not say whether a part of the kind {parts.roles[name]} is "
+            found.append({"status": "not_checked", "parts": [name], "reason": f"{reason}skin"})
+    partly = set()
+    for name, shape in parts.shapes.items():
+        tris = parts.mesh(name) and parts.mesh(name)[1][0]
+        if tris is not None:
+            tris = tris[(tris.max(1) > tris.min(1)).any(1)]
+        whole = tris is not None and len(tris) and area(tris) >= READ * shape.area
+        if not whole:
+            reason = "Not all of its surface could be read"
+            if name not in named:  # What lies behind it may look like outer skin.
+                reason += ", so what it hides may be reported"
+            found.append({"status": "not_checked", "parts": [name], "reason": reason})
+            partly.add(name)
+        if tris is None or not len(tris):
+            continue
+        if name in named:
+            skins[name] = tris
+        else:
+            others.append(tris)
+    if not skins:
+        return found
+    limit, reach = check["deepest_mm"], check["over_mm"]
+    hollow = set()
+    deep, visible = hollows(skins, others, limit, reach, ridges)
+    for one in deep:
+        status, reason = HOLLOW[one.way]
+        long, high = one.size
+        reason += f": {one.depth:.1f} mm deep, about {long:.0f} x {high:.0f} mm, seen from "
+        reason += {"top": "above", "front": "the front", "rear": "the rear"}.get(
+            one.view, f"the {one.view}"
+        )
+        more = {"value": one.depth, "unit": "mm", "limit": limit} if status == "not_met" else {}
+        found.append(
+            {"status": status, "parts": [one.part], "at_mm": one.at, "reason": reason} | more
+        )
+        hollow.add(one.part)
+    reason = f"No hollow deeper than {limit:g} mm under lines of {reach:g} mm, seen from five "
+    reason += f"sides at places {STEP:g} mm apart. A narrower one can be missed"
+    found += [
+        {"status": "met", "parts": [n], "reason": reason, "spacing_mm": STEP}
+        for n in skins
+        if n in visible - hollow - partly
+    ]
+    reason = "Other parts hide most of it from each side, so its skin was not looked at"
+    found += [
+        {"status": "not_checked", "parts": [n], "reason": reason}
+        for n in skins
+        if n not in visible | hollow | partly
+    ]
+    return found
+
+
 CHECKS = {
     "joint_width": joint_width,
     "sheet_thickness": sheet_thickness,
@@ -1228,6 +1303,7 @@ CHECKS = {
     "falls_between": falls_between,
     "ledge_width": ledge_width,
     "valid_solid": valid_solid,
+    "no_hollow": no_hollow,
     "no_shared_volume": no_shared_volume,
     "free_opening": free_opening,
     "no_way_through": no_way_through,
@@ -1243,7 +1319,8 @@ def run(request: dict) -> dict:
             if "share" in asked:
                 found, tally = shared_volumes(parts, names, check, asked["share"])
             else:
-                found = CHECKS[check["kind"]](parts, names, check, asked["places"])
+                places = asked["ridges"] if check["kind"] == "no_hollow" else asked["places"]
+                found = CHECKS[check["kind"]](parts, names, check, places)
         except Exception as error:  # One check that fails must not lose the others.
             print(f"{asked['rule_id']}: stopped, {said(error)}", flush=True)
             reason = f"The check failed: {type(error).__name__}"

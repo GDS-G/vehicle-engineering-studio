@@ -34,7 +34,7 @@ def back(wide=1200):
 
 def look(skin, wide=1200, ridges=()):
     body = numpy.concatenate([skin, back(wide)])
-    return hollows({"body": body}, [], 3.0, 400.0, ridges)
+    return hollows({"body": body}, [], 3.0, 400.0, ridges)[0]
 
 
 def test_a_smooth_skin_has_no_hollow():
@@ -42,7 +42,11 @@ def test_a_smooth_skin_has_no_hollow():
 
 
 def test_a_fold_is_found_with_its_depth_and_place():
-    short = sheet(lambda x, z: bulge(x, z) + (fold(20)(x, z) - bulge(x, z)) * (abs(x - 600) < 300))
+    short = sheet(
+        lambda x, z: (
+            bulge(x, z) + (fold(20)(x, z) - bulge(x, z)) * numpy.exp(-(((x - 600) / 200.0) ** 2))
+        )
+    )
     (found,) = look(short)
     assert (found.part, found.view, found.way) == ("body", "left", "skin")
     assert 12 < found.depth <= 20
@@ -90,5 +94,55 @@ def test_a_window_ends_the_line():
 def test_a_skin_behind_another_does_not_count():
     inner = sheet(lambda x, z: fold(20)(x, z) - 100)
     body = numpy.concatenate([inner, back()])
-    assert hollows({"body": body}, [], 3.0, 400.0)
-    assert hollows({"body": body, "door": sheet(bulge)}, [], 3.0, 400.0) == []
+    assert hollows({"body": body}, [], 3.0, 400.0)[0]
+    doors = [sheet(bulge), sheet(lambda x, z: 0 * x - 500)]
+    found, seen = hollows({"body": body, "door": numpy.concatenate(doors)}, [], 3.0, 400.0)
+    assert found == [] and "door" in seen
+
+
+HOLLOW = {
+    "kind": "no_hollow",
+    "deepest_mm": 3,
+    "over_mm": 400,
+    "skin": ["body"],
+    "inside": ["trim"],
+}
+
+
+def test_the_check_of_whole_parts():
+    from build123d import Box, Pos
+    from test_build_near import parts
+
+    from ves.buildrules.kernel import no_hollow
+
+    smooth = Box(600, 100, 600).solid()
+    made = parts(a=smooth, b=(Pos(2000, 0, 0) * Box(600, 100, 600)).solid(), c=smooth)
+    made.roles = {"a": "body", "b": "wing", "c": "trim"}
+    found = no_hollow(made, ["a", "b", "c"], HOLLOW, [])
+    said = {f["parts"][0]: (f["status"], f["reason"]) for f in found}
+    assert said["a"][0] == "met" and "narrower one can be missed" in said["a"][1]
+    assert said["b"][0] == "not_checked" and "kind wing" in said["b"][1]
+    assert "c" not in said
+
+
+def test_a_part_that_cannot_be_read_is_not_checked():
+    from build123d import Box
+    from test_build_near import parts
+
+    from ves.buildrules.kernel import no_hollow
+
+    made = parts(a=Box(600, 100, 600).solid())
+    made.roles, made.meshes = {"a": "body"}, {"a": None}
+    assert [f["status"] for f in no_hollow(made, ["a"], HOLLOW, [])] == ["not_checked"]
+
+
+def test_a_part_that_nobody_can_see_does_not_pass():
+    from build123d import Box
+    from test_build_near import parts
+
+    from ves.buildrules.kernel import no_hollow
+
+    made = parts(a=Box(300, 100, 300).solid(), c=Box(600, 200, 600).solid())
+    made.roles = {"a": "body", "c": "trim"}
+    (found,) = no_hollow(made, ["a", "c"], HOLLOW, [])
+    assert found["status"] == "not_checked" and "hide most of it" in found["reason"]
