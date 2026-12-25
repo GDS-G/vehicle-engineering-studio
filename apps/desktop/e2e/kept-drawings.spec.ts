@@ -194,7 +194,8 @@ test('a drawing whose file is gone is named, and can be loaded again', async ({ 
   await page.goto(HOME);
   await page.getByRole('button', { name: 'On request' }).click();
   const id = page.url().split('/').pop()!;
-  rmSync(path.join(data(), 'drawings', id), { recursive: true });
+  // The window reads the drawing when the project opens, and Windows deletes no file that is still open.
+  rmSync(path.join(data(), 'drawings', id), { recursive: true, maxRetries: 20, retryDelay: 250 });
   await page.reload();
   const panel = await leftView(page);
   await expect(panel.getByRole('alert')).toContainText('The kept file of mine.png is gone or damaged. Load the drawing again.');

@@ -155,6 +155,7 @@ class LineFault(Contract):
 
     no_wall, no_neighbour and no_skin mean that nothing could be measured at a place, and in_round
     that depth_mm is too small there: a wall is still round. value is then the number of places.
+    uneven_round is how far the round of the edge stands out or back against an even one.
     overlap is in mm3, kink in degrees, corners and inward_bends are the numbers found, and the
     other values are in mm.
     """
@@ -169,6 +170,7 @@ class LineFault(Contract):
         "gap_too_large",
         "not_flush",
         "dent",
+        "uneven_round",
         "kink",
         "corners",
         "inward_bends",
@@ -185,6 +187,11 @@ class LineMeasurement(Contract):
     gap is square to the wall of A. flush is how far the skin of A stands out over the skin of B,
     carried on across the gap; it is negative where A lies lower. dent is the deepest stretch where
     the outline bends the wrong way over less than 300 mm.
+
+    round_mm is the usual radius of the edge, 0 if it is sharp for the most part. round_unread_mm
+    is the length along which the shape of the round could not be read, so that nothing is known
+    about it there. Both are missing in reports from before this was measured, round_mm also if no
+    place was clear.
     """
 
     length_mm: Length
@@ -199,6 +206,8 @@ class LineMeasurement(Contract):
     sharpest_kink: Place | None
     corners: Annotated[int, Field(ge=0)]
     inward_bends: Annotated[int, Field(ge=0)]
+    round_mm: Length | None = None
+    round_unread_mm: Length | None = None
     faults: list[LineFault]
 
 

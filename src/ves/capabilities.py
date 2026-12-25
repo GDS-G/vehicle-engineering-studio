@@ -77,7 +77,6 @@ def capabilities() -> dict:
             "fit_and_motion": "Solid interference, clearance and joint sweeps not implemented",
             "vehicle_generation": "Drafts only, by the job vehicle-build from spec and outlines",
             "source_intake": "A person loads drawings in the window. No provenance gates",
-            "desktop_viewport": "M07 not implemented",
             "blender": "GLB export of the rest pose only. No renders, textures or LODs",
             "job_limits": "No CPU cap on workers. Memory caps on Windows and Linux only",
             "artifact_transfer": "REST downloads the files of a job. Only drawings can be uploaded",

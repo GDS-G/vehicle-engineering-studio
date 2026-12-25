@@ -17,13 +17,15 @@ from pydantic import ValidationError
 
 import ves.generators
 from ves import jobs as module
+from ves import rule_store
 from ves.api import create_app
 from ves.backup import create_backup, restore_backup
+from ves.buildrules.rules import Rule
 from ves.capabilities import capabilities
-from ves.contracts import Command, CreateProject, JobRequest, VehicleConcern
+from ves.contracts import Command, CreateProject, JobRequest, ProposeRule, VehicleConcern
 from ves.jobs import JobRunner, JobService
 from ves.service import DomainError, ProjectService
-from ves.vehicle_job import concerns, slug, vehicle_check
+from ves.vehicle_job import concerns, slug, told, vehicle_check
 
 # The name of the vehicle chooses how the stand-in behaves.
 STAND_IN = """
@@ -443,3 +445,91 @@ def test_a_build_without_concerns_gives_an_empty_list(vehicle):
 def test_a_wrong_concern_is_refused(wrong):
     with pytest.raises(ValidationError):
         VehicleConcern.model_validate(CONCERN | wrong)
+
+
+@pytest.fixture
+def taking_rules(tmp_path, stand_in):
+    """The stand-in as a generator that takes the rules."""
+    file = tmp_path / "stand-in" / "vehicle.py"
+    text = file.read_text(encoding="utf-8")
+    text = text.replace("plan=True):", "plan=True, rules=()):\n    asked(rules)")
+    text = text.replace(
+        "timeout_s, progress):", "timeout_s, progress, rules=()):\n    asked(rules)"
+    )
+    text += """
+def asked(rules):
+    from ves.buildrules.rules import counting
+    rule = counting(rules, "S1", "front-door", None)
+    print(rule.rule_id)
+"""
+    file.write_text(text, encoding="utf-8")
+
+
+def rule_for_doors(store, key="r"):
+    check = {"kind": "seam_width", "gap_mm": 4, "tolerance_mm": 0.5}
+    request = {"text": "4 mm", "check": check, "limits_basis": "decided", "decided_by": "owner"}
+    request |= {"parts": ["front-door"]}
+    return store.propose("person", ProposeRule(**request, idempotency_key=key))
+
+
+def test_the_confirmed_rules_of_the_submission_reach_the_build(vehicle, taking_rules, monkeypatch):
+    monkeypatch.setattr(rule_store, "in_checkout", lambda _: False)
+    rules = rule_store.RuleStore(vehicle.service)
+    vehicle.save()
+    first = vehicle.build(key="first")
+    assert first.status == "succeeded", first.error
+    given = {r["rule_id"]: r["version"] for r in first.report["rules_given"]}
+    assert given["S1"] == 1 and "L1" not in given
+    waiting = vehicle.submit(key="second")
+    rule_for_doors(rules)  # Too late for the build that waits.
+    JobRunner(vehicle.service, poll_s=0.02).run_until_idle()
+    late = vehicle.jobs.get(waiting.job_id).report["rules_given"]
+    assert "L1" not in {r["rule_id"] for r in late}
+    third = vehicle.build(key="third").report
+    assert {"rule_id": "L1", "version": 1} in third["rules_given"]
+    assert third["rules_unreadable"] == []
+
+
+def test_two_rules_that_contradict_stop_the_build_with_a_reason(vehicle, taking_rules):
+    vehicle.save()
+    job = vehicle.submit()
+    with vehicle.service._connect() as db:  # The store refuses this, so it is put in by hand.
+        text = db.execute("SELECT inputs FROM jobs").fetchone()[0]
+        inputs = json.loads(text)
+        own = next(r for r in inputs["frozen"]["rules"] if r["rule_id"] == "S1")
+        own = own | {"replaces": {"rule_id": "S1", "version": 1}, "parts": ["front-door"]}
+        inputs["frozen"]["rules"] += [own | {"rule_id": name} for name in ("L1", "L2")]
+        db.execute("UPDATE jobs SET inputs=?", (json.dumps(inputs),))
+    JobRunner(vehicle.service, poll_s=0.02).run_until_idle()
+    failed = vehicle.jobs.get(job.job_id)
+    assert failed.error.code == "rules_contradict", failed.error.message
+    assert "L1 and L2 both replace S1" in failed.error.message
+
+
+def test_a_generator_without_rules_says_that_it_ignored_them(vehicle, monkeypatch):
+    monkeypatch.setattr(rule_store, "in_checkout", lambda _: False)
+    vehicle.save()
+    report = vehicle.build(key="none").report
+    assert (report["rules_given"], report["rules_used"], report["rules_not_followed"]) == (
+        [],
+        [],
+        [],
+    )
+    store = rule_store.RuleStore(vehicle.service)
+    rule_for_doors(store)
+    request = {"text": "Later", "unchecked": "A person looks", "decided_by": "team"}
+    store.propose("ai", ProposeRule(**request, idempotency_key="only-proposed"))
+    report = vehicle.build(key="one").report
+    assert report["rules_given"] == report["rules_used"] == []
+    (ignored,) = report["rules_not_followed"]
+    assert (ignored["rule_id"], ignored["version"]) == ("L1", 1)
+    assert "takes no rules" in ignored["reason"]
+
+
+def test_a_rule_for_another_vehicle_is_not_listed(vehicle):
+    fields = {"text": "x", "unchecked": "A person looks", "decided_by": "team"}
+    rules = [Rule(**fields, rule_id="L1", vehicle="other"), Rule(**fields, rule_id="L2")]
+    for taken, name in ((True, "rules_given"), (False, "rules_not_followed")):
+        assert [r["rule_id"] for r in told(rules, taken, "own")[name]] == ["L2"]
+    many = [rules[1].model_copy(update={"rule_id": f"L{n}"}) for n in range(1, 104)]
+    assert [told(many, taken, "own")["rules_not_listed"] for taken in (True, False)] == [3, 3]

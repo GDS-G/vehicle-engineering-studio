@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Second rehearsal and second look: the invented hatchback is a full-car test; windows inside a door line count, lines over closed panels are measured there, every failed check names its place, the gap is read along the whole edge, an unread check is no pass. Nothing shared counts only when the second look agrees. Boxes hold the shape. The depth of a door flange counts from the door over it: 20 mm, not 30.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/runbooks/generators.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest -m 'not cad' tests/generators tests/buildrules tests/test_outline.py tests/test_outlines.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "637 passed in two runs before the commits for boxes and flanges; the generator tests are repeated on the final state"
+    },
+    {
+      "command": "pytest -m cad tests/generators, in parts",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "hatchback on the final code; test_fit, test_side_tilt, test_vehicle, test_export and the pillar and lid cars one or two commits earlier; the sedan test failed once on an outdated count, was corrected and is repeated"
+    }
+  ],
+  "risks": [
+    "S1 is not met: sedan front doors 1.65 mm, hatchback hood 2.2, rear doors 2.1, front doors 2.4 to 4.2; the tests hold these values and the square cut follows",
+    "Leaning doors are measured at about 60 places until within_degrees is used",
+    "A tailgate drawn in the rear view is named but not built"
+  ],
+  "next_action": "Review by VES_Foundation_Review; then the active rules, then the square seam cut.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "b74163aa-45a0-4b52-b501-6b9de0518f14",
+  "timestamp_utc": "2026-12-25T08:57:38.889090+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "01dc88a9e84e2c6b649d5eddeb90c5e90ef023b8",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
