@@ -624,10 +624,26 @@
         },
         "RuleEntry": {
           "additionalProperties": false,
+          "description": "projects are those with the vehicle of the rule, or null for a rule for every vehicle.\n\nMore than one can have the same vehicle. None is left if its vehicle was changed.",
           "properties": {
             "local": {
               "title": "Local",
               "type": "boolean"
+            },
+            "projects": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/$defs/RuleProject"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Projects"
             },
             "recorded_at": {
               "anyOf": [
@@ -650,6 +666,28 @@
             "recorded_at"
           ],
           "title": "RuleEntry",
+          "type": "object"
+        },
+        "RuleProject": {
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "maxLength": 160,
+              "minLength": 1,
+              "title": "Name",
+              "type": "string"
+            },
+            "project_id": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "project_id",
+            "name"
+          ],
+          "title": "RuleProject",
           "type": "object"
         },
         "SeamWidth": {
@@ -883,6 +921,28 @@
           "title": "Places",
           "type": "object"
         },
+        "Replaces": {
+          "additionalProperties": false,
+          "description": "The public rule that a rule counts instead of, in the version that the person has read.",
+          "properties": {
+            "rule_id": {
+              "pattern": "^[A-Z][1-9][0-9]{0,3}$",
+              "title": "Rule Id",
+              "type": "string"
+            },
+            "version": {
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "rule_id",
+            "version"
+          ],
+          "title": "Replaces",
+          "type": "object"
+        },
         "RuleSummary": {
           "additionalProperties": false,
           "description": "One rule in a report, with the number of findings of each kind.",
@@ -939,6 +999,17 @@
               },
               "title": "Reasons",
               "type": "array"
+            },
+            "replaces": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Replaces"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             },
             "rule_id": {
               "pattern": "^[A-Z][1-9][0-9]{0,3}$",
@@ -1280,6 +1351,28 @@
           "title": "NoWayThrough",
           "type": "object"
         },
+        "Replaces": {
+          "additionalProperties": false,
+          "description": "The public rule that a rule counts instead of, in the version that the person has read.",
+          "properties": {
+            "rule_id": {
+              "pattern": "^[A-Z][1-9][0-9]{0,3}$",
+              "title": "Rule Id",
+              "type": "string"
+            },
+            "version": {
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "rule_id",
+            "version"
+          ],
+          "title": "Replaces",
+          "type": "object"
+        },
         "SeamWidth": {
           "additionalProperties": false,
           "properties": {
@@ -1351,7 +1444,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "All fields, as they should be afterwards.",
+      "description": "All fields, as they should be afterwards. The vehicle of a rule stays as it is.",
       "properties": {
         "check": {
           "anyOf": [
@@ -1469,6 +1562,17 @@
           "maxItems": 32,
           "title": "Parts",
           "type": "array"
+        },
+        "replaces": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Replaces"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "text": {
           "maxLength": 2000,
@@ -6989,6 +7093,28 @@
           "title": "NoWayThrough",
           "type": "object"
         },
+        "Replaces": {
+          "additionalProperties": false,
+          "description": "The public rule that a rule counts instead of, in the version that the person has read.",
+          "properties": {
+            "rule_id": {
+              "pattern": "^[A-Z][1-9][0-9]{0,3}$",
+              "title": "Rule Id",
+              "type": "string"
+            },
+            "version": {
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "rule_id",
+            "version"
+          ],
+          "title": "Replaces",
+          "type": "object"
+        },
         "SeamWidth": {
           "additionalProperties": false,
           "properties": {
@@ -7060,6 +7186,7 @@
         }
       },
       "additionalProperties": false,
+      "description": "With only_project, the rule is for the vehicle of that project alone.",
       "properties": {
         "check": {
           "anyOf": [
@@ -7163,6 +7290,19 @@
           "default": null,
           "title": "Limits Basis"
         },
+        "only_project": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Only Project"
+        },
         "parts": {
           "items": {
             "maxLength": 96,
@@ -7172,6 +7312,17 @@
           "maxItems": 32,
           "title": "Parts",
           "type": "array"
+        },
+        "replaces": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Replaces"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "text": {
           "maxLength": 2000,
@@ -7860,6 +8011,28 @@
           "title": "Places",
           "type": "object"
         },
+        "Replaces": {
+          "additionalProperties": false,
+          "description": "The public rule that a rule counts instead of, in the version that the person has read.",
+          "properties": {
+            "rule_id": {
+              "pattern": "^[A-Z][1-9][0-9]{0,3}$",
+              "title": "Rule Id",
+              "type": "string"
+            },
+            "version": {
+              "minimum": 1,
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "rule_id",
+            "version"
+          ],
+          "title": "Replaces",
+          "type": "object"
+        },
         "RuleFinding": {
           "additionalProperties": false,
           "description": "Its own name, because the check of an assembly has a Finding too.",
@@ -8123,6 +8296,17 @@
               },
               "title": "Reasons",
               "type": "array"
+            },
+            "replaces": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Replaces"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             },
             "rule_id": {
               "pattern": "^[A-Z][1-9][0-9]{0,3}$",

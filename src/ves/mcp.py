@@ -420,10 +420,14 @@ def create_server(root: Path | None = None) -> FastMCP:
         First read list_build_rules, so that no rule is there twice. Say in one or two sentences
         what must be so on every vehicle, without names of people or private designs. Give a check
         with its limits, or say in unchecked why the studio cannot check it. parts are kinds of
-        part, such as those of a build: front-door, rear-door, hood, body. If it contradicts a
-        rule in same_kind of the answer, tell the person, because both stay. The rule stays
-        proposed until the person confirms it in the studio window; tell them. A rule is for
-        checking a build. It does not change the sizes that a build uses.
+        part, such as those of a build: front-door, rear-door, hood, body. If the person wants
+        another value than a public rule in same_kind of the answer, name that rule and its
+        version in replaces: once confirmed, yours counts instead of it. Without replaces both
+        stay, and a car cannot meet both. only_project makes it a rule for the vehicle of one
+        project. The rule stays proposed until the person confirms it in the studio window; tell
+        them. In the report of a build, rules_used says which rules gave a size, and
+        rules_not_followed which could not, with the reason. Without these lists the build used
+        fixed sizes, and a rule only checks it.
         """
         return proposed(rules.propose("ai", request), rules.rules())
 

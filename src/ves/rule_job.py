@@ -134,6 +134,7 @@ def summary(result: RuleResult) -> RuleSummary:
         rule_id=result.rule_id,
         version=result.version,
         text=result.text,
+        replaces=result.replaces,
         proposed=result.proposed,
         limits_basis=result.limits_basis,
         status=result.status,

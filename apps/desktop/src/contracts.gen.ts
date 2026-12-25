@@ -80,6 +80,7 @@ export interface Contracts {
   RuleEntry: RuleEntry;
   RuleFinding: RuleFinding;
   RuleFindings: RuleFindings;
+  RuleProject: RuleProject;
   RuleSummary: RuleSummary;
   SeamWidth: SeamWidth;
   SetDrawingAccess: SetDrawingAccess;
@@ -328,10 +329,20 @@ export interface BuildRules {
   rules: RuleEntry[];
   unreadable: string[];
 }
+/**
+ * projects are those with the vehicle of the rule, or null for a rule for every vehicle.
+ *
+ * More than one can have the same vehicle. None is left if its vehicle was changed.
+ */
 export interface RuleEntry {
   local: boolean;
+  projects?: RuleProject[] | null;
   recorded_at: string | null;
   rule: Rule;
+}
+export interface RuleProject {
+  name: string;
+  project_id: string;
 }
 /**
  * One version of a rule. A change makes a new version; the old ones are kept.
@@ -504,13 +515,14 @@ export interface RuleSummary {
   places?: Places | null;
   proposed: boolean;
   reasons?: string[];
+  replaces?: Replaces | null;
   rule_id: string;
   status: "met" | "not_met" | "not_checked";
   text: string;
   version: number;
 }
 /**
- * All fields, as they should be afterwards.
+ * All fields, as they should be afterwards. The vehicle of a rule stays as it is.
  */
 export interface ChangeRule {
   check?:
@@ -536,6 +548,7 @@ export interface ChangeRule {
    * @maxItems 32
    */
   parts?: string[];
+  replaces?: Replaces | null;
   text: string;
   unchecked?: string | null;
 }
@@ -1065,6 +1078,9 @@ export interface ProjectSummary {
   project_id: string;
   revision: number;
 }
+/**
+ * With only_project, the rule is for the vehicle of that project alone.
+ */
 export interface ProposeRule {
   check?:
     | (
@@ -1084,10 +1100,12 @@ export interface ProposeRule {
   decided_by: "owner" | "team";
   idempotency_key: string;
   limits_basis?: ("decided" | "proposed") | null;
+  only_project?: string | null;
   /**
    * @maxItems 32
    */
   parts?: string[];
+  replaces?: Replaces | null;
   text: string;
   unchecked?: string | null;
 }

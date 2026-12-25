@@ -80,6 +80,11 @@ the same `idempotency_key` again only for the same request. See ADR 012. Example
 }
 ```
 
+To have another value than a public rule, add `"replaces": {"rule_id": "S1", "version": 1}` with the version
+that you read. Once confirmed, the new rule counts instead of it, for its `parts` or, without them, for all.
+`"only_project": "<project id>"` makes it a rule for the vehicle of that project alone. If the public rule has
+changed or another rule replaces it already, the answer is `stale_version`: read the list again.
+
 ### Check a finished build
 
 A `build-rules-check` job measures the parts of a vehicle build that succeeded. Its only parameter is

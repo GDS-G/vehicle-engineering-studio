@@ -17,7 +17,7 @@ from uuid import UUID
 from pydantic import ValidationError
 
 from ves.buildrules import book as books
-from ves.buildrules.book import Book, Deviation, RuleError
+from ves.buildrules.book import Book, Deviation, RuleError, StaleRule
 from ves.buildrules.report import RuleReport, said
 from ves.buildrules.rules import Rule
 from ves.contracts import (
@@ -29,6 +29,7 @@ from ves.contracts import (
     ProposeRule,
     ReplaceRule,
     RuleEntry,
+    RuleProject,
     SettleDeviation,
 )
 from ves.service import (
@@ -127,13 +128,32 @@ class RuleStore:
         with self.projects._connect() as db:
             kept, times, lost = self._read(db)
         found = books.present(Book(rules=kept[RULE]))
+        projects = self._projects() if any(rule.vehicle for rule in found) else {}
         return BuildRules(
             rules=[
-                RuleEntry(rule=rule, local=rule.local, recorded_at=times.get(rule.rule_id))
+                RuleEntry(
+                    rule=rule,
+                    local=rule.local,
+                    recorded_at=times.get(rule.rule_id),
+                    projects=None if rule.vehicle is None else projects.get(rule.vehicle, []),
+                )
                 for rule in found
             ],
             unreadable=[name for name in lost if not name.startswith(f"{DEVIATION} ")],
         )
+
+    def _projects(self) -> dict[str, list[RuleProject]]:
+        """The readable projects by the ID of their present vehicle."""
+        with self.projects._connect() as db:
+            ids = [UUID(name) for (name,) in db.execute("SELECT id FROM projects ORDER BY id")]
+        found = defaultdict(list)
+        for project_id in ids:
+            with suppress(DomainError, ValidationError):
+                project = self.projects.get_project(project_id)
+                if spec := project.vehicle_spec:
+                    entry = RuleProject(project_id=project_id, name=project.name)
+                    found[str(spec.vehicle_id)].append(entry)
+        return found
 
     def _vehicle(self, project_id: UUID) -> str:
         spec = self.projects.get_project(project_id).vehicle_spec
@@ -174,6 +194,8 @@ class RuleStore:
                     raise DomainError("rule_unreadable", "This entry is damaged", 409) from error
             try:
                 _, entry = change(db, self._book(db))
+            except StaleRule as error:
+                raise DomainError("stale_version", str(error), 409) from error
             except RuleError as error:
                 raise DomainError("rule_refused", str(error), 409) from error
             except ValidationError as error:
@@ -209,7 +231,9 @@ class RuleStore:
 
     def propose(self, by: str, request: ProposeRule) -> Rule:
         """A new rule. One from an AI stays proposed until a person confirms it."""
-        fields = request.model_dump(exclude={"idempotency_key"})
+        fields = request.model_dump(exclude={"idempotency_key", "only_project"})
+        if request.only_project is not None:
+            fields["vehicle"] = self._vehicle(request.only_project)
 
         def change(db, book):
             self._room(book.rules)
@@ -232,6 +256,7 @@ class RuleStore:
 
     def change(self, by: str, rule_id: str, request: ChangeRule) -> Rule:
         fields = request.model_dump(exclude={"idempotency_key", "expected_version"})
+        fields.setdefault("replaces", None)
         return self._on_rule(
             rule_id, request, "change", lambda book: books.change_rule(book, by, rule_id, **fields)
         )

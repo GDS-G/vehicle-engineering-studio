@@ -30,7 +30,7 @@ from ves.assembly import (
 from ves.buildrules.book import Deviation
 from ves.buildrules.report import Finding as MeasuredFinding
 from ves.buildrules.report import OpenPlace, Places, Status
-from ves.buildrules.rules import Check, Decider, Rule, RuleId
+from ves.buildrules.rules import Check, Decider, Replaces, Rule, RuleId
 from ves.buildrules.subject import MissingPart
 from ves.graph import GenerationGraph, GraphNode, GraphStatus, NodeRef
 from ves.outline import Coordinate, Outline, Pixels, View
@@ -589,14 +589,20 @@ class RuleFields(Contract):
     unchecked: Text | None = None
     limits_basis: Literal["decided", "proposed"] | None = None
     decided_by: Decider
+    # The public rule that this one counts instead of, as soon as a person confirms it. Left out
+    # when null, so that a request of an older client is still the same request.
+    replaces: Replaces | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ProposeRule(RuleFields):
+    """With only_project, the rule is for the vehicle of that project alone."""
+
+    only_project: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     idempotency_key: RequestKey
 
 
 class ChangeRule(RuleFields):
-    """All fields, as they should be afterwards."""
+    """All fields, as they should be afterwards. The vehicle of a rule stays as it is."""
 
     expected_version: SeenVersion
     idempotency_key: RequestKey
@@ -611,10 +617,21 @@ class ReplaceRule(ConfirmRule):
     replaced_by: RuleId
 
 
+class RuleProject(Contract):
+    project_id: UUID
+    name: Label
+
+
 class RuleEntry(Contract):
+    """projects are those with the vehicle of the rule, or null for a rule for every vehicle.
+
+    More than one can have the same vehicle. None is left if its vehicle was changed.
+    """
+
     rule: Rule
     local: bool  # A rule of this data folder. The others come with VES and never change here.
     recorded_at: str | None
+    projects: list[RuleProject] | None = None
 
 
 class BuildRules(Contract):
@@ -648,6 +665,7 @@ class RuleSummary(Contract):
     rule_id: RuleId
     version: int
     text: str
+    replaces: Replaces | None = None
     proposed: bool
     limits_basis: Literal["decided", "proposed"] | None
     status: Status
