@@ -89,7 +89,8 @@ test('a build with a failed check is shown part by part, and never as passed', a
   service.finish({ status: 'running', progress: { done: 1, total: 4, step: 'Building the body' }, checks: undefined, report: null, artifacts: [] });
   await expect(panel).toContainText('Building the body, 1 of 4 steps done');
   service.finish();
-  await expect(panel).toContainText('Built, 1 check failed, 1 part was not built.');
+  await expect(panel).toContainText('Not complete, 1 check failed, 1 part was not built.');
+  await expect(panel.getByRole('region', { name: 'Missing parts' }).getByRole('listitem')).toHaveText(['Glass: The windows are missing.']);
   await expect(panel).toContainText('PRELIMINARY TEST');
   await expect(panel).not.toContainText('its checks passed');
   const parts = panel.getByRole('table', { name: 'Built parts' });
@@ -112,7 +113,7 @@ test('a build with a failed check is shown part by part, and never as passed', a
 
   // The built parts stand in the tree and the view, in the place where the project has them.
   await panel.getByRole('button', { name: 'Show in view' }).click();
-  await expect(banner(page)).toContainText('PRELIMINARY TESTBuild of revision 0.Built, 1 check failed, 1 part was not built.Not in the 3D model: Floor.');
+  await expect(banner(page)).toContainText('PRELIMINARY TESTBuild of revision 0.Not complete, 1 check failed, 1 part was not built.Not in the 3D model: Floor.');
   await expect(page.getByRole('treeitem')).toHaveCount(2);
   await page.getByRole('button', { name: 'Measure' }).click();
   await page.getByRole('button', { name: 'Left', exact: true }).click();
@@ -162,6 +163,23 @@ test('a finished vehicle appears by itself in an empty view, once', async ({ pag
   await expect(banner(page)).toBeVisible();
 });
 
+test('the end of a build is told while the view shows something else', async ({ page }) => {
+  const service = await fake(page);
+  await page.route('**/v1/projects?limit=*', (route) => route.fulfill({ json: [] }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open a sample car' }).click();
+  await page.getByRole('tab', { name: 'Build' }).click();
+  await page.getByRole('button', { name: 'Build revision 8' }).click();
+  await expect(page.locator('.start').getByRole('heading')).toHaveText('The vehicle is being built');
+  await page.getByRole('tab', { name: 'Findings' }).click();
+  await page.getByRole('button', { name: 'Left', exact: true }).click();
+  await page.getByRole('button', { name: 'Drawing', exact: true }).click();
+  await expect(page.locator('.start')).toHaveCount(0); // The traced line of the sample is in the view.
+  service.finish();
+  await expect(page.getByTestId('notice')).toContainText('The build of revision 8 is finished. The Build tab shows it.');
+  await expect(banner(page)).toHaveCount(0); // It does not push the drawing away.
+});
+
 test('an empty view says how a build ended when there is nothing to show', async ({ page }) => {
   const service = await fake(page);
   await page.route('**/v1/projects?limit=*', (route) => route.fulfill({ json: [] }));
@@ -188,7 +206,7 @@ test('an empty view says how a build ended when there is nothing to show', async
 
   await run();
   service.finish({ artifacts: [{ name: 'report.json', artifact_id: 'a', size_bytes: 1 }] });
-  await expect(start.getByRole('heading')).toHaveText('The vehicle is built');
+  await expect(start.getByRole('heading')).toHaveText('The build is not complete');
   await expect(start).toContainText('This build has no 3D model to show.');
   await expect(start.getByRole('button', { name: 'Show the vehicle' })).toHaveCount(0);
   await expect(notice).toHaveText('The build of revision 8 is finished.');

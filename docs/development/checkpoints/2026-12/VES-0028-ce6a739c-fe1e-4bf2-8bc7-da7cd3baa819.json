@@ -1,0 +1,58 @@
+{
+  "task_id": "VES-0028",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Merged claude/mesh/parent at 4e33858 and added the fix for B32-2: the bridge measures part bounds with exact_bounds from ves.cad.kernel, so correct trimmed curved parts are no longer refused. The branch now holds the orthographic views, M19-1 and B32-2. Local only: the owner has not approved a push of this branch yet. Shared live record ID: VES-0028-Kickoff-20261223.",
+  "design_refs": [
+    "docs/runbooks/blender.md"
+  ],
+  "tests": [
+    {
+      "command": "the three B32-2 tests on the old code",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "Failed as intended; one box was 48 mm too tall and its export was refused"
+    },
+    {
+      "command": "pytest tests/mesh with Blender 4.5.9 and glTF Validator required",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "115 passed on Linux x64"
+    },
+    {
+      "command": "pytest tests --ignore=tests/mesh",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "397 passed on Linux x64"
+    },
+    {
+      "command": "ruff check, ruff format --check, check_contracts.py, ves doctor",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": ".github/workflows/blender.yml on Windows and Linux",
+      "result": "not_run",
+      "exit_code": null
+    }
+  ],
+  "risks": [
+    "Not run on Windows yet",
+    "One part that cannot be measured still stops the whole export",
+    "A full vehicle is not measured"
+  ],
+  "next_action": "Get the owner's approval to push, open the pull request into claude/mesh/parent and read CI.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "ce6a739c-fe1e-4bf2-8bc7-da7cd3baa819",
+  "timestamp_utc": "2026-12-23T08:35:20.194533+00:00",
+  "branch": "claude/mesh/ves-0028-orthographic-renders",
+  "source_sha": "e646637afbabc88113444a31e95ccc68649d148b",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -396,6 +396,7 @@ def recipe_steps(inputs: Inputs) -> tuple[BodyShape, list[dict]]:
                 steps.axle_cylinder(f"arch-{w.name}", w.x, w.radius, radius, w.side * inner, far)
             )
     openings, alone = _windows(inputs, body, half)
+    steps.end_apart(openings)
     if body.traced is not None and found:
         _behind_openings(body, found, room + lining, room + lining)
     whole = "cavity" if kept else "room"

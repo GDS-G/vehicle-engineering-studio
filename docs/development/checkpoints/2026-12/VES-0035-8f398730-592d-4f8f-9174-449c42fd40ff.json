@@ -1,0 +1,35 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "A build that could not make a planned part no longer looks finished: the window says that it is not complete and lists the missing parts on top, each with its reason.",
+  "design_refs": [
+    "Request of the lead after the rehearsal with an AI client"
+  ],
+  "tests": [
+    {
+      "command": "npx playwright test and npm test on Linux",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "98 of 98 browser tests, 71 unit tests."
+    }
+  ],
+  "risks": [
+    "The window can name only parts that the report lists as not built. A part that the report does not mention stays unnoticed until the generator lists every planned part.",
+    "Not seen with a real build that lacks a part, only with an invented report."
+  ],
+  "next_action": "CI and the independent review, then the sixth combined run.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "8f398730-592d-4f8f-9174-449c42fd40ff",
+  "timestamp_utc": "2026-12-25T01:40:15.110163+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "83cfcafdf0d4981549050556ea1f7fdfc96fe2b1",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

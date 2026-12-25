@@ -19,6 +19,7 @@ from ves.cad.worker import load_recipe, run_recipe
 from ves.generators import body as body_generator
 from ves.generators import body_shape, outlines, panels, skin
 from ves.generators import frame as frame_generator
+from ves.generators import places as rule_places
 from ves.generators.accents import outward
 from ves.generators.blueprint import (
     Blueprint,
@@ -930,6 +931,11 @@ def _request(made: Plan, output: Path) -> tuple[dict, dict[str, str]]:
         "walls": _wall_rays(made) if "body" in parts else {},
         "seen": {name: [s.up, s.at] for name, s in _seen_places(made).items()},
         "seams": _seam_places(made, parts),
+        "skins": {
+            part: rule_places.outward(made.body, seam, side)
+            for part, (seam, side) in made.panels.items()
+            if part in parts
+        },
     }
     return request, controls
 
@@ -1025,6 +1031,7 @@ def build(
             record["measuring_failed"] = error.message
         else:
             record["measured"] = found
+            record["places"], record["places_left_out"] = rule_places.found(made, found)
             taken = (0.0, 0.0)
             if "body" in built and any(c.view == "front" and not c.glass for c in made.body.cuts):
                 taken = outlines.ends_left(made.body)

@@ -648,6 +648,28 @@ def test_the_record_is_short_and_survives_damage(service, monkeypatch):
     assert (len(found.entries), found.unreadable) == (1, 2)
 
 
+def test_no_number_of_reads_pushes_a_deletion_out(client, folder, monkeypatch):
+    monkeypatch.setattr(ves.service, "ACTIVITIES", 2)
+    pid = new_project(client)
+    service = DrawingService(ProjectService(folder))
+    for data in (PNG, JPEG, WEBP):
+        keep(service, pid, data)
+    service.share(pid, True)
+    service.delete(pid, digest(JPEG))
+    for _ in range(4):
+        service.show(pid, digest(PNG))
+    actions = [e.action for e in service.projects.activity().entries]
+    assert actions == ["drawing_read", "drawing_read", "drawing_deleted"]
+    (only,) = client.get("/v1/activity?deletions=true&limit=1").json()["entries"]
+    assert only["subject"] == digest(JPEG)
+    for data in (WEBP, PNG):
+        service.delete(pid, digest(data))
+    found = client.get("/v1/activity?deletions=true").json()["entries"]
+    assert [e["subject"] for e in found] == [digest(PNG), digest(WEBP)]
+    line = [sys.executable, "-m", "ves.cli", "--data-dir", str(folder), "activity", "--deletions"]
+    assert json.loads(subprocess.run(line, capture_output=True).stdout)["entries"] == found
+
+
 def test_a_busy_store_does_not_stop_the_start(service, folder, monkeypatch, capsys):
     pid = project(service)
     keep(service, pid)

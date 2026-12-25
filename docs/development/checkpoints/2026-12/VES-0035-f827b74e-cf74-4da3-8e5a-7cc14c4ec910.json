@@ -1,0 +1,37 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-24",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "A project keeps its drawings in the studio: choice of keeping, disk space and clean-up on the start page, and a switch per project that lets an AI see them. The view now also says how a build ended while it shows a drawing or parts.",
+  "design_refs": [
+    "Answers of the owner about kept drawings, passed on by the lead",
+    "docs/adr/011-kept-drawings.md",
+    "Findings D204-4 and D221-1 to D221-4"
+  ],
+  "tests": [
+    {
+      "command": "npx playwright test, npm test and cargo test on Linux, after the merge of claude/desktop/parent at af048c6",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "94 of 94 browser tests, 71 unit tests and 8 Rust tests. At f5e5486 the real window kept an 18 MB drawing over a restart and deleted it; not repeated after the merge."
+    }
+  ],
+  "risks": [
+    "Keeping and deleting a drawing in the Windows program is untested until its CI job has run.",
+    "Backup pushes of this branch up to f5e5486 were made while the coordination check failed, because its base lacked the register entries and earlier the core files."
+  ],
+  "next_action": "CI, then the reviewer reads the difference to f5e5486.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "f827b74e-cf74-4da3-8e5a-7cc14c4ec910",
+  "timestamp_utc": "2026-12-24T22:44:30.044317+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "f736407f0652b269de0f2eccd8e7859337ae2d53",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
