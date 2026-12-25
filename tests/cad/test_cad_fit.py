@@ -685,6 +685,57 @@ def test_a_flaw_in_the_edge_alone_is_found(length, deep, high):
         assert 0.75 * deep < line.deepest_dent.value < 1.01 * deep
 
 
+@pytest.mark.parametrize("slant, rounds", [(25, 2), (40, 5)])
+def test_a_slanted_crease_across_the_gap_is_no_flaw(slant, rounds):
+    """The round has a step in its border there, and straight across the skin leans otherwise."""
+    from build123d import Plane, Polyline, Pos, RectangleRounded, Rot, extrude, make_face
+
+    from ves.cad.fit_kernel import measure_line
+
+    low = 500 * math.tan(math.radians(12.5))
+    roof = [(-500, -low), (0, 0), (500, -low), (500, -low - 15), (0, -15), (-500, -low - 15)]
+    skin = extrude(Plane.XZ * make_face(Polyline(*roof, close=True)), 500, both=True)
+    skin = Rot(0, 0, slant) * skin
+    body, cut = (
+        extrude(RectangleRounded(300 + 2 * off, 200 + 2 * off, 40 + off), 300, both=True)
+        for off in (3, 0)
+    )
+    body, door = max((skin - body).solids(), key=lambda part: part.volume), (skin & cut).solid()
+
+    def top(part):
+        faces = [face for face in part.faces() if face.normal_at().Z > 0.9 and face.area > 1000]
+        return sorted(faces, key=lambda face: face.center().Z)[-2:]
+
+    edges = [edge for face in top(door) for edge in face.edges()]
+    edges = [edge for edge in edges if sum(edge.is_same(other) for other in edges) == 1]
+    door = door.fillet(rounds, edges).solid()
+    faces = {"minimum_mm": (-1e3,) * 3, "maximum_mm": (1e3,) * 3, "expected_count": 2}
+    rule = SeamLine(
+        faces_b=faces, depth_mm=10, gap_mm=3, gap_tolerance_mm=0.5, flush_tolerance_mm=0.5
+    )
+    none = {"overlap_mm3": 0, "overlap_bounds": None}
+    assert measure_line(top(door), [body], [door], rule, none)["faults"] == []
+    lower = Pos(0, 0, -1) * door
+    found = measure_line(top(lower), [body], [lower], rule, none)
+    assert [fault["kind"] for fault in found["faults"]] == ["not_flush"]
+    assert found["flush_lowest"]["value"] == pytest.approx(0.976, abs=0.01)  # cos(12.5 degrees)
+    assert found["flush_highest"]["value"] == pytest.approx(0.976, abs=0.01)
+
+
+def test_a_wall_with_a_draft_under_a_leaning_skin_has_no_dent():
+    from build123d import Box, Pos, RectangleRounded, Rot, extrude
+
+    def tool(off):
+        shape = RectangleRounded(300 + 2 * off, 200 + 2 * off, 40 + off)
+        return Rot(20, 0, 0) * Pos(0, 0, -250) * extrude(shape, 500, taper=-5)
+
+    plate = Box(900, 900, 15)
+    door = (plate & tool(0)).solid()
+    top = max(door.faces(), key=lambda face: (face.normal_at().Z > 0.9, face.center().Z))
+    door = door.fillet(5, top.outer_wire().edges()).solid()
+    assert line_of((plate - tool(3)).solid(), door, depth_mm=10).faults == []
+
+
 def test_a_kink_with_a_tight_curve_back_keeps_its_size():
     from build123d import Face, Line, Pos, ThreePointArc, Wire, extrude
 

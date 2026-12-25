@@ -587,12 +587,15 @@ counts the sharp corners of the design, and `inward_bends` its rounded bends to 
   there though the wall is straight. This shift is worked out from the lean and the radius of the rounds, and taken off. A flaw in the
   edge alone, such as a shallow scoop, still counts in full. One radius is used for the whole line, the usual one: where a line has rounds of different sizes,
   a crease can still show as a small flaw. Choose the skin with `within_degrees=30`; a crease splits it into several faces.
-  An invented door of 950 by 640 mm with a crease across it had a gap of 3.000 mm all round and was flush within 0.09 mm.
+  An invented door of 950 by 640 mm with a crease across it had a gap of 3.000 mm all round.
 - A bend goes on over straight pieces of up to 100 mm, as traced lines have them. A dent reaches to where the line turns outwards again
   on both sides, if that is less than 300 mm; its depth counts from there, also with a flat bottom. If it is longer, only the part
   that bends inwards is measured.
 - For rules of other modules `ves.cad.fit_kernel.read_line(first, second, rule)` gives everything at once, whatever the limits: each
   place along the outline with its gap, flush, slope across the seam or fault, and all kinks, dents and bends with place, length and turn.
+- **A crease that crosses the gap at a slant** is followed when flush and slope are read next to it. Straight across, the reading would end
+  beyond the crease: up to 5 mm out of flush on a perfect pair. With this, the invented door above is flush within 0.002 mm.
+- **Walls with a draft** are read right if the draft is the same all round. On a skin that leans 35 degrees or more, rounds of 5 mm can still show a false dent of about 0.1 mm.
 - **A flaw inside a round is not seen.** The line is the border of the skin, where the round starts. A scoop of 0.5 mm in a round of 2 mm changes neither that border nor the wall at `depth_mm`.
 - **Limits:** a wave on a tight curve that only weakens the bend, and never turns it round, is not a dent; if the other side has
   no such wave, the gap shows it. Only B's outline is checked for smoothness: swap the parts for the other side. A burr
