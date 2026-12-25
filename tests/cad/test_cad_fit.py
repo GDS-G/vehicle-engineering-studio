@@ -905,3 +905,134 @@ def test_line_of_stored_parts(parts):
     assert found.result.line.gap_smallest.value == pytest.approx(3, abs=1e-6)
     assert found.result.line.length_mm == pytest.approx(40)
     assert kinds(found.result.line) == {"no_neighbour"}
+
+
+@pytest.mark.parametrize(("width", "least"), [(4, 0.54), (16, 1.0)])
+def test_a_spike_into_the_gap_is_found_though_its_sides_are_steep(width, least):
+    from build123d import Box, Polyline, Pos, extrude, make_face
+
+    half = width / 2
+    spike = Polyline((2, -half - 1), (-2, -half * 0.3), (-2, half * 0.3), (2, half + 1), close=True)
+    frame = Box(400, 400, 20) - Box(206, 206, 30)
+    body = frame + Pos(103, 20, 0) * extrude(make_face(spike), 10, both=True)
+    line = line_of(body.solids()[0], Box(200, 200, 20).solids()[0], corners=4)
+    assert kinds(line) == {"gap_too_small"}
+    assert line.gap_smallest.value == pytest.approx(least, abs=0.05)
+
+
+def creased_pair(dent=0.0):
+    """Recipes of a body and its door on a round skin, with one sharp crease across both."""
+    middle, turned = 600, (0.5, 0.5, 0.5, 0.5)
+
+    def skin(thick):
+        def at(radius, z):
+            share = (z - middle) / 900
+            return [radius * math.sqrt(1 - share**2), middle + radius * share]
+
+        inner = 900 - thick
+        lines = [
+            {"kind": "arc", "through": at(900, middle), "to": at(900, 1050)},
+            {"kind": "line", "to": at(inner, 1050)},
+            {"kind": "arc", "through": at(inner, middle), "to": at(inner, 200)},
+            {"kind": "line", "to": at(900, 200)},
+        ]
+        profile = {"kind": "curve", "start": at(900, 200), "segments": lines}
+        placement = {"translation_mm": [-200, 0, 0], "rotation_xyzw": turned}
+        return {
+            "op": "extrude",
+            "id": "skin",
+            "profile": profile,
+            "distance": 400,
+            "placement": placement,
+        }
+
+    def outline(more):
+        """120 mm to each side and from 500 to 760 mm, with corners of 30 mm."""
+        w, low, high, r = 120 + more, 500 - more, 760 + more, 30 + more
+        near, k = r * (1 - math.sqrt(0.5)), 30
+        side = [[w - dent * math.sin(math.pi * i / k) ** 2, 536 + 60 * i / k] for i in range(k + 1)]
+        right = [
+            {"kind": "line", "to": side[0]},
+            {"kind": "spline", "through": side[1:-1], "to": side[-1]},
+        ]
+        segments = [
+            {"kind": "line", "to": [w - r, low]},
+            {"kind": "arc", "through": [w - near, low + near], "to": [w, low + r]},
+            *(right if dent and not more else []),
+            {"kind": "line", "to": [w, high - r]},
+            {"kind": "arc", "through": [w - near, high - near], "to": [w - r, high]},
+            {"kind": "line", "to": [r - w, high]},
+            {"kind": "arc", "through": [near - w, high - near], "to": [-w, high - r]},
+            {"kind": "line", "to": [-w, low + r]},
+            {"kind": "arc", "through": [near - w, low + near], "to": [r - w, low]},
+        ]
+        return {"kind": "curve", "start": [r - w, low], "segments": segments}
+
+    side = {"translation_mm": [0, 1000, 0], "rotation_xyzw": (math.sqrt(0.5), 0, 0, math.sqrt(0.5))}
+    crease = {
+        "op": "crease_line",
+        "id": "crease",
+        "target": "skin",
+        "line": {"start": [-190, 600], "segments": [{"kind": "line", "to": [190, 610]}]},
+        "placement": side,
+        "side": "right",
+        "depth": 6,
+        "steep_width": 20,
+        "run_out_width": 60,
+        "fade_length": 60,
+        "bottom_radius": 10,
+    }
+    opening = {
+        "op": "recess",
+        "id": "opening",
+        "target": "crease",
+        "profile": outline(3),
+        "placement": side,
+        "depth": 30,
+        "rim_radius": 2,
+    }
+    cut = {
+        "op": "extrude",
+        "id": "cut",
+        "profile": outline(0),
+        "distance": 500,
+        "placement": side,
+    }
+    door = {"op": "intersect", "id": "door", "target": "crease", "tools": ["cut"]}
+    edges = {
+        "minimum_mm": [-300, 700, 400],
+        "maximum_mm": [300, 920, 900],
+        "expected_count": 28 if dent else 24,
+        "on": ["crease", "cut"],
+    }
+    rounds = {"op": "fillet", "id": "rounds", "target": "door", "size": 2, "edges": edges}
+    return [skin(60), crease, opening], [skin(20), crease, cut, door, rounds]
+
+
+def test_a_crease_across_the_gap_is_no_flaw_but_a_dent_beside_it_is():
+    """The rounds start further out where the skin leans, so their border bends at a crease."""
+    from ves.cad.fit_kernel import read_line
+    from ves.cad.kernel import evaluate
+
+    def built(steps):
+        return evaluate(load_recipe(part_recipe(*steps)))
+
+    faces = {
+        "minimum_mm": (-300, 850, 400),
+        "maximum_mm": (300, 920, 900),
+        "facing": (0, 1, 0),
+        "within_degrees": 30,
+        "expected_count": 5,
+    }
+    rule = SeamLine(
+        faces_b=faces, depth_mm=5, gap_mm=3, gap_tolerance_mm=0.5, flush_tolerance_mm=0.5
+    )
+    body, door = (built(steps) for steps in creased_pair())
+    found = read_line(body, door, rule)["line"]
+    assert found["faults"] == []
+    assert found["gap_smallest"]["value"] == pytest.approx(3, abs=1e-3)
+    assert found["gap_largest"]["value"] == pytest.approx(3, abs=1e-3)
+    dented = read_line(body, built(creased_pair(dent=0.4)[1]), rule)["line"]
+    assert [fault["kind"] for fault in dented["faults"]] == ["dent"]
+    assert 0.1 < dented["deepest_dent"]["value"] < 0.4
+    assert abs(dented["deepest_dent"]["at_mm"][2] - 566) < 10
