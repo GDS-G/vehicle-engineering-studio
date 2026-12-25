@@ -165,7 +165,7 @@ both values and says which one is used: the side outline for heights, a drawn se
 The built body is compared with the outlines as used. Where a section and the side outline disagree
 about the height, the concern names the station of the section. If the side outline is more than
 10 mm higher there, the side can have a shallow hollow beside the section, and the concern says so:
-on an invented van with 65 mm between both lines it was 7 mm deep in the built body. Where a section fits side and top
+on an invented van with 64 mm between both lines it was 7 mm deep in the built body. Where a section fits side and top
 view within 10 mm at some other station, the conflict names that station. A section that fits
 nowhere is a contradiction between the drawings, and no other place is proposed for it.
 
@@ -469,7 +469,10 @@ says where the rules have to look. Each place comes from a line that the generat
 | `door-pillar-left`, `-right` | B7 | The skin between the openings of the front and rear door |
 | `roof-front-edge` | B5 | The upper edge of the windshield opening, laid on the planned skin |
 
-Corners of a seam are those that the drawing has, and where a wheel arch cuts the panel. A kink that
+Corners of a seam are those that the drawing has, and where a wheel arch cuts the panel. A bend to the
+inside is counted where the line turns inward by at least 10 degrees within 300 mm along it; the length
+of the whole curve does not decide. A long shallow curve, such as the rear edge of a hood below a curved
+windshield, is no bend, and the check counts the same way. A kink that
 only comes from the straight pieces of a curve is a fault, and S2 reports it. Where the generator has no exact
 line, or had to assume it, the place is missing, and `details.places_left_out` in `report.json` gives
 the reason. If one seam or one pillar is missing, all of its kind are, so that no rule is met for a car
