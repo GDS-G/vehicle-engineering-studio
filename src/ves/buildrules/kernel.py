@@ -784,11 +784,15 @@ def smooth_edge(parts: Parts, check: dict, place: dict) -> list[dict]:
     return found + unread_rounds(seen) + unknown_faults(seen)
 
 
+SINGLE = 0.02  # Share of an edge that single unread places can have without a doubt.
+
+
 def unread_rounds(seen: dict) -> list[dict]:
     """Where the round of an edge could not be read, nothing is known about it.
 
     Beside each crease that is so on some millimetres, and an edge that is sharp all along has no
-    round. Neither is a doubt about the edge.
+    round. Neither is a doubt about the edge. Nor are a few single places between others that
+    could be read, such as at a sharp corner: they are hardly longer than what lies between two.
     """
     why = {
         "no_wall": "the edge has no wall there",
@@ -796,17 +800,27 @@ def unread_rounds(seen: dict) -> list[dict]:
         "sharp": "the edge is sharp there, and round elsewhere",
         "crease": "a crease crosses the edge there, which is no fault",
     }
-    by_reason: dict = {}
-    for one in seen.get("unread_rounds", ()):
-        if one["reason"] != "sharp" or seen["line"].get("round_mm") != 0:
-            by_reason.setdefault(one["reason"], []).append(one)
+    line, by_reason = seen["line"], {}
+    unread = [
+        one
+        for one in seen.get("unread_rounds", ())
+        if one["reason"] != "sharp" or line.get("round_mm") != 0
+    ]
+    single = [
+        one for one in unread if one["points"] == 1 and one["reason"] in ("no_wall", "unclear")
+    ]
+    few = sum(one["length_mm"] for one in single) <= SINGLE * line["length_mm"]
+    for one in unread:
+        by_reason.setdefault((one["reason"], few and one in single), []).append(one)
     found = []
-    for name, group in by_reason.items():
+    for (name, alone), group in by_reason.items():
         length = sum(one["length_mm"] for one in group)
         longest = max(group, key=lambda one: one["length_mm"])
         reason = f"The round of the edge could not be read along {length:.0f} mm: "
         reason += why.get(name, name)
-        status = "met" if name == "crease" else "not_checked"
+        if alone:
+            reason += f". These are {len(group)} single places between others that could be read"
+        status = "met" if alone or name == "crease" else "not_checked"
         found.append({"status": status, "reason": reason, "at_mm": tuple(longest["at_mm"])})
     return found
 
