@@ -6,6 +6,7 @@ import pytest
 
 from ves.buildrules import book as books
 from ves.buildrules.book import Book, RuleError, StaleRule, present
+from ves.buildrules.report import Finding, Places, RuleReport, make_report, seen, together
 from ves.buildrules.rules import Contradiction, Replaces, Rule, counting, public_rules
 
 S1 = next(r for r in public_rules() if r.rule_id == "S1")
@@ -231,7 +232,7 @@ def test_a_place_that_was_left_out_lets_no_rule_pass(tmp_path):
         said(parts=["nobody"])
 
 
-def test_the_report_counts_the_places_that_nobody_measured(tmp_path):
+def test_the_report_names_the_places_that_nobody_measured(tmp_path, monkeypatch):
     """Three doors that could not be measured must not hide behind "0 not met"."""
     from test_build_checks import subject
     from test_build_lines import SEAM, lid_in_plate
@@ -245,32 +246,56 @@ def test_the_report_counts_the_places_that_nobody_measured(tmp_path):
     wrong |= {"name": "wrong", "skin": wrong["skin"] | {"expected_count": 7}}
     whole = subject(tmp_path, parts, [SEAM, wrong])
 
-    def counts(build, book=None):
+    def looked(build, book=None):
         report = check_build(build, tmp_path, book)
-        every = {r.rule_id: r.places for r in report.results} | {"all": report.places}
-        return {
-            name: (p.measured, p.partly, p.not_measured) if p else None for name, p in every.items()
-        }
+        every = {r.rule_id: r.places for r in report.results}
+        named = [*report.places.partly, *report.places.not_measured]
+        assert [p.name for p in report.open_places] == named  # Here none is open only partly.
+        return every | {"all": report.places}, {p.name: p for p in report.open_places}
 
-    found = counts(whole)
-    assert (found["S1"], found["S2"], found["all"]) == ((1, 0, 1),) * 3
+    found, still = looked(whole)
+    expected = Places(measured=["lid"], not_measured=["wrong"])
+    assert found["S1"] == found["S2"] == found["all"] == expected
+    assert (still["wrong"].kind, still["wrong"].parts) == ("seam", ["lid", "plate"])
+    assert "expected 7" in still["wrong"].reason
     assert found["S5"] is None  # It looks at pairs of parts.
-    assert found["B7"] == (0, 0, 0)  # The build states no pillar.
-    gone = [
-        {"kind": "seam", "name": "other", "reason": "its line has a hole"},
-        {"kind": "line", "name": "crease", "reason": "no rule looks there yet"},
-    ]
-    found = counts(Subject(**(whole.model_dump() | {"left_out": gone})))
-    assert found["S1"] == (1, 0, 2) and found["all"] == (1, 0, 3)
+    assert found["B7"] == Places()  # The build states no pillar.
+
+    crease = {"name": "crease", "source": "drawing", "part": "lid", "form": "crease"}
+    crease |= {"kind": "line", "points": [(0, 0, 0), (9, 0, 0)], "outward": (0, 0, 1)}
+    more = {
+        "places": [SEAM, wrong, crease],
+        "left_out": [
+            {"kind": "seam", "name": "other", "parts": ["lid"], "reason": "its line has a hole"},
+            {"kind": "line", "name": "ridge", "reason": "it was not drawn"},
+        ],
+    }
+    found, still = looked(Subject(**(whole.model_dump() | more)))
+    assert found["S1"].not_measured == ["wrong", "other"]
+    assert found["all"].not_measured == ["wrong", "crease", "other", "ridge"]
+    assert (still["crease"].parts, still["crease"].reason) == (["lid"], "No rule looks there yet")
+    assert (still["other"].parts, still["other"].reason) == (["lid"], "its line has a hole")
+    assert still["ridge"].reason == "it was not drawn"
 
     door = {k: v for k, v in DOOR.items() if k != "replaces"} | {"parts": ["front-door"]}
     book, _ = books.add_rule(Book(), "person", **door)
-    assert counts(whole, book)["L1"] == (0, 0, 0)  # Neither seam is that of a front door.
+    assert looked(whole, book)[0]["L1"] == Places()  # Neither seam is that of a front door.
+
+    monkeypatch.setattr(
+        "ves.buildrules.check.run_worker",
+        lambda _m, _n, asked, *_: {
+            "findings": {
+                a["rule_id"]: [{"status": "not_checked", "reason": "The check failed: KeyError"}]
+                for a in asked["asked"]
+            }
+        },
+    )
+    found, still = looked(whole)
+    assert found["all"].not_measured == ["lid", "wrong"]
+    assert still["lid"].reason == "The check failed: KeyError"
 
 
 def test_how_far_a_place_was_measured():
-    from ves.buildrules.report import Finding, PlaceCount, counted, seen, together
-
     def said(place, *states):
         return [
             Finding(status=s, place=place, reason="why" if s == "not_checked" else None)
@@ -286,13 +311,18 @@ def test_how_far_a_place_was_measured():
     second = seen(said("a", "not_checked"), ["a"])
     assert together([first, second], ["a", "b", "c", "far"])["a"] == "partly"
     assert together([first], ["far"]) == {"far": "not_measured"}
-    assert counted(first) == PlaceCount(measured=1, partly=1, not_measured=2)
+
+
+def test_numbers_and_names_of_open_places_agree():
+    whole = make_report("test-car", [], public_rules(), {}, planned=[]).model_dump()
+    one = {"name": "a", "kind": "seam", "reason": "why"}
+    RuleReport(**(whole | {"places": {"partly": ["a"]}, "open_places": [one]}))
+    for change in ({"places": {"partly": ["a"]}}, {"open_places": [one]}):
+        with pytest.raises(ValueError, match="named with its reason"):
+            RuleReport(**(whole | change))
 
 
 def test_a_rule_is_not_met_while_a_place_was_not_measured():
-    from ves.buildrules.report import Finding, make_report
-    from ves.buildrules.rules import public_rules
-
     met = {"S1": [Finding(status="met", place="a")]}
     made = make_report("test-car", [], public_rules(), met, looked={"S1": {"a": "measured"}})
     assert next(r for r in made.results if r.rule_id == "S1").status == "met"

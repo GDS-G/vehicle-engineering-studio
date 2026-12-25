@@ -6,7 +6,7 @@ import hashlib
 import json
 import math
 from collections.abc import Mapping, Sequence
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 from uuid import UUID
 
 from pydantic import Field, model_validator
@@ -15,7 +15,7 @@ from ves.assembly import Contract, Digest, Finite, Slug, Text, Vec3
 
 from .book import Deviation, in_force
 from .rules import Replaces, Rule, RuleId, Version
-from .subject import MissingPart
+from .subject import LeftOut, Line, MissingPart, Place
 
 Status = Literal["met", "not_met", "not_checked"]
 SAME = 1e-6  # Share of a value that is not a change for the worse.
@@ -70,15 +70,24 @@ class Finding(Contract):
 Seen = Literal["measured", "partly", "not_measured"]
 
 
-class PlaceCount(Contract):
-    """How many of the planned places, such as the seams of the doors, were measured.
+class Places(Contract):
+    """The planned places, such as the seams of the doors, by how far they were measured.
 
     Without it "0 not met" reads as good, even if nobody could look at the places.
     """
 
-    measured: Annotated[int, Field(ge=0)]  # In whole.
-    partly: Annotated[int, Field(ge=0)]  # Something there could not be measured.
-    not_measured: Annotated[int, Field(ge=0)]
+    measured: list[Slug] = []  # In whole.
+    partly: list[Slug] = []  # Something there could not be measured.
+    not_measured: list[Slug] = []
+
+
+class OpenPlace(Contract):
+    """A place that was measured partly or not at all, for a person to read."""
+
+    name: Slug
+    kind: Slug
+    parts: Annotated[list[Slug], Field(max_length=MOST_PARTS)] = []
+    reason: Text
 
 
 class RuleResult(Contract):
@@ -91,7 +100,7 @@ class RuleResult(Contract):
     proposed: bool  # Nobody has confirmed the rule yet.
     limits_basis: Literal["decided", "proposed"] | None
     status: Status
-    places: PlaceCount | None = None  # None if the rule is not about places of the build.
+    places: Places | None = None  # None if the rule is not about places of the build.
     findings: Annotated[list[Finding], Field(min_length=1, max_length=5000)]
 
     @model_validator(mode="after")
@@ -109,9 +118,18 @@ class RuleReport(Contract):
     parts: Annotated[list[CheckedPart], Field(max_length=500)]
     missing: Annotated[list[MissingPart], Field(max_length=500)] = []  # Planned and not built.
     # Over all rules. A place counts as measured if each rule that looks there could measure it.
-    places: PlaceCount | None = None
+    places: Places | None = None
+    open_places: Annotated[list[OpenPlace], Field(max_length=400)] = []  # Each one with its reason.
     rules_sha256: Digest  # Of all rules that were used, with their versions.
     results: Annotated[list[RuleResult], Field(max_length=6000)]
+
+    @model_validator(mode="after")
+    def check_places(self):
+        named = [p.name for p in self.open_places]
+        known = [*self.places.partly, *self.places.not_measured] if self.places else []
+        if sorted(named) != sorted(known):
+            raise ValueError("Each place that was not measured in whole is named with its reason")
+        return self
 
     def counts(self) -> dict[str, int]:
         """How many rules have each status, and in how many of `not_met` nothing is left open."""
@@ -153,9 +171,32 @@ def together(rules: Sequence[Mapping[str, Seen]], places: Sequence[str]) -> dict
     return found
 
 
-def counted(places: Mapping[str, Seen]) -> PlaceCount:
-    states = list(places.values())
-    return PlaceCount(**{s: states.count(s) for s in ("measured", "partly", "not_measured")})
+def sorted_by_state(places: Mapping[str, Seen]) -> Places:
+    found = {s: [n for n, own in places.items() if own == s] for s in get_args(Seen)}
+    return Places(**found)
+
+
+def open_places(
+    planned: Sequence[Place | LeftOut],
+    states: Mapping[str, Seen],
+    looked: Mapping[str, Mapping[str, Seen]],
+    results: Sequence[RuleResult],
+) -> list[OpenPlace]:
+    """Each place that is not measured in whole, with what the rules say about it."""
+    found = []
+    for place in planned:
+        if states[place.name] == "measured":
+            continue
+        rules = [r for r in results if place.name in looked.get(r.rule_id, ())]
+        still = [f for r in rules for f in r.findings if f.status == "not_checked"]
+        # What a rule says without a place, such as that the check failed, is true for each place.
+        said_of = [f.reason for f in still if f.place == place.name]
+        said_of += [f.reason for f in still if f.place is None]
+        why = "No rule looks there yet" if not rules else "The rules that look there say why"
+        why = getattr(place, "reason", None) or next(iter(said_of), why)
+        parts = [place.part] if isinstance(place, Line) else getattr(place, "parts", [])
+        found.append(OpenPlace(name=place.name, kind=place.kind, parts=parts, reason=why))
+    return found
 
 
 def said(finding: Finding, parts: Sequence[CheckedPart]) -> dict:
@@ -204,7 +245,7 @@ def judged(
     findings: Sequence[Finding],
     deviations: Sequence[Deviation],
     parts: Sequence[CheckedPart],
-    places: PlaceCount | None = None,
+    places: Places | None = None,
 ) -> RuleResult:
     done, left = [], list(deviations)
     for finding in findings:
@@ -235,12 +276,12 @@ def make_report(
     deviations: Sequence[Deviation] = (),
     missing: Sequence[MissingPart] = (),
     looked: Mapping[str, Mapping[str, Seen]] | None = None,
-    planned: Sequence[str] | None = None,
+    planned: Sequence[Place | LeftOut] | None = None,
 ) -> RuleReport:
     """Every rule has a result. One that nobody measured is `not_checked` and says why.
 
     Of the deviations only those count that are in force for this vehicle. `looked` has for each
-    rule about places how far it measured them, and `planned` the names of all places.
+    rule about places how far it measured them, and `planned` all places.
     """
     deviations = in_force(deviations, vehicle)
     if unknown := set(measured) - {r.rule_id for r in rules}:
@@ -251,14 +292,16 @@ def make_report(
         if not findings:
             why = rule.unchecked or "The studio cannot check this yet"
             findings = [Finding(status="not_checked", reason=why)]
-        places = counted(looked[rule.rule_id]) if rule.rule_id in looked else None
+        places = sorted_by_state(looked[rule.rule_id]) if rule.rule_id in looked else None
         results.append(judged(rule, findings, deviations, parts, places))
+    states = together(list(looked.values()), [p.name for p in planned or ()])
     used = json.dumps([r.model_dump(mode="json") for r in rules], sort_keys=True)
     return RuleReport(
         vehicle=vehicle,
         parts=list(parts),
         missing=list(missing),
-        places=None if planned is None else counted(together(list(looked.values()), planned)),
+        places=None if planned is None else sorted_by_state(states),
+        open_places=open_places(planned or (), states, looked, results),
         rules_sha256="sha256:" + hashlib.sha256(used.encode()).hexdigest(),
         results=results,
     )

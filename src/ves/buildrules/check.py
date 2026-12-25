@@ -158,7 +158,7 @@ def check_build(
         accepted(book, subject.vehicle),
         subject.missing,
         looked,
-        [p.name for p in planned_places],
+        planned_places,
     )
 
 
