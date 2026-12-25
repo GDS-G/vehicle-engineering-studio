@@ -87,8 +87,9 @@ def _wait(worker: Worker, timeout: float, cancelled: Callable[[], bool] | None) 
                 ) from None
 
 
-def _start_blender(blender, script, job_path, glb, timeout, cancelled, memory_mb):
-    output = glb.parent
+def _start_blender(blender, script, arguments, expected, timeout, cancelled, memory_mb):
+    """Run the script and require the expected file, which decides where the log goes."""
+    output = expected.parent
     log_path = output / "blender.log"
     with tempfile.TemporaryDirectory(prefix="ves-blender-", ignore_cleanup_errors=True) as home:
         environment = {k: os.environ[k] for k in _PASSED if k in os.environ}
@@ -103,7 +104,7 @@ def _start_blender(blender, script, job_path, glb, timeout, cancelled, memory_mb
         }
         command = [str(blender), "--background", "--factory-startup", "--disable-autoexec"]
         command += ["--offline-mode", "--python-exit-code", "3", "--python", str(script), "--"]
-        command += ["--job", str(job_path), "--output", str(glb)]
+        command += [str(a) for a in arguments]
         try:
             # Writing straight to the log keeps Blender's output even when it is stopped.
             with log_path.open("wb") as log:
@@ -120,13 +121,49 @@ def _start_blender(blender, script, job_path, glb, timeout, cancelled, memory_mb
             for crash in Path(home).glob("*.crash.txt"):
                 shutil.copyfile(crash, output / crash.name)
     text = log_path.read_text("utf-8", errors="replace")
-    if code or not glb.is_file():
+    if code or not expected.is_file():
         tail = "\n".join(text.splitlines()[-15:])
         raise BridgeError("blender_failed", f"Blender failed with exit code {code}\n{tail}")
     if f"VES_BLENDER_VERSION {BLENDER_VERSION}" not in text:
         raise BridgeError(
             "version_unconfirmed", "The worker did not confirm the pinned Blender version"
         )
+
+
+def run_worker(
+    job: MeshJob,
+    output: Path,
+    name: str,
+    extra: Mapping[str, str],
+    *,
+    timeout: float,
+    worker: Path,
+    cancelled: Callable[[], bool] | None,
+    memory_mb: int,
+) -> str:
+    """Run a worker script that must create the file name in a new folder. Returns the job digest.
+
+    extra holds further input files: the script argument and the text to write as <argument>.json.
+    """
+    blender = find_blender()
+    if blender is None:
+        raise ToolchainError("VES_BLENDER_PATH is not set. See docs/runbooks/blender.md")
+    if not worker.is_file():
+        raise BridgeError("worker_missing", f"Blender worker not found: {worker}")
+    output.mkdir(parents=True, exist_ok=False)
+    job_path = output / "job.json"
+    digest = write_job(job, job_path)
+    try:
+        arguments = ["--job", job_path, "--output", output / name]
+        for argument, text in extra.items():
+            path = output / f"{argument}.json"
+            path.write_text(text, encoding="utf-8")
+            arguments += [f"--{argument}", path]
+        _start_blender(blender, worker, arguments, output / name, timeout, cancelled, memory_mb)
+    except Exception as error:
+        _write_failure(output, digest, "blender", error)
+        raise
+    return digest
 
 
 def run_blender(
@@ -144,21 +181,18 @@ def run_blender(
     Blender on Windows and Linux, and 0 removes the limit. Any failure leaves report.json with
     status fail.
     """
-    blender = find_blender()
-    if blender is None:
-        raise ToolchainError("VES_BLENDER_PATH is not set. See docs/runbooks/blender.md")
-    if not worker.is_file():
-        raise BridgeError("worker_missing", f"Blender worker not found: {worker}")
-    output = output.resolve()
-    output.mkdir(parents=True, exist_ok=False)
-    job_path, glb = output / "job.json", output / "assembly.unverified.glb"
-    job_digest = write_job(job, job_path)
-    try:
-        _start_blender(blender, worker, job_path, glb, timeout, cancelled, memory_mb)
-    except Exception as error:
-        _write_failure(output, job_digest, "blender", error)
-        raise
-    return Export(glb, job, job_digest)
+    glb = output.resolve() / "assembly.unverified.glb"
+    digest = run_worker(
+        job,
+        glb.parent,
+        glb.name,
+        {},
+        timeout=timeout,
+        worker=worker,
+        cancelled=cancelled,
+        memory_mb=memory_mb,
+    )
+    return Export(glb, job, digest)
 
 
 def run_validator(glb: Path, *, timeout: float = 120) -> dict | None:

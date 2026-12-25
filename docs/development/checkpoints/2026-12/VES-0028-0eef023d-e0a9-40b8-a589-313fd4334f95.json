@@ -1,0 +1,58 @@
+{
+  "task_id": "VES-0028",
+  "contributor": "claude",
+  "local_date": "2026-12-23",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "First part of VES-0028 with claude/mesh/parent at 1137fad merged in: orthographic views, M19-1 and B32-2. The owner approved the push of this branch and its two pull requests; the approval is in the lead's chat at 18:45 UTC and was read there at source. Shared live record ID: VES-0028-Kickoff-20261223.",
+  "design_refs": [
+    "docs/runbooks/blender.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/generators in one run",
+      "result": "fail",
+      "exit_code": 124,
+      "evidence": "Stopped by a 580 s limit before the end; repeated in four parts"
+    },
+    {
+      "command": "pytest tests/mesh with Blender 4.5.9 and glTF Validator required",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "115 passed on Linux x64"
+    },
+    {
+      "command": "all other tests",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "407 + 220 CAD + 114 generator tests passed, 1 Windows-only test skipped, on Linux x64"
+    },
+    {
+      "command": "ruff check, ruff format --check, check_contracts.py, ves doctor",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": ".github/workflows/blender.yml on Windows and Linux",
+      "result": "not_run",
+      "exit_code": null
+    }
+  ],
+  "risks": [
+    "Not run on Windows yet",
+    "One part that cannot be measured still stops the whole export",
+    "A full vehicle is not measured"
+  ],
+  "next_action": "Push, open the pull request into claude/mesh/parent, read CI and ask for a review. Then the depth image and light direction as a second pull request.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "0eef023d-e0a9-40b8-a589-313fd4334f95",
+  "timestamp_utc": "2026-12-23T19:10:57.371817+00:00",
+  "branch": "claude/mesh/ves-0028-orthographic-renders",
+  "source_sha": "2d85fbe5e1d7e0ae5b29e21729112163593651f3",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
