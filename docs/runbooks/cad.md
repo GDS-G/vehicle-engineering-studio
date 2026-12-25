@@ -600,6 +600,8 @@ counts the sharp corners of the design, and `inward_bends` its rounded bends to 
   that bends inwards is measured.
 - For rules of other modules `ves.cad.fit_kernel.read_line(first, second, rule)` gives everything at once, whatever the limits: each
   place along the outline with its gap, flush, slope across the seam or fault, and all kinks, dents and bends with place, length and turn.
+  `outline` there says which share of the outline of the chosen faces that was. If more than 1% of it closes no line, the measurement is
+  refused with `face_selection`. Before, a scrap of 0.4 mm could stand for a door with a bump that tore its outline open, and show no fault.
 - **A crease that crosses the gap at a slant** is followed when flush and slope are read next to it. Straight across, the reading would end
   beyond the crease: up to 5 mm out of flush on a perfect pair. With this, the invented door above is flush within 0.002 mm.
   This holds from 8 degrees between crease and gap on, tried with bends of 4 to 25 degrees and rounds up to 2 mm. Closer to the line of

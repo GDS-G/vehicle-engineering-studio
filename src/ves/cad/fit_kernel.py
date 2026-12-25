@@ -41,6 +41,7 @@ SEAM_TRIANGLES = 200_000
 LINE_POINTS = 5000
 LINE_JOIN_MM = 0.1  # between the ends of two edges of an outline, and the shortest edge
 LINE_STEP_MM, LINE_SAME_WAY = 3.0, 0.9998  # a step where a round crosses a crease
+LINE_LEAST_SHARE = 0.99  # of an outline must close, or it was not read
 LINE_ON_CREASE = 0.98  # how far the way over such a step may turn from the crease
 LINE_SLANT = 0.08  # a crease within 5 degrees of the line runs along it, not across
 LINE_BACK_MM = 6.0  # how far inside B the search for its wall starts
@@ -473,9 +474,12 @@ class _Rays:
         return sorted(found, key=lambda hit: hit[0])
 
 
-def _outline(faces: list) -> tuple[list[tuple], list[tuple[Vector, Vector]]]:
-    """The longest closed line around the faces: each edge with its face and its direction. And
-    where the edges between the faces end, with the way in which they would go on."""
+def _outline(faces: list) -> tuple[list[tuple], list[tuple[Vector, Vector]], float]:
+    """The longest closed line around the faces: each edge with its face and its direction. Where
+    the edges between the faces end, with the way in which they would go on. And how long the
+    outline should be: with pieces that close no line, and with the lines around faces that do not
+    hang together with these. Openings within them do not count.
+    """
     edges = [(edge, face) for face in faces for edge in face.edges()]
     alone = [
         (edge, face) for edge, face in edges if sum(edge.is_same(other) for other, _ in edges) == 1
@@ -502,6 +506,8 @@ def _outline(faces: list) -> tuple[list[tuple], list[tuple[Vector, Vector]]]:
     steps = [edge.length for edge, _ in alone if is_step(edge)]
     join = max([LINE_JOIN_MM, *(1.01 * step for step in steps)])
     alone = [(edge, face) for edge, face in alone if not is_step(edge)]
+    # The longest first: a scrap whose two ends lie close together would close by itself.
+    alone.sort(key=lambda one: one[0].length)
 
     def meet(one: Vector, other: Vector) -> bool:
         """Whether two ends belong together. At a flat crease the step can have no edge."""
@@ -514,7 +520,7 @@ def _outline(faces: list) -> tuple[list[tuple], list[tuple[Vector, Vector]]]:
             for at, way in creases
         )
 
-    loops = []
+    loops, left_open = [], []
     while alone:
         edge, face = alone.pop()
         loop, start, end = [(edge, face, True)], edge.position_at(0), edge.position_at(1)
@@ -526,6 +532,7 @@ def _outline(faces: list) -> tuple[list[tuple], list[tuple[Vector, Vector]]]:
             ]
             _, i, forward = min(ways, default=(0, None, True))
             if i is None or not meet(end, alone[i][0].position_at(0 if forward else 1)):
+                left_open += loop
                 loop = []
                 break
             edge, face = alone.pop(i)
@@ -535,14 +542,38 @@ def _outline(faces: list) -> tuple[list[tuple], list[tuple[Vector, Vector]]]:
             loops.append(loop)
     if not loops:
         raise CadError("face_selection", "The chosen faces have no closed outline")
-    return max(loops, key=lambda loop: sum(edge.length for edge, *_ in loop)), creases
+
+    def length(loop) -> float:
+        return sum(edge.length for edge, *_ in loop)
+
+    longest = max(loops, key=length)
+    together, more = [], [longest[0][1]]
+    while more:
+        together += more
+        known = [edge for face in more for edge in face.edges()]
+        more = [
+            face
+            for face in faces
+            if not any(face is other for other in together)
+            and any(edge.is_same(other) for edge in face.edges() for other in known)
+        ]
+    apart = [loop for loop in loops if not any(loop[0][1] is face for face in together)]
+    read, missing = length(longest), length(left_open)
+    if read < LINE_LEAST_SHARE * (read + missing):
+        at = ", ".join(f"{v:.0f}" for v in left_open[0][0].position_at(0.5))
+        raise CadError(
+            "face_selection",
+            f"The outline of the chosen faces is not closed: {missing:.0f} mm of "
+            f"{read + missing:.0f} mm stay open, some at ({at})",
+        )
+    return longest, creases, read + missing + sum(map(length, apart))
 
 
 class _Line:
     """The outline of B, and what is found at a place on it."""
 
     def __init__(self, faces: list, first: list[Solid], second: list[Solid], depth: float):
-        (self.edges, self.creases), self.depth = _outline(faces), depth
+        (self.edges, self.creases, self.expected), self.depth = _outline(faces), depth
         self.lengths = [edge.length for edge, *_ in self.edges]
         self.skin = _Rays(faces)
         self.a, self.b = (_Rays([f for s in own for f in s.faces()]) for own in (first, second))
@@ -998,6 +1029,8 @@ def read_line(first: list[Solid], second: list[Solid], rule, overlap: dict | Non
     - `unread_rounds`, every stretch where nothing is known about the round: `at_mm`, `length_mm`,
       `points` and `reason`: `no_wall`, `crease` (the rounds of its two sides meet), `sharp` (no
       round there, though most of the line has one) or `unclear`.
+    - `outline`: `read_mm`, `expected_mm` and `share`, how much of the outline of the chosen faces
+      all this is about. Less than 1 means that some faces do not hang together with the others.
     """
     overlap = overlap or {"overlap_mm3": 0.0, "overlap_bounds": None}
     return _read_line(_chosen_faces(second, rule.faces_b), first, second, rule, overlap)
@@ -1114,8 +1147,14 @@ def _read_line(faces, first, second, rule, overlap) -> dict:
         "round_unread_mm": sum(one["length_mm"] for one in smooth["unread"]),
         "faults": faults,
     }
+    read = measured["length_mm"]
     return {
         "line": measured,
+        "outline": {
+            "read_mm": read,
+            "expected_mm": line.expected,
+            "share": read / line.expected,
+        },
         "places": [
             {
                 "at_mm": tuple(one["at"]),

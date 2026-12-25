@@ -789,10 +789,10 @@ def test_rounds_of_two_sizes_are_both_even():
     assert "uneven_round" not in kinds(line_of(body, door, corners=4))
 
 
-def pair_with_a_crease(bend, angle, rounds=0.0, low=0.0, pad=None, depth=5):
+def pair_with_a_crease(bend, angle, rounds=0.0, low=0.0, pad=None, depth=5, change=None):
     """Door and body from one skin; its crease meets the long edge at (0, 100) at this angle.
 
-    pad: from x to x at that edge the body stands 1.5 mm higher.
+    pad: from x to x at that edge the body stands 1.5 mm higher. change: for a flaw in the door.
     """
     from build123d import Box, Plane, Polyline, Pos, RectangleRounded, Rot, extrude, make_face
 
@@ -819,7 +819,7 @@ def pair_with_a_crease(bend, angle, rounds=0.0, low=0.0, pad=None, depth=5):
         edges = [edge for face in skins(door) for edge in face.edges()]
         edges = [e for e in edges if sum(e.is_same(other) for other in edges) == 1]
         door = door.fillet(rounds, edges).solid()
-    door = Pos(0, 0, -low) * door
+    door = Pos(0, 0, -low) * (change(door) if change else door)
     faces = sorted(skins(door), key=lambda face: -face.area)[:2]
     everything = {"minimum_mm": (-1e3,) * 3, "maximum_mm": (1e3,) * 3, "expected_count": 2}
     limits = {"gap_mm": 3, "gap_tolerance_mm": 0.5, "flush_tolerance_mm": 0.5}
@@ -916,6 +916,44 @@ def test_a_round_that_cannot_be_read_is_reported():
     sharp = pair_with_a_crease(12, 90)
     assert sharp["line"]["round_mm"] == sharp["line"]["round_unread_mm"] == 0
     assert sharp["rounds"] == sharp["unread_rounds"] == []
+
+
+def test_a_scrap_does_not_stand_for_the_outline(monkeypatch):
+    from build123d import Pos, Sphere
+
+    from ves.cad import fit_kernel
+
+    # Beside the bump an edge of 0.4 mm is left, whose ends lie as close as other joints.
+    aside = 100 - 2 + math.sqrt(0.5) * (2 + 0.4 - 3)
+    bump, outline = Pos(1, aside, aside - 100) * Sphere(3), fit_kernel._outline
+    for order in (1, -1):
+        monkeypatch.setattr(fit_kernel, "_outline", lambda faces, o=order: outline(faces[::o]))
+        read = pair_with_a_crease(25, 60, 2, change=lambda door: (door + bump).solid())
+        assert read["line"]["length_mm"] == pytest.approx(937, abs=2)
+        assert read["line"]["faults"]
+        assert read["outline"]["share"] == pytest.approx(1, abs=1e-3)
+
+
+def test_the_share_of_the_outline_that_was_read():
+    from types import SimpleNamespace
+
+    from build123d import Box, Circle, Cylinder, Line, Pos
+
+    from ves.cad.fit_kernel import _outline
+
+    def top(solid):
+        return max(solid.faces(), key=lambda face: face.center().Z)
+
+    plate = top((Box(100, 100, 10) - Cylinder(5, 20)).solid())
+    _, _, expected = _outline([plate])
+    assert expected == pytest.approx(400)  # An opening is no part of the outline.
+    loop, _, expected = _outline([plate, top(Pos(200, 0, 0) * Box(50, 50, 10))])
+    assert sum(edge.length for edge, *_ in loop) == pytest.approx(400)
+    assert expected == pytest.approx(600)
+    # Most of this one is open, and a scrap is closed.
+    lines = [Line((0, 0), (100, 0)), Line((100, 0), (100, 50)), *Circle(2).edges()]
+    with pytest.raises(CadError, match="150 mm of 163 mm stay open"):
+        _outline([SimpleNamespace(edges=lambda: lines)])
 
 
 def test_a_round_without_a_wall_or_missing_for_a_stretch_is_unread():
