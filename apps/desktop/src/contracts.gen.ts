@@ -69,6 +69,7 @@ export interface Contracts {
   ProjectSummary: ProjectSummary;
   ProposeRule: ProposeRule;
   ReplaceRule: ReplaceRule;
+  Replaces: Replaces;
   RevisionSummary: RevisionSummary;
   RollbackArgs: RollbackArgs;
   Rule: Rule;
@@ -354,10 +355,12 @@ export interface Rule {
    */
   parts?: string[];
   replaced_by?: string | null;
+  replaces?: Replaces | null;
   rule_id: string;
   state?: "proposed" | "active" | "replaced" | "withdrawn";
   text: string;
   unchecked?: string | null;
+  vehicle?: string | null;
   version?: number;
 }
 /**
@@ -421,6 +424,13 @@ export interface NoSharedVolume {
 }
 export interface ValidSolid {
   kind?: "valid_solid";
+}
+/**
+ * The public rule that a rule counts instead of, in the version that the person has read.
+ */
+export interface Replaces {
+  rule_id: string;
+  version: number;
 }
 /**
  * What a build does about each rule. It judges no build: that is Job.checks of the build.

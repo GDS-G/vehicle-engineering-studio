@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Second rehearsal at 3f3eb8a with two fresh AI clients that had only the MCP tools (live record da3dc315-2f01-4cae-a0bd-028959ffadda): the same invented sedan passed its own checks in 3 of 5 builds, an unseen invented hatchback in 0 of 5. This change fixes small obstacles in the MCP server: get_job gives what failed first and counts the rest, a specification error names every missing reason at once, get_drawing tells the size in pixels, and the reviewed errors of PR 229 no longer blame the request for stored data.",
+  "design_refs": [
+    "docs/adr/009-vehicle-build.md",
+    "docs/runbooks/operators.md"
+  ],
+  "changed_interfaces": [
+    "MCP get_job leaves out passed checks and assumptions of a vehicle-build unless whole=true",
+    "MCP get_drawing gives the size in pixels as text after the picture",
+    "Text of the error for missing unknown_reasons",
+    "Text of MCP argument errors"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/test_core.py tests/test_jobs.py tests/test_process.py tests/test_adapters.py tests/test_backup.py tests/test_graph.py tests/test_vehicle_job.py tests/test_data_folder.py tests/test_drawings.py tests/test_rule_store.py tests/test_rule_job.py tests/test_outlines.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux: 450 passed, 1 skipped at 4d824e6"
+    }
+  ],
+  "risks": [
+    "Not yet run on Windows or in full",
+    "An MCP client that read passed checks or assumptions from get_job has to pass whole=true",
+    "submit_command over MCP still returns the whole design; that follows when tests/test_outlines.py is permitted"
+  ],
+  "next_action": "Independent review and CI. Then a tool that compares two builds, and the work that needs the contract files after VES-0038.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a0293eee-88f3-4a5d-8a0f-12ea50edcb46",
+  "timestamp_utc": "2026-12-25T05:17:09.832015+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "4d824e66f879b32aad52c0912822d323321b319c",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

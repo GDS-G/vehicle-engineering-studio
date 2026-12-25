@@ -1,7 +1,8 @@
 """Trusted local stdio only. The client inherits the current OS user's project access."""
 
 import json
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -58,6 +59,7 @@ Vehicle Engineering Studio builds a draft car from outlines that are traced on d
 4. check_vehicle with plan=true. Tell the person what is missing or assumed.
 5. submit_job vehicle-build, which takes minutes. Poll get_job.
 6. submit_job build-rules-check with the ID of that build. Read get_rule_report and list_concerns.
+   get_job with whole=true lists what the build assumed. Tell the person.
 Frame: X forward, Y left, Z up, in mm. The origin is on the ground, on the centre line, midway
 between the axles.
 A job that succeeded has only run to its end. Whether the car is right stands in report.result, in
@@ -68,14 +70,24 @@ missing and what nobody checked. A person decides; nothing here approves a vehic
 def reasons(error: ValidationError, arguments: dict) -> str:
     """Only what is wrong with the chosen operation, not with every other one."""
     command = arguments.get("command")
-    if isinstance(command, dict) and command.get("operation") in OPERATIONS:
+    if isinstance(command, str):  # FastMCP takes JSON text too.
+        with suppress(ValueError):
+            command = json.loads(command)
+    if not isinstance(command, dict) or not (
+        others := [e for e in error.errors() if "args" in e["loc"]]
+    ):
+        return validation_reasons(error)
+    others = [e for e in error.errors() if e not in others]
+    said = []
+    if others:
+        said.append(validation_reasons(ValidationError.from_exception_data(error.title, others)))
+    operation = command.get("operation")
+    if isinstance(operation, str) and operation in OPERATIONS:
         try:
-            OPERATIONS[command["operation"]][0].model_validate(command.get("args"))
+            OPERATIONS[operation][0].model_validate(command.get("args"))
         except ValidationError as own:
-            return "args: " + validation_reasons(own)
-        others = [e for e in error.errors() if "args" not in e["loc"]]
-        error = ValidationError.from_exception_data(error.title, others) if others else error
-    return validation_reasons(error)
+            said.append("args: " + validation_reasons(own))
+    return "; ".join(said) or validation_reasons(error)
 
 
 class Server(FastMCP):
@@ -85,7 +97,51 @@ class Server(FastMCP):
         except ToolError as error:
             if not isinstance(error.__cause__, ValidationError):
                 raise
+            if not error.__cause__.title.endswith("Arguments"):  # Not about this request.
+                message = "What is stored cannot be read. It is damaged or from a newer VES"
+                raise ToolError(f"{name}: {message}. Tell the person") from error
             raise ToolError(f"{name}: {reasons(error.__cause__, arguments)}"[:4000]) from error
+
+
+def asked(model, **fields):
+    """A request that a tool puts together. What is wrong with it is not wrong in the store."""
+    try:
+        return model(**fields)
+    except ValidationError as error:
+        raise DomainError("invalid_request", validation_reasons(error)) from error
+
+
+def brief(job: Job) -> Job:
+    """Without what a vehicle build found in order or assumed. It says how much that is."""
+    if job.job_type != "vehicle-build" or not job.report:
+        return job
+    report, hidden = dict(job.report), {}
+    checks, assumptions = report.get("checks"), report.get("assumptions")
+    if isinstance(checks, list):
+        report["checks"] = [
+            c for c in checks if not isinstance(c, dict) or c.get("result") != "pass"
+        ]
+        hidden["passed_checks"] = len(checks) - len(report["checks"])
+    if isinstance(assumptions, list):
+        del report["assumptions"]
+        hidden["assumptions"] = len(assumptions)
+    return job.model_copy(update={"report": report | {"not_shown": hidden}})
+
+
+def pixels(data: bytes) -> list[str]:
+    """The size as the studio window shows it. Nothing if Pillow is missing or cannot tell."""
+    try:
+        from PIL import Image as Picture
+    except ImportError:
+        return []
+    try:
+        with Picture.open(BytesIO(data)) as picture:
+            wide, high = picture.size
+            if picture.getexif().get(274, 1) in (5, 6, 7, 8):  # A photo that lies on its side.
+                wide, high = high, wide
+    except (OSError, ValueError, SyntaxError, Picture.DecompressionBombError):
+        return []
+    return [f"{wide} pixels wide, {high} high"]
 
 
 def create_server(root: Path | None = None) -> FastMCP:
@@ -121,7 +177,7 @@ def create_server(root: Path | None = None) -> FastMCP:
     @server.tool()
     def create_project(name: str, creation_key: str) -> Snapshot:
         """Create draft project; same creation key/input replays revision zero safely."""
-        return service.create_project(CreateProject(name=name, creation_key=creation_key))
+        return service.create_project(asked(CreateProject, name=name, creation_key=creation_key))
 
     @server.tool()
     def list_projects(limit: int = 100, after: str | None = None) -> list[ProjectSummary]:
@@ -199,13 +255,16 @@ def create_server(root: Path | None = None) -> FastMCP:
         return jobs.submit(request)
 
     @server.tool()
-    def get_job(job_id: str) -> Job:
+    def get_job(job_id: str, whole: bool = False) -> Job:
         """Read job status, attempts, error, report and artifact IDs.
 
         succeeded means that the job ran to its end. For a vehicle-build, report.result says
         whether its checks passed, and a part with built=false in report.parts is missing.
+        The checks that passed and the assumptions of a vehicle-build are only counted, in
+        report.not_shown. whole=true gives them all, which is long.
         """
-        return jobs.get(UUID(job_id))
+        job = jobs.get(UUID(job_id))
+        return job if whole else brief(job)
 
     @server.tool()
     def list_jobs(project_id: str, limit: int = 100) -> list[Job]:
@@ -260,7 +319,7 @@ def create_server(root: Path | None = None) -> FastMCP:
         when they press the button, which saves space. Tell the person if you change this. It
         deletes nothing. Take expected_version from get_settings.
         """
-        change = SetSettings(keep_drawings=keep_drawings, expected_version=expected_version)
+        change = asked(SetSettings, keep_drawings=keep_drawings, expected_version=expected_version)
         return drawings.change_settings(change)
 
     @server.tool()
@@ -273,13 +332,14 @@ def create_server(root: Path | None = None) -> FastMCP:
         return drawings.shared(UUID(project_id))
 
     @server.tool(structured_output=False)
-    def get_drawing(project_id: str, sha256: str) -> Image:
+    def get_drawing(project_id: str, sha256: str) -> list[Any]:
         """Show one kept drawing, if the person shares the drawings of this project.
 
+        Its size in pixels stands below it. You may see the picture smaller than that.
         The studio records for the person that you read it.
         """
         data, kind = drawings.show(UUID(project_id), sha256)
-        return Image(data=data, format=kind.removeprefix("image/"))
+        return [Image(data=data, format=kind.removeprefix("image/")), *pixels(data)]
 
     @server.tool()
     def delete_unused_drawings(project_id: str | None = None) -> DrawingsDeleted:
@@ -315,7 +375,8 @@ def create_server(root: Path | None = None) -> FastMCP:
 
         First read list_build_rules, so that no rule is there twice. Say in one or two sentences
         what must be so on every vehicle, without names of people or private designs. Give a check
-        with its limits, or say in unchecked why the studio cannot check it. If it contradicts a
+        with its limits, or say in unchecked why the studio cannot check it. parts are kinds of
+        part, such as those of a build: front-door, rear-door, hood, body. If it contradicts a
         rule that is there, tell the person, because both stay. The rule stays proposed until the
         person confirms it in the studio window; tell them. A rule is for checking a build. It
         does not change the sizes that a build uses.

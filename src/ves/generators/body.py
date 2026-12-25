@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from ves.generators import accents, outlines, panels, steps
 from ves.generators.blueprint import FEATURE_LINES
 from ves.generators.body_shape import (
+    ARCH_MM,
     DESIGN,
     OVERRUN,
     SHAPE,
@@ -378,7 +379,7 @@ def recipe_steps(inputs: Inputs) -> tuple[BodyShape, list[dict]]:
         inputs.skip("wheel-arches", error.missing)
         found = []
     if found:
-        room = inputs.assume("wheel_arch_clearance", 40.0, DESIGN)
+        room = inputs.assume("wheel_arch_clearance", ARCH_MM, DESIGN)
         lining = inputs.assume("wheel_housing_thickness", 20.0, DESIGN)
         for w in found:
             radius, inner = w.radius + room, abs(w.centre_y) - w.width / 2 - room

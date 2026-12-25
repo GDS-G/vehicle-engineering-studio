@@ -10,11 +10,13 @@ from pathlib import Path
 
 from ves.generators.measure import SLACK_MM, _box, _boxes_apart, work
 
+from .lines import ALIKE, WIDE, Inside, Look, said, second_look_with, why_not
 from .near import surfaces_apart, triangles
 from .report import MOST_PARTS, NEAR_MM
 from .subject import STEP_FILES
 
 MOST_SHOWN = 20  # Wrong faces of one part, each as a finding of its own.
+TOUCH_MM = 0.05  # Parts this near touch.
 BESIDE = 0.05  # Lines this far beside one that met nothing have to meet nothing either.
 LONGEST = 20_000  # Lines for one place. Beyond that they stand further apart, and it says so.
 FAR = 1e5
@@ -23,14 +25,16 @@ FAR = 1e5
 class Parts:
     """The parts that could be read, and why the others could not."""
 
-    def __init__(self, entries: list[dict]):
+    def __init__(self, entries: list[dict], missing: list[str] = ()):
         from build123d import import_brep, import_step
 
         self.shapes, self.wrong, self.roles, self.boxes = {}, {}, {}, {}
+        self.missing = set(missing)
         self.finders: dict = {}
         self.insides: dict = {}
         self.seams: dict = {}
         self.meshes: dict = {}
+        self.unmeshed: dict = {}  # Why a part has no triangles.
         for entry in entries:
             name = entry["name"]
             self.roles[name] = entry["role"]
@@ -61,24 +65,20 @@ class Parts:
 
     def holds(self, name: str, point) -> bool:
         """Whether a point lies in the metal of a part."""
-        from OCP.BRepClass3d import BRepClass3d_SolidClassifier
-        from OCP.gp import gp_Pnt
-        from OCP.TopAbs import TopAbs_IN
-
         if name not in self.insides:
-            solids = self.shapes[name].solids()
-            self.insides[name] = [BRepClass3d_SolidClassifier(s.wrapped) for s in solids]
-        for one in self.insides[name]:
-            one.Perform(gp_Pnt(*point), 1e-6)
-            if one.State() == TopAbs_IN:
-                return True
-        return False
+            self.insides[name] = Inside(self.shapes[name])
+        return self.insides[name](point)
 
     def apart(self, a: str, b: str) -> bool:
         """Whether two parts certainly share nothing. False means that the kernel has to look."""
         for name in (a, b):
             if name not in self.meshes:
-                self.meshes[name] = triangles(self.shapes[name])
+                self.meshes[name] = None  # So that a part that fails is not tried for each pair.
+                try:
+                    self.meshes[name] = triangles(self.shapes[name])
+                except Exception as error:
+                    print(f"{name}: no triangles, {said(error)}", flush=True)
+                    self.unmeshed[name] = why_not(error)
         if self.meshes[a] is None or self.meshes[b] is None:
             return False
         if not surfaces_apart(self.meshes[a], self.meshes[b]):
@@ -106,6 +106,9 @@ def unread(parts: Parts, names) -> list[dict]:
 
 def valid_solid(parts: Parts, names: list[str], check: dict, places) -> list[dict]:
     found = unread(parts, names)
+    for finding in found:
+        if finding["parts"][0] in parts.missing:
+            finding["status"] = "not_met"  # What is not there is no valid solid.
     for name in (n for n in names if n in parts.shapes):
         shape = parts.shapes[name]
         solids = shape.solids()
@@ -122,6 +125,8 @@ def valid_solid(parts: Parts, names: list[str], check: dict, places) -> list[dic
                 if len(bad) > MOST_SHOWN:
                     why = f"{why}; {MOST_SHOWN} of them are shown"
                 spots = bad[:MOST_SHOWN]
+                if len(bad) > MOST_SHOWN:  # Without a place, so it is not accepted with them.
+                    spots.append(None)
         elif not all(shell.wrapped.Closed() for shell in solids[0].shells()):
             why = "The solid is not closed"
         elif solids[0].volume <= 0:
@@ -150,7 +155,7 @@ def bad_faces(solid) -> list[tuple[float, float, float]]:
 
 def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> list[dict]:
     """One finding for each place where two parts share more than the limit."""
-    found, most = unread(parts, names), 0.0
+    found, most, unseen, denied = unread(parts, names), 0.0, 0.0, 0.0
     limit, compared, apart = check["noise_mm3"], 0, 0
     solids = {}
     for name in (n for n in names if n in parts.shapes):
@@ -170,18 +175,40 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
                 print(f"{a} / {b}: apart, {time.perf_counter() - start:.1f} s", flush=True)
                 continue
             shared = [p for x in solids[a] for y in solids[b] for p in shared_pieces(x, y)]
-        except Exception:
-            reason = "The kernel could not intersect them"
+        except Exception as error:
+            print(f"{a} / {b}: stopped, {said(error)}", flush=True)
+            reason = f"The look for a shared volume gave nothing: {why_not(error)}"
             found.append({"status": "not_checked", "parts": [a, b], "reason": reason})
             continue
         compared += 1
-        volume = sum(p[0] for p in shared)
-        print(f"{a} / {b}: {volume:.0f} mm3, {time.perf_counter() - start:.1f} s", flush=True)
+        volume, took = sum(p[0] for p in shared), time.perf_counter() - start
+        look = second_look(parts, a, b, limit)
+        by_lines, seen = look.pieces, sum(p[0] for p in look.pieces)
+        print(
+            f"{a} / {b}: {volume:.0f} mm3, {took:.1f} s; by lines {seen:.0f} mm3, "
+            f"{time.perf_counter() - start - took:.1f} s",
+            flush=True,
+        )
+        open_place = {"status": "not_checked", "parts": [a, b], "reason": look.doubt}
+        how = None
+        differ = abs(volume - seen) > (ALIKE + look.rough) * max(volume, seen)
+        more = sum(p[0] > limit for p in by_lines) > len(shared)  # The kernel lost a place.
+        if max(volume, seen) > limit and (differ or more):
+            how = f"About; the kernel finds {volume:.0f} mm3, lines through both parts {seen:.0f}"
+            # Where both answer and differ, the kernel was the one in error. But if the
+            # solids deny a part of it, the lines only count if they still find more.
+            if seen > (volume if look.doubt or look.denied > limit else limit):
+                shared, volume = by_lines, seen
+        if look.doubt and (look.at or volume <= limit):
+            found.append(open_place | ({"at_mm": look.at} if look.at else {}))
         if volume <= limit:
-            most = max(most, volume)
+            if not look.doubt:
+                most = max(most, min(max(volume, seen), limit))
+                unseen = max(unseen, look.depth)
+                denied = max(denied, look.denied)
             continue
         groups = by_place(shared)
-        large = [(value, at, None) for value, at in groups if value > limit]
+        large = [(value, at, how) for value, at in groups if value > limit]
         small = [g for g in groups if g[0] <= limit]
         if (rest := sum(g[0] for g in small)) > limit:
             large.append((rest, small[0][1], f"{len(small)} small places together"))
@@ -200,10 +227,30 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
     if len(solids) > 1 or not found:
         reason = f"{compared + apart} pairs lie close enough to share volume; "
         reason += f"{apart} of them do not touch"
+        if unseen:
+            reason += f". An overlap less than {math.ceil(unseen * 10) / 10:g} mm deep or less "
+            reason += f"than {WIDE:g} mm wide can be missed"
+        if denied > limit:
+            reason += f". Lines find up to {denied:.0f} mm3 between two parts, within the error of "
+            reason += "their triangles; the solids deny it"
         found.append(
             {"status": "met", "reason": reason, "value": most, "unit": "mm3", "limit": limit}
         )
     return found
+
+
+def second_look(parts: Parts, a: str, b: str, limit: float) -> Look:
+    """The look of `lines.py`, with what is known of both parts already."""
+    names = (a, b)
+    why = [f"{n} could not be measured, {parts.unmeshed[n]}" for n in names if n in parts.unmeshed]
+    return second_look_with(
+        [parts.shapes[n] for n in names],
+        [parts.meshes[n] for n in names],
+        [lambda at, n=n: parts.holds(n, at) for n in names],
+        limit,
+        why,
+        f"{a} / {b}",
+    )
 
 
 def shared_pieces(a, b) -> list[tuple[float, tuple[float, float, float]]]:
@@ -493,6 +540,67 @@ def stretch(gaps: list[tuple], run: list[int], way: int) -> dict:
         if before >= length / 2:
             break
     return {"value": value, "at_mm": at, "middle_mm": gaps[i][1], "length_mm": length}
+
+
+JOINT_STEP, JOINT_REACH = 10.0, 10.0  # Between two places on a joint, and how far a part may lie.
+
+
+def nearest(shape, point) -> tuple[float, tuple[float, float, float]] | None:
+    """How far a part is from a point, and its nearest place. 0 if the point lies in the metal."""
+    from build123d import Vertex
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+
+    asked = BRepExtrema_DistShapeShape(Vertex(*point).wrapped, shape.wrapped)
+    if not asked.IsDone() or not asked.NbSolution():
+        return None
+    at = asked.PointOnShape2(1)
+    return asked.Value(), (at.X(), at.Y(), at.Z())
+
+
+@_of_places
+def joint_width(parts: Parts, check: dict, place: dict) -> list[dict]:
+    """The gap between two parts along a stated line. Parts that touch have none."""
+    one, other = (parts.shapes[name] for name in place["parts"])
+    points = place["points"]
+    ends = [0.0, *itertools.accumulate(math.dist(a, b) for a, b in itertools.pairwise(points))]
+    count = max(1, math.ceil(ends[-1] / JOINT_STEP))
+    step, gaps, i = ends[-1] / count, [], 0
+    for k in range(count + 1):
+        way = min(k * step, ends[-1])
+        while i < len(points) - 2 and ends[i + 1] < way:
+            i += 1
+        share = (way - ends[i]) / (ends[i + 1] - ends[i])
+        at = tuple(a + share * (b - a) for a, b in zip(points[i], points[i + 1], strict=True))
+        # The line need not lie on the parts, so the gap is taken between the parts themselves.
+        beside = [nearest(shape, at) for shape in (one, other)]
+        gap = None
+        if None not in beside and max(far for far, _ in beside) <= JOINT_REACH:
+            across = nearest(other, beside[0][1]), nearest(one, beside[1][1])
+            gap = min((far for far, _ in filter(None, across)), default=None)
+        gaps.append((gap, at, step if 0 < k < count else step / 2))
+    found, known = [], [g for g in gaps if g[0] is not None]
+    if missing := len(gaps) - len(known):
+        at = next(g[1] for g in gaps if g[0] is None)
+        reason = f"At {missing} of {len(gaps)} places the two parts do not lie beside the line"
+        found.append({"status": "not_checked", "reason": reason, "at_mm": at})
+    if check["may_touch"]:
+        known = [g for g in known if g[0] > TOUCH_MM] or [(0.0, *g[1:]) for g in known[:1]]
+    for way in (-1, 1) if known else ():
+        limit = check["gap_mm"] + way * check["tolerance_mm"]
+        common = {"unit": "mm", "limit": limit, "worse": "higher" if way > 0 else "lower"}
+        common["spacing_mm"] = step
+
+        def wrong(gap, way=way, limit=limit) -> bool:
+            touching = check["may_touch"] and gap is not None and gap <= TOUCH_MM
+            return gap is not None and not touching and way * (gap - limit) > 0
+
+        # The last entry keeps the two ends of the line apart.
+        runs = stretches([*(wrong(g[0]) for g in gaps), False])
+        faults = [common | stretch(gaps, run, way) | {"status": "not_met"} for run in runs]
+        worst = max(known, key=lambda g: way * g[0])
+        met = common | {"status": "met", "value": worst[0], "at_mm": worst[1]}
+        found += sorted(faults, key=lambda f: -way * f["value"]) or [met]
+    return found
 
 
 def worst_by_place(faults: list) -> list:
@@ -792,7 +900,7 @@ CHECKS = {
 
 
 def run(request: dict) -> dict:
-    parts, found = Parts(request["parts"]), {}
+    parts, found = Parts(request["parts"], request["missing"]), {}
     for asked in request["asked"]:
         check = asked["check"]
         try:

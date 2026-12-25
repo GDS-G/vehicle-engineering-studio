@@ -1,6 +1,7 @@
 """The quick proof that two parts are apart, and the bad faces of a solid, on invented parts."""
 
 import importlib.util
+import math
 import random
 
 import pytest
@@ -281,11 +282,15 @@ def test_a_rough_face_does_not_loosen_the_others(monkeypatch):
 
 
 def test_a_surface_of_an_unknown_kind_gives_no_quick_answer(monkeypatch):
+    import numpy
     from build123d import Pos, Sphere
 
     monkeypatch.setattr("ves.buildrules.near._spans", lambda *_: None)
-    assert triangles(Sphere(20)) is None
-    assert not parts(a=Sphere(20), b=Pos(100, 0, 0) * Sphere(20)).apart("a", "b")
+    tris, off = triangles(Sphere(20))
+    assert tris[-1].tolist() == [tris[-1][0].tolist()] * 3  # A ball instead, which holds it all.
+    assert numpy.linalg.norm(tris[:-1] - tris[-1][0], axis=2).max() <= off[-1] < 50
+    for x, apart in ((60, False), (100, True)):
+        assert parts(a=Sphere(20), b=Pos(x, 0, 0) * Sphere(20)).apart("a", "b") == apart
 
 
 def test_each_bad_face_has_its_place_and_the_order_stays(monkeypatch):
@@ -297,6 +302,75 @@ def test_each_bad_face_has_its_place_and_the_order_stays(monkeypatch):
     for count, shown in ((3, 3), (25, 20)):
         monkeypatch.setattr("ves.buildrules.kernel.bad_faces", lambda _, n=count: spots[:n])
         found = valid_solid(parts(a=box), ["a"], {}, [])
-        assert [f["at_mm"] for f in found] == spots[:shown]
+        rest = [None] if count > shown else []  # The others need an answer of their own.
+        assert [f["at_mm"] for f in found] == spots[:shown] + rest
         assert all(f"{count} of its 6 faces are wrong" in f["reason"] for f in found)
         assert ("are shown" in found[0]["reason"]) == (count > shown)
+
+
+def test_a_free_surface_that_takes_too_long_lies_in_small_balls(monkeypatch):
+    import numpy
+    from build123d import Face, Vector
+
+    line = numpy.linspace(0, 200, 30)
+    wave = [[Vector(x, y, 5 * math.sin(x / 9) * math.cos(y / 7)) for y in line] for x in line]
+    skin = Face.make_surface_from_array_of_points(wave)
+    monkeypatch.setattr("ves.buildrules.near.MOST", 20_000)
+    monkeypatch.setattr("ves.buildrules.near._off_face", lambda f, m, n, c: c[:, 0] * math.inf)
+    tris, off = triangles(skin)
+    ball = numpy.ptp(tris, axis=1).max(1) == 0
+    assert ball.sum() > 100 and off[ball].max() < 25
+    pick = numpy.random.default_rng(3).random((500, 2)).tolist()
+    for at in numpy.array([tuple(skin.position_at(u, v)) for u, v in pick]):
+        assert (numpy.linalg.norm(tris[ball, 0] - at, axis=1) <= off[ball]).any()
+
+
+def test_one_rough_place_does_not_blur_the_rest_of_its_face(monkeypatch):
+    """The distance belongs to each triangle, and only counts where the other part is."""
+    from build123d import Box, Pos, Sphere
+
+    from ves.buildrules import near
+
+    real = near._measured
+
+    def far_on_top(surface, tris, spots, at):
+        far = real(surface, tris, spots, at)
+        far[tris[:, :, 2].min(1) > 90] = 9.0
+        return far
+
+    monkeypatch.setattr(near, "_measured", far_on_top)
+    ball = triangles(Sphere(100))
+    assert ball[1].max() == pytest.approx(13.5) and ball[1].min() < 0.5
+    plate = Box(60, 60, 10)
+    assert near.off_where_near(ball, triangles(Pos(0, 0, -105) * plate)) < 1
+    assert near.off_where_near(ball, triangles(Pos(0, 0, 105) * plate)) > 13
+
+
+def test_the_distance_is_known_too_if_the_parts_are_too_large_to_look_closer(monkeypatch):
+    from build123d import Box, Pos
+
+    from ves.buildrules import near
+
+    pair = triangles(Box(500, 500, 9)), triangles(Pos(0, 0, 9) * Box(500, 500, 9))
+    assert near.off_where_near(*pair) == pytest.approx(0.2)
+    monkeypatch.setattr(near, "MOST", 100)
+    assert near.off_where_near(*pair) == pytest.approx(0.2)
+
+
+def test_a_face_that_the_mesher_leaves_out_is_meshed_alone():
+    """A wall 0.005 mm thin: at 0.1 mm the kernel gives the flat face beside it no triangles."""
+    from build123d import Box, Cylinder, Pos
+
+    slot = Cylinder(49.995, 10) - Cylinder(45, 10) - Pos(0, -60, 0) * Box(120, 100, 20)
+    part = Cylinder(50, 10) - slot
+    tris, off = triangles(part)
+    across = whole_area(tris)
+    assert across == pytest.approx(sum(f.area for f in part.faces()), rel=0.01)
+    assert off.max() < 0.5
+
+
+def whole_area(tris) -> float:
+    import numpy
+
+    sides = numpy.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+    return float(numpy.linalg.norm(sides, axis=1).sum() / 2)

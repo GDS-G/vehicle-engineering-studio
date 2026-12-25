@@ -8,7 +8,7 @@ import random
 from collections import deque
 from functools import partial
 from importlib.metadata import PackageNotFoundError, version
-from itertools import chain
+from itertools import chain, product
 from pathlib import Path
 
 import numpy as np
@@ -107,6 +107,7 @@ from OCP.TopExp import TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
 from OCP.TopoDS import TopoDS, TopoDS_Compound, TopoDS_Wire
 from scipy.interpolate import BSpline, PchipInterpolator
+from scipy.optimize import linear_sum_assignment
 
 from ves.cad.recipe import Recipe, has_corner, recipe_digest
 from ves.cad.report import TOLERANCES, CadError
@@ -120,9 +121,13 @@ MANY_PATCHES = 1000  # of a face; from here on the sums run along its border
 BORDER_BATCH = 200  # places on a border at once
 BORDER_NODES = 12  # in each row of patches
 BORDER_SPOTS = 6  # between two knots
+SIMPLE_PARTS, SIMPLE_SPOTS = 4, 16  # the same around a plane, cylinder or cone
+SIMPLE_GAP_MM = 0.1  # between two edges of its border
+_SIMPLE = (GeomAbs_Plane, GeomAbs_Cylinder, GeomAbs_Cone)
 INTEGRATION_PRECISION = 1e-12  # 1e-7 was 2e-5 off for an ellipse
 DIVIDE_MM = 1e-7
 SWEPT_PARTS = 8
+STRIP_MM = 0.01  # a narrower face is not cut into equal parts
 # Cutting at the knots moves the border of a face by rounding: 1.2e-5 mm at most on five invented
 # bodies and on beads. A lost piece that changed the volume of a car by 0.1% was like 0.5 mm.
 CUT_BORDER_MM = 1e-4
@@ -174,9 +179,16 @@ SHEET_STEEPEST = math.tan(math.radians(65))
 SHEET_GAP_MM = 6.0  # between the points of a sheet's surface, at most
 SHEET_CELLS = 4  # of them across the narrowest ramp
 SHEET_ERROR_MM = 0.3  # between the stated and the built height
+SHEET_CORNER_MM = (
+    1.0  # the same within a ramp of a sharp corner of a panel, which comes out rounder
+)
 SHEET_BEND = 0.7  # thickness against the radius of a bend towards it
 SHEET_THIN = 0.1  # of the thickness, up or down
 SHEET_PLACES = 400
+SHEET_CLOSER = 400  # of the places with the largest errors get a closer look
+SHEET_WORST = 60  # places where height or thickness should be worst are measured too, each
+SHEET_TRIES = 4
+SHEET_FINER = 0.7  # the grid is made finer by this while the heights are too far off
 SHEET_AREA_RELATIVE = 1e-4
 MAX_SHEET_POINTS = 120_000  # 150,000 took 2.2 of the 4 GB that a worker may use
 CREASE_TRIES = (
@@ -590,7 +602,8 @@ def _properties(solid: Solid) -> tuple[float, np.ndarray, float]:
     knots: the volume of a plate inside one closed spline was 2.6% off, one with strong waves 62%.
     Between two knots everything is one polynomial, and the result is exact. Each face is cut on
     its own: cutting a whole car body at once gave broken faces without any error.
-    A face with very many knots is integrated along its border instead.
+    A face with very many knots, or a simple one with splines around it, is integrated along its
+    border instead.
     """
     for shape, *known in _KNOWN_PROPERTIES:
         if shape.IsEqual(solid.wrapped):
@@ -601,8 +614,10 @@ def _properties(solid: Solid) -> tuple[float, np.ndarray, float]:
     # Seen from the middle of the part, small gaps between its faces matter least.
     middle = np.array([(a + b) / 2 for a, b in zip(box.min, box.max, strict=True)])
     for face in solid.faces():
-        if _has_many_knots(face):
-            own, volume_there, moment_there = _border_sums(face, middle)
+        sums = _border_sums if _has_many_knots(face) else _simple_sums if _is_simple(face) else None
+        found = sums and sums(face, middle)
+        if found:
+            own, volume_there, moment_there = found
             areas.append(own)
             volume, moment = volume + volume_there, moment + moment_there
             continue
@@ -759,6 +774,95 @@ def _border_sums(face: Face, middle: np.ndarray) -> tuple[float, float, np.ndarr
     return total[0], turned * total[1], turned * total[2:]
 
 
+def _is_simple(face: Face) -> bool:
+    """A plane, cylinder or cone with a spline in its border."""
+    if BRepAdaptor_Surface(face.wrapped).GetType() not in _SIMPLE:
+        return False
+    curves = (BRepAdaptor_Curve2d(edge.wrapped, face.wrapped) for edge in face.edges())
+    return any(curve.GetType() == GeomAbs_BSplineCurve for curve in curves)
+
+
+def _simple_sums(face: Face, middle: np.ndarray) -> tuple[float, float, np.ndarray] | None:
+    """The same as _border_sums, for a plane, cylinder or cone.
+
+    The edges of a border can miss each other by some 0.01 mm. The kernel counts each gap times
+    the way to one side of the face, and was 2 mm2 off on a skin of 1,400 mm; the same skin read
+    from a file was 2 mm2 off the other way. So the gaps are closed here, each in its place. A
+    wider one is no matter of tolerances; then nothing is returned.
+    """
+    surface = BRepAdaptor_Surface(face.wrapped)
+    source = TopoDS.Face(face.wrapped.Oriented(TopAbs_FORWARD))
+    spots, weights = (np.array(x) for x in np.polynomial.legendre.leggauss(SIMPLE_SPOTS))
+    places, steps, starts, ends = [], [], [], []
+    walk = TopExp_Explorer(source, TopAbs_EDGE)
+    while walk.More():
+        edge = TopoDS.Edge(walk.Current())
+        curve = BRepAdaptor_Curve2d(edge, source)
+        way = -1 if edge.Orientation() == TopAbs_REVERSED else 1
+        cuts = Array1_double(1, curve.NbIntervals(GeomAbs_CN) + 1)
+        curve.Intervals(cuts, GeomAbs_CN)
+        cuts = [cuts.Value(i + 1) for i in range(cuts.Length())]
+        for low, high in zip(cuts, cuts[1:], strict=False):
+            half = (high - low) / 2 / SIMPLE_PARTS
+            for part, (spot, weight) in product(
+                range(SIMPLE_PARTS), zip(spots, weights, strict=True)
+            ):
+                point, along = gp_Pnt2d(), gp_Vec2d()
+                curve.D1(float(low + half * (2 * part + 1 + spot)), point, along)
+                places.append((point.X(), point.Y()))
+                steps.append(way * half * weight * along.Y())
+        tips = [(p.X(), p.Y()) for p in (curve.Value(cuts[0]), curve.Value(cuts[-1]))]
+        starts.append(tips[0 if way > 0 else 1])
+        ends.append(tips[1 if way > 0 else 0])
+        walk.Next()
+    starts, ends = np.array(starts), np.array(ends)
+    apart = np.linalg.norm(ends[:, None] - starts, axis=2)
+    one, other = linear_sum_assignment(apart)
+    joined = zip(ends[one], starts[other], strict=True)
+    if any(surface.Value(*a).Distance(surface.Value(*b)) > SIMPLE_GAP_MM for a, b in joined):
+        return None
+    places = np.vstack([places, (ends[one] + starts[other]) / 2])
+    steps = np.concatenate([steps, starts[other][:, 1] - ends[one][:, 1]])
+
+    u, v = places.T
+    first = (u.min() + u.max()) / 2
+    left = (u - first) / 2
+    across = first + left[:, None] * (1 + spots)
+    v = np.broadcast_to(v[:, None], across.shape)
+    kind = surface.GetType()
+    if kind == GeomAbs_Plane:
+        own, lean = surface.Plane(), None
+    elif kind == GeomAbs_Cone:
+        own = surface.Cone()
+        radius, lean = own.RefRadius(), own.SemiAngle()
+    else:
+        own = surface.Cylinder()
+        radius, lean = own.Radius(), 0.0
+    frame = own.Position()
+    x, y, z = (
+        np.array([d.X(), d.Y(), d.Z()])
+        for d in (frame.XDirection(), frame.YDirection(), frame.Direction())
+    )
+    origin = np.array(_xyz(frame.Location())) - middle
+    across, v = across[..., None], v[..., None]
+    if lean is None:
+        at = origin + across * x + v * y
+        normal = np.broadcast_to(np.cross(x, y), at.shape)
+    else:
+        out = np.cos(across) * x + np.sin(across) * y
+        round_it = np.cos(across) * y - np.sin(across) * x
+        far = radius + v * math.sin(lean)
+        at = origin + far * out + v * math.cos(lean) * z
+        normal = far * np.cross(round_it, math.sin(lean) * out + math.cos(lean) * z)
+    height = (at * normal).sum(-1)[..., None]
+    size = np.linalg.norm(normal, axis=-1)[..., None]
+    found = np.concatenate([size, height / 3, at * height / 4], axis=-1)
+    total = np.einsum("ksd,s,k,k->d", found, weights, left, steps, optimize=True)
+    total *= math.copysign(1, total[0])
+    turned = -1 if face.wrapped.Orientation() == TopAbs_REVERSED else 1
+    return total[0], turned * total[1], turned * total[2:]
+
+
 def _border_places(curve, knots, spots, weights) -> tuple[np.ndarray, np.ndarray]:
     """Places along one edge in the parameters of its face, and the step in v each stands for.
 
@@ -843,9 +947,11 @@ def _cut_at_knots(face: Face):
         GeomAbs_SurfaceOfExtrusion,
         GeomAbs_SurfaceOfRevolution,
     )
-    parts = SWEPT_PARTS if swept else 1
+    # Equal parts of a strip 960 mm long and 0.0001 mm wide would be millions, without an end.
+    strip = 2 * face.area / border < STRIP_MM
+    parts = SWEPT_PARTS if swept and not strip else 1
     ways = [(start, parts) for start in range(CUT_STARTS)]
-    ways += [(0, parts + more) for more in range(1, CUT_MORE_PARTS + 1)]
+    ways += [(0, parts + more) for more in range(1, CUT_MORE_PARTS + 1) if not strip]
     best, nearest = math.inf, None
     for start, count in ways:
         divided = _divide(_started_at(face, start), count)
@@ -1331,7 +1437,11 @@ def _combine(op: str, target: list[Solid], tools: list[Solid], fuzzy: float = 0)
     plain = list(Compound([Shape.cast(call.Shape())]).solids())
     merged = [_merge_faces(s) for s in plain]
     # Merging can drop a vertex where two solids touch, which then reads as an intersection.
-    return merged if len(merged) < 2 or _is_clean(merged) else plain
+    result = merged if len(merged) < 2 or _is_clean(merged) else plain
+    for solid in result:
+        # A crease left a loose line of 0.4 mm inside a face, which bounds nothing.
+        BRepTools.RemoveInternals_s(solid.wrapped, True)
+    return result
 
 
 def _checked(
@@ -2511,7 +2621,7 @@ class _Heights:
     """The stated height of a sheet at any places of its plan."""
 
     def __init__(self, step, low, high):
-        self.step, self.bases, self.trails = step, [], []
+        self.step, self.bases, self.trails, self.corners = step, [], [], []
         for axis, name in enumerate(("along", "across")):
             line = getattr(step, name)
             if line is None:
@@ -2557,6 +2667,19 @@ class _Heights:
                     f"{1.5 * abs(pressing.depth) / SHEET_STEEPEST:.1f} mm",
                 )
             self.trails.append(trail)
+            if pressing.kind == "panel":
+                ways = np.diff(trail, axis=0)
+                ways /= np.linalg.norm(ways, axis=1)[:, None]
+                bent = (ways * np.roll(ways, 1, 0)).sum(1) < math.cos(math.radians(5))
+                self.corners.append((trail[:-1][bent], pressing.ramp))
+
+    def by_corners(self, places: np.ndarray) -> np.ndarray:
+        """Which places lie within a ramp of a sharp corner of a panel."""
+        near = np.zeros(len(places), bool)
+        for corners, ramp in self.corners:
+            for corner in corners:
+                near |= np.hypot(*(places - corner).T) < ramp
+        return near
 
     def at(self, places: np.ndarray) -> np.ndarray:
         base, pressed = np.zeros(len(places)), np.zeros(len(places))
@@ -2590,8 +2713,12 @@ class _Cubic:
         self.own = np.array([self.knots[i + 1 : i + 4].mean() for i in range(self.count)])
         # Places where the points act, and how much each point counts there, and its slope.
         self.places = low + self.own * self.gap
-        acting = BSpline(self.knots, np.eye(self.count), 3)
+        self.acting = acting = BSpline(self.knots, np.eye(self.count), 3)
         self.value, self.slope, self.bend = (acting(self.own, order) for order in range(3))
+        # The surface is worst between its points, so look at each half cell too.
+        between = np.arange(2 * cells + 1) / 2
+        self.fine_places = low + between * self.gap
+        self.fine_value, self.fine_slope = acting(between), acting(between, 1)
 
 
 def _spline_surface(points: np.ndarray) -> Geom_BSplineSurface:
@@ -2610,20 +2737,75 @@ def _spline_surface(points: np.ndarray) -> Geom_BSplineSurface:
     return Geom_BSplineSurface(poles, u, v, times_u, times_v, 3, 3)
 
 
-def _sheet_blank(step, heights: _Heights, low, high, gap: float) -> tuple[Solid, dict]:
-    """The sheet before it is trimmed, and where its drawn side bends most."""
-    # The rim goes away with the trimming; it also takes up what leans outwards there.
-    rim = 3 * gap + 3 * step.thickness
-    u, v = (
-        _Cubic(a - rim, b + rim, math.ceil((b - a + 2 * rim) / gap))
-        for a, b in zip(low, high, strict=True)
-    )
-    x, y = np.meshgrid(u.places, v.places, indexing="ij")
-    z = heights.at(np.column_stack([x.ravel(), y.ravel()])).reshape(x.shape)
-    # The surface passes through these heights. With the heights as its own control points, ribs
-    # of 25 mm were up to 1.4 mm too low.
-    z = np.linalg.solve(u.value, np.linalg.solve(v.value, z.T).T)
-    points = np.stack([x, y, z], axis=2)
+class _SheetGrid:
+    """The heights of a sheet on even places, and how far a surface through them is off between."""
+
+    def __init__(self, step, heights: _Heights, low, high, gap: float, plan: list[np.ndarray]):
+        # The rim goes away with the trimming; it also takes up what leans outwards there.
+        rim = 3 * gap + 3 * step.thickness
+        self.gap = gap
+        self.u, self.v = u, v = tuple(
+            _Cubic(a - rim, b + rim, math.ceil((b - a + 2 * rim) / gap))
+            for a, b in zip(low, high, strict=True)
+        )
+        self.x, self.y = x, y = np.meshgrid(u.places, v.places, indexing="ij")
+        z = heights.at(np.column_stack([x.ravel(), y.ravel()])).reshape(x.shape)
+        # The surface passes through these heights. With the heights as its own control points,
+        # ribs of 25 mm were up to 1.4 mm too low.
+        self.z = np.linalg.solve(u.value, np.linalg.solve(v.value, z.T).T)
+        spots = np.meshgrid(u.fine_places, v.fine_places, indexing="ij")
+        self.fine = np.stack(spots, axis=2).reshape(-1, 2)
+        self.off = np.abs((u.fine_value @ self.z @ v.fine_value.T).ravel() - heights.at(self.fine))
+        self.plan, self.clear = plan, 2 * step.thickness
+
+    def worst(self, errors: np.ndarray, count: int) -> np.ndarray:
+        """The numbers of the places inside the plan with the largest errors, the largest first."""
+        found, order = [], np.argsort(-errors)
+        for start in range(0, len(order), 2000):
+            some = order[start : start + 2000]
+            found.extend(some[_in_plan(self.fine[some], self.plan, self.clear)])
+            if len(found) >= count:
+                break
+        return np.array(found[:count], dtype=int)
+
+    def furthest_off(self, heights: _Heights) -> tuple[np.ndarray, float]:
+        """Where the surface is furthest from the stated height, and how far. Sharp corners of
+        panels count for the places, not for how far.
+
+        At the corner of a panel the largest error lies on a small spot between the places, so
+        look closely around the worst of them, and at the corners themselves.
+        """
+        near = self.fine[self.worst(self.off, SHEET_CLOSER)]
+        steps = np.linspace(-0.4, 0.4, 5) * self.gap
+        around = np.stack(np.meshgrid(steps, steps), axis=2).reshape(-1, 2)
+        near = np.vstack(
+            [(near[:, None] + around).reshape(-1, 2), *(c for c, _ in heights.corners)]
+        )
+        near = near[_in_plan(near, self.plan, self.clear)]
+        if not len(near):
+            return near, 0.0
+        u, v = (
+            line.acting(np.clip((near[:, axis] - line.low) / line.gap, 0, line.knots[-1]))
+            for axis, line in enumerate((self.u, self.v))
+        )
+        off = np.abs(((u @ self.z) * v).sum(1) - heights.at(near))
+        order, corner = np.argsort(-off), heights.by_corners(near)
+        others = order[~corner[order]][:SHEET_WORST]
+        chosen = np.concatenate([others, order[corner[order]][:SHEET_WORST]])
+        return near[chosen], float(off[others].max(initial=0))
+
+
+def _in_plan(places: np.ndarray, plan: list[np.ndarray], clear: float) -> np.ndarray:
+    """Whether places are inside the outline, outside the holes, and clear of every border."""
+    inside = np.logical_xor.reduce([_is_inside(places, trail) for trail in plan])
+    return inside & (np.min([_distances(places, trail) for trail in plan], axis=0) > clear)
+
+
+def _sheet_blank(step, grid: _SheetGrid, low, high) -> tuple[Solid, dict, np.ndarray]:
+    """The sheet before it is trimmed, where its drawn side bends most, and where its thickness is
+    furthest off."""
+    u, v, x, y = grid.u, grid.v, grid.x, grid.y
+    points = np.stack([x, y, grid.z], axis=2)
 
     def read(one, other, values=points):
         return np.einsum("ia,jb,abk->ijk", one, other, values, optimize=True)
@@ -2658,6 +2840,10 @@ def _sheet_blank(step, heights: _Heights, low, high, gap: float) -> tuple[Solid,
     turned = np.cross(read(u.slope, v.value, moved), read(u.value, v.slope, moved))[..., 2]
     if (turned <= 0).any():
         raise CadError("invalid_sheet", "The far side of the sheet folds over itself")
+    fine = np.cross(read(u.fine_slope, v.fine_value), read(u.fine_value, v.fine_slope))
+    apart = read(u.fine_value, v.fine_value, moved - points)
+    thick = np.abs((apart * fine).sum(2)) / np.linalg.norm(fine, axis=2)
+    thin = grid.fine[grid.worst(np.abs(thick - step.thickness).ravel(), SHEET_WORST)]
     faces = [
         Face(BRepBuilderAPI_MakeFace(_spline_surface(p), 1e-6).Face()) for p in (points, moved)
     ]
@@ -2674,10 +2860,14 @@ def _sheet_blank(step, heights: _Heights, low, high, gap: float) -> tuple[Solid,
     solid = BRepBuilderAPI_MakeSolid(TopoDS.Shell(shells[0].wrapped)).Solid()
     BRepLib.OrientClosedSolid_s(solid)
     bent = sharpest > 1e-6
-    return Solid(solid), {
-        "smallest_radius_mm": float(1 / sharpest) if bent else None,
-        "smallest_radius_at_mm": (float(x[spot]), float(y[spot])) if bent else None,
-    }
+    return (
+        Solid(solid),
+        {
+            "smallest_radius_mm": float(1 / sharpest) if bent else None,
+            "smallest_radius_at_mm": (float(x[spot]), float(y[spot])) if bent else None,
+        },
+        thin,
+    )
 
 
 def _sheet(step, notes: dict) -> list[Solid]:
@@ -2702,7 +2892,14 @@ def _sheet(step, notes: dict) -> list[Solid]:
             f"narrowest is {ramp:g} mm. Make it wider, or divide the sheet",
         )
     gap = max(least, min(SHEET_GAP_MM, ramp / SHEET_CELLS))
-    blank, bend = _sheet_blank(step, heights, low, high, gap)
+    trails = [_trail(list(wire.order_edges())) for wire in plan[0].wires()]
+    for _ in range(SHEET_TRIES):
+        grid = _SheetGrid(step, heights, low, high, gap, trails)
+        spots, worst = grid.furthest_off(heights)
+        if gap <= least or worst < 0.95 * SHEET_ERROR_MM:
+            break
+        gap = max(least, SHEET_FINER * gap)
+    blank, bend, thin = _sheet_blank(step, grid, low, high)
     box = blank.bounding_box()
     cutter = Solid.extrude(
         plan[0].moved(Location((0, 0, box.min.Z - 1))), Vector(0, 0, box.max.Z - box.min.Z + 2)
@@ -2711,13 +2908,18 @@ def _sheet(step, notes: dict) -> list[Solid]:
     result = Shape.cast(BRepAlgoAPI_Common(blank.wrapped, cutter.wrapped).Shape()).solids()
     if len(result) != 1 or not result[0].is_valid:
         raise CadError("invalid_solid", "The kernel could not trim the sheet")
-    found = _measure_sheet(step, heights, plan[0], result[0])
-    notes["sheets"].append({"step": step.id, **found, **bend, "grid_mm": gap})
+    found = _measure_sheet(step, heights, plan[0], result[0], trails, np.vstack([spots, thin]))
+    notes["sheets"].append({"step": step.id, **found, **bend, "grid_mm": grid.gap})
     return [result[0].moved(location(step.placement))]
 
 
-def _measure_sheet(step, heights: _Heights, plan: Face, sheet: Solid) -> dict:
-    """Compare the finished sheet with what the step states: extent, heights and thickness."""
+def _measure_sheet(
+    step, heights: _Heights, plan: Face, sheet: Solid, trails: list, suspects: np.ndarray
+) -> dict:
+    """Compare the finished sheet with what the step states: extent, heights and thickness.
+
+    trails are the borders of plan; suspects are places where the sheet should be worst.
+    """
     sides = sorted(sheet.faces(), key=lambda face: -face.area)[:2]
     for side in sides:
         seen = _seen_area(side)
@@ -2741,22 +2943,23 @@ def _measure_sheet(step, heights: _Heights, plan: Face, sheet: Solid) -> dict:
             places = np.vstack(
                 [places, np.column_stack([np.interp(at, along, c) for c in trail.T])]
             )
-    trails = [_trail(list(wire.order_edges())) for wire in plan.wires()]
-    kept = np.logical_xor.reduce([_is_inside(places, trail) for trail in trails])
-    kept &= np.min([_distances(places, trail) for trail in trails], axis=0) > 2 * step.thickness
-    places = places[kept]
+    places = np.vstack([places, suspects])
+    places = places[_in_plan(places, trails, 2 * step.thickness)]
     rays = IntCurvesFace_ShapeIntersector()
     rays.Load(sheet.wrapped, 1e-6)
     pick = -1 if step.thickness_side == "below" else 0
-    worst, where, thicknesses = 0.0, None, []
-    for (x, y), stated in zip(places, heights.at(places), strict=True):
+    # The largest error and its place: elsewhere, and at the sharp corners of panels.
+    worst, thicknesses = [(0.0, None), (0.0, None)], []
+    for (x, y), stated, corner in zip(
+        places, heights.at(places), heights.by_corners(places).tolist(), strict=True
+    ):
         rays.Perform(gp_Lin(gp_Pnt(float(x), float(y), 0), gp_Dir(0, 0, 1)), -1e7, 1e7)
         hits = sorted((rays.WParameter(i), i) for i in range(1, rays.NbPnt() + 1))
         if not hits:
             raise CadError("invalid_sheet", f"The sheet has a gap at ({x:.2f}, {y:.2f})")
         height, index = hits[pick]
-        if abs(height - stated) >= worst:
-            worst, where = abs(height - stated), (x, y)
+        if abs(height - stated) >= worst[corner][0]:
+            worst[corner] = abs(height - stated), (float(x), float(y))
         surface = BRepAdaptor_Surface(rays.Face(index))
         point, one, other = gp_Pnt(), gp_Vec(), gp_Vec()
         surface.D1(rays.UParameter(index), rays.VParameter(index), point, one, other)
@@ -2768,21 +2971,38 @@ def _measure_sheet(step, heights: _Heights, plan: Face, sheet: Solid) -> dict:
         thicknesses.append(min(across))
     if not thicknesses:
         raise CadError("invalid_sheet", "The sheet is too small to measure it anywhere")
-    if worst > SHEET_ERROR_MM:
-        raise CadError(
-            "invalid_sheet",
-            f"The sheet is {worst:.2f} mm off the stated height at ({where[0]:.2f}, "
-            f"{where[1]:.2f}). A sharp bend in along or across, or borders that cross within "
-            "a narrow ramp can do that",
-        )
+    for (off, where), limit, cause in (
+        (
+            worst[0],
+            SHEET_ERROR_MM,
+            "A sharp bend in along or across, or borders that cross within a narrow ramp can "
+            "do that",
+        ),
+        (worst[1], SHEET_CORNER_MM, "Round the corner of the panel there"),
+    ):
+        if off > limit:
+            raise CadError(
+                "invalid_sheet",
+                f"The sheet is {off:.2f} mm off the stated height at ({where[0]:.2f}, "
+                f"{where[1]:.2f}). {cause}",
+            )
     if max(abs(t - step.thickness) for t in thicknesses) > SHEET_THIN * step.thickness:
         raise CadError(
             "invalid_sheet",
             f"The sheet is {min(thicknesses):.3f} to {max(thicknesses):.3f} mm thick instead of "
             f"{step.thickness:g} mm. Make the ramps wider or the depths smaller",
         )
+    largest, (corner, where) = max(worst, key=lambda one: one[0]), worst[1]
+    assumed = []
+    if corner > SHEET_ERROR_MM:
+        assumed.append(
+            f"A sharp corner of a panel may come out rounder: at ({where[0]:.1f}, {where[1]:.1f}) "
+            f"the sheet is {corner:.2f} mm off the stated height"
+        )
     return {
-        "largest_error_mm": float(worst),
+        "assumptions": assumed,
+        "largest_error_mm": float(largest[0]),
+        "largest_error_at_mm": largest[1],
         "thinnest_mm": min(thicknesses),
         "thickest_mm": max(thicknesses),
     }

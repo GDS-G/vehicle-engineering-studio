@@ -130,12 +130,17 @@ along it at the width of the plan outline. The drawings do not show everything, 
 assumptions and are listed in the report:
 
 - below the belt a section keeps its shape along the car, scaled to the plan width, and blends into
-  the next one;
+  the next one. At its own station a drawn section has the width that it shows, because the front view
+  counts before the top view: the plan outline is moved there, and the movement ends at the next
+  section or at nose and tail;
 - pillars and roof keep the width of the nearest section that shows them; a section through hood or
   trunk does not change them;
 - the roof falls towards the sides as the cabin section shows it, hood and trunk as their own
   sections show it, or by 60 mm without one;
 - without a plan outline, nose and tail are rounded by a fixed amount.
+
+The belt is the lower edge of the longest window in the side view, if no size gives it. A plain
+proportion that a drawing replaces is not listed as an assumption.
 
 Few points stand for a side outline, chosen on the centre plane. Where nose and tail fall back towards the
 sides, a line gets more points until its sections there are within 3 mm, as far as a recipe has room.
@@ -153,7 +158,8 @@ followed from its lowest point, so a tail that rises gently towards the bumper b
 frame ends ahead of the bumpers' lips.
 
 Where the stated sizes, the side outline and the sections disagree, the report lists a conflict with
-both values. The side and plan outlines are used, and the built body is compared with those.
+both values and says which one is used: the side outline for heights, a drawn section for the width.
+The built body is compared with the outlines as used.
 
 A windshield or rear window traced across the centre is made even: both halves get their mean. The
 glass is cut only where the side outline slopes, so a lower edge that reaches below the hood or trunk
@@ -333,14 +339,22 @@ result and never stops a build.
 | `field`, `view` | Where to change it, and the view that shows it best |
 | `box_mm` | The place in the project frame, as x0, y0, z0, x1, y1, z1, or null |
 | `picture` | The picture that the outline was traced on, as `sha256`. `box_px` is null, because a project does not store the size of the picture |
+| `severity` | `high` is for a person to look at first, `low` for the rest. High ones come first |
+| `outline` | The name of the outline that it comes from, or null |
+| `conflict` | The `id` of the entry under `conflicts` that says the same, or null |
 | `camera` | Null for now |
 
-Listed are outlines more than 10 mm away from a written size, front and rear drawings that differ by
-more than 10 mm, places where the body leaves a drawn line by more than 10 mm, a track wider than the
-body, sections that are only a proposal, and assumptions that shape something visible: the floor
-tunnel, the rails of a ladder frame, the cabin seen from the front, and the rounding of nose and tail. Uneven
-panel gaps, edges that are not flush, parts that should touch and do not, thin sheet, and a panel
-drawn twice are listed too.
+High are a planned part that is missing, a panel line that gives no part, a broken rule or flaw of the
+design, anything more than 10 mm off, and a guess at the shape of the cabin, the roof or the ends.
+Guesses at hidden parts are low, and so are two sources that differ by 10 mm or less. Missing
+parts come first, then broken rules, then the largest differences.
+
+Listed are planned parts that are missing, sources that disagree, outlines more than 10 mm away from
+a written size, front and rear drawings that differ by more than 10 mm, places where the body leaves
+a drawn line by more than 10 mm, a track wider than the body, sections that are only a proposal, and
+assumptions that shape something visible: the floor tunnel, the rails of a ladder frame, the cabin
+seen from the front, and the rounding of nose and tail. Uneven panel gaps, edges that are not flush,
+parts that should touch and do not, thin sheet, and a panel drawn twice are listed too.
 
 A section with the basis `proposed` was not traced. The body is compared with it under `compared`,
 and a difference is never a failed check.
@@ -375,7 +389,10 @@ missing details are reported, and the build goes on.
   treated as not given.
 - Of two outlines for the same view or station the first is used. The other one is a conflict. Two
   closed lines for one named panel in one view are a conflict too; one of them is built.
-- An open line that names a panel makes no part. It is listed under `concerns`.
+- An open line that names a panel makes no part. The check says so before the build, under `missing`
+  and `left_out`, and the build lists it under `concerns`.
+- Every planned part is in `parts` of the report. One that could not be built has `built: false`
+  and the reason in plain words, is in `left_out` too, and makes the result `fail`.
 - Whatever is left out makes the result `incomplete`, never `pass`.
 
 The output folder must not exist yet. It holds one STEP file for each part that was built,
@@ -401,6 +418,12 @@ line, or had to assume it, the place is missing, and `details.places_left_out` i
 the reason. If one seam or one pillar is missing, all of its kind are, so that no rule is met for a car
 of which a part was not looked at. A seam whose skin partly leans too far is stated, and the check
 answers that it could not look there. Slope and ledge at the windshield (B3, B4) have no place yet, because the body has neither.
+
+`not_modelled` in the report lists what the generator does not make yet, with the parts that this
+build leaves loose for that reason: the frame without mounts, and the tyres without hubs. `waits_for`
+is the role that the holding part will have. `gap_mm` is the distance to the nearest other part, or
+null if the distance is not known. The tyres are not files of the build; the clearances are measured to
+them. A frame that touches its body is not in the list.
 
 ## Checks
 
@@ -431,7 +454,8 @@ beside each size.
 | Skin between an opening from above and the glass | at least 20 mm |
 | Rim beside an opening from above, below its cut edge | at least 20 mm |
 | Floor and wheel housings below the openings are whole | 3 mm |
-| Frame, body, panels and tyres do not touch or overlap | gap above 0 |
+| Frame, body, panels and tyres do not overlap, as in rule S5 | shared volume up to 10 mm³ |
+| Those that do not overlap do not touch either | gap above 0 |
 | Gap between a panel and its neighbours, smallest and largest | 3 mm, 0.5 mm more or less |
 | Flange round a door opening, every 40 mm, except where an arch or a window takes it | at least 5 mm thick |
 | The same flange, how deep it lies behind the skin | 20 mm, 10 mm more or less |

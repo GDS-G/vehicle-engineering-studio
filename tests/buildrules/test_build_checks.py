@@ -12,7 +12,7 @@ from ves.buildrules.book import Book
 from ves.buildrules.check import MOST, check_build, read, shortened
 from ves.buildrules.kernel import biggest, by_place, edge_distance, grid, inside
 from ves.buildrules.report import CheckedPart, Finding, make_report, said
-from ves.buildrules.subject import Opening, Pillar, Subject, SubjectPart
+from ves.buildrules.subject import MissingPart, Opening, Pillar, Subject, SubjectPart
 
 SQUARE = [(0, 0), (100, 0), (100, 100), (0, 100)]
 kernel = [
@@ -359,3 +359,58 @@ def test_a_door_does_not_close_a_pillar():
                     parts=["body", "front-door-left"])  # fmt: skip
     with pytest.raises(ValueError, match="without its door"):
         Subject(vehicle="test-car", parts=parts, places=[pillar])
+
+
+GONE = MissingPart(name="body", role="body", reason="its solid was invalid")
+
+
+@cad
+def test_a_planned_part_that_is_missing_lets_no_rule_pass(tmp_path):
+    from ves.buildrules.subject import Slope
+
+    shapes = {
+        "frame": ("frame", box((0, 100), (0, 100), (0, 100))),
+        "door": ("front-door", box((0, 100), (200, 210), (0, 100))),
+    }
+    whole = subject(tmp_path, shapes)
+    met = {r.rule_id for r in check_build(whole, tmp_path).results if r.status == "met"}
+    assert met == {"S5", "S6"}
+    places = [
+        Opening(name="trunk", source="test", outline=SQUARE, free_down_to_mm=200),
+        Pillar(name="post", source="test", outline=SQUARE, across_mm=(-10, 0), parts=["body"]),
+        Slope(name="cowl", source="test", parts=["body"], lines=[((0, 0), (50, 0))]),
+    ]
+    gone = Subject(**(whole.model_dump() | {"missing": [GONE], "places": places}))
+    report = check_build(gone, tmp_path)
+    found = {r.rule_id: r for r in report.results}
+    assert not [r.rule_id for r in report.results if r.status == "met"]
+    assert found["S6"].status == "not_met"
+    (fault,) = [f for f in found["S6"].findings if f.status == "not_met"]
+    assert fault.parts == ["body"] and "its solid was invalid" in fault.reason
+    for rule in ("S5", "B3", "B6", "B7"):
+        assert found[rule].status == "not_checked"
+        assert any("its solid was invalid" in (f.reason or "") for f in found[rule].findings), rule
+    assert report.missing == [GONE] and [p.name for p in report.parts] == ["frame", "door"]
+
+
+def test_a_build_names_each_planned_part_once():
+    only = Subject(vehicle="test-car", parts=[], missing=[GONE])
+    assert Subject.model_validate_json(only.model_dump_json()) == only
+    for wrong in (
+        {"missing": []},
+        {"missing": [GONE, GONE]},
+        {
+            "parts": [
+                {"name": "body", "role": "body", "file": "a.step", "sha256": "sha256:" + "0" * 64}
+            ]
+        },
+    ):
+        with pytest.raises(ValueError):
+            Subject(**({"vehicle": "test-car", "parts": [], "missing": [GONE]} | wrong))
+
+
+@cad
+def test_a_build_of_which_nothing_is_left_has_a_report(tmp_path):
+    report = check_build(Subject(vehicle="test-car", parts=[], missing=[GONE]), tmp_path)
+    assert {r.rule_id for r in report.results if r.status == "not_met"} == {"S6"}
+    assert not [r for r in report.results if r.status == "met"]
