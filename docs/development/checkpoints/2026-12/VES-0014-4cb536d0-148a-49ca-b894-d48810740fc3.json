@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": [
+    "The Python tests run in four parts on each system instead of one job; the two required Foundation names pass only if every part and every check passed.",
+    "src/ves/contracts.py and tests/test_jobs.py move from VES-0036 to VES-0038 for one pull request."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "the four selections collect the same 2229 tests as one run",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "python tools/coordination.py check --base f00e5b17fe262adcbe6f89b60f182f811cf48875",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "The parts are balanced by times from one Linux machine; Windows may differ."
+  ],
+  "next_action": "Merge into main after review; then every parent takes it over.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "4cb536d0-148a-49ca-b894-d48810740fc3",
+  "timestamp_utc": "2026-12-25T17:00:10.338393+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "f00e5b17fe262adcbe6f89b60f182f811cf48875",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    ".github/workflows/foundation.yml",
+    "docs/development/register.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
