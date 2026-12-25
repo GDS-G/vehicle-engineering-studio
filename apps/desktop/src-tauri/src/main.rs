@@ -22,6 +22,8 @@ struct Sidecar {
 
 static SIDECAR: OnceLock<Result<Sidecar, String>> = OnceLock::new();
 static CHILD: Mutex<Option<Child>> = Mutex::new(None);
+/// The folder with all projects.
+static DATA: OnceLock<PathBuf> = OnceLock::new();
 
 /// What runs the VES service: a Python and the script to start with it.
 struct Service {
@@ -64,16 +66,28 @@ fn api_url(line: &str) -> Option<String> {
     (end > 0).then(|| format!("{HOST}{}", &rest[..end]))
 }
 
-/// Starts the API and reports its address once. Then keeps reading its log until it stops,
-/// because a full pipe would block the API.
-fn run_sidecar(data: PathBuf) -> Result<(), String> {
-    let mut secret = [0u8; 32];
-    getrandom::fill(&mut secret).map_err(|e| format!("No secure random source: {e}"))?;
-    let token: String = secret.iter().map(|b| format!("{b:02x}")).collect();
+/// The Python that runs VES and the script for its API. Without a console window.
+fn python() -> Result<(Command, PathBuf), String> {
     let beside = std::env::current_exe().ok().and_then(|app| installed(app.parent()?));
     let by_installer = matches!(bundle_type(), Some(BundleType::Nsis));
     let Service { python: program, script } = service(beside, by_installer)?;
-    let mut command = Command::new(&program);
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    Ok((command, script))
+}
+
+/// Starts the API and reports its address once. Then keeps reading its log until it stops,
+/// because a full pipe would block the API.
+fn run_sidecar(data: &Path) -> Result<(), String> {
+    let mut secret = [0u8; 32];
+    getrandom::fill(&mut secret).map_err(|e| format!("No secure random source: {e}"))?;
+    let token: String = secret.iter().map(|b| format!("{b:02x}")).collect();
+    let (mut command, script) = python()?;
     command
         .arg(script)
         .arg("--data-dir")
@@ -84,14 +98,9 @@ fn run_sidecar(data: PathBuf) -> Result<(), String> {
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
     let mut child = command
         .spawn()
-        .map_err(|e| format!("The VES API could not start from {}: {e}.", program.display()))?;
+        .map_err(|e| format!("The VES API could not start from {}: {e}.", command.get_program().display()))?;
     let log = child.stderr.take().expect("stderr is piped");
     // The child holds its stdin pipe open. If this app dies, the pipe closes and the API stops.
     *CHILD.lock().unwrap() = Some(child);
@@ -361,6 +370,64 @@ async fn save_job_file(app: tauri::AppHandle, job_id: String, name: String) -> R
         .map_err(|e| NoFile::Failed(e.to_string()))?
 }
 
+/// The page suggests a plain name for a backup, never a folder.
+fn is_backup_name(name: &str) -> bool {
+    let plain = name.bytes().all(|b| b.is_ascii_alphanumeric() || b" .-".contains(&b));
+    plain && name.starts_with(|c: char| c.is_ascii_alphanumeric()) && name.ends_with(".zip")
+}
+
+/// Asks the person where to save a backup. None if they changed their mind.
+#[cfg(windows)]
+fn backup_place(window: &tauri::WebviewWindow, name: &str) -> Result<Option<PathBuf>, String> {
+    let dialog = rfd::FileDialog::new().set_parent(window).set_title("Save a backup of all projects");
+    Ok(dialog.set_file_name(name).add_filter("Backup", &["zip"]).save_file())
+}
+
+/// The packaged app is for Windows. Elsewhere, only developers run the window.
+#[cfg(not(windows))]
+fn backup_place(window: &tauri::WebviewWindow, name: &str) -> Result<Option<PathBuf>, String> {
+    let folder = window.path().download_dir().map_err(|_| "This computer has no Downloads folder.")?;
+    Ok(Some(folder.join(name)))
+}
+
+/// Runs `ves backup`, which copies the store while the API goes on, reads the file back and never replaces one.
+/// Returns its report as JSON. If the window closes meanwhile, the backup still gets finished.
+fn run_backup(data: &Path, place: &Path, allow_damaged: bool) -> Result<String, NoFile> {
+    let failed = |e: io::Error| NoFile::Failed(format!("The backup could not be started: {e}."));
+    let (mut command, _) = python().map_err(NoFile::Failed)?;
+    command.args(["-I", "-m", "ves.cli", "--data-dir"]).arg(data).arg("backup").arg(place).stdin(Stdio::null());
+    if allow_damaged {
+        command.arg("--allow-damaged");
+    }
+    let done = command.output().map_err(failed)?;
+    let report = String::from_utf8_lossy(&done.stdout).into_owned();
+    if done.status.success() && !report.trim().is_empty() {
+        return Ok(report);
+    }
+    let log = String::from_utf8_lossy(&done.stderr);
+    Err(match log.lines().rev().find(|line| line.starts_with("{\"error\"")) {
+        Some(error) => NoFile::Refused(Answer { status: 409, body: error.to_string() }),
+        None => NoFile::Failed(format!("The backup stopped. {}", log.lines().last().unwrap_or_default())),
+    })
+}
+
+/// Saves all projects in one file, at a place that only the person chooses.
+#[tauri::command]
+async fn back_up(window: tauri::WebviewWindow, name: String, allow_damaged: bool) -> Result<Option<String>, NoFile> {
+    if !is_backup_name(&name) {
+        return Err(NoFile::Failed("This is not a name for a backup.".into()));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let data = DATA.get().ok_or_else(|| NoFile::Failed("The folder of the projects is not known.".into()))?;
+        match backup_place(&window, &name).map_err(NoFile::Failed)? {
+            Some(place) => run_backup(data, &place, allow_damaged).map(Some),
+            None => Ok(None),
+        }
+    })
+    .await
+    .map_err(|e| NoFile::Failed(e.to_string()))?
+}
+
 fn main() {
     // WebView2 adds this variable to its own arguments, so it could open a debugging port that lets
     // another program control the window.
@@ -375,13 +442,15 @@ fn main() {
             job_file,
             save_job_file,
             drawing_file,
-            keep_drawing
+            keep_drawing,
+            back_up
         ])
         .setup(|app| {
             let data = match std::env::var_os("VES_DATA_DIR") {
                 Some(path) => PathBuf::from(path),
                 None => app.path().app_data_dir()?.join("projects"),
             };
+            let data = DATA.get_or_init(|| data);
             std::thread::spawn(move || {
                 if let Err(reason) = run_sidecar(data) {
                     // Ignored if the API was ready before. Later requests then report no answer.
@@ -405,10 +474,18 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        api_url, deletable, drawing_path, file_name, installed, job_file_path, keep_path, recorded_hash, service, sha256,
+        api_url, deletable, drawing_path, file_name, installed, is_backup_name, job_file_path, keep_path, recorded_hash, service, sha256,
         write_new,
     };
     use std::fs;
+
+    #[test]
+    fn a_backup_gets_a_plain_name_and_no_folder() {
+        assert!(is_backup_name("Studio backup 2026-12-25 15.30.zip"));
+        for name in ["", ".zip", "-a.zip", "a.txt", "../a.zip", "a/b.zip", "a\\b.zip", "C:a.zip"] {
+            assert!(!is_backup_name(name), "{name}");
+        }
+    }
 
     #[test]
     fn finds_the_address_in_plain_and_coloured_logs() {

@@ -1,6 +1,6 @@
 // The settings of the studio, and the disk space of all projects.
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, type ApiError } from './api';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { api, canBackUp, type ApiError, type Backup as Saved } from './api';
 import type { Activity, ActivityList, Drawing, Settings as Choice, Storage } from './contracts.gen';
 import { fileSize, when } from './model';
 
@@ -97,6 +97,7 @@ export function Settings() {
     <details className="settings" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>Settings and disk space</summary>
       {error && <p className="form-error" role="alert">{error}</p>}
+      {open && <Backup />}
       {!choice && !error && <p className="muted">Loading</p>}
       {choice && (
         <fieldset disabled={busy}>
@@ -172,6 +173,118 @@ export function Settings() {
         </section>
       )}
     </details>
+  );
+}
+
+/** For example "Studio backup 2026-12-25 15.30.zip", in the time of this computer. */
+function backupName() {
+  const t = new Date();
+  const [month, day, hour, minute] = [t.getMonth() + 1, t.getDate(), t.getHours(), t.getMinutes()].map((n) => String(n).padStart(2, '0'));
+  return `Studio backup ${t.getFullYear()}-${month}-${day} ${hour}.${minute}.zip`;
+}
+
+type BackupState = { busy?: boolean; saved?: Saved; error?: string; damaged?: boolean; seen?: boolean };
+/** The last backup. It lasts as long as the page, because people go on working while a large backup runs. */
+let last: BackupState = {};
+const watchers = new Set<() => void>();
+function tell(next: BackupState) {
+  last = next;
+  watchers.forEach((each) => each());
+}
+const useBackup = () =>
+  useSyncExternalStore(
+    (changed) => {
+      watchers.add(changed);
+      return () => watchers.delete(changed);
+    },
+    () => last,
+  );
+async function save(allowDamaged: boolean) {
+  if (last.busy) return;
+  tell({ busy: true });
+  try {
+    const saved = await api.backUp(backupName(), allowDamaged);
+    tell(saved ? { saved } : {});
+  } catch (e) {
+    const { code, message } = e as ApiError;
+    const damaged = code === 'store_damaged';
+    // The dialog of Windows offers to replace a file, but a backup never does.
+    const taken = message.startsWith('Already exists');
+    const error = taken ? 'There is a file with this name, and a backup never replaces one. Choose another name.' : message;
+    tell({ damaged, error: damaged ? message.replace(/^.*?continue without: /, '') : error });
+  }
+}
+
+/** Says in every view how a backup ended, unless the settings have shown it. */
+export function BackupNews() {
+  const { saved, error, damaged, seen } = useBackup();
+  if (seen || (!saved && !error)) return null;
+  return (
+    <aside className="news" aria-label="Backup news">
+      {saved ? (
+        <div role="status">
+          <p>{saved.damage.length ? 'The backup is saved, without the damaged items.' : 'The backup is saved and checked.'}</p>
+          <p className="path">{saved.backup}</p>
+        </div>
+      ) : (
+        <p className="form-error" role="alert">
+          No backup was saved. {damaged ? 'Some things on this disk are damaged or missing. The settings on the start page list them.' : error}
+        </p>
+      )}
+      <button onClick={() => tell({ ...last, seen: true })}>Close</button>
+    </aside>
+  );
+}
+
+/** Saves all projects in one file. The person chooses the place. */
+function Backup() {
+  const state = useBackup();
+  const { busy, saved, error, damaged } = state;
+  useEffect(() => {
+    if ((state.saved || state.error) && !state.seen) tell({ ...state, seen: true });
+  }, [state]);
+  return (
+    <section aria-label="Backup">
+      <h3>Backup</h3>
+      <p className="hint">
+        One file with all projects, their drawings and built files. Keep it on another disk, because this one can fail. There
+        is no button yet that brings a backup back.
+      </p>
+      {canBackUp ? (
+        <button disabled={busy} onClick={() => void save(false)}>
+          Back up all projects
+        </button>
+      ) : (
+        <p>Only the desktop window can save a backup. In the browser studio, use the command <code>ves backup</code>.</p>
+      )}
+      {busy && <p role="status">Choose a place and a new name. Large projects take some minutes. You can go on working, and the window tells you how it ended.</p>}
+      {saved && (
+        <div role="status">
+          <p>
+            Saved and checked: {saved.projects === 1 ? '1 project' : `${saved.projects} projects`}, {drawings(saved.drawings)}, {fileSize(saved.size_bytes)}.
+          </p>
+          <p className="path">{saved.backup}</p>
+          {saved.damage.length > 0 && (
+            <p className="warn">
+              {saved.damage.length === 1 ? '1 damaged item is' : `${saved.damage.length} damaged items are`} not in it.
+            </p>
+          )}
+        </div>
+      )}
+      {error && !damaged && <p className="form-error" role="alert">No backup was saved. {error}</p>}
+      {error && damaged && (
+        <div role="alert">
+          <p className="form-error">No backup was saved, because some things on this disk are damaged or missing:</p>
+          <ul className="record" tabIndex={0} aria-label="Damaged">
+            {error.split('; ').map((each) => (
+              <li key={each}>{each}</li>
+            ))}
+          </ul>
+          <p className="hint">An older backup may still have them.</p>
+          <button onClick={() => void save(true)}>Save everything else</button>
+        </div>
+      )}
+    </section>
   );
 }
 

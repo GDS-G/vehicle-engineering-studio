@@ -211,6 +211,22 @@ async function saveArtifact(jobId: string, name: string): Promise<string | null>
   return null;
 }
 
+/** What `ves backup` reports about the file that it wrote and read again. */
+export type Backup = { backup: string; size_bytes: number; projects: number; drawings: number; damage: string[] };
+/** Only the desktop app can ask for a place and write there. */
+export const canBackUp = isTauri();
+/** Saves all projects in one new file, at a place that the person chooses in a dialog. Null if they chose none. */
+async function backUp(name: string, allowDamaged: boolean): Promise<Backup | null> {
+  try {
+    const report = await invoke<string | null>('back_up', { name, allowDamaged });
+    return report === null ? null : (readable(report) as Backup);
+  } catch (reason) {
+    if (reason instanceof ApiError) throw reason;
+    const { status, body } = reason as { status: number; body: string };
+    throw typeof body === 'string' ? refusal(status, readable(body)) : noAnswer(reason);
+  }
+}
+
 const PAGE = 500; // The most the API returns at once.
 
 const at = (revision?: number) => (revision === undefined ? '' : `?revision=${revision}`);
@@ -261,6 +277,7 @@ export const api = {
   settings: () => request<Settings>('GET', '/v1/settings'),
   changeSettings: (change: SetSettings) => request<Settings>('PUT', '/v1/settings', change),
   storage: () => request<Storage>('GET', '/v1/storage'),
+  backUp,
   activity: (limit: number) => request<ActivityList>('GET', `/v1/activity?limit=${limit}`),
   /** What the project keeps, and which drawing lies in which view. */
   drawings: (id: string) => request<DrawingList>('GET', `/v1/projects/${id}/drawings`),
