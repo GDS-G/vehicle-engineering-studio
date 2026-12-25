@@ -6,15 +6,18 @@ import subprocess
 import sys
 import time
 from urllib.parse import quote
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+from mcp.server.fastmcp.exceptions import ToolError
 
 from ves.api import FileReply, create_app
 from ves.capabilities import capabilities
 from ves.contracts import MAX_REQUEST_BYTES, contract_schema
+from ves.mcp import create_server
 from ves.service import ArtifactStore, CheckedFile, DomainError, ProjectService
 
 TOKEN = "local-test-token-0123456789abcdef0123456789"
@@ -418,8 +421,11 @@ def test_real_local_mcp_stdio_uses_same_store(tmp_path):
         )
         async with stdio_client(params) as (read, write):
             async with ClientSession(read, write) as session:
-                await session.initialize()
+                hello = await session.initialize()
                 tools = await session.list_tools()
+                named = {t.name for t in tools.tools}
+                for step in ("list_build_rules", "check_vehicle", "submit_job", "get_rule_report"):
+                    assert step in hello.instructions and step in named
                 # A picture has no schema.
                 assert {t.name for t in tools.tools if t.outputSchema is None} == {"get_drawing"}
                 assert {t.name for t in tools.tools} == {
@@ -497,8 +503,59 @@ def test_real_local_mcp_stdio_uses_same_store(tmp_path):
                 again = await session.call_tool("cancel_job", {"job_id": job["job_id"]})
                 assert again.structuredContent["status"] == "succeeded"
                 listed = await session.call_tool("list_jobs", {"project_id": pid})
-                assert len(listed.structuredContent["result"]) == 1
+                assert [j["report"] for j in listed.structuredContent["result"]] == [None]
+                assert job["report"]
                 return pid
 
     pid = asyncio.run(asyncio.wait_for(check(), timeout=30))
     assert ProjectService(tmp_path).get_project(pid).revision == 2
+
+
+def called(server, tool, **arguments):
+    async def run():
+        try:
+            return (await server.call_tool(tool, arguments))[1]
+        except ToolError as error:
+            return str(error)
+
+    return asyncio.run(run())
+
+
+def test_an_ai_client_reads_only_what_is_wrong_with_its_own_command(tmp_path):
+    server = create_server(tmp_path)
+    pid = called(server, "create_project", name="Car", creation_key="car")["project_id"]
+    spec = {"vehicle_id": str(uuid4()), "name": "Car", "length_mm": 4780, "provenance": "Drawn"}
+    spec["unknown_reasons"] = {}
+    command = {
+        "schema_version": "1.4",
+        "project_id": pid,
+        "base_revision": 0,
+        "idempotency_key": "spec",
+        "operation": "set_vehicle_spec",
+        "args": spec,
+    }
+    refused = called(server, "submit_command", command=command)
+    assert "needs an explicit unknown reason" in refused and len(refused) < 1000
+    assert "MaterialArgs" not in refused and "define_part" not in refused
+    outline = {"outline_id": str(uuid4()), "slug": "side", "view": "side", "closed": True}
+    outline |= {"points": [[0, 0], [1, 0], [1, 1]], "corners": [], "provenance": "Traced"}
+    command |= {"operation": "define_outline", "args": outline}
+    late = called(server, "submit_command", command=command | {"base_revision": -1})
+    assert late.startswith("submit_command: command.base_revision: ") and ";" not in late
+    old = called(server, "submit_command", command=command | {"schema_version": "1.0"})
+    assert "define_outline needs schema_version 1.3" in old and len(old) < 300
+    assert "operation" in called(server, "submit_command", command=command | {"operation": "x"})
+    assert called(server, "submit_command", command=command)["new_revision"] == 1
+
+
+def test_an_ai_client_gets_long_parameters_only_when_it_asks(tmp_path):
+    server = create_server(tmp_path)
+
+    def params(**asked):
+        found = called(server, "list_capabilities", **asked)
+        return {kind["name"]: kind["params"] for kind in found["job_types"]}
+
+    short, full = params(), params(job_type="cad-recipe")
+    assert "job_type=cad-recipe" in short["cad-recipe"] and full["cad-recipe"]["properties"]
+    assert short["build-rules-check"] == full["build-rules-check"]
+    assert "There is no job type" in called(server, "list_capabilities", job_type="x")

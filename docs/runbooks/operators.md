@@ -140,6 +140,10 @@ stdio servers, the configuration shape is:
 }
 ```
 
+The server tells a client the order of steps when it connects. A refused command names only what is
+wrong with the chosen operation. `list_jobs` leaves out the reports, and `list_capabilities` leaves out long
+parameter schemas until `job_type` asks for one.
+
 The actual tools are `list_capabilities`, `create_project`, `list_projects`, `list_revisions`, `get_project`, `submit_command`,
 `inspect_assembly`, `get_graph_status`, `submit_job`, `get_job`, `list_jobs` and `cancel_job`.
 This is a local SDK transport test target, not proof of Claude Desktop or hosted ChatGPT access.
