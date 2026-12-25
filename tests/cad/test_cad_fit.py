@@ -847,6 +847,62 @@ def test_a_step_of_the_body_beside_a_crease_is_found(angle, pad):
     assert line["flush_highest"]["value"] == pytest.approx(1.5, abs=0.02)
 
 
+def pair_with_a_crease_along_the_gap(inside, bend, radius=0.0, on="door", low=0.0, turned=0.0):
+    """A flat door and body; one skin bends away from this far inside its edge on.
+
+    low: the whole door lies lower. turned: the body's skin rises by so many degrees from its edge.
+    """
+    from build123d import Axis, Box, Line, Plane, Pos, ThreePointArc, extrude, make_face
+
+    from ves.cad import fit_kernel
+
+    turn = math.radians(bend)
+    begin = 100 - inside if on == "door" else 103 + inside
+    way = -1 if on == "door" else 1
+
+    def round_at(angle):
+        return begin + way * radius * math.sin(angle), -radius * (1 - math.cos(angle))
+
+    end = round_at(turn) if radius else (begin, 0)
+    last = (way * 300, end[1] - abs(way * 300 - end[0]) * math.tan(turn))
+    skin = [Line(end, last), Line((-way * 300, 0), (begin, 0))]
+    if radius:
+        skin.append(ThreePointArc((begin, 0), round_at(turn / 2), end))
+    below = [(last[0], -200), (-way * 300, -200)]
+    skin += [Line(last, below[0]), Line(*below), Line(below[1], (-way * 300, 0))]
+    plate = extrude(Plane.YZ * make_face(skin), 150, both=True)
+    door = Pos(0, 0, -low) * (plate & Pos(0, 50, 0) * Box(200, 100, 600)).solid()
+    # The body stands beside this one edge only.
+    body = (plate & Pos(0, 153, 0) * Box(300, 100, 600)).solid()
+    body = body.rotate(Axis((0, 103, 0), (1, 0, 0)), turned)
+    top = [face for face in door.faces() if face.normal_at().Z > 0.8]
+    skins = {"minimum_mm": (-1e3,) * 3, "maximum_mm": (1e3,) * 3, "expected_count": len(top)}
+    rule = SeamLine(faces_b=skins, depth_mm=5, corners=4)
+    none = {"overlap_mm3": 0, "overlap_bounds": None}
+    read = fit_kernel._read_line(top, [body], [door], rule, none)["places"]
+    return [one for one in read if abs(one["at_mm"][0]) < 95 and one["at_mm"][1] > 99.9]
+
+
+@pytest.mark.parametrize(
+    "inside, bend, radius",
+    [(1, 20, 0), (3, 20, 0), (5, 30, 0), (3, -20, 0), (5, 20, 10), (7, 20, 0)],
+)
+@pytest.mark.parametrize("on", ["door", "body"])
+def test_a_crease_along_the_gap_is_no_step(inside, bend, radius, on):
+    """The skin was carried on over the gap from beyond the crease: up to 4.4 mm out of flush."""
+    for low in (0, 0.8):
+        read = pair_with_a_crease_along_the_gap(inside, bend, radius, on, low)
+        assert len(read) > 50 and not any(one["fault"] for one in read)
+        for one in read:
+            assert one["flush_mm"] == pytest.approx(low, abs=0.02)
+            assert one["slope_degrees"] == pytest.approx(0, abs=0.2)
+
+
+def test_a_slope_over_the_gap_beside_a_crease_is_still_read():
+    for one in pair_with_a_crease_along_the_gap(3, 20, turned=4):
+        assert one["slope_degrees"] == pytest.approx(4, abs=0.1)
+
+
 def test_the_way_over_the_gap_stays_between_two_creases():
     from types import SimpleNamespace
 

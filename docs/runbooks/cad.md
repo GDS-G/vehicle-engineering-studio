@@ -608,6 +608,13 @@ counts the sharp corners of the design, and `inward_bends` its rounded bends to 
   This holds from 8 degrees between crease and gap on, tried with bends of 4 to 25 degrees and rounds up to 2 mm. Closer to the line of
   the gap, a crease can still give `no_skin` or `not_flush` on a perfect pair; so can 8 degrees with a bend of 25 and a round of 2 mm.
   Where two creases meet each other within the gap, those few places are `no_skin`: no straight way over the gap stays between them.
+- **A crease along the gap, close behind either edge,** is no step. Only the strip of skin between the edge and the crease is compared. Before, a crease
+  2 to 7 mm behind the edge read up to 4.4 mm out of flush and 39 degrees on a perfect pair. Tried on about 200 invented pairs with the crease
+  0.5 to 14 mm behind the edge, bends of 3 to 30 degrees, sharp or rounded up to 25 mm, flat and curved skins, with and without real steps: flush within 0.1 mm.
+  The slope can be up to 2 degrees off beside a rounded crease. If a round of the edge takes the whole strip, the skin behind the crease counts.
+  Where no even strip of B's skin is found, the place is `no_skin`.
+  **Limit:** the skins are compared as far behind the edge as the gap and `depth_mm` reach. Where the gap opens wide below the skin, a curve of the skin
+  can show as a step: up to 0.53 mm where the gap read 8 to 13 mm at 5 mm depth, beside an edge whose skins were within 0.03 mm.
 - **Walls with a draft** are read right if the draft is the same all round. With a draft on some walls only, a skin that leans 20 degrees can show a false dent of 0.06 mm with rounds of 2 mm and 0.12 mm with 5 mm. With one draft, only a lean of 35 degrees or more with rounds of 5 mm does, about 0.1 mm.
 - **A flaw inside the round of an edge** is `uneven_round`, from 0.05 mm on: how far the round stands out or back against an even one, looked at
   every 2 mm or so on 6 ways from its middle. A scoop of 0.2 mm in a round of 2 mm reads 0.12 mm; one of 0.1 mm is not seen. Rounds of
