@@ -242,8 +242,8 @@ def create_server(root: Path | None = None) -> FastMCP:
 
         For outlines, x = 0 lies midway between the axles, forward is positive, and z = 0 is the
         ground. set_vehicle_spec needs a vehicle_id that you create once, and a reason for each
-        value that is unknown. Give an outline the drawing it was traced on, or the drawing counts
-        as unused; its position_mm is the middle of the picture, to the right and up as seen.
+        value that is unknown. Give an outline the drawing it was traced on, so that the drawing
+        is kept with it; its position_mm is the middle of the picture, to the right and up as seen.
 
         Rejects stale writes. It only edits the design; submit_job builds it. get_project reads
         the whole design.

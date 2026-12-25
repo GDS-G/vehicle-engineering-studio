@@ -135,6 +135,17 @@ FILL_REVISION_LOG = (
 )
 
 
+# What the command behind each revision was about, for revisions from the second to the third value.
+NAMES = """
+    SELECT made, CAST(CASE WHEN json_valid(request) THEN coalesce(
+        json_extract(request, '$.args.slug'), json_extract(request, '$.args.name'),
+        json_extract(request, '$.args.label')) END AS BLOB)
+    FROM (SELECT request, CASE WHEN json_valid(result)
+              THEN json_extract(result, '$.new_revision') END made
+          FROM receipts WHERE project_id=?)
+    WHERE made BETWEEN ? AND ?"""
+
+
 def stored_name(create_request: bytes) -> str | None:
     try:
         return CreateProject.model_validate_json(create_request).name
@@ -570,7 +581,14 @@ class ProjectService:
                    WHERE project_id=? AND revision<? ORDER BY revision DESC LIMIT ?""",
                 (str(project_id), head[0] + 1 if before is None else before, page_size(limit)),
             ).fetchall()
-        return [RevisionSummary(revision=r, operation=o, created_at=t) for r, o, t in rows]
+            names = {}
+            if rows:
+                span = (str(project_id), rows[-1][0], rows[0][0])
+                names = {r: n.decode("utf-8", "replace") for r, n in db.execute(NAMES, span) if n}
+        return [
+            RevisionSummary(revision=r, operation=o, created_at=t, name=names.get(r))
+            for r, o, t in rows
+        ]
 
     def activity(
         self, project_id: UUID | None = None, limit: int = 100, deletions: bool = False

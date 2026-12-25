@@ -133,7 +133,7 @@ export interface Activity {
   subject: string;
 }
 /**
- * Newest first. Only the last 10,000 are kept.
+ * Newest first. Only the last 10,000 reads and the last 10,000 deletions are kept.
  */
 export interface ActivityList {
   entries: Activity[];
@@ -1118,9 +1118,11 @@ export interface ReplaceRule {
  * operation is the command that made this revision, or create_project for revision 0.
  *
  * A null operation or time was not recorded. Revisions made by older builds have no time.
+ * name is that of the outline, part, material, vehicle or checkpoint that the command set.
  */
 export interface RevisionSummary {
   created_at: string | null;
+  name?: string | null;
   operation: string | null;
   revision: number;
 }

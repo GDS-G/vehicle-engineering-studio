@@ -139,7 +139,7 @@
         }
       },
       "additionalProperties": false,
-      "description": "Newest first. Only the last 10,000 are kept.",
+      "description": "Newest first. Only the last 10,000 reads and the last 10,000 deletions are kept.",
       "properties": {
         "entries": {
           "items": {
@@ -7383,7 +7383,7 @@
     },
     "RevisionSummary": {
       "additionalProperties": false,
-      "description": "operation is the command that made this revision, or create_project for revision 0.\n\nA null operation or time was not recorded. Revisions made by older builds have no time.",
+      "description": "operation is the command that made this revision, or create_project for revision 0.\n\nA null operation or time was not recorded. Revisions made by older builds have no time.\nname is that of the outline, part, material, vehicle or checkpoint that the command set.",
       "properties": {
         "created_at": {
           "anyOf": [
@@ -7395,6 +7395,18 @@
             }
           ],
           "title": "Created At"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
         },
         "operation": {
           "anyOf": [
