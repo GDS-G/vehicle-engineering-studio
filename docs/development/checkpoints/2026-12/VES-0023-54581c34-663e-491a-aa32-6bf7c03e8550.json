@@ -1,0 +1,56 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 314 passes at 58d1eb0: C314-1 to C314-5 closed, low C314-6 open.",
+    "PR 315 and PR 316 pass without a finding. K310-1 is closed."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr313-review.md",
+    "docs/reviews/VES-0023-pr314-review.md",
+    "docs/reviews/VES-0023-pr315-review.md",
+    "docs/reviews/VES-0023-pr316-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest of the six affected test files of PR 314 at 58d1eb0: 167 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "compare.py of PR 314 on two real rule reports, whole and without the body",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "2667 random real crossings with and without the search for the place, PR 316",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Rule check of a hatchback folder before and after PR 315: only reasons of S4 differ",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "Windows was not tried by hand.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the eleventh combined run",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "54581c34-663e-491a-aa32-6bf7c03e8550",
+  "timestamp_utc": "2026-12-26T04:22:10.227316+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "6b90bc96d21a047a59bb71134036b903e21f0900",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
