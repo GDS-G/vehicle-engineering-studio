@@ -1,0 +1,47 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Correction to the review of PR 308: its CI is red because of T305-1, medium, which is on the base branch since main came in (d8e46de) and not from this change. A browser test looks for rule S1 by a text that S10 has too. The content of PR 308 passes; the test has to be cured before a merge."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr308-review.md"
+  ],
+  "tests": [
+    {
+      "command": "Playwright build-rules.spec.ts, the test of the lost body, at d8e46de (base) and on the merge 70cada5",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "The same file at 343793f alone: 10 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "The same file on the merge with the search text cured: 10 passed",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "Windows was not tried by hand.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the next pull requests",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "6c63fc16-64eb-4d95-bcbf-044c7f21ec1b",
+  "timestamp_utc": "2026-12-26T02:54:23.420132+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "e455ca95ef6930c7af88139c50597635704d256c",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
