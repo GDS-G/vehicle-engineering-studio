@@ -226,8 +226,8 @@ the plan outline, with these differences:
   The left side of the vehicle is on the **right** of the Front view and on the **left** of the Rear view. The panel says
   so, and names a point on the wrong half. The studio saves the line from bottom to top.
 - Leave out the **mirrors**. The written width is without them, and the panel compares both.
-- Leave out the **flat underside**. A build leaves out the whole body if the line begins with more than about 200 mm of
-  it. The panel warns from 150 mm on. A line that ends more than 100 mm beside the middle of the roof gets a warning too.
+- Leave out the **underside**, flat or gently rising. A build can leave out the whole body if the line begins with about
+  130 mm of it or more. The panel warns from 100 mm on. A line that ends more than 100 mm beside the middle of the roof gets a warning too.
 - Without a saved front outline, a build sets the width of the body by the rear outline. With one, the front outline
   counts, and the build only measures how far the body is from the rear one. The roof keeps to a section, if the project
   has one.

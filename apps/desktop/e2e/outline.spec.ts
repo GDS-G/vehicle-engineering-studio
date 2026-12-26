@@ -1007,7 +1007,7 @@ for (const view of ['Rear', 'Front'] as const) {
     await click(page, at(goal[12])); // The last point finishes the line.
     await expect(state).toHaveText(/^13 points, 0 corners\. 1,?\d{3} mm wide, top 1,?\d{3} mm above the ground\.$/);
     await expect(panel).not.toContainText('beside the middle');
-    await expect(panel).not.toContainText('flat underside. A build');
+    await expect(panel).not.toContainText('mm of underside. A build');
     await expect(panel).toContainText(
       view === 'Rear' ? 'Without a front outline, a build sets the width of the body by this line' : 'A build sets the width of the body by this line',
     );
@@ -1049,7 +1049,7 @@ for (const view of ['Rear', 'Front'] as const) {
       const whole = { ...saved, outline_id: crypto.randomUUID(), slug: 'whole', view: 'front', points: [[0, low[1]], ...saved.points], corners: [1], drawing: null };
       await command(page, 'define_outline', whole, '1.6');
       await page.getByRole('button', { name: 'Refresh' }).click();
-      await expect(panel).toContainText(/The line begins with \d{3} mm of flat underside\. A build can lose the whole body over that\./);
+      await expect(panel).toContainText(/The line begins with \d{3} mm of underside\. A build can lose the whole body over that\./);
       return;
     }
     await command(page, 'define_outline', { ...saved, outline_id: crypto.randomUUID(), slug: 'rear-outline', view: 'rear', drawing: null }, '1.6');

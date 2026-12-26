@@ -196,13 +196,16 @@ export function endProblem(outline: Outline, line: Point[], done: boolean): Prob
     ? { text: 'Both ends are at the same height. The line goes from the lower edge of the side up to the roof.', at: last }
     : null;
 }
-/** Up to this height above its lower end, a line from the front or the rear still runs along the underside. */
-const FLAT = 5;
-/** How much flat underside a line from the front or the rear begins with. The generator leaves the body out from some 200 mm on. */
+/** Rising less than this share of its way outward, or only by some millimetres, a line still runs along the underside. */
+const [RISE, FLAT] = [1 / 8, 5];
+/**
+ * How much flat or gently rising underside a line from the front or the rear begins with. The generator leaves out the
+ * body of some vehicles from about 130 mm on.
+ */
 export function underside(line: Point[]): number {
   const [first, last] = [line[0], line[line.length - 1]];
   const low = first[1] < last[1] ? first : last;
-  return Math.max(...line.filter((p) => p[1] <= low[1] + FLAT).map((p) => p[0])) - low[0];
+  return Math.max(...line.map(([y, z]) => (z - low[1] <= Math.max(FLAT, (y - low[0]) * RISE) ? y - low[0] : 0)));
 }
 /** How far beside the middle the upper end of an outline from the front or the rear lies. */
 export function topBeside({ points }: Outline): number {

@@ -64,7 +64,7 @@ const SHAPES = {
 /** An upper end further from the middle than this is a line that stops too early, in millimetres. */
 const BESIDE = 100;
 /** More flat underside than this at the start of the line, in millimetres, can cost the whole body. */
-const UNDERSIDE = 150;
+const UNDERSIDE = 100;
 
 /** What an opening does in the built vehicle, by the plane it is drawn in. */
 const EFFECT = {
@@ -381,7 +381,7 @@ export function OutlinePanel({ view, drawing: d, spec, editor, frontCounts, edit
           )}
           {flat > UNDERSIDE && (
             <p className="warn">
-              The line begins with {number(flat, 0)} mm of flat underside. A build can lose the whole body over that. Delete those points,
+              The line begins with {number(flat, 0)} mm of underside. A build can lose the whole body over that. Delete those points,
               so that the line begins at the lower edge of the side.
             </p>
           )}

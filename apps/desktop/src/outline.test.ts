@@ -259,7 +259,8 @@ it('keeps an outline from the front or the rear as the left half, from bottom to
   expect([topBeside(outline(half)), topBeside(outline(half.slice(0, 4))), topBeside(outline([...half.slice(0, 4)].reverse()))]).toEqual([0, 600, 600]);
   const sill: Point[] = [[835, 145], [903, 600], [0, 1440]];
   expect([underside(sill), underside([[0, 145], ...sill]), underside([[0, 143], ...sill].reverse() as Point[])]).toEqual([0, 835, 835]);
-  expect(underside([[0, 100], ...sill])).toBe(0); // It rises, so a build can use it.
+  expect([85, 100, 115].map((z) => underside([[0, z], ...sill]))).toEqual([835, 835, 835]); // It rises gently, and a build can still lose the body.
+  expect(underside([[700, 145], [800, 170], [860, 260], [905, 700], [0, 1440]])).toBe(0); // A rounded edge is no underside.
   const round: Point[] = [[0, 200], [800, 400], [820, 900], [0, 1400]];
   expect(bulges(outline(round, [], false), 'rear').map((b) => b.side)).toContain('widest place');
 });
