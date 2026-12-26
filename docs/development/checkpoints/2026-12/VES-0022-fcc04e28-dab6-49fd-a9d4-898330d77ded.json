@@ -1,0 +1,46 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "A part refused as self_intersection says where: the error holds the boxes of up to four pairs of crossing faces, also in failure.json, and the message the room the first two share. Runbook note for review finding K310-1.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad/test_cad_operations.py tests/cad/test_cad_jobs.py tests/cad/test_cad_recipes.py (Linux)",
+      "evidence": "300 passed; 1 is new"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Refused first result of an invented hatchback body",
+      "evidence": "Names the two front wheel arches, left and right, in 2 more seconds"
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "uv run pytest (whole suite) and Windows",
+      "evidence": "Left to CI"
+    }
+  ],
+  "risks": [
+    "The boxes are those of whole faces, so on a large face the place is only narrowed down."
+  ],
+  "next_action": "VES_Foundation_Review: review. VES_Vehicle_Generator: show the place in the vehicle report. VES_CAD_Kernel: rounds at creases, sheets at ribs, redrawn parts.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "fcc04e28-dab6-49fd-a9d4-898330d77ded",
+  "timestamp_utc": "2026-12-26T04:05:47.092122+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "4217a670c303d2504d085b0d8dc16038184fa590",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
