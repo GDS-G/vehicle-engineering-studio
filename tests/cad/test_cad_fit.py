@@ -1009,17 +1009,36 @@ def test_a_round_in_the_corner_of_a_leaning_cut_is_even(lean, radius):
         assert "uneven_round" in kinds(line_of(body, scooped, depth_mm=8))
 
 
-def test_a_round_that_cannot_be_read_is_reported():
-    """At a crease the rounds of its two sides meet, so nothing can be said there."""
-    read = pair_with_a_crease(12, 90, rounds=2)
-    assert read["line"]["round_mm"] == pytest.approx(2, abs=0.01)
-    assert [one["reason"] for one in read["unread_rounds"]] == ["crease", "crease"]
-    assert all(abs(one["at_mm"][0]) < 2 for one in read["unread_rounds"])
-    lengths = [one["length_mm"] for one in read["unread_rounds"]]
-    assert lengths == pytest.approx([8, 8], abs=2.1)
-    assert read["line"]["round_unread_mm"] == pytest.approx(sum(lengths))
-    LineMeasurement.model_validate(read["line"])
-    # A sharp edge has no round to read.
+@pytest.mark.parametrize(
+    "bend, angle, rounds", [(12, 90, 2), (12, 25, 2), (25, 70, 2), (35, 33, 3), (-25, 45, 2)]
+)
+def test_a_round_is_read_where_a_crease_crosses_it(bend, angle, rounds):
+    read = pair_with_a_crease(bend, angle, rounds, depth=6)
+    assert read["line"]["round_mm"] == pytest.approx(rounds, abs=0.01)
+    assert read["rounds"] == read["unread_rounds"] == []
+    assert read["line"]["round_unread_mm"] == 0
+
+
+@pytest.mark.parametrize("bend, angle", [(12, 90), (25, 60), (-12, 90)])
+@pytest.mark.parametrize("at", [0, 3])
+def test_a_flaw_where_a_crease_crosses_a_round_is_never_even(bend, angle, at):
+    """It is found, or the place is reported as unread. A wide one is found."""
+    from build123d import Cylinder, Pos
+
+    def scoop(radius, deep):
+        tool = Pos(at, 100 + radius - deep, 0) * Cylinder(radius, 80)
+        return lambda door: max((door - tool).solids(), key=lambda solid: solid.volume)
+
+    wide = pair_with_a_crease(bend, angle, 2, change=scoop(40, 0.4))
+    assert max(one["value"] for one in wide["rounds"]) > 0.05
+    narrow = pair_with_a_crease(bend, angle, 2, change=scoop(6, 0.2))
+    found = [*narrow["rounds"], *narrow["unread_rounds"]]
+    assert any(abs(one["at_mm"][0] - at) < 6 and one["at_mm"][1] > 90 for one in found)
+    assert {one["reason"] for one in narrow["unread_rounds"]} <= {"crease"}
+    LineMeasurement.model_validate(narrow["line"])
+
+
+def test_an_edge_that_is_sharp_has_no_round_to_read():
     sharp = pair_with_a_crease(12, 90)
     assert sharp["line"]["round_mm"] == sharp["line"]["round_unread_mm"] == 0
     assert sharp["rounds"] == sharp["unread_rounds"] == []

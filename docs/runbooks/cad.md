@@ -360,6 +360,8 @@ faces. The STEP reader draws them anew, exactly, so its centre was 0.000176 mm o
 The second time these curves are drawn anew before measuring; no surface and no curve in space changes, and the limits
 stay the same. On that body the centre is then 0.000000002 mm off. If the file really holds another shape, it is still refused. The drawing takes 1.5 s
 there, writing and measuring again about one more minute. A part that passes at once is written as before.
+The redrawn part is also compared with the one before: the same solids and faces, volume and area within 2e-4 relative, the centre
+within 0.001 mm and the bounds within 1e-4 mm. Otherwise it is refused as `roundtrip_mismatch`, and the text says that it is another part than before.
 
 **Measurements:** volume, area and centroid are integrated adaptively, on copies of the faces that are cut at every knot of their
 splines. Without the cuts the kernel takes too few points there: the volume was 2.6% off for an invented plate inside one closed
@@ -640,7 +642,11 @@ counts the sharp corners of the design, and `inward_bends` its rounded bends to 
   every 2 mm or so on 6 ways from its middle. A scoop of 0.2 mm in a round of 2 mm reads 0.12 mm; one of 0.1 mm is not seen. Rounds of
   different sizes and an edge with a chamfer all along are no flaw. In a sharp edge a scoop is a dent or kink, and can be an `uneven_round` as well.
 - **Where a round could not be read, the result says so.** `round_mm` is the usual radius (0 if the edge is sharp for the most part; its round stretches are read all the same) and `round_unread_mm` the length without a
-  reading; no `uneven_round` means nothing there. Next to a crease this is normal, about 8 mm for a round of 2 mm, more at a slant.
+  reading; no `uneven_round` means nothing there.
+- **Where a crease crosses a round**, the round is compared with the shape its two sides give together. On 150 invented pairs without a
+  flaw, bends up to 35 degrees and rounds of 0.5 to 5 mm, it was read in full on nearly all; the rest left 2 to 6 mm at a crossing unread
+  (`crease`). A wide scoop of 40 mm radius or a flat, 0.4 mm deep, was found or left unread at every crossing tried, a narrow one of 6 mm radius from 0.2 mm on. A hollow
+  crease and a short flaw more often leave the place unread than give a value. Shallower or shorter ones can be missed, as elsewhere on the edge.
 - **Limits:** a wave on a tight curve that only weakens the bend, and never turns it round, is not a dent; if the other side has
   no such wave, the gap shows it. Only B's outline is checked for smoothness: swap the parts for the other side. A burr
   narrower than `step_mm` can be missed.

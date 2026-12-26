@@ -69,6 +69,7 @@ LINE_REFINE = 6
 LINE_DEEPER_MM, LINE_TURN_DEGREES = 0.25, 1.0
 LINE_CHANGE_MM = 0.05  # to see how fast the skin tilts at the end of an edge
 ROUND_MM = 0.05  # a smaller radius is no round
+ONE_WALL_DEGREES = 0.5  # walls on both sides of a crease that lean by less are one
 ROUND_WAYS, UNEVEN_MM = 6, 0.05  # where a round is looked at, and what counts as uneven
 ONE_CUT = 1e-4  # how far the walls may turn from one common way, as a sine
 SMOOTH_STEP_MM, SMOOTH_SPAN = 2.0, 2  # bends are measured over twice 4 mm
@@ -989,16 +990,20 @@ class _Line:
             radius = aside * normal.dot(out) / (1 - normal.dot(up))
         return down, normal, radius
 
-    def profile(self, index: int, share: float, down, usual=None) -> tuple[list[float], str]:
+    def profile(
+        self, index: int, share: float, down, usual=None, beyond=None, on: float = 0.0
+    ) -> tuple[list[float], str]:
         """How far the edge stands out over an even round, on ROUND_WAYS ways from its middle, and
         why it could not be read, or nothing. down is what the method of that name gives; usual is
-        a radius to take in place of the one read there.
+        a radius to take in place of the one read there. beyond is the edge on the other side of a
+        crease nearby, from over_crease. on moves the place by so much further along the line.
 
         The radius comes from the wall some way down, so on a leaning skin it is a little wrong.
         An error of the radius shows as error * (1 - cos) of the angle from the skin; that much
         is taken off, up to a tenth of the radius.
         """
         at, up, out = self.frame(index, share)
+        at += out.cross(up).normalized() * (on * self.side)
         unread = [math.nan] * ROUND_WAYS
         if down is None:
             return unread, "no_wall"
@@ -1006,18 +1011,16 @@ class _Line:
         if not radius > ROUND_MM:
             return unread, "unclear" if math.isnan(radius) else "sharp"
         radius = usual or radius
-        for end, way in self.creases:
-            # There the rounds of both sides of a crease meet, further along the smaller its slant.
-            slant = abs(way.dot(out))
-            if (at - end).length * slant < 2 * radius * way.length and slant > LINE_SLANT:
-                return unread, "crease"
         middle, aside = at - up * radius, (wall - up * wall.dot(up)).normalized()
         angle, found, bows = math.acos(max(-1.0, min(1.0, wall.dot(up)))), [], []
         for i in range(1, ROUND_WAYS + 1):
             turn = angle * i / ROUND_WAYS
             way = up * math.cos(turn) + aside * math.sin(turn)
             hits = self.b.hits(middle, way, 2 * radius + LINE_BACK_MM)
-            hits = [reach - radius for reach, normal in hits if normal.dot(way) > 0]
+            good = radius
+            if beyond:
+                good = min(radius, _to_round(middle, way, *beyond))
+            hits = [reach - good for reach, normal in hits if normal.dot(way) > 0]
             found.append(min(hits, key=abs, default=math.nan))
             bows.append(1 - math.cos(turn))
         found, bows = np.array(found), np.array(bows)
@@ -1025,6 +1028,34 @@ class _Line:
             return unread, "unclear"
         wrong = np.clip(np.median(found / bows), -radius / 10, radius / 10)
         return list(found - wrong * bows), ""
+
+    def by_crease(self, index: int, share: float, radius: float) -> bool:
+        """Whether the round here can meet the one from the other side of a crease. The smaller
+        the slant of the crease, the further along the line that reaches."""
+        at, _, out = self.frame(index, share)
+        slants = [(end, abs(way.dot(out)) / way.length) for end, way in self.creases]
+        return any(
+            (at - end).length * slant < 2 * radius for end, slant in slants if slant > LINE_SLANT
+        )
+
+    def over_crease(self, index: int, share: float) -> tuple | None:
+        """The edge beyond the nearer end of this one: a place there, the ways square to skin and
+        wall, and the radius. None unless the skin only falls away there and the wall goes on, for
+        only then the edge is known: what is inside both rounds."""
+        at, up, _ = self.frame(index, share)
+        ends = []
+        for number, start in ((index - 1, True), (index + 1, False)):
+            number %= len(self.edges)
+            end = self.frame(index, 0 if start else 1)[0]
+            ends.append(((at - end).length, number, 1 - 1e-3 if start else 1e-3))
+        _, number, there = min(ends)
+        other, facing, _ = self.frame(number, there)
+        own, down = self.down(index, share), self.down(number, there)
+        if not own or not down or not down[2] > ROUND_MM:
+            return None
+        if own[1].get_angle(down[1]) > ONE_WALL_DEGREES or facing.dot(other - at) <= 0:
+            return None
+        return other, facing, down[1], down[2]
 
     def without_round(self, index: int, radius: float, down) -> tuple[Vector, Vector]:
         """The ways of the line into and out of the joint before this edge, as they would be
@@ -1062,6 +1093,25 @@ def _rise(normal: Vector, up: Vector, way: Vector) -> float:
     counted for that 1 mm, as the heights along the way are.
     """
     return math.degrees(math.atan2(-normal.dot(way), normal.dot(up)))
+
+
+def _to_round(start, way, at, up, wall, radius) -> float:
+    """How far it is from start, inside, to the surface of an endless edge with a round between a
+    flat skin and a flat wall. at is a place where the round meets the skin."""
+    middle = at - up * radius
+    off, best = start - middle, math.inf
+    for normal in (up, wall):
+        if way.dot(normal) > 1e-9:
+            best = min(best, (radius - off.dot(normal)) / way.dot(normal))
+    axis = up.cross(wall).normalized()
+    flat, move = off - axis * off.dot(axis), way - axis * way.dot(axis)
+    a, b, c = move.dot(move), flat.dot(move), flat.dot(flat) - radius**2
+    if a > 1e-12 and b * b >= a * c:
+        reach = (math.sqrt(b * b - a * c) - b) / a
+        there = flat + move * reach
+        if axis.dot(up.cross(there)) >= 0 and axis.dot(there.cross(wall)) >= 0:
+            best = min(best, reach)
+    return best
 
 
 def _is_along(normal: Vector, out: Vector, up: Vector) -> bool:
@@ -1180,6 +1230,7 @@ def _smoothness(line: _Line) -> dict:
             other = line.profile(*looks[i], usual=float(np.median(rounds)))
             if not other[1] and max(map(abs, other[0])) < max(map(abs, profile)):
                 profiles[i] = other
+    _look_by_creases(line, looks, profiles, rounds)
     # Every place with a round is looked at, also if the line is sharp for the most part. A sharp
     # place is only worth a word where the line has a round.
     reasons = [why if radius or why != "sharp" else "" for _, why in profiles]
@@ -1191,6 +1242,51 @@ def _smoothness(line: _Line) -> dict:
         "unread": _unread(reasons, pieces, places),
         "round": radius if clear else None,
     }
+
+
+def _look_by_creases(line: _Line, looks: list, profiles: list, rounds: list) -> None:
+    """Look again where the rounds of both sides of a crease can meet, and between their ends.
+
+    A round that looks even there is even. If not, it is compared with what is inside the rounds of
+    both sides. What fits neither is a flaw if that shape is known for sure, else it is unread.
+    """
+    if not rounds:
+        return
+    usual = float(np.median(rounds))
+    near = [not why and line.by_crease(*looks[i][:2], usual) for i, (_, why) in enumerate(profiles)]
+    far = [profile for (profile, why), by in zip(profiles, near, strict=True) if not why and not by]
+    if not far:
+        return
+    shape = np.median(np.array(far), axis=0)
+    is_round = np.abs(shape).max() < UNEVEN_MM / 2  # not a chamfer
+
+    def off(profile) -> float:
+        return float(np.abs(np.array(profile) - shape).max())
+
+    for i, by in enumerate(near):
+        if not by:
+            continue
+        index, share, down = looks[i]
+        # At the ends of an edge also up to its end, and on to where the next one begins.
+        places, step = [(share, 0.0)], 0.5 / max(2, round(line.lengths[index] / SMOOTH_STEP_MM))
+        if share + 1.5 * step > 1:
+            after = (index + 1) % len(line.edges)
+            apart = (line.frame(after, 0)[0] - line.frame(index, 1)[0]).length
+            places += [(1.0, on) for on in np.linspace(0, apart, 1 + math.ceil(apart))]
+        elif share < 1.5 * step:
+            places.append((0.0, 0.0))
+        beyond = line.over_crease(index, share) if is_round else None
+        worst = profiles[i]
+        for place, on in places:
+            looked = [line.profile(index, place, down, None, other, on) for other in (None, beyond)]
+            looked = [one for one in looked if not one[1]]
+            best = min(looked, key=lambda one: off(one[0]), default=([math.nan] * ROUND_WAYS, "x"))
+            if best[1] or (off(best[0]) > UNEVEN_MM and not beyond):
+                worst = [math.nan] * ROUND_WAYS, "crease"
+                break
+            if place == share and not on or off(best[0]) > off(worst[0]):
+                worst = best
+        profiles[i] = worst
 
 
 def _unread(reasons: list[str], pieces: list[float], places: np.ndarray) -> list[dict]:
@@ -1336,7 +1432,8 @@ def read_line(first: list[Solid], second: list[Solid], rule, overlap: dict | Non
       `no_wall`, B's wall was missing at a place and the bend is seen from above the skin.
     - `rounds`, every stretch where the round of the edge is uneven: `value` in mm and `at_mm`.
     - `unread_rounds`, every stretch where nothing is known about the round: `at_mm`, `length_mm`,
-      `points` and `reason`: `no_wall`, `crease` (the rounds of its two sides meet), `sharp` (no
+      `points` and `reason`: `no_wall`, `crease` (not even, and not clear whether
+      only because the rounds of its two sides meet), `sharp` (no
       round there, though most of the line has one) or `unclear`.
     - `outline`: `read_mm`, `expected_mm` and `share`, how much of the outline of the chosen faces
       all this is about. It is less than 1 if some faces do not hang together with the others.

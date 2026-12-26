@@ -2326,6 +2326,22 @@ def test_a_border_drawn_beside_its_edge_is_drawn_anew(tmp_path, monkeypatch):
         kernel.build(load_recipe(recipe(box())), tmp_path / "part")
 
 
+def test_a_redrawn_part_that_is_another_one_is_refused(tmp_path, monkeypatch):
+    from ves.cad import kernel
+
+    spoiled = with_a_border_beside_its_edge(solids(box())[0], 0.004)
+    others = [
+        (solids(box(size=(10, 10, 10.01))), "volume_relative deviates by"),
+        (solids(box(at=(0.01, 0, 0))), "centroid_mm deviates by 0.0095"),
+    ]
+    monkeypatch.setattr(kernel, "evaluate", lambda recipe, notes: [spoiled])
+    for changed, text in others:
+        monkeypatch.setattr(kernel, "_with_exact_borders", lambda _, changed=changed: changed)
+        (tmp_path / text[:8]).mkdir()
+        with pytest.raises(CadError, match=f"is another one than before: {text}"):
+            kernel.build(load_recipe(recipe(box())), tmp_path / text[:8])
+
+
 def test_exact_borders_leave_a_seam_and_good_edges_alone():
     from build123d import Cylinder
     from OCP.BRep import BRep_Builder
@@ -3333,6 +3349,21 @@ def test_later_pressings_of_a_sheet_replace_earlier_ones():
     (found,) = notes["sheets"]
     assert found["largest_error_mm"] < 0.2 and 0.95 < found["thinnest_mm"] <= 1
     assert found["smallest_radius_mm"] > 1 and found["grid_mm"] == 3.5
+
+
+def test_a_large_sheet_is_found_at_the_crest_of_its_rib():
+    """The kernel's search for a line through the sheet missed one side there: "has a gap"."""
+    half = [(842, 300), (857, 682), (395, 714)]
+    outline = [*half, (0, 716), *((-x, y) for x, y in reversed(half))]
+    (part,), notes = evaluate_with_notes(
+        sheet(
+            outline={"kind": "polygon", "points": outline},
+            pressings=[rib((300, 546), (300, 666), ramp=12)],
+        )
+    )
+    (found,) = notes["sheets"]
+    assert found["largest_error_mm"] < 0.1
+    assert 0.98 < found["thinnest_mm"] <= found["thickest_mm"] < 1.02
 
 
 def test_a_sheet_is_measured_at_the_corners_of_its_panels():
