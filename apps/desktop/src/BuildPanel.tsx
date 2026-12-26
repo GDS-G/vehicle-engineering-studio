@@ -297,11 +297,20 @@ function BuildResult({ state, jobs, reload, outlines, compare, job, build, selec
               </li>
             ))}
           </ul>
-          <p>
-            {held.length > 0
-              ? `Not checked, or not fully, because of this: build ${held.length === 1 ? 'rule' : 'rules'} ${held.join(', ')}. They do not count as met.`
-              : 'What needs a missing part cannot be checked. Fewer faults here do not mean a better vehicle.'}
-          </p>
+          {held.length > 0 ? (
+            <>
+              <p>
+                Because of this, {held.length === 1 ? 'one build rule was' : `${held.length} build rules were`} not checked, or not fully. {held.length === 1 ? 'It does' : 'They do'} not count as met:
+              </p>
+              <ul className="columns" aria-label="Rules that were not checked">
+                {held.map((name) => (
+                  <li key={name}>{name}</li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p>What needs a missing part cannot be checked. Fewer faults here do not mean a better vehicle.</p>
+          )}
         </section>
       )}
       <Items lists={report.lists} shortened={report.shortened} names={['missing', 'left_out']} onField={onField} />

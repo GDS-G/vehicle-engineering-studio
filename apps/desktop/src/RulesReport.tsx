@@ -68,6 +68,8 @@ const isAbout = (d: Deviation, rule: RuleSummary, f: RuleFinding) =>
   (f.value != null || (d.words ?? null) === (f.reason ?? null));
 const message = (e: unknown) => (e as ApiError).message.replace(/\.?$/, '.');
 
+/** What a rule says first, without the notes in brackets, for a list that names many rules. */
+const nameOf = ({ text, rule_id }: RuleSummary) => `${text.replace(/\s*\([^)]*\)/g, '').split(/\.(?:\s|$)/)[0]} (${rule_id})`;
 /** Why nobody can say that a rule holds for the whole vehicle. */
 const becauseOf = (parts: LostPart[], partly: boolean) => `Not ${partly ? 'fully ' : ''}checked, because ${parts.length === 1 ? 'this part is' : 'these parts are'} missing: ${named(parts.map((p) => p.title))}`;
 
@@ -76,7 +78,7 @@ export function RulesReport({ state, built, build, jobs, reload, shapes, compare
   /** The finished build, and what it says. */
   built: JobData;
   build: BuildReport;
-  /** Gets the rules that could not be checked because a part is missing. It must stay the same function. */
+  /** Gets the names of the rules that could not be checked because a part is missing. It must stay the same function. */
   onHeld: (rules: string[]) => void;
   jobs: JobData[];
   reload: () => void;
@@ -182,8 +184,8 @@ function Report({ job, build, projectId, shapes, compare, onHeld }: {
   /** A rule that is broken stays so. Every other one that needs a missing part counts as not checked, also if it was met. */
   const isHeld = (r: RuleSummary) => (r.status !== 'not_met' || settled(r)) && heldBack(r).length > 0;
   const held = (report?.rules ?? []).filter(isHeld);
-  const heldIds = held.map((r) => r.rule_id).join();
-  useEffect(() => onHeld(heldIds ? heldIds.split(',') : []), [heldIds, onHeld]);
+  const heldNames = held.map(nameOf).join('\n');
+  useEffect(() => onHeld(heldNames ? heldNames.split('\n') : []), [heldNames, onHeld]);
   if (error && !report) {
     return (
       <p className="form-error" role="alert">

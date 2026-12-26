@@ -466,8 +466,11 @@ test('a build that lost its body never looks better for it', async ({ page }) =>
   const panel = page.getByRole('tabpanel');
   await expect(panel).toContainText('Not complete: Body is missing.');
   const missing = panel.getByRole('region', { name: 'Missing parts' });
-  await expect(missing.getByRole('listitem')).toHaveText(['Body: Its surface crosses itself near the front wheel arch']);
-  await expect(missing).toContainText(/Not checked, or not fully, because of this: build rules .*S1, .*S5, S6, S7\. They do not count as met\./);
+  await expect(missing.getByRole('list').first().getByRole('listitem')).toHaveText(['Body: Its surface crosses itself near the front wheel arch']);
+  await expect(missing).toContainText(/Because of this, \d+ build rules were not checked, or not fully\. They do not count as met:/);
+  const names = missing.getByRole('list', { name: 'Rules that were not checked' });
+  await expect(names.getByRole('listitem').filter({ hasText: /^Every part is one valid, closed solid \(S6\)$/ })).toHaveCount(1);
+  await expect(names.getByRole('listitem').filter({ hasText: /^Seams are 3 mm, .* \(S1\)$/ })).toHaveCount(1);
   const report = page.getByRole('region', { name: 'Build rules' });
   const top = report.getByRole('region').first();
   await expect(top).toHaveAccessibleName('Parts that were not built');
