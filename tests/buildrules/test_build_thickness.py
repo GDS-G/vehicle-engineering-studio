@@ -211,3 +211,41 @@ def test_a_whole_check(tmp_path):
     rule = results(tmp_path, shapes)["S4"]
     assert (rule.status, rule.limits_basis) == ("not_met", "proposed")
     assert {f.parts[0] for f in rule.findings} == {"body"}
+
+
+@pytest.mark.parametrize(
+    "value, limit, text",
+    [
+        (30.0807, 1.1, "30.08"),
+        (1.113, 1.1, "1.11"),
+        (1.1004, 1.1, "1.1004"),
+        (0.8996, 0.9, "0.8996"),
+    ],
+)
+def test_a_value_beyond_its_limit_never_reads_as_the_limit(value, limit, text):
+    from ves.buildrules.kernel import beyond
+
+    assert beyond(value, limit) == text
+
+
+def test_the_reason_names_the_part_the_worst_value_and_a_limit_of_the_program():
+    from pathlib import Path
+
+    from ves.buildrules.kernel import NOT_THIN_YET, _in_words
+
+    found = {"status": "not_met", "reason": "200 of 213 places are thicker than 1.1 mm"}
+    found |= {"value": 30.0807, "limit": 1.1, "worse": "higher", "at_mm": (236.5, 305.9, 1357.4)}
+    text = _in_words("shell", "body", found)
+    start = (
+        "shell: 200 of 213 places are thicker than 1.1 mm. The worst has 30.08 mm, at X 236, Y 306"
+    )
+    assert text.startswith(start) and "limit of the program" in text
+    assert "limit of the program" not in _in_words("lid", "hood", found)
+    assert "limit of the program" not in _in_words("shell", "body", found | {"worse": "lower"})
+    assert _in_words("shell", "body", found | {"status": "met"}) == found["reason"]
+    # Once the generator makes a thin body, the page changes, and this has to go with it.
+    page = Path(__file__).parents[2] / "docs/vehicle-build-rules.md"
+    said = "The generator does not reach this yet: it builds the body with a 30 mm wall" in (
+        page.read_text("utf-8")
+    )
+    assert said == (NOT_THIN_YET == {"body"})
