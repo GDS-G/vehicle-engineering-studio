@@ -1,0 +1,59 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "The outline of the body can be traced from the front and the rear. The window also says plainly how a build ends that runs out of time.",
+  "design_refs": [
+    "Orders of the lead session, 2026-12-26 01:42 and 02:19 UTC"
+  ],
+  "tests": [
+    {
+      "command": "npx playwright test on Linux",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "116 passed"
+    },
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "78 passed"
+    },
+    {
+      "command": "Invented sample car with a rear line, saved, reopened and built in the window",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Body built and follows the line. 5 checks failed, because the invented rear line contradicts the car's sections on purpose"
+    },
+    {
+      "command": "The same line with a flat underside, quick check",
+      "result": "fail",
+      "exit_code": 0,
+      "evidence": "Body left out: a section outline without sharp bends. The window now asks for a line without the underside and warns"
+    },
+    {
+      "command": "build_vehicle with 45 s and 100 s",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Ends itself in time, keeps the frame, says that the body took too long"
+    }
+  ],
+  "risks": [
+    "The generator leaves out the whole body if a front or rear line begins with more than about 200 mm of flat underside. The window warns, but does not refuse to save.",
+    "If the service stops a build from outside at its limit, no finished part is kept and none can be named."
+  ],
+  "next_action": "CI on Linux and Windows and the independent review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "91994652-8c18-4c4c-aec5-087aa86a9518",
+  "timestamp_utc": "2026-12-26T02:37:14.871760+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "5731adf75af888286eb38eed85db39b5aa7210c0",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

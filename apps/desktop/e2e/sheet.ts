@@ -33,6 +33,19 @@ export const planPixel = ([x, y]: [number, number]): [number, number] => [
   PLAN.origin[1] - x / SHEET.scale,
 ];
 
+/** An invented view from the front or the rear, narrower on the right half, so that swapped sides are noticed. */
+export const END = { width: 600, height: 500, origin: [300, 430] as [number, number], half: 900, right: 700, low: 250, high: 1400 };
+/** Half width and Z of the left half in millimetres at t from 0 to 1, from the edge of the flat underside to the roof. */
+export const rise = (t: number): [number, number] => {
+  const angle = Math.PI * (0.25 + 0.75 * t);
+  return [END.half * Math.sin(angle), (END.high + END.low) / 2 - ((END.high - END.low) / 2) * Math.cos(angle)];
+};
+/** The left side of the vehicle is on the left as seen from the rear, and on the right from the front. */
+export const endPixel = ([y, z]: [number, number], view: 'Front' | 'Rear'): [number, number] => [
+  END.origin[0] + ((view === 'Rear' ? -y : y) / SHEET.scale),
+  END.origin[1] - z / SHEET.scale,
+];
+
 /** The picture as a PNG, with two magenta squares whose middles are 1000 pixels apart. */
 export function sheet(page: Page, nose: 'left' | 'right', turned = false) {
   const path = Array.from({ length: 401 }, (_, i) => pixelOf(arch(i / 400), nose));
@@ -43,6 +56,13 @@ export function planSheet(page: Page) {
   const left = Array.from({ length: 401 }, (_, i) => flank(i / 400));
   const path = [...left, ...left.map(([x, y]): [number, number] => [x, -y]).reverse()].map(planPixel);
   return paint(page, path, PLAN.width, PLAN.height, [[40, 1170], [540, 1170]]);
+}
+
+/** The front or the rear as a PNG, with squares whose middles are 500 pixels apart. */
+export function endSheet(page: Page, view: 'Front' | 'Rear') {
+  const left = Array.from({ length: 401 }, (_, i) => rise(i / 400));
+  const right = left.map(([y, z]): [number, number] => [(-y * END.right) / END.half, z]).reverse();
+  return paint(page, [...left, ...right].map((p) => endPixel(p, view)), END.width, END.height, [[40, 460], [540, 460]]);
 }
 
 async function paint(

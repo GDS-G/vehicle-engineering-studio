@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "The check before a build speaks only of the plan, and says that the body itself is checked during the build. Continues the pull request on outlines from the front and the rear.",
+  "design_refs": [
+    "Order of the lead session, 2026-12-26 02:36 UTC"
+  ],
+  "tests": [
+    {
+      "command": "npx playwright test on Linux",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "117 passed"
+    },
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "78 passed"
+    }
+  ],
+  "risks": [
+    "The entry checked_in_build is on no branch yet, so it was tried only with an invented answer of the service."
+  ],
+  "next_action": "CI on Linux and Windows and the independent review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "2f884da4-e413-40f2-b099-b553a4fe25ca",
+  "timestamp_utc": "2026-12-26T02:44:09.487369+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "95d4020acdb4e0c41eade8f32fb7d6b899338780",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

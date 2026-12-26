@@ -7,11 +7,22 @@ import { flatten, raise, type Drawing, type FixedView, type Point } from './draw
 export type Outline = { points: Point[]; corners: number[]; closed: boolean };
 /**
  * The side outline is one closed line. The plan outline is the left half of the body from nose to
- * tail: one half width for each X. The right half is its mirror image. An opening is one closed line
+ * tail: one half width for each X. The front and the rear outline are the left half as well, from the lower edge of the
+ * side to the middle of the roof. The right half is always the mirror image. An opening is one closed line
  * in any plane, and a panel line is the gap between two parts of the body, open or closed. The project may have many
  * of both. From the front, the rear and above, a panel line lies on the left half as well.
  */
-export type Kind = 'side' | 'plan' | 'opening' | 'panel';
+export type Kind = Body | 'opening' | 'panel';
+/** The outlines of the whole body. A project has one for each plane. */
+export type Body = 'side' | 'plan' | 'front' | 'rear';
+export const BODY_NAMES: Record<Body, string> = {
+  side: 'Side outline',
+  plan: 'Plan outline',
+  front: 'Front outline',
+  rear: 'Rear outline',
+};
+/** Whether an outline is the left half of the body, with two ends. */
+export const isHalf = (kind: Kind) => kind === 'plan' || kind === 'front' || kind === 'rear';
 /** The lines that a person adds and names. */
 export type Extra = Extract<Kind, 'opening' | 'panel'>;
 export const isExtra = (kind: Kind): kind is Extra => kind === 'opening' || kind === 'panel';
@@ -176,6 +187,32 @@ export function panelProblem(outline: Outline, line: Point[], plane: Plane, done
 }
 const OPEN = 'The line is not closed yet.';
 
+/** Why the outline from the front or the rear cannot be used yet, or null. */
+export function endProblem(outline: Outline, line: Point[], done: boolean): Problem | null {
+  const wrong = panelProblem(outline, line, 'front', true);
+  if (wrong || !done) return wrong ?? { text: 'The line is not finished yet.' };
+  const last = outline.points[outline.points.length - 1];
+  return outline.points[0][1] === last[1]
+    ? { text: 'Both ends are at the same height. The line goes from the lower edge of the side up to the roof.', at: last }
+    : null;
+}
+/** Rising less than this share of its way outward, or only by some millimetres, a line still runs along the underside. */
+const [RISE, FLAT] = [1 / 8, 5];
+/**
+ * How much flat or gently rising underside a line from the front or the rear begins with. The generator leaves out the
+ * body of some vehicles from about 130 mm on.
+ */
+export function underside(line: Point[]): number {
+  const [first, last] = [line[0], line[line.length - 1]];
+  const low = first[1] < last[1] ? first : last;
+  return Math.max(...line.map(([y, z]) => (z - low[1] <= Math.max(FLAT, (y - low[0]) * RISE) ? y - low[0] : 0)));
+}
+/** How far beside the middle the upper end of an outline from the front or the rear lies. */
+export function topBeside({ points }: Outline): number {
+  const [first, last] = [points[0], points[points.length - 1]];
+  return (first[1] > last[1] ? first : last)[0];
+}
+
 /** Why a closed outline cannot be used yet, or null. */
 export function problem(outline: Outline, line: Point[], plane: Plane = 'side'): Problem | null {
   const { points, closed } = outline;
@@ -279,7 +316,8 @@ export function bulges(outline: Outline, kind: Kind = 'side'): Bulge[] {
   const all = pieces(outline);
   const sides = [['nose', 0, 1], ['tail', 0, -1], ['top', 1, 1], ['bottom', 1, -1]] as const;
   // The line of a plan outline is cut at its ends, so only its width can be too large.
-  return (kind === 'side' ? sides : ([['widest place', 1, 1]] as const)).flatMap(([side, axis, sign]) => {
+  const half = kind === 'plan' ? ([['widest place', 1, 1]] as const) : ([['widest place', 0, 1], sides[2], sides[3]] as const);
+  return (kind === 'side' ? sides : half).flatMap(([side, axis, sign]) => {
     const edge = Math.max(...outline.points.map((p) => p[axis] * sign));
     let far: Bulge | null = null;
     all.forEach((piece, after) => {
@@ -339,9 +377,13 @@ export function follow(point: Point, from: Basis, to: Basis): Point {
   return toFlat(to.view, [to.at[0] + a * c - b * s, to.at[1] + a * s + b * c]);
 }
 
-/** Length, and height above the ground or full width. The line of a plan outline is half of the width. A line that a person adds has its own two sizes. */
+/**
+ * Length, and height above the ground or full width. From the front and the rear it is the full width and the height.
+ * The line of a half outline is half of the width. A line that a person adds has its own two sizes.
+ */
 export function lineSize(kind: Kind, line: Point[]): [number, number] {
   const reach = (axis: 0 | 1, sign: 1 | -1) => line.reduce((m, p) => Math.max(m, p[axis] * sign), -Infinity);
+  if (kind === 'front' || kind === 'rear') return [2 * reach(0, 1), reach(1, 1)];
   return [reach(0, 1) + reach(0, -1), isExtra(kind) ? reach(1, 1) + reach(1, -1) : reach(1, 1) * (kind === 'plan' ? 2 : 1)];
 }
 
@@ -380,7 +422,7 @@ export function pastMiddle(plane: Plane, points: Point[]): { index: number; by: 
 }
 /** Whether a line is drawn with its mirror image. */
 export const hasTwin = (kind: Kind, plane: Plane, line: Point[]) =>
-  kind === 'plan' || (kind === 'panel' ? plane !== 'side' : kind === 'opening' && mirrored(plane, line) !== null);
+  isHalf(kind) || (kind === 'panel' ? plane !== 'side' : kind === 'opening' && mirrored(plane, line) !== null);
 /** The other half of a line in the plan, the front or the rear. */
 export const mirror = (plane: Plane, line: Point[]) =>
   line.map(([a, b]): Point => (plane === 'plan' ? [a, -b] : [-a, b]));
@@ -402,10 +444,11 @@ export function freeName(start: string, taken: Iterable<string>): string {
   return name;
 }
 
-/** Points and corners in the order that the project keeps: a plan outline runs from nose to tail. */
+/** Points and corners in the order that the project keeps: a plan outline runs from nose to tail, one from the front or the rear upward. */
 export function inOrder<T extends Pick<Outline, 'points' | 'corners'>>(kind: Kind, line: T): T {
-  if (kind !== 'plan' || line.points.length < 2 || rearward(line.points) > 0) return line;
   const last = line.points.length - 1;
+  if (!isHalf(kind) || last < 1) return line;
+  if (kind === 'plan' ? rearward(line.points) > 0 : line.points[0][1] <= line.points[last][1]) return line;
   return { ...line, points: [...line.points].reverse(), corners: line.corners.map((c) => last - c).reverse() };
 }
 
@@ -449,7 +492,7 @@ export const shapeOf = (kind: Kind, line: Traced): Shape => {
   return {
     points,
     corners,
-    closed: kind === 'panel' ? Boolean(line.closed) : kind !== 'plan',
+    closed: kind === 'panel' ? Boolean(line.closed) : !isHalf(kind),
     drawing: drawingOf(line.on, line.tilt ?? null),
     ...(kind === 'panel' && line.panel && { panel: line.panel }),
   };
