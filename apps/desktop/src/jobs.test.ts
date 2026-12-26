@@ -1,5 +1,5 @@
 import type { Rule } from './contracts.gen';
-import { filesOf, heldBackBy, lostParts, named, progressOf, readReport, resultOf, verdict } from './useBuild';
+import { asSentence, filesOf, heldBackBy, lostParts, named, progressOf, readReport, resultOf, verdict } from './useBuild';
 import { describe, expect, it, test } from 'vitest';
 import { jobBody, type JobData } from './api';
 import { longerLimit, readRecipe } from './useJobs';
@@ -109,6 +109,7 @@ describe('the report of a build', () => {
     const rule = (more: object = {}) => ({ rule_id: 'S', version: 1, text: '', check, ...more }) as unknown as Rule;
     const names = (status: 'met' | 'not_checked', of: Rule | null, lost = lostParts(report, [])) => heldBackBy(lost, { status, version: 1 }, of).map((p) => p.name);
     expect(lostParts(report, [])).toEqual([{ name: 'body', title: 'Body', role: null, reason: 'It crosses itself' }]);
+    expect([asSentence('its surfaces cross'), asSentence(null)]).toEqual(['Its surfaces cross.', 'The build gives no reason.']);
     expect(names('met', rule())).toEqual(['body']);
     expect(names('not_checked', rule({ parts: ['body'] }))).toEqual(['body']);
     expect(names('not_checked', rule({ parts: ['frame'] }))).toEqual([]);

@@ -409,7 +409,7 @@ test('a missing file marks only the parts that use its revision', async ({ page 
   rmSync(file);
 
   await page.getByRole('button', { name: 'Refresh' }).click();
-  await expect(counts(page)).toHaveText(/2 errors\s+2 warnings/);
+  await expect(counts(page)).toHaveText(/^Project:\s+2 errors\s+2 warnings$/);
   const finding = page.getByRole('row', { name: /Missing file wheel revision 2 needs/ });
   await expect(finding.getByRole('button')).toHaveText([first, second]);
   expect(await errors()).toEqual([first, second, last]);

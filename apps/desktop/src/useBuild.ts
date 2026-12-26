@@ -222,6 +222,8 @@ export function named(names: string[]): string {
   return some.length > 1 ? `${some.slice(0, -1).join(', ')} and ${some.at(-1)}` : (some[0] ?? '');
 }
 
+/** A reason as a sentence of its own. The build writes it as the end of one. */
+export const asSentence = (words: string | null) => (words ? `${words[0].toUpperCase()}${words.slice(1).replace(/\.?$/, '.')}` : 'The build gives no reason.');
 /** role is null if only the build says that the part is not there. The check of the rules then did not know it. */
 export type LostPart = { name: string; title: string; role: string | null; reason: string | null };
 /** Every part that the build or the check of its rules calls missing. */

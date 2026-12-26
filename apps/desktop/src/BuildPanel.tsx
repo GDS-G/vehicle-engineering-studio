@@ -6,7 +6,7 @@ import { cutOut, frameOf, framePixels, type Drawing, type FixedView, type Frame 
 import { Mark } from './Jobs';
 import { number, when } from './model';
 import type { Shapes } from './exported';
-import { absentFrom, filesOf, progressOf, readConcern, readReport, resultOf, useQuickCheck, verdict, BUILD, type BuildState, type Check, type Concern, type Item, type Lists, type Report, type Result, type RulesUsed } from './useBuild';
+import { absentFrom, asSentence, filesOf, progressOf, readConcern, readReport, resultOf, useQuickCheck, verdict, BUILD, type BuildState, type Check, type Concern, type Item, type Lists, type Report, type Result, type RulesUsed } from './useBuild';
 import { RulesReport } from './RulesReport';
 import type { StudioScene } from './scene';
 import { usePolled } from './usePolled';
@@ -293,7 +293,7 @@ function BuildResult({ state, jobs, reload, outlines, compare, job, build, selec
             {absent.map((part, i) => (
               <li key={i}>
                 <b>{part.title}</b>
-                {`: ${part.message ?? 'The build gives no reason.'}`}
+                {`: ${asSentence(part.message)}`}
               </li>
             ))}
           </ul>

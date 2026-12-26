@@ -7,7 +7,7 @@ import type { Compare } from './BuildPanel';
 import type { AcceptDeviation, BuildRulesReport, Deviation, NumberedFinding, OpenPlace, Places as Found, Rule, RuleFinding, RuleSummary } from './contracts.gen';
 import type { Shapes } from './exported';
 import { number, vector } from './model';
-import { heldBackBy, lostParts, named, progressOf, type LostPart, type Report as BuildReport } from './useBuild';
+import { asSentence, heldBackBy, lostParts, named, progressOf, type LostPart, type Report as BuildReport } from './useBuild';
 import { sendJob } from './useJobs';
 import type { ProjectState } from './useProject';
 
@@ -226,7 +226,7 @@ function Report({ job, build, projectId, shapes, compare, onHeld }: {
             {absent.map((part) => (
               <li key={part.name}>
                 <span>
-                  <Mark kind="error">{`${part.title} is missing.`}</Mark> {part.reason?.replace(/\.?$/, '.') ?? 'The build gives no reason.'}
+                  <Mark kind="error">{`${part.title} is missing.`}</Mark> {asSentence(part.reason)}
                 </span>
               </li>
             ))}
