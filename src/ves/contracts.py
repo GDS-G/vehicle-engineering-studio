@@ -366,7 +366,7 @@ class JobRequest(Contract):
     timeout_s: Annotated[int, Field(ge=1, le=3600, strict=True)] = Field(
         default=120,
         description="Seconds until the job is stopped. Best left out: then the limit of the job "
-        "type applies, 1800 for vehicle-build and build-rules-check and 120 for the others. "
+        "type applies, 3600 for vehicle-build, 1800 for build-rules-check and 120 for the others. "
         "list_capabilities has the present limit of each type.",
         json_schema_extra=_without_default,
     )

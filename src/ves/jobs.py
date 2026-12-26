@@ -302,7 +302,7 @@ register(
         "Build and check the vehicle of one project revision from its sizes and outlines",
         requires="build123d",
         memory_bytes=5 * GIB,  # The parts are built one after the other, each with up to 4 GiB.
-        timeout_s=1800,
+        timeout_s=3600,  # A body that needs the kernel's second try is slow on a busy computer.
         artifact_bytes=ArtifactStore.MAX,
         check_ready=vehicle_job.check_ready,
         uses_project=True,
