@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": [
+    "Paused: the lead reported at 05:55 UTC that the user asked to stop all work until they say resume. All own runs were stopped.",
+    "PR 322 (007cfba) no verdict yet; S322-1, medium: a tilted or round part over up to half of a gap passes as nothing behind.",
+    "PR 321 new head (fae9446) read, no verdict yet: 94 browser tests passed until the stop, none failed."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-paused-2026-12-26.md"
+  ],
+  "tests": [
+    {
+      "command": "Real S8 check with a strip at 30 degrees over 1.4 of 3 mm, 8 mm deep: met",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "Browser tests at fae9446, stopped after 94 passed",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "Windows was not tried by hand.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Stay idle until the work resumes; then finish PR 322, 321 and 320",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "b54af5df-af2b-4a3c-b003-53f1f72ae329",
+  "timestamp_utc": "2026-12-26T05:57:25.579314+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "e370f62b888ec2095a138ff0caf20de69d69570c",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
