@@ -81,13 +81,15 @@ class Car:
             how["files"] = {"report.json": full if isinstance(full, bytes) else as_json(full)}
         return self.enter("vehicle-build", report, **how)
 
-    def rules(self, build, *results, second=0, by="one"):
+    def rules(self, build, *results, second=0, by=(("ves", "1"),)):
         report = RuleReport(
             vehicle="car", parts=[], rules_sha256="sha256:" + "0" * 64, results=list(results)
         )
         files = {rule_job.REPORT: report.model_dump_json().encode()}
         params = {"build_job_id": str(build)}
-        return self.enter(rule_job.JOB_TYPE, {"checked_by": by}, params, files, second=second)
+        return self.enter(
+            rule_job.JOB_TYPE, {"checked_by": by and dict(by)}, params, files, second=second
+        )
 
 
 @pytest.fixture
@@ -362,7 +364,12 @@ LOWER = bad(0.86, limit=0.9) | {"worse": "lower", "parts": ["door"]}
         ([LOWER, DRAWING], [LOWER, DRAWING], "same", None),
         # What nobody could see before either stands against nothing.
         ([bad(2.0), unseen(parts=["a"])], [bad(1.5), unseen(parts=["a"])], "better", None),
-        ([bad(2.0), unseen("9 more")], [bad(1.5), unseen("7 more")], "better", None),
+        (
+            [bad(2.0), unseen("9 more like this")],
+            [bad(1.5), unseen("7 more like this")],
+            "better",
+            None,
+        ),
         # A larger share than before stands against it.
         (
             [bad(2.0), unseen("At 7 of 90 places", parts=["body"])],
@@ -380,7 +387,48 @@ def test_a_place_that_was_not_looked_at_again_is_no_progress(car, before, after,
     assert (found.trend, found.why) == (trend, why and f"Not looked at this time: {why}")
 
 
-@pytest.mark.parametrize("by", [("one", "two"), (None, None), ("one", None)])
+def edge(*reasons):
+    return [unseen(reason, parts=["body"]) for reason in reasons]
+
+
+@pytest.mark.parametrize(
+    "before, after, more",
+    [
+        # What a reason says was read is the opposite of what was not.
+        (
+            edge("Only 3900 of 4000 mm were measured"),
+            edge("Only 300 of 4000 mm were measured"),
+            True,
+        ),
+        (
+            edge("Only 300 of 4000 mm were measured"),
+            edge("Only 3900 of 4000 mm were measured"),
+            False,
+        ),
+        (edge("An unknown fault"), edge(*["An unknown fault"] * 40), True),
+        (edge(*["An unknown fault"] * 40), edge("An unknown fault"), False),
+        (edge("line-2: 7 of 90 places"), edge("line-2: 80 of 90 places"), True),
+        (edge("At 7 of 90 places"), edge("At 7 of 8 places"), True),
+        (edge("At 7 of 90 places"), edge("At 14 of 180 places"), False),
+        (edge("Not known along 20 mm of it"), edge("Not known along 900 mm of it"), True),
+        (edge("3 of its 90 faces are wrong"), edge("60 of its 90 faces are wrong"), True),
+        (edge("A bend of radius 30"), edge("A bend of radius 31"), True),  # In doubt.
+    ],
+)
+def test_more_unread_places_than_before_are_no_progress(car, before, after, more):
+    first, second = car.build("fail", []), car.build("fail", [])
+    car.rules(first, rule("S4", bad(2.0), *before))
+    car.rules(second, rule("S4", bad(1.5), *after), second=1)
+    (found,) = compare.builds(car.jobs, first, second).rules_still_not_met
+    assert found.trend == ("not_comparable" if more else "better")
+
+
+KNOWN, UNKNOWN = ({"ves": "1", "code": code} for code in ("sha256:1", None))
+
+
+@pytest.mark.parametrize(
+    "by", [(KNOWN, KNOWN | {"code": "sha256:2"}), (None, None), (KNOWN, None), (UNKNOWN, UNKNOWN)]
+)
 def test_a_check_by_another_version_is_no_change_of_the_car(car, by):
     first, second = car.build("fail", []), car.build("fail", [])
     car.rules(first, rule("S4", bad(2.0)), by=by[0])
@@ -388,4 +436,4 @@ def test_a_check_by_another_version_is_no_change_of_the_car(car, by):
     found = compare.builds(car.jobs, first, second)
     assert found.checked_alike is False and "Check both again" in found.note
     assert [r.trend for r in found.rules_still_not_met] == ["not_comparable"]
-    assert compare.builds(car.jobs, first, first).checked_alike is (by[0] is not None)
+    assert compare.builds(car.jobs, first, first).checked_alike is (by[0] is KNOWN)

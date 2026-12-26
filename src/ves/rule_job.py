@@ -14,7 +14,7 @@ import sys
 import tempfile
 from collections import Counter
 from functools import lru_cache
-from importlib import metadata, resources
+from importlib import metadata
 from pathlib import Path
 from uuid import UUID
 
@@ -41,6 +41,9 @@ JOB_TYPE = "build-rules-check"
 SUBJECT, REPORT = "subject.json", "rule-report.json"
 MOST_REASONS = 5  # For each rule in the overview.
 
+CHECKING = ("buildrules", "cad", "generators")  # The code that measures for a check.
+PACKAGES = ("build123d", "cadquery-ocp-novtk", "numpy", "scipy")
+
 
 class BuildRulesParams(Contract):
     """A vehicle-build job of the same project that succeeded."""
@@ -52,19 +55,23 @@ class BuildRulesParams(Contract):
 def checker() -> dict[str, str | None]:
     """What makes a check: two checks of one build by the same checker find the same.
 
-    code is the digest of ves.buildrules, because the version of VES stays the same for long. It is
-    null if the installed package has no source files.
+    code is the digest of all code that a check can run, because the version of VES stays the same
+    for long. Rather too much of it than too little: a difference that is none costs a second check,
+    one that is not seen makes the program's change look like the car's. null means not known.
     """
-    files = [f for f in resources.files("ves.buildrules").iterdir() if f.name.endswith(".py")]
-    said = hashlib.sha256()
-    for file in sorted(files, key=lambda f: f.name):
-        said.update(f"{file.name}\n".encode() + file.read_bytes().replace(b"\r\n", b"\n"))
-    try:
-        kernel = metadata.version("build123d")
-    except metadata.PackageNotFoundError:
-        kernel = None
-    code = f"sha256:{said.hexdigest()}" if files else None
-    return {"ves": __version__, "code": code, "build123d": kernel}
+    root, said = Path(__file__).parent, hashlib.sha256()
+    files = [f for name in CHECKING for f in sorted((root / name).rglob("*.py"))]
+    files += [root / name for name in ("assembly.py", "outline.py", "process.py", "rule_job.py")]
+    for file in files:
+        said.update(f"{file.relative_to(root).as_posix()}\n".encode())
+        said.update(file.read_bytes().replace(b"\r\n", b"\n"))
+    found: dict[str, str | None] = {"ves": __version__, "code": f"sha256:{said.hexdigest()}"}
+    for name in PACKAGES:
+        try:
+            found[name] = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            found[name] = None
+    return found
 
 
 def freeze(params: BuildRulesParams, db, project_id: str) -> dict:

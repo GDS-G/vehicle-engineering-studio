@@ -16,6 +16,14 @@ from ves.service import DomainError, ProjectService
 
 LONG = 300  # Characters of a value that is still shown.
 MOST_NAMED = 5  # Places that a sentence names.
+# How the reasons of the rule check say how much was not read.
+NUMBER = r"(\d+(?:\.\d+)?)"
+AMOUNTS = [
+    (rf"\bOnly {NUMBER} of {NUMBER}\b", lambda read, all_: 1 - read / all_ if all_ else 1.0),
+    (rf"\b{NUMBER} of (?:its )?{NUMBER}\b", lambda part, all_: part / all_ if all_ else 1.0),
+    (rf"\b{NUMBER} more like this\b", lambda more: more),
+    (rf"\b[Aa]long {NUMBER} mm\b", lambda length: length),
+]
 UNSEEN = ("not_measured", "not_checked")
 # Where a check found its worst place. That moves with the design, so it is no part of the name.
 PLACE = r"(?<= at) (?:\S+@|[xyz] = )?-?[\d.]+(?:, -?[\d.]+)*$"
@@ -111,7 +119,7 @@ def builds(jobs: JobService, before: UUID, after: UUID) -> BuildChanges:
         note += f" Good checks that only the build after has: {fresh}."
     if twice := sum((c.before or "")[:7] == (c.after or "")[:7] == "Failed:" for c in differ):
         note += f" Checks that failed both times, but not alike, are under checks: {twice}."
-    alike = None if lacking else checks[0][0] is not None and checks[0][0] == checks[1][0]
+    alike = None if lacking else _alike(checks[0][0], checks[1][0])
     still = None if lacking else _still_not_met(*checked, alike)
     rules, open_rules, fresh = (None, None, 0) if lacking else _differ(*_named(*checked), "met")
     if fresh:
@@ -331,8 +339,23 @@ def _trend(old: RuleResult, new: RuleResult) -> tuple[str, str | None]:
     return "worse" if worse else "better" if better else "same", None
 
 
+def _alike(old: dict | None, new: dict | None) -> bool:
+    """Whether one program made both checks. What is not known is not the same."""
+    return bool(old) and old == new and None not in old.values()
+
+
+def _unread(finding) -> tuple[str, float]:
+    """The reason without its amount, and how much was not read. All other numbers stay in it."""
+    reason = finding.reason or ""
+    for pattern, amount in AMOUNTS:
+        if found := re.search(pattern, reason):
+            numbers = [float(n) for n in found.groups()]
+            return reason[: found.start()] + "#" + reason[found.end() :], amount(*numbers)
+    return reason, 1.0
+
+
 def _not_seen_again(old: RuleResult, new: RuleResult) -> list[str]:
-    """What was not checked now, for another reason than before or although it was checked before.
+    """What was not checked now although it was before, or more of it, or for another reason.
 
     The place and parts alone say too little: a part often has one thing that nobody can check, and
     that must not hide that the whole part is lost now.
@@ -341,26 +364,29 @@ def _not_seen_again(old: RuleResult, new: RuleResult) -> list[str]:
     def where(f):
         return f.place, *sorted(f.parts)
 
-    def why(f):
-        return *where(f), re.sub(r"\d+", "", f.reason or "")
+    def amounts(result):
+        found = {}
+        for f in result.findings:
+            if f.status == "not_checked":
+                text, amount = _unread(f)
+                found.setdefault((where(f), text), []).append((amount, f))
+        return found
 
     def looked(result):
         return {where(f) for f in result.findings if f.status != "not_checked" and any(where(f))}
 
-    def share(f):
-        """Of "7 of 90 places" the 7. Nobody can compare if this grew."""
-        number = re.search(r"\d+", f.reason or "")
-        return int(number[0]) if number else 0
+    def largest(entries):
+        return sorted((amount for amount, _ in entries), reverse=True)
 
-    before: dict[tuple, int] = {}
-    for f in old.findings:
-        if f.status == "not_checked":
-            before[why(f)] = max(share(f), before.get(why(f), 0))
-    lost = looked(old) - looked(new)
-    found = [f for f in new.findings if f.status == "not_checked"]
-    blind = [f for f in found if share(f) > before.get(why(f), -1) or where(f) in lost]
-    names = [", ".join(n for n in (f.place, " and ".join(f.parts)) if n) for f in blind]
-    return list(dict.fromkeys(n or f.reason for n, f in zip(names, blind, strict=True)))
+    before, lost = amounts(old), looked(old) - looked(new)
+    blind = []
+    for key, entries in amounts(new).items():
+        pairs = zip_longest(largest(before.get(key, [])), largest(entries), fillvalue=0.0)
+        if key[0] in lost or any(now > was for was, now in pairs):
+            f = entries[0][1]
+            names = ", ".join(n for n in (f.place, " and ".join(f.parts)) if n)
+            blind.append(names or f.reason)
+    return list(dict.fromkeys(blind))
 
 
 def _faults(result: RuleResult) -> dict[str, float]:

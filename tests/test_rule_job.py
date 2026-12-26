@@ -6,8 +6,10 @@ The build itself is entered by hand, so these tests need no vehicle generator.
 import asyncio
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -392,7 +394,8 @@ def test_a_report_says_which_program_made_it(store, boxes):  # noqa: F811
     built = Built(store, boxes)
     job = built.run()
     by = job.report["checked_by"]
-    assert by == rule_job.checker() and by["ves"] and by["code"].startswith("sha256:")
+    assert by == rule_job.checker() and by["code"].startswith("sha256:")
+    assert set(by) == {"ves", "code", *rule_job.PACKAGES} and None not in by.values()
     server = create_server(built.service.root)
 
     def read():
@@ -407,3 +410,19 @@ def test_a_report_says_which_program_made_it(store, boxes):  # noqa: F811
             (str(job.job_id),),
         )
     assert read()["checked_by"] is None and read()["counts"]["proposed"] == 0
+
+
+@pytest.mark.parametrize("changed", ["cad/fit_kernel.py", "generators/measure.py", "outline.py"])
+def test_a_change_of_what_measures_is_another_checker(tmp_path, monkeypatch, changed):
+    copy = tmp_path / "ves"
+    skip = shutil.ignore_patterns("__pycache__")
+    shutil.copytree(Path(rule_job.__file__).parent, copy, ignore=skip)
+    monkeypatch.setattr(rule_job, "__file__", str(copy / "rule_job.py"))
+    fresh = rule_job.checker.__wrapped__
+    before = fresh()
+    assert before == rule_job.checker()  # The place of the installation says nothing.
+    (copy / "api.py").write_text("# Not a part of any check")
+    assert fresh() == before
+    with (copy / changed).open("a") as file:
+        file.write("# Changed")
+    assert fresh()["code"] != before["code"]
