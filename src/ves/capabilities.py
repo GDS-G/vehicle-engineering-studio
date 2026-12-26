@@ -74,10 +74,12 @@ def capabilities() -> dict:
             },
         ],
         "unavailable": {
-            "fit_and_motion": "Solid interference, clearance and joint sweeps not implemented",
+            "fit_and_motion": "No joint sweeps, no clearance of moving parts. build-rules-check "
+            "finds solids of a vehicle build that overlap, and measures its seams",
             "vehicle_generation": "Drafts only, by the job vehicle-build from spec and outlines",
             "source_intake": "A person loads drawings in the window. No provenance gates",
-            "blender": "GLB export of the rest pose only. No renders, textures or LODs",
+            "blender": "GLB export of the rest pose only. No pictures with light and materials, no "
+            "textures or LODs. The tool get_build_picture draws plain views of a vehicle build",
             "job_limits": "No CPU cap on workers. Memory caps on Windows and Linux only",
             "artifact_transfer": "REST downloads the files of a job. Only drawings can be uploaded",
             "publication": "Human approval and G0-G6 validation not implemented",

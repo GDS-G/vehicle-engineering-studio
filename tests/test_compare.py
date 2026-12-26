@@ -122,8 +122,9 @@ def test_two_builds_differ_in_design_parts_checks_and_rules(car):
     assert found.checks_still_open == ["body: flange. Failed: flange is 1 mm"]
     (seams,) = found.rules
     assert seams.before == "not checked, version 1, No check is written yet"
-    assert seams.after == "not met, version 1, worst 1.5 mm (limit 2.5)"
-    assert len(found.rules_still_not_met) == 1 and "Rule S2" in found.rules_still_not_met[0]
+    assert seams.after == "not met, version 1, places: 2, worst 1.5 mm (limit 2.5)"
+    (still,) = found.rules_still_not_met
+    assert (still.what, still.trend, still.before) == ("S2: Rule S2", "same", still.after)
     assert "checked in neither build: 1." in found.note
     same = compare.builds(car.jobs, second, second)
     assert not (same.design or same.checks or same.rules or same.parts_lost)
@@ -276,3 +277,53 @@ def test_one_readable_report_is_compared_by_the_words_of_both(car):
     for pair in ((whole, lost), (lost, whole), (whole, whole)):
         found = compare.builds(car.jobs, *pair)
         assert not found.checks and "only the build after" not in found.note
+
+
+def bad(value, unit="mm", limit=1.1):
+    return {"status": "not_met", "value": value, "unit": unit, "limit": limit, "worse": "higher"}
+
+
+@pytest.mark.parametrize(
+    "before, after, trend",
+    [
+        ([bad(2.0)], [bad(2.0)], "same"),
+        ([bad(2.0)], [bad(2.00001)], "same"),  # As exact as what is shown.
+        ([bad(2.0)], [bad(2.5)], "worse"),
+        ([bad(2.0)], [bad(1.5)], "better"),
+        ([bad(2.0), bad(2.0)], [bad(2.0)], "better"),
+        ([bad(2.0)], [bad(1.5), bad(1.2)], "worse"),  # One more place.
+        ([bad(2.0), bad(9.0, "degrees")], [bad(3.0), bad(5.0, "degrees")], "worse"),
+        ([{"status": "not_met", "reason": "a"}], [{"status": "not_met", "reason": "b"}], "same"),
+    ],
+)
+def test_a_rule_that_neither_build_meets_always_appears(car, before, after, trend):
+    first, second = car.build("fail", []), car.build("fail", [])
+    car.rules(first, rule("S4", *before))
+    car.rules(second, rule("S4", *after), second=1)
+    found = compare.builds(car.jobs, first, second)
+    (open_rule,) = found.rules_still_not_met
+    assert (open_rule.what, open_rule.trend) == ("S4: Rule S4", trend) and not found.rules
+    assert (
+        f"places: {len(before)}" in open_rule.before and f"places: {len(after)}" in open_rule.after
+    )
+
+
+def test_two_versions_of_a_rule_are_not_compared_by_their_numbers(car):
+    first, second = car.build("fail", []), car.build("fail", [])
+    new = {"version": 2, "text": "Another text"}
+    car.rules(first, rule("S4", bad(2.0)), rule("S5", {"status": "met"}))
+    changed = rule("S5", {"status": "not_checked", "reason": "Unseen"}) | new
+    car.rules(second, rule("S4", bad(1.5)) | new, changed, second=1)
+    found = compare.builds(car.jobs, first, second)
+    (open_rule,) = found.rules_still_not_met
+    assert (open_rule.what, open_rule.trend) == ("S4: Another text", "not_comparable")
+    (one,) = found.rules  # One rule, although its text is another one.
+    assert one.before == "met, version 1" and one.after.startswith("not checked, version 2")
+
+
+def test_a_check_that_fails_in_another_way_is_counted_in_the_note(car):
+    first = car.build("fail", [check("fail", "rim is 1 mm")])
+    second = car.build("fail", [check("fail", "rim is 3 mm")])
+    found = compare.builds(car.jobs, first, second)
+    assert found.checks_still_open == [] and len(found.checks) == 1
+    assert "failed both times, but not alike, are under checks: 1." in found.note

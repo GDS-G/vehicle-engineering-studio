@@ -152,3 +152,18 @@ def test_an_ai_client_adds_and_only_the_window_closes(store):
 def test_a_concern_needs_words(field):
     with pytest.raises(ValidationError):
         concern(**{field: " \n"})
+
+
+def test_a_concern_names_a_part_of_the_build_or_none(store):
+    job = build(store)
+    store.add(job, concern("before", part="front-door"))  # An older report names no parts.
+    parts = [{"name": "body", "built": True}, {"name": "front-door-left", "built": False}]
+    with store.jobs.projects._connect() as db:
+        db.execute("UPDATE jobs SET report=?", (json.dumps({"parts": parts}),))
+    with pytest.raises(DomainError, match="body, front-door-left") as error:
+        store.add(job, concern(part="front-door"))
+    assert error.value.code == "unknown_part"
+    store.add(job, concern("1", part="front-door-left"))
+    store.add(job, concern("2"))
+    # The same request as before still gives its entry.
+    assert store.add(job, concern("before", part="front-door")).concern.part == "front-door"

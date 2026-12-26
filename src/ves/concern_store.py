@@ -27,6 +27,13 @@ MOST_OPEN = 50  # For one build, until the person closes some.
 MOST = 1000
 
 
+def part_names(job: Job) -> list[str]:
+    """The parts of a build, also those that it could not make."""
+    parts = (job.report or {}).get("parts")
+    parts = parts if isinstance(parts, list) else []
+    return [str(p["name"]) for p in parts if isinstance(p, dict) and p.get("name")]
+
+
 class ConcernStore:
     def __init__(self, jobs: JobService):
         self.jobs = jobs
@@ -89,12 +96,17 @@ class ConcernStore:
         if job.job_type != JOB_TYPE or job.status != "succeeded":
             raise DomainError("no_finished_build", "This job is not a finished vehicle build", 409)
         fields = request.model_dump(exclude={"idempotency_key"})
+        known = part_names(job)
         try:
             concern = VehicleConcern(**fields, id=str(uuid4()), code=CODE)
         except ValidationError as error:
             raise DomainError("invalid_concern", validation_reasons(error)) from error
 
         def change(db):
+            if known and concern.part is not None and concern.part not in known:
+                message = f"This build has no part {concern.part}. Its parts are "
+                message += f"{', '.join(known)}. If yours is not there, leave part out and name it "
+                raise DomainError("unknown_part", message + "in the title")
             there, lost = self.read(db, str(job_id))
             waiting = sum(e.state == "open" for e in there) + len(lost)
             if waiting >= MOST_OPEN or len(there) >= MOST:

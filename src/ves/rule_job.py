@@ -108,8 +108,24 @@ def check(context) -> dict:
 # --- Reading the report --------------------------------------------------------------------------
 
 
+def newest_check(jobs, build: Job) -> UUID | None:
+    """The last rule check of a vehicle build that ran to its end."""
+    with jobs.projects._connect() as db:
+        row = db.execute(
+            "SELECT id FROM jobs WHERE project_id=? AND job_type=? AND status='succeeded' "
+            "AND json_extract(params,'$.build_job_id')=? ORDER BY created_at DESC,id LIMIT 1",
+            (str(build.project_id), JOB_TYPE, str(build.job_id)),
+        ).fetchone()
+    return None if row is None else UUID(row[0])
+
+
 def load(jobs, job_id: UUID) -> tuple[Job, RuleReport]:
     job = jobs.get(job_id)
+    if job.job_type == "vehicle-build":
+        newest = newest_check(jobs, job)
+        there = f"Its newest finished check is {newest}" if newest else "It has no finished one yet"
+        message = f"This is the ID of a vehicle build. Give the ID of its {JOB_TYPE} job. {there}"
+        raise DomainError("not_a_rule_check", message)
     if job.job_type != JOB_TYPE:
         raise DomainError("not_a_rule_check", f"A job of type {job.job_type} checks no rules")
     if job.status != "succeeded":

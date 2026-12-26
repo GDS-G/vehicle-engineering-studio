@@ -4,11 +4,12 @@ import json
 import math
 import re
 from itertools import zip_longest
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from ves import rule_job
 from ves.assembly import Contract
+from ves.buildrules.report import RuleResult
 from ves.contracts import Job, Outline, Snapshot
 from ves.jobs import JobService
 from ves.service import DomainError, ProjectService
@@ -25,6 +26,18 @@ class Change(Contract):
     what: str
     before: Any = None
     after: Any = None
+
+
+class StillNotMet(Contract):
+    """A rule that neither build meets. The trend goes by its number of places and by the worst one.
+
+    not_comparable means that the two checks used different versions of the rule.
+    """
+
+    what: str
+    trend: Literal["worse", "better", "same", "not_comparable"]
+    before: str
+    after: str
 
 
 class RevisionChanges(Contract):
@@ -48,8 +61,8 @@ class BuildChanges(Contract):
     parts_gained: list[str]
     checks: list[Change]  # What differs, also a good one that is not there any more.
     checks_still_open: list[str]  # Failed or not measured in the same way both times.
-    rules: list[Change] | None
-    rules_still_not_met: list[str] | None
+    rules: list[Change] | None  # Without those that neither build meets.
+    rules_still_not_met: list[StillNotMet] | None
     note: str
 
 
@@ -86,7 +99,10 @@ def builds(jobs: JobService, before: UUID, after: UUID) -> BuildChanges:
         note += f" Good checks that went with the lost parts: {len(own)}."
     if fresh:
         note += f" Good checks that only the build after has: {fresh}."
-    rules, open_rules, fresh = (None, None, 0) if lacking else _differ(*checked, "met")
+    if twice := sum((c.before or "")[:7] == (c.after or "")[:7] == "Failed:" for c in differ):
+        note += f" Checks that failed both times, but not alike, are under checks: {twice}."
+    still = None if lacking else _still_not_met(*checked)
+    rules, open_rules, fresh = (None, None, 0) if lacking else _differ(*_named(*checked), "met")
     if fresh:
         note += f" Rules that are met and that only the check of the build after has: {fresh}."
     if open_rules:
@@ -110,9 +126,7 @@ def builds(jobs: JobService, before: UUID, after: UUID) -> BuildChanges:
         checks=differ,
         checks_still_open=[words for _, words in same],
         rules=rules,
-        rules_still_not_met=None
-        if open_rules is None
-        else [words for status, words in open_rules if status == "not_met"],
+        rules_still_not_met=still,
         note=note,
     )
 
@@ -243,24 +257,71 @@ def _name(sentence: str, own) -> str:
     return re.sub(PLACE, "", text).removesuffix(" at")
 
 
-def _rules(jobs: JobService, build: Job) -> dict[tuple, tuple[str, str]] | None:
+def _rules(jobs: JobService, build: Job) -> dict[str, RuleResult] | None:
     """What the newest finished check of this build found. None without one."""
-    with jobs.projects._connect() as db:
-        row = db.execute(
-            "SELECT id FROM jobs WHERE project_id=? AND job_type=? AND status='succeeded' "
-            "AND json_extract(params,'$.build_job_id')=? ORDER BY created_at DESC,id LIMIT 1",
-            (str(build.project_id), rule_job.JOB_TYPE, str(build.job_id)),
-        ).fetchone()
-    if row is None:
+    newest = rule_job.newest_check(jobs, build)
+    if newest is None:
         return None
-    _, report = rule_job.load(jobs, UUID(row[0]))
-    return {(r.rule_id, f"{r.rule_id}: {r.text}"): (r.status, _worst(r)) for r in report.results}
+    _, report = rule_job.load(jobs, newest)
+    return {r.rule_id: r for r in report.results}
 
 
-def _worst(result) -> str:
+def _named(old: dict[str, RuleResult], new: dict[str, RuleResult]) -> list[dict]:
+    """Status and words of each rule, by the same name on both sides if its text was changed."""
+    names = {r.rule_id: (r.rule_id, f"{r.rule_id}: {r.text}") for r in (old | new).values()}
+    return [{names[i]: (r.status, _worst(r)) for i, r in side.items()} for side in (old, new)]
+
+
+def _still_not_met(old: dict[str, RuleResult], new: dict[str, RuleResult]) -> list[StillNotMet]:
+    """Takes them out of both, so that they stand in one list only."""
+    found = []
+    for rule_id in [i for i in new if i in old]:
+        a, b = old[rule_id], new[rule_id]
+        if a.status == b.status == "not_met":
+            found.append(
+                StillNotMet(
+                    what=f"{rule_id}: {b.text}",
+                    trend=_trend(a, b),
+                    before=_worst(a),
+                    after=_worst(b),
+                )
+            )
+            del old[rule_id], new[rule_id]
+    return found
+
+
+def _trend(old: RuleResult, new: RuleResult) -> str:
+    if old.version != new.version:
+        return "not_comparable"
+    was, now = _faults(old), _faults(new)
+    # As exact as the numbers that are shown. What is not there any more has no fault.
+    pairs = [(was.get(k, 0.0), now.get(k, 0.0)) for k in {**was, **now}]
+    if any(b > a for a, b in pairs):
+        return "worse"
+    return "better" if any(b < a for a, b in pairs) else "same"
+
+
+def _faults(result: RuleResult) -> dict[str, float]:
+    """The number of open places, and for each unit how far the worst lies beyond its limit."""
+    found = {"": 0.0}
+    for f in result.findings:
+        if f.status == "not_met" and f.accepted is None:
+            found[""] += 1
+            if None not in (f.value, f.limit):
+                unit = f"{f.unit} {f.worse}"
+                beyond = float(f"{abs(f.value - f.limit):.4g}")
+                found[unit] = max(found.get(unit, 0.0), beyond)
+    return found
+
+
+def _worst(result: RuleResult) -> str:
     words = {"met": "met", "not_met": "not met", "not_checked": "not checked"}[result.status]
     words = f"{words}, version {result.version}"
     found = [f for f in result.findings if f.status == result.status]
+    if result.status == "not_met":
+        words += f", places: {len(found)}"
+        if accepted := sum(f.accepted is not None for f in found):
+            words += f" ({accepted} accepted)"
     measured = [f for f in found if f.status == "not_met" and None not in (f.value, f.limit)]
     if measured:
         worst = max(measured, key=lambda f: abs(f.value - f.limit))

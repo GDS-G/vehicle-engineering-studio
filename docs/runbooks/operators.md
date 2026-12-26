@@ -156,7 +156,13 @@ The server tells a client the order of steps when it connects. A refused command
 wrong with the chosen operation. `list_jobs` leaves out the reports, and `list_capabilities` leaves out long
 parameter schemas until `job_type` asks for one. `get_job` gives the failed and unmeasured checks of a
 vehicle build and counts the rest; `whole=true` gives everything. `compare_builds` and
-`compare_revisions` say what differs. They change nothing.
+`compare_revisions` say what differs. They change nothing. A rule that neither build meets always stands
+in `rules_still_not_met`, with `worse`, `better`, `same` or, for two versions of the rule, `not_comparable`.
+`check_vehicle` says each thing once and has no `left_out`. An empty list is the text `[]`.
+
+`propose_build_rule` refuses a kind of part that no public rule names, and `add_concern` a part that the
+build does not have. Both answers list what there is. `counts_instead` in `list_build_rules` names the
+rules that count instead of a public one, and for which parts.
 
 The actual tools are `list_capabilities`, `create_project`, `list_projects`, `list_revisions`, `get_project`, `submit_command`,
 `inspect_assembly`, `get_graph_status`, `submit_job`, `get_job`, `list_jobs`, `cancel_job`,

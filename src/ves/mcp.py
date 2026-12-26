@@ -9,11 +9,12 @@ from uuid import UUID
 
 from mcp.server.fastmcp import FastMCP, Image
 from mcp.server.fastmcp.exceptions import ToolError
+from mcp.types import TextContent
 from pydantic import ValidationError
 
 from ves import compare, rule_job
 from ves.assembly import Finding
-from ves.buildrules.rules import Rule
+from ves.buildrules.rules import Rule, takes_place
 from ves.capabilities import capabilities
 from ves.concern_store import ConcernStore
 from ves.contracts import (
@@ -35,6 +36,7 @@ from ves.contracts import (
     ProjectSummary,
     ProposeRule,
     RevisionSummary,
+    RuleEntry,
     RuleFindings,
     SetSettings,
     Settings,
@@ -43,6 +45,7 @@ from ves.contracts import (
     Storage,
     VehicleCheck,
     VehicleConcerns,
+    VehicleItem,
 )
 from ves.drawings import DrawingService
 from ves.jobs import JobRunner, JobService
@@ -96,7 +99,7 @@ def reasons(error: ValidationError, arguments: dict) -> str:
 class Server(FastMCP):
     async def call_tool(self, name: str, arguments: dict[str, Any]):
         try:
-            return await super().call_tool(name, arguments)
+            done = await super().call_tool(name, arguments)
         except ToolError as error:
             if not isinstance(error.__cause__, ValidationError):
                 raise
@@ -104,6 +107,10 @@ class Server(FastMCP):
                 message = "What is stored cannot be read. It is damaged or from a newer VES"
                 raise ToolError(f"{name}: {message}. Tell the person") from error
             raise ToolError(f"{name}: {reasons(error.__cause__, arguments)}"[:4000]) from error
+        # An empty list has no text of its own. A client that reads only text would see nothing.
+        if isinstance(done, tuple) and not done[0]:
+            return [TextContent(type="text", text="[]")], done[1]
+        return done
 
 
 class Saved(Contract):
@@ -114,6 +121,58 @@ class Saved(Contract):
     new_revision: int
     replayed: bool
     approval_required: bool
+
+
+class Lacking(Contract):
+    """A VehicleCheck that says each thing once.
+
+    missing has everything that is not there or that the build would leave out. Its sentences say
+    what follows. Only buildable says whether a build can start. complete is false for the quick
+    answer, and says nothing about the design.
+    """
+
+    revision: int
+    buildable: bool
+    complete: bool
+    unsuitable_folder: str | None
+    missing: list[VehicleItem]
+    assumptions: list[VehicleItem]
+    conflicts: list[VehicleItem]
+
+
+def lacking(check: VehicleCheck) -> Lacking:
+    said = {name: getattr(check, name) for name in Lacking.model_fields}
+    said["missing"] = [*check.missing, *(i for i in check.left_out if i not in check.missing)]
+    return Lacking(**said)
+
+
+class ListedRule(RuleEntry):
+    """A RuleEntry. counts_instead says for which parts other rules count instead of this one."""
+
+    counts_instead: str | None = None
+
+
+class ListedRules(Contract):
+    rules: list[ListedRule]
+    unreadable: list[str]
+
+
+def told(listed: BuildRules) -> ListedRules:
+    """A public rule stays active where another one replaces it. Its own entry does not say so."""
+    found = []
+    for entry in listed.rules:
+        words, rest = [], True
+        for other in (e.rule for e in listed.rules):
+            if takes_place(other, entry.rule):
+                parts = f"the parts {', '.join(other.parts)}" if other.parts else "all parts"
+                only = f" of the vehicle {other.vehicle} only" if other.vehicle else ""
+                words.append(f"{other.rule_id} for {parts}{only}")
+                rest = rest and bool(other.parts or other.vehicle)
+        text = "; ".join(words) or None
+        if text and rest:
+            text += ". For everything else this rule counts"
+        found.append(ListedRule(**entry.model_dump(), counts_instead=text))
+    return ListedRules(rules=found, unreadable=listed.unreadable)
 
 
 class Proposed(Contract):
@@ -270,14 +329,12 @@ def create_server(root: Path | None = None) -> FastMCP:
         return service.graph_status(UUID(project_id), revision)
 
     @server.tool()
-    def check_vehicle(
-        project_id: str, revision: int | None = None, plan: bool = False
-    ) -> VehicleCheck:
+    def check_vehicle(project_id: str, revision: int | None = None, plan: bool = False) -> Lacking:
         """What a vehicle build of a saved revision would lack or assume, without building it.
 
         The quick answer is not complete. plan=true finds more and takes seconds.
         """
-        return vehicle_check(service, UUID(project_id), revision, plan)
+        return lacking(vehicle_check(service, UUID(project_id), revision, plan))
 
     @server.tool()
     def submit_job(request: JobRequest) -> Job:
@@ -312,7 +369,8 @@ def create_server(root: Path | None = None) -> FastMCP:
 
         Gives the changed sizes and outlines, parts lost or gained, each check and rule that
         differs, and those that are open as before. A null before or after means there was none, so
-        a check with a null after was not made again. That is no improvement.
+        a check with a null after was not made again. That is no improvement. rules_still_not_met
+        has every rule that neither build meets, with worse, better or same.
         """
         return compare.builds(jobs, UUID(before_job_id), UUID(after_job_id))
 
@@ -341,8 +399,8 @@ def create_server(root: Path | None = None) -> FastMCP:
         """Add what looks wrong or unclear to you in a finished vehicle build.
 
         First read list_concerns, so that nothing is there twice. The person sees it marked as
-        coming from an AI client. Say where it is and what could settle it. It changes no check,
-        and only the person can close it.
+        coming from an AI client. Say where it is and what could settle it. part is a part of this
+        build, such as front-door-left. It changes no check, and only the person can close it.
         """
         return added.add(UUID(job_id), concern)
 
@@ -411,18 +469,20 @@ def create_server(root: Path | None = None) -> FastMCP:
         Each part has its own colour, and a part that could not be built is named as missing. A
         straight view has one scale, so compare it with the drawing. The person must share the
         drawings of the project first, and the studio records for them that you looked. With the
-        ID of a rule or of a concern of this build in about, its words are written on the picture.
+        ID of a rule or of a concern of this build in about, its words are written on the picture,
+        and the place of a concern is marked if the build gives one.
         """
-        words = ""
+        words, concern = "", None
         if about is not None:
             found = added.all(UUID(job_id))
             texts = {e.rule.rule_id: e.rule.text for e in rules.rules().rules}
-            listed = [*found.concerns, *(e.concern for e in found.added)]
-            texts |= {c.id: c.title for c in listed}
+            listed = {c.id: c for c in [*found.concerns, *(e.concern for e in found.added)]}
+            texts |= {name: c.title for name, c in listed.items()}
             if about not in texts:
                 raise DomainError("not_found", "There is no such rule or concern of this build")
-            words = f"{about}: {texts[about]}"
-        return Image(data=drawings.show_build(jobs, UUID(job_id), view, words), format="png")
+            words, concern = f"{about}: {texts[about]}", listed.get(about)
+        data = drawings.show_build(jobs, UUID(job_id), view, words, concern)
+        return Image(data=data, format="png")
 
     @server.tool()
     def delete_unused_drawings(project_id: str | None = None) -> DrawingsDeleted:
@@ -444,13 +504,14 @@ def create_server(root: Path | None = None) -> FastMCP:
         return jobs.clear_old_kept_files("ai")
 
     @server.tool()
-    def list_build_rules() -> BuildRules:
+    def list_build_rules() -> ListedRules:
         """Read how vehicles are built here. Read this before you build or change a vehicle.
 
         It has the public rules and those that this data folder added. A proposed rule is not yet
-        confirmed by a person.
+        confirmed by a person. counts_instead names the rules that count instead of a public one,
+        and for which parts.
         """
-        return rules.rules()
+        return told(rules.rules())
 
     @server.tool()
     def propose_build_rule(request: ProposeRule) -> Proposed:
@@ -471,7 +532,7 @@ def create_server(root: Path | None = None) -> FastMCP:
 
     @server.tool()
     def get_rule_report(job_id: str, whole: bool = False) -> dict[str, Any]:
-        """Read what a build does about each build rule.
+        """Read what a build does about each build rule. job_id is that of the build-rules-check.
 
         After every vehicle-build job that succeeded, submit a build-rules-check job with
         {"build_job_id": ...} and read this. Tell the person which rules are not met, which could
@@ -488,7 +549,10 @@ def create_server(root: Path | None = None) -> FastMCP:
 
     @server.tool()
     def get_rule_findings(job_id: str, rule_id: str, limit: int = 50) -> RuleFindings:
-        """List the places where a build does or does not meet one rule, open ones first."""
+        """List the places where a build does or does not meet one rule, open ones first.
+
+        job_id is that of the build-rules-check job.
+        """
         return rule_job.findings(jobs, UUID(job_id), rule_id, min(max(limit, 1), 500))
 
     @server.tool()

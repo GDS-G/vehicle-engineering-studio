@@ -703,3 +703,56 @@ def test_a_rule_for_one_project_names_every_project_with_that_vehicle(store):
 def test_the_request_of_an_older_client_is_still_the_same(store):
     request = ProposeRule(**FIELDS, idempotency_key="old").model_dump(mode="json")
     assert not {"replaces", "only_project"} & set(request)
+
+
+WIDTH = {"kind": "seam_width", "gap_mm": 4, "tolerance_mm": 0.5}
+JOINT = {"kind": "joint_width", "between": [["frame"], ["bonnet"]], "gap_mm": 3, "tolerance_mm": 1}
+
+
+@pytest.mark.parametrize("by", ["ai", "person"])
+def test_a_rule_for_an_unknown_kind_of_part_is_refused(store, by):
+    limits = {"unchecked": None, "limits_basis": "decided"}
+    for key, wrong in (("a", {"parts": ["bonnet"]}), ("b", limits | {"check": JOINT})):
+        with pytest.raises(DomainError, match="kind bonnet.*front-door, .*hood") as error:
+            propose(store, key, by, **wrong)
+        assert error.value.code == "unknown_part_kind"
+    assert own(store) == []
+    propose(store, "a", by, parts=["hood"])  # The refused request took no key.
+    change = seen(1, "worse", ChangeRule, **FIELDS, parts=["hood", "bonnet"])
+    with pytest.raises(DomainError, match="kind bonnet"):
+        store.change(by, "L1", change)
+    assert store.book().rules[-1].parts == ["hood"]
+
+
+def test_a_rule_from_before_the_kinds_were_checked_stays_usable(store, monkeypatch):
+    monkeypatch.setattr(ves.rule_store, "must_be_known", lambda *_: None)
+    old = propose(store, parts=["bonnet"])
+    monkeypatch.undo()
+    assert propose(store, parts=["bonnet"]) == old
+    changed = store.change("ai", "L1", seen(1, "text", ChangeRule, **FIELDS | {"text": "Other"}))
+    assert (changed.version, changed.parts) == (2, ["bonnet"])
+
+
+def test_every_public_rule_names_known_kinds_only():
+    kinds = ves.rule_store.known_kinds()
+    assert {"body", "hood", "front-door", "trunk-lid", "panel", "frame", "wheel"} <= kinds
+    lists = {name for r in public_rules() if r.check for name, v in r.check if type(v) is list}
+    assert lists <= set(ves.rule_store.KIND_LISTS)
+
+
+def test_an_ai_client_reads_where_another_rule_counts(store):
+    server = create_server(store.projects.root)
+
+    def said():
+        _, found = asyncio.run(server.call_tool("list_build_rules", {}))
+        return {r["rule"]["rule_id"]: r["counts_instead"] for r in found["rules"]}
+
+    assert set(said().values()) == {None}
+    more = {"check": WIDTH, "unchecked": None, "limits_basis": "decided"}
+    more["replaces"] = {"rule_id": "S1", "version": 1}
+    propose(store, "doors", "ai", parts=["front-door"], **more)
+    assert said()["S1"] is None  # It is only proposed.
+    propose(store, "hood", "person", parts=["hood"], **more)
+    assert said()["S1"] == "L2 for the parts hood. For everything else this rule counts"
+    propose(store, "all", "person", **more)
+    assert said()["S1"] == "L2 for the parts hood; L3 for all parts"

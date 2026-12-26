@@ -1,9 +1,11 @@
 """Pictures of a built vehicle, drawn from invented boxes in a GLB file made by hand."""
 
 import asyncio
+import base64
 import io
 import json
 import sqlite3
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -108,7 +110,61 @@ def test_a_part_keeps_its_colour_and_words_go_below_the_title():
     assert all(middle(t, pictures.colours_of(["door"])["door"]) for t in tones)
     plain, said = (seen(pictures.draw(parts, "left", (), a)) for a in ("", "S5: " + "word " * 200))
     changed = np.nonzero((plain != said).any(2))[0]
-    assert len(changed) and 55 < changed.min() and changed.max() < 110
+    assert len(changed) and 80 < changed.min() and changed.max() < 130
+
+
+def mark_in(picture):
+    """The box around all pixels in the colour of a mark, below the words."""
+    rows, columns = np.nonzero((abs(picture - np.array(pictures.MARK)) < 12).all(2))
+    keep = rows > pictures.TOP - 5
+    rows, columns = rows[keep], columns[keep]
+    return (columns.min(), rows.min(), columns.max(), rows.max()) if len(rows) else None
+
+
+def line(view, points, closed=False):
+    """What a picture needs of an Outline."""
+    return SimpleNamespace(slug="gate", view=view, points=points, closed=closed)
+
+
+def test_the_words_never_cover_the_car():
+    parts = pictures.read(CAR)
+    words = {"missing": ["x" * 200], "about": "word " * 200, "unbuilt": ["y" * 200]}
+    mark = pictures.mark_of(None, None, "left")
+    for view in pictures.VIEWS:
+        plain, full = (
+            seen(pictures.draw(parts, view, **more)) for more in ({}, words | {"mark": mark})
+        )
+        assert (plain[40 : pictures.TOP - 2] > 245).all()
+        assert (plain[pictures.TOP :] == full[pictures.TOP :]).all()
+
+
+def test_the_place_of_a_concern_is_marked():
+    parts = pictures.read(CAR)
+
+    def drawn(view, box=None, outline=None):
+        mark = pictures.mark_of(box, outline, view)
+        return mark.words, mark_in(seen(pictures.draw(parts, view, mark=mark)))
+
+    # At the front of the car, which is on the left as seen from its left side.
+    words, (left, _, right, _) = drawn("left", box=(1900, 700, 400, 2000, 800, 500))
+    assert "marked" in words and right < pictures.WIDTH * 0.2 and right - left >= 20
+    _, spot = drawn("left", box=(0, 800, 500, 0, 800, 500))  # One place is still seen.
+    assert spot[2] - spot[0] >= pictures.LEAST_MARK - 4
+    # An open line of the rear view is the left half, and its other half is drawn too.
+    half = line("rear", [(0.0, 1100.0), (700.0, 1100.0), (700.0, 300.0), (0.0, 300.0)])
+    words, (left, top, right, low) = drawn("rear", outline=half)
+    assert "gate is marked" in words and low - top > 100
+    assert abs(left + right - pictures.WIDTH) < 30  # The door makes the car wider on one side.
+    words, spot = drawn("left", outline=half)
+    assert "in the view rear" in words and spot is None
+    words, spot = drawn("top", outline=line("plan", [(1000.0, 0.0), (1000.0, 500.0)]))
+    assert spot[0] < pictures.WIDTH / 2 and spot[3] - spot[1] > 100
+    words, spot = drawn(
+        "left", outline=line("side", [(0.0, 300.0), (500.0, 300.0), (0, 900)], True)
+    )
+    assert "marked" in words and spot
+    words, spot = drawn("left")
+    assert "nothing is marked" in words and spot is None
 
 
 def test_no_two_parts_look_alike():
@@ -243,3 +299,19 @@ def test_looking_at_builds_pushes_no_deletion_out(service, monkeypatch):  # noqa
         service.show_build(jobs, job, "top")
     actions = [e.action for e in service.projects.activity().entries]
     assert actions == ["build_picture_read"] * 2 + ["drawing_deleted"]
+
+
+def test_an_ai_client_sees_the_place_of_a_concern(service):  # noqa: F811
+    pid, server = project(service), create_server(service.projects.root)
+    service.share(pid, True)
+    job = built(service, pid)
+
+    def ask(tool, **fields):
+        return asyncio.run(server.call_tool(tool, {"job_id": job} | fields))
+
+    told = {"kind": "design", "title": "Look here", "part": "body", "idempotency_key": "one"}
+    told["box_mm"] = (1900, 700, 400, 2000, 800, 500)
+    made = ask("add_concern", concern=told)[1]["concern"]["id"]
+    for about, there in ((made, True), ("S5", False)):
+        (picture,) = ask("get_build_picture", view="left", about=about)
+        assert bool(mark_in(seen(base64.b64decode(picture.data)))) == there

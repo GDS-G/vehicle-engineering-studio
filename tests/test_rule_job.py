@@ -259,6 +259,9 @@ def test_the_report_over_every_route(store, boxes, folder):  # noqa: F811
     waiting = built.submit()
     refused("no_report", rule_job.overview, built.jobs, waiting.job_id)
     refused("not_a_rule_check", rule_job.overview, built.jobs, built.build)
+    # A client that gives the ID of the build learns which one to give.
+    with pytest.raises(DomainError, match="ID of a vehicle build. Give the ID of its build-rules-"):
+        rule_job.overview(built.jobs, built.build)
     job = built.run(waiting)
     refused("not_found", rule_job.findings, built.jobs, job.job_id, "S99", 10)
     whole = rule_job.overview(built.jobs, job.job_id).model_dump(mode="json")
