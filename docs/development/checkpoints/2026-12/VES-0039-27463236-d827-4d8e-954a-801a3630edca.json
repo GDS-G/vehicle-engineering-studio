@@ -1,0 +1,42 @@
+{
+  "task_id": "VES-0039",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "The test of the installed program saves a backup and restores it with the two buttons. The upgrade test compares the SHA-256 of the database after uninstalling. The guide for the installer names the buttons.",
+  "design_refs": [
+    "U289-1",
+    "U294-3",
+    "PR 294"
+  ],
+  "tests": [
+    {
+      "command": "node scripts/package-smoke.mjs on Linux, with the package put together there",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Backup of two projects, restore, and the projects from before kept"
+    },
+    {
+      "command": "before, after, removed on Linux",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "The database is the same; one byte more fails the last step"
+    }
+  ],
+  "risks": [
+    "Not run on Windows yet. The pull request runs the installed program, and the upgrade test is started by hand."
+  ],
+  "next_action": "Run both on Windows, then the independent review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "27463236-d827-4d8e-954a-801a3630edca",
+  "timestamp_utc": "2026-12-26T00:27:05.805101+00:00",
+  "branch": "claude/desktop/ves-0039-windows-package",
+  "source_sha": "ee20da827a58a90e13a0c75f3d82c1e1f162110d",
+  "base_sha": "2559c2d39832684c9f6997ae6c98327c0d886226",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

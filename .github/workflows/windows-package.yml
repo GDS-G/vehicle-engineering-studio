@@ -10,6 +10,16 @@ on:
       - tools/package/**
       - uv.lock
   workflow_dispatch:
+    # Empty: make the installer. Filled in: install a new version over an older one, with files that other runs made.
+    inputs:
+      old_run:
+        description: 'Upgrade test: run ID of the older installer'
+      old_sha256:
+        description: 'Its SHA-256'
+      new_run:
+        description: 'Run ID of the new installer'
+      new_sha256:
+        description: 'Its SHA-256'
 permissions:
   contents: read
 env:
@@ -18,6 +28,7 @@ env:
 jobs:
   package:
     name: Windows installer
+    if: ${{ !(inputs.old_run || inputs.old_sha256 || inputs.new_run || inputs.new_sha256) }}
     runs-on: windows-latest
     timeout-minutes: 90
     defaults:
@@ -142,6 +153,90 @@ jobs:
         if: always()
         with:
           name: windows-package-pictures
+          path: Build/desktop-package/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+  upgrade:
+    name: New version over an older one
+    if: ${{ inputs.old_run || inputs.old_sha256 || inputs.new_run || inputs.new_sha256 }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read # To download the two installers.
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Download both installers and check them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OLD_RUN: ${{ inputs.old_run }}
+          OLD_SHA256: ${{ inputs.old_sha256 }}
+          NEW_RUN: ${{ inputs.new_run }}
+          NEW_SHA256: ${{ inputs.new_sha256 }}
+        run: |
+          if ($env:OLD_SHA256 -eq $env:NEW_SHA256) { throw 'Both installers are the same' }
+          foreach ($which in 'OLD', 'NEW') {
+            $run = [Environment]::GetEnvironmentVariable("${which}_RUN")
+            $wanted = [Environment]::GetEnvironmentVariable("${which}_SHA256")
+            if ($run -cnotmatch '\A[0-9]{1,20}\z') { throw "${which}_RUN is not a run ID" }
+            if ($wanted -cnotmatch '\A[0-9a-f]{64}\z') { throw "${which}_SHA256 is not a SHA-256 in small letters" }
+            $folder = "$env:RUNNER_TEMP\$which"
+            gh run download $run --repo $env:GITHUB_REPOSITORY --name Vehicle-Engineering-Studio-Windows --dir $folder
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $setup = @(Get-ChildItem $folder -Recurse -Filter '*-setup.exe')
+            if ($setup.Count -ne 1) { throw "$($setup.Count) installers in run $run" }
+            $hash = (Get-FileHash $setup[0].FullName).Hash.ToLower()
+            if ($hash -cne $wanted) { throw "The installer of run $run has the SHA-256 $hash" }
+            "${which}: run $run, $hash"
+            "${which}_SETUP=$($setup[0].FullName)" >> $env:GITHUB_ENV
+          }
+          "INSTALLED=$env:RUNNER_TEMP\A new folder\Vehicle Engineering Studio" >> $env:GITHUB_ENV
+      - run: npm ci
+        working-directory: apps/desktop
+      - name: Install the older version
+        run: |
+          $done = Start-Process $env:OLD_SETUP -ArgumentList "/S /D=$env:INSTALLED" -Wait -PassThru
+          if ($done.ExitCode) { throw "The installer ended with $($done.ExitCode)" }
+          Get-Content "$env:INSTALLED\package.json"
+          # Only this machine lets the test into the window. The program is the one that people get.
+          $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item $policy -Force | Out-Null
+          New-ItemProperty $policy -Name 'ves-desktop.exe' -Value '--remote-debugging-port=9222' | Out-Null
+      - name: Make a project with it
+        working-directory: apps/desktop
+        run: node scripts/package-smoke.mjs $env:INSTALLED ves-desktop.exe before
+      - name: Install the new version over it
+        run: |
+          $was = Get-Content "$env:INSTALLED\package.json"
+          $done = Start-Process $env:NEW_SETUP -ArgumentList "/S /D=$env:INSTALLED" -Wait -PassThru
+          if ($done.ExitCode) { throw "The installer ended with $($done.ExitCode)" }
+          $is = Get-Content "$env:INSTALLED\package.json"
+          if ("$is" -eq "$was") { throw 'It is still the older version' }
+          $is
+      - name: Find the project again, and build it again
+        working-directory: apps/desktop
+        run: node scripts/package-smoke.mjs $env:INSTALLED ves-desktop.exe after
+      - name: Uninstall
+        run: |
+          Start-Process "$env:INSTALLED\uninstall.exe" -ArgumentList '/S' -Wait
+          $end = (Get-Date).AddMinutes(3)
+          while ((Test-Path $env:INSTALLED) -and (Get-Date) -lt $end) { Start-Sleep 2 }
+          if (Test-Path $env:INSTALLED) { Get-ChildItem $env:INSTALLED; throw 'The program folder is still there' }
+      - name: Check that the projects are still there
+        working-directory: apps/desktop
+        run: node scripts/package-smoke.mjs $env:INSTALLED ves-desktop.exe removed
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
+        if: always()
+        with:
+          name: windows-upgrade-pictures
           path: Build/desktop-package/*.png
           if-no-files-found: ignore
           retention-days: 7

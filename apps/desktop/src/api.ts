@@ -211,6 +211,33 @@ async function saveArtifact(jobId: string, name: string): Promise<string | null>
   return null;
 }
 
+/** What `ves backup` and `ves verify-backup` report. Only the first one tells the size. */
+export type Backup = { backup: string; created_at: string; size_bytes: number; projects: number; drawings: number; damage: string[] };
+/** Only the desktop app can ask for a place and write there. */
+export const canBackUp = isTauri();
+/** A command of the desktop shell that rejects with the service's own answer, or with a sentence. */
+async function shell(command: string, args?: Record<string, unknown>): Promise<string | null> {
+  try {
+    return await invoke<string | null>(command, args);
+  } catch (reason) {
+    const { status, body } = reason as { status: number; body: string };
+    throw typeof body === 'string' ? refusal(status, readable(body)) : noAnswer(reason);
+  }
+}
+const reportOf = (text: string | null) => (text === null ? null : (readable(text) as Backup));
+/** Saves all projects in one new file, at a place that the person chooses in a dialog. Null if they chose none. */
+const backUp = async (name: string, allowDamaged: boolean) => reportOf(await shell('back_up', { name, allowDamaged }));
+/** Lets the person choose a backup and reads all of it. Null if they chose none. Changes nothing. A new key names each choice. */
+const chooseBackup = async (key: string) => reportOf(await shell('choose_backup', { key }));
+/**
+ * Puts the backup of this choice in the place of the present projects. Returns the folder that keeps those.
+ * unreadable goes on although nobody can tell whether a job still runs in them. Without it, that is refused as `present_unreadable`.
+ */
+const restoreBackup = async (choice: { key: string; stamp: string; allowDamaged: boolean; unreadable: boolean }) =>
+  (await shell('restore_backup', choice))!;
+/** The folders with projects from before a restore, newest first. */
+const keptProjects = () => (canBackUp ? invoke<string[]>('kept_projects') : Promise.resolve([]));
+
 const PAGE = 500; // The most the API returns at once.
 
 const at = (revision?: number) => (revision === undefined ? '' : `?revision=${revision}`);
@@ -261,6 +288,10 @@ export const api = {
   settings: () => request<Settings>('GET', '/v1/settings'),
   changeSettings: (change: SetSettings) => request<Settings>('PUT', '/v1/settings', change),
   storage: () => request<Storage>('GET', '/v1/storage'),
+  backUp,
+  chooseBackup,
+  restoreBackup,
+  keptProjects,
   activity: (limit: number) => request<ActivityList>('GET', `/v1/activity?limit=${limit}`),
   /** What the project keeps, and which drawing lies in which view. */
   drawings: (id: string) => request<DrawingList>('GET', `/v1/projects/${id}/drawings`),
