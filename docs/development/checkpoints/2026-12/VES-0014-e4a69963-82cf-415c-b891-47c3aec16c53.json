@@ -1,0 +1,36 @@
+{
+  "task_id": "VES-0014",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": [
+    "The two generated contract files go from VES-0038 to VES-0036, which will show who made each version of a build rule."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 39ab016b9bd6db2547c49c066a0a30e8d28ef784",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "None known."
+  ],
+  "next_action": "Goes to main with the tenth combined run.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "e4a69963-82cf-415c-b891-47c3aec16c53",
+  "timestamp_utc": "2026-12-25T22:45:36.064771+00:00",
+  "branch": "claude/tooling/parent",
+  "source_sha": "39ab016b9bd6db2547c49c066a0a30e8d28ef784",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/development/register.json"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
