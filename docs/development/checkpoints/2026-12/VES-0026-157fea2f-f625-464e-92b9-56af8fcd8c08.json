@@ -1,0 +1,67 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-26",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Finding G308-1: a front or rear line that begins with the underside cost the whole body. The side of a view from an end, and of a section, now begins at its lower outer corner; the run before it is named in an assumption and not used. Of several half widths at one height the largest counts. A view from an end that still gives no body is left out by name (code view_left_out in check and concern), and the body is built from the other drawings. Pull request 311 is merged; this is the next small pull request on the same child branch, on top of the parent with 311 and 313.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/runbooks/generators.md, View from the front"
+  ],
+  "tests": [
+    {
+      "command": "pytest -m 'not cad' tests/generators tests/test_outline.py tests/buildrules",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "776 passed in 2340 s, on the same generator source before the parent was merged in and before three test cases and the wording of one sentence were added"
+    },
+    {
+      "command": "pytest tests/generators/test_end_views.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "37 passed on the committed source: undersides of 50 to 760 mm flat, rising up to 1 in 8, falling, traced by hand, front and rear; a section with an underside; a view that gives no body is left out and named"
+    },
+    {
+      "command": "ruff check ., ruff format --check ., tools/check_contracts.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "clean; contract snapshot matches"
+    },
+    {
+      "command": "whole build of the invented sedan with a rear line of 760 mm flat underside, and of the same line from the corner up",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "the same car: 69 checks with the same results and first values, the same concerns. Both builds end as fail because that rear line disagrees with the sections of the sedan, with and without the underside alike"
+    },
+    {
+      "command": "whole build with rule check of the invented hatchback with an underside before both views from the ends, corner not marked",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "145 checks with the same results as the fixture as it is; rule S10 43 findings in place of 42, S2 47 in place of 49"
+    },
+    {
+      "command": "whole build of the invented sedan with a rear view only 300 mm wide at half height",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "body built from the other drawings, result incomplete, concern view_left_out with high severity names view and height"
+    }
+  ],
+  "risks": [
+    "No existing kernel test was run locally: none of the 27 lines seen from an end in fixtures and trial blueprints begins with an underside, and their planned body recipes are unchanged to the last digit, so those tests rest on CI",
+    "A run that rises steeper than 1 in 4 is read as side",
+    "The fallback leaves out a whole view and names where it is furthest from the other drawings, which need not be the place that kept the body from being built"
+  ],
+  "next_action": "Push, open the pull request into claude/generators/parent, ask VES_Foundation_Review, tell the lead and VES_Desktop_Studio. Then points A to E as the next pull request.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "157fea2f-f625-464e-92b9-56af8fcd8c08",
+  "timestamp_utc": "2026-12-26T05:01:28.706378+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "6e786e0c5bed5f33ef0e7c2ecd6e042c3315cf41",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
