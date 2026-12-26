@@ -10,7 +10,18 @@ from collections.abc import Iterable
 
 from .blueprint import conflict_ids
 from .fit import BESIDE, FRONT
-from .outlines import NARROW_MM, OUTLINE_CLOSE_MM, PLANNED, clearance, nearest, section_line, wall
+from .outlines import (
+    HOLLOW_MM,
+    HOLLOW_OVER,
+    NARROW_MM,
+    OUTLINE_CLOSE_MM,
+    PLANNED,
+    clearance,
+    hollow_along,
+    nearest,
+    section_line,
+    wall,
+)
 from .panels import BUILDER, NO_BODY, SHEET_MM, on_skin, thinnest
 from .tilt import UNSURE_MM
 
@@ -1051,11 +1062,15 @@ def _disagreements(made, whole: Box | None, conflicts: Iterable, named: set[str]
             line = made.placed.outlines[name]
             top = max(p[1] for p in line.points)
             higher = made.body.traced.top(line.x) - top
+            # Two lines that disagree can leave the side between them hollow. Say how deep.
+            deep, x, z = hollow_along(made.body.traced, line.x - HOLLOW_OVER, line.x + HOLLOW_OVER)
+            hollow = (
+                f". Beside it the planned side lies {deep:.0f} mm below a straight line along "
+                f"the car, at x = {x:.0f} mm and z = {z:.0f} mm"
+            )
             about = {
                 "assumed": f"The side outline gives the height at x = {line.x:.0f} mm, and the "
-                f"section {name} the shape of the side"
-                + ". Beside it the side can have a shallow hollow"
-                * (higher > OUTLINE_CLOSE_MM),
+                f"section {name} the shape of the side" + hollow * (deep > HOLLOW_MM),
                 "settle": "Both lines traced again at this place, or another x for the section",
                 "view": line.view,
                 "box_mm": [

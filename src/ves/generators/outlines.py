@@ -76,6 +76,8 @@ END_BLEND = 700.0  # The rounding of the nose and tail fades out over at least t
 CROWN_MM = 60.0  # Hood and trunk fall this far to the side when no section shows them,
 DECK = 0.92  # measured at this share of the largest half width.
 PILLAR_BLEND = 150.0  # Height over which the width passes from the lower body to the pillars.
+HOLLOW_OVER = 400.0  # Build rule S10 lays straight lines of at most this length on the skin,
+HOLLOW_MM = 3.0  # and the skin may lie this deep below them.
 GAP_MM = 300.0  # Between traced points further apart, the smooth line is compared
 SAG_MM = 20.0  # with the straight one, and a larger difference is named.
 CLICKED_MM = 75.0  # Points further apart than this on average were clicked by a person.
@@ -2360,6 +2362,37 @@ def comparison(
     if between := _between_sections(traced, blocked):
         found[PLANNED] = between
     return found
+
+
+def hollow_along(traced: Traced, first: float, last: float) -> Place:
+    """How deep the planned side lies below a straight line along the car, and x and z of it.
+
+    As build rule S10 looks at the built skin: a line is at most HOLLOW_OVER long, at one height,
+    and both its ends lie on the side between `first` and `last`. The rounded edge of hood, glass
+    and roof ends the side. Wheel arches and openings are not known here.
+    """
+    first, last = max(first, traced.tail + 20), min(last, traced.nose - 20)
+    count = max(round((last - first) / 20), 1)
+    xs = [first + (last - first) * i / count for i in range(count + 1)]
+    deepest = (0.0, first, traced.low)
+    for z in range(int(traced.low) + 60, int(traced.high), 20):
+        run: list[Flat] = []
+        for x in [*xs, None]:
+            if x is not None and traced.bottom(x) + 40 < z < traced.top(x):
+                y = traced.width(x, z)
+                if z < traced.upper(x, y) - 10:
+                    run.append((x, y))
+                    continue
+            for i, (x0, y0) in enumerate(run):
+                for j in range(i + 2, len(run)):
+                    x1, y1 = run[j]
+                    if x1 - x0 > HOLLOW_OVER:
+                        break
+                    for at, y in run[i + 1 : j]:
+                        depth = y0 + (y1 - y0) * (at - x0) / (x1 - x0) - y
+                        deepest = max(deepest, (depth, at, float(z)))
+            run = []
+    return deepest
 
 
 def _between_sections(traced: Traced, blocked: Callable[[Place], str]) -> dict[str, Spot]:
