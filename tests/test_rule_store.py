@@ -143,6 +143,53 @@ def test_a_rule_of_an_ai_waits_for_a_person(store, folder):
         assert db.execute("SELECT count(*) FROM build_rules").fetchone() == (5,)
 
 
+def stored_requests(store):
+    with store.projects._connect() as db:
+        rows = db.execute("SELECT request FROM build_rules ORDER BY rowid").fetchall()
+    return [json.loads(text) for (text,) in rows]
+
+
+def test_each_entry_says_who_made_it_and_by_which_way(store):
+    """A client cannot say it itself. A script past the service is not taken for the window."""
+    pid = vehicle(store)
+    client = TestClient(create_app(store.projects.root, TOKEN))
+    client.headers["Authorization"] = f"Bearer {TOKEN}"
+    propose(store)
+    rule = "/v1/build-rules/L1"
+    body = {"expected_version": 1, "idempotency_key": "yes"}
+    for word in ("by", "way"):
+        assert client.post(f"{rule}/confirm", json=body | {word: "api"}).status_code == 422
+    assert client.post(f"{rule}/confirm", json=body).json()["state"] == "active"
+    change = FIELDS | {"text": "Six.", "expected_version": 2, "idempotency_key": "more"}
+    assert client.put(rule, json=change).json()["version"] == 3
+    store.withdraw("L1", seen(3, "no"))
+    done = accept(store, pid)
+    request = SettleDeviation(
+        expected_version=1, idempotency_key="end", state="withdrawn", reason="No longer"
+    )
+    store.settle(pid, done.deviation_id, request)
+    assert [(r["by"], r["way"]) for r in stored_requests(store)] == [
+        ("ai", "code"),
+        ("person", "api"),
+        ("person", "api"),
+        ("person", "code"),
+        ("person", "code"),
+        ("person", "code"),
+    ]
+
+
+def test_a_request_from_before_the_way_was_stored_can_still_be_repeated(store):
+    propose(store)
+    done = store.confirm("L1", seen(1, "yes"))
+    old = "json_remove(request,'$.by','$.way')"
+    run_sql(store, f"UPDATE build_rules SET request={old} WHERE version=2")
+    assert RuleStore(store.projects, "api").confirm("L1", seen(1, "yes")) == done
+    assert not {"by", "way"} & stored_requests(store)[1].keys()  # Nobody fills it in by a guess.
+    assert refused(store.withdraw, "L1", seen(1, "yes")) == "idempotency_conflict"
+    run_sql(store, "UPDATE build_rules SET request='{' WHERE version=2")
+    assert refused(store.confirm, "L1", seen(1, "yes")) == "idempotency_conflict"
+
+
 def test_an_ai_cannot_change_a_confirmed_rule(store):
     propose(store, by="person")
     change = seen(1, "change", ChangeRule, **FIELDS)
@@ -458,6 +505,7 @@ def test_an_ai_client_can_only_propose(store, folder):
             assert len(found.structuredContent["deviations"]) == 1
 
     asyncio.run(run())
+    assert (stored_requests(store)[-1]["by"], stored_requests(store)[-1]["way"]) == ("ai", "mcp")
 
 
 def test_command_line(store, folder):
@@ -472,6 +520,7 @@ def test_command_line(store, folder):
 
     assert run("propose-build-rule", str(request))["state"] == "proposed"
     assert run("build-rules")["rules"][-1]["rule"]["rule_id"] == "L1"
+    assert (stored_requests(store)[-1]["by"], stored_requests(store)[-1]["way"]) == ("ai", "cli")
     assert run("deviations", str(pid)) == {"deviations": [], "unreadable": []}
 
 

@@ -1,6 +1,7 @@
 """Written sizes stand above drawings. All data is invented."""
 
 import copy
+import itertools
 import json
 import math
 from pathlib import Path
@@ -74,6 +75,27 @@ def test_curve_through_the_sections_reaches_the_written_width(car):
     arches = [((x, room - 40), room) for x in (axle, -axle)]
     # The widest place above a wheel is cut away, so it does not count.
     assert made.body.traced.reached(arches) == pytest.approx(905, abs=0.05)
+
+
+def test_written_width_is_reached_at_a_station(car_with_doors):
+    """Between two stations a curve through the widths rises higher than the built skin does.
+
+    A body made to reach the written width there came out 1.6 mm too narrow.
+    """
+    made = build.plan(Blueprint.model_validate(car_with_doors))
+    traced, arches = made.body.traced, outlines._arches(made.inputs["body"])
+    assert traced.reached(arches) == pytest.approx(905, abs=0.05)
+    stations = [x for x in traced.xs if traced.tail < x < traced.nose]
+    heights = range(int(traced.low) + 10, int(traced.belt), 10)
+
+    def widest(xs):
+        free = [
+            (x, z) for x in xs for z in heights if all(math.dist((x, z), c) > r for c, r in arches)
+        ]
+        return max(traced.width(*p) for p in free)
+
+    assert widest(stations) == pytest.approx(905, abs=0.05)
+    assert widest([(a + b) / 2 for a, b in itertools.pairwise(stations)]) > 905.5
 
 
 def test_nose_and_tail_are_one_place_in_both_views(car):
@@ -259,11 +281,19 @@ def test_uneven_hood_does_not_change_the_roof(car, bumps):
     lofts = [{s["id"]: s for s in m.recipes["body"]["steps"]} for m in (smooth, uneven)]
     a, b = (len(found["skin-side"]["sections"]) for found in lofts)
     assert a == b == 17
-    assert lofts[0]["skin-width"] == lofts[1]["skin-width"]
+    wide = [[s["placement"] for s in found["skin-width"]["sections"]] for found in lofts]
+    assert wide[0] == wide[1]
     before, after = smooth.body.traced, uneven.body.traced
     for x in (-600, -300, 0, 300):
         for y in (0, 300, 550):
             assert after.upper(x, y) == pytest.approx(before.upper(x, y), abs=0.2)
+        # The side bends in to a higher hood higher up, but beside the cabin it stays where it is.
+        for z in (300, 700, 1000, 1300):
+            assert after.width(x, z) == pytest.approx(before.width(x, z), abs=0.1)
+    # Beside the hood the side follows it, by less than the hood has moved.
+    beside = [(x, z) for x in range(900, 1700, 100) for z in range(600, 800, 20)]
+    moved = max(abs(after.width(*p) - before.width(*p)) for p in beside)
+    assert moved < 3.0
 
 
 def measured_as_planned(made):

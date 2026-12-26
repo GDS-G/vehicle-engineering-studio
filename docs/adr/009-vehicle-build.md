@@ -91,6 +91,11 @@ generator that cannot take rules yet builds with its fixed sizes. The build then
 Two rules that contradict each other end the build with `rules_contradict`. An accepted deviation is never a
 value to build to.
 
+The store keeps with each version of a rule or deviation who made it (`by`: person or ai) and the way in (`way`:
+api, mcp, cli, or code for a script that uses the store itself, past the window). The service sets both; a
+client cannot. api means the token of the service, which the window holds. Entries from before this say
+nothing about the way, and that is never filled in. No answer of the service shows it yet.
+
 ## Limits
 
 - 1800 s unless the request says otherwise (at most 3600 s), 64 MiB for each file, and 5 GiB of memory (ADR 007). The parts are

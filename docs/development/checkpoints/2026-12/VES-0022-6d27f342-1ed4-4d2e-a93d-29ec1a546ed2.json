@@ -1,0 +1,46 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "read_line gives the middle of the gap and the ways up and over the gap for each place, and how much each bend turns within 300 mm. Rules S8 and S2 of the build rules need them.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad/test_cad_fit.py (Linux)",
+      "evidence": "183 passed; 4 are new"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/buildrules and tests/generators/test_square.py with the next three commits of this task and claude/generators/parent merged locally",
+      "evidence": "205 and 11 passed"
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "uv run pytest (whole suite) and Windows",
+      "evidence": "Left to CI"
+    }
+  ],
+  "risks": [
+    "Only new values; the kinds of dents stay as they are until the plan of the generator counts bends within 300 mm too."
+  ],
+  "next_action": "VES_Foundation_Review: review. VES_Depth_From_Images: rules S8 and S2. VES_CAD_Kernel: rounds at creases, sheets at ribs, redrawn parts.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "6d27f342-1ed4-4d2e-a93d-29ec1a546ed2",
+  "timestamp_utc": "2026-12-25T23:46:54.401308+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "5cbc849a9f79907204a11e8bbc37a064160d4b35",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

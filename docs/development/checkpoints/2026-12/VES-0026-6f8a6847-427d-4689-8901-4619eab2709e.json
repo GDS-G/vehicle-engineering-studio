@@ -1,0 +1,63 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Two neighbours with rules of different rank: the higher rank decides their gap (vehicle rule, person's rule, public rule). Each pair has its own gap, and where the width changes at a junction the opening moves over 120 mm to each side while each gap keeps its width. The place of a part in subject.json gets a larger search box, so the rule check also reads the hood of a sedan.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/runbooks/generators.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest -m 'not cad' tests/generators tests/test_outline.py tests/buildrules",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "657 passed on the merged parent"
+    },
+    {
+      "command": "pytest -m cad test_ruled, test_panels, test_hatchback, test_square",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "7 passed before the change of the search box, test_panels 3 passed after it; local worktree on the head before the merge"
+    },
+    {
+      "command": "check_build of whole invented hatchbacks with 5 mm and with 3 mm at the front doors, by hand",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "5 mm at the shared seam and 3 mm on the other pairs; the 3 mm car is unchanged; single places outside the limit, see risks"
+    }
+  ],
+  "risks": [
+    "Front door with 5 mm: 4.16, 4.40 and 5.69 mm at three short places and 4.22 mm at one point at the corner of both doors; the first and the third place are off with 3 mm too",
+    "Where a wide gap puts the edge on a fold of the skin, S2 finds a dip of up to 2.6 mm",
+    "Front door sheets are 0.86 to 1.12 mm thick at single places",
+    "A drawn hood section leaves a groove along the side; its cure follows in its own pull request"
+  ],
+  "next_action": "Review by VES_Foundation_Review, then the groove along the side behind a drawn hood section.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "6f8a6847-427d-4689-8901-4619eab2709e",
+  "timestamp_utc": "2026-12-25T20:44:35.824428+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "01c2b8f9b6ce7f1734e3d4e27102acecf34f73b7",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/runbooks/generators.md",
+    "src/ves/generators/body_shape.py",
+    "src/ves/generators/build.py",
+    "src/ves/generators/concerns.py",
+    "src/ves/generators/measure.py",
+    "src/ves/generators/outlines.py",
+    "src/ves/generators/panels.py",
+    "src/ves/generators/places.py",
+    "src/ves/generators/ruled.py",
+    "src/ves/generators/square.py",
+    "tests/generators/test_places.py",
+    "tests/generators/test_ruled.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
