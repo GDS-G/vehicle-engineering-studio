@@ -110,6 +110,31 @@ def test_window_and_trunk_in_one_line_give_no_trunk_place(open_car):
     assert "is assumed" in missing["trunk-opening"]
 
 
+def test_long_shallow_curve_to_the_inside_is_no_bend():
+    """The rear edge of a hood below a curved windshield. The check reads it as a curve."""
+
+    def lid(deep: float, wide: float = 1400.0) -> list[tuple[float, float]]:
+        # A rectangle whose upper edge sags to the inside by `deep` in the middle, as an arc.
+        radius = (wide**2 / 4 + deep**2) / (2 * deep)
+        half = math.asin(wide / 2 / radius)
+        arc = [
+            (radius * math.sin(a), 600.0 + radius * (1 - math.cos(a)) - deep)
+            for a in (half - i * half / 20 for i in range(41))
+        ]
+        return [(-wide / 2, 0.0), (wide / 2, 0.0), *arc]
+
+    shallow, tight = lid(70.0), lid(70.0, 300.0)
+    assert sum(t for t in places._turns(shallow) if t < 0) < -20  # In all more than a corner,
+    assert places._bends(shallow) == 0  # but nowhere within 300 mm.
+    assert places._bends(tight) == 1
+    # The length of the stretch does not decide: a long curve with one short bend in it has a bend.
+    top = shallow[2:]
+    middle = len(top) // 2
+    lean = math.tan(math.radians(6.0))
+    kinked = [*shallow[:2], *((x, z - 70.0 + abs(x) * lean) for x, z in top)]
+    assert places._turns(kinked)[2 + middle] < -10 and places._bends(kinked) == 1
+
+
 def test_wheel_arch_adds_two_corners_and_an_inward_bend():
     square = [(0.0, 0.0), (400.0, 0.0), (400.0, 400.0), (0.0, 400.0)]
     assert places._bends(square) == 0

@@ -22,6 +22,7 @@ REACH_MM = 30.0
 END_MM = 5.0  # The guide of the roof edge ends this far before the corners of the windshield.
 INSIDE_MM = 4 * WALL  # Seen from the side, a leaning wall is thicker.
 FACETS = 3.0  # Degrees. A wheel arch as a line.
+BEND_MM = 300.0  # A bend to the inside turns within this length. A longer one is a curve.
 
 
 NOT_BUILT = (  # What the generator does not make yet, so that nobody looks for it in vain.
@@ -133,17 +134,37 @@ def _bitten(ring: list[Flat], centre: Flat, radius: float) -> tuple[list[Flat], 
 
 
 def _bends(ring: list[Flat]) -> int:
-    """Stretches of an anticlockwise line that turn to the inside."""
-    turns = _turns(ring)
+    """Stretches of an anticlockwise line that turn to the inside, by a corner's angle within
+    `BEND_MM`.
+
+    A long shallow curve to the inside, such as the rear edge of a hood below a curved windshield,
+    is no bend: the check reads it as a curve and expects none there.
+    """
+    turns, count = _turns(ring), len(ring)
     start = next((i for i, t in enumerate(turns) if t > 0), 0)
-    count, sum_ = 0, 0.0
-    for turn in [*turns[start:], *turns[:start], 1.0]:
-        if turn > 0:
-            count += sum_ <= -CORNER_DEGREES
-            sum_ = 0.0
+    found, run = 0, []  # Of the stretch so far: how far along it each place lies, and its turn.
+    for k in range(count + 1):
+        at = (start + k) % count
+        if k == count or turns[at] > 0:
+            found += _bent(run)
+            run = []
         else:
-            sum_ += turn
-    return count
+            way = run[-1][0] + math.dist(ring[at - 1], ring[at]) if run else 0.0
+            run.append((way, turns[at]))
+    return found
+
+
+def _bent(run: list[tuple[float, float]]) -> bool:
+    """Whether a stretch turns by a corner's angle somewhere within `BEND_MM`."""
+    first, turned = 0, 0.0
+    for way, turn in run:
+        turned += turn
+        while way - run[first][0] > BEND_MM:
+            turned -= run[first][1]
+            first += 1
+        if turned <= -CORNER_DEGREES:
+            return True
+    return False
 
 
 def _drawn_corners(line) -> list[Flat]:

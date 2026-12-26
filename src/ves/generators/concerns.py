@@ -1004,22 +1004,44 @@ def _failed(made, whole: Box | None, checks: list[dict]) -> list[dict]:
     return found
 
 
-def _disagreements(conflicts: Iterable, named: set[str]) -> list[dict]:
+def _disagreements(made, whole: Box | None, conflicts: Iterable, named: set[str]) -> list[dict]:
     """Sources that cannot all be right, but for those that another concern already names."""
-    return [
-        _concern(
-            f"conflict-{ident}",
-            "design",
-            "sources_disagree",
-            "Two sources of the design disagree",
-            unclear=c.detail,
-            settle="One value for both",
-            value=None if c.apart_mm is None else _mm(c.apart_mm),
-            conflict=ident,
+    found = []
+    for ident, c in conflict_ids(list(conflicts)):
+        if ident in named:
+            continue
+        about = {"assumed": None, "settle": "One value for both"}
+        name = c.subject.removeprefix("section-").removesuffix("-side")
+        if c.subject == f"section-{name}-side" and name in made.placed.outlines and whole:
+            line = made.placed.outlines[name]
+            top = max(p[1] for p in line.points)
+            higher = made.body.traced.top(line.x) - top
+            about = {
+                "assumed": f"The side outline gives the height at x = {line.x:.0f} mm, and the "
+                f"section {name} the shape of the side"
+                + ". Beside it the side can have a shallow hollow"
+                * (higher > OUTLINE_CLOSE_MM),
+                "settle": "Both lines traced again at this place, or another x for the section",
+                "view": line.view,
+                "box_mm": [
+                    *(line.x - AROUND_MM, whole[1], min(top, top + higher) - AROUND_MM),
+                    *(line.x + AROUND_MM, whole[4], max(top, top + higher) + AROUND_MM),
+                ],
+                **_traced(made, name),
+            }
+        found.append(
+            _concern(
+                f"conflict-{ident}",
+                "design",
+                "sources_disagree",
+                "Two sources of the design disagree",
+                unclear=c.detail,
+                value=None if c.apart_mm is None else _mm(c.apart_mm),
+                conflict=ident,
+                **about,
+            )
         )
-        for ident, c in conflict_ids(list(conflicts))
-        if ident not in named
-    ]
+    return found
 
 
 def concerns(
@@ -1039,7 +1061,7 @@ def concerns(
     wheels = _wheels(made, whole, conflicts)
     found = [
         *_missing_parts(made, failed or {}, whole),
-        *_disagreements(conflicts, {c["conflict"] for c in (*moved, *wheels)}),
+        *_disagreements(made, whole, conflicts, {c["conflict"] for c in (*moved, *wheels)}),
         *_overlaps(made, checks),
         *_failed(made, whole, checks),
         *wheels,

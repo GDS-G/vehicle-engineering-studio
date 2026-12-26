@@ -133,6 +133,9 @@ assumptions and are listed in the report:
   the next one. At its own station a drawn section has the width that it shows, because the front view
   counts before the top view: the plan outline is moved there, and the movement ends at the next
   section or at nose and tail;
+- a section through hood or trunk bends in to the lid just below it. Where the vehicle is taller, that
+  bend lies higher by the same amount, and beside the cabin there is none, so it leaves no groove along
+  the side;
 - pillars and roof keep the width of the nearest section that shows them; a section through hood or
   trunk does not change them;
 - the roof falls towards the sides as the cabin section shows it, hood and trunk as their own
@@ -141,6 +144,10 @@ assumptions and are listed in the report:
 
 The belt is the lower edge of the longest window in the side view, if no size gives it. A plain
 proportion that a drawing replaces is not listed as an assumption.
+
+All widths are scaled by up to 1 % so that the widest place of the body has the written width. That
+place is read at the stations of the loft, where the built skin has the planned width; the built body
+can still be up to 0.5 mm wider, because the skin between two stations is not a curve through them.
 
 Few points stand for a side outline, chosen on the centre plane. Where nose and tail fall back towards the
 sides, a line gets more points until its sections there are within 3 mm, as far as a recipe has room.
@@ -159,7 +166,13 @@ frame ends ahead of the bumpers' lips.
 
 Where the stated sizes, the side outline and the sections disagree, the report lists a conflict with
 both values and says which one is used: the side outline for heights, a drawn section for the width.
-The built body is compared with the outlines as used.
+The built body is compared with the outlines as used. Where a section and the side outline disagree
+about the height, the concern names the station of the section. If the side outline is more than
+10 mm higher there, the side can have a shallow hollow beside the section, and the concern says so:
+on an invented van with 64 mm between both lines, rule S10 found it 14 mm deep in the built body.
+Where a section fits side and top view within 10 mm at some other station, the conflict names that
+station. A section that fits nowhere is a contradiction between the drawings, and no other place is
+proposed for it.
 
 A windshield or rear window traced across the centre is made even: both halves get their mean. The
 glass is cut only where the side outline slopes, so a lower edge that reaches below the hood or trunk
@@ -461,7 +474,10 @@ says where the rules have to look. Each place comes from a line that the generat
 | `door-pillar-left`, `-right` | B7 | The skin between the openings of the front and rear door |
 | `roof-front-edge` | B5 | The upper edge of the windshield opening, laid on the planned skin |
 
-Corners of a seam are those that the drawing has, and where a wheel arch cuts the panel. A kink that
+Corners of a seam are those that the drawing has, and where a wheel arch cuts the panel. A bend to the
+inside is counted where the line turns inward by at least 10 degrees within 300 mm along it; the length
+of the whole curve does not decide. A long shallow curve, such as the rear edge of a hood below a curved
+windshield, is no bend, and the check counts the same way. A kink that
 only comes from the straight pieces of a curve is a fault, and S2 reports it. Where the generator has no exact
 line, or had to assume it, the place is missing, and `details.places_left_out` in `report.json` gives
 the reason. If one seam or one pillar is missing, all of its kind are, so that no rule is met for a car

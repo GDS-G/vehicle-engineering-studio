@@ -122,6 +122,10 @@ def test_better_place_for_a_section_is_named(car):
     car["outlines"]["section-hood"]["x"] = 400.0
     moved = better_station(Blueprint.model_validate(car), "section-hood")
     assert math.isclose(moved, 165.0, abs_tol=30)
+    # A section that fits badly everywhere is a contradiction, and moving it does not help.
+    line = car["outlines"]["section-hood"]
+    line["points"] = [[y, 0.9 * z] for y, z in line["points"]]
+    assert better_station(Blueprint.model_validate(car), "section-hood") is None
 
 
 def test_failed_check_names_its_place(car):
@@ -193,13 +197,13 @@ KNOWN = {
     **{
         f"{door}-door-{side}: thickness of its sheet, {what}": value
         for side in ("left", "right")
-        for door, both in (("front", (0.86, 1.12)), ("rear", (0.89, 1.12)))
-        for what, value in zip(("least", "largest"), both, strict=True)
+        for door, both in (("front", {"least": 0.87}), ("rear", {"least": 0.88, "largest": 1.12}))
+        for what, value in both.items()
     },
     **{
         f"front-door-{side}: gap to its neighbours, {what}": value
         for side in ("left", "right")
-        for what, value in (("least", 2.38), ("largest", 3.63))
+        for what, value in (("least", 2.41), ("largest", 3.63))
     },
 }
 
