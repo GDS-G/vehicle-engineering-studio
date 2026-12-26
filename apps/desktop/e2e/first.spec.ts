@@ -55,7 +55,10 @@ test('the steps stay open while the sample car is not complete, and it then cann
   let left = 5;
   await page.route(/\/commands$/, (route) => (left-- > 0 ? route.fallback() : route.abort()));
   await page.goto('/');
+  // Other tests load the sample car at the same time, so this is the project that this page made.
+  const made = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/v1/projects'));
   await page.getByRole('button', NEW).click();
+  const { project_id: id } = await (await made).json();
   const failed = page.getByRole('alert').filter({ hasText: 'The sample car is not complete.' });
   await expect(failed).toBeVisible();
   empty = false;
@@ -65,13 +68,10 @@ test('the steps stay open while the sample car is not complete, and it then cann
   await expect(page.getByRole('row').nth(1)).toBeVisible();
   await expect(failed).toBeVisible();
 
-  const all = await (await page.request.get('/v1/projects?limit=100')).json();
-  const unfinished = [];
-  for (const { project_id, name, revision } of all) if (name === 'Sample car' && revision === 5) unfinished.push(project_id);
-  expect(unfinished).toHaveLength(1);
-  const project = await (await page.request.get(`/v1/projects/${unfinished[0]}/snapshot`)).json();
+  const project = await (await page.request.get(`/v1/projects/${id}/snapshot`)).json();
+  expect(project.revision).toBe(5);
   expect(project.vehicle_spec ?? null).toBeNull();
-  await page.getByLabel('Search projects').fill(unfinished[0]);
+  await page.getByLabel('Search projects').fill(id);
   await page.getByRole('row').getByRole('button', { name: 'Sample car' }).click();
   await expect(page.getByRole('heading', { name: 'Next: set the sizes' })).toBeVisible();
   await page.locator('.start').getByRole('button', { name: 'Set sizes' }).click();
