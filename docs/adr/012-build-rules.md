@@ -58,6 +58,16 @@ measure it, and a place at which no rule looks yet is not measured. Rules about 
 | S5 | `no_shared_volume` | Shared volume of each pair whose boxes meet | Nothing more |
 | S6 | `valid_solid` | One closed, valid solid for each part | Nothing more |
 | S7 | `flush_seam` | Height and slope of the skin across the gap, against the skin of the part carried on to there | The same as S1 |
+| S10 | `no_hollow` | Depth of the outer skin below straight lines on it, seen from five sides | Stated ridges, if any; their crest is no end of a line. Stated wheel arches |
+
+A line of S10 ends where the skin ends: at a window, a seam, a wheel arch. From the front and the rear, the round inner wall of
+an arch looks like a hollow, so the build states each arch (`arch`: centre, radius, side). Only skin within 3 mm of that wall that faces its middle and not upward is left out, so a fold beside the arch still shows.
+The report says how many places were left out at each arch. The parts of an arch together need
+its wall over at least 120 of the 180 degrees above the middle of the wheel; if not, nothing is left out and the arch is `not_checked`. What only the outline of the whole vehicle
+shows, such as the bend from the hood to the windshield, and what lies between steps or steep sides, such as
+a groove or a sharp fold, is `not_checked`: only a drawing can tell whether it is meant. What lies more than 150 mm deep, or
+where most ways out are blocked, is one `not_checked` for each part: it can be an open window or a deep fold. A hollow in
+smooth skin is `not_met`. If a drawing shows it, it is accepted with the drawing as the reason. A part that others hide, or that could not be read, is `not_checked` too.
 
 Parts that overlap in several places have a finding for each place, so that an accepted overlap cannot hide a new one.
 The same goes for each wrong face of a part (S6, at most 20) and each stretch of a seam that is too narrow or too wide, with its length, and for each dent or kink of an
@@ -95,7 +105,9 @@ from how far the triangles lie off the surface, and stands in the result.
 S4 measures straight through the metal at up to 20,000 places. The rule names which roles are sheets, which are thicker and which are no
 metal; a part of any other role is `not_checked`. Straight through a rim is the width of the sheet, so what looks too thick is measured again
 on slanted lines all round. A wrong value counts if three places beside each other show it. Single ones can be where two sheets meet,
-and the result says how many there were and how large an area can be missed.
+and the result says how many there were and how large an area can be missed. A single thin place is looked at again within 10 mm, because
+a narrow strip has room for one place only. Where the line does not run square through both faces (more than 15 degrees off), it cuts off
+the corner of a slanted rim if the metal goes on to one side only: that is no thin sheet. At a nick or a fold it goes on to two, and the place counts. Such places are left out and counted, and more than one percent of them is `not_checked`.
 
 B2 and B9 look only at joints that the build states, and only between parts of the roles that the rule names. Touching and a gap of a set
 width are two findings, so a mean of both cannot pass.
@@ -107,6 +119,10 @@ S1 and S2 read the edge with `read_line` of `ves.cad`. It sees a bend along the 
 straight through a curved skin has no dent. A dent at a place without a wall is `not_checked`.
 Pieces within 50 mm of a larger one count as one place with it, and one accepted deviation covers one finding. The doors
 cannot be named as parts of a pillar.
+For S2 an edge has a bend to the inside where it turns inward by 10 degrees or more within 300 mm. The generator counts the
+bends of its plan in the same way. What is gentler is no bend, such as the rear edge of a hood. The kernel gives the turn
+of a whole stretch. A long one that may hold a bend is taken for a drawn one, and without a drawn one the edge is
+`not_checked`. That ends when the kernel gives the turn within 300 mm.
 
 The digest of a file is compared before the kernel reads the file again. A program that changes the file in between would
 not be noticed; the studio runs on the user's own computer and accepts that.
@@ -114,6 +130,16 @@ not be noticed; the studio runs on the user's own computer and accepts that.
 The kernel runs in a worker process, as for `ves.generators.measure` and `ves.cad.fit`, and their measurements are used
 where they fit. Lines through a part have a stated spacing. A hole smaller than that can be missed, so the spacing is part
 of the result.
+
+The measuring is cut into shares, and up to four processes work on them side by side. How it is cut depends on the
+vehicle and the rules alone, never on the number of processes, so one process gives the same report as four. All rules
+about one edge are in one share, because reading an edge takes the longest and serves them all. The pairs of parts are
+divided only where there are many, because each share makes the triangles of all parts again. A process that fails ends
+the check with an error, and so does a share that leaves one of its questions unanswered. The check reads the parts
+itself and takes no measurement over from the build.
+
+Known limit: on Windows the memory limit of the job (5 GiB) counts for all processes together. Whole invented cars
+needed 2.0 to 2.3 GiB. A much larger vehicle could reach the limit, and then the check ends with an error.
 
 All other rules are listed as `not_checked` with the reason, such as "needs the front view" or "a person looks".
 
@@ -150,9 +176,7 @@ A confirmed rule of the data folder can count instead of a public one, for its `
 rule counts for a part, for the check and for the build: a rule for this vehicle, then a rule of the data folder for all,
 then the public one, and on each level one with `parts` first. It never chooses between two confirmed rules of the same level
 and the same parts; confirming the second is refused. The new rule has the same kind of check, so none is switched off. Checks that
-look at several parts together (S5, B6, B7) are replaced for all parts only, or the pairs between two groups would be left out.
-Known limit of S7: where a crease runs along a seam within about 10 mm, the reading of the edge can take the other side of the
-crease for a step, so a flush seam can be `not_met` there. That comes from `read_line` and is open with `ves.cad` (K268-1).
+look at several parts together (S5, S10, B6, B7) are replaced for all parts only, or the pairs between two groups would be left out.
 
 One gap between two parts has one width. `seam_target` gives it to the build and to the check from the rules that count for the
 two parts: the one with the higher rank, in the order above. Two of the same rank give the mean, with the smaller tolerance,

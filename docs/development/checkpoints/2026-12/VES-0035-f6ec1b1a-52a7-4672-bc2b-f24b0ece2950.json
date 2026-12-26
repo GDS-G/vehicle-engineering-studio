@@ -1,0 +1,53 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "Review findings U294-1 and U294-2 are cured. A restore takes the backup that the dialog shows, even if the check of an earlier choice ends later. It also works when the present projects are damaged or the service cannot open them.",
+  "design_refs": [
+    "docs/runbooks/desktop.md",
+    "PR 294"
+  ],
+  "tests": [
+    {
+      "command": "npx playwright test on Linux",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "112 passed"
+    },
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "75 passed"
+    },
+    {
+      "command": "cargo test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "14 passed"
+    },
+    {
+      "command": "npm run native:smoke on Linux",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "3 of 3; both findings as cases in the real window"
+    }
+  ],
+  "risks": [
+    "The restore over damaged projects first runs on Windows in the CI of the pull request."
+  ],
+  "next_action": "CI on Linux and Windows and the independent review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "f6ec1b1a-52a7-4672-bc2b-f24b0ece2950",
+  "timestamp_utc": "2026-12-25T23:17:04.659588+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "f3363f018f979e1a635bdcda14c0de7a8bf7ed31",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

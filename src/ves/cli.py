@@ -226,7 +226,7 @@ def main() -> int:
         else:
             service = ProjectService(args.data_dir)
             jobs, drawings = JobService(service), DrawingService(service)
-            rules = RuleStore(service)
+            rules = RuleStore(service, "cli")
             if args.verb == "create-project":
                 model = service.create_project(CreateProject(name=args.name, creation_key=args.key))
             elif args.verb == "list-projects":

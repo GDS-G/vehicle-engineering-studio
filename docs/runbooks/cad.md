@@ -600,6 +600,7 @@ counts the sharp corners of the design, and `inward_bends` its rounded bends to 
   that bends inwards is measured.
 - For rules of other modules `ves.cad.fit_kernel.read_line(first, second, rule)` gives everything at once, whatever the limits: each
   place along the outline with its gap, flush, slope across the seam or fault, and all kinks, dents and bends with place, length and turn.
+  Each place also holds `up` and `out`, the ways square to the skin and over the gap, and `middle_mm`, halfway between the walls at `depth_mm`: from there one can look down into the seam.
   `outline` there says which share of the outline of the chosen faces that was. If the faces fall apart into pieces, only the longest
   outline is read; the others count as places with the fault `no_skin` and as unread round. If more than 1% of it closes no line, the measurement is
   refused with `face_selection`. Before, a scrap of 0.4 mm could stand for a door with a bump that tore its outline open, and show no fault.
@@ -611,11 +612,19 @@ counts the sharp corners of the design, and `inward_bends` its rounded bends to 
 - **A crease along the gap, close behind either edge,** is no step. Only the strip of skin between the edge and the crease is compared. Before, a crease
   2 to 7 mm behind the edge read up to 4.4 mm out of flush and 39 degrees on a perfect pair. Tried on about 200 invented pairs with the crease
   0.5 to 14 mm behind the edge, bends of 3 to 30 degrees, sharp or rounded up to 25 mm, flat and curved skins, with and without real steps: flush within 0.1 mm.
+  A crease up to 2 mm behind the edge is now `no_skin`, see below.
   The slope can be up to 2 degrees off beside a rounded crease. If a round of the edge takes the whole strip, the skin behind the crease counts.
   Where no even strip of B's skin is found, the place is `no_skin`.
   So is a place whose way over the gap ends far below the wall of A: where the gap widens beside a slanted crease, that is the frame or a floor.
+  Where the skin of A sinks towards the gap by less than 40 degrees, its edge is looked for up to 10 mm deeper, and gap and flushness are measured there.
+  A slope at its edge wider than 2 mm is compared as its skin.
   **Limit:** the skins are compared as far behind the edge as the gap and `depth_mm` reach. Where the gap opens wide below the skin, a curve of the skin
   can show as a step: up to 0.53 mm where the gap read 8 to 13 mm at 5 mm depth, beside an edge whose skins were within 0.03 mm.
+- **A strip up to 2 mm wide that runs along an edge,** on either side, is never taken for the skin. Nothing tells whether it is a flaw or meant,
+  so the place is `no_skin`: a flat strip with another slope behind it, or a slope below 40 degrees at the edge of A that falls by more than
+  0.5 mm or deeper than `depth_mm`. A steeper or smaller one there counts as a chamfer. Where a crease only comes close to the edge the strip gets wider within
+  20 mm, and the skins are compared as usual.
+  **Not found:** such a strip wider than 2 mm counts as a crease along the gap, and one within 20 mm of its end as a face that ends there.
 - **Walls with a draft** are read right if the draft is the same all round. With a draft on some walls only, a skin that leans 20 degrees can show a false dent of 0.06 mm with rounds of 2 mm and 0.12 mm with 5 mm. With one draft, only a lean of 35 degrees or more with rounds of 5 mm does, about 0.1 mm.
 - **A flaw inside the round of an edge** is `uneven_round`, from 0.05 mm on: how far the round stands out or back against an even one, looked at
   every 2 mm or so on 6 ways from its middle. A scoop of 0.2 mm in a round of 2 mm reads 0.12 mm; one of 0.1 mm is not seen. Rounds of

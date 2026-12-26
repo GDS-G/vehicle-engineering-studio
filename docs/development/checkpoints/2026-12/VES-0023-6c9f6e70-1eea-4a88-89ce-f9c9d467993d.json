@@ -1,0 +1,76 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 279 at 9a502e4 and 280 at dc7a7bf merged. PR 281 at 2ab47d2, 282 at 31073d3 and 283 at a0b2edc pass the review; 281 and 283 once CI is green. The review of 273 had missed a failure together with 267, which 282 cures. Closed: D268-1, T274-1, D276-1 low, D281-1 medium. Open and new: K280-1, D279-1, K282-1 low."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr279-review.md",
+    "docs/reviews/VES-0023-pr280-review.md",
+    "docs/reviews/VES-0023-pr281-review.md",
+    "docs/reviews/VES-0023-pr282-review.md",
+    "docs/reviews/VES-0023-pr283-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest of jobs and build rules at 9a502e4 with cd7e820: 126 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Outlines of two built hatchbacks, code before and at dc7a7bf in one process: equal within 0.00002 mm",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe at dc7a7bf: normal at the pole of a corner sphere points outwards",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "Test step of 1b1c845 with a folder in a list: every part tried stops",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe at 31073d3: 115 random creased pairs, no real step passes",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe at 31073d3: a skin that falls away behind a strip of 0.02 to 0.1 mm is not called flush",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "pytest of five generator files, both parents with 275, 277, 280 and 282 merged: 99 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Browser tests of the kept drawings at a0b2edc: 10 passed; 75 unit tests passed",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "Windows was not tried by hand.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the next pull requests",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "6c9f6e70-1eea-4a88-89ce-f9c9d467993d",
+  "timestamp_utc": "2026-12-25T20:24:31.510484+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "dc600d0f70d6ba376c5310f7080979465a5ebad4",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

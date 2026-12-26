@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "The drawing panel says that it still reads the kept drawings. Before, it looked during that time as if the project kept none.",
+  "design_refs": [
+    "Finding D276-1 of the review of PR 276"
+  ],
+  "tests": [
+    {
+      "command": "npx playwright test on Linux",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "104 passed"
+    },
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "75 passed"
+    }
+  ],
+  "risks": [
+    "Windows is covered by the CI jobs only."
+  ],
+  "next_action": "CI on Linux and Windows and the independent review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "788ba0a3-1ad1-4e62-a5bc-76e407bd6e73",
+  "timestamp_utc": "2026-12-25T19:55:10.003381+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "f9a4c07c363138b05f79d5c209050edbdd3a621d",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
