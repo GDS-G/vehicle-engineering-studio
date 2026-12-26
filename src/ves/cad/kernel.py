@@ -1447,12 +1447,18 @@ def _combine(op: str, target: list[Solid], tools: list[Solid], fuzzy: float = 0)
 
 
 def _checked(
-    op: str, target: list[Solid], tools: list[Solid], step=None, notes: dict | None = None
+    op: str,
+    target: list[Solid],
+    tools: list[Solid],
+    step=None,
+    notes: dict | None = None,
+    again: bool = False,
 ) -> tuple[list[Solid], bool]:
     """A Boolean that passed the check, and whether the inputs overlap.
 
     On a wavy skin the kernel can miss where two faces cross, and so cut nothing. If the check
     refuses, a second try joins what is closer than RETRY_MM, and has to pass the same check.
+    With `again` only that second try is made.
     """
 
     def attempt(fuzzy: float = 0):
@@ -1465,15 +1471,18 @@ def _checked(
             result = [part for a, b in pairs for part in _combine(op, [a], [b], fuzzy)]
         return result, _check_boolean(op, target, tools, result)
 
-    try:
-        return attempt()
-    except CadError as error:
-        if error.code not in ("boolean_mismatch", "kernel_error"):
-            raise
+    if again:
+        found = attempt(RETRY_MM)
+    else:
         try:
-            found = attempt(RETRY_MM)
-        except CadError:
-            raise error from None
+            return attempt()
+        except CadError as error:
+            if error.code not in ("boolean_mismatch", "kernel_error"):
+                raise
+            try:
+                found = attempt(RETRY_MM)
+            except CadError:
+                raise error from None
     if notes is not None:
         notes.setdefault("retries", []).append({"step": step.id, "tolerance_mm": RETRY_MM})
     return found
@@ -1528,18 +1537,18 @@ def _removes_material(
     return overlap or _volume(target) - _volume(left) > MIN_VOLUME_MM3
 
 
-def _boolean(step, bodies, notes: dict | None = None) -> list[Solid]:
+def _boolean(step, bodies, notes: dict | None = None, again: bool = False) -> list[Solid]:
     target = bodies[step.target]
     if step.op == "union":
         tools = [s for name in step.tools for s in bodies[name]]
-        return _union([*target, *tools], step, notes)
+        return _checked("union", target[:1], [*target[1:], *tools], step, notes, again)[0]
     if step.op == "intersect":
         result = target
         for name in step.tools:
-            result, _ = _checked("intersect", result, bodies[name], step, notes)
+            result, _ = _checked("intersect", result, bodies[name], step, notes, again)
     else:
         tools = [s for name in step.tools for s in bodies[name]]
-        result, _ = _checked("cut", target, tools, step, notes)
+        result, _ = _checked("cut", target, tools, step, notes, again)
         for name in step.tools:
             others = [s for other in step.tools if other != name for s in bodies[other]]
             if not _removes_material(target, bodies[name], others, result):
@@ -3090,6 +3099,29 @@ def check_solids(solids: list[Solid], checked: list[Solid] = ()):
         raise CadError("self_intersection", "The solid intersects itself or another solid")
 
 
+def _joined_again(step, bodies, notes: dict, before, error: CadError) -> list[Solid]:
+    """The Boolean once more, joining what is closer than RETRY_MM. Raise `error` if that fails.
+
+    On a skin of one very large face the edge of a cut can lie further from that face than the
+    checker allows. It then reports that the two faces of the edge cross, though they only meet.
+    The join can also close a small real crossing at that edge: one of 0.02 mm on a box. So every
+    input must be free of any.
+    """
+    done = any(note["step"] == step.id for note in notes["retries"])
+    if error.code != "self_intersection" or step.op not in ("union", "cut", "intersect") or done:
+        raise error
+    if not all(_is_clean(bodies[name]) for name in (step.target, *step.tools)):
+        raise error
+    tried: dict = {}
+    try:
+        solids = _boolean(step, bodies, tried, again=True)
+        check_solids(solids, before)
+    except CadError:
+        raise error from None
+    notes["retries"].append(tried["retries"][0])
+    return solids
+
+
 def evaluate(recipe: Recipe, notes: dict | None = None) -> list[Solid]:
     """The solids of the last step. notes collects what the report lists for single steps."""
     notes = {} if notes is None else notes
@@ -3104,7 +3136,10 @@ def evaluate(recipe: Recipe, notes: dict | None = None) -> list[Solid]:
             before = () if last else bodies.get(getattr(step, "target", None), ())
             # Both sides of a sheet are heights over one plane and a measured distance apart, so
             # they cannot cross. The kernel took minutes to compare them.
-            check_solids(solids, solids if step.op == "sheet" else before)
+            try:
+                check_solids(solids, solids if step.op == "sheet" else before)
+            except CadError as error:
+                solids = _joined_again(step, bodies, notes, before, error)
         except CadError as error:
             raise CadError(error.code, error.message, step.id) from error
         except Exception as error:  # OCP raises many unrelated exception types.
