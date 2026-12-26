@@ -6,17 +6,21 @@ were at submission, and reads the report back. A rule that is not met never fail
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
 import sys
 import tempfile
 from collections import Counter
+from functools import lru_cache
+from importlib import metadata
 from pathlib import Path
 from uuid import UUID
 
 from pydantic import ValidationError
 
+from ves import __version__
 from ves.assembly import Contract
 from ves.buildrules.book import Book, Deviation
 from ves.buildrules.report import RuleReport, RuleResult
@@ -37,11 +41,37 @@ JOB_TYPE = "build-rules-check"
 SUBJECT, REPORT = "subject.json", "rule-report.json"
 MOST_REASONS = 5  # For each rule in the overview.
 
+CHECKING = ("buildrules", "cad", "generators")  # The code that measures for a check.
+PACKAGES = ("build123d", "cadquery-ocp-novtk", "numpy", "scipy")
+
 
 class BuildRulesParams(Contract):
     """A vehicle-build job of the same project that succeeded."""
 
     build_job_id: UUID
+
+
+@lru_cache(maxsize=1)
+def checker() -> dict[str, str | None]:
+    """What makes a check: two checks of one build by the same checker find the same.
+
+    code is the digest of all code that a check can run, because the version of VES stays the same
+    for long. Rather too much of it than too little: a difference that is none costs a second check,
+    one that is not seen makes the program's change look like the car's. null means not known.
+    """
+    root, said = Path(__file__).parent, hashlib.sha256()
+    files = [f for name in CHECKING for f in sorted((root / name).rglob("*.py"))]
+    files += [root / name for name in ("assembly.py", "outline.py", "process.py", "rule_job.py")]
+    for file in files:
+        said.update(f"{file.relative_to(root).as_posix()}\n".encode())
+        said.update(file.read_bytes().replace(b"\r\n", b"\n"))
+    found: dict[str, str | None] = {"ves": __version__, "code": f"sha256:{said.hexdigest()}"}
+    for name in PACKAGES:
+        try:
+            found[name] = metadata.version(name)
+        except metadata.PackageNotFoundError:
+            found[name] = None
+    return found
 
 
 def freeze(params: BuildRulesParams, db, project_id: str) -> dict:
@@ -102,7 +132,8 @@ def check(context) -> dict:
         "build_job_id": str(context.params.build_job_id),
         "build_revision": given["revision"],
         "vehicle": report.vehicle,
-        "counts": report.counts(),
+        "counts": counts(report),
+        "checked_by": checker(),
         "unreadable": given["unreadable"][:100],
     }
 
@@ -213,6 +244,13 @@ def summary(result: RuleResult, measured: bool = False) -> RuleSummary:
     )
 
 
+def counts(report: RuleReport) -> dict[str, int]:
+    """Only rules that a person confirmed. What is still proposed is counted on its own."""
+    active = [r for r in report.results if not r.proposed]
+    found = report.model_copy(update={"results": active}).counts()
+    return found | {"proposed": len(report.results) - len(active)}
+
+
 def overview(jobs, job_id: UUID, measured: bool = False) -> BuildRulesReport:
     job, report = load(jobs, job_id)
     return BuildRulesReport(
@@ -222,7 +260,9 @@ def overview(jobs, job_id: UUID, measured: bool = False) -> BuildRulesReport:
         places=report.places,
         open_places=report.open_places,
         rules=[summary(result, measured) for result in report.results],
-        **job.report,
+        # A check from before proposed rules were counted on their own is counted again.
+        **{k: v for k, v in job.report.items() if k not in ("checked_by", "counts")},
+        counts=counts(report),
     )
 
 

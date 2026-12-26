@@ -16,6 +16,14 @@ from ves.service import DomainError, ProjectService
 
 LONG = 300  # Characters of a value that is still shown.
 MOST_NAMED = 5  # Places that a sentence names.
+# How the reasons of the rule check say how much was not read.
+NUMBER = r"(\d+(?:\.\d+)?)"
+AMOUNTS = [
+    (rf"\bOnly {NUMBER} of {NUMBER}\b", lambda read, all_: 1 - read / all_ if all_ else 1.0),
+    (rf"\b{NUMBER} of (?:its )?{NUMBER}\b", lambda part, all_: part / all_ if all_ else 1.0),
+    (rf"\b{NUMBER} more like this\b", lambda more: more),
+    (rf"\b[Aa]long {NUMBER} mm\b", lambda length: length),
+]
 UNSEEN = ("not_measured", "not_checked")
 # Where a check found its worst place. That moves with the design, so it is no part of the name.
 PLACE = r"(?<= at) (?:\S+@|[xyz] = )?-?[\d.]+(?:, -?[\d.]+)*$"
@@ -33,7 +41,8 @@ class StillNotMet(Contract):
     """A rule that neither build meets. The trend goes by its number of places and by the worst one.
 
     mixed means that one of the two got better and the other worse. not_comparable says in why what
-    stands against it: another version of the rule, or a place that was not looked at this time.
+    stands against it: another version of the rule or of VES, or a place that was not looked at this
+    time.
     """
 
     what: str
@@ -51,7 +60,11 @@ class RevisionChanges(Contract):
 
 
 class BuildChanges(Contract):
-    """rules is null if one of the builds has no finished rule check. The note says which."""
+    """rules is null if one of the builds has no finished rule check. The note says which.
+
+    checked_alike is false if two versions of VES made the two checks, or if that is not known.
+    What differs in rules can then come from the program and not from the car.
+    """
 
     project_id: UUID
     before_job_id: UUID
@@ -64,6 +77,7 @@ class BuildChanges(Contract):
     parts_gained: list[str]
     checks: list[Change]  # What differs, also a good one that is not there any more.
     checks_still_open: list[str]  # Failed or not measured in the same way both times.
+    checked_alike: bool | None
     rules: list[Change] | None  # Without those that neither build meets.
     rules_still_not_met: list[StillNotMet] | None
     note: str
@@ -82,7 +96,8 @@ def builds(jobs: JobService, before: UUID, after: UUID) -> BuildChanges:
         raise DomainError("other_project", "The two builds belong to different projects")
     snapshots = [jobs.projects.get_project(j.project_id, j.base_revision) for j in (old, new)]
     were, are = _parts(old), _parts(new)
-    checked = [_rules(jobs, j) for j in (old, new)]
+    checks = [_rules(jobs, j) for j in (old, new)]
+    checked = [None if c is None else c[1] for c in checks]
     lacking = [name for name, r in zip(("before", "after"), checked, strict=True) if r is None]
     note = "Nothing here says that a build is right."
     full = [_full(jobs, j) for j in (old, new)]
@@ -104,7 +119,8 @@ def builds(jobs: JobService, before: UUID, after: UUID) -> BuildChanges:
         note += f" Good checks that only the build after has: {fresh}."
     if twice := sum((c.before or "")[:7] == (c.after or "")[:7] == "Failed:" for c in differ):
         note += f" Checks that failed both times, but not alike, are under checks: {twice}."
-    still = None if lacking else _still_not_met(*checked)
+    alike = None if lacking else _alike(checks[0][0], checks[1][0])
+    still = None if lacking else _still_not_met(*checked, alike)
     rules, open_rules, fresh = (None, None, 0) if lacking else _differ(*_named(*checked), "met")
     if fresh:
         note += f" Rules that are met and that only the check of the build after has: {fresh}."
@@ -114,6 +130,11 @@ def builds(jobs: JobService, before: UUID, after: UUID) -> BuildChanges:
     for name, report in zip(("before", "after"), full, strict=True):
         if isinstance(short := report.get("shortened"), dict) and short.get("checks"):
             note += f" The build {name} has more checks than its report shows: {short['checks']}."
+    if alike is False:
+        note += (
+            " The rules were checked by different versions, or it is not recorded by which. What "
+            "differs in rules can come from the program and not from the car. Check both again."
+        )
     if lacking:
         note += f" No finished build-rules-check of the build {' and '.join(lacking)}."
     return BuildChanges(
@@ -128,6 +149,7 @@ def builds(jobs: JobService, before: UUID, after: UUID) -> BuildChanges:
         parts_gained=[n for n in are if n not in were],
         checks=differ,
         checks_still_open=[words for _, words in same],
+        checked_alike=alike,
         rules=rules,
         rules_still_not_met=still,
         note=note,
@@ -260,13 +282,13 @@ def _name(sentence: str, own) -> str:
     return re.sub(PLACE, "", text).removesuffix(" at")
 
 
-def _rules(jobs: JobService, build: Job) -> dict[str, RuleResult] | None:
-    """What the newest finished check of this build found. None without one."""
+def _rules(jobs: JobService, build: Job) -> tuple[dict | None, dict[str, RuleResult]] | None:
+    """Who made the newest finished check of this build, and what it found. None without one."""
     newest = rule_job.newest_check(jobs, build)
     if newest is None:
         return None
-    _, report = rule_job.load(jobs, newest)
-    return {r.rule_id: r for r in report.results}
+    job, report = rule_job.load(jobs, newest)
+    return (job.report or {}).get("checked_by"), {r.rule_id: r for r in report.results}
 
 
 def _named(old: dict[str, RuleResult], new: dict[str, RuleResult]) -> list[dict]:
@@ -275,13 +297,17 @@ def _named(old: dict[str, RuleResult], new: dict[str, RuleResult]) -> list[dict]
     return [{names[i]: (r.status, _worst(r)) for i, r in side.items()} for side in (old, new)]
 
 
-def _still_not_met(old: dict[str, RuleResult], new: dict[str, RuleResult]) -> list[StillNotMet]:
+def _still_not_met(
+    old: dict[str, RuleResult], new: dict[str, RuleResult], alike: bool
+) -> list[StillNotMet]:
     """Takes them out of both, so that they stand in one list only."""
     found = []
     for rule_id in [i for i in new if i in old]:
         a, b = old[rule_id], new[rule_id]
         if a.status == b.status == "not_met":
             trend, why = _trend(a, b)
+            if not alike:
+                trend, why = "not_comparable", "Different versions of VES made the two checks"
             found.append(
                 StillNotMet(
                     what=f"{rule_id}: {b.text}",
@@ -313,8 +339,23 @@ def _trend(old: RuleResult, new: RuleResult) -> tuple[str, str | None]:
     return "worse" if worse else "better" if better else "same", None
 
 
+def _alike(old: dict | None, new: dict | None) -> bool:
+    """Whether one program made both checks. What is not known is not the same."""
+    return bool(old) and old == new and None not in old.values()
+
+
+def _unread(finding) -> tuple[str, float]:
+    """The reason without its amount, and how much was not read. All other numbers stay in it."""
+    reason = finding.reason or ""
+    for pattern, amount in AMOUNTS:
+        if found := re.search(pattern, reason):
+            numbers = [float(n) for n in found.groups()]
+            return reason[: found.start()] + "#" + reason[found.end() :], amount(*numbers)
+    return reason, 1.0
+
+
 def _not_seen_again(old: RuleResult, new: RuleResult) -> list[str]:
-    """What was not checked now, for another reason than before or although it was checked before.
+    """What was not checked now although it was before, or more of it, or for another reason.
 
     The place and parts alone say too little: a part often has one thing that nobody can check, and
     that must not hide that the whole part is lost now.
@@ -323,18 +364,29 @@ def _not_seen_again(old: RuleResult, new: RuleResult) -> list[str]:
     def where(f):
         return f.place, *sorted(f.parts)
 
-    def why(f):
-        return *where(f), re.sub(r"\d+", "", f.reason or "")
+    def amounts(result):
+        found = {}
+        for f in result.findings:
+            if f.status == "not_checked":
+                text, amount = _unread(f)
+                found.setdefault((where(f), text), []).append((amount, f))
+        return found
 
     def looked(result):
         return {where(f) for f in result.findings if f.status != "not_checked" and any(where(f))}
 
-    before = {why(f) for f in old.findings if f.status == "not_checked"}
-    lost = looked(old) - looked(new)
-    found = [f for f in new.findings if f.status == "not_checked"]
-    blind = [f for f in found if why(f) not in before or where(f) in lost]
-    names = [", ".join(n for n in (f.place, " and ".join(f.parts)) if n) for f in blind]
-    return list(dict.fromkeys(n or f.reason for n, f in zip(names, blind, strict=True)))
+    def largest(entries):
+        return sorted((amount for amount, _ in entries), reverse=True)
+
+    before, lost = amounts(old), looked(old) - looked(new)
+    blind = []
+    for key, entries in amounts(new).items():
+        pairs = zip_longest(largest(before.get(key, [])), largest(entries), fillvalue=0.0)
+        if key[0] in lost or any(now > was for was, now in pairs):
+            f = entries[0][1]
+            names = ", ".join(n for n in (f.place, " and ".join(f.parts)) if n)
+            blind.append(names or f.reason)
+    return list(dict.fromkeys(blind))
 
 
 def _faults(result: RuleResult) -> dict[str, float]:

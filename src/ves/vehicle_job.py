@@ -96,7 +96,7 @@ def check(
     """What a build of this revision would lack or assume. Without plan, the answer is quick."""
     if project.vehicle_spec is None:
         return VehicleCheck(
-            revision=project.revision, buildable=False, complete=True, missing=[NO_SPECIFICATION]
+            revision=project.revision, buildable=False, complete=False, missing=[NO_SPECIFICATION]
         )
     with refusals():
         source = blueprint(project)
@@ -107,7 +107,7 @@ def check(
     return VehicleCheck(
         revision=project.revision,
         buildable=found.buildable,
-        complete=found.assumptions_complete,
+        complete=found.buildable and found.assumptions_complete,
         unsuitable_folder=unsuitable,
         **{name: [item.model_dump() for item in getattr(found, name)] for name in lists},
     )

@@ -1,0 +1,50 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-26",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Points 5 and 6 of the answers that can mislead an AI client, and two small ones. Each rule check records which program made it; compare_builds says if two checks were made by different versions and compares no trends then. counts has only confirmed rules and a number for the proposed ones. C314-6: a larger share of unread places than before is no progress. complete in the check of a vehicle is false as long as nothing can be built.",
+  "design_refs": [
+    "docs/runbooks/operators.md",
+    "docs/adr/009-vehicle-build.md"
+  ],
+  "changed_interfaces": [
+    "Report of build-rules-check: checked_by",
+    "BuildRulesReport.counts: only confirmed rules, plus proposed; also for older checks",
+    "MCP get_rule_report: checked_by; MCP compare_builds: checked_alike",
+    "VehicleCheck.complete: false if nothing can be built",
+    "No change of contracts/foundation-v1.json"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests (two halves)",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux: 1051 passed, 5 skipped"
+    },
+    {
+      "command": "npx playwright test e2e/build-rules.spec.ts",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux: 9 passed"
+    }
+  ],
+  "risks": [
+    "Not run on Windows locally",
+    "A first comparison with a check from before this change always says that it is not known which version checked",
+    "checked_by is not in the REST contract, so the window does not show it"
+  ],
+  "next_action": "Review and CI. Then the whole way once more on the twelfth run, and the fourth rehearsal at the commit that the lead names.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "ea471d8b-92e5-4bfd-91b5-09ef6e1de3f4",
+  "timestamp_utc": "2026-12-26T04:59:07.570534+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "8dfc6c873507829cb4cc09a8ca7b8ec3f1243a9f",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

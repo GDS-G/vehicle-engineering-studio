@@ -159,6 +159,10 @@ vehicle build and counts the rest; `whole=true` gives everything. `compare_build
 `compare_revisions` say what differs. They change nothing. A rule that neither build meets always stands
 in `rules_still_not_met`, with `worse`, `better`, `mixed` or `same`. `not_comparable` stands for two versions
 of the rule, and if a place was not looked at again; `why` says which. A lost part never reads as better.
+`checked_alike` is false if two versions of VES made the two rule checks, or if that was not recorded; then
+check both builds again before you compare them. `checked_by` in `get_rule_report` names the version of VES,
+a digest of all code that a check can run, and the versions of the geometry packages. `counts` has only confirmed rules, and in `proposed` the
+number of the others. `complete` in `check_vehicle` is false as long as nothing can be built.
 `check_vehicle` says each thing once and has no `left_out`. An empty list is the text `[]`.
 
 `propose_build_rule` refuses a kind of part that no public rule names, and `add_concern` a part that the
