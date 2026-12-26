@@ -348,7 +348,7 @@ test('a report puts what is not met first, shows its place, and a person accepts
   // The reason is there without opening the rule.
   const unknown = report.getByRole('region', { name: 'Not checked' });
   await expect(unknown.getByRole('listitem').first().locator('.why')).toHaveText(/^Not checked\. ./);
-  await expect(unknown.getByRole('listitem').filter({ hasText: 'S2' })).toContainText('The app does not know yet where this is on the car.');
+  await expect(unknown.getByRole('listitem').filter({ hasText: /S2(?!\d)/ })).toContainText('The app does not know yet where this is on the car.');
   await expect(unknown).not.toContainText('The build states no');
   await expect(report.getByRole('region', { name: 'Met', exact: true }).getByRole('heading')).toHaveText('Met (1)');
   await expect(report.getByRole('button', { name: 'Check again' })).toBeEnabled();
@@ -382,7 +382,7 @@ test('a report puts what is not met first, shows its place, and a person accepts
   await page.reload();
   await page.getByRole('tab', { name: 'Build' }).click();
   // Places that could not be read are read again on request.
-  const lostRule = unknown.getByRole('listitem').filter({ hasText: 'S2' }).first();
+  const lostRule = unknown.getByRole('listitem').filter({ hasText: /S2(?!\d)/ }).first();
   await lostRule.locator('summary').click();
   await expect(lostRule.getByRole('alert')).toContainText('The places could not be read.');
   await page.unroute('**/build-rules/S2?*');
@@ -442,7 +442,7 @@ test('a rule whose places were not all measured is never shown as good, and the 
   await expect(partly).toContainText('1 place measured, 1 only partly, 2 not.');
   await expect(partly).toContainText('Not fully checked, because this part is missing: Front door.');
   await expect(partly).toContainText('Not all checked. The app does not know yet where this is on the car.');
-  await expect(report.getByRole('region', { name: 'Not checked' }).getByRole('listitem').filter({ hasText: 'S2' })).toHaveCount(0);
+  await expect(report.getByRole('region', { name: 'Not checked' }).getByRole('listitem').filter({ hasText: /S2(?!\d)/ })).toHaveCount(0);
   const open = report.getByRole('region', { name: 'Places still to measure' });
   await open.getByText('Places still to measure (3)').click();
   await expect(open.getByRole('listitem')).toHaveText([
@@ -478,7 +478,7 @@ test('a build that lost its body never looks better for it', async ({ page }) =>
   await expect(top).toContainText('Body is missing. Its surface crosses itself near the front wheel arch.');
   // The check of the rules saw only the frame and called two rules met. Neither may stand there as met.
   const held = report.getByRole('region', { name: 'Not checked, because a part is missing' });
-  const line = (rule: string) => held.getByRole('listitem').filter({ hasText: rule });
+  const line = (rule: string) => held.getByRole('listitem').filter({ hasText: new RegExp(`${rule}(?!\\d)`) });
   await expect(line('S6')).toContainText('Not checked, because this part is missing: Body. What was built meets it.');
   await expect(line('S1')).toContainText('Not checked, because this part is missing: Body.');
   await expect(report.getByRole('region', { name: 'Met', exact: true })).toHaveCount(0);
