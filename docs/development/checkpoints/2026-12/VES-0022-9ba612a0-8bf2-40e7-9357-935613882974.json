@@ -1,0 +1,46 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "Three local fixes on the parent 13cd901a: the round of an edge is read where a crease crosses it; both sides of a sheet are found at the crest of its ribs; a part whose face borders are drawn anew is compared with the one before. No contract line, no new kind of line fault.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad tests/buildrules tests/generators/test_square.py (Linux)",
+      "evidence": "843 passed"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Build rule report of the invented hatchback with and without the fixes",
+      "evidence": "All 28 results identical"
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "uv run pytest (whole suite) and Windows",
+      "evidence": "Left to CI"
+    }
+  ],
+  "risks": [
+    "The boxes are those of whole faces, so on a large face the place is only narrowed down."
+  ],
+  "next_action": "VES_Foundation_Review: review. VES_CAD_Kernel: whole cars on the merged state.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "9ba612a0-8bf2-40e7-9357-935613882974",
+  "timestamp_utc": "2026-12-26T06:20:13.619760+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "01b6775885c76085c2b98e82f0a719caf1fdf710",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
