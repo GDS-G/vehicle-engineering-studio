@@ -334,6 +334,10 @@ def unseen(reason="It was planned but is not in the build", **where):
     return {"status": "not_checked", "reason": reason} | where
 
 
+DRAWING = unseen("Only a drawing can tell", parts=["body"])
+LOWER = bad(0.86, limit=0.9) | {"worse": "lower", "parts": ["door"]}
+
+
 @pytest.mark.parametrize(
     "before, after, trend, why",
     [
@@ -347,6 +351,15 @@ def unseen(reason="It was planned but is not in the build", **where):
         ([bad(2.0)] * 2, [bad(2.0), unseen("Unread", place="seam")], "not_comparable", "seam"),
         ([bad(2.0)], [bad(2.0), unseen("7 more like this")], "not_comparable", "7 more like this"),
         ([bad(2.0)], [bad(3.0), unseen(parts=["body"])], "worse", "body"),
+        # Another thing on the same part that nobody could see before does not hide the loss.
+        (
+            [bad(0.5, limit=0.9) | {"worse": "lower", "parts": ["body"]}, LOWER, DRAWING],
+            [unseen(parts=["body"]), LOWER],
+            "not_comparable",
+            "body",
+        ),
+        ([bad(3.0) | {"parts": ["body"]}, DRAWING], [DRAWING, bad(2.0)], "not_comparable", "body"),
+        ([LOWER, DRAWING], [LOWER, DRAWING], "same", None),
         # What nobody could see before either stands against nothing.
         ([bad(2.0), unseen(parts=["a"])], [bad(1.5), unseen(parts=["a"])], "better", None),
         ([bad(2.0), unseen("7 more")], [bad(1.5), unseen("9 more")], "better", None),

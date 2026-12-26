@@ -153,19 +153,25 @@ def _broken(result: RuleResult) -> list[str]:
     def beyond(f):
         return -1.0 if None in (f.value, f.limit) else abs(f.value - f.limit)
 
+    def numbers(reason, unit):
+        """Those with the unit. A bare number can be anything, such as a number of places."""
+        return [float(n) for n in re.findall(rf"(\d+(?:\.\d+)?) ?{unit}\b", reason)]
+
     found = []
     for (place, parts, reason), group in groups.items():
-        worst = max(group, key=beyond)
-        reason = reason or ""
-        numbers = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", reason)]
-        numbers = [n for n in numbers if n != worst.limit]
+        still = [f for f in group if f.accepted is None]
+        worst = max(still or group, key=beyond)
+        value, limit, unit, reason = worst.value, worst.limit, worst.unit, reason or ""
         words = []
-        if worst.value is not None and not any(
-            math.isclose(n, abs(worst.value), rel_tol=0.01) for n in numbers
+        if value is not None and not (
+            told := any(
+                n != limit and math.isclose(n, abs(value), rel_tol=0.005)
+                for n in numbers(reason, unit)
+            )
         ):
-            words.append(f"worst {worst.value:.4g} {worst.unit}")
-            if worst.limit is not None:
-                words.append(f"limit {worst.limit:g} {worst.unit}")
+            words.append(f"worst {value:.4g} {unit}")
+        if None not in (value, limit) and not (told and limit in numbers(reason, unit)):
+            words.append(f"limit {limit:g} {unit}")
         if len(group) > 1:
             words.append(f"places: {len(group)}")
         if accepted := sum(f.accepted is not None for f in group):
@@ -174,8 +180,9 @@ def _broken(result: RuleResult) -> list[str]:
         if all(name in reason for name in parts):  # Also if it names no part at all.
             names = [place] if place and place not in reason else []
         said = ": ".join(p for p in (", ".join(names), ", ".join(words)) if p)
-        found.append((beyond(worst), ". ".join(p for p in (said, reason) if p)))
-    return [text for _, text in sorted(found, key=lambda f: -f[0]) if text]
+        order = not still, -beyond(worst)  # What a person accepted comes last.
+        found.append((order, ". ".join(p for p in (said, reason) if p)))
+    return [text for _, text in sorted(found, key=lambda f: f[0]) if text]
 
 
 def summary(result: RuleResult, measured: bool = False) -> RuleSummary:

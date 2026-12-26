@@ -344,9 +344,22 @@ def test_the_reasons_name_the_worst_places_with_their_values(store, boxes):  # n
         "hood: worst 2 mm, limit 1.1 mm",
     ]
     # What a reason says already is not said twice. A limit in it is no measured value.
-    assert said(finding(3.14159, reason="hood is 3.14 mm thick")) == ["hood is 3.14 mm thick"]
+    assert said(finding(3.14159, reason="hood is 3.14 mm thick")) == [
+        "limit 1.1 mm. hood is 3.14 mm thick"
+    ]
     assert said(finding(1.105, reason="More than 1.1 mm")) == [
         "hood: worst 1.105 mm, limit 1.1 mm. More than 1.1 mm"
+    ]
+    # A bare number in the reason is no value: it can be a number of places.
+    assert said(finding(3, reason="3 of 90 places are too thick")) == [
+        "hood: worst 3 mm, limit 1.1 mm. 3 of 90 places are too thick"
+    ]
+    assert said(finding(3, reason="hood is 3 mm thick")) == ["limit 1.1 mm. hood is 3 mm thick"]
+    # What is open comes before what a person accepted, however large that is.
+    fine = [finding(9 + n, parts=[f"part-{n}"], accepted=accepted) for n in range(6)]
+    assert said(*fine, finding(1.2))[0] == "hood: worst 1.2 mm, limit 1.1 mm"
+    assert said(finding(9, accepted=accepted), finding(1.2)) == [
+        "hood: worst 1.2 mm, limit 1.1 mm, places: 2, accepted: 1"
     ]
     # Many broken places never hide that others were not checked.
     unseen = bad.model_validate({"status": "not_checked", "reason": "No seam"})

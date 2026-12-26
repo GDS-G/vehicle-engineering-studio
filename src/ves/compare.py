@@ -302,8 +302,7 @@ def _trend(old: RuleResult, new: RuleResult) -> tuple[str, str | None]:
     # As exact as the numbers that are shown. What is not there any more has no fault.
     pairs = [(was.get(k, 0.0), now.get(k, 0.0)) for k in {**was, **now}]
     worse, better = any(b > a for a, b in pairs), any(b < a for a, b in pairs)
-    seen = _unseen(old)
-    if blind := [name for key, name in _unseen(new).items() if key not in seen]:
+    if blind := _not_seen_again(old, new):
         # A fault that nobody could look for again is not gone.
         why = f"Not looked at this time: {'; '.join(blind[:MOST_NAMED])}"
         if (more := len(blind) - MOST_NAMED) > 0:
@@ -314,15 +313,28 @@ def _trend(old: RuleResult, new: RuleResult) -> tuple[str, str | None]:
     return "worse" if worse else "better" if better else "same", None
 
 
-def _unseen(result: RuleResult) -> dict[tuple, str]:
-    """What was not checked, by its place and parts. Without both, the reason stands for it."""
-    found = {}
-    for f in result.findings:
-        if f.status == "not_checked":
-            names = [n for n in (f.place, " and ".join(f.parts)) if n]
-            key = (f.place, *sorted(f.parts)) if names else (re.sub(r"\d+", "", f.reason),)
-            found.setdefault(key, ", ".join(names) or f.reason)
-    return found
+def _not_seen_again(old: RuleResult, new: RuleResult) -> list[str]:
+    """What was not checked now, for another reason than before or although it was checked before.
+
+    The place and parts alone say too little: a part often has one thing that nobody can check, and
+    that must not hide that the whole part is lost now.
+    """
+
+    def where(f):
+        return f.place, *sorted(f.parts)
+
+    def why(f):
+        return *where(f), re.sub(r"\d+", "", f.reason or "")
+
+    def looked(result):
+        return {where(f) for f in result.findings if f.status != "not_checked" and any(where(f))}
+
+    before = {why(f) for f in old.findings if f.status == "not_checked"}
+    lost = looked(old) - looked(new)
+    found = [f for f in new.findings if f.status == "not_checked"]
+    blind = [f for f in found if why(f) not in before or where(f) in lost]
+    names = [", ".join(n for n in (f.place, " and ".join(f.parts)) if n) for f in blind]
+    return list(dict.fromkeys(n or f.reason for n, f in zip(names, blind, strict=True)))
 
 
 def _faults(result: RuleResult) -> dict[str, float]:
