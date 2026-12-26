@@ -257,17 +257,19 @@ test('the service keeps a rule for one vehicle, and one that stands in for a pub
 /**
  * Stores a finished build of invented boxes, and what a check found in it. A real one takes several minutes.
  * With `again` it stores only a second check of that build, which knows what was accepted.
+ * With `lost` the body is missing: the check of the rules did not notice it, or names it.
  */
-function store(project: string, revision: number, model: Buffer, again = ''): string {
+function store(project: string, revision: number, model: Buffer, again = '', lost: '' | 'unnoticed' | 'named' = ''): string {
   const script = `
 import json, sqlite3, sys, uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from ves.buildrules.report import Accepted, CheckedPart, Finding, make_report
 from ves.buildrules.rules import public_rules
+from ves.buildrules.subject import MissingPart
 from ves.rule_store import RuleStore
 from ves.service import ArtifactStore, ProjectService
-root, project, revision, again = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3]), sys.argv[4]
+root, project, revision, again, lost = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5]
 files = ArtifactStore(root / "artifacts")
 vehicle = str(ProjectService(root).get_project(uuid.UUID(project)).vehicle_spec.vehicle_id)
 digest = "sha256:" + "0" * 64
@@ -283,8 +285,20 @@ found = {
 }
 if again:
     found["S1"].pop()  # Now every place could be checked.
+missing = []
+if lost:
+    parts = parts[1:]
+    found = {
+        "S1": [Finding(status="not_checked", reason="The build states no seam")],
+        "S4": [Finding(status="not_met", parts=["frame"], value=1.6, limit=2.0, worse="lower", unit="mm", at_mm=(500, 400, 250))],
+        "S5": [Finding(status="met", parts=["frame"])],
+        "S6": [Finding(status="met", parts=["frame"])],
+    }
+if lost == "named":
+    missing = [MissingPart(name="body", role="body", reason="Its surface crosses itself")]
+    found["S6"] = [Finding(status="not_met", parts=["body"], reason="It was planned but is not in the build: Its surface crosses itself")]
 accepted = RuleStore(ProjectService(root)).deviations(uuid.UUID(project)).deviations
-report = make_report(vehicle, parts, public_rules(), found, accepted)
+report = make_report(vehicle, parts, public_rules(), found, accepted, missing)
 build, check = again or str(uuid.uuid4()), str(uuid.uuid4())
 def job(id, kind, params, report, artifacts):
     row = dict(
@@ -297,8 +311,10 @@ def job(id, kind, params, report, artifacts):
         db.execute(f"INSERT INTO jobs ({','.join(row)}) VALUES ({','.join('?' * len(row))})", list(row.values()))
 db = sqlite3.connect(root / "projects.sqlite", timeout=20)
 shown = [dict(name=n, title=n.title(), built=True, files={}, result="pass", checks=[], depth_source=None) for n in ("body", "frame")]
+if lost:
+    shown[0] |= dict(built=False, result="fail", message="Its surface crosses itself near the front wheel arch")
 if not again:
-    job(build, "vehicle-build", {}, dict(result="pass", parts=shown, checks=[], left_out=[], views=[], files={"glb": "vehicle.glb"}),
+    job(build, "vehicle-build", {}, dict(result="fail" if lost else "pass", parts=shown, checks=[], left_out=[], views=[], files={"glb": "vehicle.glb"}),
         [("vehicle.glb", files.put(sys.stdin.buffer.read()))])
 job(check, "build-rules-check", {"build_job_id": build},
     dict(build_job_id=build, build_revision=revision, vehicle=vehicle, counts=report.counts(), unreadable=[]),
@@ -306,7 +322,7 @@ job(check, "build-rules-check", {"build_job_id": build},
 db.close()
 print(build)
 `;
-  return String(execFileSync(python, ['-c', script, data(), project, String(revision), again], { cwd: repo, input: model })).trim();
+  return String(execFileSync(python, ['-c', script, data(), project, String(revision), again, lost], { cwd: repo, input: model })).trim();
 }
 
 test('a report puts what is not met first, shows its place, and a person accepts it', async ({ page }) => {
@@ -419,11 +435,12 @@ test('a rule whose places were not all measured is never shown as good, and the 
   const report = page.getByRole('region', { name: 'Build rules' });
   await expect(report).toContainText('Not all places were measured: 3 of 4 are open.');
   await expect(report.getByRole('region').first()).toHaveAccessibleName('Parts that were not built');
-  await expect(report.getByRole('region').first()).toContainText('Front door. Its solid was not valid.');
+  await expect(report.getByRole('region').first()).toContainText('Front door is missing. Its solid was not valid.');
   const partly = report.getByRole('region', { name: 'Only partly checked' });
   await expect(partly.getByRole('heading')).toHaveText('Only partly checked (1)');
   await expect(partly).toContainText('S2, instead of rule S9');
   await expect(partly).toContainText('1 place measured, 1 only partly, 2 not.');
+  await expect(partly).toContainText('Not fully checked, because this part is missing: Front door.');
   await expect(partly).toContainText('Not all checked. The app does not know yet where this is on the car.');
   await expect(report.getByRole('region', { name: 'Not checked' }).getByRole('listitem').filter({ hasText: 'S2' })).toHaveCount(0);
   const open = report.getByRole('region', { name: 'Places still to measure' });
@@ -437,6 +454,41 @@ test('a rule whose places were not all measured is never shown as good, and the 
   await page.reload();
   await page.getByRole('tab', { name: 'Build' }).click();
   await expect(report).toContainText('This report does not say how many places were measured, or whether a planned part was not built.');
+});
+
+test('a build that lost its body never looks better for it', async ({ page }) => {
+  await sample(page);
+  const project = page.url().split('/').pop()!;
+  const at = { translation_mm: [0, 0, 0] as [number, number, number], rotation_xyzw: [0, 0, 0, 1] as [number, number, number, number] };
+  const model = Buffer.from(glb([{ instance_id: 'frame', parent_id: null, transform: at, name: 'frame', low: [-1900, -500, 200], high: [2000, 500, 300] }]));
+  const build = store(project, 8, model, '', 'unnoticed');
+  await page.getByRole('tab', { name: 'Build' }).click();
+  const panel = page.getByRole('tabpanel');
+  await expect(panel).toContainText('Not complete: Body is missing.');
+  const missing = panel.getByRole('region', { name: 'Missing parts' });
+  await expect(missing.getByRole('listitem')).toHaveText(['Body: Its surface crosses itself near the front wheel arch']);
+  await expect(missing).toContainText(/Not checked, or not fully, because of this: build rules .*S1, .*S5, S6, S7\. They do not count as met\./);
+  const report = page.getByRole('region', { name: 'Build rules' });
+  const top = report.getByRole('region').first();
+  await expect(top).toHaveAccessibleName('Parts that were not built');
+  await expect(top).toContainText('Body is missing. Its surface crosses itself near the front wheel arch.');
+  // The check of the rules saw only the frame and called two rules met. Neither may stand there as met.
+  const held = report.getByRole('region', { name: 'Not checked, because a part is missing' });
+  const line = (rule: string) => held.getByRole('listitem').filter({ hasText: rule });
+  await expect(line('S6')).toContainText('Not checked, because this part is missing: Body. What was built meets it.');
+  await expect(line('S1')).toContainText('Not checked, because this part is missing: Body.');
+  await expect(report.getByRole('region', { name: 'Met', exact: true })).toHaveCount(0);
+  await expect(report.getByRole('region', { name: 'Not met', exact: true }).getByRole('heading')).toHaveText('Not met (1)');
+  // Rules that nobody can measure do not wait for the body.
+  await expect(report.getByRole('region', { name: 'Not checked', exact: true }).getByRole('listitem').filter({ hasText: 'When sources disagree' })).toHaveCount(1);
+
+  store(project, 8, model, build, 'named');
+  await page.reload();
+  await page.getByRole('tab', { name: 'Build' }).click();
+  await expect(top).toContainText('Body is missing. Its surface crosses itself.');
+  await expect(report.getByRole('region', { name: 'Not met', exact: true }).getByRole('heading')).toHaveText('Not met (2)');
+  await expect(line('S5')).toContainText('What was built meets it.');
+  await expect(line('S6')).toHaveCount(0);
 });
 
 test('a note that an AI client adds through the service is closed by the person', async ({ page }) => {

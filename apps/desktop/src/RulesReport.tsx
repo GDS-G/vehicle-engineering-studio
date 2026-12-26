@@ -2,11 +2,12 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, jobBody, type ApiError, type Full, type JobData } from './api';
 import { useRest } from './BuildRules';
+import { Mark } from './Jobs';
 import type { Compare } from './BuildPanel';
-import type { AcceptDeviation, BuildRulesReport, Deviation, NumberedFinding, OpenPlace, Places as Found, RuleFinding, RuleSummary } from './contracts.gen';
+import type { AcceptDeviation, BuildRulesReport, Deviation, NumberedFinding, OpenPlace, Places as Found, Rule, RuleFinding, RuleSummary } from './contracts.gen';
 import type { Shapes } from './exported';
 import { number, vector } from './model';
-import { progressOf } from './useBuild';
+import { heldBackBy, lostParts, named, progressOf, type LostPart, type Report as BuildReport } from './useBuild';
 import { sendJob } from './useJobs';
 import type { ProjectState } from './useProject';
 
@@ -34,6 +35,7 @@ const headOf = (rule: RuleSummary) => {
   if (rule.status === 'not_met') return `Not met: ${rule.not_met}${rule.not_checked ? `. Not checked: ${rule.not_checked}` : ''}`;
   return isPartly(rule) ? 'Not all checked' : 'Not checked';
 };
+const HELD = 'Not checked, because a part is missing';
 export function placesInWords({ measured, partly, not_measured }: Places): string {
   const rest = [partly.length && `${partly.length} only partly`, not_measured.length && `${not_measured.length} not`].filter(Boolean);
   return [`${measured.length} ${measured.length === 1 ? 'place' : 'places'} measured`, ...rest].join(', ');
@@ -66,10 +68,16 @@ const isAbout = (d: Deviation, rule: RuleSummary, f: RuleFinding) =>
   (f.value != null || (d.words ?? null) === (f.reason ?? null));
 const message = (e: unknown) => (e as ApiError).message.replace(/\.?$/, '.');
 
-export function RulesReport({ state, built, jobs, reload, shapes, compare }: {
+/** Why nobody can say that a rule holds for the whole vehicle. */
+const becauseOf = (parts: LostPart[], partly: boolean) => `Not ${partly ? 'fully ' : ''}checked, because ${parts.length === 1 ? 'this part is' : 'these parts are'} missing: ${named(parts.map((p) => p.title))}`;
+
+export function RulesReport({ state, built, build, jobs, reload, shapes, compare, onHeld }: {
   state: ProjectState;
-  /** The finished build. */
+  /** The finished build, and what it says. */
   built: JobData;
+  build: BuildReport;
+  /** Gets the rules that could not be checked because a part is missing. It must stay the same function. */
+  onHeld: (rules: string[]) => void;
   jobs: JobData[];
   reload: () => void;
   /** The parts of this build, while the view shows it. */
@@ -125,25 +133,36 @@ export function RulesReport({ state, built, jobs, reload, shapes, compare }: {
       </div>
       {error && <p className="form-error" role="alert">{error}</p>}
       {last?.status === 'failed' && <p className="warn">The last check did not finish. {last.error?.message}</p>}
-      {done && <Report key={done.job_id} job={done} projectId={project_id} shapes={shapes} compare={compare} />}
+      {done && <Report key={done.job_id} job={done} build={build} projectId={project_id} shapes={shapes} compare={compare} onHeld={onHeld} />}
     </section>
   );
 }
 
-function Report({ job, projectId, shapes, compare }: { job: JobData; projectId: string; shapes: Shapes | null; compare: Compare }) {
+function Report({ job, build, projectId, shapes, compare, onHeld }: {
+  job: JobData;
+  build: BuildReport;
+  projectId: string;
+  shapes: Shapes | null;
+  compare: Compare;
+  onHeld: (rules: string[]) => void;
+}) {
+  /** The rules as they are now, which say what parts each is about. null: they could not be read. */
+  const [book, setBook] = useState<Rule[] | null>(null);
   const [report, setReport] = useState<BuildRulesReport | null>(null);
   const [deviations, setDeviations] = useState<Deviation[]>([]);
   const [unreadable, setUnreadable] = useState<string[]>([]);
   /** Which accepted deviations the report counted, by rule. */
   const [counted, setCounted] = useState<Record<string, string[]>>({});
   const [error, setError] = useState('');
-  const [resting, rest] = useRest();
+  const [resting, pause] = useRest();
   const load = useCallback(async () => {
     try {
       const [next, accepted] = await Promise.all([api.rulesReport(job.job_id), api.deviations(projectId)]);
+      const rules = await api.buildRules().catch(() => null);
       const some = next.rules.filter((r) => r.accepted > 0);
       const found = await Promise.all(some.map((r) => api.ruleFindings(job.job_id, r.rule_id, ALL)));
       setCounted(Object.fromEntries(some.map((r, i) => [r.rule_id, found[i].findings.flatMap(({ finding }) => finding.accepted?.deviation_id ?? [])])));
+      setBook(rules && rules.rules.map((r) => r.rule));
       setReport(next);
       setDeviations(accepted.deviations);
       setUnreadable(accepted.unreadable);
@@ -151,9 +170,20 @@ function Report({ job, projectId, shapes, compare }: { job: JobData; projectId: 
     } catch (e) {
       setError(`The report could not be read. ${message(e)}`);
     }
-    rest();
-  }, [job.job_id, projectId, rest]);
+    pause();
+  }, [job.job_id, projectId, pause]);
   useEffect(() => void load(), [load]);
+  const absent = report ? lostParts(build, report.missing ?? []) : [];
+  const heldBack = (r: RuleSummary) => heldBackBy(absent, r, book?.find((each) => each.rule_id === r.rule_id) ?? null);
+  const inForce = deviations.filter((d) => d.state === 'active');
+  const holds = (id: string) => inForce.some((d) => d.deviation_id === id);
+  const settled = (r: RuleSummary) =>
+    r.status === 'not_met' && r.accepted === r.not_met && r.not_checked === 0 && (counted[r.rule_id] ?? []).every(holds);
+  /** A rule that is broken stays so. Every other one that needs a missing part counts as not checked, also if it was met. */
+  const isHeld = (r: RuleSummary) => (r.status !== 'not_met' || settled(r)) && heldBack(r).length > 0;
+  const held = (report?.rules ?? []).filter(isHeld);
+  const heldIds = held.map((r) => r.rule_id).join();
+  useEffect(() => onHeld(heldIds ? heldIds.split(',') : []), [heldIds, onHeld]);
   if (error && !report) {
     return (
       <p className="form-error" role="alert">
@@ -165,53 +195,58 @@ function Report({ job, projectId, shapes, compare }: { job: JobData; projectId: 
     );
   }
   if (!report) return <p className="muted">Reading the report</p>;
-  const inForce = deviations.filter((d) => d.state === 'active');
-  const holds = (id: string) => inForce.some((d) => d.deviation_id === id);
-  const settled = (r: RuleSummary) =>
-    r.status === 'not_met' && r.accepted === r.not_met && r.not_checked === 0 && (counted[r.rule_id] ?? []).every(holds);
+  // One that was partly measured stays where its places are counted, and names the missing part there.
+  const alone = held.filter((r) => !isPartly(r));
+  const rest = report.rules.filter((r) => !alone.includes(r));
   const groups: [string, RuleSummary[]][] = [
-    ['Not met', report.rules.filter((r) => r.status === 'not_met' && !settled(r))],
-    ['Only partly checked', report.rules.filter(isPartly)],
-    ['Not checked', report.rules.filter((r) => r.status === 'not_checked' && !isPartly(r))],
-    ['Not met, but accepted', report.rules.filter(settled)],
-    ['Met', report.rules.filter((r) => r.status === 'met')],
+    [HELD, alone],
+    ['Not met', rest.filter((r) => r.status === 'not_met' && !settled(r))],
+    ['Only partly checked', rest.filter(isPartly)],
+    ['Not checked', rest.filter((r) => r.status === 'not_checked' && !isPartly(r))],
+    ['Not met, but accepted', rest.filter(settled)],
+    ['Met', rest.filter((r) => r.status === 'met')],
   ];
   const waiting = deviations.filter((d) => d.state === 'proposed');
-  const { places, open_places: open, missing, parts } = report as Full<BuildRulesReport>;
+  const { places, open_places: open, parts } = report as Full<BuildRulesReport>;
   /** The first part is the one that the place is about. People know it by its role, such as front door. */
   const about = (place: OpenPlace) => {
     const name = place.parts?.[0];
-    return name && ([...parts, ...missing].find((each) => each.name === name)?.role ?? name);
+    return name && ([...parts, ...absent].find((each) => each.name === name)?.role ?? name);
   };
   const planned = places ? places.measured.length + openIn(places) : 0;
   const lost = [...new Set([...report.unreadable, ...unreadable])];
   return (
     <>
+      {absent.length > 0 && (
+        <section aria-label="Parts that were not built" className="build-more">
+          <h5>Parts that were not built ({absent.length})</h5>
+          <ul className="findings">
+            {absent.map((part) => (
+              <li key={part.name}>
+                <span>
+                  <Mark kind="error">{`${part.title} is missing.`}</Mark> {part.reason?.replace(/\.?$/, '.') ?? 'The build gives no reason.'}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {held.length > 0 && (
+            <p>
+              {held.length} {held.length === 1 ? 'rule' : 'rules'} could not be checked, or not fully, because of this. No such rule counts as met.
+            </p>
+          )}
+        </section>
+      )}
       {places && openIn(places) > 0 && (
         <p className="warn">
           Not all places were measured: {openIn(places)} of {planned} {openIn(places) === 1 ? 'is' : 'are'} open.
         </p>
       )}
-      {!places && <p className="hint">This report does not say how many places were measured{!missing.length && ', or whether a planned part was not built'}.</p>}
+      {!places && <p className="hint">This report does not say how many places were measured{!absent.length && ', or whether a planned part was not built'}.</p>}
       <p>
         {groups.filter(([, some]) => some.length).map(([name, some]) => `${name}: ${some.length}`).join('. ')}. A rule that is not met does not stop
         anything. You decide what to do about it.
       </p>
       {error && <p className="form-error" role="alert">{error}</p>}
-      {missing.length > 0 && (
-        <section aria-label="Parts that were not built" className="build-more">
-          <h5>Parts that were not built ({missing.length})</h5>
-          <ul className="findings">
-            {missing.map((part) => (
-              <li key={part.name}>
-                <span>
-                  <b>{whereOf({ parts: [part.role] })}.</b> {part.reason.replace(/\.?$/, '.')}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
       {open.length > 0 && (
         <section aria-label="Places still to measure" className="build-more">
           <details>
@@ -244,7 +279,8 @@ function Report({ job, projectId, shapes, compare }: { job: JobData; projectId: 
                   <RuleLine
                     key={rule.rule_id}
                     {...{ job, rule, projectId, shapes, compare, deviations }}
-                    first={group === 0}
+                    first={group === 1}
+                    held={held.includes(rule) ? heldBack(rule) : []}
                     marks={MARKS + report.rules.indexOf(rule) * 10_000}
                     reload={load}
                   />
@@ -267,10 +303,12 @@ type LineProps = {
   deviations: Deviation[];
   /** Open from the start. */
   first: boolean;
+  /** The missing parts that keep it from being checked. */
+  held: LostPart[];
   marks: number;
   reload: () => Promise<void>;
 };
-function RuleLine({ job, rule, projectId, shapes, compare, deviations, first, marks, reload }: LineProps) {
+function RuleLine({ job, rule, projectId, shapes, compare, deviations, first, held, marks, reload }: LineProps) {
   const [open, setOpen] = useState(first);
   const [found, setFound] = useState<{ findings: NumberedFinding[]; more: number } | null>(null);
   const [error, setError] = useState('');
@@ -300,7 +338,8 @@ function RuleLine({ job, rule, projectId, shapes, compare, deviations, first, ma
             {rule.limits_basis === 'proposed' && ', limits only proposed'}
           </span>
           {places && places.measured.length + openIn(places) > 0 && <span className="why">{placesInWords(places)}.</span>}
-          {!open && reasons.length > 0 && <span className="why">{headOf(rule)}. {reasons.map(reasonOf).join(' ')}</span>}
+          {held.length > 0 && <span className="why">{becauseOf(held, isPartly(rule))}.{rule.status === 'met' && ' What was built meets it.'}</span>}
+          {!open && (!held.length || isPartly(rule)) && reasons.length > 0 && <span className="why">{headOf(rule)}. {reasons.map(reasonOf).join(' ')}</span>}
         </summary>
         {error && (
           <p className="form-error" role="alert">

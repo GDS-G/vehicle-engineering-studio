@@ -288,7 +288,7 @@ dt, dd { overflow-wrap: anywhere; }
 .counts { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
 .counts .mark + .mark, .counts .warning { margin-left: 10px; }
 .severity { white-space: nowrap; }
-.severity .mark { margin-right: 7px; }
+.severity .mark, .rule-report .mark { margin-right: 7px; }
 .new { margin-left: 8px; padding: 0 6px; border: 1px solid currentColor; border-radius: 3px; color: var(--select); font-size: 12px; }
 .more { margin: 8px 10px; }
 .dock .form-error { padding: 4px 10px; }
