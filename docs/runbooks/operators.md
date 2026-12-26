@@ -157,7 +157,8 @@ wrong with the chosen operation. `list_jobs` leaves out the reports, and `list_c
 parameter schemas until `job_type` asks for one. `get_job` gives the failed and unmeasured checks of a
 vehicle build and counts the rest; `whole=true` gives everything. `compare_builds` and
 `compare_revisions` say what differs. They change nothing. A rule that neither build meets always stands
-in `rules_still_not_met`, with `worse`, `better`, `same` or, for two versions of the rule, `not_comparable`.
+in `rules_still_not_met`, with `worse`, `better`, `mixed` or `same`. `not_comparable` stands for two versions
+of the rule, and if a place was not looked at again; `why` says which. A lost part never reads as better.
 `check_vehicle` says each thing once and has no `left_out`. An empty list is the text `[]`.
 
 `propose_build_rule` refuses a kind of part that no public rule names, and `add_concern` a part that the

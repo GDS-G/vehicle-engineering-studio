@@ -291,8 +291,9 @@ def bad(value, unit="mm", limit=1.1):
         ([bad(2.0)], [bad(2.5)], "worse"),
         ([bad(2.0)], [bad(1.5)], "better"),
         ([bad(2.0), bad(2.0)], [bad(2.0)], "better"),
-        ([bad(2.0)], [bad(1.5), bad(1.2)], "worse"),  # One more place.
-        ([bad(2.0), bad(9.0, "degrees")], [bad(3.0), bad(5.0, "degrees")], "worse"),
+        ([bad(2.0)], [bad(1.5), bad(1.2)], "mixed"),  # One more place.
+        ([bad(0.5, limit=0.4)] * 20, [bad(0.5001, limit=0.4)], "mixed"),
+        ([bad(2.0), bad(9.0, "degrees")], [bad(3.0), bad(5.0, "degrees")], "mixed"),
         ([{"status": "not_met", "reason": "a"}], [{"status": "not_met", "reason": "b"}], "same"),
     ],
 )
@@ -327,3 +328,33 @@ def test_a_check_that_fails_in_another_way_is_counted_in_the_note(car):
     found = compare.builds(car.jobs, first, second)
     assert found.checks_still_open == [] and len(found.checks) == 1
     assert "failed both times, but not alike, are under checks: 1." in found.note
+
+
+def unseen(reason="It was planned but is not in the build", **where):
+    return {"status": "not_checked", "reason": reason} | where
+
+
+@pytest.mark.parametrize(
+    "before, after, trend, why",
+    [
+        # The part with the worst place is lost: no progress.
+        (
+            [bad(3.0) | {"parts": ["body"]}, bad(2.0)],
+            [unseen(parts=["body"]), bad(2.0)],
+            "not_comparable",
+            "body",
+        ),
+        ([bad(2.0)] * 2, [bad(2.0), unseen("Unread", place="seam")], "not_comparable", "seam"),
+        ([bad(2.0)], [bad(2.0), unseen("7 more like this")], "not_comparable", "7 more like this"),
+        ([bad(2.0)], [bad(3.0), unseen(parts=["body"])], "worse", "body"),
+        # What nobody could see before either stands against nothing.
+        ([bad(2.0), unseen(parts=["a"])], [bad(1.5), unseen(parts=["a"])], "better", None),
+        ([bad(2.0), unseen("7 more")], [bad(1.5), unseen("9 more")], "better", None),
+    ],
+)
+def test_a_place_that_was_not_looked_at_again_is_no_progress(car, before, after, trend, why):
+    first, second = car.build("fail", []), car.build("fail", [])
+    car.rules(first, rule("S4", *before))
+    car.rules(second, rule("S4", *after), second=1)
+    (found,) = compare.builds(car.jobs, first, second).rules_still_not_met
+    assert (found.trend, found.why) == (trend, why and f"Not looked at this time: {why}")

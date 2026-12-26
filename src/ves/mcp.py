@@ -370,7 +370,8 @@ def create_server(root: Path | None = None) -> FastMCP:
         Gives the changed sizes and outlines, parts lost or gained, each check and rule that
         differs, and those that are open as before. A null before or after means there was none, so
         a check with a null after was not made again. That is no improvement. rules_still_not_met
-        has every rule that neither build meets, with worse, better or same.
+        has every rule that neither build meets, with worse, better, mixed or same, or
+        not_comparable and why.
         """
         return compare.builds(jobs, UUID(before_job_id), UUID(after_job_id))
 

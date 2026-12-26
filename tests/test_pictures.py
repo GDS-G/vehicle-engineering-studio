@@ -121,9 +121,12 @@ def mark_in(picture):
     return (columns.min(), rows.min(), columns.max(), rows.max()) if len(rows) else None
 
 
-def line(view, points, closed=False):
+def line(view, points, closed=False, use="panel"):
     """What a picture needs of an Outline."""
-    return SimpleNamespace(slug="gate", view=view, points=points, closed=closed)
+    corners = list(range(len(points)))
+    return SimpleNamespace(
+        slug="gate", view=view, points=points, closed=closed, corners=corners, use=use
+    )
 
 
 def test_the_words_never_cover_the_car():
@@ -155,6 +158,15 @@ def test_the_place_of_a_concern_is_marked():
     words, (left, top, right, low) = drawn("rear", outline=half)
     assert "gate is marked" in words and low - top > 100
     assert abs(left + right - pictures.WIDTH) < 30  # The door makes the car wider on one side.
+    # So does a closed line of the rear view, but an opening is drawn whole.
+    door = [(200.0, 900.0), (600.0, 900.0), (600.0, 400.0), (200.0, 400.0)]
+    for use, twins in (("panel", 2), ("opening", 1)):
+        mark = pictures.mark_of(None, line("rear", door, True, use), "rear")
+        assert len(mark.lines) == twins and mark.lines[0][0] == mark.lines[0][-1]
+    # Without corners the mark is the smooth line that the build has, not straight strokes.
+    smooth = line("side", [(0.0, 300.0), (500.0, 600.0), (900.0, 300.0)])
+    smooth.corners = []
+    assert len(pictures.mark_of(None, smooth, "left").lines[0]) > 10
     words, spot = drawn("left", outline=half)
     assert "in the view rear" in words and spot is None
     words, spot = drawn("top", outline=line("plan", [(1000.0, 0.0), (1000.0, 500.0)]))

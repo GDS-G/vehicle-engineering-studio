@@ -15,6 +15,8 @@ import textwrap
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from ves.outline import curve
+
 VIEWS = ("left", "front", "rear", "top", "three_quarter")
 WIDTH, HEIGHT, MARGIN = 1200, 800, 60
 TOP = 160  # For the words, so that they never cover the car. The scale stays the same with them.
@@ -117,9 +119,9 @@ def mark_of(box, outline, view: str) -> Mark:
         "side": lambda a, b: (a, 0.0, b),
         "plan": lambda a, b: (a, b, 0.0),
     }.get(outline.view, lambda a, b: (0.0, a, b))
-    points = [*outline.points, *outline.points[: 1 if outline.closed else 0]]
-    lines = [[place(a, b) for a, b in points]]
-    if outline.view != "side" and not outline.closed:  # Only the left half is drawn.
+    line = curve(outline.points, outline.closed, outline.corners)  # As the build has it.
+    lines = [[place(a, b) for a, b in line]]
+    if outline.view != "side" and outline.use != "opening":  # Only the left half is drawn.
         lines.append([(x, -y, z) for x, y, z in lines[0]])
     return Mark(f"Its line {outline.slug} is marked in orange.", lines=lines)
 

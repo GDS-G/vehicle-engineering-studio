@@ -15,6 +15,7 @@ from ves.jobs import JobService
 from ves.service import DomainError, ProjectService
 
 LONG = 300  # Characters of a value that is still shown.
+MOST_NAMED = 5  # Places that a sentence names.
 UNSEEN = ("not_measured", "not_checked")
 # Where a check found its worst place. That moves with the design, so it is no part of the name.
 PLACE = r"(?<= at) (?:\S+@|[xyz] = )?-?[\d.]+(?:, -?[\d.]+)*$"
@@ -31,11 +32,13 @@ class Change(Contract):
 class StillNotMet(Contract):
     """A rule that neither build meets. The trend goes by its number of places and by the worst one.
 
-    not_comparable means that the two checks used different versions of the rule.
+    mixed means that one of the two got better and the other worse. not_comparable says in why what
+    stands against it: another version of the rule, or a place that was not looked at this time.
     """
 
     what: str
-    trend: Literal["worse", "better", "same", "not_comparable"]
+    trend: Literal["worse", "better", "mixed", "same", "not_comparable"]
+    why: str | None = None
     before: str
     after: str
 
@@ -278,10 +281,12 @@ def _still_not_met(old: dict[str, RuleResult], new: dict[str, RuleResult]) -> li
     for rule_id in [i for i in new if i in old]:
         a, b = old[rule_id], new[rule_id]
         if a.status == b.status == "not_met":
+            trend, why = _trend(a, b)
             found.append(
                 StillNotMet(
                     what=f"{rule_id}: {b.text}",
-                    trend=_trend(a, b),
+                    trend=trend,
+                    why=why,
                     before=_worst(a),
                     after=_worst(b),
                 )
@@ -290,15 +295,34 @@ def _still_not_met(old: dict[str, RuleResult], new: dict[str, RuleResult]) -> li
     return found
 
 
-def _trend(old: RuleResult, new: RuleResult) -> str:
+def _trend(old: RuleResult, new: RuleResult) -> tuple[str, str | None]:
     if old.version != new.version:
-        return "not_comparable"
+        return "not_comparable", "The two checks used different versions of the rule"
     was, now = _faults(old), _faults(new)
     # As exact as the numbers that are shown. What is not there any more has no fault.
     pairs = [(was.get(k, 0.0), now.get(k, 0.0)) for k in {**was, **now}]
-    if any(b > a for a, b in pairs):
-        return "worse"
-    return "better" if any(b < a for a, b in pairs) else "same"
+    worse, better = any(b > a for a, b in pairs), any(b < a for a, b in pairs)
+    seen = _unseen(old)
+    if blind := [name for key, name in _unseen(new).items() if key not in seen]:
+        # A fault that nobody could look for again is not gone.
+        why = f"Not looked at this time: {'; '.join(blind[:MOST_NAMED])}"
+        if (more := len(blind) - MOST_NAMED) > 0:
+            why += f"; {more} more"
+        return "worse" if worse else "not_comparable", why
+    if worse and better:
+        return "mixed", None
+    return "worse" if worse else "better" if better else "same", None
+
+
+def _unseen(result: RuleResult) -> dict[tuple, str]:
+    """What was not checked, by its place and parts. Without both, the reason stands for it."""
+    found = {}
+    for f in result.findings:
+        if f.status == "not_checked":
+            names = [n for n in (f.place, " and ".join(f.parts)) if n]
+            key = (f.place, *sorted(f.parts)) if names else (re.sub(r"\d+", "", f.reason),)
+            found.setdefault(key, ", ".join(names) or f.reason)
+    return found
 
 
 def _faults(result: RuleResult) -> dict[str, float]:
