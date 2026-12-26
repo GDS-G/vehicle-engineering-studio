@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "Cures for the review findings D321-1 to D321-4: every own rule without effect is named openly, a rule in plain words says that nothing measures it, and a list of rules that cannot be read is said. A window test that failed once in the CI clicked 'Back up all projects' instead of 'All projects' when a creation was slow; it now asks for the exact name and delays the creation on purpose.",
+  "design_refs": [
+    "Review D321-1 to D321-4 of PR 321"
+  ],
+  "tests": [
+    {
+      "command": "npx playwright test on Linux",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "118 passed on base 6004efb"
+    },
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "78 passed"
+    }
+  ],
+  "risks": [
+    "The rules that only a check can look at are recognised by the sentence of the generator, because it sends no code. Another sentence would put them into the list with other reasons."
+  ],
+  "next_action": "CI on Linux and Windows and the independent review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "e9b5d075-52f4-4ba8-bc71-8991b264a527",
+  "timestamp_utc": "2026-12-26T05:49:38.597195+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "b151834b3949f5ce9f1c46cbbef4fe4a85f931fa",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
