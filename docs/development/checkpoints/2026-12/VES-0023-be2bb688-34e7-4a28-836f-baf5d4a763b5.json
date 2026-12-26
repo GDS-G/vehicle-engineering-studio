@@ -1,0 +1,77 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 290 (a43cebf), 292 (90e773f) and 293 (ac46dd0) pass and are merged. PR 287 at 116a9f1 passes: K287-1, K287-2 and K287-3 closed. PR 296 at ad6a472 passes once CI is green: T296-1 closed. PR 294 at 61e30ef needs a change: U294-4, medium; U294-1 and U294-2 closed. The reviewer first named 114 whole-car tests for 287; that run had 107, because main has no PR 288 yet. The tests of 288 followed in a second run."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr287-review.md",
+    "docs/reviews/VES-0023-pr290-review.md",
+    "docs/reviews/VES-0023-pr292-review.md",
+    "docs/reviews/VES-0023-pr293-review.md",
+    "docs/reviews/VES-0023-pr294-review.md",
+    "docs/reviews/VES-0023-pr296-review.md"
+  ],
+  "tests": [
+    {
+      "command": "Reviewer probe at 116a9f1: 1,145 random edge pairs, none goes from not met or unread to met",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/cad/test_cad_fit.py at 116a9f1: 179 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest of six generator files, main with 287 and 290: 107 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest of three generator files, 287, 288 and 290 merged: 36 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/buildrules at a43cebf: 279 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe at ad6a472: nicks across flat and curved sheets are not met",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe at 469e295: app killed 13 times during a restore, no projects lost",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe at 61e30ef: a second restore after one that could not be undone keeps the way back",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "Windows was not tried by hand.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the next pull requests",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "be2bb688-34e7-4a28-836f-baf5d4a763b5",
+  "timestamp_utc": "2026-12-25T23:29:26.466442+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "64419492b86b7746c0ae06128dd7e8d4d013133f",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
