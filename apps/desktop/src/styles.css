@@ -288,7 +288,7 @@ dt, dd { overflow-wrap: anywhere; }
 .counts { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
 .counts .mark + .mark, .counts .warning { margin-left: 10px; }
 .severity { white-space: nowrap; }
-.severity .mark { margin-right: 7px; }
+.severity .mark, .rule-report .mark { margin-right: 7px; }
 .new { margin-left: 8px; padding: 0 6px; border: 1px solid currentColor; border-radius: 3px; color: var(--select); font-size: 12px; }
 .more { margin: 8px 10px; }
 .dock .form-error { padding: 4px 10px; }
@@ -309,6 +309,8 @@ dt, dd { overflow-wrap: anywhere; }
 .build ul { padding: 0; list-style: none; }
 .build section { display: grid; gap: 8px; }
 .build .build-more { gap: 2px; }
+.build .columns { columns: 340px; }
+.build .columns li { break-inside: avoid; }
 .build-start, .build-head, .build-files { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
 .build h3 { font-size: 13px; }
 .build select { height: 28px; padding: 2px 6px; border: 1px solid #a9b3b5; border-radius: 3px; background: #fff; }

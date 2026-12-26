@@ -821,9 +821,10 @@ def test_the_schema_says_which_time_limit_applies(bench):
     said = JobRequest.model_json_schema()["properties"]["timeout_s"]
     assert "default" not in said and (said["minimum"], said["maximum"]) == (1, 3600)
     assert "timeout_s" not in JobRequest.model_json_schema()["required"]
-    long = {name for name, kind in JOB_TYPES.items() if kind.timeout_s != 120}
-    assert {JOB_TYPES[name].timeout_s for name in long} == {1800}
-    assert f"1800 for {' and '.join(sorted(long, reverse=True))} and 120" in said["description"]
+    long = {name: kind.timeout_s for name, kind in JOB_TYPES.items() if kind.timeout_s != 120}
+    assert long == {"vehicle-build": 3600, "build-rules-check": 1800}
+    named = ", ".join(f"{long[name]} for {name}" for name in ("vehicle-build", "build-rules-check"))
+    assert f"{named} and 120 for the others" in said["description"]
     # An old stored request holds the 120, so a retry that leaves it out is still the same one.
     first = bench.submit("same", limits={"timeout_s": 120})
     assert bench.submit("same").job_id == first.job_id

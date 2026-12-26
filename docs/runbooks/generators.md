@@ -168,8 +168,10 @@ Where the stated sizes, the side outline and the sections disagree, the report l
 both values and says which one is used: the side outline for heights, a drawn section for the width.
 The built body is compared with the outlines as used. Where a section and the side outline disagree
 about the height, the concern names the station of the section. If the side outline is more than
-10 mm higher there, the side can have a shallow hollow beside the section, and the concern says so:
-on an invented van with 64 mm between both lines, rule S10 found it 14 mm deep in the built body.
+10 mm higher there, the side can be hollow beside the section. The concern measures the planned
+side under straight lines of up to 400 mm along the car, within 400 mm of the section, and says how
+deep it lies and where, if that is more than 3 mm: 29 mm on an invented hatchback whose hood section
+was moved back by 250 mm and so lies 45 mm under the side view.
 Where a section fits side and top view within 10 mm at some other station, the conflict names that
 station. A section that fits nowhere is a contradiction between the drawings, and no other place is
 proposed for it.
@@ -418,6 +420,16 @@ assumptions that shape something visible: the floor tunnel, the rails of a ladde
 seen from the front, and the rounding of nose and tail. Uneven panel gaps, edges that are not flush,
 parts that should touch and do not, thin sheet, and a panel drawn twice are listed too.
 
+Where the builder itself is the cause, check and concern say the same: "This is a known limit of the
+builder, not a fault of the design". Such a concern has the kind `unclear`. It is low only where
+something could not be read: a gap that is right wherever it was read but unread at a few places
+(`panel_gap_unread`). What was measured and lies outside its limit is high, whoever is the cause: a
+sheet that is not 1 mm everywhere (`builder_limit`), because its inner side is the skin moved one
+way for the whole panel. The check still fails or stays `not_measured`; no tolerance is widened.
+
+A sentence gives a measured value with one digit, and with up to three where one digit would land
+on the limit: 1861.04 mm against a limit of 1861 reads "1861.04", never "1861".
+
 A section with the basis `proposed` was not traced. The body is compared with it under `compared`,
 and a difference is never a failed check.
 
@@ -429,7 +441,7 @@ and the outlines of a project.
 | Function | What it does |
 | --- | --- |
 | `project_blueprint(spec, outlines, slug)` | Makes the blueprint. Its purpose is always `preliminary_test` |
-| `quick_check(blueprint, plan=False)` | Says what is missing, assumed, contradictory or left out. With `plan=True` it lists every assumption |
+| `quick_check(blueprint, plan=False)` | Says what is missing, assumed, contradictory or left out. With `plan=True` it lists every assumption. It plans and does not build: an assumption says that the CAD kernel checks the body only in the build |
 | `unsuitable_folder(purpose, folder)` | The reason why results must not go into a folder, or nothing |
 | `build_vehicle(blueprint, output, timeout_s, progress)` | Builds and measures the parts, then writes the files |
 | `summary(report)` | A short form of the report for the studio, at most 200 KB |
@@ -473,16 +485,24 @@ says where the rules have to look. Each place comes from a line that the generat
 | `trunk-opening` | B6 | The opening cut for the trunk, down to where it was cut |
 | `door-pillar-left`, `-right` | B7 | The skin between the openings of the front and rear door |
 | `roof-front-edge` | B5 | The upper edge of the windshield opening, laid on the planned skin |
+| `arch-<wheel>` | S10 | The round cut for each wheel in the body: centre, radius and from where to where across the car |
 
 Corners of a seam are those that the drawing has, and where a wheel arch cuts the panel. A bend to the
 inside is counted where the line turns inward by at least 10 degrees within 300 mm along it; the length
 of the whole curve does not decide. A long shallow curve, such as the rear edge of a hood below a curved
 windshield, is no bend, and the check counts the same way. A kink that
 only comes from the straight pieces of a curve is a fault, and S2 reports it. Where the generator has no exact
-line, or had to assume it, the place is missing, and `details.places_left_out` in `report.json` gives
-the reason. If one seam or one pillar is missing, all of its kind are, so that no rule is met for a car
-of which a part was not looked at. A seam whose skin partly leans too far is stated, and the check
-answers that it could not look there. Slope and ledge at the windshield (B3, B4) have no place yet, because the body has neither.
+line, or had to assume it, the place stands in `left_out` with its kind, its parts and the reason in
+plain words; `details.places_left_out` in `report.json` has the same. The rule check then says of
+that place that nobody looked there, and still reads the other places of its kind. If measuring
+fails as a whole, every seam stands in `left_out` with the message of the failure. A panel that is
+welded to the body has no gap and therefore no place. A seam whose skin partly leans too far is
+stated, and the check answers that it could not look there. Slope and ledge at the windshield (B3,
+B4) are always in `left_out`, because the body has neither yet.
+
+`missing` names every planned part that is not in the build, with its role and the reason: a part
+whose build failed, a frame or body that could not be planned, and a panel line from which no part
+could be made, such as one drawn in the rear view. No rule that needs such a part can be met.
 
 `not_modelled` in the report lists what the generator does not make yet, with the parts that this
 build leaves loose for that reason: the frame without mounts, and the tyres without hubs. `waits_for`

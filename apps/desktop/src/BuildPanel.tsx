@@ -3,10 +3,10 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNod
 import { api, type ApiError, type Full, type JobData } from './api';
 import type { AddedConcern, Outline, OutlineDrawing } from './contracts.gen';
 import { cutOut, frameOf, framePixels, type Drawing, type FixedView, type Frame } from './drawing';
-import { Mark } from './Jobs';
+import { Mark, stoppedAt } from './Jobs';
 import { number, when } from './model';
 import type { Shapes } from './exported';
-import { absentFrom, filesOf, progressOf, readConcern, readReport, resultOf, useQuickCheck, verdict, BUILD, type BuildState, type Check, type Concern, type Item, type Lists, type Report, type Result, type RulesUsed } from './useBuild';
+import { absentFrom, asSentence, filesOf, progressOf, readConcern, readReport, resultOf, useQuickCheck, verdict, BUILD, type BuildState, type Check, type Concern, type Item, type Lists, type Report, type Result, type RulesUsed } from './useBuild';
 import { RulesReport } from './RulesReport';
 import type { StudioScene } from './scene';
 import { usePolled } from './usePolled';
@@ -22,7 +22,11 @@ const TITLES: Record<keyof Lists, string> = {
 const VIEW: Record<string, string> = { side: 'Side', plan: 'Plan', front: 'Front', rear: 'Rear', top: 'Top' };
 const active = (job: JobData) => job.status === 'queued' || job.status === 'running';
 
-const reason = (job: JobData) => (job.error?.message ?? 'The service gives no reason').replace(/\.$/, '');
+/** Why a build failed, and what is left of it. A build that its limit stops keeps nothing, not even its finished parts. */
+const failure = (job: JobData) =>
+  job.error?.code === 'timeout'
+    ? `${stoppedAt(job)}. The parts it had finished were not kept, so there is no result.`
+    : `${(job.error?.message ?? 'The service gives no reason').replace(/\.$/, '')}. There is no result.`;
 const ENDED: Partial<Record<JobData['status'], string>> = { succeeded: 'is finished', failed: 'failed', cancelled: 'was cancelled' };
 /** Whether the view can show a build. */
 const hasModel = (job: JobData, report: Report) => job.artifacts.some((a) => a.name === (report.files.glb ?? 'vehicle.glb'));
@@ -85,9 +89,11 @@ export function BuildPanel({ compare, state, build, selectedId, onSelect, unsave
           : build.quickError
             ? `The quick check did not work. ${build.quickError}`
             : quick &&
-              (quick.lists.missing.length || quick.folder
-                ? `Revision ${project.revision} ${quick.buildable === false ? 'cannot be built yet' : 'can be built, but not completely'}.`
-                : 'Nothing missing was found. Some problems show only in a build.')}
+              (quick.buildable === false
+                ? `Revision ${project.revision} cannot be built yet.`
+                : quick.lists.missing.length || quick.lists.left_out.length || quick.folder
+                  ? `Revision ${project.revision} can be built, but its plan is not complete. ${quick.later}`
+                  : `${quick.buildable ? 'The plan is complete.' : 'Nothing missing was found.'} ${quick.later}`)}
       </p>
       {quick?.folder && <p className="warn">{quick.folder}</p>}
       {quick && <Items lists={quick.lists} onField={onField} />}
@@ -122,7 +128,7 @@ export function BuildPanel({ compare, state, build, selectedId, onSelect, unsave
         {job.status === 'cancelled' && <span>Cancelled. There is no result.</span>}
         {job.status === 'failed' && (
           <span>
-            <Mark kind="error">Failed.</Mark> {reason(job)}. There is no result.
+            <Mark kind="error">Failed.</Mark> {failure(job)}
           </span>
         )}
       </div>
@@ -130,7 +136,7 @@ export function BuildPanel({ compare, state, build, selectedId, onSelect, unsave
         <p className="warn">The project is at revision {project.revision}, so this build does not show its latest state.</p>
       )}
       {job.status === 'succeeded' && (
-        <BuildResult state={state} jobs={data ?? []} reload={reload} outlines={project.outlines ?? []} compare={compare} job={job} build={build} selectedId={selectedId} onSelect={onSelect} onField={onField} />
+        <BuildResult key={job.job_id} state={state} jobs={data ?? []} reload={reload} outlines={project.outlines ?? []} compare={compare} job={job} build={build} selectedId={selectedId} onSelect={onSelect} onField={onField} />
       )}
     </section>
   );
@@ -238,7 +244,7 @@ export function NextBuild({ revision, jobs, build, onBuild }: { revision: number
       <>
         <h2>The build failed</h2>
         <p>
-          <Mark kind="error">{`Revision ${revision}.`}</Mark> {reason(job)}. There is no result.
+          <Mark kind="error">{`Revision ${revision}.`}</Mark> {failure(job)}
         </p>
         <button className="primary" onClick={onBuild}>
           Go to Build
@@ -252,7 +258,7 @@ export function NextBuild({ revision, jobs, build, onBuild }: { revision: number
       <h2>{running ? 'The vehicle is being built' : 'Next: build the vehicle'}</h2>
       <p>
         {running
-          ? `${progressOf(job)}. This takes several minutes. The finished vehicle appears here.`
+          ? `${progressOf(job)}. This takes several minutes, on a slow computer up to an hour. The finished vehicle appears here.`
           : 'The Build tab says what is still missing, and builds the vehicle body.'}
       </p>
       <button className={running ? undefined : 'primary'} onClick={onBuild}>
@@ -271,6 +277,9 @@ function BuildResult({ state, jobs, reload, outlines, compare, job, build, selec
   const shown = build.opened?.jobId === job.job_id;
   const hasShapes = hasModel(job, report);
   const absent = absentFrom(report);
+  const made = report.parts.filter((p) => p.built).map((p) => p.title);
+  /** Rules that nobody could check, because a part is missing. */
+  const [held, setHeld] = useState<string[]>([]);
   return (
     <>
       <div className="build-head">
@@ -291,10 +300,25 @@ function BuildResult({ state, jobs, reload, outlines, compare, job, build, selec
             {absent.map((part, i) => (
               <li key={i}>
                 <b>{part.title}</b>
-                {part.message ? `: ${part.message}` : ''}
+                {`: ${asSentence(part.message)}`}
               </li>
             ))}
           </ul>
+          <p>{made.length ? `Finished: ${made.join(', ')}.` : 'No part was finished.'}</p>
+          {held.length > 0 ? (
+            <>
+              <p>
+                Because of this, {held.length === 1 ? 'one build rule was' : `${held.length} build rules were`} not checked, or not fully. {held.length === 1 ? 'It does' : 'They do'} not count as met:
+              </p>
+              <ul className="columns" aria-label="Rules that were not checked">
+                {held.map((name) => (
+                  <li key={name}>{name}</li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p>What needs a missing part cannot be checked. Fewer faults here do not mean a better vehicle.</p>
+          )}
         </section>
       )}
       <Items lists={report.lists} shortened={report.shortened} names={['missing', 'left_out']} onField={onField} />
@@ -302,7 +326,7 @@ function BuildResult({ state, jobs, reload, outlines, compare, job, build, selec
       <Concerns concerns={report.concerns} build={shown ? build : null} compare={compare} onField={onField} />
       <Shortened by={report.shortened.concerns} what="quality concerns" />
       <FromAi key={`ai ${job.job_id}`} jobId={job.job_id} build={shown ? build : null} compare={compare} onField={onField} />
-      <RulesReport key={job.job_id} state={state} built={job} jobs={jobs} reload={reload} shapes={shown ? build.opened!.shapes : null} compare={compare} />
+      <RulesReport key={job.job_id} state={state} built={job} build={report} onHeld={setHeld} jobs={jobs} reload={reload} shapes={shown ? build.opened!.shapes : null} compare={compare} />
       {files.length > 0 && (
         <ul className="build-files" aria-label="Files">
           {files.map(({ name, label }) => (

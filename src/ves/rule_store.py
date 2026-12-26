@@ -32,6 +32,7 @@ from ves.contracts import (
     RuleEntry,
     RuleFields,
     RuleProject,
+    RuleStep,
     SettleDeviation,
 )
 from ves.service import (
@@ -46,6 +47,8 @@ from ves.service import (
 RULE, DEVIATION = "rule", "deviation"
 MODELS = {RULE: Rule, DEVIATION: Deviation}
 MOST_PROPOSED = 100  # That wait for a person, before an AI client can add another one.
+WORD = re.compile(r"[a-z]{1,16}")  # What by and way can be. Anything else is damage.
+MOST_STEPS = 20  # Versions of a rule whose origin an answer names.
 MOST_BEFORE_NEW = 4000  # Versions. A book holds 5000.
 
 
@@ -57,6 +60,14 @@ def entry_of(kind: str, name: str, version: int, data: bytes) -> Rule | Deviatio
     return entry
 
 
+def noted(request: str | bytes) -> dict:
+    """The stored request of an entry, or nothing if it is damaged in any way."""
+    try:
+        return dict(json.loads(request))
+    except (ValueError, TypeError, RecursionError):
+        return {}
+
+
 def named_in(data: bytes, request: bytes) -> set[tuple[str, str]]:
     """The entries that a damaged row names in what it holds."""
     found = set()
@@ -65,7 +76,7 @@ def named_in(data: bytes, request: bytes) -> set[tuple[str, str]]:
     with suppress(ValueError):
         found.add((DEVIATION, str(Deviation.model_validate_json(data).deviation_id)))
     with suppress(ValueError, TypeError, AttributeError):
-        asked = json.loads(request)
+        asked = noted(request)
         found.add((RULE, asked.get("rule_id")))
         found.add((DEVIATION, asked.get("deviation_id")))
         found.add((DEVIATION, asked.get("accept", {}).get("deviation_id")))
@@ -74,12 +85,9 @@ def named_in(data: bytes, request: bytes) -> set[tuple[str, str]]:
 
 def same_request(stored: str, request: dict) -> bool:
     """The way in does not count. An entry from before `by` was stored for it says nothing of it."""
-    try:
-        old = dict(json.loads(stored))
-    except (ValueError, TypeError):
-        return False
+    old = noted(stored)
     old.pop("way", None)
-    return canonical({"by": request["by"]} | old) == canonical(request)
+    return bool(old) and canonical({"by": request["by"]} | old) == canonical(request)
 
 
 class RuleStore:
@@ -143,6 +151,7 @@ class RuleStore:
         """Every rule that applies or is proposed, the public ones first."""
         with self.projects._connect() as db:
             kept, times, lost = self._read(db)
+            steps = self._steps(db, kept[RULE])
         found = books.present(Book(rules=kept[RULE]))
         projects = self._projects() if any(rule.vehicle for rule in found) else {}
         return BuildRules(
@@ -152,11 +161,41 @@ class RuleStore:
                     local=rule.local,
                     recorded_at=times.get(rule.rule_id),
                     projects=None if rule.vehicle is None else projects.get(rule.vehicle, []),
+                    history=steps[rule.rule_id][-MOST_STEPS:],
                 )
                 for rule in found
             ],
             unreadable=[name for name in lost if not name.startswith(f"{DEVIATION} ")],
         )
+
+    @staticmethod
+    def _steps(db, rules: list[Rule]) -> dict[str, list[RuleStep]]:
+        """Who made each version. What an entry does not say stays open and is not guessed."""
+        rows = {
+            (name, version): (request, time)
+            for name, version, request, time in db.execute(
+                """SELECT CAST(id AS BLOB),version,CAST(request AS BLOB),CAST(created_at AS BLOB)
+                   FROM build_rules WHERE CAST(kind AS TEXT)='rule'"""
+            )
+        }
+        found = defaultdict(list)
+        for rule in rules:
+            request, time = rows[rule.rule_id.encode(), rule.version]
+            note = noted(request)
+            by, way = (
+                word if isinstance(word := note.get(key), str) and WORD.fullmatch(word) else None
+                for key in ("by", "way")
+            )
+            found[rule.rule_id].append(
+                RuleStep(
+                    version=rule.version,
+                    state=rule.state,
+                    recorded_at=time.decode("utf-8", "replace"),
+                    by=by,
+                    way=way,
+                )
+            )
+        return found
 
     def _projects(self) -> dict[str, list[RuleProject]]:
         """The readable projects by the ID of their present vehicle."""

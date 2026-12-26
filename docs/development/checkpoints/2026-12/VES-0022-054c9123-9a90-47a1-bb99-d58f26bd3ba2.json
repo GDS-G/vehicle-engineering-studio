@@ -1,0 +1,52 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "A union, cut or intersection whose faces only seem to cross is tried again joining within 0.01 mm, if target and tools are free of crossings. It cures four of twelve invented hatchback bodies that were refused as self_intersection.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad/test_cad_operations.py tests/cad/test_cad_jobs.py tests/cad/test_cad_recipes.py (Linux)",
+      "evidence": "299 passed; 18 are new"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Twelve invented hatchback bodies built with claude/generators/parent merged locally",
+      "evidence": "4 refused before now build and list the second try; the 8 others give the same volume and centre as before"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Hollows planted in one of these bodies, through the skin by 0.0001 to 1 mm, beside and at a wheel arch",
+      "evidence": "All refused, for some before the second try by the look at the inputs"
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "uv run pytest (whole suite) and Windows",
+      "evidence": "Left to CI"
+    }
+  ],
+  "risks": [
+    "The second try adds about 165 of 400 seconds on a large body and runs inside the time limit of the part."
+  ],
+  "next_action": "VES_Foundation_Review: review. VES_CAD_Kernel: name the two crossing faces in the error, then rounds at creases, sheets at ribs, redrawn parts.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "054c9123-9a90-47a1-bb99-d58f26bd3ba2",
+  "timestamp_utc": "2026-12-26T03:00:35.303278+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "d75ed14187997c6d137bd2d04936d232d2be419c",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
