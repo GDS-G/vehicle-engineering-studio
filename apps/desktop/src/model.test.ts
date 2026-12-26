@@ -308,6 +308,8 @@ describe('the words for a check', () => {
   it('names a known kind and its limits', () => {
     expect(checkInWords({ kind: 'seam_width', gap_mm: 3, tolerance_mm: 0.5 } as object)).toBe('Width of the gap, gap 3 mm, plus or minus 0.5 mm');
     expect(checkInWords({ kind: 'valid_solid' })).toBe('Each part is one closed solid');
+    const hollow = { kind: 'no_hollow', deepest_mm: 3, over_mm: 400, skin: ['body', 'hood'], inside: ['frame'] };
+    expect(checkInWords(hollow)).toBe('The outer skin has no hollow, at most 3 mm deep, below straight lines of 400 mm, skin body and hood, not looked at frame');
   });
   it('names the parts that a check is about', () => {
     const joint = { kind: 'joint_width', gap_mm: 0, tolerance_mm: 0.5, may_touch: false, between: [['frame'], ['inner-fender', 'engine-bay']] };

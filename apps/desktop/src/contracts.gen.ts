@@ -60,6 +60,7 @@ export interface Contracts {
   Material: Material;
   MaterialSlot: MaterialSlot;
   MissingPart: MissingPart;
+  NoHollow: NoHollow;
   NoSharedVolume: NoSharedVolume;
   NoWayThrough: NoWayThrough;
   NodeRef: NodeRef;
@@ -461,6 +462,7 @@ export interface Rule {
         | SheetThickness
         | NoSharedVolume
         | ValidSolid
+        | NoHollow
       )
     | null;
   check_text?: string | null;
@@ -587,6 +589,26 @@ export interface ValidSolid {
   kind?: "valid_solid";
 }
 /**
+ * How far the outer skin sinks below a straight line that lies on it at both ends.
+ *
+ * A line ends where the skin ends. The crest of a stated ridge is no end of a line. Parts of
+ * `inside` are no outer skin. A role in neither list is `not_checked`, as in `SheetThickness`.
+ */
+export interface NoHollow {
+  deepest_mm: number;
+  /**
+   * @maxItems 64
+   */
+  inside?: string[];
+  kind?: "no_hollow";
+  over_mm?: number;
+  /**
+   * @minItems 1
+   * @maxItems 32
+   */
+  skin: string[];
+}
+/**
  * What a build does about each rule. It judges no build: that is Job.checks of the build.
  *
  * unreadable names rules and deviations of this data folder that could not be used. missing are
@@ -682,6 +704,7 @@ export interface ChangeRule {
         | SheetThickness
         | NoSharedVolume
         | ValidSolid
+        | NoHollow
       )
     | null;
   check_text?: string | null;
@@ -1242,6 +1265,7 @@ export interface ProposeRule {
         | SheetThickness
         | NoSharedVolume
         | ValidSolid
+        | NoHollow
       )
     | null;
   check_text?: string | null;

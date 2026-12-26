@@ -1,0 +1,55 @@
+{
+  "task_id": "VES-0038",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "S10: the round inner wall of a wheel arch is no hollow. Seen from the front and the rear it was reported as one, 8 to 31 mm on an invented van. The build now states each arch (centre, radius, side); only skin within 3 mm of that wall that faces its middle is left out, the report says how many places, and an arch without such a wall is not_checked.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md",
+    "docs/vehicle-build-rules.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/buildrules tests/test_rule_job.py tests/test_rule_store.py tests/test_vehicle_job.py tests/generators/test_measure.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "409 passed on Linux"
+    },
+    {
+      "command": "ruff check, ruff format --check, tools/check_contracts.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "no difference"
+    },
+    {
+      "command": "check_build on three whole invented cars before and after",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "sedan and hatchback unchanged; van with stated arches loses exactly the four not_met places at the arches"
+    }
+  ],
+  "risks": [
+    "A thin strip on which no place fell at all is still missed; the result says how large an area that can be.",
+    "The whole Python suite was not run locally; CI does."
+  ],
+  "next_action": "Independent review by VES_Foundation_Review, then merge by VES_Integration. Next rule: S8.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "018d2a64-d53d-46c4-bce2-ebf93e2b46ad",
+  "timestamp_utc": "2026-12-26T00:13:29.694414+00:00",
+  "branch": "claude/generators/ves-0038-build-rules",
+  "source_sha": "8235c5dbd4a63e7a3422af286ce45bd6db9c1dde",
+  "base_sha": "6b97aa2d597e87db132da9e4eed1c5c92e2ca82e",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/adr/012-build-rules.md",
+    "src/ves/buildrules/check.py",
+    "src/ves/buildrules/hollows.py",
+    "src/ves/buildrules/kernel.py",
+    "src/ves/buildrules/subject.py",
+    "tests/buildrules/test_build_hollows.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

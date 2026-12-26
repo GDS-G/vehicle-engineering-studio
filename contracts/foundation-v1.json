@@ -514,6 +514,59 @@
           "title": "LedgeWidth",
           "type": "object"
         },
+        "NoHollow": {
+          "additionalProperties": false,
+          "description": "How far the outer skin sinks below a straight line that lies on it at both ends.\n\nA line ends where the skin ends. The crest of a stated ridge is no end of a line. Parts of\n`inside` are no outer skin. A role in neither list is `not_checked`, as in `SheetThickness`.",
+          "properties": {
+            "deepest_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Deepest Mm",
+              "type": "number"
+            },
+            "inside": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 64,
+              "title": "Inside",
+              "type": "array"
+            },
+            "kind": {
+              "const": "no_hollow",
+              "default": "no_hollow",
+              "title": "Kind",
+              "type": "string"
+            },
+            "over_mm": {
+              "default": 400,
+              "maximum": 1000,
+              "minimum": 50,
+              "title": "Over Mm",
+              "type": "number"
+            },
+            "skin": {
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "title": "Skin",
+              "type": "array"
+            }
+          },
+          "required": [
+            "deepest_mm",
+            "skin"
+          ],
+          "title": "NoHollow",
+          "type": "object"
+        },
         "NoSharedVolume": {
           "additionalProperties": false,
           "properties": {
@@ -593,6 +646,7 @@
                       "hidden_by": "#/$defs/HiddenBy",
                       "joint_width": "#/$defs/JointWidth",
                       "ledge_width": "#/$defs/LedgeWidth",
+                      "no_hollow": "#/$defs/NoHollow",
                       "no_shared_volume": "#/$defs/NoSharedVolume",
                       "no_way_through": "#/$defs/NoWayThrough",
                       "seam_width": "#/$defs/SeamWidth",
@@ -641,6 +695,9 @@
                     },
                     {
                       "$ref": "#/$defs/ValidSolid"
+                    },
+                    {
+                      "$ref": "#/$defs/NoHollow"
                     }
                   ]
                 },
@@ -1679,6 +1736,59 @@
           "title": "LedgeWidth",
           "type": "object"
         },
+        "NoHollow": {
+          "additionalProperties": false,
+          "description": "How far the outer skin sinks below a straight line that lies on it at both ends.\n\nA line ends where the skin ends. The crest of a stated ridge is no end of a line. Parts of\n`inside` are no outer skin. A role in neither list is `not_checked`, as in `SheetThickness`.",
+          "properties": {
+            "deepest_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Deepest Mm",
+              "type": "number"
+            },
+            "inside": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 64,
+              "title": "Inside",
+              "type": "array"
+            },
+            "kind": {
+              "const": "no_hollow",
+              "default": "no_hollow",
+              "title": "Kind",
+              "type": "string"
+            },
+            "over_mm": {
+              "default": 400,
+              "maximum": 1000,
+              "minimum": 50,
+              "title": "Over Mm",
+              "type": "number"
+            },
+            "skin": {
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "title": "Skin",
+              "type": "array"
+            }
+          },
+          "required": [
+            "deepest_mm",
+            "skin"
+          ],
+          "title": "NoHollow",
+          "type": "object"
+        },
         "NoSharedVolume": {
           "additionalProperties": false,
           "properties": {
@@ -1891,6 +2001,7 @@
                   "hidden_by": "#/$defs/HiddenBy",
                   "joint_width": "#/$defs/JointWidth",
                   "ledge_width": "#/$defs/LedgeWidth",
+                  "no_hollow": "#/$defs/NoHollow",
                   "no_shared_volume": "#/$defs/NoSharedVolume",
                   "no_way_through": "#/$defs/NoWayThrough",
                   "seam_width": "#/$defs/SeamWidth",
@@ -1939,6 +2050,9 @@
                 },
                 {
                   "$ref": "#/$defs/ValidSolid"
+                },
+                {
+                  "$ref": "#/$defs/NoHollow"
                 }
               ]
             },
@@ -7616,6 +7730,59 @@
           "title": "LedgeWidth",
           "type": "object"
         },
+        "NoHollow": {
+          "additionalProperties": false,
+          "description": "How far the outer skin sinks below a straight line that lies on it at both ends.\n\nA line ends where the skin ends. The crest of a stated ridge is no end of a line. Parts of\n`inside` are no outer skin. A role in neither list is `not_checked`, as in `SheetThickness`.",
+          "properties": {
+            "deepest_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Deepest Mm",
+              "type": "number"
+            },
+            "inside": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 64,
+              "title": "Inside",
+              "type": "array"
+            },
+            "kind": {
+              "const": "no_hollow",
+              "default": "no_hollow",
+              "title": "Kind",
+              "type": "string"
+            },
+            "over_mm": {
+              "default": 400,
+              "maximum": 1000,
+              "minimum": 50,
+              "title": "Over Mm",
+              "type": "number"
+            },
+            "skin": {
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "title": "Skin",
+              "type": "array"
+            }
+          },
+          "required": [
+            "deepest_mm",
+            "skin"
+          ],
+          "title": "NoHollow",
+          "type": "object"
+        },
         "NoSharedVolume": {
           "additionalProperties": false,
           "properties": {
@@ -7828,6 +7995,7 @@
                   "hidden_by": "#/$defs/HiddenBy",
                   "joint_width": "#/$defs/JointWidth",
                   "ledge_width": "#/$defs/LedgeWidth",
+                  "no_hollow": "#/$defs/NoHollow",
                   "no_shared_volume": "#/$defs/NoSharedVolume",
                   "no_way_through": "#/$defs/NoWayThrough",
                   "seam_width": "#/$defs/SeamWidth",
@@ -7876,6 +8044,9 @@
                 },
                 {
                   "$ref": "#/$defs/ValidSolid"
+                },
+                {
+                  "$ref": "#/$defs/NoHollow"
                 }
               ]
             },
@@ -8327,6 +8498,59 @@
           "title": "LedgeWidth",
           "type": "object"
         },
+        "NoHollow": {
+          "additionalProperties": false,
+          "description": "How far the outer skin sinks below a straight line that lies on it at both ends.\n\nA line ends where the skin ends. The crest of a stated ridge is no end of a line. Parts of\n`inside` are no outer skin. A role in neither list is `not_checked`, as in `SheetThickness`.",
+          "properties": {
+            "deepest_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Deepest Mm",
+              "type": "number"
+            },
+            "inside": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 64,
+              "title": "Inside",
+              "type": "array"
+            },
+            "kind": {
+              "const": "no_hollow",
+              "default": "no_hollow",
+              "title": "Kind",
+              "type": "string"
+            },
+            "over_mm": {
+              "default": 400,
+              "maximum": 1000,
+              "minimum": 50,
+              "title": "Over Mm",
+              "type": "number"
+            },
+            "skin": {
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "minItems": 1,
+              "title": "Skin",
+              "type": "array"
+            }
+          },
+          "required": [
+            "deepest_mm",
+            "skin"
+          ],
+          "title": "NoHollow",
+          "type": "object"
+        },
         "NoSharedVolume": {
           "additionalProperties": false,
           "properties": {
@@ -8539,6 +8763,7 @@
                   "hidden_by": "#/$defs/HiddenBy",
                   "joint_width": "#/$defs/JointWidth",
                   "ledge_width": "#/$defs/LedgeWidth",
+                  "no_hollow": "#/$defs/NoHollow",
                   "no_shared_volume": "#/$defs/NoSharedVolume",
                   "no_way_through": "#/$defs/NoWayThrough",
                   "seam_width": "#/$defs/SeamWidth",
@@ -8587,6 +8812,9 @@
                 },
                 {
                   "$ref": "#/$defs/ValidSolid"
+                },
+                {
+                  "$ref": "#/$defs/NoHollow"
                 }
               ]
             },

@@ -461,6 +461,7 @@ const CHECKS: Partial<Record<string, string>> = {
   valid_solid: 'Each part is one closed solid',
   joint_width: 'Width of the joint between two parts',
   sheet_thickness: 'Thickness of the sheet metal',
+  no_hollow: 'The outer skin has no hollow',
 };
 /** The numbers of a check that a person can change, with a name and a unit. */
 export const LIMITS: Record<string, [string, string]> = {
@@ -468,6 +469,8 @@ export const LIMITS: Record<string, [string, string]> = {
   flattest_degrees: ['at least', '° steep'],
   widest_mm: ['at most', 'mm wide'],
   dent_mm: ['no dent over', 'mm'],
+  deepest_mm: ['at most', 'mm deep'],
+  over_mm: ['below straight lines of', 'mm'],
   kink_degrees: ['no kink over', '°'],
   margin_mm: ['edge left out', 'mm'],
   spacing_mm: ['one line every', 'mm'],
@@ -478,7 +481,7 @@ export const LIMITS: Record<string, [string, string]> = {
   noise_mm3: ['ignored up to', 'mm³'],
 };
 const UNITS: [ending: string, unit: string][] = [['_mm3', ' mm³'], ['_mm2', ' mm²'], ['_mm', ' mm'], ['_degrees', '°']];
-const NAMES: Partial<Record<string, string>> = { may_touch: 'may touch', covers: 'covered by', sheets: 'sheet metal', thicker: 'must be thicker', no_metal: 'not looked at' };
+const NAMES: Partial<Record<string, string>> = { may_touch: 'may touch', covers: 'covered by', sheets: 'sheet metal', thicker: 'must be thicker', no_metal: 'not looked at', inside: 'not looked at' };
 const spaced = (name: string) => (Object.hasOwn(NAMES, name) && NAMES[name]) || name.replaceAll('_', ' ');
 export const limitsOf = (check: object) =>
   Object.entries(check).filter((entry): entry is [string, number] => Object.hasOwn(LIMITS, entry[0]) && typeof entry[1] === 'number');

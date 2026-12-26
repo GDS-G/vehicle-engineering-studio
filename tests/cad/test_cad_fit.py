@@ -939,6 +939,10 @@ def test_a_crease_along_the_gap_is_no_step(inside, bend, radius, on):
     """The skin was carried on over the gap from beyond the crease: up to 4.4 mm out of flush."""
     for low in (0, 0.8):
         read = pair_with_a_crease_along_the_gap(inside, bend, radius, on, low)
+        if inside <= 2:
+            # So narrow a strip can as well be a flaw of the edge.
+            assert {one["fault"] for one in read if abs(one["at_mm"][0]) < 75} == {"no_skin"}
+            continue
         assert len(read) > 50 and not any(one["fault"] for one in read)
         for one in read:
             assert one["flush_mm"] == pytest.approx(low, abs=0.02)
@@ -1207,17 +1211,28 @@ def test_a_flat_hollow_is_as_deep_as_its_bottom(bottom):
     assert [dent["kind"] for dent in read_all(plate, door)["dents"]] == ["dent"]
 
 
+@pytest.mark.parametrize("piece, within", [(20, 14), (70, 10), (95, 8)])
+def test_how_much_a_bend_turns_within_300_mm_is_told(piece, within):
+    """Seven kinks of 2 degrees are one bend, however gentle. The rear edge of a hood is no bend."""
+    line = pieces((-4 * piece, 0), [-7 + 2 * k for k in range(8)], piece)
+    ends = [(-460, line[0][1]), *line, (460, line[-1][1])]
+    (bend,) = [d for d in read_all(*plate_with_upper_line(ends))["dents"] if d["value"] > 0.01]
+    assert bend["kind"] == "inward_bend"
+    assert bend["turn_degrees"] == pytest.approx(14, abs=0.1)
+    assert bend["turn_within_300_degrees"] == pytest.approx(within, abs=0.5)
+
+
 def test_a_stated_bend_beside_long_straight_sides_is_no_dent():
     bend = [(-200, 60), (-20, 60), (0, 40), (0, 0), (200, 0)]
     line = line_of(*plate_with_upper_line(bend), corners=7, inward_bends=1, step_mm=20)
     assert "dent" not in kinds(line)
 
 
-def read_all(first, second, step=10):
+def read_all(first, second, step=10, depth=5):
     from ves.cad.fit_kernel import _read_line
 
     anywhere = {"minimum_mm": (-1e3,) * 3, "maximum_mm": (1e3,) * 3, "expected_count": 1}
-    line = SeamLine(faces_b=anywhere, depth_mm=5, step_mm=step)
+    line = SeamLine(faces_b=anywhere, depth_mm=depth, step_mm=step)
     skin = [max(second.faces(), key=lambda f: (f.normal_at().Z > 0.8, f.center().Z))]
     none = {"overlap_mm3": 0, "overlap_bounds": None}
     return _read_line(skin, [first], [second], line, none)
@@ -1268,6 +1283,23 @@ def test_slope_across_a_seam_is_the_angle_between_both_skins(turn):
     assert sides["upper"] == pytest.approx([-turn] * len(sides["upper"]), abs=0.01)
     assert sides["lower"] == pytest.approx([turn] * len(sides["lower"]), abs=0.01)
     assert sides["ends"] == pytest.approx([0] * len(sides["ends"]), abs=0.01)
+
+
+def test_the_middle_of_the_gap_and_the_ways_there_can_be_read():
+    from build123d import Vector
+
+    body, door = door_pair(rounds=2)
+    places = [p for p in read_all(body, door)["places"] if p["fault"] is None]
+    assert len(places) > 50
+    for place in places[::10]:
+        middle, up, out = (Vector(*place[key]) for key in ("middle_mm", "up", "out"))
+        assert body.distance_to(middle) == pytest.approx(1.5, abs=0.05)
+        assert door.distance_to(middle) == pytest.approx(1.5, abs=0.05)
+        assert abs(up.dot(out)) < 1e-6 and up.length == pytest.approx(1) and up.Z > 0.9
+        assert (middle - Vector(*place["at_mm"])).dot(out) > 3  # the round and half the gap
+        assert body.distance_to(middle + out) < body.distance_to(middle)
+    blind = [p for p in read_all(body, door, depth=1)["places"] if p["fault"] == "in_round"]
+    assert blind and all(p["middle_mm"] is None and p["up"] and p["out"] for p in blind)
 
 
 def test_everything_along_a_line_can_be_read():
@@ -1540,3 +1572,109 @@ def test_a_face_that_ends_in_a_point_at_the_line_is_read(low):
     assert {place["fault"] for place in beside} == {None}  # the first few were no_skin
     assert all(place["flush_mm"] == pytest.approx(-low, abs=0.02) for place in beside)
     assert all(abs(place["slope_degrees"]) < 0.2 for place in beside)
+
+
+def beside_a_flat_door(wide, drop, sheet=0.0, depth=0.4):
+    """The middle of a door's edge, 3 mm from a body whose skin sinks by drop over its last mm."""
+    from build123d import Box, Plane, Polyline, Pos, extrude, make_face
+
+    from ves.cad import fit_kernel
+
+    thick = sheet or 20
+    under = [(203, -thick), (3 + wide, -thick), (3, -drop - thick)] if sheet else [(203, -thick)]
+    under = under if sheet else [*under, (3, -thick)]
+    skin = make_face(Polyline((3, -drop), (3 + wide, 0), (203, 0), *under, close=True))
+    body = extrude(Plane.XZ * skin, 150, both=True).solid()
+    door = (Pos(-100, 0, -thick / 2) * Box(200, 300, thick)).solid()
+    faces = [face for face in door.faces() if face.normal_at().Z > 0.9]
+    everything = {"minimum_mm": (-1e3,) * 3, "maximum_mm": (1e3,) * 3, "expected_count": 1}
+    limits = {"gap_mm": 3, "gap_tolerance_mm": 0.5, "flush_tolerance_mm": 0.5}
+    rule = SeamLine(faces_b=everything, depth_mm=depth, **limits)
+    none = {"overlap_mm3": 0, "overlap_bounds": None}
+    places = fit_kernel._read_line(faces, [body], [door], rule, none)["places"]
+    near = [one for one in places if abs(one["at_mm"][0]) < 0.01 and abs(one["at_mm"][1]) < 20]
+    return near[len(near) // 2]
+
+
+@pytest.mark.parametrize("wide, drop", [(8, 2.5), (8, 1), (4, 1.5), (20, 2.5)])
+@pytest.mark.parametrize("sheet, depth", [(0, 0.4), (0, 2), (1, 0.4)])
+def test_a_skin_that_sinks_before_the_gap_is_not_its_wall(wide, drop, sheet, depth):
+    """The line at a small depth meets that skin first; the edge of the part lies before it."""
+    place = beside_a_flat_door(wide, drop, sheet, depth)
+    assert place["fault"] is None
+    assert place["gap_mm"] == pytest.approx(3, abs=0.01)
+    assert place["flush_mm"] < -0.5
+    assert place["slope_degrees"] == pytest.approx(math.degrees(math.atan(drop / wide)), abs=0.1)
+
+
+@pytest.mark.parametrize(
+    "wide, drop, depth, fault",
+    [(1, 1, 0.4, None), (1, 0.4, 2, None), (1, 0.5, 0.4, "no_skin"), (2, 1.5, 5, "no_skin")],
+)
+def test_a_narrow_slope_at_the_edge_of_the_neighbour_is_never_its_skin(wide, drop, depth, fault):
+    """A steep or small one is a chamfer. Of any other nothing tells whether it is a flaw."""
+    place = beside_a_flat_door(wide, drop, depth=depth)
+    assert place["fault"] == fault
+    if not fault:
+        assert place["flush_mm"] == pytest.approx(0, abs=1e-6)
+        assert place["slope_degrees"] == pytest.approx(0, abs=1e-6)
+
+
+@pytest.mark.parametrize("wide, angle", [(4, 39), (2.2, 25), (3, 37), (3.5, 39)])
+@pytest.mark.parametrize("depth", [0.4, 2, 5])
+def test_a_wide_slope_at_the_edge_of_the_neighbour_is_told(wide, angle, depth):
+    """The place where the skins are compared lay beyond it, so the parts were flush."""
+    place = beside_a_flat_door(wide, wide * math.tan(math.radians(angle)), depth=depth)
+    assert place["fault"] is None and place["gap_mm"] == pytest.approx(3, abs=0.01)
+    assert place["slope_degrees"] == pytest.approx(angle, abs=0.1)
+
+
+def test_the_normal_at_the_pole_of_a_rounded_corner_points_outwards():
+    """One way on the surface has no length there; from both, 8 of 48 places gave the inside."""
+    from build123d import Box, GeomType, Vector, fillet
+    from OCP.BRepAdaptor import BRepAdaptor_Curve, BRepAdaptor_Curve2d
+
+    from ves.cad.fit_kernel import _Skin
+
+    corners = fillet(Box(60, 40, 20).edges(), 5).faces().filter_by(GeomType.SPHERE)
+    assert len(corners) == 8
+    for face in corners:
+        for edge in face.edges():
+            for share in (edge.param_at(0), edge.param_at(1)):
+                at = Vector(BRepAdaptor_Curve(edge.wrapped).Value(share))
+                place = BRepAdaptor_Curve2d(edge.wrapped, face.wrapped).Value(share)
+                middle = Vector(*(max(-m, min(m, x)) for x, m in zip(at, (25, 15, 5), strict=True)))
+                out = (at - middle).normalized()
+                normal = _Skin(face).normal_near(at, place.X(), place.Y())
+                assert normal.dot(out) == pytest.approx(1)
+
+
+@pytest.mark.parametrize("fall", [3, 25, -10])
+@pytest.mark.parametrize("wide", [0.02, 0.2, 1, 1.9, 4])
+def test_a_narrow_flat_strip_does_not_hide_the_skin_behind_it(fall, wide):
+    """A door whose skin fell away right behind such a strip was flush, without a slope."""
+    from build123d import Box, Pos, Rot
+
+    from ves.cad import fit_kernel
+
+    turned = Pos(0, 100 - wide, 0) * Rot(fall, 0, 0)
+    if fall > 0:
+        door = Pos(0, 50, -30) * Box(200, 100, 60) - turned * Pos(0, -500, 50) * Box(
+            2000, 1000, 100
+        )
+    else:
+        door = Pos(0, 50, -30) * Box(200, 100, 60) + (
+            turned * Pos(0, -40, -20) * Box(200, 80, 40) & Pos(0, 50, 0) * Box(200, 100, 90)
+        )
+    door = max(door.solids(), key=lambda solid: solid.volume)
+    skins = [face for face in door.faces() if face.normal_at().Z > 0.8]
+    everything = {"minimum_mm": (-1e3,) * 3, "maximum_mm": (1e3,) * 3, "expected_count": 2}
+    limits = {"gap_mm": 3, "gap_tolerance_mm": 0.5, "flush_tolerance_mm": 0.5}
+    rule = SeamLine(faces_b=everything, depth_mm=0.4, **limits)
+    body = [Pos(0, 153, -30) * Box(300, 100, 60)]
+    none = {"overlap_mm3": 0, "overlap_bounds": None}
+    places = fit_kernel._read_line(skins, body, [door], rule, none)["places"]
+    near = [p for p in places if abs(p["at_mm"][1] - 100) < 0.01 and abs(p["at_mm"][0]) < 70]
+    assert len(near) > 60
+    # A wide one is a crease along the edge.
+    assert {place["fault"] for place in near} == {"no_skin" if wide < 2 else None}

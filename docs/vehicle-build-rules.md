@@ -54,6 +54,7 @@ person or an AI has to read it.
 | S5 | Parts never overlap. Trim the simpler of the two. | Shared volume of every pair is at most 10 mm³, the measuring error where parts touch. |
 | S6 | Every part is one valid, closed solid. | CAD kernel check after each step. |
 | S7 | Both sides of a seam are flush, with the same height and slope (0.5 mm and 1 degree are proposed). | Step across the seam along its whole length. |
+| S10 | The outer skin has no hollow that no drawing shows. | Depth below a straight line of 400 mm along connected skin, at most 3 mm (proposed). |
 
 ## What the studio may do with a rule
 

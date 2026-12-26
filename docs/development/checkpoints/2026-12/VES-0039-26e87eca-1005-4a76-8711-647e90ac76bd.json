@@ -1,0 +1,34 @@
+{
+  "task_id": "VES-0039",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "The Windows package workflow can install a new version over an older one and compare all kept projects, before and after a new build and after uninstalling. It runs by hand, on installers of earlier runs that it checks by SHA-256.",
+  "design_refs": [
+    "Request of VES_Integration after the ninth combined run"
+  ],
+  "tests": [
+    {
+      "command": "node scripts/package-smoke.mjs <app> ves-desktop before, after, removed on Linux, with the apps of 42d7ecc and 39ab016",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "9 revisions, a changed size, a kept drawing, a build and all files unchanged; a changed file and a missing drawing each fail the last step"
+    }
+  ],
+  "risks": [
+    "Not run on Windows yet. The run by hand follows the push."
+  ],
+  "next_action": "Run the upgrade test on Windows with the installers of runs 51762831627 and 51846946490, then the independent review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "26e87eca-1005-4a76-8711-647e90ac76bd",
+  "timestamp_utc": "2026-12-25T21:20:10.316937+00:00",
+  "branch": "claude/desktop/ves-0039-windows-package",
+  "source_sha": "53ec9df20af3c3ce7907a542b1f66e2a9dbb483b",
+  "base_sha": "2559c2d39832684c9f6997ae6c98327c0d886226",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

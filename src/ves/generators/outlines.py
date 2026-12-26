@@ -12,6 +12,7 @@ from bisect import bisect_right
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from functools import cached_property
+from itertools import accumulate
 
 from ves.generators import fair, panels, square, steps
 from ves.generators.blueprint import FEATURE_LINES, Blueprint, Outline
@@ -164,6 +165,7 @@ class Wall:
     edge: float  # Half width of the roof at that edge.
     steep: float  # Slope at that edge. The fall runs straight on past it.
     roof: Curve  # Distance from the centre to the fall, up to that edge.
+    bulge: float  # Height of the widest place.
     share: float = 1.0  # Width of the body at this station, as a share of the section's own.
 
     def half(self, z: float) -> float:
@@ -216,7 +218,17 @@ def wall(points: list[Flat], x: float, rail: Flat | None = None) -> Wall:
     down = [falls[y] for y in out]
     near = 0.9 * edge
     steep = min((drop - interpolate(out, down, near)) / (edge - near), 0.8)
-    return Wall(x, size, zs[-1], width, drop, edge, steep, lambda y: interpolate(out, down, y))
+    return Wall(
+        x,
+        size,
+        zs[-1],
+        width,
+        drop,
+        edge,
+        steep,
+        lambda y: interpolate(out, down, y),
+        line[widest][1],
+    )
 
 
 def _heights(traced: Traced) -> list[float]:
@@ -227,8 +239,9 @@ def _heights(traced: Traced) -> list[float]:
     # Between the drawn sections the shapes blend, and beside a windshield they bend elsewhere.
     for x in sorted({w.x for w in traced.walls} | set(traced.xs)):
         if traced.tail < x < traced.nose:
-            # Above the outline there is no body, so only the shape below it counts.
-            wanted[x] = {z: traced.wanted(x, z) for z in tries if z < traced.top(x) + 30}
+            # Above hood, glass and roof there is no body, so only the shape below them counts.
+            widths = {z: traced.wanted(x, z) for z in tries if z < traced.top(x) + 30}
+            wanted[x] = {z: y for z, y in widths.items() if z < traced.upper(x, y) + 30}
     while len(chosen) < HEIGHTS:
         off = {}
         for x, widths in wanted.items():
@@ -421,6 +434,40 @@ class Traced:
         factors = [self.face.half(z) / w for z, w in zip(levels, widths, strict=True)]
         return levels, widths, [min(max(f, 0.7), 1.4) for f in factors]
 
+    @cached_property
+    def _widest_so_far(self) -> tuple[list[float], list[float], list[float]]:
+        """The widest place of the plan from the tail up to each station, and from the nose."""
+        xs = [self.tail + (self.nose - self.tail) * i / 200 for i in range(201)]
+        plan = [self.plan(x) for x in xs]
+        return xs, list(accumulate(plan, max)), list(accumulate(reversed(plan), max))[::-1]
+
+    def _without_waist(self, x: float) -> float:
+        """Half width of the plan, where a place between two wider ones counts as wide as they."""
+        xs, behind, ahead = self._widest_so_far
+        return min(interpolate(xs, behind, x), interpolate(xs, ahead, x))
+
+    def _deck_bend(self, w: Wall, x: float) -> float:
+        """Height at which the side has bent in to hood or trunk, at any station.
+
+        It lies as much higher than in the section as the vehicle is taller. Above the belt the
+        pillars begin, and a section through hood or trunk says nothing there.
+        """
+        return max(min(w.reach + self.top(x) - self.top(w.x), self.belt), w.reach)
+
+    def _beside_deck(self, w: Wall, roof: Wall, x: float, z: float) -> float:
+        """Width of a section through hood or trunk at another station, as a share of its widest.
+
+        The side bends in to the hood just below it. Where the vehicle is taller, that bend lies
+        higher too, and beside the cabin there is none. At the old height it would run on as a
+        groove along the side.
+        """
+        bend = self._deck_bend(w, x)
+        if z <= w.bulge or bend <= w.reach:
+            return w.width(z)
+        own = w.width(w.bulge + (z - w.bulge) * (w.reach - w.bulge) / (bend - w.bulge))
+        taller = _smooth((self.top(x) - self.top(w.x)) / PILLAR_BLEND)
+        return own + taller * max(roof.width(z) - own, 0.0)
+
     def _sections(self, x: float, z: float) -> float:
         """Half width from plan outline and sections.
 
@@ -428,23 +475,35 @@ class Traced:
         nearest section that shows them; one through hood or trunk says nothing about them.
         """
         plan, roofs, high = self.plan(x), self._kinds[0], self._roof(x)
-        above = _smooth((z - self.belt) / PILLAR_BLEND)
 
-        def one(w: Wall) -> float:
+        def beside(w: Wall, z: float) -> float:
+            # Beside the cabin the side runs on into the pillars, without the rounded edge.
+            bend = self._deck_bend(w, x)
+            missing = max(
+                _smooth((z - bend) / PILLAR_BLEND),
+                high * _smooth((z - bend) / PILLAR_BLEND + 1),
+            )
+            roof = min(roofs, key=lambda r: abs(r.x - w.x))
+            own = self._beside_deck(w, roof, x, z) * plan
+            return own * (1 - missing) + cabin(roof, z) * missing if missing else own
+
+        def cabin(w: Wall, z: float) -> float:
+            above = _smooth((z - self.belt) / PILLAR_BLEND)
             own = w.width(z) * plan
-            if w not in roofs:
-                # Beside the cabin the side runs on into the pillars, without the rounded edge.
-                missing = max(
-                    _smooth((z - w.reach) / PILLAR_BLEND),
-                    high * _smooth((z - w.reach) / PILLAR_BLEND + 1),
-                )
-                roof = min(roofs, key=lambda r: abs(r.x - w.x))
-                return own * (1 - missing) + one(roof) * missing if missing else own
             # The cabin is not narrower where the plan outline has a waist, so above the belt the
             # drawn width counts. At nose and tail the plan is narrower than the roof, which ends
-            # before them.
-            kept = w.width(z) * min(w.widest, 1.2 * plan)
+            # before them. Where the roof runs on to the end, as on a van, it narrows with the plan.
+            wide = w.widest * (1 - high) + min(w.widest, self._without_waist(x)) * high
+            kept = w.width(z) * min(wide, 1.2 * plan)
             return own * (1 - above) + kept * above
+
+        def one(w: Wall) -> float:
+            if w in roofs:
+                return cabin(w, z)
+            # Up to its upper edge the side does not bend in and out again. That edge can lie above
+            # the bend, where the side outline shows a higher hood than the section.
+            edge = max(min(self.top(x) - w.drop, self.belt), w.reach)
+            return max(beside(w, z), beside(w, edge)) if w.bulge < z < edge else beside(w, z)
 
         return self._mix(self.walls, x, one)
 
@@ -459,8 +518,13 @@ class Traced:
         return self.scale * self._levels[z](x)
 
     def reached(self, arches: list[tuple[Flat, float]]) -> float:
-        """Largest half width of the loft where no wheel arch cuts it away."""
-        xs = [self.tail + 20 * i for i in range(1, int((self.nose - self.tail) / 20))]
+        """Largest half width of the loft where no wheel arch cuts it away.
+
+        Read at the stations of the loft, where the built body has the planned width. Between
+        two of them a curve through the widths can rise higher than the built skin does, and a
+        body made to reach the written width there came out narrower.
+        """
+        xs = [x for x in self.xs if self.tail < x < self.nose]
         zs = [self.low + 10 * i for i in range(1, int((self.high - self.low) / 10))]
         widest = max(self.plan(x) for x in xs)
         xs = [x for x in xs if self.plan(x) > 0.99 * widest]
@@ -1441,19 +1505,17 @@ def panel_seams(inputs: Inputs, body: BodyShape) -> list:
     found = _one_line(inputs, body, _one_each(inputs, body, found))
     _made_smooth(inputs, body, found)
     for seam in found:
-        seam.beside = [
-            (other.ring, other.gap.width)
-            for other in found
-            if other.view == seam.view and other.gap.width != seam.gap.width
-        ]
-        for ring, width in seam.beside:
-            other = next(s for s in found if s.ring is ring)
-            if seam.name < other.name and panels.meet(seam, other):
+        for other in found if inputs.rules else ():
+            if other is seam or other.view != seam.view or not panels.meet(seam, other):
+                continue
+            gap = inputs.rules.gap(role(seam.kind), role(other.kind))
+            seam.beside += panels.beside(seam, other, gap)
+            if seam.name < other.name and "the mean of" in gap.words:
                 inputs.assume(
                     f"{seam.name}_{other.name}_gap",
-                    (seam.gap.width + width) / 2,
-                    f"Rules give {seam.gap.width:g} mm to {seam.name} and {width:g} mm to "
-                    f"{other.name}. Between the two there is only one gap, so both keep the mean",
+                    gap.width,
+                    f"Between {seam.name} and {other.name} there is only one gap, and two rules "
+                    f"of the same rank count for it: {gap.words}",
                 )
     return [seam for seam in found if _can_be_set_back(inputs, body, seam)]
 

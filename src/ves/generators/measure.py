@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from ves.cad.report import CadError
-from ves.process import Worker
+from ves.process import ONE_THREAD_EACH, Worker
 
 SLACK_MM = 0.001  # Of the second look for an overlap.
 MESH_MM = 0.2  # Largest distance between the measuring mesh and the surface.
@@ -50,16 +50,6 @@ ENVIRONMENT = {
     "APPDATA", "HOME", "LANG", "LC_ALL", "LD_LIBRARY_PATH", "LOCALAPPDATA", "PATH", "SYSTEMROOT",
     "TEMP", "TMP", "TMPDIR", "USERPROFILE", "WINDIR",
 }  # fmt: skip
-
-# Otherwise a process reserves memory for each core of the computer, and with 12 cores that alone
-# is more than a share may take: numpy about 80 MB, and glibc 64 MB for each thread that the CAD
-# kernel starts. Nothing here counts with matrices large enough to gain from threads.
-FOR_MANY_CORES = {
-    "OPENBLAS_NUM_THREADS": "1",
-    "OMP_NUM_THREADS": "1",
-    "MKL_NUM_THREADS": "1",
-    "MALLOC_ARENA_MAX": "2",
-}
 
 
 def measure(request: dict, folder: Path, timeout_s: float) -> dict:
@@ -185,7 +175,9 @@ def run_worker(
         worker = Worker(
             [sys.executable, "-I", "-m", module],
             cwd=folder,
-            env={k: v for k, v in os.environ.items() if k.upper() in ENVIRONMENT} | FOR_MANY_CORES,
+            # One thread each, also for a worker without a memory limit: nothing here counts with
+            # matrices large enough to gain from threads.
+            env={k: v for k, v in os.environ.items() if k.upper() in ENVIRONMENT} | ONE_THREAD_EACH,
             log=log,
             memory_bytes=memory_bytes,
         )
@@ -659,11 +651,14 @@ def _whole_edge(shapes: dict, part: str, line: dict, skin: dict) -> dict:
         inward_bends=line["inward_bends"],
     )
     try:
-        found = read_line([shapes[n] for n in line["others"]], [shapes[part]], rule)["line"]
+        found = read_line([shapes[n] for n in line["others"]], [shapes[part]], rule)
+        found, places = found["line"], found["places"]
     except CadError as error:
         return {"reason": f"The edge could not be measured: {error.message}"}
     lost = [f for f in found["faults"] if f["kind"] in NO_GAP]
+    each = [[*p["at_mm"], p["gap_mm"]] for p in places if p["gap_mm"] is not None]
     return {
+        **({"each": each} if line.get("each") else {}),
         "least": found["gap_smallest"],
         "largest": found["gap_largest"],
         "places": found["points"],
