@@ -1429,6 +1429,118 @@ def test_self_intersections_are_rejected():
     fails("invalid_profile", {"op": "extrude", "id": "e", "profile": loop, "distance": 5})
 
 
+def crossing_error(*bodies) -> CadError:
+    """The error of a step whose result are these solids."""
+    from ves.cad import kernel
+
+    with pytest.raises(CadError) as caught:
+        kernel.check_solids(list(bodies))
+    assert caught.value.code == "self_intersection"
+    return kernel._located(caught.value, "s")
+
+
+def two_blocks(*move) -> tuple:
+    from build123d import Box, Pos
+
+    return Box(10, 10, 10).solid(), (Pos(*move) * Box(10, 10, 10)).solid()
+
+
+def test_error_says_where_faces_cross(tmp_path):
+    """Also after the way out of the worker, which is a process of its own."""
+    from ves.cad import kernel
+
+    error = crossing_error(*two_blocks(9, 3, 2))
+    assert 1 <= len(error.crossings) <= kernel.MAX_CROSSINGS
+    for one, other in error.crossings:
+        for low, high in (one, other):  # Whole faces, of one box each.
+            sizes = sorted(b - a for a, b in zip(low, high, strict=True))
+            assert sizes == pytest.approx([0, 10, 10])
+        # The blocks share x from 4 to 5, y from -2 to 5 and z from -3 to 5.
+        assert all(max(a, b) < 5.001 for a, b in zip(one[0], other[0], strict=True))
+        lowest = [min(a, b) for a, b in zip(one[1], other[1], strict=True)]
+        assert all(a > b - 0.001 for a, b in zip(lowest, (4, -2, -3), strict=True))
+    assert " between (" in error.message and error.step_id == "s"
+
+    hairpin = {"kind": "spline", "points": [(0, 0, 0), (20, 0, 0), (20, 10, 0), (0, 10, 0)]}
+    step = {"op": "sweep", "id": "s", "profile": {"kind": "circle", "radius": 8}}
+    with pytest.raises(CadError) as caught:
+        run_recipe(recipe({**step, "path": hairpin, "x_axis": (0, 0, 1)}), tmp_path / "bad")
+    assert (caught.value.code, caught.value.step_id) == ("self_intersection", "s")
+    kept = json.loads((caught.value.evidence / "failure.json").read_text("utf-8"))
+    assert kept["message"] == caught.value.message
+    assert json.loads(json.dumps(caught.value.crossings)) == kept.get("crossings", [])
+
+
+def test_crossing_at_a_bare_corner_is_named():
+    """A corner has no edge or face to measure. That error took the place of the crossing."""
+    error = crossing_error(*two_blocks(10, 10, 10))
+    assert error.message.endswith("between (5.0, 5.0, 5.0) and (5.0, 5.0, 5.0) mm")
+
+
+@pytest.mark.parametrize("name", ["exact_bounds", "_place", "_least_dimension"])
+@pytest.mark.parametrize("fault", [CadError("kernel_error", "x"), ValueError("x")])
+def test_failing_search_for_the_place_never_changes_the_verdict(name, fault, monkeypatch):
+    from ves.cad import kernel
+
+    blocks, right, calls = two_blocks(9, 3, 2), getattr(kernel, name), []
+    named = crossing_error(*blocks)
+
+    def fails(*given):
+        calls.append(given)
+        if len(calls) > late:
+            raise fault
+        return right(*given)
+
+    monkeypatch.setattr(kernel, name, fails)
+    late = 0
+    error = crossing_error(*blocks)
+    assert (error.code, error.crossings) == ("self_intersection", []) and calls
+    assert error.message == "The solid intersects itself or another solid"
+    if name != "_least_dimension":  # Only the later pairs are lost.
+        calls, late = [], 3
+        error = crossing_error(*blocks)
+        assert 1 <= len(error.crossings) < len(named.crossings) or name == "_place"
+        assert error.message == named.message
+
+
+def test_second_try_does_not_wait_for_the_place(monkeypatch):
+    """The first result crosses at a bare corner, for which the search once raised."""
+    from ves.cad import kernel
+
+    combine, searched = kernel._combine, []
+
+    def crosses_first(op, target, tools, fuzzy=0):
+        return combine(op, target, tools, fuzzy) if fuzzy else list(two_blocks(10, 10, 10))
+
+    monkeypatch.setattr(kernel, "_combine", crosses_first)
+    monkeypatch.setattr(kernel, "_check_boolean", lambda *_: True)
+    monkeypatch.setattr(kernel, "_place", searched.append)
+    union = {"op": "union", "id": "c", "target": "a", "tools": ["b"]}
+    steps = [box("a"), box("b", at=(5, 0, 0)), union]
+    notes = {}
+    (found,) = kernel.evaluate(load_recipe(recipe(*steps)), notes)
+    assert found.volume == pytest.approx(1500)
+    assert notes["retries"] == [{"step": "c", "tolerance_mm": 0.01}] and not searched
+
+
+@pytest.mark.parametrize(
+    "boxes",
+    [
+        [([math.nan] * 3, [math.nan] * 3)] * 2,
+        [([-math.inf] * 3, [math.inf] * 3)] * 2,
+        [([0.0] * 3, [1.0] * 3), ([2.0] * 3, [3.0] * 3)],  # They do not meet.
+    ],
+)
+def test_boxes_without_a_place_are_left_out(boxes, monkeypatch):
+    from ves.cad import kernel
+
+    given = iter(boxes * 1000)
+    monkeypatch.setattr(kernel, "exact_bounds", lambda _: next(given))
+    error = crossing_error(*two_blocks(9, 3, 2))
+    assert (error.code, error.crossings) == ("self_intersection", [])
+    assert "between" not in error.message
+
+
 def test_failed_run_keeps_evidence_and_never_creates_the_output(tmp_path):
     output = tmp_path / "bad"
     bad = recipe({"op": "revolve", "id": "r", "profile": SQUARE, "axis": {"direction": (0, 1, 0)}})
@@ -2833,8 +2945,13 @@ def test_boolean_whose_faces_seem_to_cross_is_tried_again(op, monkeypatch):
 
         monkeypatch.setattr(kernel, "_combine", noted)
 
-    def checks(shapes, checked=()):
-        return clean(shapes, checked) and not any(
+    def fails(*_):
+        raise RuntimeError("no place")
+
+    monkeypatch.setattr(kernel, "exact_bounds", fails)  # The second try must not need it.
+
+    def checks(shapes, checked=(), faults=None):
+        return clean(shapes, checked, faults) and not any(
             one is other for one in shapes for other in crossing
         )
 

@@ -443,6 +443,11 @@ each of these steps VES compares the result with the inputs, without using anoth
   Before it, the target and the tools must each be free of crossings, because the join alone closed real ones of up to 0.02 mm at the edge of a cut. Hollows planted in an invented car body, reaching out
   through the skin by 0.0001 to 1 mm, were all refused, at the lip of the arch and beside it. On that body the second try took 140 of 373 seconds, and the look at the inputs another 24.
   It runs inside the time limit of the part, so a part that runs out of time stops with `timeout`.
+  The join acts on the whole step, not only at the edge in question: a wall thinner than 0.01 mm vanishes, and two bodies less than 0.01 mm apart become one. The check does not see
+  that; only `retries` tells.
+  If the step stays refused, the error says where: `crossings`, on the `CadError` and in `failure.json`, holds up to four pairs, faces first, each with the boxes of the two (lowest and
+  highest corner in mm). The message gives the room the first two boxes share; the crossing lies inside it, which can still be large for a large face. The search comes after the verdict
+  and never changes it: a pair without a usable place is left out, and no new pair is begun after 10 seconds.
 - A difference in the second try too refuses the step with `boolean_mismatch`. Change the shapes slightly or build the
   part another way; the check makes a hard case safe, it does not solve it.
 

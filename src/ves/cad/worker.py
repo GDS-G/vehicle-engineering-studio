@@ -87,7 +87,9 @@ def _wait(worker: Worker, timeout_s: float, cancelled: Callable[[], bool] | None
 def _failure(stage: Path, returncode: int) -> CadError:
     try:
         data = json.loads((stage / "failure.json").read_text("utf-8"))
-        return CadError(data["code"], data["message"], data["step_id"])
+        return CadError(
+            data["code"], data["message"], data["step_id"], crossings=data.get("crossings", ())
+        )
     except (OSError, ValueError, KeyError):
         with (stage / "worker.log").open("rb") as stream:
             stream.seek(max(0, stream.seek(0, os.SEEK_END) - 2000))
@@ -202,7 +204,9 @@ def run_recipe(
             _rename(stage, evidence)
         except OSError:
             evidence = stage
-        raise CadError(error.code, error.message, error.step_id, evidence) from caught
+        raise CadError(
+            error.code, error.message, error.step_id, evidence, error.crossings
+        ) from caught
     return CadResult(output, recipe, result.report, result.part)
 
 
@@ -240,6 +244,8 @@ def child_main(work: Callable[[Path], None]) -> int:
         return 0
     except CadError as error:
         failure = {"code": error.code, "message": error.message, "step_id": error.step_id}
+        if error.crossings:
+            failure["crossings"] = error.crossings
         (stage / "failure.json").write_text(json.dumps(failure, indent=2), encoding="utf-8")
         return 2
 

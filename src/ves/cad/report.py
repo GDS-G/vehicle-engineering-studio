@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -27,12 +28,24 @@ Count = Annotated[int, Field(ge=1, strict=True)]
 
 
 class CadError(Exception):
-    """One failure type for the whole layer. evidence is a preserved folder, when one exists."""
+    """One failure type for the whole layer. evidence is a preserved folder, when one exists.
+
+    crossings are the first pairs of faces, edges or corners that a self_intersection names: for
+    each of the two its box as (lowest corner, highest corner) in mm, on the part as it was built.
+    """
 
     def __init__(
-        self, code: str, message: str, step_id: str | None = None, evidence: Path | None = None
+        self,
+        code: str,
+        message: str,
+        step_id: str | None = None,
+        evidence: Path | None = None,
+        crossings: Sequence = (),
     ):
         self.code, self.message, self.step_id, self.evidence = code, message, step_id, evidence
+        self.crossings = [
+            tuple((tuple(low), tuple(high)) for low, high in pair) for pair in crossings
+        ]
         super().__init__(f"{code}: {f'step {step_id}: ' if step_id else ''}{message}")
 
 
