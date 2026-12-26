@@ -197,8 +197,11 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
     return whole_answer(found, [tally], check)
 
 
-def shared_volumes(parts: Parts, names: list[str], check: dict, share=(0, 1)):
-    """The findings of every n-th pair, and what `whole_answer` needs to know of the others."""
+def shared_volumes(parts: Parts, names: list[str], check: dict, share=(0, 1), about=None):
+    """The findings of every n-th pair, and what `whole_answer` needs to know of the others.
+
+    `about` names the parts of which each pair has at least one. Without it all pairs count.
+    """
     number, count = share
     found, most, unseen, denied = unread(parts, names), 0.0, 0.0, 0.0
     limit, compared, apart = check["noise_mm3"], 0, 0
@@ -212,7 +215,10 @@ def shared_volumes(parts: Parts, names: list[str], check: dict, share=(0, 1)):
         found.append({"status": "not_checked", "parts": [name], "reason": reason})
     if number:
         found = []  # What concerns one part alone is said by the first share.
-    for a, b in itertools.islice(itertools.combinations(solids, 2), number, None, count):
+    pairs = [
+        pair for pair in itertools.combinations(solids, 2) if about is None or {*pair} & {*about}
+    ]
+    for a, b in pairs[number::count]:
         if _boxes_apart(parts.boxes[a], parts.boxes[b]) > 0:
             continue
         start = time.perf_counter()
@@ -283,7 +289,7 @@ def shared_volumes(parts: Parts, names: list[str], check: dict, share=(0, 1)):
             }
             for value, at, reason in large
         ]
-    tally = {"solids": len(solids), "compared": compared, "apart": apart, "most": most}
+    tally = {"pairs": len(pairs), "compared": compared, "apart": apart, "most": most}
     return found, tally | {"unseen": unseen, "denied": denied}
 
 
@@ -405,12 +411,15 @@ def free_opening(parts: Parts, names: list[str], check: dict, places: list[dict]
             reason = "The opening is smaller than the margin beside its edge"
             found.append(common | {"status": "not_checked", "reason": reason})
             continue
+        if not any(_under(parts.boxes[n], *spot) for n in known for spot in spots):
+            reason = "No part that could stand in the opening lies there, above or below it"
+            found.append(common | {"status": "not_checked", "reason": reason})
+            continue
         floor, highest, blocked, by = place["free_down_to_mm"], None, 0, {}
         for x, y in spots:
             first = None
             for name in known:
-                (x0, x1), (y0, y1), (_, z1) = parts.boxes[name]
-                if not (x0 <= x <= x1 and y0 <= y <= y1 and z1 > floor):
+                if not (_under(parts.boxes[name], x, y) and parts.boxes[name][2][1] > floor):
                     continue
                 hits = parts.hits(name, (x, y, top), (0, 0, -1))
                 if hits and top - hits[0] > floor and (first is None or top - hits[0] > first[2]):
@@ -438,6 +447,11 @@ def free_opening(parts: Parts, names: list[str], check: dict, places: list[dict]
             }
         )
     return found
+
+
+def _under(box, x: float, y: float) -> bool:
+    """Whether a line straight down meets the box."""
+    return box[0][0] <= x <= box[0][1] and box[1][0] <= y <= box[1][1]
 
 
 def no_way_through(parts: Parts, names: list[str], check: dict, places: list[dict]) -> list[dict]:
@@ -1335,7 +1349,8 @@ def no_hollow(parts: Parts, names: list[str], check: dict, stated: dict) -> list
         for n in skins
         if n in visible - hollow - partly
     ]
-    reason = "Other parts hide most of it from each side, so its skin was not looked at"
+    reason = "Its skin was not looked at: other parts hide most of it from each side, or it is "
+    reason += f"too small for a line across three places {STEP:g} mm apart"
     found += [
         {"status": "not_checked", "parts": [n], "reason": reason}
         for n in skins
@@ -1368,7 +1383,9 @@ def run(request: dict) -> dict:
         check, names, tally = asked["check"], asked["parts"], None
         try:
             if "share" in asked:
-                found, tally = shared_volumes(parts, names, check, asked["share"])
+                found, tally = shared_volumes(
+                    parts, names, check, asked["share"], asked.get("about")
+                )
             else:
                 places = asked["places"]
                 if check["kind"] == "no_hollow":

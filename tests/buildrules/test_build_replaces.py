@@ -370,6 +370,40 @@ def test_a_check_of_pairs_is_replaced_as_a_whole(tmp_path):
 @pytest.mark.skipif(
     importlib.util.find_spec("build123d") is None, reason="Optional CAD extra absent"
 )
+def test_a_rule_of_pairs_for_one_kind_of_part_looks_at_all_others(tmp_path):
+    from test_build_checks import box, subject
+
+    from ves.buildrules.check import check_build
+
+    shapes = {
+        "body": ("body", box((0, 1000), (0, 500), (0, 300))),
+        "frame": ("frame", box((50, 950), (50, 450), (-60, 40))),  # 40 mm high in the body.
+        "lid": ("lid", box((0, 100), (0, 100), (1000, 1010))),
+    }
+    check, book = {"kind": "no_shared_volume", "noise_mm3": 100}, Book()
+    for parts in (["frame"], ["lid"], ["fender"]):
+        change = {"parts": parts, "check": check, "replaces": None}
+        book, _ = books.add_rule(book, "person", **(DOOR | change))
+
+    def found(some):
+        made = subject(tmp_path, {name: shapes[name] for name in some})
+        return {r.rule_id: r for r in check_build(made, tmp_path, book).results}
+
+    all_three = found(shapes)
+    (overlap,) = [f for f in all_three["L1"].findings if f.status == "not_met"]
+    assert overlap.parts == ["body", "frame"] and overlap.value == pytest.approx(14_400_000)
+    assert "of 2 pairs" in all_three["L1"].findings[-1].reason
+    assert all_three["L2"].status == "met" and "of 2 pairs" in all_three["L2"].findings[0].reason
+    assert all_three["S5"].status == "not_met"
+    assert all_three["L3"].status == "not_checked"  # There is no such part.
+    alone = found(["frame"])  # Nothing to compare is no pass.
+    assert {alone[rule].status for rule in ("L1", "S5")} == {"not_checked"}
+
+
+@pytest.mark.cad
+@pytest.mark.skipif(
+    importlib.util.find_spec("build123d") is None, reason="Optional CAD extra absent"
+)
 def test_a_place_that_was_left_out_lets_no_rule_pass(tmp_path):
     from test_build_checks import subject
     from test_build_lines import SEAM, lid_in_plate

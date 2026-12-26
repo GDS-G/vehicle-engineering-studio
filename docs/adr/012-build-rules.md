@@ -37,6 +37,8 @@ generator can fill in places from the blueprint. A part that was planned and is 
 the reason. S6 is then `not_met`, and what needs the part is `not_checked`, so a car without a body passes nothing. A place that the build could not state stands in
 `left_out` with the reason, and each rule that looks at such places is `not_checked` there. For parts that were made in another way a person or an AI states them.
 Without its place a rule is `not_checked`. Places are never guessed.
+Nothing to look at is never a pass, for any kind of check: no such part, no pair, no place, nothing at the stated place, or a
+part too small to look at gives `not_checked` with the reason. One test runs every kind like that, and a new kind has to join it.
 
 The report says how many of the planned places were looked at, because "0 not met" also stands where nobody could measure.
 `places` names them as `measured`, `partly` (something there stayed open) and `not_measured`, for each rule that is about
@@ -177,6 +179,8 @@ rule counts for a part, for the check and for the build: a rule for this vehicle
 then the public one, and on each level one with `parts` first. It never chooses between two confirmed rules of the same level
 and the same parts; confirming the second is refused. The new rule has the same kind of check, so none is switched off. Checks that
 look at several parts together (S5, S10, B6, B7) are replaced for all parts only, or the pairs between two groups would be left out.
+A rule of S5's kind that replaces none can name its `parts`: then each pair with at least one of them counts, so "the frame shares
+no volume with anything" looks at the frame and every other part.
 
 One gap between two parts has one width. `seam_target` gives it to the build and to the check from the rules that count for the
 two parts: the one with the higher rank, in the order above. Two of the same rank give the mean, with the smaller tolerance,

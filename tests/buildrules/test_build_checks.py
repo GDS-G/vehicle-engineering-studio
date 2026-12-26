@@ -8,11 +8,22 @@ from uuid import uuid4
 import pytest
 
 from ves.buildrules import book as books
-from ves.buildrules.book import Book
+from ves.buildrules.book import Book, public_rules
 from ves.buildrules.check import MOST, check_build, read, shortened
-from ves.buildrules.kernel import biggest, by_place, edge_distance, grid, inside
+from ves.buildrules.kernel import CHECKS, biggest, by_place, edge_distance, grid, inside
 from ves.buildrules.report import CheckedPart, Finding, make_report, said
-from ves.buildrules.subject import MissingPart, Opening, Pillar, Subject, SubjectPart
+from ves.buildrules.subject import (
+    Edge,
+    Joint,
+    Ledge,
+    MissingPart,
+    Opening,
+    Pillar,
+    Seam,
+    Slope,
+    Subject,
+    SubjectPart,
+)
 
 SQUARE = [(0, 0), (100, 0), (100, 100), (0, 100)]
 kernel = [
@@ -443,3 +454,69 @@ def test_a_build_of_which_nothing_is_left_has_a_report(tmp_path):
     report = check_build(Subject(vehicle="test-car", parts=[], missing=[GONE]), tmp_path)
     assert {r.rule_id for r in report.results if r.status == "not_met"} == {"S6"}
     assert not [r for r in report.results if r.status == "met"]
+
+
+FAR = 5000
+
+
+def nothing_there():
+    """Each kind of place, stated where no part is."""
+    ring = [(FAR, FAR), (FAR + 300, FAR), (FAR + 300, FAR + 300), (FAR, FAR + 300)]
+    skin = {"minimum_mm": (FAR,) * 3, "maximum_mm": (FAR + 9,) * 3, "facing": (0, 0, 1)}
+    skin |= {"within_degrees": 10, "expected_count": 1}
+    said, two = {"source": "test"}, ["a", "b"]
+    line = (FAR, FAR), (FAR + 100, FAR)
+    down = {"cuts": [((FAR,) * 3, (1, 0, 0))], "down": (0, 0, -1)}
+    return [
+        Opening(name="opening", outline=ring, free_down_to_mm=0, **said),
+        Pillar(name="pillar", outline=ring, across_mm=(0, 100), parts=["a"], **said),
+        Edge(name="edge", parts=["a"], guide=line, toward=(1, 0), **said),
+        Slope(name="slope", parts=["a"], lines=[line], **said),
+        Ledge(name="ledge", parts=["a"], **down, **said),
+        Joint(name="joint", parts=two, points=[(FAR,) * 3, (FAR + 50, FAR, FAR)], **said),
+        Seam(name="seam", parts=two, skin=skin, depth_mm=0.4, **said),
+    ]
+
+
+@cad
+@pytest.mark.parametrize("parts", [[], ["fender"]])
+@pytest.mark.parametrize("stated", [False, True])
+def test_no_kind_of_check_passes_with_nothing_to_look_at(tmp_path, parts, stated):
+    """Nothing to look at is never a pass: no such part, no pair, no place, or nothing there.
+
+    A new kind of check that is missing here fails the test, so nobody forgets it.
+    """
+    first = {r.check.kind: r.check for r in reversed(public_rules()) if r.check}
+    assert set(CHECKS) <= set(first), "Each kind needs a rule to try it with"
+    book, kind_of = Book(), {}
+    for kind in CHECKS:
+        rule = {"text": kind, "parts": parts, "check": first[kind], "limits_basis": "decided"}
+        book, made = books.add_rule(book, "person", decided_by="owner", replaces=None, **rule)
+        kind_of[made.rule_id] = kind
+    # Too small for a line of S10, and nothing that S4, S5 or S6 could compare or measure.
+    small = {"a": ("body", box((0, 8), (0, 8), (0, 8)))}
+    if stated:
+        small["b"] = ("frame", box((9, 17), (0, 8), (0, 8)))
+    whole = subject(tmp_path, small)
+    whole = Subject(**(whole.model_dump() | {"places": nothing_there() if stated else []}))
+    report = check_build(whole, tmp_path, book)
+    passed = {
+        kind_of[r.rule_id] for r in report.results if r.rule_id in kind_of and r.status == "met"
+    }
+    # Without `parts` these two have looked: at one solid, and at the only pair.
+    looked = {"valid_solid"} | ({"no_shared_volume"} if stated else set())
+    assert passed == (set() if parts else looked)
+    assert {r.rule_id for r in report.results} >= set(kind_of)
+
+
+@cad
+def test_an_opening_that_only_its_lid_covers_is_not_checked(tmp_path):
+    ring = [(0, 0), (300, 0), (300, 300), (0, 300)]
+    hole = Opening(name="trunk", source="test", outline=ring, free_down_to_mm=0)
+    lid = {"lid": ("trunk-lid", box((0, 300), (0, 300), (100, 110)))}
+    floor = {"floor": ("body", box((0, 300), (0, 300), (-20, -10)))}
+    for shapes, status in ((lid, "not_checked"), (lid | floor, "met")):
+        whole = subject(tmp_path, shapes)
+        whole = Subject(**(whole.model_dump() | {"places": [hole]}))
+        (found,) = [r for r in check_build(whole, tmp_path).results if r.rule_id == "B6"]
+        assert found.status == status
