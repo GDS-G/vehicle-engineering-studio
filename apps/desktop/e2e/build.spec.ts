@@ -91,6 +91,7 @@ test('a build with a failed check is shown part by part, and never as passed', a
   service.finish();
   await expect(panel).toContainText('Not complete: Glass is missing. In the rest, 1 check failed.');
   await expect(panel.getByRole('region', { name: 'Missing parts' }).getByRole('listitem')).toHaveText(['Glass: The windows are missing.']);
+  await expect(panel.getByRole('region', { name: 'Missing parts' })).toContainText('Finished: Body, Frame, Floor.');
   await expect(panel).toContainText('PRELIMINARY TEST');
   await expect(panel).not.toContainText('its checks passed');
   const parts = panel.getByRole('table', { name: 'Built parts' });
@@ -422,8 +423,21 @@ test('a start without an answer is sent again unchanged, and failures have no re
   await expect(page.getByTestId('notice')).toHaveText('Started a build of revision 0.');
   expect(service.bodies[1]).toBe(service.bodies[0]);
   service.finish({ status: 'failed', checks: undefined, report: null, artifacts: [], error: { code: 'timeout', message: 'It took too long' } });
-  await expect(panel).toContainText('Failed. It took too long. There is no result.');
+  await expect(panel).toContainText('Failed. Stopped at its time limit of 15 minutes. The parts it had finished were not kept, so there is no result.');
   await expect(panel.getByRole('button', { name: 'Show in view' })).toHaveCount(0);
+  // A build that notices in time keeps what it has. This is what the generator writes when it is given too few seconds.
+  const step = { sentence: 'The assembly and the 3D view could not be written: The export step took over 1 s', part: null, result: 'fail' };
+  const parts = [
+    { name: 'frame', title: 'Frame', built: true, files: { step: 'frame.step' }, result: 'pass', message: null, checks: 0 },
+    { name: 'body', title: 'Body', built: false, files: { step: null }, result: 'fail', message: 'it took too long to build', checks: 0 },
+  ];
+  const artifacts = ['frame.step', 'report.json'].map((name) => ({ name, artifact_id: 'a', size_bytes: 1 }));
+  service.finish({ error: null, report: { result: 'fail', parts, checks: [step], files: {} }, artifacts });
+  await expect(panel).toContainText('Not complete: Body is missing. In the rest, 1 check failed.');
+  const lost = panel.getByRole('region', { name: 'Missing parts' });
+  await expect(lost).toContainText('Body: It took too long to build.');
+  await expect(lost).toContainText('Finished: Frame.');
+  await expect(panel).toContainText('It has no 3D model.');
   // A report without a verdict is not a good one.
   service.finish({ checks: undefined, error: null, report: { files: {} } });
   await expect(panel).toContainText('Built. The service does not say whether its checks passed.');

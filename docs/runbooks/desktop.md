@@ -349,8 +349,10 @@ Without it, the tab says so.
 1. Open the **Build** tab. It lists what is missing, where views and sizes disagree, and what will be assumed.
    **Go to input** leads to the field or the view. This check is quick and does not find everything.
 2. Save your outlines and sizes. A build uses only what is saved.
-3. Press **Build revision N**. It can take several minutes, and you can go on working. A message tells how it ended,
-   whatever the view shows.
+3. Press **Build revision N**. It takes several minutes, on a slow computer up to an hour, and you can go on working. A
+   message tells how it ended, whatever the view shows.
+   A build that runs out of time normally ends itself shortly before its limit. It then keeps the finished parts, names
+   them, and says of the others that they took too long. If the limit stops it from outside, nothing is kept.
 4. The result lists each part with its checks, then the difference from the drawings in each view. A build with a failed
    check still has its files, and is marked. Every build is a PRELIMINARY TEST.
    **Unclear in the drawing** lists what was built with an assumption, and **Design notes** lists flaws in the design,
@@ -365,8 +367,8 @@ Without it, the tab says so.
    file, and adds a number instead. A browser downloads the file as usual.
    Files of other jobs are saved in the **Jobs** tab, under **Save files** in the job's row.
 
-If the build could not make a planned part, the window says **The build is not complete** and lists the **Missing parts** on
-top, each with its reason. It can name only the parts that the report of the build names. Below them stand the build rules
+If the build could not make a planned part, the window says **Not complete** and lists the **Missing parts** on top, each
+with its reason, and then the finished ones. It can name only the parts that the report of the build names. Below them stand the build rules
 that could not be checked because of that. Fewer faults in such a build do not mean a better vehicle.
 
 **Noted by an AI** lists what an AI client added to a build. It stands apart from what the studio found, and the studio did
@@ -406,7 +408,8 @@ only. You choose that when you add it, and it cannot change later. The public ru
 1. Open the **Jobs** tab and press **New job**.
 2. Choose the job. **Build CAD part** needs a recipe file such as `fixtures/cad/box.json`. **Export to GLB**
    takes two tolerances; smaller values give smoother surfaces and larger files.
-3. Check the **Time limit**. It starts at 10 minutes and can be up to 60 minutes.
+3. Check the **Time limit**. For these jobs it starts at 10 minutes, or higher if the service gives the job more, and can
+   be up to 60 minutes. A vehicle build and a check of the rules have limits of their own, which the service sets.
 4. Press **Start job**. The list shows its progress, and **Cancel** stops it.
 
 A job that reaches its time limit says so, and offers to try again with twice the time.

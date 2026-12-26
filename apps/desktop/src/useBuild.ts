@@ -238,6 +238,8 @@ export function lostParts(report: Report, missing: MissingPart[]): LostPart[] {
 /**
  * The missing parts that keep a rule from being checked for the whole vehicle. rule is null if this version of it is
  * not known here. In doubt a part counts, because a rule must never look met only because a part is not there.
+ * A rule for some parts only relies on the check to say when it needs others too. A new kind of check that does not
+ * say so would go unnoticed here.
  */
 export function heldBackBy(lost: LostPart[], { status, version }: Pick<RuleSummary, 'status' | 'version'>, rule: Rule | null): LostPart[] {
   if (!rule || (rule.version ?? 1) !== version) return status === 'met' ? lost : [];
