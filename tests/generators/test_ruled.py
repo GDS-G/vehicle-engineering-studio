@@ -8,8 +8,9 @@ import pytest
 
 from ves.buildrules.rules import Rule, public_rules
 from ves.contracts import VehicleConcern
-from ves.generators import build, concerns, outlines, panels, vehicle
+from ves.generators import build, concerns, fair, outlines, panels, square, vehicle
 from ves.generators.blueprint import Blueprint
+from ves.generators.body_shape import Gap
 from ves.generators.inputs import GeneratorError
 from ves.generators.ruled import Rules
 
@@ -76,34 +77,132 @@ def test_confirmed_gap_shapes_the_next_vehicle(doors):
     assert {(c["result"], c["expected"], c["tolerance"]) for c in checks} == {("pass", 4.0, 0.4)}
 
 
-def test_two_doors_with_different_gaps_share_the_mean():
-    made = planned(HATCHBACK, own(1, 4.0, ["front-door"]))
+def _shared(made):
     front, _ = made.panels["front-door-left"]
     rear, _ = made.panels["rear-door-left"]
     line = [*rear.ring, rear.ring[0]]
     shared = [p for p in front.ring if outlines.nearest(p, line)[0] < 1e-6]
     assert len(shared) > 10
-    for p in shared:
-        assert panels.gap_at(front, p) == pytest.approx(3.5)
-        assert panels.gap_at(rear, p) == pytest.approx(3.5)
-    # Neither door has the gap of its own rule there, and the check says why.
-    x, z = shared[0]
-    worst = {"value": 3.5, "at_mm": [x, 700.0, z]}
-    found = {"least": worst, "largest": worst, "places": 1, "places_measured": 1, "lost": []}
+    return front, rear, shared
+
+
+@pytest.mark.parametrize(
+    "rules, width, words",
+    [
+        ([own(1, 5.0, ["front-door"])], 5.0, "5 mm by rule L1"),  # Not the mean with S1.
+        ([own(1, 5.0, ["rear-door"])], 5.0, "5 mm by rule L1"),
+        (
+            [own(1, 5.0, ["front-door"]), own(2, 3.6, ["rear-door"])],
+            4.3,
+            "4.3 mm, the mean of L1 (5 mm) and L2 (3.6 mm)",
+        ),
+        (
+            [own(1, 5.0, ["front-door"]), own(2, 3.6, ["rear-door"], vehicle=HATCHBACK["slug"])],
+            3.6,
+            "3.6 mm by rule L2",
+        ),
+    ],
+)
+def test_rank_decides_the_one_gap_between_two_doors(rules, width, words):
+    made = planned(HATCHBACK, *rules)
+    front, rear, shared = _shared(made)
     for seam in (front, rear):
-        gap = seam.gap._replace(tolerance=0.4)
-        for check in build._whole_gap(seam.name, found, gap, seam):
-            assert check["result"] == "fail" and "3.5 mm was planned here" in check["reason"]
-    # Nobody should move a good line because of two rules.
-    checks = build._whole_gap("front-door-left", found, front.gap._replace(tolerance=0.4), front)
-    [concern] = concerns._gaps(made, checks)
-    VehicleConcern.model_validate(concern)
-    assert "3.5 mm was planned here" in concern["unclear"]
-    assert concern["settle"] == "A rule with the same gap for both parts"
-    [said] = [
-        a for a in made.record()["parts"]["body"]["assumptions"] if "Rules give" in a["reason"]
+        assert {round(panels.gap_at(seam, p), 6) for p in shared} == {width}
+        assert all(a == b for a, b in (panels.steps_back(seam, p) for p in shared))
+        [near] = seam.beside
+        assert near.gap.words == words
+    said = [
+        a
+        for a in made.record()["parts"]["body"]["assumptions"]
+        if "of the same rank" in a["reason"]
     ]
-    assert said["value"] == 3.5
+    assert len(said) == ("mean" in words)
+
+
+def test_each_gap_keeps_its_width_up_to_the_end_of_the_line_and_the_edges_stay_smooth():
+    made = planned(HATCHBACK, own(1, 5.0, ["front-door"]))
+    usual = planned(HATCHBACK)
+    front, rear, _ = _shared(made)
+    assert [runs_on for _, runs_on in front.beside[0].ends] == ["body", "body"]
+    ends = [at for at, _ in front.beside[0].ends]
+    low = min(ends, key=lambda p: p[1])
+
+    def height(which, seam, way, x):
+        ring = panels.edge(which.body, seam, way)
+        return min(
+            a[1] + (x - a[0]) / (b[0] - a[0]) * (b[1] - a[1])
+            for a, b in zip(ring, [*ring[1:], ring[0]], strict=True)
+            if min(a[0], b[0]) <= x <= max(a[0], b[0]) and a[0] != b[0]
+        )
+
+    # Along the straight sill, from the rear door to the front door.
+    moved = {}
+    for x in range(-200, 201, 5):
+        if abs(x - low[0]) < 6:
+            continue
+        seam, name = (front, "front-door-left") if x > low[0] else (rear, "rear-door-left")
+        door, body = (height(made, seam, way, x) for way in (1, -1))
+        before, _ = usual.panels[name]
+        plain = height(usual, before, 1, x) - height(usual, before, -1, x)
+        assert door - body == pytest.approx(plain * seam.gap.width / 3, abs=0.02)
+        moved[x] = body - height(usual, before, -1, x)
+    values = [moved[x] for x in sorted(moved)]
+    # The edge of the body goes from half of 3 to half of 5 mm, always the same way.
+    assert values[0] == pytest.approx(0, abs=0.01) and values[-1] == pytest.approx(-1, abs=0.05)
+    assert all(b < a + 0.005 for a, b in zip(values, values[1:], strict=False))
+    for seam in (front, rear):
+        ring = panels.edge(made.body, seam, -1)
+        turns = fair.turns(ring)
+        beside = [
+            abs(turns[i])
+            for i, p in enumerate(ring)
+            if 6 < abs(p[0] - low[0]) < 200 and p[1] < low[1] + 5
+        ]
+        assert len(beside) > 8 and max(beside) < 0.25
+
+
+def test_an_edge_that_runs_on_past_the_neighbour_moves_slowly():
+    """A long panel over two others: the panel has no corner where their line ends."""
+    three, five, four = Gap(3.0), Gap(5.0), Gap(4.0)
+    ring = [(0.0, 0.0), (800.0, 0.0), (800.0, 300.0), (400.0, 300.0), (0.0, 300.0)]
+    long = panels.Seam("long", None, "side", ring, (1, -1), gap=three)
+    small = [(400.0, 300.0), (800.0, 300.0), (800.0, 600.0), (400.0, 600.0)]
+    other = panels.Seam("small", None, "side", small, (1, -1), gap=five)
+    long.beside = panels.beside(long, other, four)
+    other.beside = panels.beside(other, long, four)
+    at = {runs_on for near in long.beside for p, runs_on in near.ends if p == (400.0, 300.0)}
+    assert at == {"panel"}
+    places = [panels.steps_back(long, (x, 300.0)) for x in (500.0, 400.0, 399.0, 340.0, 200.0)]
+    own_side = [a for a, _ in places]
+    assert own_side == pytest.approx([2.0, 2.0, 2.0, 1.75, 1.5], abs=0.001)
+    assert [a + b for a, b in places] == pytest.approx([4, 4, 3, 3, 3])
+    assert panels.beside(long, other, three) and not panels.beside(long, long, three)
+
+
+def test_every_place_is_checked_against_the_gap_that_counts_there():
+    made = planned(HATCHBACK, own(1, 5.0, ["front-door"]))
+    _, rear, shared = _shared(made)
+    x, z = shared[len(shared) // 2]
+    back = min(rear.ring, key=lambda p: p[0])
+    line = {
+        "least": {"value": 3.0, "at_mm": [back[0], 700.0, back[1]]},
+        "largest": {"value": 5.0, "at_mm": [x, 700.0, z]},
+        "places": 2,
+        "places_measured": 2,
+        "lost": [],
+    }
+    checks = build._whole_gap("rear-door-left", line, rear.gap, rear)
+    assert [c["result"] for c in checks] == ["pass", "pass"]
+    # 4 mm lies between both and is right nowhere.
+    line["each"] = [[x, 700.0, z, 4.0], [back[0], 700.0, back[1], 4.0]]
+    least, largest = build._whole_gap("rear-door-left", line, rear.gap, rear)
+    assert (least["result"], least["measured"], least["expected"]) == ("fail", 4.0, 5.0)
+    assert least["reason"] == "What counts here is 5 mm by rule L1"
+    assert (largest["result"], largest["measured"], largest["expected"]) == ("fail", 4.0, 3.0)
+    assert "reason" not in largest
+    [concern] = concerns._gaps(made, [least])
+    VehicleConcern.model_validate(concern)
+    assert "4.0 mm there instead of 5.0 mm. What counts here is 5 mm" in concern["unclear"]
 
 
 def test_what_is_not_followed_is_named_with_its_reason(doors):
@@ -209,7 +308,7 @@ def test_confirmed_rule_shapes_the_whole_car(tmp_path):
     # The median, because the gap is still uneven where the skin leans.
     assert usual_gap("front-door-left", "body") == pytest.approx(4.0, abs=0.1)
     assert usual_gap("rear-door-left", "body") == pytest.approx(3.0, abs=0.1)
-    assert usual_gap("front-door-left", "rear-door-left") == pytest.approx(3.5, abs=0.1)
+    assert usual_gap("front-door-left", "rear-door-left") == pytest.approx(4.0, abs=0.1)
 
 
 @pytest.mark.cad
@@ -226,3 +325,24 @@ def test_built_door_gets_smaller_by_the_wider_gap(doors, tmp_path):
     # One millimetre more on each side, along the skin, which leans in at the top.
     assert sizes[0].X - sizes[1].X == pytest.approx(2.0, abs=0.2)
     assert 1.2 < sizes[0].Z - sizes[1].Z < 2.1
+
+
+def test_the_skin_is_looked_at_wherever_an_edge_needs_it(monkeypatch):
+    """Elsewhere the planned skin counts, and there a gap came out 2 mm wrong."""
+    made, asked, found = planned(HATCHBACK, own(1, 5.0, ["front-door"])), set(), panels._skin
+
+    def skin(body, view, p):
+        asked.add(panels._name(view, p))
+        return found(body, view, p)
+
+    for name in ("front-door-left", "rear-door-left", "hood"):
+        seam, side = made.panels[name]
+        known = panels.looked_at(made.body, seam)
+        asked.clear()
+        with monkeypatch.context() as patched:
+            patched.setattr(panels, "_skin", skin)
+            for way in (1, -1):
+                panels.edge(made.body, seam, way)
+        assert asked and asked <= set(known), name
+        wall = {panels._name(seam.view, p) for p in square.Ways(made.body, seam, side).ring}
+        assert wall <= set(known), name

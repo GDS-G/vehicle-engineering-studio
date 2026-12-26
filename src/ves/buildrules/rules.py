@@ -124,6 +124,20 @@ class NoSharedVolume(Contract):
     noise_mm3: Limit = 10  # What the kernel may find where two parts only touch.
 
 
+class NoHollow(Contract):
+    """How far the outer skin sinks below a straight line that lies on it at both ends.
+
+    A line ends where the skin ends. The crest of a stated ridge is no end of a line. Parts of
+    `inside` are no outer skin. A role in neither list is `not_checked`, as in `SheetThickness`.
+    """
+
+    kind: Literal["no_hollow"] = "no_hollow"
+    deepest_mm: Limit
+    over_mm: Annotated[float, Field(ge=50, le=1000, allow_inf_nan=False)] = 400
+    skin: Roles
+    inside: Annotated[list[Slug], Field(max_length=64)] = []
+
+
 class ValidSolid(Contract):
     kind: Literal["valid_solid"] = "valid_solid"
 
@@ -141,7 +155,8 @@ Check = Annotated[
     | JointWidth
     | SheetThickness
     | NoSharedVolume
-    | ValidSolid,
+    | ValidSolid
+    | NoHollow,
     Field(discriminator="kind"),
 ]
 

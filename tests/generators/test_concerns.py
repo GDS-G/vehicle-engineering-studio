@@ -337,3 +337,18 @@ def test_fault_of_the_program_is_not_blamed_on_the_drawing():
     assert "none is sure" in build.in_words(CadError("roundtrip_mismatch", "faces changed"))
     drawn = build.in_words(CadError("invalid_profile", "Crosses itself", "skin"))
     assert drawn == "one of its lines or profiles cannot be used"
+
+
+def test_a_section_and_the_side_view_that_disagree_are_named_with_their_place(car):
+    names = [n for n, o in car["outlines"].items() if o["use"] == "section" and "hood" in n]
+    line = car["outlines"][names[0]]
+    line["points"] = [[y, 0.94 * z] for y, z in line["points"]]
+    blueprint = Blueprint.model_validate(car)
+    said = found(car, conflicts=find_conflicts(blueprint))
+    concern = said[f"conflict-section-{names[0]}-side"]
+    station = line["x"] + blueprint.size("wheelbase") / 2
+    assert concern["severity"] == "high" and concern["value"]["amount"] > 10
+    assert concern["outline"] == names[0] and concern["view"] == "front"
+    assert concern["box_mm"][0] < station < concern["box_mm"][3]
+    assert names[0] in concern["unclear"] and "side outline" in concern["unclear"]
+    assert "hollow" in concern["assumed"]

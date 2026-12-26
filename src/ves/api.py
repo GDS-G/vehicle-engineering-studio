@@ -134,7 +134,7 @@ def create_app(
         raise ValueError("VES_API_TOKEN must contain at least 32 characters")
     store = ProjectService(root or default_folder())
     jobs, runner, drawings = JobService(store), JobRunner(store), DrawingService(store)
-    rules = RuleStore(store)
+    rules = RuleStore(store, "api")
     added = ConcernStore(jobs)
 
     @asynccontextmanager
