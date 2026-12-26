@@ -4,15 +4,15 @@ Task VES-0023, independent Claude review. PR 308, head `343793f8cf0314dc237018fc
 `claude/desktop/parent`.
 The reviewer shares a model with the author. Owner acceptance is open. All shapes are invented.
 
-**Verdict: pass** for the content. CI is red for a reason that is older than this change, see T305-1. It has to be cured before a merge.
+**Verdict: pass** at `4240ab1b750258f7b0b0e97a188422c32b567502` once CI is green. The sections below describe 343793f, where the findings were made.
 
 ## Findings
 
 | ID | Weight | State | What |
 | --- | --- | --- | --- |
-| D308-1 | low | open, reproduced | The warning about a flat underside comes too late, and not at all for one that rises gently. |
+| D308-1 | low | closed at 4240ab1 | The warning about a flat underside comes too late, and not at all for one that rises gently. |
 | G308-1 | low | open, reproduced, older than this change | A front outline that includes the underside costs the body, and the message does not name that outline. |
-| T305-1 | medium | open, reproduced, not from this change | A browser test on the base branch fails since main came in. |
+| T305-1 | medium | closed at 4240ab1, not from this change | A browser test on the base branch fails since main came in. |
 
 **T305-1.** `build-rules.spec.ts`, "a build that lost its body never looks better for it", looks for the row of rule S1 by the text "S1". Since
 `d8e46de` the base also has rule S10, whose row matches too, and the test stops. It fails the same on `d8e46de` without this change, and passes
@@ -31,6 +31,10 @@ The window warns from 150 mm on. For the rising ones `underside()` says 125 mm a
 of 45 mm usable. The check before a build names the missing body on both cases tried, so nobody waits for a long build in vain. Therefore low.
 
 **G308-1.** `Traced.section` gives up, and the message speaks of "a section outline without sharp bends".
+
+**At 4240ab1** the window warns from 100 mm on and counts a gentle rise too. Of the lines that lost the body, all get the warning but one: on the
+sedan without a roof section, a middle 130 mm below the edge. The same lines without their underside get none. 39 browser tests of outlines and
+rules and 78 unit tests pass on Linux.
 
 ## What held
 
