@@ -1,0 +1,47 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-26",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "A window test failed in CI at 7e02bda: the longer reasons of a broken rule also reached the closed line of the rule in the window, with raw names of places and parts. They now go to an AI client only, over get_rule_report. REST, the command line and the window have the texts they had before.",
+  "design_refs": [
+    "docs/adr/011-kept-drawings.md",
+    "docs/runbooks/operators.md"
+  ],
+  "changed_interfaces": [
+    "MCP get_rule_report: reasons with places, parts, values and limits",
+    "RuleSummary.reasons over REST: as before PR 314",
+    "No change of contracts/foundation-v1.json"
+  ],
+  "tests": [
+    {
+      "command": "npx playwright test in apps/desktop (all, Linux, window built anew)",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "112 passed, 1 skipped, among them the test that failed in CI at 7e02bda"
+    },
+    {
+      "command": "pytest tests/test_rule_job.py tests/test_adapters.py tests/test_drawings.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux: 76 passed"
+    }
+  ],
+  "risks": [
+    "The whole suite was run before these two additions, not after; CI runs it",
+    "Not run on Windows locally"
+  ],
+  "next_action": "Second look by the reviewer and CI of PR 314. Then points 5 and 6 as their own pull request.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "577efaa5-cfc7-40b2-8ae5-ce9fa6efc379",
+  "timestamp_utc": "2026-12-26T04:12:06.864576+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "f44c12823b92d3c12b73f7bd257c21d2b5bf0b11",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
