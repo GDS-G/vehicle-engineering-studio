@@ -79,7 +79,7 @@ const banner = (page: Page) => page.getByRole('status', { name: 'Build in the vi
 test('a build with a failed check is shown part by part, and never as passed', async ({ page }) => {
   const service = await fake(page);
   const panel = await open(page, 'Build');
-  await expect(panel).toContainText('Nothing missing was found. Some problems show only in a build.');
+  await expect(panel).toContainText('The plan is complete. The body itself is checked during the build.');
   await panel.getByRole('button', { name: 'Build revision 0' }).click();
   await expect(panel).toContainText('Building');
   await expect(panel.getByRole('button', { name: 'Build revision 0' })).toBeDisabled();
@@ -410,6 +410,19 @@ test('what is missing leads to its input, and unsaved sizes are named', async ({
   await page.getByRole('button', { name: 'Save sizes' }).click();
   await expect(panel).toContainText('Revision 1 cannot be built yet.');
   expect(service.seen).toEqual(['?revision=0&plan=false', '?revision=1&plan=false']);
+});
+
+test('the check before a build never promises that the body holds', async ({ page }) => {
+  const item = (code: string, sentence: string) => ({ code, field: null, part: 'body', sentence });
+  await fake(page, {
+    check: { missing: [item('c', 'No drawing shows the doors.')], assumptions: [item('assumed', 'The wall is 30 mm thick.'), item('checked_in_build', 'Whether the body holds is known after the build')] },
+  });
+  const panel = await open(page, 'Promise');
+  const status = panel.getByRole('region', { name: 'Before a build' }).getByRole('status');
+  // The service says it in its own words, and it is not one more assumption.
+  await expect(status).toHaveText('Revision 0 can be built, but its plan is not complete. Whether the body holds is known after the build.');
+  await expect(panel).toContainText('The wall is 30 mm thick.');
+  await expect(panel.getByText('Whether the body holds')).toHaveCount(1);
 });
 
 test('a start without an answer is sent again unchanged, and failures have no result', async ({ page }) => {

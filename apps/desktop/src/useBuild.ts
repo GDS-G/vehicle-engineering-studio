@@ -302,14 +302,25 @@ export function filesOf(job: JobData, { files, parts }: Report): { name: string;
 }
 
 /** What the window shows of the quick check. It never promises that a build will pass. */
-export type QuickCheck = { revision: number; buildable: boolean | null; folder: string | null; lists: Lists };
+export type QuickCheck = {
+  revision: number;
+  buildable: boolean | null;
+  folder: string | null;
+  lists: Lists;
+  /** What only the build itself can tell. */
+  later: string;
+};
+/** The code of the entry in which the service says that itself. Older ones do not. */
+const LATER = 'checked_in_build';
 export function readQuick(value: unknown, revision: number): QuickCheck {
-  const { buildable, unsuitable_folder } = record(value);
+  const { buildable, unsuitable_folder, assumptions } = record(value);
+  const said = rows(assumptions).find((each) => record(each).code === LATER);
   return {
     revision,
     buildable: typeof buildable === 'boolean' ? buildable : null,
     folder: text(unsuitable_folder),
-    lists: readLists(record(value)),
+    lists: readLists({ ...record(value), assumptions: rows(assumptions).filter((each) => record(each).code !== LATER) }),
+    later: said ? asSentence(readItem(said).sentence) : 'The body itself is checked during the build.',
   };
 }
 

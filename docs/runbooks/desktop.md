@@ -347,7 +347,8 @@ The **Build** tab turns the saved outlines and vehicle sizes into parts. It need
 Without it, the tab says so.
 
 1. Open the **Build** tab. It lists what is missing, where views and sizes disagree, and what will be assumed.
-   **Go to input** leads to the field or the view. This check is quick and does not find everything.
+   **Go to input** leads to the field or the view. This check is quick and looks only
+   at the plan. Whether the body holds shows only during the build, and the tab says so.
 2. Save your outlines and sizes. A build uses only what is saved.
 3. Press **Build revision N**. It takes several minutes, on a slow computer up to an hour, and you can go on working. A
    message tells how it ended, whatever the view shows.

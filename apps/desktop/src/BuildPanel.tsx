@@ -89,9 +89,11 @@ export function BuildPanel({ compare, state, build, selectedId, onSelect, unsave
           : build.quickError
             ? `The quick check did not work. ${build.quickError}`
             : quick &&
-              (quick.lists.missing.length || quick.folder
-                ? `Revision ${project.revision} ${quick.buildable === false ? 'cannot be built yet' : 'can be built, but not completely'}.`
-                : 'Nothing missing was found. Some problems show only in a build.')}
+              (quick.buildable === false
+                ? `Revision ${project.revision} cannot be built yet.`
+                : quick.lists.missing.length || quick.lists.left_out.length || quick.folder
+                  ? `Revision ${project.revision} can be built, but its plan is not complete. ${quick.later}`
+                  : `${quick.buildable ? 'The plan is complete.' : 'Nothing missing was found.'} ${quick.later}`)}
       </p>
       {quick?.folder && <p className="warn">{quick.folder}</p>}
       {quick && <Items lists={quick.lists} onField={onField} />}
