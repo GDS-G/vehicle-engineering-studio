@@ -1258,8 +1258,8 @@ HOLLOW = {
 }
 
 
-def no_hollow(parts: Parts, names: list[str], check: dict, ridges) -> list[dict]:
-    from .hollows import STEP, hollows
+def no_hollow(parts: Parts, names: list[str], check: dict, stated: dict) -> list[dict]:
+    from .hollows import STEP, has_wall, hollows
 
     named = [n for n in names if parts.roles[n] in check["skin"]]
     found, skins, others = unread(parts, named), {}, []
@@ -1288,8 +1288,21 @@ def no_hollow(parts: Parts, names: list[str], check: dict, ridges) -> list[dict]
     if not skins:
         return found
     limit, reach = check["deepest_mm"], check["over_mm"]
-    hollow = set()
-    deep, visible = hollows(skins, others, limit, reach, ridges)
+    hollow, left = set(), {}
+    deep, visible = hollows(skins, others, limit, reach, **stated, left=left)
+    for arch in stated.get("arches", ()):
+        for name in arch["parts"]:
+            if name not in skins or has_wall(skins[name], arch):
+                continue
+            reason = (
+                f"The wheel arch {arch['name']} is stated, but this part has no such wall there"
+            )
+            found.append({"status": "not_checked", "parts": [name], "reason": reason})
+    for (name, arch), count in left.items():
+        if count:
+            reason = f"Left out as the inner wall of the wheel arch {arch}: {count} places "
+            reason += f"{STEP:g} mm apart"
+            found.append({"status": "met", "parts": [name], "reason": reason})
     inside = {}
     for one in deep:
         if one.way == "inside":
@@ -1354,7 +1367,9 @@ def run(request: dict) -> dict:
             if "share" in asked:
                 found, tally = shared_volumes(parts, names, check, asked["share"])
             else:
-                places = asked["ridges"] if check["kind"] == "no_hollow" else asked["places"]
+                places = asked["places"]
+                if check["kind"] == "no_hollow":
+                    places = {"ridges": asked["ridges"], "arches": asked["arches"]}
                 found = CHECKS[check["kind"]](parts, names, check, places)
         except Exception as error:  # One check that fails must not lose the others.
             print(f"{asked['rule_id']}: stopped, {said(error)}", flush=True)

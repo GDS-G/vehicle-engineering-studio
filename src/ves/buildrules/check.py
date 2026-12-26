@@ -21,7 +21,7 @@ from .book import ONE_PART, Book, accepted, present
 from .report import CheckedPart, Finding, RuleReport, make_report, seen
 from .rules import Contradiction, Rule, counting, seam_target, takes_place
 from .shares import joined, shares
-from .subject import Joint, LeftOut, Subject
+from .subject import Arch, Joint, LeftOut, Subject
 
 TIMEOUT_S = 1800.0
 # Which kind of place a check looks at. Those that are not here look at whole parts.
@@ -142,6 +142,9 @@ def check_build(
                 p.model_dump(mode="json")["points"]
                 for p in subject.places
                 if p.kind == "line" and p.form == "ridge"
+            ]
+            asked[-1]["arches"] = [
+                p.model_dump(mode="json") for p in subject.places if isinstance(p, Arch)
             ]
     request = {
         "parts": [

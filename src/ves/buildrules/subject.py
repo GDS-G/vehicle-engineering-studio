@@ -187,15 +187,34 @@ class Line(Contract):
         return self
 
 
+class Arch(Contract):
+    """The round inner wall of a wheel arch. It belongs to the opening, not to the outer skin."""
+
+    kind: Literal["arch"] = "arch"
+    name: Slug
+    source: Text
+    parts: Annotated[list[Slug], Field(min_length=1, max_length=32)]
+    centre: Flat  # X and Z.
+    radius_mm: Annotated[float, Field(ge=50, le=700, allow_inf_nan=False)]
+    across_mm: Flat  # Between which Y the wall lies, rising. It names the side of the vehicle.
+
+    @model_validator(mode="after")
+    def check_range(self):
+        if self.across_mm[0] >= self.across_mm[1]:
+            raise ValueError("across_mm runs from the lower to the higher value")
+        return self
+
+
 Place = Annotated[
-    Opening | Pillar | Seam | Edge | Slope | Ledge | Joint | Line, Field(discriminator="kind")
+    Opening | Pillar | Seam | Edge | Slope | Ledge | Joint | Line | Arch,
+    Field(discriminator="kind"),
 ]
 
 
 class LeftOut(Contract):
     """A place that the build has and that could not be stated. No rule looks there."""
 
-    kind: Literal["opening", "pillar", "seam", "edge", "slope", "ledge", "joint", "line"]
+    kind: Literal["opening", "pillar", "seam", "edge", "slope", "ledge", "joint", "line", "arch"]
     name: Slug
     parts: Annotated[list[Slug], Field(max_length=32)] = []  # As in the place, if known.
     reason: Text  # In words for a person who does not know the program.
