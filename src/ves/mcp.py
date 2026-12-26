@@ -178,7 +178,7 @@ def pixels(data: bytes) -> list[str]:
 def create_server(root: Path | None = None) -> FastMCP:
     service = ProjectService(root or default_folder())
     jobs, runner, drawings = JobService(service), JobRunner(service), DrawingService(service)
-    rules = RuleStore(service)
+    rules = RuleStore(service, "mcp")
     added = ConcernStore(jobs)
 
     @asynccontextmanager

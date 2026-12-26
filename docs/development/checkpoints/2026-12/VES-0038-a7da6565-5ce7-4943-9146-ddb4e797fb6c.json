@@ -1,0 +1,46 @@
+{
+  "task_id": "VES-0038",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "PR 296 after its review, a false alarm found on a whole invented sedan: the body read 0.12 mm at the sharp lower corner of its 30 mm wall. The test for a rim asked the triangles, which a line can miss there. It now asks the exact surface. Both invented bodies, sedan and van, are met again, nicks stay not_met, doors are unchanged.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md",
+    "docs/vehicle-build-rules.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/buildrules tests/test_rule_job.py tests/test_rule_store.py tests/test_vehicle_job.py tests/generators/test_measure.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "403 passed on Linux; the new case with a curved wall fails on the head before"
+    },
+    {
+      "command": "ruff check, ruff format --check, tools/check_contracts.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "no difference"
+    }
+  ],
+  "risks": [
+    "A thin strip on which no place fell at all is still missed; the result says how large an area that can be.",
+    "The whole Python suite was not run locally; CI does."
+  ],
+  "next_action": "Independent review by VES_Foundation_Review, then merge by VES_Integration. Next rule: S8.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a7da6565-5ce7-4943-9146-ddb4e797fb6c",
+  "timestamp_utc": "2026-12-25T23:26:33.182849+00:00",
+  "branch": "claude/generators/ves-0038-build-rules",
+  "source_sha": "ad6a4725daa04d5ea9b5b25a98684f70465191e3",
+  "base_sha": "6b97aa2d597e87db132da9e4eed1c5c92e2ca82e",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "src/ves/buildrules/kernel.py",
+    "src/ves/buildrules/thickness.py",
+    "tests/buildrules/test_build_thickness.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

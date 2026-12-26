@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import hashlib
 import math
-import shutil
 import tempfile
 from collections import Counter
 from collections.abc import Callable
@@ -16,12 +15,13 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from ves.generators.measure import run_worker
+from ves.generators.measure import MEMORY_LIMIT_BYTES, run_shares
 
 from .book import ONE_PART, Book, accepted, present
 from .report import CheckedPart, Finding, RuleReport, make_report, seen
 from .rules import Contradiction, Rule, counting, seam_target, takes_place
-from .subject import Joint, LeftOut, Subject
+from .shares import joined, shares
+from .subject import Arch, Joint, LeftOut, Subject
 
 TIMEOUT_S = 1800.0
 # Which kind of place a check looks at. Those that are not here look at whole parts.
@@ -36,7 +36,7 @@ PLACES = {
     "falls_between": "slope",
     "ledge_width": "ledge",
 }
-READY = {*PLACES, "no_shared_volume", "sheet_thickness", "valid_solid"}
+READY = {*PLACES, "no_shared_volume", "sheet_thickness", "valid_solid", "no_hollow"}
 LONGEST = 2000  # Characters of a reason, see `Text`.
 MOST = 500  # Findings of one rule in a report. A build has at most as many parts.
 
@@ -137,6 +137,15 @@ def check_build(
                 ],
             }
         )
+        if rule.check.kind == "no_hollow":
+            asked[-1]["ridges"] = [
+                p.model_dump(mode="json")["points"]
+                for p in subject.places
+                if p.kind == "line" and p.form == "ridge"
+            ]
+            asked[-1]["arches"] = [
+                p.model_dump(mode="json") for p in subject.places if isinstance(p, Arch)
+            ]
     request = {
         "parts": [
             {"name": p.name, "role": p.role, "file": files.get(p.name), "wrong": wrong.get(p.name)}
@@ -148,12 +157,16 @@ def check_build(
     if asked:
         progress("Measuring the parts", 1, 2)
         with tempfile.TemporaryDirectory(prefix="ves-rules-", ignore_cleanup_errors=True) as name:
+            cut = shares(request)
             try:
-                made = run_worker("ves.buildrules.kernel", "rules", request, Path(name), timeout_s)
+                made = run_shares(
+                    "ves.buildrules.kernel", "rules", cut, Path(name), timeout_s, MEMORY_LIMIT_BYTES
+                )
             finally:
-                if log is not None and (written := Path(name) / "rules.log").exists():
-                    shutil.copyfile(written, log)
-        for rule_id, found in made["findings"].items():
+                if log is not None:
+                    written = [Path(name) / f"rules-{i + 1}" / "rules.log" for i in range(len(cut))]
+                    log.write_bytes(b"".join(w.read_bytes() for w in written if w.exists()))
+        for rule_id, found in joined(asked, cut, made).items():
             findings[rule_id] = findings.get(rule_id, []) + read(found)
     looked = {rule_id: seen(findings[rule_id], names) for rule_id, names in about.items()}
     progress("Done", 2, 2)

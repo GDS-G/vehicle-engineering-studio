@@ -72,11 +72,25 @@ def named_in(data: bytes, request: bytes) -> set[tuple[str, str]]:
     return {(kind, name) for kind, name in found if isinstance(name, str)}
 
 
-class RuleStore:
-    """`by` comes from the way in: the window is a person, MCP and the command line are an AI."""
+def same_request(stored: str, request: dict) -> bool:
+    """The way in does not count. An entry from before `by` was stored for it says nothing of it."""
+    try:
+        old = dict(json.loads(stored))
+    except (ValueError, TypeError):
+        return False
+    old.pop("way", None)
+    return canonical({"by": request["by"]} | old) == canonical(request)
 
-    def __init__(self, projects: ProjectService):
-        self.projects = projects
+
+class RuleStore:
+    """`by` comes from the way in: the window is a person, MCP and the command line are an AI.
+
+    Each entry is stored with both. `way` is api, mcp or cli, or code for a script that uses this
+    class itself and so passes by everything that a person would see first.
+    """
+
+    def __init__(self, projects: ProjectService, way: str = "code"):
+        self.projects, self.way = projects, way
 
     @staticmethod
     def _read(db) -> tuple[dict[str, list], dict[str, str], list[str]]:
@@ -182,13 +196,13 @@ class RuleStore:
         if in_checkout(self.projects.root):
             message = "Build rules are not kept in a project folder inside a Git checkout"
             raise DomainError("unsuitable_folder", message, 409)
-        text = canonical(request)
+        text = canonical(request | {"way": self.way})
         with self.projects._connect() as db:
             db.execute("BEGIN IMMEDIATE")
             if done := db.execute(
                 "SELECT kind,id,version,data,request FROM build_rules WHERE key=?", (key,)
             ).fetchone():
-                if done[4] != text:
+                if not same_request(done[4], request):
                     raise DomainError("idempotency_conflict", "This key has other input", 409)
                 try:
                     return entry_of(done[0], done[1], done[2], done[3].encode())
@@ -248,12 +262,15 @@ class RuleStore:
         content = {"add_rule": request.model_dump(mode="json"), "by": by}
         return self._add(RULE, request.idempotency_key, content, change)
 
-    def _on_rule(self, rule_id: str, request, name: str, call: Callable, **more) -> Rule:
+    def _on_rule(
+        self, rule_id: str, request, name: str, call: Callable, by: str = "person", **more
+    ) -> Rule:
         def change(_db, book):
             self._seen([r for r in book.rules if r.rule_id == rule_id], request.expected_version)
             return call(book)
 
         content = {name: request.model_dump(mode="json") | more, "rule_id": rule_id}
+        content["by"] = by
         return self._add(RULE, request.idempotency_key, content, change)
 
     def change(self, by: str, rule_id: str, request: ChangeRule) -> Rule:
@@ -272,6 +289,7 @@ class RuleStore:
             request,
             "change",
             lambda book: books.change_rule(book, by, rule_id, **fields),
+            by,
             **more,
         )
 
@@ -340,7 +358,7 @@ class RuleStore:
             self._room(book.deviations)
             return books.accept(book, "person", **fields, vehicle=vehicle, on=today)
 
-        content = {"accept": request.model_dump(mode="json"), "vehicle": vehicle}
+        content = {"accept": request.model_dump(mode="json"), "vehicle": vehicle, "by": "person"}
         content["finding"] = finding.model_dump(mode="json", exclude={"accepted"})
         return self._add(DEVIATION, request.idempotency_key, content, change)
 
@@ -365,4 +383,5 @@ class RuleStore:
             )
 
         content = {"settle": request.model_dump(mode="json"), "deviation_id": str(deviation_id)}
+        content["by"] = "person"
         return self._add(DEVIATION, request.idempotency_key, content, change)

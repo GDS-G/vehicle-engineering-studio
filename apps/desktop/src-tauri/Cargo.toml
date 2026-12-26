@@ -15,3 +15,6 @@ serde_json = "1"
 sha2 = "0.11"
 tauri = { version = "2", features = [] }
 ureq = { version = "3", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+rfd = { version = "0.17", default-features = false } # The dialog that asks where to save a backup.

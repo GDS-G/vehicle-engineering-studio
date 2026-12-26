@@ -1,0 +1,66 @@
+{
+  "task_id": "VES-0022",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "implemented",
+  "summary": "Review K287-1 to K287-3 cured on PR 287: a slope at the edge of the neighbour wider than 2 mm is compared as its skin, and a strip up to 2 mm wide along either edge is not checked instead of flush.",
+  "design_refs": [
+    "docs/runbooks/cad.md"
+  ],
+  "tests": [
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/cad/test_cad_fit.py (Linux)",
+      "evidence": "179 passed"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/buildrules (Linux)",
+      "evidence": "205 passed"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "uv run pytest tests/generators/test_square.py with claude/generators/parent merged locally",
+      "evidence": "11 passed, the falling hood included"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Slopes and strips 0.02 to 20 mm wide on either edge at depths of 0.1 to 5 mm, against the parent branch",
+      "evidence": "1820 cases; none that was a flaw or not checked before is met now"
+    },
+    {
+      "result": "pass",
+      "exit_code": 0,
+      "command": "Invented traced hatchback against the parent branch",
+      "evidence": "No value of six outlines nor of the 1745 in the rule report changes"
+    },
+    {
+      "result": "not_run",
+      "exit_code": null,
+      "command": "uv run pytest (whole suite) and Windows",
+      "evidence": "Left to CI"
+    }
+  ],
+  "risks": [
+    "A strip wider than 2 mm counts as a crease along the gap, a slope of 40 degrees or more at the neighbour's edge as a chamfer, as before.",
+    "Within 20 mm of its ends a narrow strip still counts as the skin.",
+    "Reading an outline at a small depth takes up to 1.6 times as long as on the parent branch."
+  ],
+  "next_action": "VES_Foundation_Review: second look at PR 287. VES_CAD_Kernel: the local stack after the merge.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "95b6a7a9-de2f-4900-83b8-6af6fcfdf87a",
+  "timestamp_utc": "2026-12-25T22:20:16.890888+00:00",
+  "branch": "claude/cad/ves-0022-solid-fit-checks",
+  "source_sha": "224b191b6815d45aa43a5455229df9b1b793b13c",
+  "base_sha": "ad83a52555bf610d08c04497fbb947a71c9a92df",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

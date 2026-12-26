@@ -9,6 +9,7 @@ sheet alone; folded edges, inner panels and hinges are missing.
 import math
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from typing import NamedTuple
 
 from ves.generators import accents, fair, outlines, square, steps
 from ves.generators.body_shape import WALL, BodyShape, Gap
@@ -25,7 +26,9 @@ BESIDE_MM = 100.0  # Lines closer together over less than this only meet.
 MOST_POINTS = 240  # In one line; the kernel takes 256.
 LEAST_EDGE_MM = 5.0  # Of a panel line. Half a gap is set back from it on either side.
 SHEET_MM = 1.0
-FADE_MM = 60.0  # From the gap that two panels share to the one of the panel alone.
+SHARED_MM = 0.02  # Nearer to the line of a neighbour, a place lies on the line of both.
+CHANGE_MM = 12.0  # Between two points where an edge moves.
+FADE_MM = 120.0  # Where the width of the gap changes, an edge that runs on moves over this length.
 STEEPEST = 3.0  # Steeper skin than this is not measured by its slope; the drawing hardly shows it.
 ASIDE_MM = 1.5  # Half a gap: from a panel line to where the skin of its own side is looked at.
 CLOSE_MM = 40.0  # Pieces of a panel line in which the slope of the skin is looked at.
@@ -43,6 +46,15 @@ TITLES = {
 }
 
 
+class Beside(NamedTuple):
+    """A panel that shares a part of the line, where the gap is not as wide everywhere."""
+
+    ring: Ring
+    gap: Gap  # Between the two panels.
+    own: float  # Width of the gap between that panel and the body.
+    ends: list[tuple[Flat, str | None]]  # Of the shared part, and whose edge runs on there.
+
+
 @dataclass
 class Seam:
     """One closed panel line on the skin, and what else opens the panel inside it."""
@@ -56,8 +68,7 @@ class Seam:
     # A part that belongs to the body ends on the line itself and touches the body at these places.
     touching: list[Flat] = field(default_factory=list)
     gap: Gap = Gap()
-    # Lines of neighbours that keep another gap, with its width.
-    beside: list[tuple[Ring, float]] = field(default_factory=list)
+    beside: list[Beside] = field(default_factory=list)
     called: str | None = None  # Name of the part, if the name of the outline is taken.
 
     def part(self, side: int) -> str:
@@ -417,7 +428,27 @@ def _corner(a: Flat, p: Flat, b: Flat, before: float, after: float) -> Flat:
 
 def edge(body: BodyShape, seam: Seam, way: int) -> Ring:
     """One side of the gap round a panel: 1 the panel itself, -1 the opening in the body."""
-    return set_back(body, seam.view, seam.ring, lambda p: way * gap_at(seam, p) / 2)
+    ring, more = _with_changes(seam)
+    return set_back(body, seam.view, ring, lambda p: way * steps_back(seam, p)[way < 0], more)
+
+
+def _with_changes(seam: Seam) -> tuple[Ring, set[Flat]]:
+    """The line with points close together where an edge moves slowly, and these points."""
+    places = [at for near in seam.beside for at, runs_on in near.ends if runs_on]
+    if not places:
+        return seam.ring, set()
+    ring, more = [], set()
+    for a, b in _pairs(seam.ring):
+        ring.append(a)
+        if min(fair.nearest(p, [a, b])[0] for p in places) >= FADE_MM:
+            continue
+        count = math.ceil(math.dist(a, b) / CHANGE_MM)
+        for k in range(1, count):
+            p = tuple(v + (w - v) * k / count for v, w in zip(a, b, strict=True))
+            if min(math.dist(p, q) for q in places) < FADE_MM + CHANGE_MM:
+                ring.append(p)
+                more.add(p)
+    return ring, more
 
 
 def meet(one: Seam, other: Seam) -> bool:
@@ -426,22 +457,77 @@ def meet(one: Seam, other: Seam) -> bool:
     return len(close) > 1
 
 
-def gap_at(seam: Seam, p: Flat) -> float:
-    """Where two panels with different gaps meet, both keep the mean. It fades in beside that."""
+def beside(one: Seam, other: Seam, gap: Gap) -> list[Beside]:
+    """What `one` needs to know about `other`, or nothing if all gaps there have one width."""
+    if one.gap.width == gap.width == other.gap.width or not meet(one, other):
+        return []
+    line, ends = [*other.ring, other.ring[0]], []
+    shared = [outlines.nearest(p, line)[0] < SHARED_MM for p in one.ring]
+    corners = [{s.ring[i] for i in fair.sharp(s.ring)} for s in (one, other)]
+    for i, p in enumerate(one.ring):
+        if shared[i] and not (shared[i - 1] and shared[(i + 1) % len(shared)]):
+            turns = [any(math.dist(p, q) < 1.0 for q in found) for found in corners]
+            # Two panels with a corner each lie on one line of the body, which has none there.
+            ends.append((p, "body" if all(turns) else None if turns[0] else "panel"))
+    return [Beside(other.ring, gap, other.gap.width, ends)]
+
+
+def steps_back(seam: Seam, p: Flat) -> tuple[float, float]:
+    """How far the panel and the part opposite step back from their line. Together it is the gap.
+
+    Usually each has half. Where the width changes, an edge that runs on without a corner may not
+    jump. It moves slowly, and the other one has what is missing, so the gap keeps its width.
+    """
+    for near in seam.beside:
+        if outlines.nearest(p, [*near.ring, near.ring[0]])[0] < SHARED_MM:
+            return near.gap.width / 2, near.gap.width / 2
     width = seam.gap.width
-    for ring, other in seam.beside:
-        t = min(outlines.nearest(p, [*ring, ring[0]])[0] / FADE_MM, 1.0)
-        width += (other - seam.gap.width) / 2 * (1 - t * t * (3 - 2 * t))
-    return width
+    more = 0.0
+    for near in seam.beside:
+        for at, runs_on in near.ends:
+            t = min(math.dist(p, at) / FADE_MM, 1.0)
+            left = 1 - t * t * (3 - 2 * t)
+            if runs_on == "panel":
+                more += (near.gap.width - width) / 2 * left
+            elif runs_on == "body":  # Halfway between both panels at the end of their line.
+                more -= (near.own - width) / 4 * left
+    return width / 2 + more, width / 2 - more
+
+
+def gap_at(seam: Seam, p: Flat) -> float:
+    """Width of the gap at a place of the line."""
+    return math.fsum(steps_back(seam, p))
+
+
+def counting_at(seam: Seam, p: Flat) -> list[Gap]:
+    """The gaps that can count beside the edge of a panel here. Near the end of a line that two
+    panels share these are both, because the shortest way over the gap can lead to either part."""
+    for near in seam.beside:
+        wide = max(near.gap.width, near.own, seam.gap.width)
+        if any(math.dist(p, at) < 2 * wide for at, _ in near.ends):
+            return [seam.gap, near.gap]
+        if outlines.nearest(p, [*near.ring, near.ring[0]])[0] < wide:
+            return [near.gap]
+    return [seam.gap]
+
+
+def _towards(p: Flat, q: Flat) -> Flat:
+    """A place 1 mm further, or halfway."""
+    share = min(0.5, 1.0 / math.dist(p, q))
+    return p[0] + share * (q[0] - p[0]), p[1] + share * (q[1] - p[1])
 
 
 def set_back(
-    body: BodyShape, view: str, ring: Ring, distance: float | Callable[[Flat], float]
+    body: BodyShape,
+    view: str,
+    ring: Ring,
+    distance: float | Callable[[Flat], float],
+    keep: Iterable[Flat] = (),
 ) -> Ring:
     """The line moved inward (or outward, if negative) by a distance along the skin."""
     if area(ring) < 0:
         ring = ring[::-1]
-    corners, marks = _needed_there(ring), {ring[i] for i in fair.sharp(ring)}
+    corners, marks = _needed_there(ring) | set(keep), {ring[i] for i in fair.sharp(ring)}
     ring = _follows(body, view, ring)
     count = len(ring)
     inner = offset_inward(ring, [1.0] * count)
@@ -469,11 +555,10 @@ def set_back(
         a, b = ring[i - 1], ring[(i + 1) % count]
         (before, after), last, following = found[i], found[i - 1][1], found[(i + 1) % count][0]
         # A gap in the skin turns gently also where the skin has an edge.
-        if p in marks:
+        if p in marks:  # Its two sides can lie at gaps of different widths.
+            one, two = (far(_towards(p, q)) for q in (a, b))
             moved.append(
-                _corner(
-                    a, p, b, far(p) * (last + 3 * before) / 4, far(p) * (3 * after + following) / 4
-                )
+                _corner(a, p, b, one * (last + 3 * before) / 4, two * (3 * after + following) / 4)
             )
         else:
             moved += offset_inward([a, p, b], [0, far(p) * (last + 2 * before + following) / 4, 0])[
@@ -754,9 +839,15 @@ def places(body: BodyShape, seam: Seam, side: int) -> dict[str, tuple]:
     return found
 
 
+def known(body: BodyShape, seam: Seam) -> Ring:
+    """The points of a line where the built skin gets known, the same for everyone who asks."""
+    ring, _ = _with_changes(seam)
+    return _follows(body, seam.view, ring if area(ring) > 0 else ring[::-1])
+
+
 def looked_at(body: BodyShape, seam: Seam) -> dict[str, list]:
     """Places where the built skin must be known: along the line, and where gaps are measured."""
-    ring = _follows(body, seam.view, seam.ring if area(seam.ring) > 0 else seam.ring[::-1])
+    ring = known(body, seam)
     spots = [
         *ring,
         *_to_one_side(ring, 1),

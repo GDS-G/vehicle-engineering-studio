@@ -477,6 +477,51 @@
    "digests": [
     "sha256:dba83126dd6c1e07b9959644b3666e887ddd5e2db9e77eee51d72e1fad74b979"
    ]
+  },
+  {
+   "rule": {
+    "rule_id": "S10",
+    "decided_by": "team",
+    "text": "The outer skin has no hollow that no drawing shows.",
+    "check_text": "Depth below a straight line of 400 mm along connected skin, at most 3 mm (proposed).",
+    "check": {
+     "kind": "no_hollow",
+     "deepest_mm": 3.0,
+     "over_mm": 400.0,
+     "skin": [
+      "body",
+      "rear-body",
+      "hood",
+      "trunk-lid",
+      "front-door",
+      "rear-door",
+      "front-bumper",
+      "rear-bumper",
+      "panel"
+     ],
+     "inside": [
+      "frame",
+      "inner-fender",
+      "engine-bay",
+      "trunk-bay",
+      "floor",
+      "firewall",
+      "glass",
+      "seal",
+      "trim",
+      "wheel",
+      "tire",
+      "wheel-liner",
+      "seat",
+      "light"
+     ]
+    },
+    "limits_basis": "proposed",
+    "version": 1
+   },
+   "digests": [
+    "sha256:9fbff6e5799564d5b3502d0458b44d2a06aa1a07f6846a798e1508448560683a"
+   ]
   }
  ]
 }

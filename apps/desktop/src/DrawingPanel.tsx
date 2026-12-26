@@ -164,7 +164,8 @@ export function DrawingPanel({ view, drawings, reading, task, onTask, onLoad, on
 /** Whether the project keeps the drawing in this view, and what to do if not. */
 function KeepLine({ view, drawing, kept }: { view: FixedView; drawing?: Drawing; kept: Kept }) {
   const state = kept.states[view];
-  if (!kept.list && !kept.lost) return null;
+  if (kept.none) return null;
+  if (!kept.list && !kept.lost) return <p className="hint" role="status">Reading the kept drawings…</p>;
   if (state?.step === 'busy') return <p className="hint" role="status">Keeping it with the project…</p>;
   if (state?.step === 'changed') {
     return (

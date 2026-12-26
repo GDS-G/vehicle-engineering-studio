@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0038",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "Change to PR 290 before its review. S2: a bend to the inside is a turn of 10 degrees or more within 300 mm, agreed with VES_Vehicle_Generator, whose plan will count in the same way. A long gentle curve that no drawn bend explains is not_checked with its place. The earlier softer cure is out again. S10 is unchanged.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md",
+    "docs/vehicle-build-rules.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/buildrules",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "268 passed and one failed on a dummy without a length; corrected, then the 80 tests of test_build_lines.py and test_build_checks.py passed on Linux"
+    },
+    {
+      "command": "ruff check, ruff format --check, tools/check_contracts.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "no difference"
+    }
+  ],
+  "risks": [
+    "Until the generator counts in the same way, the hood of the invented van stays not_met in S2.",
+    "Until read_line gives the turn within 300 mm, a long stretch that may hold a bend is taken for a drawn one.",
+    "The whole Python suite was not run locally; CI does."
+  ],
+  "next_action": "Independent review by VES_Foundation_Review, then merge by VES_Integration. Next rule: S8.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "3807b7a9-4bfd-4990-bd4b-5ab124752140",
+  "timestamp_utc": "2026-12-25T21:35:51.699119+00:00",
+  "branch": "claude/generators/ves-0038-build-rules",
+  "source_sha": "209121a03dd7a143cba1ac3ee30dea0a0e0faaf5",
+  "base_sha": "6b97aa2d597e87db132da9e4eed1c5c92e2ca82e",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
