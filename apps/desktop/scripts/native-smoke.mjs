@@ -7,7 +7,7 @@ import { chmodSync, closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openS
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { glb } from '../e2e/glb.ts';
-import { processes, until, windowOf } from './window.mjs';
+import { answerDialog, openSettings, processes, until, windowOf } from './window.mjs';
 
 const windows = process.platform === 'win32';
 const app = path.resolve(import.meta.dirname, '..');
@@ -65,91 +65,6 @@ db.close()
 `;
   const args = ['-c', script, data, project.project_id, String(project.revision), String(waits)];
   execFileSync(python, args, { input: Buffer.from(file), stdio: ['pipe', 'inherit', 'inherit'] });
-}
-/**
- * Fills in the path in a file dialog of Windows, and presses its button. It talks to the two controls themselves,
- * because keys can get lost while the dialog still opens or another window has the focus.
- */
-function answerDialog(title, place) {
-  const script = `
-$ErrorActionPreference = 'Stop'
-Add-Type -TypeDefinition @'
-using System;
-using System.Collections.Generic;
-using System.Runtime.InteropServices;
-using System.Text;
-public static class Dialog {
-  delegate bool Each(IntPtr window, IntPtr data);
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string kind, string title);
-  [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, Each each, IntPtr data);
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr window, StringBuilder text, int size);
-  [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr window);
-  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr a, IntPtr b);
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr size, StringBuilder text);
-  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window, uint message, IntPtr a, IntPtr b);
-  public static bool Open(string title) { return FindWindow("#32770", title) != IntPtr.Zero; }
-  /** The controls that were found, or an empty text once the path stands in the dialog and its button is pressed. */
-  public static string Answer(string title, string place) {
-    IntPtr dialog = FindWindow("#32770", title), name = IntPtr.Zero, button = IntPtr.Zero;
-    var seen = new List<string>();
-    EnumChildWindows(dialog, delegate(IntPtr window, IntPtr data) {
-      var kind = new StringBuilder(100);
-      GetClassName(window, kind, 100);
-      int id = GetDlgCtrlID(window);
-      seen.Add(kind + " " + id + (IsWindowVisible(window) ? "" : " hidden"));
-      if (kind.ToString() == "Edit" && (id == 1001 || id == 1148) && IsWindowVisible(window)) name = window;
-      if (kind.ToString() == "Button" && id == 1 && IsWindowVisible(window)) button = window;
-      return true;
-    }, IntPtr.Zero);
-    if (name == IntPtr.Zero || button == IntPtr.Zero) return String.Join(", ", seen);
-    // As if typed. The dialog ignores a text that was only set, and takes the name that it suggested.
-    SendMessage(name, 0x00B1, IntPtr.Zero, (IntPtr)(-1)); // EM_SETSEL, everything
-    foreach (char letter in place) SendMessage(name, 0x0102, (IntPtr)letter, (IntPtr)1); // WM_CHAR
-    var now = new StringBuilder(1000);
-    SendMessage(name, 0x000D, (IntPtr)1000, now); // WM_GETTEXT
-    if (now.ToString() != place) return "The name is " + now;
-    PostMessage(button, 0x00F5, IntPtr.Zero, IntPtr.Zero); // BM_CLICK
-    return "";
-  }
-}
-'@
-$state = 'The dialog did not open.'
-$end = (Get-Date).AddSeconds(60)
-while ((Get-Date) -lt $end) {
-  Start-Sleep -Milliseconds 500
-  if ([Dialog]::Open($env:VES_TITLE)) {
-    $state = [Dialog]::Answer($env:VES_TITLE, $env:VES_PLACE)
-    if ($state -eq '') {
-      $state = 'The dialog did not close after its button was pressed.'
-      Start-Sleep -Seconds 2
-      if (-not [Dialog]::Open($env:VES_TITLE)) { exit 0 }
-    }
-  }
-}
-throw $state`;
-  const env = { ...process.env, VES_PLACE: place, VES_TITLE: title };
-  const file = path.join(home, 'answer.ps1');
-  writeFileSync(file, script);
-  execFileSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', file], { env, stdio: 'inherit' });
-}
-/** The start page moves while its lists load, so a click could miss. */
-const settled = (window) => {
-  let last, same = 0;
-  return until('the page to stand still', async () => {
-    const now = await window.script(
-      "return [...document.querySelectorAll('button, summary')].map((e) => Math.round(e.getBoundingClientRect().top)).join()",
-    );
-    same = now === last ? same + 1 : 0;
-    last = now;
-    return same >= 4;
-  });
-};
-async function openSettings(window) {
-  await settled(window);
-  await window.click('//summary[.="Settings and disk space"]');
-  await until('the open settings', () => window.script("return document.querySelector('details.settings').open"));
-  await settled(window);
 }
 /** Ends what `hold` began. */
 let release = () => {};
