@@ -95,6 +95,14 @@ class FlushSeam(Contract):
 Roles = Annotated[list[Slug], Field(min_length=1, max_length=32)]
 
 
+class SeamDepth(Contract):
+    """How far one looks into a seam before a surface comes. Parts of `may_fill` do not count."""
+
+    kind: Literal["seam_depth"] = "seam_depth"
+    clear_mm: Limit
+    may_fill: Annotated[list[Slug], Field(max_length=32)] = []
+
+
 class JointWidth(Contract):
     """The gap along each joint between two parts with these roles."""
 
@@ -152,6 +160,7 @@ Check = Annotated[
     | HiddenBy
     | SeamWidth
     | FlushSeam
+    | SeamDepth
     | JointWidth
     | SheetThickness
     | NoSharedVolume

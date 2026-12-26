@@ -480,6 +480,26 @@
   },
   {
    "rule": {
+    "rule_id": "S8",
+    "decided_by": "owner",
+    "text": "A seam is a real gap. The edges turn inward, and what lies behind stays clearly behind the skin (owner).",
+    "check_text": "Depth to the first surface inside the seam, at least 16 mm (proposed).",
+    "check": {
+     "kind": "seam_depth",
+     "clear_mm": 16.0,
+     "may_fill": [
+      "seal"
+     ]
+    },
+    "limits_basis": "proposed",
+    "version": 1
+   },
+   "digests": [
+    "sha256:b557034af8ba7a7d4ee4c1830475b5120f77cd00287a98a4eb68fdf36d3da393"
+   ]
+  },
+  {
+   "rule": {
     "rule_id": "S10",
     "decided_by": "team",
     "text": "The outer skin has no hollow that no drawing shows.",

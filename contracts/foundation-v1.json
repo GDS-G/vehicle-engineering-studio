@@ -649,6 +649,7 @@
                       "no_hollow": "#/$defs/NoHollow",
                       "no_shared_volume": "#/$defs/NoSharedVolume",
                       "no_way_through": "#/$defs/NoWayThrough",
+                      "seam_depth": "#/$defs/SeamDepth",
                       "seam_width": "#/$defs/SeamWidth",
                       "sheet_thickness": "#/$defs/SheetThickness",
                       "smooth_edge": "#/$defs/SmoothEdge",
@@ -683,6 +684,9 @@
                     },
                     {
                       "$ref": "#/$defs/FlushSeam"
+                    },
+                    {
+                      "$ref": "#/$defs/SeamDepth"
                     },
                     {
                       "$ref": "#/$defs/JointWidth"
@@ -968,6 +972,40 @@
             "way"
           ],
           "title": "RuleStep",
+          "type": "object"
+        },
+        "SeamDepth": {
+          "additionalProperties": false,
+          "description": "How far one looks into a seam before a surface comes. Parts of `may_fill` do not count.",
+          "properties": {
+            "clear_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Clear Mm",
+              "type": "number"
+            },
+            "kind": {
+              "const": "seam_depth",
+              "default": "seam_depth",
+              "title": "Kind",
+              "type": "string"
+            },
+            "may_fill": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "May Fill",
+              "type": "array"
+            }
+          },
+          "required": [
+            "clear_mm"
+          ],
+          "title": "SeamDepth",
           "type": "object"
         },
         "SeamWidth": {
@@ -1852,6 +1890,40 @@
           "title": "Replaces",
           "type": "object"
         },
+        "SeamDepth": {
+          "additionalProperties": false,
+          "description": "How far one looks into a seam before a surface comes. Parts of `may_fill` do not count.",
+          "properties": {
+            "clear_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Clear Mm",
+              "type": "number"
+            },
+            "kind": {
+              "const": "seam_depth",
+              "default": "seam_depth",
+              "title": "Kind",
+              "type": "string"
+            },
+            "may_fill": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "May Fill",
+              "type": "array"
+            }
+          },
+          "required": [
+            "clear_mm"
+          ],
+          "title": "SeamDepth",
+          "type": "object"
+        },
         "SeamWidth": {
           "additionalProperties": false,
           "properties": {
@@ -2004,6 +2076,7 @@
                   "no_hollow": "#/$defs/NoHollow",
                   "no_shared_volume": "#/$defs/NoSharedVolume",
                   "no_way_through": "#/$defs/NoWayThrough",
+                  "seam_depth": "#/$defs/SeamDepth",
                   "seam_width": "#/$defs/SeamWidth",
                   "sheet_thickness": "#/$defs/SheetThickness",
                   "smooth_edge": "#/$defs/SmoothEdge",
@@ -2038,6 +2111,9 @@
                 },
                 {
                   "$ref": "#/$defs/FlushSeam"
+                },
+                {
+                  "$ref": "#/$defs/SeamDepth"
                 },
                 {
                   "$ref": "#/$defs/JointWidth"
@@ -7846,6 +7922,40 @@
           "title": "Replaces",
           "type": "object"
         },
+        "SeamDepth": {
+          "additionalProperties": false,
+          "description": "How far one looks into a seam before a surface comes. Parts of `may_fill` do not count.",
+          "properties": {
+            "clear_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Clear Mm",
+              "type": "number"
+            },
+            "kind": {
+              "const": "seam_depth",
+              "default": "seam_depth",
+              "title": "Kind",
+              "type": "string"
+            },
+            "may_fill": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "May Fill",
+              "type": "array"
+            }
+          },
+          "required": [
+            "clear_mm"
+          ],
+          "title": "SeamDepth",
+          "type": "object"
+        },
         "SeamWidth": {
           "additionalProperties": false,
           "properties": {
@@ -7998,6 +8108,7 @@
                   "no_hollow": "#/$defs/NoHollow",
                   "no_shared_volume": "#/$defs/NoSharedVolume",
                   "no_way_through": "#/$defs/NoWayThrough",
+                  "seam_depth": "#/$defs/SeamDepth",
                   "seam_width": "#/$defs/SeamWidth",
                   "sheet_thickness": "#/$defs/SheetThickness",
                   "smooth_edge": "#/$defs/SmoothEdge",
@@ -8032,6 +8143,9 @@
                 },
                 {
                   "$ref": "#/$defs/FlushSeam"
+                },
+                {
+                  "$ref": "#/$defs/SeamDepth"
                 },
                 {
                   "$ref": "#/$defs/JointWidth"
@@ -8614,6 +8728,40 @@
           "title": "Replaces",
           "type": "object"
         },
+        "SeamDepth": {
+          "additionalProperties": false,
+          "description": "How far one looks into a seam before a surface comes. Parts of `may_fill` do not count.",
+          "properties": {
+            "clear_mm": {
+              "exclusiveMinimum": 0,
+              "maximum": 10000,
+              "title": "Clear Mm",
+              "type": "number"
+            },
+            "kind": {
+              "const": "seam_depth",
+              "default": "seam_depth",
+              "title": "Kind",
+              "type": "string"
+            },
+            "may_fill": {
+              "default": [],
+              "items": {
+                "maxLength": 96,
+                "pattern": "^[a-z0-9]+(?:[-_.][a-z0-9]+)*$",
+                "type": "string"
+              },
+              "maxItems": 32,
+              "title": "May Fill",
+              "type": "array"
+            }
+          },
+          "required": [
+            "clear_mm"
+          ],
+          "title": "SeamDepth",
+          "type": "object"
+        },
         "SeamWidth": {
           "additionalProperties": false,
           "properties": {
@@ -8766,6 +8914,7 @@
                   "no_hollow": "#/$defs/NoHollow",
                   "no_shared_volume": "#/$defs/NoSharedVolume",
                   "no_way_through": "#/$defs/NoWayThrough",
+                  "seam_depth": "#/$defs/SeamDepth",
                   "seam_width": "#/$defs/SeamWidth",
                   "sheet_thickness": "#/$defs/SheetThickness",
                   "smooth_edge": "#/$defs/SmoothEdge",
@@ -8800,6 +8949,9 @@
                 },
                 {
                   "$ref": "#/$defs/FlushSeam"
+                },
+                {
+                  "$ref": "#/$defs/SeamDepth"
                 },
                 {
                   "$ref": "#/$defs/JointWidth"

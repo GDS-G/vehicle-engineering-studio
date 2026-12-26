@@ -1,0 +1,67 @@
+{
+  "task_id": "VES-0038",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "S8 as a public rule with its own check, seam_depth: how far one looks into a seam before a surface comes, at least 16 mm (proposed); a seal may fill it. It looks down the middle of the gap and at a quarter of its width to each side. A wall that leans across the gap and a missing part that could lie there are not_checked. The page and rules.json change together, and the contract snapshot and the desktop types have the new kind.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md",
+    "docs/vehicle-build-rules.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/buildrules tests/test_rule_job.py tests/test_rule_store.py tests/test_vehicle_job.py tests/test_core.py tests/test_adapters.py tests/generators/test_measure.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "597 passed on Linux"
+    },
+    {
+      "command": "pytest tests/generators/test_ruled.py tests/generators/test_plan.py tests/test_concern_store.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "176 passed on Linux; the other generator tests are left to CI"
+    },
+    {
+      "command": "ruff, tools/check_contracts.py, desktop types, typecheck, test and build",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "78 desktop tests passed"
+    },
+    {
+      "command": "check_build on three whole invented cars before and after",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "no other rule changes its status; front doors not met with 14.2, 14.2 and 8.1 mm"
+    }
+  ],
+  "risks": [
+    "A thin strip on which no place fell at all is still missed; the result says how large an area that can be.",
+    "The whole Python suite was not run locally; CI does."
+  ],
+  "next_action": "Independent review by VES_Foundation_Review, then merge by VES_Integration. Next rule: S8.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "81b12110-4ce3-4832-9154-247cafa2752f",
+  "timestamp_utc": "2026-12-26T05:49:28.748893+00:00",
+  "branch": "claude/generators/ves-0038-build-rules",
+  "source_sha": "f02132974898f235eeaac6ff4b91cb34496b1102",
+  "base_sha": "6b97aa2d597e87db132da9e4eed1c5c92e2ca82e",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "apps/desktop/src/contracts.gen.ts",
+    "contracts/foundation-v1.json",
+    "docs/adr/012-build-rules.md",
+    "docs/vehicle-build-rules.md",
+    "src/ves/buildrules/book.py",
+    "src/ves/buildrules/check.py",
+    "src/ves/buildrules/kernel.py",
+    "src/ves/buildrules/rules.json",
+    "src/ves/buildrules/rules.py",
+    "src/ves/buildrules/shares.py",
+    "tests/buildrules/test_build_lines.py",
+    "tests/buildrules/test_build_seam_depth.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

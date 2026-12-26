@@ -89,6 +89,7 @@ export interface Contracts {
   RuleProject: RuleProject;
   RuleStep: RuleStep;
   RuleSummary: RuleSummary;
+  SeamDepth: SeamDepth;
   SeamWidth: SeamWidth;
   SetDrawingAccess: SetDrawingAccess;
   SetSettings: SetSettings;
@@ -458,6 +459,7 @@ export interface Rule {
         | HiddenBy
         | SeamWidth
         | FlushSeam
+        | SeamDepth
         | JointWidth
         | SheetThickness
         | NoSharedVolume
@@ -543,6 +545,17 @@ export interface FlushSeam {
   kind?: "flush_seam";
   slope_degrees: number;
   step_mm: number;
+}
+/**
+ * How far one looks into a seam before a surface comes. Parts of `may_fill` do not count.
+ */
+export interface SeamDepth {
+  clear_mm: number;
+  kind?: "seam_depth";
+  /**
+   * @maxItems 32
+   */
+  may_fill?: string[];
 }
 /**
  * The gap along each joint between two parts with these roles.
@@ -700,6 +713,7 @@ export interface ChangeRule {
         | HiddenBy
         | SeamWidth
         | FlushSeam
+        | SeamDepth
         | JointWidth
         | SheetThickness
         | NoSharedVolume
@@ -1261,6 +1275,7 @@ export interface ProposeRule {
         | HiddenBy
         | SeamWidth
         | FlushSeam
+        | SeamDepth
         | JointWidth
         | SheetThickness
         | NoSharedVolume

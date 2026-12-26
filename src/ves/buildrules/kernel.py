@@ -75,6 +75,39 @@ class Parts:
         finder.Perform(gp_Lin(gp_Pnt(*start), gp_Dir(*direction)), 0, FAR)
         return sorted(finder.WParameter(i) for i in range(1, finder.NbPnt() + 1))
 
+    def struck(self, name: str, start, direction, reach: float):
+        """The first surface that a line meets: how far away, and how far it faces the start.
+
+        1 is a surface square to the line, 0 one along it. Below 0 the line started in the metal.
+        None if there is none within the reach.
+        """
+        from OCP.BRepAdaptor import BRepAdaptor_Surface
+        from OCP.gp import gp_Dir, gp_Lin, gp_Pnt, gp_Vec
+        from OCP.TopAbs import TopAbs_REVERSED
+
+        ends = [[s, s + reach * d] for s, d in zip(start, direction, strict=True)]
+        if any(
+            max(e) < low or min(e) > high
+            for e, (low, high) in zip(ends, self.boxes[name], strict=True)
+        ):
+            return None
+        self.hits(name, start, direction)  # Makes the finder.
+        finder = self.finders[name]
+        finder.Perform(gp_Lin(gp_Pnt(*start), gp_Dir(*direction)), 0, reach)
+        if not finder.NbPnt():
+            return None
+        i = min(range(1, finder.NbPnt() + 1), key=finder.WParameter)
+        face, at, u, v = finder.Face(i), gp_Pnt(), gp_Vec(), gp_Vec()
+        surface = BRepAdaptor_Surface(face)
+        surface.D1(finder.UParameter(i), finder.VParameter(i), at, u, v)
+        normal = u.Crossed(v)
+        if normal.Magnitude() < 1e-12:
+            return finder.WParameter(i), 0.0
+        facing = -normal.Dot(gp_Vec(*direction)) / normal.Magnitude()
+        if face.Orientation() == TopAbs_REVERSED:
+            facing = -facing
+        return finder.WParameter(i), facing
+
     def normals(self, name: str, start, direction) -> list[tuple[float, tuple | None]]:
         """The same as `hits`, each with the unit normal of the surface, up to its sign."""
         from OCP.BRepAdaptor import BRepAdaptor_Surface
@@ -790,6 +823,85 @@ def flush_seam(parts: Parts, check: dict, place: dict) -> list[dict]:
     return found + left_open(seen)
 
 
+OVER = 1.0  # mm over the skin, where a line into a seam starts.
+LOOK_MM = 50.0  # So deep one looks into a seam, or three times the limit.
+FACES, FLAT = 0.7, 0.9  # Surfaces that face the one who looks in: within 45 and 25 degrees.
+
+
+@_of_places
+def seam_depth(parts: Parts, check: dict, place: dict) -> list[dict]:
+    """How deep the first surface lies below the skin, seen straight into the gap."""
+    seen = seam_line(parts, place)
+    if "reason" in seen:
+        return [{"status": "not_checked", "reason": seen["reason"]}]
+    limit, own, found = check["clear_mm"], place["parts"][0], []
+    counts = [n for n, role in parts.roles.items() if role not in check["may_fill"]]
+    for name in sorted(n for n in counts if n in parts.wrong and n not in place["parts"]):
+        reason = f"It could lie behind this seam. {parts.wrong[name]}"
+        found.append({"status": "not_checked", "parts": [own, name], "reason": reason})
+    behind = [n for n in counts if n in parts.shapes]
+    depths, hidden, blind = [], [], []
+    for one in seen["places"]:
+        at, length = tuple(one["at_mm"]), one["length_mm"]
+        if None in (one.get("middle_mm"), one.get("up"), one.get("out"), one["gap_mm"]):
+            blind.append((at, length))
+            depths.append((None, at, length, None))
+            continue
+        depth, name, leans = _into(parts, behind, one, place["depth_mm"], max(LOOK_MM, 3 * limit))
+        if leans and depth < limit:
+            hidden.append((depth, at, length))
+            depth = None
+        depths.append((depth, at, length, name))
+    if blind:
+        reason = f"Along {sum(b[1] for b in blind):.0f} mm there is no gap to look into, or it "
+        reason += "could not be measured"
+        found.append({"status": "not_checked", "reason": reason, "at_mm": blind[0][0]})
+    if hidden:
+        depth, at, _ = min(hidden)
+        reason = f"Along {sum(h[2] for h in hidden):.0f} mm a wall of the gap leans across it, "
+        reason += f"{depth:.1f} mm deep here, so what lies behind could not be seen"
+        found.append({"status": "not_checked", "reason": reason, "at_mm": at})
+    common = {"unit": "mm", "limit": limit, "worse": "lower"}
+    common["spacing_mm"] = seen["line"]["spacing_mm"]
+    runs = stretches([d[0] is not None and d[0] < limit for d in depths])
+    for run in runs:
+        name = min((depths[i] for i in run), key=lambda d: d[0])[3]
+        reason = f"{name} lies too close behind the skin in this seam"
+        more = {"status": "not_met", "parts": list(dict.fromkeys((own, name))), "reason": reason}
+        found.append(common | more | stretch([d[:3] for d in depths], run, -1))
+    known = [d for d in depths if d[0] is not None]
+    if known and not runs:
+        depth, at, _, name = min(known, key=lambda d: d[0])
+        if math.isinf(depth):
+            reason = f"Nothing lies within {max(LOOK_MM, 3 * limit):g} mm behind the skin"
+            found.append({"status": "met", "reason": reason, "spacing_mm": common["spacing_mm"]})
+        else:
+            reason = f"The first surface is one of {name}"
+            found.append(common | {"status": "met", "value": depth, "at_mm": at, "reason": reason})
+    return found + left_open(seen)
+
+
+def _into(parts: Parts, behind: list[str], one: dict, below: float, reach: float):
+    """Depth below the skin of the first surface in the gap, its part, and whether it is a wall
+    that leans across the gap instead of something that lies behind it."""
+    down = [-u for u in one["up"]]
+    start = [m - (below + OVER) * d for m, d in zip(one["middle_mm"], down, strict=True)]
+
+    def first_of(aside: float):
+        at = [s + aside * o for s, o in zip(start, one["out"], strict=True)]
+        met = [(parts.struck(n, at, down, reach + OVER), n) for n in behind]
+        return min(((h[0] - OVER, h[1], n) for h, n in met if h), default=(math.inf, 1.0, None))
+
+    depth, faces, name = first_of(0)
+    if faces < 0:  # Something fills the gap from above the skin on.
+        return 0.0, name, False
+    for aside in (-0.25, 0.25):  # A flange can cover half of the gap. Its walls do not count here.
+        other = first_of(aside * one["gap_mm"])
+        if other[1] >= FLAT and other[0] < depth:
+            depth, faces, name = other
+    return depth, name, faces < FACES
+
+
 def stretches(wrong: list[bool]) -> list[list[int]]:
     """Runs of neighbours on a closed line, so the last place lies beside the first."""
     if all(wrong):
@@ -1401,6 +1513,7 @@ CHECKS = {
     "sheet_thickness": sheet_thickness,
     "seam_width": seam_width,
     "flush_seam": flush_seam,
+    "seam_depth": seam_depth,
     "smooth_edge": smooth_edge,
     "bends_one_way": bends_one_way,
     "falls_between": falls_between,
