@@ -218,6 +218,32 @@ def test_the_list_says_who_made_the_last_versions(store):
     assert refused(store.confirm, "L1", seen(1, "yes")) == "idempotency_conflict"
 
 
+@pytest.mark.parametrize(
+    "note",
+    [
+        '{"by":"\\ud800","way":"\\ud800"}',
+        "[" * 200_000,
+        '{"by":"' + "a" * 100_000 + '","way":"api\\n"}',
+        "",
+        "[1]",
+        '{"by":true,"way":["api"]}',
+    ],
+    ids=["surrogate", "nested", "long", "empty", "list", "types"],
+)
+def test_a_damaged_note_hides_no_rule(store, note):
+    propose(store)
+    with store.projects._connect() as db:
+        db.execute("UPDATE build_rules SET request=?", (note,))
+    client = TestClient(create_app(store.projects.root, TOKEN))
+    client.headers["Authorization"] = f"Bearer {TOKEN}"
+    answer = client.get("/v1/build-rules")
+    assert answer.status_code == 200
+    step = answer.json()["rules"][-1]["history"][0]
+    assert (step["version"], step["by"], step["way"]) == (1, None, None)
+    with pytest.raises(DomainError, match="other input"):  # Its request cannot be compared.
+        propose(store)
+
+
 def test_an_ai_cannot_change_a_confirmed_rule(store):
     propose(store, by="person")
     change = seen(1, "change", ChangeRule, **FIELDS)
