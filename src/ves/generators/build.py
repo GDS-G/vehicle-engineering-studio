@@ -51,8 +51,8 @@ LEAST_FLANGE_MM = 5.0  # Of the 10 mm that are planned.
 FLANGE_DEPTH_MM = 10.0  # The built skin runs up to a few millimetres beside the planned one.
 CORNER_TOLERANCE_MM = 1.0
 SHEET_TOLERANCE_MM = 0.1
-# The thin sheet of a leaning skin, or a crease beside the edge. Said for those who read only this.
-BUILDER = "This is a known limit of the builder, not a fault of the design"
+BUILDER = panels.BUILDER
+NO_BODY = panels.NO_BODY
 TYRES = tuple(f"tyre-{end}-{side}" for end in ("front", "rear") for side in ("left", "right"))
 TOUCH_MM = 0.05  # Parts that belong together lie no further apart than this,
 TOUCH_MM3 = 10.0  # and share no more than the rounding of the kernel.
@@ -822,14 +822,15 @@ def _flange_checks(
 def _strip_checks(made: Plan) -> list[dict]:
     """Material that stays between two traced openings."""
     checks = []
-    for window, (left, z) in outlines.pillars(made.body).items():
+    for window, (left, z, place) in outlines.pillars(made.body).items():
         name = f"body: pillar beside the {window}, least at z = {z:.0f}"
         good = left >= LEAST_WALL_MM
         if not z:
             # The window is not where the outline has its glass, so nobody looked at the pillar.
             checks.append({"check": f"body: pillar beside the {window}", "result": "not_measured"})
             continue
-        checks.append(_check(name, good, measured=round(left, 1), at_least=LEAST_WALL_MM))
+        at = {"at": [round(v, 1) for v in place]} if place else {}
+        checks.append(_check(name, good, measured=round(left, 1), at_least=LEAST_WALL_MM, **at))
     lines = sorted(made.placed.traced("opening").items())
     lines = [(n, o) for n, o in lines if any(c.name == f"opening-{n}" for c in made.body.cuts)]
     glazed = {c.name for c in made.body.cuts if c.glass}
@@ -920,7 +921,8 @@ def _fit_checks(made: Plan, found: dict, request: dict, controls: dict[str, str]
         place = [round(v, 1) for v in spots[worst].at]
         checks.append({**largest, "at": place, "body_is": _side(values[worst]), **share})
     checks += _seen_checks(made, found.get("seen", {}))
-    checks += _seam_checks(made, found.get("seams", {}), found.get("seam_lines", {}))
+    with_body = "body" in request.get("parts", ("body",))
+    checks += _seam_checks(made, found.get("seams", {}), found.get("seam_lines", {}), with_body)
     # A welded part goes on from the wall of the body and is as thick as that.
     single = {p: s for p, s in found.get("skins", {}).items() if not made.panels[p][0].touching}
     checks += _sheet_checks(single)
@@ -991,10 +993,13 @@ def _seam_lines(made: Plan, parts: dict) -> dict[str, dict]:
     return found
 
 
-def _whole_gap(part: str, line: dict, gap: body_shape.Gap, seam=None) -> list[dict]:
+def _whole_gap(
+    part: str, line: dict, gap: body_shape.Gap, seam=None, with_body: bool = True
+) -> list[dict]:
     """Narrowest and widest gap along the whole edge, measured and limited as in rule S1.
 
     Beside a neighbour with another width it is the place that is furthest from its own width.
+    Without the body most of an edge has no neighbour; that is no limit of the builder.
     """
     checks, usual = [], gap
     for word, way in (("least", -1), ("largest", 1)):
@@ -1018,7 +1023,8 @@ def _whole_gap(part: str, line: dict, gap: body_shape.Gap, seam=None) -> list[di
                 + ", ".join(f"{a} {v:.0f}" for a, v in zip("xyz", f["at_mm"], strict=True))
                 for f in lost
             )
-            checks[-1] |= {"result": "not_measured", "reason": ". ".join([*why, BUILDER])}
+            why = [*why, BUILDER] if with_body else [NO_BODY, *why]
+            checks[-1] |= {"result": "not_measured", "reason": ". ".join(why)}
             checks[-1]["seam_at"] = [round(v, 1) for v in lost[0]["at_mm"]]
     return checks
 
@@ -1052,7 +1058,9 @@ def _furthest(line: dict, usual: body_shape.Gap, seam, way: int) -> tuple[dict, 
     return best[1:]
 
 
-def _seam_checks(made: Plan, found: dict[str, dict], lines: dict[str, dict]) -> list[dict]:
+def _seam_checks(
+    made: Plan, found: dict[str, dict], lines: dict[str, dict], with_body: bool = True
+) -> list[dict]:
     """The gap around each panel, how even it is, and whether both edges are flush."""
     checks = []
     for part in made.panels:
@@ -1072,7 +1080,7 @@ def _seam_checks(made: Plan, found: dict[str, dict], lines: dict[str, dict]) -> 
         share |= {"places_measured": len(values)}
         whole = lines.get(part)
         if whole is not None:
-            checks += _whole_gap(part, whole, own, made.panels[part][0])
+            checks += _whole_gap(part, whole, own, made.panels[part][0], with_body)
         beside = _beside(made, part)
         for seam, word, size, pick, wanted, limit, those in (
             ("gap", "least", "gap_mm", min, gap, spare, values),
@@ -1105,6 +1113,7 @@ def _seam_checks(made: Plan, found: dict[str, dict], lines: dict[str, dict]) -> 
             unread = checks[-1]["places"] - checks[-1]["places_measured"]
             if unread and found_here["result"] == "pass":
                 reason = f"At {unread} places nothing lies beside the edge"
+                reason = reason if with_body else f"{NO_BODY}. {reason}"
                 checks[-1] |= {"result": "not_measured", "reason": reason}
     return checks
 
@@ -1126,6 +1135,8 @@ def _sheet_checks(skins: dict[str, dict]) -> list[dict]:
             if (unread := sheet["places"] - sheet["places_measured"]) and check["result"] == "pass":
                 reason = f"At {unread} places no inner side lies behind the skin"
                 check |= {"result": "not_measured", "reason": reason}
+            if check["result"] == "fail":  # The place alone does not say why.
+                check["reason"] = f"{panels.ONE_WAY}. {BUILDER}"
             checks.append(check)
     return checks
 
@@ -1299,6 +1310,9 @@ def build(
             found = measure(request, output, left())
         except CadError as error:
             record["measuring_failed"] = error.message
+            record["places"], record["places_left_out"] = rule_places.found(
+                made, None, built, error.message
+            )
         else:
             record["measured"] = found
             record["places"], record["places_left_out"] = rule_places.found(made, found)

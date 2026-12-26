@@ -1,0 +1,57 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-26",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "The small pull request after the groove cure. A planned part that was not built is named in missing of subject.json with its role and the reason, also a lost body. Without the body no gap or step of a panel is reported as wrong. A sheet thickness measured outside its limit is high. The wheel arches are stated as places of kind arch, so rule S10 leaves out their inner walls. A hollow beside a section that contradicts the side view is told with its depth and place. The check before the build says that the kernel checks the body only in the build. Both test limits that pull request 299 loosened are back.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/runbooks/generators.md",
+    "docs/adr/012-build-rules.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest -m 'not cad' tests/generators tests/test_outline.py tests/buildrules",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "745 passed, 196 deselected"
+    },
+    {
+      "command": "pytest -m cad tests/generators/test_vehicle.py tests/generators/test_panels.py tests/generators/test_places.py tests/generators/test_square.py",
+      "result": "not_run",
+      "exit_code": null,
+      "evidence": "still running locally when this was written; left to CI. The four CAD tests of test_vehicle passed on the content before the arches were added"
+    },
+    {
+      "command": "ruff check, ruff format --check, tools/check_contracts.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "all clean, contract snapshot matches"
+    },
+    {
+      "command": "whole invented hatchback built on this branch and checked against the build rules, by hand",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "rule S10 finds 12 places where it found 16 on pull request 299; the four that went are the inner walls of the wheel arches (22.4 mm twice, 10.3 and 10.1 mm); the other twelve are unchanged; missing names the tailgate"
+    }
+  ],
+  "risks": [
+    "The check before the build cannot say whether the kernel will accept the body; the kernel's second try for a false alarm is VES_CAD_Kernel's work",
+    "The depth of a hollow is measured on the plan at one height at a time; rule S10 can read a few millimetres more on the built body",
+    "An arch is stated with the body alone as its part",
+    "A hatchback's drawn tailgate is still not built; it is named in missing, in left_out and by the check before the build"
+  ],
+  "next_action": "Review by VES_Foundation_Review, then the blend between drawn sections.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "50f68083-6f2b-40fe-a40e-57539e8bd77c",
+  "timestamp_utc": "2026-12-26T03:25:31.558525+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "450b2c86bc15d832fd8a31343a2a9b07390c90dc",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
