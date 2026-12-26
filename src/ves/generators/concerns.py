@@ -20,6 +20,7 @@ from .outlines import (
     hollow_along,
     nearest,
     section_line,
+    unused_view,
     wall,
 )
 from .panels import BUILDER, NO_BODY, SHEET_MM, on_skin, thinnest
@@ -29,6 +30,7 @@ Box = list[float]
 FAR_OFF_MM = 10.0  # The accuracy that the owner wants. More than that is a miss.
 NOT_OFF = {"panel_thin"}  # Its value is what is left of the sheet, not how far something is off.
 MISSING = {"part_missing", "panel_open", "panel_unusable"}  # A drawn part is not there.
+UNUSED = {"view_left_out"}  # A whole drawing was not used.
 SEEN = {"section", "roof_section", "end_bow"}  # Assumptions that shape the visible skin.
 THIN_SHARE = 0.6  # Of the sheet. Less than that at a panel edge is listed.
 UNEVEN_LISTED_MM = 10.0  # Difference between left and right from which an opening is listed.
@@ -101,7 +103,7 @@ def _severity(concern: dict) -> str:
     # What was measured and is outside its limit is never low, whoever is the cause. Low is for
     # what could not be read.
     measured = code == "builder_limit"
-    return "high" if _broken(concern) or code in MISSING or measured or far else "low"
+    return "high" if _broken(concern) or code in MISSING | UNUSED or measured or far else "low"
 
 
 def _broken(concern: dict) -> bool:
@@ -788,6 +790,30 @@ def _overlapping(made) -> list[dict]:
     return found
 
 
+def _unused_views(made, whole: Box | None) -> list[dict]:
+    """Views from the front or rear with which no body could be made."""
+    found = []
+    for name, (view, place) in made.unused.items():
+        unclear, assumed = unused_view(name, view, place)
+        z, _, others = place
+        found.append(
+            _concern(
+                f"view-unused-{name}",
+                "unclear",
+                "view_left_out",
+                f"The outline {name} is not used",
+                part="body",
+                unclear=unclear,
+                assumed=assumed,
+                settle="This outline traced again at that height, or a build without it",
+                view=view,
+                outline=name,
+                box_mm=whole and [whole[0], -others, z - 50, whole[3], others, z + 50],
+            )
+        )
+    return found
+
+
 def _unusable(made) -> list[dict]:
     """Panels that were left out because of their line."""
     found = []
@@ -1123,6 +1149,7 @@ def concerns(
         *_open_lines(made),
         *_narrow(made),
         *_unusable(made),
+        *_unused_views(made, whole),
         *_overlapping(made),
         *_thin(made, checks),
         *_tilted(made, whole),

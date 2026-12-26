@@ -70,6 +70,7 @@ FRONT_SHARE = 0.9  # Stations at least this wide, against the widest, follow the
 LEAN = 0.5  # The cavity leaves the body no flatter than this, or its lip meets the frame.
 FLAT = 0.577  # Slope of 30 degrees.
 UNDERSIDE_STEP = 40.0  # The underside also ends where the outline rises steeply by more than this.
+SILL_SLOPE = 0.25  # Seen from the front, a line that rises less than this per mm is the underside.
 BESIDE = 45.0  # Both volumes reach this far past the body.
 SNAP = 300.0  # A window line moves to a corner of the outline within this distance.
 END_BLEND = 700.0  # The rounding of the nose and tail fades out over at least this length.
@@ -179,6 +180,19 @@ class Wall:
         return self.roof(abs(y)) + self.steep * max(abs(y) - self.edge, 0.0)
 
 
+def side_from(line: list[Flat]) -> int:
+    """Where a line seen from the front or rear leaves the underside and becomes the side.
+
+    Such a view is often drawn closed along the bottom, from the centre plane outward. That run is
+    no side: read as one it says that the body comes to a point at the bottom. The side begins at
+    the lower outer corner, which is the place furthest out and down when a rise of SILL_SLOPE
+    counts as level. A line that begins at the sill begins there.
+    """
+    widest = max(range(len(line)), key=lambda i: line[i][0])
+    low = min(z for _, z in line[: widest + 1])
+    return max(range(widest + 1), key=lambda i: line[i][0] - (line[i][1] - low) / SILL_SLOPE)
+
+
 def wall(points: list[Flat], x: float, rail: Flat | None = None) -> Wall:
     """`rail` is the edge of the roof. Without it the roof starts where the line turns inward."""
     line = [points[0]]
@@ -199,6 +213,8 @@ def wall(points: list[Flat], x: float, rail: Flat | None = None) -> Wall:
     for y, z in line[: end + 1]:
         if not side or z > side[-1][1] + 0.5:
             side.append((y, z))
+        elif y > side[-1][0] and z > side[-1][1] - 0.5:
+            side[-1] = (y, side[-1][1])
     size = line[widest][0]
     zs, ys = [z for _, z in side], [y / size for y, _ in side]
     low = next((i for i, z in enumerate(zs) if z >= zs[-1] - 100), 0)
@@ -253,6 +269,14 @@ def _heights(traced: Traced) -> list[float]:
                     off[z] = max(off.get(z, 0.0), abs(width - curve(z)))
         chosen = sorted([*chosen, max(off, key=off.get)])
     return chosen
+
+
+class NoSection(MissingInput):
+    """The widths at one station give no outline that the kernel can loft. `traced` is the body."""
+
+    def __init__(self, traced: Traced):
+        super().__init__("body", ["a section outline without sharp bends"])
+        self.traced = traced
 
 
 @dataclass(frozen=True)
@@ -436,6 +460,13 @@ class Traced:
         factors = [self.face.half(z) / w for z, w in zip(levels, widths, strict=True)]
         return levels, widths, [min(max(f, 0.7), 1.4) for f in factors]
 
+    def furthest_from_front(self) -> Place:
+        """Height at which the front view is furthest from the other drawings, and both widths."""
+        levels, widths, _ = self._factors
+        drawn = [self.face.half(z) for z in levels]
+        i = max(range(len(levels)), key=lambda i: abs(drawn[i] - widths[i]))
+        return levels[i], drawn[i], widths[i]
+
     @cached_property
     def _widest_so_far(self) -> tuple[list[float], list[float], list[float]]:
         """The widest place of the plan from the tail up to each station, and from the nose."""
@@ -548,7 +579,7 @@ class Traced:
             if max(abs(a - b) for a, b in zip(found, wanted, strict=True)) < SHARE_ERROR:
                 return points
             heights = [interpolate(found, heights, w) for w in wanted]
-        raise MissingInput("body", ["a section outline without sharp bends"])
+        raise NoSection(self)
 
     @cached_property
     def _shares(self) -> list[float]:
@@ -803,8 +834,7 @@ def plan_line(plan: Outline) -> list[Flat]:
         return points
 
 
-def section_line(section: Outline) -> list[Flat]:
-    """A section or front view as it is built, from bottom to top: smooth between its corners."""
+def _drawn_line(section: Outline) -> list[Flat]:
     points = [tuple(p) for p in section.points]
     marks = section.corners
     if marks is None:
@@ -813,6 +843,35 @@ def section_line(section: Outline) -> list[Flat]:
     if _clicked(points):  # Through a few clicked points as the drawing window shows.
         line, each = curve(points, False, marks), PARTS
     return [(max(y, 0.0), z) for y, z in fair.open_line(line, [i * each for i in marks])]
+
+
+def section_line(section: Outline) -> list[Flat]:
+    """A section or front view as it is built, from bottom to top: smooth between its corners.
+
+    Without the underside, if the line begins with one. Heights and widths are read from the side
+    alone, so a belly that the view shows lower than the sill moves nothing.
+    """
+    line = _drawn_line(section)
+    return line[side_from(line) :]
+
+
+def unused_view(name: str, view: str, place: Place) -> tuple[str, str]:
+    """What is wrong with a view from the front or rear that was left out, and what is done."""
+    z, drawn, others = place
+    return (
+        f"The outline {name}, drawn from the {view}, is not used: with it the widths of the body "
+        f"give no outline that can be built. It is furthest from the other drawings {z:.0f} mm "
+        f"above the ground, where it shows a half width of {drawn:.0f} mm and plan outline and "
+        f"sections give {others:.0f} mm.",
+        "The body is built from the other drawings",
+    )
+
+
+def underside(section: Outline) -> Flat | None:
+    """The lower outer corner at which the side begins, if the line shows the underside before."""
+    line = _drawn_line(section)
+    start = side_from(line)
+    return line[start] if start and line[start][0] - line[0][0] > 1 else None
 
 
 def side_runs(side: Outline) -> SideLine:
@@ -881,6 +940,16 @@ def read(bp: Blueprint, inputs: Inputs, body: BodyShape) -> Traced:
     walls = [wall(section_line(s), s.x) for s in bp.traced("section").values()]
     # The front view stands above the rear one, and both above the plan outline.
     views = [*bp.traced("silhouette", "front").items(), *bp.traced("silhouette", "rear").items()]
+    for name, line in [*bp.traced("section").items(), *views]:
+        if (corner := underside(line)) is not None:
+            inputs.assume(
+                f"{name}_underside_not_used",
+                round(corner[0], 1),
+                f"The outline {name} begins with the underside of the vehicle, out to this "
+                f"distance from the centre plane, where the side begins {corner[1]:.0f} mm above "
+                f"the ground. Seen from the {line.view}, a line gives the side from its lower "
+                "corner up, so that run is not used",
+            )
     front = wall(section_line(views[0][1]), 0.0) if views else None
     if walls:
         inputs.assume(

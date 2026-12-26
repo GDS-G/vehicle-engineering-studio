@@ -455,6 +455,8 @@ def _left_out(left: dict[str, list[str]]) -> list[Item]:
                 "rounded and where the vehicle is narrower. A plain shape is used"
             )
             items.append(_item("missing", text, PLAN, "body"))
+        elif part == "view":
+            items.append(_item("view_left_out", names[0], None, "body"))
         elif part == "check":
             items.append(
                 _item("not_measured", f"Not measured: {step}. Needed: {', '.join(names)}", SIDE)
