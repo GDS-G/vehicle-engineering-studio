@@ -1,0 +1,74 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 310 passes: both refused trial bodies build with one second try each, the result of that cut is right at 2301 random points, and 16 parts of three whole cars are the same before and after.",
+    "PR 311 passes without a finding, PR 313 with one low finding (W313-1).",
+    "PR 314 does not pass yet: C314-1, medium, a comparison calls a rule better when the failed part was lost.",
+    "PR 308 passed at 4240ab1, both findings closed."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr308-review.md",
+    "docs/reviews/VES-0023-pr310-review.md",
+    "docs/reviews/VES-0023-pr311-review.md",
+    "docs/reviews/VES-0023-pr313-review.md",
+    "docs/reviews/VES-0023-pr314-review.md"
+  ],
+  "tests": [
+    {
+      "command": "Trial bodies nosection and asbuilt built with PR 310, recipes 89638d28120a4437 and 32b4e8513eeeb099",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "2301 random points at the retried cut against target and tools: none differs",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Hatchback, sedan and van whole before and after PR 310: 16 parts identical",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Rule check of a hatchback folder without its body at PR 311",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Old and new hollow check on 188 convex skins with a dent: none lost",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest of the six touched test files of PR 314: 156 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "compare.builds with a body lost, PR 314: trend better",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "Windows was not tried by hand.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the cured head of PR 314 and the eleventh combined run",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "5d1e8421-6083-4727-951e-1968e81b6cbe",
+  "timestamp_utc": "2026-12-26T04:07:12.247425+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "40d884dd417b221d249eabc95f4f15967b7cacec",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

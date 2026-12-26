@@ -1,0 +1,43 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "Correction: the pass of PR 316 at 3571263 is withdrawn. K316-1, medium: an error while the place of a crossing is looked for replaces the verdict, so the second try of PR 310 does not run. CI on Windows showed a case; planted errors reproduce it on Linux.",
+    "The review of the eleventh combined run, PR 318 (3ff8192), has started."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr316-review.md"
+  ],
+  "tests": [
+    {
+      "command": "check_solids on two crossing boxes with errors planted in exact_bounds, PR 316 at 3571263: kernel_error or a raw exception",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "pytest tests/cad/test_cad_operations.py -k 'cross or intersect or place or retr' at 3571263 on Linux: 35 passed",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "Windows was not tried by hand.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Finish the review of PR 318, then the new head of PR 316",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "9c7c3c9f-8cae-47f5-ada4-6d25863799b3",
+  "timestamp_utc": "2026-12-26T04:39:52.428931+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "4f041dc48aab25143820ab56ae4455fcaca34918",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
