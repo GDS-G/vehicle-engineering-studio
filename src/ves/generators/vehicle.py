@@ -89,6 +89,11 @@ STEPS = {
 NEEDED = ("body_type", "wheelbase", "front_overhang", "rear_overhang", "body_width", "height")
 OVERHANG_MM = 10.0  # A drawing this close to a written overhang agrees with it.
 OWN_SHARE = 0.95  # Of the time limit. The rest is for whoever stops the build at the limit.
+# A plan is no promise that the kernel accepts the body: it can refuse a body whose plan is sound.
+PLANNED_ONLY = (
+    "The body is planned completely. The CAD kernel checks the finished body only in the build; "
+    "if it refuses the body there, the result names it as missing and says why"
+)
 UNPLANNED = (
     "The outlines could not be made into a body. Check that the side and plan outlines show the "
     "whole vehicle at the right scale, and that no line crosses itself"
@@ -110,7 +115,7 @@ class Item(Contract):
 class VehicleCheck(Contract):
     """What a build would do, without the CAD kernel."""
 
-    buildable: bool
+    buildable: bool  # A build can start and the body is planned. The kernel has not seen it.
     missing: list[Item]  # Not given. Only `buildable` says whether a build can start.
     assumptions: list[Item]
     assumptions_complete: bool
@@ -589,7 +594,11 @@ def _planned(blueprint: Blueprint, rules: Iterable[Rule] = ()) -> builder.Plan:
 def quick_check(
     blueprint: Blueprint, plan: bool = False, rules: Iterable[Rule] = ()
 ) -> VehicleCheck:
-    """What a build would lack. Only with `plan` are the assumptions complete."""
+    """What a build would lack. Only with `plan` are the assumptions complete.
+
+    The answer comes from the plan alone. Whether the kernel accepts the body shows in the build,
+    and an assumption says so.
+    """
     basic = _basic_gaps(blueprint)
     missing = basic + _other_gaps(blueprint)
     conflicts = [_conflict_item(c, blueprint) for c in find_conflicts(blueprint)]
@@ -603,6 +612,8 @@ def quick_check(
             buildable = False
         else:
             buildable = "body" in made.recipes
+            if buildable:
+                assumptions.append(_item("checked_in_build", PLANNED_ONLY, part="body"))
             conflicts = [_conflict_item(c, made.straight) for c in find_conflicts(made.straight)]
             left_out = _left_out(made.left_out())
             if plan:

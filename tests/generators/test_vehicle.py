@@ -154,6 +154,11 @@ def test_glass_and_ground_clearance_are_measured_on_the_side_outline():
     assert abs(back.x + 1766) < 25 and abs(back.z - 904) < 25
     assert found.size("ground_clearance") == pytest.approx(145, abs=0.5)
     items = vehicle.quick_check(blueprint()).assumptions
+    # The plan is complete, and the check says that the kernel has not seen the body yet.
+    [later] = [i for i in items if i.code == "checked_in_build"]
+    assert later.part == "body" and "only in the build" in later.sentence
+    assert "buildable" not in later.sentence and "can be built" not in later.sentence
+    items = [i for i in items if i is not later]
     assert {i.code for i in items} == {"measured_from_outline"}
     assert {i.field for i in items} == {"outline:side"}
 
@@ -211,6 +216,7 @@ def test_only_what_gives_no_body_at_all_is_refused(changes, outlines, field, tmp
     found = blueprint(outlines, **changes)
     check = vehicle.quick_check(found, plan=True)
     assert not check.buildable
+    assert "checked_in_build" not in {i.code for i in check.assumptions}  # No body is planned.
     assert field in {i.field for i in check.missing if i.part == "body"}
     with pytest.raises(GeneratorError) as refused:
         vehicle.build_vehicle(found, tmp_path / "new")
