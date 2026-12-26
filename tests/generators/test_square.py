@@ -223,11 +223,8 @@ def test_cut_meets_the_skin_on_the_line(car_with_trunk_open):
         smooth = square._finer(panels._close_set(ring), {ring[i] for i in fair.sharp(ring)})
         smooth = [*smooth, smooth[0]]
         edge = cut_edge(made.body, doors[0], tool)
-        # The most is where a crease of the skin crosses the line: 0.26 mm at the front door's
-        # upper front corner, 0.24 before the side beside the hood changed. Everywhere else the
-        # edge stays within 0.2 mm.
-        off = sorted(fair.nearest(p, smooth)[0] for p in edge)
-        assert off[-1] < 0.3 and off[-2] < 0.2, tool["id"]
+        # The most is where a crease of the skin crosses the line.
+        assert max(fair.nearest(p, smooth)[0] for p in edge) < 0.25, tool["id"]
 
 
 @pytest.mark.cad

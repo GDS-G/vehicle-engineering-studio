@@ -17,7 +17,7 @@ import { shapeOf } from './exported';
 import { Inspector } from './Inspector';
 import { EMPTY, number, subtree, vector, worldMatrices, type Vec3 } from './model';
 import { OutlineList, OutlinePanel, outlineKey } from './OutlinePanel';
-import { acrossOf, basisOf, freeName, fromFlat, hasTwin, isExtra, lineSize, mirror, nameProblem, planeOf, storedOutlines, toFlat, toStored, type Part, type Kind, type Outline, type Plane } from './outline';
+import { acrossOf, basisOf, BODY_NAMES, freeName, fromFlat, hasTwin, isExtra, isHalf, lineSize, mirror, nameProblem, planeOf, storedOutlines, toFlat, toStored, type Part, type Kind, type Outline } from './outline';
 import { laid, useKept } from './kept';
 import { remember } from './recent';
 import type { OutlineEvent, Pick, SceneState, StudioScene, View } from './scene';
@@ -41,13 +41,6 @@ const VIEWS: [View, string, string][] = [
 
 /** A press this near the centre plane means the centre plane, in millimetres. */
 const CENTRE = 20;
-
-const PLANE_NAMES: Record<Plane, string> = {
-  side: 'Side outline',
-  plan: 'Plan outline',
-  front: 'Lines from the front',
-  rear: 'Lines from the rear',
-};
 
 type Props = { projectId: string; hold: RefObject<Hold>; onClose: () => void };
 
@@ -76,10 +69,12 @@ export function Studio({ projectId, hold, onClose }: Props) {
   const [drawingTask, setDrawingTask] = useState<DrawingTask>(null);
   const sheet = view ? drawings[view] : undefined;
   const drawn = sheet?.visible ? sheet : undefined;
-  const [sideOutline, planOutline] = [
-    useOutline('side', latest?.project),
-    useOutline('plan', latest?.project),
-  ];
+  const bodies = {
+    side: useOutline('side', latest?.project),
+    plan: useOutline('plan', latest?.project),
+    front: useOutline('front', latest?.project),
+    rear: useOutline('rear', latest?.project),
+  };
   const saver = useSave(projectId, state);
   const spec = useSpec(latest?.project, saver);
   /** Sizes or outlines are saved, so a build is the next step. */
@@ -94,15 +89,15 @@ export function Studio({ projectId, hold, onClose }: Props) {
   const [refused, setRefused] = useState<{ line: Outline; over: OutlineEditor['saved']; why: string } | null>(null);
   const extras = useExtras(latest?.project);
   const plane = view && planeOf(view);
-  const body = plane === 'side' ? sideOutline : plane === 'plan' ? planOutline : null;
+  const body = plane && bodies[plane];
   const inPlane = extras.editors.filter((e) => e.plane === plane);
-  /** The line that is edited in this view. Front and rear have none until somebody chooses or adds one. */
+  /** The line that is edited in this view. */
   const editor = (plane && extras.chosen(plane)) ?? body;
   const outline = editor?.outline;
   const editing = drawingTask === 'outline';
   /** What to do if the person leaves without saving. */
   const [leaving, setLeaving] = useState<{ leave: () => void } | null>(null);
-  const lines = [sideOutline, planOutline, ...extras.editors].filter((e) => e.changed).length;
+  const lines = [...Object.values(bodies), ...extras.editors].filter((e) => e.changed).length;
   const unsaved = lines + Number(spec.changed);
   const scene = useRef<StudioScene | null>(null);
   const asked = useRef<Partial<Record<FixedView, number>>>({});
@@ -142,15 +137,14 @@ export function Studio({ projectId, hold, onClose }: Props) {
 
   const tracedSizes = useMemo(() => {
     const found: TracedSizes = {};
-    for (const { kind, line, wrong } of [sideOutline, planOutline]) {
+    const sizes = { side: ['length_mm', 'height_mm'], plan: ['length_mm', 'width_mm'], front: ['width_mm', 'height_mm'], rear: ['width_mm', 'height_mm'] } as const;
+    for (const plane of ['side', 'plan', 'front', 'rear'] as const) {
+      const { line, wrong } = bodies[plane];
       if (wrong || !line.length) continue;
-      const from = kind === 'side' ? 'Side outline' : 'Plan outline';
-      const [length, across] = lineSize(kind, line);
-      (found.length_mm ??= []).push({ from, value: length });
-      found[kind === 'side' ? 'height_mm' : 'width_mm'] = [{ from, value: across }];
+      lineSize(plane, line).forEach((value, k) => (found[sizes[plane][k]] ??= []).push({ from: BODY_NAMES[plane], value }));
     }
     return found;
-  }, [sideOutline.line, sideOutline.wrong, planOutline.line, planOutline.wrong]);
+  }, Object.values(bodies).flatMap(({ line, wrong }) => [line, wrong]));
 
   useEffect(() => {
     if (!unsaved) return setLeaving(null);
@@ -272,9 +266,9 @@ export function Studio({ projectId, hold, onClose }: Props) {
       };
       if (event.type === 'point') {
         const last = outline.points.length - 1;
-        const ends = kind === 'plan' || kind === 'panel';
+        const ends = isHalf(kind) || kind === 'panel';
         if (!done && ends && last >= 1 && event.index === last) act({ type: 'close' });
-        else if (!done && kind !== 'plan' && last >= 2 && event.index === 0) act({ type: 'close', ring: true });
+        else if (!done && !isHalf(kind) && last >= 2 && event.index === 0) act({ type: 'close', ring: true });
         else act({ type: 'select', index: event.index });
       } else if (event.type === 'drag') {
         act({
@@ -685,14 +679,14 @@ export function Studio({ projectId, hold, onClose }: Props) {
             >
               {plane && past && (
                 <section className="group">
-                  <h3>{PLANE_NAMES[plane]}</h3>
+                  <h3>{BODY_NAMES[plane]}</h3>
                   <p className="hint">
                     {tracedLine ? 'As it was saved in this revision.' : 'This revision has no such outline.'} Outlines are
                     edited in the latest revision.
                   </p>
                 </section>
               )}
-              {plane && !past && (sheet || inPlane.length > 0 || body?.saved || (body && body.outline.points.length > 0)) && (
+              {plane && body && !past && (sheet || inPlane.length > 0 || body.saved || body.outline.points.length > 0) && (
                 <OutlineList
                   body={body}
                   extras={inPlane}
@@ -706,6 +700,7 @@ export function Studio({ projectId, hold, onClose }: Props) {
                   key={editor.id}
                   view={view}
                   drawing={sheet}
+                  frontCounts={storedOutlines(latest?.project.outlines, 'front').length > 0}
                   spec={project.vehicle_spec}
                   editor={editor}
                   editing={editing}

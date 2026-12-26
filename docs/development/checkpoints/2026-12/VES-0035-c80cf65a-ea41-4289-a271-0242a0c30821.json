@@ -1,0 +1,48 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "A build that lost a part says so first, and no rule that needs the part counts as met, also if the check of the rules did not notice the loss.",
+  "design_refs": [
+    "Order of the lead session, 2026-12-26 01:09 UTC",
+    "Third trial, build 3, which lost its body"
+  ],
+  "tests": [
+    {
+      "command": "npx playwright test on Linux",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "114 passed"
+    },
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "76 passed"
+    },
+    {
+      "command": "The stored reports of build 3 of the third trial, opened in the window",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Body named first, 12 rules not checked, 0 met instead of 2"
+    }
+  ],
+  "risks": [
+    "A rule for all parts waits for any missing part, also one that has little to do with it.",
+    "The check does not say which parts a rule about places needs. A rule for the doors alone stays under Not checked without naming the missing body."
+  ],
+  "next_action": "CI on Linux and Windows and the independent review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "c80cf65a-ea41-4289-a271-0242a0c30821",
+  "timestamp_utc": "2026-12-26T01:41:18.490225+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "a95c0935775ebf201b93741594e31b9dd6e5a43d",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

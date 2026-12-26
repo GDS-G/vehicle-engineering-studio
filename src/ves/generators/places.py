@@ -23,6 +23,7 @@ END_MM = 5.0  # The guide of the roof edge ends this far before the corners of t
 INSIDE_MM = 4 * WALL  # Seen from the side, a leaning wall is thicker.
 FACETS = 3.0  # Degrees. A wheel arch as a line.
 BEND_MM = 300.0  # A bend to the inside turns within this length. A longer one is a curve.
+REASON = 2000  # Letters that a reason in `subject.json` may have.
 
 
 NOT_BUILT = (  # What the generator does not make yet, so that nobody looks for it in vain.
@@ -43,39 +44,64 @@ class NoGap(LeftOut):
     """The place does not exist, so nothing is missing without it."""
 
 
-def found(made, measured: dict) -> tuple[list[dict], list[dict]]:
-    """The places on the built parts, and those left out. `measured` is of `measure`."""
-    if made.body is None or "body" not in measured["parts"]:
+def found(
+    made, measured: dict | None, built: Iterable[str] = (), failure: str = ""
+) -> tuple[list[dict], list[dict]]:
+    """The places on the built parts, and those that the build cannot state, each with its reason.
+
+    `measured` is of `measure`. Without it measuring failed with `failure`, and `built` names the
+    parts that exist: no seam can be stated then, and the other places need no measuring. A welded
+    panel has no gap, so it is in neither list.
+    """
+    there = set(built) if measured is None else set(measured["parts"])
+    if made.body is None:
         return [], []
-    places, missing, unknown = [], [], {}
+
+    def seam(part: str) -> dict:
+        if made.panels[part][0].touching:
+            raise NoGap("It is welded to the body and has no gap")
+        for name, title in ((part, "part"), ("body", "body")):
+            if name not in there:
+                raise LeftOut(f"The {title} was not built, so its edge cannot be looked at")
+        if measured is None:
+            raise LeftOut(f"The parts could not be measured: {failure}"[:REASON])
+        return _seam(made, measured, part)
+
     asked = [
-        (f"seam-{part}", "seam", lambda part=part: _seam(made, measured, part))
+        (f"seam-{part}", "seam", [part, "body"], lambda part=part: seam(part))
         for part in made.panels
-        if part in measured["parts"]
     ]
-    asked += [
-        ("trunk-opening", "opening", lambda: _trunk(made)),
-        ("roof-front-edge", "edge", lambda: _roof_edge(made)),
-        *(
-            (f"door-pillar-{name}", "pillar", lambda side=side: _pillar(made.body, side))
-            for name, side in (("left", 1), ("right", -1))
-        ),
-    ]
-    missing += [{"kind": k, "name": n, "reason": why} for k, n, why in NOT_BUILT]
-    for name, kind, look in asked:
+    left = []
+    if "body" in there:  # The other places lie on the body alone. Its absence says it all.
+        asked += [
+            ("trunk-opening", "opening", [], lambda: _trunk(made)),
+            ("roof-front-edge", "edge", ["body"], lambda: _roof_edge(made)),
+            *(
+                (
+                    f"door-pillar-{name}",
+                    "pillar",
+                    ["body"],
+                    lambda side=side: _pillar(made.body, side),
+                )
+                for name, side in (("left", 1), ("right", -1))
+            ),
+            *(
+                (arch["name"], "arch", ["body"], lambda arch=arch: arch["place"])
+                for arch in _arches(made)
+            ),
+        ]
+        left += [{"kind": k, "name": n, "parts": [], "reason": why} for k, n, why in NOT_BUILT]
+    places = []
+    # A rule looks at every place of its kind that is stated, and says of each one left out that
+    # nobody looked there. So one unknown seam no longer hides the others.
+    for name, kind, parts, look in asked:
         try:
             places.append({"kind": kind, "name": name, **look()})
+        except NoGap:
+            continue
         except LeftOut as error:
-            missing.append({"kind": kind, "name": name, "reason": str(error)})
-            if kind in ("seam", "pillar") and not isinstance(error, NoGap):
-                unknown[kind] = name
-    # The rules read only the places. If one of several is not known, they would say for the whole
-    # car what holds at the others.
-    for place in [p for p in places if p["kind"] in unknown]:
-        places.remove(place)
-        reason = f"{unknown[place['kind']]} is not known, and a rule has to look at all of them"
-        missing.append({"kind": place["kind"], "name": place["name"], "reason": reason})
-    return places, missing
+            left.append({"kind": kind, "name": name, "parts": parts, "reason": str(error)})
+    return places, left
 
 
 def _turn(a: Flat, p: Flat, b: Flat) -> float:
@@ -320,6 +346,24 @@ def along(line: list[Flat], step: float) -> list[Flat]:
             for i in range(count)
         ]
     return [*found, line[-1]]
+
+
+def _arches(made) -> list[dict]:
+    """The round walls of the wheel arches, as the recipe of the body cuts them."""
+    found = []
+    for step in made.recipes["body"]["steps"]:
+        if step["id"].startswith("arch-") and step["profile"]["kind"] == "circle":
+            x, inner, z = step["placement"]["translation_mm"]
+            place = {
+                "source": "The round cut for a wheel in the body, as large as the wheel needs",
+                "parts": ["body"],
+                "centre": [x, z],
+                "radius_mm": step["profile"]["radius"],
+                # The cut runs on past the skin, where the wall ends.
+                "across_mm": [inner, round(inner + step["distance"], 4)],
+            }
+            found.append({"name": step["id"], "place": place})
+    return found
 
 
 def _roof_edge(made) -> dict:

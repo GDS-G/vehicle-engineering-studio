@@ -1,0 +1,47 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "Tests only. The window test uses the shared helper for the file dialogs of Windows, and the test of an unfinished sample car looks only at the project that its own page made.",
+  "design_refs": [
+    "PR 301",
+    "PR 298, run 51866367212"
+  ],
+  "tests": [
+    {
+      "command": "npx playwright test on Linux",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "113 passed"
+    },
+    {
+      "command": "npx playwright test first --repeat-each 4",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "16 passed"
+    },
+    {
+      "command": "npm run native:smoke on Linux",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "All steps"
+    }
+  ],
+  "risks": [
+    "The failure of the browser test on Windows was explained by reading, and not reproduced."
+  ],
+  "next_action": "CI on Linux and Windows and the independent review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "a371b617-05c3-40e5-9e1e-92f43e189a5f",
+  "timestamp_utc": "2026-12-26T01:09:05.274278+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "3428bc6a8c8c2da4f810fb3d61ccb30870b0d078",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

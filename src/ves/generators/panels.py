@@ -26,6 +26,15 @@ BESIDE_MM = 100.0  # Lines closer together over less than this only meet.
 MOST_POINTS = 240  # In one line; the kernel takes 256.
 LEAST_EDGE_MM = 5.0  # Of a panel line. Half a gap is set back from it on either side.
 SHEET_MM = 1.0
+# Said wherever the result is off for a reason that no drawing can change.
+BUILDER = "This is a known limit of the builder, not a fault of the design"
+# Said of an edge whose neighbour is the body, where the body is the part that is missing.
+NO_BODY = "The body was not built, so most of the edge has no neighbour"
+# Of a sheet that is not 1 mm everywhere. See `sheet_way`.
+ONE_WAY = (
+    "The inner side is the skin moved one way for the whole panel, so the sheet is thicker where "
+    "the skin faces that way and thinner where it leans away"
+)
 SHARED_MM = 0.02  # Nearer to the line of a neighbour, a place lies on the line of both.
 CHANGE_MM = 12.0  # Between two points where an edge moves.
 FADE_MM = 120.0  # Where the width of the gap changes, an edge that runs on moves over this length.

@@ -1,4 +1,5 @@
-import { filesOf, progressOf, readReport, resultOf, verdict } from './useBuild';
+import type { Rule } from './contracts.gen';
+import { asSentence, filesOf, heldBackBy, lostParts, named, progressOf, readReport, resultOf, verdict } from './useBuild';
 import { describe, expect, it, test } from 'vitest';
 import { jobBody, type JobData } from './api';
 import { longerLimit, readRecipe } from './useJobs';
@@ -93,9 +94,35 @@ describe('the report of a build', () => {
     for (const [name, report] of Object.entries(failed)) expect([name, result(report)]).toEqual([name, 'fail']);
     expect(verdict(job('pass'), readReport({ checks: [{ sentence: 'a', result: 'fail' }] })).words).toBe('Built, 1 check failed.');
     expect(verdict(job('pass'), readReport({ parts: [{ ...part, result: 'fail' }, { built: false }] })).words).toBe(
-      'Not complete, 1 part failed, 1 part was not built.',
+      'Not complete: Part 2, without a name is missing. In the rest, 1 part failed.',
     );
+    // The failed check of a missing part is no fault of the rest.
+    const lost = { name: 'body', title: 'Body', built: false, checks: [{ sentence: 'The body is missing', result: 'fail' }] };
+    expect(verdict(job('pass'), readReport({ parts: [part, lost] })).words).toBe('Not complete: Body is missing.');
+    expect(named(['A', 'B', 'C', 'D'])).toBe('A, B and 2 more parts');
     expect(verdict(job('fail'), readReport(good)).words).toBe('Built, but a check failed.');
+  });
+
+  it('never lets a rule look met because a part is missing', () => {
+    const report = readReport({ parts: [part, { name: 'body', title: 'Body', built: false, message: 'It crosses itself' }] });
+    const check = { kind: 'valid_solid' };
+    const rule = (more: object = {}) => ({ rule_id: 'S', version: 1, text: '', check, ...more }) as unknown as Rule;
+    const names = (status: 'met' | 'not_checked', of: Rule | null, lost = lostParts(report, [])) => heldBackBy(lost, { status, version: 1 }, of).map((p) => p.name);
+    expect(lostParts(report, [])).toEqual([{ name: 'body', title: 'Body', role: null, reason: 'It crosses itself' }]);
+    expect([asSentence('its surfaces cross'), asSentence(null)]).toEqual(['Its surfaces cross.', 'The build gives no reason.']);
+    expect(names('met', rule())).toEqual(['body']);
+    expect(names('not_checked', rule({ parts: ['body'] }))).toEqual(['body']);
+    expect(names('not_checked', rule({ parts: ['frame'] }))).toEqual([]);
+    expect(names('not_checked', rule({ check: null }))).toEqual([]);
+    // A rule that is not known here, or in another version, is only doubtful if it looks met.
+    expect([names('met', null), names('met', rule({ version: 2 })), names('not_checked', null)]).toEqual([['body'], ['body'], []]);
+    // The check of the rules knows the role, so a rule for other parts still counts.
+    const known = lostParts(report, [{ name: 'body', role: 'body', reason: 'Its solid was not valid' }, { name: 'door-1', role: 'front-door', reason: 'x' }]);
+    expect(known.map((p) => [p.title, p.reason])).toEqual([['Body', 'Its solid was not valid'], ['Front door', 'x']]);
+    expect(names('met', rule({ parts: ['frame'] }), known)).toEqual([]);
+    expect(names('met', rule({ parts: ['front-door'] }), known)).toEqual(['door-1']);
+    expect(names('met', rule({ check: { kind: 'joint_width', between: [['frame'], ['body']] } }), known)).toEqual(['body']);
+    expect(names('met', rule(), [])).toEqual([]);
   });
 
   it('takes the checks of a part from the whole list when the part only counts them', () => {
