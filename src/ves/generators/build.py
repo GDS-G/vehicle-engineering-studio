@@ -134,6 +134,9 @@ class Plan:
     frame: frame_generator.FrameShape | None = None
     panels: dict[str, tuple[panels.Seam, int]] = field(default_factory=dict)  # Part to line, side.
     straight: Blueprint | None = None  # As given, with a tilted side view corrected.
+    no_section: outlines.Traced | None = None  # The body whose widths gave no section outline.
+    # Views from the front or rear that are left out: the view, and where it is far off.
+    unused: dict[str, tuple[str, outlines.Place]] = field(default_factory=dict)
     tilt: Straightened | None = None
     rules: Rules = field(default_factory=Rules)
 
@@ -152,6 +155,8 @@ class Plan:
         for part, inputs in self.inputs.items():
             if part not in self.failed:
                 found |= {f"{part}: {s.step}": s.missing for s in inputs.skipped if s.needed}
+        for name, (view, place) in self.unused.items():
+            found[f"view: {name}"] = [" ".join(outlines.unused_view(name, view, place))]
         return found
 
     def record(self) -> dict:
@@ -248,6 +253,7 @@ def plan(blueprint: Blueprint, relief: dict | None = None, rules: Iterable[Rule]
     `relief` is what `looked` found of the built skin along the panel lines, `rules` are the build
     rules that count, as `ves.buildrules.book.present` gives them.
     """
+    rules = tuple(rules)
     active = Rules(rules, str(blueprint.vehicle_id or blueprint.slug))
     straight, tilt = blueprint, None
     try:
@@ -271,8 +277,12 @@ def plan(blueprint: Blueprint, relief: dict | None = None, rules: Iterable[Rule]
         except MissingInput as error:
             result.failed[part] = error.missing
             inputs.skip(error.step, error.missing)
+            if isinstance(error, outlines.NoSection):
+                result.no_section = error.traced
             continue
         result.recipes[part] = _recipe(blueprint, part, inputs, steps)
+    if (rest := _without_front_view(result, relief, rules)) is not None:
+        return rest
     seams, added = (result.body.seams, result.body.added) if "body" in result.recipes else ([], [])
     # The bar comes first, because nobody chose its name.
     for name, called in panels.named(
@@ -289,6 +299,27 @@ def plan(blueprint: Blueprint, relief: dict | None = None, rules: Iterable[Rule]
             result.recipes[part] = _recipe(blueprint, part, inputs, steps)
     active.built({role(seam.kind) for seam in seams})
     return result
+
+
+def _without_front_view(failed: Plan, relief: dict | None, rules: tuple[Rule, ...]) -> Plan | None:
+    """The plan without the view from the front or rear that cost the body, if the rest gives one.
+
+    That view sets the widths of the whole body. Where it is far from plan outline and sections,
+    the widths at one station can give no outline at all. A drawing that cannot be used must not
+    cost the body, so the view is left out, and the plan says which and where it is far off.
+    """
+    traced, given = failed.no_section, failed.blueprint
+    if traced is None or traced.face is None:
+        return None
+    views = [n for v in ("front", "rear") for n in failed.placed.traced("silhouette", v)]
+    name, line = views[0], given.outlines[views[0]]
+    kept = {n: o for n, o in given.outlines.items() if n != name}
+    rest = plan(given.model_copy(update={"outlines": kept}), relief, rules)
+    if "body" not in rest.recipes:
+        return None
+    rest.blueprint = given
+    rest.unused = {name: (line.view, traced.furthest_from_front())} | rest.unused
+    return rest
 
 
 def check_purpose(blueprint: Blueprint):

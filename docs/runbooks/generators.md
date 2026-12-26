@@ -388,6 +388,23 @@ ground keeps its heights. Without any section, the front view also gives the sha
 silhouette from the rear is used only without one from the front. The finished body is compared with it
 over its whole length.
 
+Such a line may begin with the underside, from the centre plane or from anywhere below the body out to
+the lower outer corner, flat or rising or falling a little. The side begins at that corner: the place
+furthest out and down, where a rise of less than 1 in 4 counts as level. The run before it is not
+used, neither for the widths nor for the heights, and the assumption `<name>_underside_not_used` says
+how far out the corner lies and at which height. Read as side, 760 mm of flat underside made a body
+that came to a point at the bottom, and no body at all. A section is read in the same way. A run
+that rises steeper than 1 in 4 is read as side, and a step in the underside close to the corner is
+read as drawn.
+
+A view from the front or rear with which the widths of the body give no outline that can be built
+does not cost the body. It is left out and the body is built from the other drawings, with the rear
+view in place of the front one if there is one. The quick check lists it under `left_out` with the code
+`view_left_out`, and the build has a concern with the same code and high severity. Both name the
+outline, its view, and the height at which it is furthest from plan outline and sections, with both
+half widths. The built body is then not compared with that outline. A waist that the front view shows
+and that can be built is built: the front view stands above the top view.
+
 ### Places to look at
 
 `concerns` in the report lists places that a person should look at. A concern never changes the
