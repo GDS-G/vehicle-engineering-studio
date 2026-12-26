@@ -80,6 +80,82 @@ def test_one_stray_place_does_not_set_the_value():
     assert (thin["status"], round(thin["value"], 2)) == ("not_met", 0.8)
 
 
+def slanted(width, lean, length=400, thick=1.0):
+    """A sheet whose two long rims lean by so many mm."""
+    from build123d import Polyline, extrude, make_face
+
+    half = width / 2
+    rims = (-half, 0), (half, 0), (half - lean, thick), (-half + lean, thick)
+    return extrude(make_face(Polyline(*rims, close=True)), length).solid()
+
+
+def test_a_slanted_rim_is_no_thin_sheet():
+    thin, _ = measured(slanted(400, 2, 2000))
+    assert thin["status"] == "met" and "slanted rim" in thin["reason"]
+
+
+def test_a_thin_sheet_beside_a_slanted_rim_is_still_too_thin():
+    from build123d import Box, Pos
+
+    thin, _ = measured(slanted(400, 2, 2000, 0.8))
+    assert thin["status"] == "not_met" and thin["value"] == pytest.approx(0.8)
+    # Only a strip of 15 mm right beside the rim is thin, on a sheet that is right elsewhere.
+    worn = slanted(400, 2, 2000) - Pos(190.5, 0.95, 1000) * Box(15, 0.3, 2000)
+    thin, _ = measured(worn.solid())
+    assert thin["status"] == "not_met" and thin["value"] == pytest.approx(0.8, abs=0.01)
+    assert thin["at_mm"][0] == pytest.approx(190.5, abs=8)
+
+
+@pytest.mark.parametrize(("wide", "deep"), [(4, 0.9), (4, 0.6), (3, 0.8), (2, 0.6), (1, 0.8)])
+def test_a_sharp_nick_is_no_rim(wide, deep):
+    """Its sides lean like those of a rim, but the sheet goes on behind it."""
+    from build123d import Box, Polyline, Pos, Rot, extrude, make_face
+
+    v = Polyline((-wide / 2, 0.5), (wide / 2, 0.5), (0, 0.5 - deep), close=True)
+    cut = extrude(Rot(90, 0, 0) * make_face(v), 600, both=True)
+    nicked = Box(1000, 1000, 1) - Pos(120, 0, 0) * cut
+    assert len(nicked.solids()) == 1 and nicked.volume < 1e6 - 1
+    thin, _ = measured(nicked.solid())
+    assert thin["status"] == "not_met" and thin["value"] < 0.9
+    assert thin["at_mm"][0] == pytest.approx(120, abs=wide / 2)
+
+
+def test_a_nick_in_a_sharp_fold_is_no_rim():
+    from build123d import Box, Polyline, Pos, Rot, extrude, make_face
+
+    fold = Pos(-200, 0, 0.5) * Box(400, 1000, 1) + Pos(-0.5, 0, -199.5) * Box(1, 1000, 401)
+    v = Polyline((-8, 1), (-4, 1), (-6, 0.3), close=True)
+    cut = extrude(Rot(90, 0, 0) * make_face(v), 600, both=True)
+    thin, _ = measured((fold - cut).solid())
+    assert thin["status"] == "not_met"
+
+
+def test_the_sharp_corner_of_a_thick_curved_wall_is_no_thin_place():
+    """The triangles of such a wall lie a little beside its surface, so a line can miss them."""
+    from build123d import Cone
+
+    wall = Cone(2000, 2080, 300) - Cone(1970, 2050, 300)
+    thin, _ = measured(wall.solid())
+    assert thin["status"] == "met" and "slanted rim" in thin["reason"]
+    assert "single places" not in thin["reason"]  # Three of them together would be a fault.
+
+
+def test_a_part_that_is_mostly_slanted_rim_does_not_simply_pass():
+    assert "not_checked" in {f["status"] for f in measured(slanted(20, 3))}
+
+
+@pytest.mark.parametrize("narrow", [6, 10])
+def test_a_narrow_thin_strip_is_found(narrow):
+    """It has room for a few places only, and these do not lie together."""
+    from build123d import Box, Pos
+
+    worn = (Box(400, 400, 1) - Pos(50, 0, 0.5) * Box(narrow, 60, 0.4)).solid()
+    thin, _ = measured(worn)
+    assert thin["status"] == "not_met"
+    assert thin["value"] == pytest.approx(0.8, abs=0.01)
+    assert thin["at_mm"][0] == pytest.approx(50, abs=narrow / 2)
+
+
 def test_a_small_area_shows_on_a_large_part_and_is_no_share_of_it():
     """150 x 150 mm of 8 square metres, a third of a percent."""
     from build123d import Box, Pos

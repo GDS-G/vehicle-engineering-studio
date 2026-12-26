@@ -75,6 +75,25 @@ class Parts:
         finder.Perform(gp_Lin(gp_Pnt(*start), gp_Dir(*direction)), 0, FAR)
         return sorted(finder.WParameter(i) for i in range(1, finder.NbPnt() + 1))
 
+    def normals(self, name: str, start, direction) -> list[tuple[float, tuple | None]]:
+        """The same as `hits`, each with the unit normal of the surface, up to its sign."""
+        from OCP.BRepAdaptor import BRepAdaptor_Surface
+        from OCP.gp import gp_Pnt, gp_Vec
+
+        self.hits(name, start, direction)
+        finder, found = self.finders[name], []
+        for i in range(1, finder.NbPnt() + 1):
+            at, u, v = gp_Pnt(), gp_Vec(), gp_Vec()
+            surface = BRepAdaptor_Surface(finder.Face(i))
+            surface.D1(finder.UParameter(i), finder.VParameter(i), at, u, v)
+            normal = u.Crossed(v)
+            size = normal.Magnitude()
+            way = (
+                (normal.X() / size, normal.Y() / size, normal.Z() / size) if size > 1e-12 else None
+            )
+            found.append((finder.WParameter(i), way))
+        return found
+
     def holds(self, name: str, point) -> bool:
         """Whether a point lies in the metal of a part."""
         if name not in self.insides:
@@ -1219,6 +1238,7 @@ def sheet_thickness(parts: Parts, names: list[str], check: dict, places) -> list
             check["thick_mm"],
             check["tolerance_mm"],
             parts.roles[name] in check["thicker"],
+            lambda start, way, name=name: parts.normals(name, start, way),
         )
         found += [{"parts": [name]} | f for f in seen]
     return found
@@ -1287,8 +1307,8 @@ def no_hollow(parts: Parts, names: list[str], check: dict, ridges) -> list[dict]
         hollow.add(one.part)
     for name, there in inside.items():
         reason = f"Places that lie very deep, or where most ways out are blocked: {len(there)}, "
-        reason += f"the deepest with {there[0].depth:.0f} mm here. It can be an opening through "
-        reason += "which the inside shows, or a deep fold. Look at it"
+        reason += "the deepest one here. It can be an opening through which the inside shows, or a "
+        reason += "deep fold. Look at it"
         common = {"status": "not_checked", "parts": [name], "reason": reason}
         found.append(common | {"at_mm": there[0].at})
         hollow.add(name)
