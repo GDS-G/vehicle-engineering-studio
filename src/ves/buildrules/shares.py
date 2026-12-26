@@ -93,12 +93,13 @@ def joined(asked: list[dict], cut: list[dict], results: list[dict]) -> dict[str,
 
 def whole_answer(found: list[dict], tallies: list[dict], check: dict) -> list[dict]:
     """The findings of all pairs of parts, with one more about the pairs that share nothing."""
-    solids, limit = tallies[0]["solids"], check["noise_mm3"]
-    if solids < 2 and found:
-        return found
+    pairs, limit = tallies[0]["pairs"], check["noise_mm3"]
+    if not pairs:  # Nothing was compared, and that is no pass.
+        reason = "There are no two parts to compare"
+        return found or [{"status": "not_checked", "reason": reason}]
     compared, apart = (sum(t[key] for t in tallies) for key in ("compared", "apart"))
     most, unseen, denied = (max(t[key] for t in tallies) for key in ("most", "unseen", "denied"))
-    reason = f"{compared + apart} of {math.comb(solids, 2)} pairs were looked at, the boxes of the "
+    reason = f"{compared + apart} of {pairs} pairs were looked at, the boxes of the "
     reason += f"others are apart; {apart} of those looked at do not touch"
     if unseen:
         reason += f". An overlap less than {math.ceil(unseen * 10) / 10:g} mm deep or less "

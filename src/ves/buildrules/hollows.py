@@ -154,7 +154,7 @@ def hollows(skins: dict, others: list, limit: float, reach: float, ridges=(), ar
             maps[part] = heights(tris, view, step)
         behind = [heights(tris, view, step) for tris in others]
         front = _in_front(maps, behind, step)
-        visible |= {
+        shown = {
             n for n, m in maps.items() if front[n].sum() > SHOWN * (m.height > -numpy.inf).sum()
         }
         outlines = [_outline(maps.values(), axis, step, reach) for axis in (0, 1)]
@@ -165,6 +165,8 @@ def hollows(skins: dict, others: list, limit: float, reach: float, ridges=(), ar
             # A line ends where another part begins, and at the wall of a wheel arch.
             every = front[part] & ~_arch_walls(places, one, view, part, arches, left)
             seen = every & (numpy.hypot(*one.slopes) < STEEP)
+            if part in shown and _room_for_a_line(seen):
+                visible.add(part)
             ends = seen.copy()
             if crests is not None and seen.any():
                 ends[seen] = crests.query(places[seen])[0] > RIDGE_MM
@@ -258,6 +260,12 @@ def _arch_walls(places, one: Map, view: str, part: str, arches, left):
                 key = part, arch["name"]
                 left[key] = left.get(key, 0) + int(wall.sum())
     return walls
+
+
+def _room_for_a_line(seen) -> bool:
+    """Whether three places lie in a row, so that a line has something below it."""
+    down, along = seen[:-2] & seen[1:-1] & seen[2:], seen[:, :-2] & seen[:, 1:-1] & seen[:, 2:]
+    return bool(down.any() or along.any())
 
 
 def _in_front(maps: dict, others: list, step: float) -> dict:
