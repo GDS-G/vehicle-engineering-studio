@@ -594,7 +594,7 @@ def test_car_with_doors_hood_and_trunk_lid_is_built(car_with_trunk_open, tmp_pat
     seams = {p.name: p for p in subject.places if p.kind == "seam"}
     assert len(seams) == 6 and seams["seam-front-door-left"].skin.expected_count >= 1
     assert seams["seam-front-door-left"].parts[:2] == ["front-door-left", "body"]
-    assert {p.kind for p in subject.places} == {"seam", "opening", "edge", "pillar"}
+    assert {p.kind for p in subject.places} == {"seam", "opening", "edge", "pillar", "arch"}
 
 
 @pytest.mark.cad
