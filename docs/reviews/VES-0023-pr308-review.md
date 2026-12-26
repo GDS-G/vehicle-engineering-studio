@@ -4,7 +4,7 @@ Task VES-0023, independent Claude review. PR 308, head `343793f8cf0314dc237018fc
 `claude/desktop/parent`.
 The reviewer shares a model with the author. Owner acceptance is open. All shapes are invented.
 
-**Verdict: pass** once CI is green.
+**Verdict: pass** for the content. CI is red for a reason that is older than this change, see T305-1. It has to be cured before a merge.
 
 ## Findings
 
@@ -12,6 +12,12 @@ The reviewer shares a model with the author. Owner acceptance is open. All shape
 | --- | --- | --- | --- |
 | D308-1 | low | open, reproduced | The warning about a flat underside comes too late, and not at all for one that rises gently. |
 | G308-1 | low | open, reproduced, older than this change | A front outline that includes the underside costs the body, and the message does not name that outline. |
+| T305-1 | medium | open, reproduced, not from this change | A browser test on the base branch fails since main came in. |
+
+**T305-1.** `build-rules.spec.ts`, "a build that lost its body never looks better for it", looks for the row of rule S1 by the text "S1". Since
+`d8e46de` the base also has rule S10, whose row matches too, and the test stops. It fails the same on `d8e46de` without this change, and passes
+at 343793f alone. The window itself shows both rows correctly. With `${rule}(?!\d)` as the text to look for,
+all 10 tests of that file pass on the merge.
 
 **D308-1.** Asked of the real `plan()` with a corner at the edge of the side:
 
