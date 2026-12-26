@@ -147,8 +147,8 @@ class CreaseRadius(Contract):
 
 
 class BooleanRetry(Contract):
-    """The kernel's first result of this step was wrong. The one used treats faces and edges
-    closer than tolerance_mm as touching, and passed the same check.
+    """The kernel's first result of this step was refused. The one used treats faces and edges
+    closer than tolerance_mm as touching, and passed the same checks.
     """
 
     step: str

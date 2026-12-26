@@ -128,6 +128,22 @@ def test_better_place_for_a_section_is_named(car):
     assert better_station(Blueprint.model_validate(car), "section-hood") is None
 
 
+@pytest.mark.parametrize(
+    "check, said",
+    [
+        ({"measured": 1861.04, "expected": 1860.0, "tolerance": 1.0}, "is 1861.04 mm, expected"),
+        ({"measured": 1.113, "expected": 1.0, "tolerance": 0.1}, "is 1.11 mm, expected 1 mm"),
+        ({"measured": -9.97, "expected": 0.0, "tolerance": 10.0}, "is -9.97 mm, expected"),
+        ({"measured": 4.96, "at_least": 5.0}, "is 4.96 mm, at least 5 mm"),
+        ({"measured": 1860.44, "expected": 1860.0, "tolerance": 1.0}, "is 1860.4 mm, expected"),
+        ({"measured": 3.0, "expected": 3.0, "tolerance": 0.5}, "is 3 mm, expected"),
+    ],
+)
+def test_a_value_just_past_its_limit_does_not_read_as_passed(car, check, said):
+    check = {"check": "body: width", "result": "fail"} | check
+    assert said in vehicle._describe(check, Blueprint.model_validate(car))["sentence"]
+
+
 def test_failed_check_names_its_place(car):
     blueprint = Blueprint.model_validate(car)
     check = {"check": PLAIN, "result": "fail", "expected": 0.0, "tolerance": 10.0}

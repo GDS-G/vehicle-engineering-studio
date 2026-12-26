@@ -37,6 +37,8 @@ generator can fill in places from the blueprint. A part that was planned and is 
 the reason. S6 is then `not_met`, and what needs the part is `not_checked`, so a car without a body passes nothing. A place that the build could not state stands in
 `left_out` with the reason, and each rule that looks at such places is `not_checked` there. For parts that were made in another way a person or an AI states them.
 Without its place a rule is `not_checked`. Places are never guessed.
+Nothing to look at is never a pass, for any kind of check: no such part, no pair, no place, nothing at the stated place, or a
+part too small to look at gives `not_checked` with the reason. One test runs every kind like that, and a new kind has to join it.
 
 The report says how many of the planned places were looked at, because "0 not met" also stands where nobody could measure.
 `places` names them as `measured`, `partly` (something there stayed open) and `not_measured`, for each rule that is about
@@ -49,7 +51,7 @@ measure it, and a place at which no rule looks yet is not measured. Rules about 
 | B3 | `falls_between` | Height of the panel from the glass to the firewall, in several planes across the vehicle | Lines from the foot of the glass to the firewall |
 | B4 | `ledge_width` | Width from the edge of the opening to where the metal leaves the plane of the ledge | Cuts across the ledge |
 | B5 | `bends_one_way` | Direction of the bend along the edge seen from above, dents and kinks | A line drawn near the front edge of the roof |
-| B6 | `free_opening` | Lines straight down through the opening that meet a part above a stated height; the trunk lid does not count | Trunk opening, height |
+| B6 | `free_opening` | Lines straight down through the opening that meet a part above a stated height; the trunk lid does not count. `not_checked` if no line meets a part at any depth | Trunk opening, height |
 | B7 | `no_way_through` | Lines from the side that meet no part of the pillar | Outline of the pillar from the side, its parts |
 | B8 | `hidden_by` | Places where the pillar is pressed in or out, against the outline of the closed doors | Pillar, door outlines |
 | S1 | `seam_width` | Gap along the whole edge, with `measure_fit` | The part, those around it, its visible skin |
@@ -65,7 +67,12 @@ an arch looks like a hollow, so the build states each arch (`arch`: centre, radi
 The report says how many places were left out at each arch. The parts of an arch together need
 its wall over at least 120 of the 180 degrees above the middle of the wheel; if not, nothing is left out and the arch is `not_checked`. What only the outline of the whole vehicle
 shows, such as the bend from the hood to the windshield, and what lies between steps or steep sides, such as
-a groove or a sharp fold, is `not_checked`: only a drawing can tell whether it is meant. What lies more than 150 mm deep, or
+a groove or a sharp fold, is `not_checked`: only a drawing can tell whether it is meant. The outline goes straight
+across a gap in the skin, such as the opening for the windshield: without its glass it would fall to the pillars beside it and show a wrong
+bend. Up to 400 mm from such a gap, a bend beside it may lie 30 mm further along than in the outline, because it curves with the glass. On three
+invented cars 30 mm was enough, and at 100 mm a real hollow was no longer `not_met`. The finding keeps its depth, and what sinks deeper than the
+outline, or across it, stays `not_met`. A dent of 6 mm at the foot of a window is found, on the hood and in the bend. With the glass
+there as a part, no gap is left and nothing is allowed for the curve of the bend yet. What lies more than 150 mm deep, or
 where most ways out are blocked, is one `not_checked` for each part: it can be an open window or a deep fold. A hollow in
 smooth skin is `not_met`. If a drawing shows it, it is accepted with the drawing as the reason. A part that others hide, or that could not be read, is `not_checked` too.
 
@@ -177,6 +184,8 @@ rule counts for a part, for the check and for the build: a rule for this vehicle
 then the public one, and on each level one with `parts` first. It never chooses between two confirmed rules of the same level
 and the same parts; confirming the second is refused. The new rule has the same kind of check, so none is switched off. Checks that
 look at several parts together (S5, S10, B6, B7) are replaced for all parts only, or the pairs between two groups would be left out.
+A rule of S5's kind that replaces none can name its `parts`: then each pair with at least one of them counts, so "the frame shares
+no volume with anything" looks at the frame and every other part.
 
 One gap between two parts has one width. `seam_target` gives it to the build and to the check from the rules that count for the
 two parts: the one with the higher rank, in the order above. Two of the same rank give the mean, with the smaller tolerance,

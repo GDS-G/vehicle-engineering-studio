@@ -4,6 +4,7 @@ import { api, jobBody, type ApiError, type AssemblyData, type JobData, type JobT
 import { readBuild, type Shapes } from './exported';
 import { EMPTY } from './model';
 import { sendJob } from './useJobs';
+import type { MissingPart, Rule, RuleSummary } from './contracts.gen';
 import type { ProjectState } from './useProject';
 
 export const BUILD = 'vehicle-build';
@@ -215,6 +216,39 @@ export function resultOf({ built, result, checks }: BuiltPart): Result | null {
 /** The planned parts that the build did not make. */
 export const absentFrom = (report: Report) => report.parts.filter((p) => p.built === false);
 
+/** The names of things in one phrase, with not more than three of them. */
+export function named(names: string[]): string {
+  const some = names.length > 3 ? [...names.slice(0, 2), `${names.length - 2} more parts`] : names;
+  return some.length > 1 ? `${some.slice(0, -1).join(', ')} and ${some.at(-1)}` : (some[0] ?? '');
+}
+
+/** A reason as a sentence of its own. The build writes it as the end of one. */
+export const asSentence = (words: string | null) => (words ? `${words[0].toUpperCase()}${words.slice(1).replace(/\.?$/, '.')}` : 'The build gives no reason.');
+/** role is null if only the build says that the part is not there. The check of the rules then did not know it. */
+export type LostPart = { name: string; title: string; role: string | null; reason: string | null };
+/** Every part that the build or the check of its rules calls missing. */
+export function lostParts(report: Report, missing: MissingPart[]): LostPart[] {
+  const absent = absentFrom(report).map(({ name, title, message }): LostPart => ({ name, title, role: null, reason: message }));
+  const told = missing.map(({ name, role, reason }): LostPart => {
+    const words = role.replace(/[-_.]/g, ' ');
+    return { name, title: absent.find((p) => p.name === name)?.title ?? words[0].toUpperCase() + words.slice(1), role, reason };
+  });
+  return [...told, ...absent.filter((p) => !missing.some((m) => m.name === p.name))];
+}
+/**
+ * The missing parts that keep a rule from being checked for the whole vehicle. rule is null if this version of it is
+ * not known here. In doubt a part counts, because a rule must never look met only because a part is not there.
+ * A rule for some parts only relies on the check to say when it needs others too. A new kind of check that does not
+ * say so would go unnoticed here.
+ */
+export function heldBackBy(lost: LostPart[], { status, version }: Pick<RuleSummary, 'status' | 'version'>, rule: Rule | null): LostPart[] {
+  if (!rule || (rule.version ?? 1) !== version) return status === 'met' ? lost : [];
+  if (!rule.check) return []; // Nobody can check it by measuring, whatever was built.
+  const roles = rule.parts?.length ? rule.parts : rule.check.kind === 'joint_width' ? rule.check.between.flat() : [];
+  if (!roles.length) return lost;
+  return lost.filter(({ name, role }) => (role ? roles.includes(role) : status === 'met' || roles.some((r) => name.includes(r))));
+}
+
 /** One sentence on a finished build. It says passed only when the job and everything in its report do. */
 export function verdict(job: JobData, report: Report): { result: Result | null; words: string } {
   const { result, words } = outcome(job, report);
@@ -223,17 +257,20 @@ export function verdict(job: JobData, report: Report): { result: Result | null; 
 }
 function outcome(job: JobData, report: Report): { result: Result | null; words: string } {
   const said = known((job as { checks?: unknown }).checks);
-  const failed = [...report.checks, ...report.parts.flatMap((p) => p.checks)].filter((c) => c.result === 'fail').length;
-  const missing = absentFrom(report).length;
+  // The checks of a part that is not there only say again that it is not there.
+  const failed = [...report.checks, ...report.parts.flatMap((p) => (p.built === false ? [] : p.checks))].filter((c) => c.result === 'fail').length;
+  const missing = absentFrom(report).map((p) => p.title);
   const bad = report.parts.filter((p) => p.built !== false && p.result === 'fail' && !p.checks.some((c) => c.result === 'fail')).length;
   const faults = [
     failed && `${failed} ${failed === 1 ? 'check' : 'checks'} failed`,
     bad && `${bad} ${bad === 1 ? 'part' : 'parts'} failed`,
-    missing && `${missing} ${missing === 1 ? 'part was' : 'parts were'} not built`,
   ].filter(Boolean);
   // The numbers in the report count more than its summary.
-  if (faults.length || said === 'fail' || report.result === 'fail') {
-    return { result: 'fail', words: `${missing ? 'Not complete' : 'Built'}, ${faults.join(', ') || 'but a check failed'}.` };
+  if (missing.length || faults.length || said === 'fail' || report.result === 'fail') {
+    // A build that lost a part has less to fail in, so that comes before every number.
+    const lost = `Not complete: ${named(missing)} ${missing.length === 1 ? 'is' : 'are'} missing.`;
+    if (missing.length) return { result: 'fail', words: faults.length ? `${lost} In the rest, ${faults.join(', ')}.` : lost };
+    return { result: 'fail', words: `Built, ${faults.join(', ') || 'but a check failed'}.` };
   }
   if (said === null) return { result: null, words: 'Built. The service does not say whether its checks passed.' };
   const passed =
@@ -265,14 +302,25 @@ export function filesOf(job: JobData, { files, parts }: Report): { name: string;
 }
 
 /** What the window shows of the quick check. It never promises that a build will pass. */
-export type QuickCheck = { revision: number; buildable: boolean | null; folder: string | null; lists: Lists };
+export type QuickCheck = {
+  revision: number;
+  buildable: boolean | null;
+  folder: string | null;
+  lists: Lists;
+  /** What only the build itself can tell. */
+  later: string;
+};
+/** The code of the entry in which the service says that itself. Older ones do not. */
+const LATER = 'checked_in_build';
 export function readQuick(value: unknown, revision: number): QuickCheck {
-  const { buildable, unsuitable_folder } = record(value);
+  const { buildable, unsuitable_folder, assumptions } = record(value);
+  const said = rows(assumptions).find((each) => record(each).code === LATER);
   return {
     revision,
     buildable: typeof buildable === 'boolean' ? buildable : null,
     folder: text(unsuitable_folder),
-    lists: readLists(record(value)),
+    lists: readLists({ ...record(value), assumptions: rows(assumptions).filter((each) => record(each).code !== LATER) }),
+    later: said ? asSentence(readItem(said).sentence) : 'The body itself is checked during the build.',
   };
 }
 
