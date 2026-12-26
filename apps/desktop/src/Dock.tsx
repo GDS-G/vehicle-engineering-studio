@@ -88,8 +88,8 @@ export function Dock({ tab, setTab, state, selectedId, onSelect, onPlaced, expor
             </button>
           ))}
         </div>
-        <span className="counts" data-testid="finding-counts">
-          <span className="mark error" aria-hidden="true" /> {errors} {errors === 1 ? 'error' : 'errors'}
+        <span className="counts" data-testid="finding-counts" title="Findings in the project. Those of a build stand in the Build tab.">
+          Project: <span className="mark error" aria-hidden="true" /> {errors} {errors === 1 ? 'error' : 'errors'}
           <span className="mark warning" aria-hidden="true" /> {warnings} {warnings === 1 ? 'warning' : 'warnings'}
         </span>
       </header>

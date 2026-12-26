@@ -179,7 +179,7 @@ def listed():
 
 def test_the_job_has_its_own_limits(stand_in):
     kind = listed()
-    assert (kind["timeout_s"], kind["file_limit_bytes"]) == (1800, 64 * 1024**2)
+    assert (kind["timeout_s"], kind["file_limit_bytes"]) == (3600, 64 * 1024**2)
 
 
 def test_a_missing_generator_makes_the_job_unavailable(tmp_path, monkeypatch):
@@ -208,7 +208,7 @@ def test_the_worker_gets_the_saved_revision_and_not_a_later_one(vehicle):
     vehicle.save(front_track_mm=1600)
     JobRunner(vehicle.service, poll_s=0.02).run_until_idle()
     report = vehicle.jobs.get(job.job_id).report
-    assert (report["tracks"], report["timeout_s"]) == ([1500, 1520], 1800)
+    assert (report["tracks"], report["timeout_s"]) == ([1500, 1520], 3600)
 
 
 @pytest.mark.parametrize(

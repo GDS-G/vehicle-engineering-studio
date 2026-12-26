@@ -1,0 +1,63 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 308 (343793f, outlines from the front and the rear in the window) passes once CI is green. D308-1, low: the warning about a flat underside comes too late. G308-1, low: a front outline with the underside costs the body, and the message does not name it. PR 309 (a1c7939, who changed a rule, 3600 s for a vehicle build) passes once CI is green. J309-1, low, found at 9c2b710, is closed. PR 304 is merged."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr308-review.md",
+    "docs/reviews/VES-0023-pr309-review.md"
+  ],
+  "tests": [
+    {
+      "command": "Playwright: outline.spec.ts at 2f99894, 29 passed, and build.spec.ts at 343793f, 14 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "vitest at 343793f: 78 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe: plan() keeps the body with 135 mm and more of flat underside in a front outline",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "Reviewer probe at 9c2b710: a damaged note leaves GET /v1/build-rules readable",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "The same probe at a1c7939, 17 kinds of notes",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest test_rule_store, test_jobs, test_vehicle_job at a1c7939: 172 passed",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "Windows was not tried by hand.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the next pull requests",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "754f4bbb-3ef2-4e57-bc83-b58f64e53a1d",
+  "timestamp_utc": "2026-12-26T02:49:45.888171+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "bbad04a82ed44cc9d9606618bb726f3c93b71ede",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
