@@ -6,7 +6,7 @@ import { cutOut, frameOf, framePixels, type Drawing, type FixedView, type Frame 
 import { Mark } from './Jobs';
 import { number, when } from './model';
 import type { Shapes } from './exported';
-import { absentFrom, filesOf, progressOf, readConcern, readReport, resultOf, useQuickCheck, verdict, BUILD, type BuildState, type Check, type Concern, type Item, type Lists, type Report, type Result, type RulesUsed } from './useBuild';
+import { absentFrom, asSentence, filesOf, progressOf, readConcern, readReport, resultOf, useQuickCheck, verdict, BUILD, type BuildState, type Check, type Concern, type Item, type Lists, type Report, type Result, type RulesUsed } from './useBuild';
 import { RulesReport } from './RulesReport';
 import type { StudioScene } from './scene';
 import { usePolled } from './usePolled';
@@ -130,7 +130,7 @@ export function BuildPanel({ compare, state, build, selectedId, onSelect, unsave
         <p className="warn">The project is at revision {project.revision}, so this build does not show its latest state.</p>
       )}
       {job.status === 'succeeded' && (
-        <BuildResult state={state} jobs={data ?? []} reload={reload} outlines={project.outlines ?? []} compare={compare} job={job} build={build} selectedId={selectedId} onSelect={onSelect} onField={onField} />
+        <BuildResult key={job.job_id} state={state} jobs={data ?? []} reload={reload} outlines={project.outlines ?? []} compare={compare} job={job} build={build} selectedId={selectedId} onSelect={onSelect} onField={onField} />
       )}
     </section>
   );
@@ -271,6 +271,8 @@ function BuildResult({ state, jobs, reload, outlines, compare, job, build, selec
   const shown = build.opened?.jobId === job.job_id;
   const hasShapes = hasModel(job, report);
   const absent = absentFrom(report);
+  /** Rules that nobody could check, because a part is missing. */
+  const [held, setHeld] = useState<string[]>([]);
   return (
     <>
       <div className="build-head">
@@ -291,10 +293,24 @@ function BuildResult({ state, jobs, reload, outlines, compare, job, build, selec
             {absent.map((part, i) => (
               <li key={i}>
                 <b>{part.title}</b>
-                {part.message ? `: ${part.message}` : ''}
+                {`: ${asSentence(part.message)}`}
               </li>
             ))}
           </ul>
+          {held.length > 0 ? (
+            <>
+              <p>
+                Because of this, {held.length === 1 ? 'one build rule was' : `${held.length} build rules were`} not checked, or not fully. {held.length === 1 ? 'It does' : 'They do'} not count as met:
+              </p>
+              <ul className="columns" aria-label="Rules that were not checked">
+                {held.map((name) => (
+                  <li key={name}>{name}</li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p>What needs a missing part cannot be checked. Fewer faults here do not mean a better vehicle.</p>
+          )}
         </section>
       )}
       <Items lists={report.lists} shortened={report.shortened} names={['missing', 'left_out']} onField={onField} />
@@ -302,7 +318,7 @@ function BuildResult({ state, jobs, reload, outlines, compare, job, build, selec
       <Concerns concerns={report.concerns} build={shown ? build : null} compare={compare} onField={onField} />
       <Shortened by={report.shortened.concerns} what="quality concerns" />
       <FromAi key={`ai ${job.job_id}`} jobId={job.job_id} build={shown ? build : null} compare={compare} onField={onField} />
-      <RulesReport key={job.job_id} state={state} built={job} jobs={jobs} reload={reload} shapes={shown ? build.opened!.shapes : null} compare={compare} />
+      <RulesReport key={job.job_id} state={state} built={job} build={report} onHeld={setHeld} jobs={jobs} reload={reload} shapes={shown ? build.opened!.shapes : null} compare={compare} />
       {files.length > 0 && (
         <ul className="build-files" aria-label="Files">
           {files.map(({ name, label }) => (

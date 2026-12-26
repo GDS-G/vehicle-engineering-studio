@@ -350,7 +350,8 @@ Without it, the tab says so.
    Files of other jobs are saved in the **Jobs** tab, under **Save files** in the job's row.
 
 If the build could not make a planned part, the window says **The build is not complete** and lists the **Missing parts** on
-top, each with its reason. It can name only the parts that the report of the build names.
+top, each with its reason. It can name only the parts that the report of the build names. Below them stand the build rules
+that could not be checked because of that. Fewer faults in such a build do not mean a better vehicle.
 
 **Noted by an AI** lists what an AI client added to a build. It stands apart from what the studio found, and the studio did
 not check it. Only you can **Close** a note, with a reason if you like. Closed notes stay in a list below.
@@ -368,6 +369,10 @@ are met. A rule that is not met stops nothing.
 **Accept for this vehicle** needs a reason. It holds for that place and that size: if a later build is worse, or the rule
 changes, it is reported again. The next check counts it, and **Withdraw** ends it. What an AI proposes to accept counts only
 after you press **Confirm**. After a withdrawal the rule stands under **Not met** again at once.
+
+If a part is missing, the report names it first. Every rule that needs the part stands under **Not checked, because a part is
+missing**, also if everything that was built meets it. Such a rule never counts as met. This also holds when only the
+build says that the part is missing and the check did not notice it. In doubt the window counts a rule as not checked.
 
 A rule about places, such as the seams of the doors, says how many of them were measured. If some were not, it stands under
 **Only partly checked** and never under **Met**. **Places still to measure** names each one with its reason.

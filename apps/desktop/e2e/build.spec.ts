@@ -89,7 +89,7 @@ test('a build with a failed check is shown part by part, and never as passed', a
   service.finish({ status: 'running', progress: { done: 1, total: 4, step: 'Building the body' }, checks: undefined, report: null, artifacts: [] });
   await expect(panel).toContainText('Building the body, 1 of 4 steps done');
   service.finish();
-  await expect(panel).toContainText('Not complete, 1 check failed, 1 part was not built.');
+  await expect(panel).toContainText('Not complete: Glass is missing. In the rest, 1 check failed.');
   await expect(panel.getByRole('region', { name: 'Missing parts' }).getByRole('listitem')).toHaveText(['Glass: The windows are missing.']);
   await expect(panel).toContainText('PRELIMINARY TEST');
   await expect(panel).not.toContainText('its checks passed');
@@ -113,7 +113,7 @@ test('a build with a failed check is shown part by part, and never as passed', a
 
   // The built parts stand in the tree and the view, in the place where the project has them.
   await panel.getByRole('button', { name: 'Show in view' }).click();
-  await expect(banner(page)).toContainText('PRELIMINARY TESTBuild of revision 0.Not complete, 1 check failed, 1 part was not built.Not in the 3D model: Floor.');
+  await expect(banner(page)).toContainText('PRELIMINARY TESTBuild of revision 0.Not complete: Glass is missing. In the rest, 1 check failed.Not in the 3D model: Floor.');
   await expect(page.getByRole('treeitem')).toHaveCount(2);
   await page.getByRole('button', { name: 'Measure' }).click();
   await page.getByRole('button', { name: 'Left', exact: true }).click();
@@ -324,7 +324,7 @@ test('a concern shows the same place in the drawing and in the model', async ({ 
   await panel.getByRole('button', { name: 'Build revision 0' }).click();
   await expect(panel).toContainText('Building');
   service.finish({ report: { ...REPORT, concerns } });
-  await expect(panel).toContainText('1 part was not built. 2 quality concerns.');
+  await expect(panel).toContainText('Not complete: Glass is missing. In the rest, 1 check failed. 2 quality concerns.');
   const unclear = panel.getByRole('region', { name: 'Unclear in the drawing' });
   await expect(unclear).toContainText('Load a side drawing to compare.');
   await expect(unclear).toContainText('Show the build in the view to compare.');
