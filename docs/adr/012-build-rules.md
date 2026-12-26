@@ -136,9 +136,9 @@ straight through a curved skin has no dent. A dent at a place without a wall is 
 Pieces within 50 mm of a larger one count as one place with it, and one accepted deviation covers one finding. The doors
 cannot be named as parts of a pillar.
 For S2 an edge has a bend to the inside where it turns inward by 10 degrees or more within 300 mm. The generator counts the
-bends of its plan in the same way. What is gentler is no bend, such as the rear edge of a hood. The kernel gives the turn
-of a whole stretch. A long one that may hold a bend is taken for a drawn one, and without a drawn one the edge is
-`not_checked`. That ends when the kernel gives the turn within 300 mm.
+bends of its plan in the same way. What is gentler is no bend, such as the rear edge of a hood. The kernel gives the most
+that a stretch turns within 300 mm. Within half a degree of the border, a stretch is taken for a drawn bend, and without a drawn
+one the edge is `not_checked`: the plan and the finished edge can lie on two sides of it.
 
 The digest of a file is compared before the kernel reads the file again. A program that changes the file in between would
 not be noticed; the studio runs on the user's own computer and accepts that.

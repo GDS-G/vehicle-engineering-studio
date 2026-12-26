@@ -1049,26 +1049,30 @@ def smooth_edge(parts: Parts, check: dict, place: dict) -> list[dict]:
     return found + unread_rounds(seen) + left_open(seen)
 
 
+NEAR_BORDER = 0.5  # Degrees. The plan and the finished edge can lie on two sides of a border.
+
+
 def inward_bends(seen: dict, drawn: int) -> list[dict]:
     """The bends to the inside against those of the design.
 
-    One turns by 10 degrees or more within 300 mm. The plan of the build counts in the same way. The
-    kernel gives only the turn of a whole stretch, so for a long one it may be open what it is. If
-    the design has a bend for it, it is taken for that one.
+    One turns by 10 degrees or more within 300 mm. The plan of the build counts in the same way. If
+    the turn lies right at that border, it is open what it is. If the design has a bend for it, it
+    is taken for that one.
     """
-    kernel, sure, unclear = _seam_kernel(), [], []
+    border, sure, unclear = _seam_kernel().CORNER_DEGREES, [], []
     for bend in (d for d in seen["dents"] if d["kind"] == "inward_bend"):
-        pieces = max(math.ceil(bend["length_mm"] / kernel.DENT_LENGTH_MM), 1)
-        # One of the pieces turns at least by the mean.
-        own = sure if bend["turn_degrees"] / pieces >= kernel.CORNER_DEGREES else unclear
-        own.append(bend)
+        turn = bend["turn_within_300_degrees"]
+        if abs(turn - border) <= NEAR_BORDER:
+            unclear.append(bend)
+        elif turn > border:
+            sure.append(bend)
     if len(sure) + len(unclear) == drawn:
         return []
     if len(sure) <= drawn < len(sure) + len(unclear):
-        gentle = max(unclear, key=lambda d: d["turn_degrees"])
-        reason = f"The edge turns inward by {gentle['turn_degrees']:.0f} degrees over "
-        reason += f"{gentle['length_mm']:.0f} mm here. It cannot be told whether that is a gentle "
-        reason += "curve or has a bend in it. Compare it with the drawing"
+        gentle = max(unclear, key=lambda d: d["turn_within_300_degrees"])
+        reason = f"The edge turns inward by {gentle['turn_within_300_degrees']:.1f} degrees within "
+        reason += f"300 mm here. From {border:g} degrees on it is a bend, so it cannot be told "
+        reason += "whether this is a gentle curve or a bend. Compare it with the drawing"
         return [{"status": "not_checked", "reason": reason, "at_mm": tuple(gentle["at_mm"])}]
     reason = f"The edge has {len(sure)} bends to the inside; the design has {drawn}"
     at = [f["at_mm"] for f in seen["line"]["faults"] if f["kind"] == "inward_bends"]
