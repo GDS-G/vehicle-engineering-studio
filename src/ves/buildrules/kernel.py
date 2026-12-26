@@ -1260,8 +1260,39 @@ def sheet_thickness(parts: Parts, names: list[str], check: dict, places) -> list
             parts.roles[name] in check["thicker"],
             lambda start, way, name=name: parts.normals(name, start, way),
         )
-        found += [{"parts": [name]} | f for f in seen]
+        found += [
+            {"parts": [name], **f, "reason": _in_words(name, parts.roles[name], f)} for f in seen
+        ]
     return found
+
+
+# Kinds of part that the vehicle generator cannot make as thin sheet yet. The page of the rules says
+# the same, and a test keeps both together.
+NOT_THIN_YET = {"body"}
+
+
+def _in_words(name: str, role: str, finding: dict) -> str:
+    """A list of reasons has neither the part nor the value, so a reason of S4 names them itself."""
+    if finding["status"] != "not_met":
+        return finding["reason"]
+    value, (x, y, z) = finding["value"], finding["at_mm"]
+    text = f"{name}: {finding['reason']}. The worst has {beyond(value, finding['limit'])} mm, at "
+    text += f"X {x:.0f}, Y {y:.0f}, Z {z:.0f}"
+    if finding["worse"] == "higher" and role in NOT_THIN_YET:
+        text += (
+            ". The vehicle generator of the studio cannot make this kind of part as thin sheet "
+            "yet. If it made this one, that is a limit of the program and no fault of the design"
+        )
+    return text
+
+
+def beyond(value: float, limit: float) -> str:
+    """The value with two digits, or as many as it takes to see that it is not at the limit."""
+    for digits in range(2, 7):
+        text = f"{value:.{digits}f}"
+        if abs(float(text) - limit) > 1e-9:
+            break
+    return text
 
 
 HOLLOW = {

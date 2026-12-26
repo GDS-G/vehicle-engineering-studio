@@ -1,0 +1,52 @@
+{
+  "task_id": "VES-0038",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "An overview of a rule report shows only the reasons, so where S4 is not met its reason now names the part, the worst value and its place, with as many digits as it takes to see that it is beyond the limit. For a body that is too thick it adds that the vehicle generator cannot make thin sheet of it yet; a test ties that to the page of the rules. The ADR states the limit W313-1 of S10 beside a gap in a skin that bulges.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md",
+    "docs/vehicle-build-rules.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/buildrules tests/test_rule_job.py tests/test_rule_store.py tests/test_vehicle_job.py tests/generators/test_measure.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "444 passed on Linux on the same source"
+    },
+    {
+      "command": "ruff check, ruff format --check, tools/check_contracts.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "no difference"
+    },
+    {
+      "command": "check_build on a whole invented hatchback before and after",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "only the texts of S4 differ, no status"
+    }
+  ],
+  "risks": [
+    "A thin strip on which no place fell at all is still missed; the result says how large an area that can be.",
+    "The whole Python suite was not run locally; CI does."
+  ],
+  "next_action": "Independent review by VES_Foundation_Review, then merge by VES_Integration. Next rule: S8.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "d650de9a-3d39-4a25-bd94-9fc27555f862",
+  "timestamp_utc": "2026-12-26T04:05:38.387266+00:00",
+  "branch": "claude/generators/ves-0038-build-rules",
+  "source_sha": "f50a7de72b8b776f3778e92a458cd8d85c165f0d",
+  "base_sha": "6b97aa2d597e87db132da9e4eed1c5c92e2ca82e",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/adr/012-build-rules.md",
+    "src/ves/buildrules/kernel.py",
+    "tests/buildrules/test_build_thickness.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
