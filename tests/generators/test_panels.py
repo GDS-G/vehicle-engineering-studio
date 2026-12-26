@@ -13,7 +13,7 @@ from ves.cad.recipe import Recipe
 from ves.contracts import VehicleConcern
 from ves.generators import build, fair, outlines, panels, vehicle
 from ves.generators.blueprint import Blueprint
-from ves.generators.body_shape import PANEL_GAP_MM
+from ves.generators.body_shape import PANEL_GAP_MM, Gap
 from ves.generators.concerns import concerns
 
 KINDS = {
@@ -418,6 +418,72 @@ def test_uneven_gap_is_a_concern(car_with_doors):
             a <= v <= b
             for a, v, b in zip(c["box_mm"], places[wide]["at"], c["box_mm"][3:], strict=False)
         )
+
+
+def test_gap_that_could_not_be_read_everywhere_is_no_flaw_of_the_design(car_with_doors):
+    """The check calls it a limit of the builder, and the concern must not say otherwise."""
+    made = planned(with_panels(car_with_doors, "front-door"))
+    line = {"places": 2236, "places_measured": 2231}
+    line |= {"least": {"value": 2.7, "at_mm": [800.0, 780.0, 1600.0]}}
+    line |= {"largest": {"value": 3.1, "at_mm": [820.0, 780.0, 1620.0]}}
+    line["lost"] = [{"kind": "no_neighbour", "count": 5, "at_mm": [825.4, 782.8, 1634.6]}]
+    checks = build._whole_gap("front-door-left", line, Gap())
+    assert {c["result"] for c in checks} == {"not_measured"}
+    [found] = [c for c in concerns(made, checks) if c["code"].startswith("panel_")]
+    VehicleConcern.model_validate(found)
+    assert (found["kind"], found["code"], found["severity"]) == (
+        "unclear",
+        "panel_gap_unread",
+        "low",
+    )
+    assert found["unclear"] == checks[0]["reason"] and build.BUILDER in found["unclear"]
+    assert found["box_mm"][0] < 825.4 < found["box_mm"][3]
+    # Without the body the edge has no neighbour. That is neither the builder's limit nor a
+    # concern of its own: the missing body is one already.
+    alone = build._whole_gap("front-door-left", line, Gap(), None, False)
+    assert {c["result"] for c in alone} == {"not_measured"}
+    assert alone[0]["reason"].startswith(build.NO_BODY) and build.BUILDER not in alone[0]["reason"]
+    assert [c for c in concerns(made, alone) if c["code"].startswith("panel_")] == []
+    places = build._seam_places(made, {"body": "", "front-door-left": ""})
+    read = {n: {"to": "rear-door-left", "gap_mm": 3.0, "step_mm": 0.0} for n in list(places)[:9]}
+    read |= {n: {"to": None, "gap_mm": None, "step_mm": None} for n in list(places)[9:]}
+    steps = [c for c in build._seam_checks(made, read, {}, False) if c.get("seam") == "step"]
+    assert [c["result"] for c in steps] == ["not_measured"]
+    assert steps[0]["reason"].startswith(build.NO_BODY)
+    assert [c for c in concerns(made, steps) if c["code"].startswith("panel_")] == []
+    # With the body there, edges that could not be compared everywhere are named as such.
+    steps = [c for c in build._seam_checks(made, read, {}) if c.get("seam") == "step"]
+    [unread] = [c for c in concerns(made, steps) if c["code"].startswith("panel_")]
+    assert unread["code"] == "panel_step_unread" and unread["severity"] == "low"
+    assert "edges could not be compared" in unread["title"]
+    # One that is too wide where it was read stays a flaw.
+    line["largest"]["value"] = 4.2
+    line["lost"] = []
+    listed = concerns(made, build._whole_gap("front-door-left", line, Gap()))
+    assert [(c["kind"], c["severity"]) for c in listed if c["code"] == "panel_gap"] == [
+        ("design", "high")
+    ]
+
+
+def test_sheet_that_is_too_thick_says_why_and_is_no_flaw_of_the_design(car_with_doors):
+    made = planned(with_panels(car_with_doors, "front-door"))
+    place = {"value": 1.113, "at": [2243.8, 70.0, 887.5]}
+    sheet = {"least": {"value": 0.95, "at": [2000.0, 0.0, 900.0]}, "largest": place}
+    sheet |= {"places": 434, "places_measured": 434}
+    checks = build._sheet_checks({"front-door-left": {"sheet": sheet}})
+    assert [c["result"] for c in checks] == ["pass", "fail"]
+    assert "moved one way" in checks[1]["reason"] and "reason" not in checks[0]
+    [found] = [c for c in concerns(made, checks) if c["part"] == "front-door-left"]
+    VehicleConcern.model_validate(found)
+    assert (found["kind"], found["code"], found["severity"]) == ("unclear", "builder_limit", "high")
+    assert found["unclear"].startswith(
+        "It is 1.113 mm, not 1 mm, with a limit of 0.1 mm. The inner"
+    )
+    assert build.BUILDER in found["settle"] and build.BUILDER not in found["unclear"]
+    assert found["box_mm"][:3] == place["at"]
+    said = vehicle._describe(checks[1], made.blueprint, {"front-door-left": "Front door"})
+    assert "is 1.11 mm, expected 1 mm, limit 0.1 mm" in said["sentence"]
+    assert said["sentence"].endswith(build.BUILDER)
 
 
 @pytest.mark.parametrize("named", [True, False])

@@ -11,7 +11,7 @@ from collections.abc import Iterable
 from .blueprint import conflict_ids
 from .fit import BESIDE, FRONT
 from .outlines import NARROW_MM, OUTLINE_CLOSE_MM, PLANNED, clearance, nearest, section_line, wall
-from .panels import SHEET_MM, on_skin, thinnest
+from .panels import BUILDER, NO_BODY, SHEET_MM, on_skin, thinnest
 from .tilt import UNSURE_MM
 
 Box = list[float]
@@ -87,7 +87,10 @@ def _severity(concern: dict) -> str:
     if code == "assumed":
         return "high" if concern["id"].removeprefix("assumed-") in SEEN else "low"
     far = code not in NOT_OFF and value is not None and abs(value["amount"]) > FAR_OFF_MM
-    return "high" if _broken(concern) or code in MISSING or far else "low"
+    # What was measured and is outside its limit is never low, whoever is the cause. Low is for
+    # what could not be read.
+    measured = code == "builder_limit"
+    return "high" if _broken(concern) or code in MISSING or measured or far else "low"
 
 
 def _broken(concern: dict) -> bool:
@@ -667,10 +670,37 @@ def _gaps(made, checks: list[dict]) -> list[dict]:
             continue
         part, step = c["part"], c["seam"] == "step"
         off = c["measured"] - c["expected"]
+        title = made.panels[part][0].title(made.panels[part][1])
+        at = c["seam_at"]
+        if c["result"] == "not_measured":
+            if c.get("reason", "").startswith(NO_BODY):
+                continue  # The missing body is a concern of its own, and the cause of this.
+            # Right wherever it was read. The check says that this is the builder's limit, so
+            # this must not call it a flaw of the design.
+            what = "edges could not be compared" if step else "gap could not be read"
+            right = "the edges are flush" if step else "the gap is as wide as it should be"
+            found.setdefault(
+                f"panel-{c['seam']}-unread-{part}",
+                {
+                    "off": 0.0,
+                    "concern": _concern(
+                        f"panel-{c['seam']}-unread-{part}",
+                        "unclear",
+                        f"panel_{c['seam']}_unread",
+                        f"{title}: {what} everywhere",
+                        part=part,
+                        unclear=c.get("reason"),
+                        assumed=f"Where it was read, {right}",
+                        settle="Nothing in the drawing",
+                        view=made.panels[part][0].view,
+                        box_mm=[v - AROUND_MM for v in at] + [v + AROUND_MM for v in at],
+                    ),
+                },
+            )
+            continue
         key = f"panel-{c['seam']}-{part}"
         if key in found and abs(found[key]["off"]) >= abs(off):
             continue
-        title = made.panels[part][0].title(made.panels[part][1])
         what = (
             f"Its neighbour lies {abs(off):.1f} mm higher or lower than its own edge"
             if step
@@ -678,7 +708,6 @@ def _gaps(made, checks: list[dict]) -> list[dict]:
         )
         if c["result"] == "fail" and c.get("reason"):  # Which rule gives another width here.
             what = f"{what}. {c['reason']}"
-        at = c["seam_at"]
         found[key] = {
             "off": off,
             "concern": _concern(
@@ -988,16 +1017,22 @@ def _failed(made, whole: Box | None, checks: list[dict]) -> list[dict]:
             )
             if isinstance(c.get(key), int | float)
         ]
+        # What the check calls a limit of the builder is no flaw of the design here either.
+        what = ", ".join(said) or "This check of the finished vehicle failed"
+        if own := BUILDER in c.get("reason", ""):
+            what = f"{what}. {c['reason'].removesuffix(f'. {BUILDER}')}"
         found.append(
             _concern(
                 f"check-{re.sub('[^a-z0-9]+', '-', name.lower()).strip('-')}"[:128],
-                "design",
-                "check_failed",
+                "unclear" if own else "design",
+                "builder_limit" if own else "check_failed",
                 f"{text[:1].upper()}{text[1:]}"[:500],
                 part=part,
-                unclear=", ".join(said) or "This check of the finished vehicle failed",
+                unclear=what,
                 assumed="It is built this way",
-                settle="A look at the lines and sizes that shape this place",
+                settle=f"Nothing in the drawing. {BUILDER}"
+                if own
+                else "A look at the lines and sizes that shape this place",
                 box_mm=[*c["at"], *c["at"]] if None not in c.get("at", [None]) else whole,
             )
         )

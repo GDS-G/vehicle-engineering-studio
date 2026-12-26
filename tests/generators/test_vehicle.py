@@ -11,6 +11,7 @@ from uuid import uuid5
 import pytest
 from project import SPACE, project_outlines, specification
 
+from ves.buildrules.subject import Subject
 from ves.cad.worker import load_recipe
 from ves.contracts import VehicleSpec
 from ves.generators import build as builder
@@ -96,11 +97,11 @@ def test_tilt_of_a_drawing_reaches_the_generator(tilt, error, expected):
         assert (line.tilt and (line.tilt.degrees, line.tilt.error_degrees)) == expected
 
 
-def panel_line(slug, panel, points, closed=True):
+def panel_line(slug, panel, points, closed=True, view="side"):
     return Outline(
         outline_id=uuid5(SPACE, slug),
         slug=slug,
-        view="side",
+        view=view,
         use="panel",
         closed=closed,
         points=points,
@@ -345,6 +346,11 @@ def test_part_that_fails_is_reported_and_the_other_is_written(outside, monkeypat
     assert (first["id"], first["severity"]) == ("missing-body", "high")
     assert parts["body"]["files"] == {"step": None}
     assert {n["name"] for n in _glb(outside / "new/vehicle.glb")["nodes"]} == {"vehicle", "frame"}
+    # The rule check reads this file, and must not say that nothing is missing.
+    subject = Subject.model_validate_json((outside / "new/subject.json").read_text("utf-8"))
+    assert [p.name for p in subject.parts] == ["frame"]
+    [lost] = subject.missing
+    assert (lost.name, lost.role, lost.reason) == ("body", "body", parts["body"]["message"])
 
 
 @pytest.mark.cad
@@ -417,6 +423,54 @@ def test_parts_are_named_for_the_build_rules(tmp_path):
     alone = found.model_copy(update={"vehicle_id": None})
     assert vehicle._subject(alone, record, [], tmp_path)["vehicle"] == "invented-car"
     assert "vehicle_id" not in alone.model_dump()
+
+
+def test_planned_parts_that_are_not_there_are_named_for_the_build_rules(tmp_path):
+    """Otherwise the rule check would say that nothing is missing."""
+    (tmp_path / "body.step").write_text("body", "utf-8")
+    ring = [(0, 700), (500, 700), (500, 1000), (0, 1000)]
+    lines = [*project_outlines(), panel_line("tailgate", "trunk", ring, view="rear")]
+    record = {
+        "panels": {"hood": {"kind": "hood"}},
+        "left_out": {"build: hood": ["Its solid was not valid"], "panel: tailgate": ["rear"]},
+        "places": [],
+        "places_left_out": [
+            {"kind": "seam", "name": "seam-hood", "parts": ["hood", "body"], "reason": "No part"},
+            {"kind": "ledge", "name": "windshield-ledge", "parts": [], "reason": "Not built"},
+        ],
+    }
+    report = {
+        "parts": [
+            {"name": "frame", "built": False, "message": None},
+            {"name": "body", "built": True, "message": None},
+            {"name": "hood", "built": False, "message": "Its solid was not valid"},
+        ]
+    }
+    stated = vehicle._subject(blueprint(lines), record, ["body"], tmp_path, report)
+    subject = Subject.model_validate(stated)
+    assert [p.name for p in subject.parts] == ["body"]
+    missing = {p.name: p for p in subject.missing}
+    assert {n: p.role for n, p in missing.items()} == {
+        "frame": "frame",
+        "hood": "hood",
+        "tailgate": "trunk-lid",
+    }
+    assert missing["hood"].reason == "Its solid was not valid"
+    assert "drawn in the rear view" in missing["tailgate"].reason
+    assert [p.name for p in subject.left_out] == ["seam-hood", "windshield-ledge"]
+    # A body that is lost stands there like any other part, with the words of the report.
+    (tmp_path / "frame.step").write_text("frame", "utf-8")
+    lost = "The kernel could not finish it: its surfaces cross each other"
+    report = {
+        "parts": [
+            {"name": "frame", "built": True, "message": None},
+            {"name": "body", "built": False, "message": lost},
+        ]
+    }
+    record = {"panels": {}, "left_out": {}, "places": [], "places_left_out": []}
+    stated = vehicle._subject(blueprint(lines[:-1]), record, ["frame"], tmp_path, report)
+    subject = Subject.model_validate(stated)
+    assert [(p.name, p.role, p.reason) for p in subject.missing] == [("body", "body", lost)]
 
 
 def test_outline_of_the_project_is_the_curve_that_was_drawn():

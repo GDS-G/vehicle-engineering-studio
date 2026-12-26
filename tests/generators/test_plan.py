@@ -903,14 +903,22 @@ def test_low_rear_window_leaves_the_trunk_whole(car_with_doors):
 
 def test_missing_windshield_pillar_is_found(car_with_doors):
     def pillar(data):
-        checks = build._strip_checks(build.plan(Blueprint.model_validate(data)))
+        made = build.plan(Blueprint.model_validate(data))
+        checks = build._strip_checks(made)
         (found,) = (c for c in checks if "pillar beside the windshield" in c["check"])
-        return found["result"]
+        return found, made
 
-    assert pillar(car_with_doors) == "pass"
+    assert pillar(car_with_doors)[0]["result"] == "pass"
     door = car_with_doors["outlines"]["front-door"]["points"]
     door[1:5] = [[-575, 900], [-860, 1230], [-1290, 1310]]
-    assert pillar(car_with_doors) == "fail"
+    found, made = pillar(car_with_doors)
+    assert found["result"] == "fail"
+    # The check has the place of the pillar, so the concern does not point at the whole car.
+    x, y, z = found["at"]
+    (foot, low), (head, high) = made.body.windshield
+    assert min(foot, head) - 400 < x < max(foot, head) and low < z < high and 500 < y < 905
+    [concern] = [c for c in concerns(made, [found]) if "pillar" in c["title"].lower()]
+    assert concern["box_mm"] == [x, y, z, x, y, z]
 
 
 def test_windshield_pillar_is_looked_at_when_only_the_side_window_is_traced():

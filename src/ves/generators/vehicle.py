@@ -49,6 +49,7 @@ SUMMARY_BYTES = 200_000  # The job keeps at most 256 KB.
 SPECIFICATION, OUTLINES = "specification", "outlines"
 PARTS = {"frame": "Frame", "body": "Body"}
 SUBJECT = "subject.json"
+NO_REASON = "It was planned and could not be built"
 TILT_ERROR = 1.0  # Degrees, for a tilt whose error was not given.
 LEAST_TILT_ERROR = 0.1  # No drawing is measured better, also where the error is given as zero.
 SIDE, PLAN = "outline:side", "outline:plan"
@@ -673,7 +674,8 @@ def build_vehicle(
         if built:
             progress("Writing the assembly and the 3D view", total - 1, total)
             _export(report, {n: work / _brep(n) for n in built}, work, output, deadline)
-            builder.write_json(output / SUBJECT, _subject(blueprint, record, built, output))
+            subject = _subject(blueprint, record, built, output, report)
+            builder.write_json(output / SUBJECT, subject)
             report["files"]["subject"] = SUBJECT
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -683,29 +685,53 @@ def build_vehicle(
     return report
 
 
-def _subject(blueprint: Blueprint, record: dict, built: list[str], output: Path) -> dict:
+def _subject(
+    blueprint: Blueprint, record: dict, built: list[str], output: Path, report: dict | None = None
+) -> dict:
     """The built parts and what each of them is, for the check against the build rules.
 
     Their files lie in vehicle coordinates. Accepted deviations are kept for a vehicle_id, so a
-    blueprint without a project goes by its own name.
+    blueprint without a project goes by its own name. `missing` has every planned part that is not
+    there, and `left_out` every place that the build could not state, so that no rule passes for
+    something that nobody could look at.
     """
     kinds = {name: panel["kind"] for name, panel in record["panels"].items()}
+
+    def role(name: str) -> str:
+        return role_of(kinds[name]) if name in kinds else name
+
     parts = []
     for name in built:
         file = f"{name}.step"
         parts.append(
             {
                 "name": name,
-                "role": role_of(kinds[name]) if name in kinds else name,
+                "role": role(name),
                 "file": file,
                 "sha256": "sha256:" + hashlib.sha256((output / file).read_bytes()).hexdigest(),
             }
         )
+    missing = [
+        {"name": p["name"], "role": role(p["name"]), "reason": (p["message"] or NO_REASON)[:2000]}
+        for p in (report or {}).get("parts", [])
+        if not p["built"]
+    ]
+    # A panel line from which no part could be made: the part was drawn, so it was planned.
+    taken = {*built, *(p["name"] for p in missing)}
+    for key, why in record.get("left_out", {}).items():
+        name = key.removeprefix("panel: ")
+        if key.startswith("panel: ") and name not in taken:
+            line = blueprint.outlines.get(name)
+            [item] = _left_out({key: why})
+            reason = f"{item.sentence}."
+            missing.append({"name": name, "role": role_of(line and line.panel), "reason": reason})
     return {
         "schema_version": "ves.buildrules.subject.v1",
         "vehicle": str(blueprint.vehicle_id or blueprint.slug),
         "parts": parts,
+        "missing": missing,
         "places": record.get("places", []),
+        "left_out": record.get("places_left_out", []),
     }
 
 
@@ -733,8 +759,26 @@ def _check_item(code: str, result: str, sentence: str, part=None, field=None) ->
     return _item(code, sentence, field, part).model_dump() | {"result": result}
 
 
-def _number(value: float) -> str:
-    return f"{value:.1f}".rstrip("0").rstrip(".") if abs(value) < 1e6 else f"{value:.3g}"
+def _number(value: float, digits: int = 1) -> str:
+    return f"{value:.{digits}f}".rstrip("0").rstrip(".") if abs(value) < 1e6 else f"{value:.3g}"
+
+
+def _measured(check: dict) -> str:
+    """The measured value with as many digits as show on which side of its limit it lies.
+
+    1861.04 against a limit of 1861 would read as 1861, which looks like a pass.
+    """
+    value, limits = check["measured"], []  # The ends of what is allowed.
+    wanted, tolerance = check.get("expected"), check.get("tolerance")
+    if isinstance(wanted, int | float) and isinstance(tolerance, int | float):
+        limits += [wanted - tolerance, wanted + tolerance]
+    if isinstance(check.get("at_least"), int | float):
+        limits.append(check["at_least"])
+    for digits in (1, 2, 3):
+        shown = round(value, digits)
+        if all((shown > e) == (value > e) and (shown < e) == (value < e) for e in limits):
+            break
+    return _number(value, digits)
 
 
 def _describe(check: dict, blueprint: Blueprint, names=PARTS) -> dict:
@@ -749,7 +793,7 @@ def _describe(check: dict, blueprint: Blueprint, names=PARTS) -> dict:
     if check.get("measured") == -LOOK_MM and "distance to" in text:
         sentence += f": the body has no skin within {LOOK_MM:.0f} mm of the drawn place"
     elif isinstance(check.get("measured"), int | float):
-        sentence += f" is {_number(check['measured'])}{unit}"
+        sentence += f" is {_measured(check)}{unit}"
         for key, before in (("expected", "expected"), ("at_least", "at least")):
             if isinstance(check.get(key), int | float):
                 sentence += f", {before} {_number(check[key])}{unit}"

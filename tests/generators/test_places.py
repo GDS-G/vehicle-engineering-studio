@@ -1,5 +1,6 @@
 """Places for the build rules come from the lines that were cut, or are left out with a reason."""
 
+import dataclasses
 import math
 
 import pytest
@@ -14,12 +15,18 @@ def looked(made, **skins):
     size = {"minimum_mm": [-3000.0] * 3, "maximum_mm": [3000.0] * 3}
     faces = {n: {"faces": 1, "leaning": 0, "within_degrees": 50.0} for n in made.panels} | skins
     found, missing = places.found(made, {"parts": {n: size for n in made.recipes}, "skins": faces})
+    stated(made, found, missing)
+    return {p["name"]: p for p in found}, {m["name"]: m["reason"] for m in missing}
+
+
+def stated(made, found, missing):
+    """Both lists as the build rules read them."""
     parts = [
         {"name": n, "role": n, "file": f"{n}.step", "sha256": "sha256:" + "0" * 64}
         for n in made.recipes
     ]
-    Subject.model_validate({"vehicle": "car", "parts": parts, "places": found})
-    return {p["name"]: p for p in found}, {m["name"]: m["reason"] for m in missing}
+    subject = {"vehicle": "car", "parts": parts, "places": found, "left_out": missing}
+    return Subject.model_validate(subject)
 
 
 def test_every_place_of_a_car_with_doors_hood_and_trunk_lid(car_with_trunk_open):
@@ -78,8 +85,8 @@ def test_places_without_an_exact_line_are_left_out(car_with_doors):
     assert "No trunk opening" in missing["trunk-opening"]
 
 
-def test_one_unknown_seam_leaves_out_all(car_with_doors, monkeypatch):
-    """Otherwise a rule would be met for the whole car, and nobody looked at one of its doors."""
+def test_one_unknown_seam_is_left_out_alone(car_with_doors, monkeypatch):
+    """The rule check says of a place left out that nobody looked there, and reads the others."""
     made, real = planned(with_panels(car_with_doors, "front-door")), places._seam
 
     def cut_twice(made, measured, part):
@@ -89,8 +96,49 @@ def test_one_unknown_seam_leaves_out_all(car_with_doors, monkeypatch):
 
     monkeypatch.setattr(places, "_seam", cut_twice)
     found, missing = looked(made)
-    assert not [p for p in found.values() if p["kind"] == "seam"]
-    assert "seam-front-door-right is not known" in missing["seam-front-door-left"]
+    assert [n for n, p in found.items() if p["kind"] == "seam"] == ["seam-front-door-left"]
+    assert "more than two places" in missing["seam-front-door-right"]
+    assert "seam-front-door-left" not in missing
+
+
+def test_without_measuring_every_seam_is_left_out_with_the_reason(car_with_doors):
+    made = planned(with_panels(car_with_doors, "front-door"))
+    found, missing = places.found(made, None, made.recipes, "the kernel did not start")
+    subject = stated(made, found, missing)
+    assert [p.name for p in subject.places] == ["roof-front-edge"]  # It needs no measuring.
+    seams = {p.name: p for p in subject.left_out if p.kind == "seam"}
+    assert set(seams) == {"seam-front-door-left", "seam-front-door-right"}
+    assert seams["seam-front-door-left"].parts == ["front-door-left", "body"]
+    assert all("the kernel did not start" in p.reason for p in seams.values())
+    # Without the body only the seams are named: the missing body says the rest.
+    found, missing = places.found(made, None, ["frame", "front-door-left"], "no matter")
+    assert found == [] and [m["name"] for m in missing] == [
+        "seam-front-door-left",
+        "seam-front-door-right",
+    ]
+    assert "The body was not built" in missing[0]["reason"]
+
+
+def test_seam_of_a_part_that_was_not_built_is_left_out(car_with_doors):
+    made = planned(with_panels(car_with_doors, "front-door"))
+    size = {"minimum_mm": [-3000.0] * 3, "maximum_mm": [3000.0] * 3}
+    skin = {"faces": 1, "leaning": 0, "within_degrees": 50.0}
+    there = ["frame", "body", "front-door-left"]
+    measured = {"parts": dict.fromkeys(there, size), "skins": {"front-door-left": skin}}
+    found, missing = places.found(made, measured)
+    assert "seam-front-door-left" in [p["name"] for p in found]
+    [lost] = [m for m in missing if m["kind"] == "seam"]
+    assert (lost["name"], lost["parts"]) == ("seam-front-door-right", ["front-door-right", "body"])
+    assert "The part was not built" in lost["reason"]
+
+
+def test_welded_panel_has_no_seam_and_is_not_left_out(car_with_doors):
+    made = planned(with_panels(car_with_doors, "front-door"))
+    seam, side = made.panels["front-door-left"]
+    made.panels["front-door-left"] = (dataclasses.replace(seam, touching=[(0.0, 0.0)]), side)
+    found, missing = looked(made)
+    assert "seam-front-door-left" not in found and "seam-front-door-left" not in missing
+    assert "seam-front-door-right" in found
 
 
 def test_opening_in_the_pillar_leaves_it_out(car_with_doors):

@@ -2477,12 +2477,13 @@ def side_skin(body: BodyShape, x: float, z: float) -> float | None:
     return outer
 
 
-def pillars(body: BodyShape) -> dict[str, tuple[float, float]]:
+def pillars(body: BodyShape) -> dict[str, tuple[float, float, Place | None]]:
     """Least material between a window at the front or rear and the next side opening.
 
     At each height the skin is followed from the centre of the glass round to the side. Found for
-    each window: the length of skin that stays, and the height. Skin without an end counts as long
-    as it was followed. A height of 0 means that the window was not met, so nothing was measured.
+    each window: the length of skin that stays, the height, and the place where the glass ends
+    there. Skin without an end counts as long as it was followed. A height of 0 means that the
+    window was not met, so nothing was measured.
     """
     found = {}
     ends = {"windshield": (body.windshield, -1), "backlight": (body.backlight, 1)}
@@ -2499,22 +2500,24 @@ def pillars(body: BodyShape) -> dict[str, tuple[float, float]]:
                 x = foot + inward * 4 * i
                 if body.tail < x < body.nose and (y := side_skin(body, x, z)) is not None:
                     line.append((x, y, z))
-            kept, length, glazed = [], 0.0, False
+            kept, length, glazed, start = [], 0.0, False, None
             for i, point in enumerate(line):
                 if any(c.near(point, 0) for c in cuts):
-                    glazed, length = True, 0.0
+                    glazed, length, start = True, 0.0, None
                 elif any(c.near(point, 0) for c in sides):
                     if glazed:
                         kept.append(length)
+                        start = start or point
                     break
                 elif i:
                     length += math.dist(point, line[i - 1])
+                    start = start or point
             if glazed and not kept:
                 kept.append(length)
             if kept and kept[0] < found.get(name, (math.inf, 0.0))[0]:
-                found[name] = (kept[0], z)
+                found[name] = (kept[0], z, start)
         if cuts and sides:
-            found.setdefault(name, (0.0, 0.0))
+            found.setdefault(name, (0.0, 0.0, None))
     return found
 
 
