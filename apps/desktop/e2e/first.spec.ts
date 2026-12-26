@@ -17,7 +17,7 @@ test('a new user finds three steps and opens an invented car', async ({ page }) 
   await expect(page.getByRole('tab', { name: 'Build' })).toBeFocused();
   // The test's folder lies in a Git checkout, which the check names. The car itself is complete.
   const check = page.getByRole('region', { name: 'Before a build' });
-  await expect(check).toContainText(/Nothing missing was found|can be built/);
+  await expect(check).toContainText(/The plan is complete|can be built/);
   await expect(check).not.toContainText('is not given');
 });
 

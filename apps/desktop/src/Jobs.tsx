@@ -30,12 +30,14 @@ function jobStatus(job: JobData) {
   if (job.cancel_requested && active(job)) return 'Cancelling';
   return { queued: 'Queued', running: 'Running', succeeded: 'Succeeded', cancelled: 'Cancelled' }[job.status];
 }
+/** Of a job that ran into its limit. */
+export const stoppedAt = (job: JobData) => `Stopped at its time limit of ${duration(job.timeout_s)}`;
 const duration = (seconds: number) => {
   const [count, unit] = seconds % 60 ? [seconds, 'second'] : [seconds / 60, 'minute'];
   return `${count} ${unit}${count === 1 ? '' : 's'}`;
 };
 function jobResult(job: JobData) {
-  if (job.error?.code === 'timeout') return `Stopped at its time limit of ${duration(job.timeout_s)}`;
+  if (job.error?.code === 'timeout') return stoppedAt(job);
   const files = job.artifacts.length;
   return [
     // A queued job keeps the error of the attempt before it.

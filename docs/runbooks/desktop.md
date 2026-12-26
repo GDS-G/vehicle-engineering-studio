@@ -217,6 +217,22 @@ with these differences:
   100 mm past two points, or more than 10 mm across the centre plane.
 - The panel compares length and width with the vehicle specification.
 
+### Front and rear outline
+
+The Front and Rear views each have an outline of their own, the shape of the body as seen from there. It is open like
+the plan outline, with these differences:
+
+- Trace the **left half** only, from the lower edge of the side up to the middle of the roof, or the other way round.
+  The left side of the vehicle is on the **right** of the Front view and on the **left** of the Rear view. The panel says
+  so, and names a point on the wrong half. The studio saves the line from bottom to top.
+- Leave out the **mirrors**. The written width is without them, and the panel compares both.
+- Leave out the **underside**, flat or gently rising. A build can leave out the whole body if the line begins with about
+  130 mm of it or more. The panel warns from 100 mm on. A line that ends more than 100 mm beside the middle of the roof gets a warning too.
+- Without a saved front outline, a build sets the width of the body by the rear outline. With one, the front outline
+  counts, and the build only measures how far the body is from the rear one. The roof keeps to a section, if the project
+  has one.
+- No build makes a tailgate from the rear outline yet.
+
 ### Openings
 
 An opening is a hole in the body: a window, a door opening, a grille, a lamp, the engine bay or the trunk. Trace it in
@@ -271,8 +287,8 @@ traced on another one.
 What another tool saved with an outline stays when you edit it. Only the accuracy of a line is dropped once the line
 itself changes.
 
-A project with a panel line that names its part or is closed, or with the size or tilt of a drawing, needs this version
-of the program or a later one. Older versions cannot open it.
+A project with a front or rear outline, with a panel line that names its part or is closed, or with the size or tilt of a
+drawing, needs this version of the program or a later one. Older versions cannot open it.
 
 ### Save an outline
 
@@ -286,7 +302,7 @@ ask.
 - If all points come from one place of one drawing, that place is saved. Otherwise the project names no drawing.
 - After a restart, the points you had typed count as placed on the drawing too, so **Move them with the drawing**
   moves them as well.
-- A plan outline is kept from nose to tail, whichever way you traced it.
+- A plan outline is kept from nose to tail and a front or rear outline from bottom to top, whichever way you traced it.
 - **Clear outline** clears it in the window only. **Remove from project** then removes it there too.
 - If somebody else saved another version while you changed yours, the panel asks which one to use. **Use the saved
   version** can be undone. **Keep mine** lets you save over it.
@@ -294,8 +310,8 @@ ask.
   outline, and never over another one.
 - If no answer arrives, press **Save outline** again. That cannot save it twice.
 - An earlier revision shows the outline as it was then. You can edit only in the latest revision.
-- The studio edits one side outline and one plan outline: the first ones in the project with the use `silhouette`.
-  It stays with that one, and names it if the project has more.
+- The studio edits one side, one plan, one front and one rear outline: the first ones in the project with the use
+  `silhouette`. It stays with that one, and names it if the project has more.
 
 The curve is the one the generator uses, `chords()` between corners. The points decide how well it fits: on an
 invented arch 4.2 m long and 1.15 m high, 17 evenly spread points leave 1.4 mm between the points. Traced by a
@@ -331,10 +347,13 @@ The **Build** tab turns the saved outlines and vehicle sizes into parts. It need
 Without it, the tab says so.
 
 1. Open the **Build** tab. It lists what is missing, where views and sizes disagree, and what will be assumed.
-   **Go to input** leads to the field or the view. This check is quick and does not find everything.
+   **Go to input** leads to the field or the view. This check is quick and looks only
+   at the plan. Whether the body holds shows only during the build, and the tab says so.
 2. Save your outlines and sizes. A build uses only what is saved.
-3. Press **Build revision N**. It can take several minutes, and you can go on working. A message tells how it ended,
-   whatever the view shows.
+3. Press **Build revision N**. It takes several minutes, on a slow computer up to an hour, and you can go on working. A
+   message tells how it ended, whatever the view shows.
+   A build that runs out of time normally ends itself shortly before its limit. It then keeps the finished parts, names
+   them, and says of the others that they took too long. If the limit stops it from outside, nothing is kept.
 4. The result lists each part with its checks, then the difference from the drawings in each view. A build with a failed
    check still has its files, and is marked. Every build is a PRELIMINARY TEST.
    **Unclear in the drawing** lists what was built with an assumption, and **Design notes** lists flaws in the design,
@@ -349,8 +368,8 @@ Without it, the tab says so.
    file, and adds a number instead. A browser downloads the file as usual.
    Files of other jobs are saved in the **Jobs** tab, under **Save files** in the job's row.
 
-If the build could not make a planned part, the window says **The build is not complete** and lists the **Missing parts** on
-top, each with its reason. It can name only the parts that the report of the build names. Below them stand the build rules
+If the build could not make a planned part, the window says **Not complete** and lists the **Missing parts** on top, each
+with its reason, and then the finished ones. It can name only the parts that the report of the build names. Below them stand the build rules
 that could not be checked because of that. Fewer faults in such a build do not mean a better vehicle.
 
 **Noted by an AI** lists what an AI client added to a build. It stands apart from what the studio found, and the studio did
@@ -390,7 +409,8 @@ only. You choose that when you add it, and it cannot change later. The public ru
 1. Open the **Jobs** tab and press **New job**.
 2. Choose the job. **Build CAD part** needs a recipe file such as `fixtures/cad/box.json`. **Export to GLB**
    takes two tolerances; smaller values give smoother surfaces and larger files.
-3. Check the **Time limit**. It starts at 10 minutes and can be up to 60 minutes.
+3. Check the **Time limit**. For these jobs it starts at 10 minutes, or higher if the service gives the job more, and can
+   be up to 60 minutes. A vehicle build and a check of the rules have limits of their own, which the service sets.
 4. Press **Start job**. The list shows its progress, and **Cancel** stops it.
 
 A job that reaches its time limit says so, and offers to try again with twice the time.
@@ -478,8 +498,8 @@ deleted. A file that another program still holds open is marked **In use** and g
 - Of a part, only the position can be edited. Rotation, parameters, sockets and joints are read-only.
 - PDF files, mirroring and an automatic match
   score are not supported. Placeholder solids show only the bounds of a part. Show an export to compare its shape.
-- The side outline, the plan outline, openings and panel lines can be traced, each with at most 500 points. Front
-  sections cannot be traced yet, and a build does not use panel lines yet.
+- The four outlines, openings and panel lines can be traced, each with at most 500 points. Sections at one place along
+  the vehicle cannot be traced yet, and a build does not use panel lines yet.
 - Findings cover socket fit at rest, not clearance, collision or motion.
 - Joint axes and limits are shown, but joints do not move.
 - The Generation tab is read-only. Steps, and jobs that build a step, are added through the command line or

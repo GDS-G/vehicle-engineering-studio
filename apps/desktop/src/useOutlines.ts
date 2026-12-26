@@ -5,12 +5,14 @@ import {
   basisFrom,
   bulges,
   curve,
+  endProblem,
   EMPTY_OUTLINE,
   follow,
   freeName,
   halfWidths,
   insertPoint,
   isExtra,
+  isHalf,
   MOST_POINTS,
   movePoint,
   nearest,
@@ -25,6 +27,7 @@ import {
   tiltFrom,
   toggleCorner,
   type Basis,
+  type Body,
   type Extra,
   type Kind,
   type Outline,
@@ -37,7 +40,7 @@ import type { ProjectState } from './useProject';
 /**
  * The outline, and for each point how the picture lay when it was placed there. A typed point has
  * none, because its millimetres do not come from a picture. Undo brings back both. `closed` means
- * that the person has finished the line. A plan outline still has two ends then, and a panel line too unless it is
+ * that the person has finished the line. The outline of a half still has two ends then, and a panel line too unless it is
  * a `ring`. Only an opening and a panel line have a name here.
  */
 type Step = Outline & { on: (Basis | null)[]; name: string; ring: boolean; panel: Part | null; tilt: Tilt | null };
@@ -99,7 +102,7 @@ const opened = (saved: Saved): Step =>
 const lineOf = (kind: Kind, now: Step): Outline => ({
   points: now.points,
   corners: now.corners,
-  closed: now.closed && (kind === 'panel' ? now.ring : kind !== 'plan'),
+  closed: now.closed && (kind === 'panel' ? now.ring : !isHalf(kind)),
 });
 const start = (kind: Kind, plane: Plane = isExtra(kind) ? 'side' : kind): State => ({
   kind,
@@ -133,7 +136,7 @@ export const sameStored = (a: Saved, b: Saved) =>
   a === b ||
   (a !== null && b !== null && a.outline_id === b.outline_id && sameShape(a, b) && (a.use === 'silhouette' || a.slug === b.slug));
 const UNDO_STEPS = 200;
-export const leastPoints = (kind: Kind) => (kind === 'plan' || kind === 'panel' ? 2 : 3);
+export const leastPoints = (kind: Kind) => (isHalf(kind) || kind === 'panel' ? 2 : 3);
 
 function reduce(state: State, action: Action): State {
   const { past, now, future, selected } = state;
@@ -186,7 +189,7 @@ function reduce(state: State, action: Action): State {
       return now.closed || now.points.length < (ring ? 3 : leastPoints(state.kind)) ? state : step({ closed: true, ring }, null);
     }
     case 'reopen':
-      return (state.kind === 'plan' || state.kind === 'panel') && now.closed ? step({ closed: false }, now.points.length - 1) : state;
+      return (isHalf(state.kind) || state.kind === 'panel') && now.closed ? step({ closed: false }, now.points.length - 1) : state;
     case 'clear':
       return now.points.length ? step({ ...EMPTY_OUTLINE, ring: false, on: [] }, null) : state;
     case 'follow':
@@ -273,7 +276,9 @@ function work({ kind, plane, now }: State) {
       ? planProblem(outline, now.closed)
       : kind === 'panel'
         ? panelProblem(outline, line, plane, now.closed)
-        : problem(outline, line, plane);
+        : kind === 'front' || kind === 'rear'
+          ? endProblem(outline, line, now.closed)
+          : problem(outline, line, plane);
   return { outline, line, wrong, bulges: wrong ? [] : bulges(outline, kind) };
 }
 function worksOf(state: State) {
@@ -328,8 +333,8 @@ function editorOf(state: State, project: Project | undefined, act: (action: Acti
 }
 export type OutlineEditor = ReturnType<typeof editorOf>;
 
-/** The side or the plan outline of this window. */
-export function useOutline(kind: 'side' | 'plan', project: Project | undefined): OutlineEditor {
+/** One of the outlines of the body in this window. */
+export function useOutline(kind: Body, project: Project | undefined): OutlineEditor {
   const [state, act] = useReducer(reduce, kind, start);
   useEffect(() => {
     const { update } = compared(state, project);

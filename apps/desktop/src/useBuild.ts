@@ -238,6 +238,8 @@ export function lostParts(report: Report, missing: MissingPart[]): LostPart[] {
 /**
  * The missing parts that keep a rule from being checked for the whole vehicle. rule is null if this version of it is
  * not known here. In doubt a part counts, because a rule must never look met only because a part is not there.
+ * A rule for some parts only relies on the check to say when it needs others too. A new kind of check that does not
+ * say so would go unnoticed here.
  */
 export function heldBackBy(lost: LostPart[], { status, version }: Pick<RuleSummary, 'status' | 'version'>, rule: Rule | null): LostPart[] {
   if (!rule || (rule.version ?? 1) !== version) return status === 'met' ? lost : [];
@@ -300,14 +302,25 @@ export function filesOf(job: JobData, { files, parts }: Report): { name: string;
 }
 
 /** What the window shows of the quick check. It never promises that a build will pass. */
-export type QuickCheck = { revision: number; buildable: boolean | null; folder: string | null; lists: Lists };
+export type QuickCheck = {
+  revision: number;
+  buildable: boolean | null;
+  folder: string | null;
+  lists: Lists;
+  /** What only the build itself can tell. */
+  later: string;
+};
+/** The code of the entry in which the service says that itself. Older ones do not. */
+const LATER = 'checked_in_build';
 export function readQuick(value: unknown, revision: number): QuickCheck {
-  const { buildable, unsuitable_folder } = record(value);
+  const { buildable, unsuitable_folder, assumptions } = record(value);
+  const said = rows(assumptions).find((each) => record(each).code === LATER);
   return {
     revision,
     buildable: typeof buildable === 'boolean' ? buildable : null,
     folder: text(unsuitable_folder),
-    lists: readLists(record(value)),
+    lists: readLists({ ...record(value), assumptions: rows(assumptions).filter((each) => record(each).code !== LATER) }),
+    later: said ? asSentence(readItem(said).sentence) : 'The body itself is checked during the build.',
   };
 }
 

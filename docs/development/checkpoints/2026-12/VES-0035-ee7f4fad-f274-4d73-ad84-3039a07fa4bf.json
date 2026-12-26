@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "Brings the tenth combined run into the outline branch. The window tests find a build rule by its whole name, because S1 now also matched the new rule S10. The panel warns about an underside, flat or gently rising, from 100 mm on (review finding D308-1).",
+  "design_refs": [
+    "Review of pull request 308, 2026-12-26 02:47 and 02:54 UTC (D308-1, T305-1)"
+  ],
+  "tests": [
+    {
+      "command": "npx playwright test on Linux",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "117 passed on the merged state; before the cure 1 failed and 1 did not run"
+    },
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "78 passed"
+    }
+  ],
+  "risks": [
+    "That a gently rising underside loses the body was measured by the review on three invented cars; on the sample car it built."
+  ],
+  "next_action": "CI on Linux and Windows and the independent review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "ee7f4fad-f274-4d73-ad84-3039a07fa4bf",
+  "timestamp_utc": "2026-12-26T02:59:25.670952+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "c8626f5d62c9d697d565ac3a39d11d14b0c8e49b",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
