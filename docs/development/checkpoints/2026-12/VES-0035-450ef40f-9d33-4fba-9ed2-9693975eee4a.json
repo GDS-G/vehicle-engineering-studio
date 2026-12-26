@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0035",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "verified",
+  "summary": "The rule list shows the last 20 versions of each own rule as a trace, not as proof. A build names the rules that shaped it, and keeps the rules that only a check can look at in a closed list. Records the upgrade test to the installer of the tenth run (run 51887418173, passed).",
+  "design_refs": [
+    "Orders of the lead session, 2026-12-26 03:27 and 05:24 UTC"
+  ],
+  "tests": [
+    {
+      "command": "npx playwright test on Linux",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "117 passed on base 6004efb"
+    },
+    {
+      "command": "npm test",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "78 passed"
+    }
+  ],
+  "risks": [
+    "The rules that only a check can look at are recognised by the sentence of the generator, because it sends no code. Another sentence would put them into the list with other reasons."
+  ],
+  "next_action": "CI on Linux and Windows and the independent review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "450ef40f-9d33-4fba-9ed2-9693975eee4a",
+  "timestamp_utc": "2026-12-26T05:31:13.937943+00:00",
+  "branch": "claude/desktop/ves-0035-outline-editor",
+  "source_sha": "c47dc1a464323b6a4ad1dfd950365be35d057c55",
+  "base_sha": "6cc07c757b5c5eff57153187cabf97ad213931d4",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
