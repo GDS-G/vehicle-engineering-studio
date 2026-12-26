@@ -63,9 +63,10 @@ export const SIDES = ['side', 'plan', 'front', 'rear'] as const;
 const LISTS = ['missing', 'conflicts', 'left_out', 'assumptions', 'changed'] as const;
 export type Lists = Record<(typeof LISTS)[number], Item[]>;
 /** What a build says about the build rules. A list is null if the build does not have it, which is not the same as empty. */
+type RuleNote = { rule: string; version: number | null; reason: string | null };
 export type RulesUsed = {
-  used: string[] | null;
-  notFollowed: { rule: string; reason: string | null }[] | null;
+  used: RuleNote[] | null;
+  notFollowed: RuleNote[] | null;
   /** Rules that were damaged, so the build did not get them. */
   damaged: number;
   /** Entries of the lists that cannot be shown here: they cannot be read, or the report was shortened. */
@@ -188,11 +189,11 @@ export function readReport(value: unknown): Report {
 function rulesOf({ rules_used, rules_not_followed, rules_unreadable, rules_not_listed }: Loose): RulesUsed {
   const read = (from: unknown) =>
     Array.isArray(from)
-      ? from.map(record).flatMap(({ rule_id, reason }) => (text(rule_id) ? [{ rule: text(rule_id)!, reason: text(reason) }] : []))
+      ? from.map(record).flatMap(({ rule_id, version, reason }) => (text(rule_id) ? [{ rule: text(rule_id)!, version: count(version), reason: text(reason) }] : []))
       : null;
   const [used, notFollowed] = [read(rules_used), read(rules_not_followed)];
   return {
-    used: used && used.map(({ rule }) => rule),
+    used,
     notFollowed,
     damaged: list(rules_unreadable).length,
     notShown: list(rules_used).length - (used?.length ?? 0) + list(rules_not_followed).length - (notFollowed?.length ?? 0) + (count(rules_not_listed) ?? 0),

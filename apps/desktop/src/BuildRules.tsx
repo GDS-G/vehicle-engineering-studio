@@ -1,7 +1,7 @@
 // How vehicles are built: the public rules and those of this computer. A person decides about each proposal of an AI.
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { api, type ApiError } from './api';
-import type { BuildRules as Rules, ProjectSummary, Rule, RuleEntry } from './contracts.gen';
+import type { BuildRules as Rules, ProjectSummary, Rule, RuleEntry, RuleStep } from './contracts.gen';
 import { checkInWords, LIMITS, limitsOf, parseMm, when } from './model';
 
 type Check = NonNullable<Rule['check']>;
@@ -31,6 +31,38 @@ const vehiclesOf = (entry: RuleEntry) => {
   const some = projectsOf(entry);
   return !some ? 'all vehicles' : some.length ? `only the vehicle of ${names(some)}` : 'only one vehicle, which no project has any more';
 };
+const STATES: Record<string, string> = { proposed: 'proposed', active: 'in force', withdrawn: 'withdrawn', replaced: 'replaced' };
+const PEOPLE: Record<string, string> = { person: 'a person', ai: 'an AI' };
+const WAYS: Record<string, string> = {
+  api: 'through this window or another program with its access',
+  mcp: 'through the connection for AI programs (MCP)',
+  cli: 'on the command line',
+  code: 'by a script that went past the service',
+};
+/** A word that the window does not know is shown as it is. */
+const inWords = (words: Record<string, string>, given: string | null) => (given === null ? 'not recorded' : Object.hasOwn(words, given) ? words[given] : `“${given}”`);
+
+/** Who made each version of a rule, newest first. */
+function History({ id, steps }: { id: string; steps: RuleStep[] }) {
+  if (!steps.length) return null; // Public rules have none, and an older service tells nothing.
+  return (
+    <details className="history">
+      <summary>
+        History<span className="sr"> of rule {id}</span>
+      </summary>
+      <ul aria-label={`History of rule ${id}`}>
+        {steps.toReversed().map((step) => (
+          <li key={step.version}>
+            Version {step.version}, {whenKnown(step.recorded_at)}: {inWords(STATES, step.state)}. By: {inWords(PEOPLE, step.by)}. How: {inWords(WAYS, step.way)}.
+          </li>
+        ))}
+      </ul>
+      {steps[0].version > 1 && <p className="hint">Older versions are kept but not listed here.</p>}
+      <p className="hint">This is a trace, not proof of who decided: a script on this computer can write anything here.</p>
+    </details>
+  );
+}
+const whenKnown = (utc: string) => (Number.isNaN(Date.parse(utc)) ? 'time not readable' : when(utc));
 const versions = ({ rules }: Rules) => Object.fromEntries(rules.map(({ rule }) => [rule.rule_id, rule.version]));
 
 export function BuildRules() {
@@ -186,6 +218,7 @@ export function BuildRules() {
             {rule.decided_by === 'owner' ? 'Decided by the owner' : 'Decided by the team'}
             {local && `, kept on this computer, version ${rule.version}${recorded_at ? `, ${when(recorded_at)}` : ''}`}.
           </span>
+          <History id={rule.rule_id} steps={entry.history ?? []} />
         </div>
         {local && !changing && !unread ? (
           <span className="actions">
