@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-26",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Finding J309-1 cured: a damaged note in one row of build_rules made the whole list of rules answer 500. by and way are now taken only as a short lower case word, else null; the two other places that read the same note use the same reader.",
+  "design_refs": [
+    "docs/adr/009-vehicle-build.md"
+  ],
+  "changed_interfaces": [
+    "None beyond the checkpoint before"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/test_rule_store.py tests/test_backup.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux: 123 passed. Of the six new cases of a damaged note, three fail without the cure"
+    }
+  ],
+  "risks": [
+    "Not run on Windows or in full at this head",
+    "The way is a trace and no proof: a script on the same computer can write anything into the store",
+    "The window does not show the history yet"
+  ],
+  "next_action": "Second look by the reviewer and CI, then the contract files go to VES-0038.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "1b9c991a-516f-45d4-8676-8a2d580bde5c",
+  "timestamp_utc": "2026-12-26T02:48:26.851948+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "610764797915584064760d458d5a465ab9136ccf",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
