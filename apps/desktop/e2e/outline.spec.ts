@@ -1,6 +1,6 @@
 import { expect, test, type Page } from './test';
 import { curve, halfWidths, type Outline } from '../src/outline';
-import { arch, flank, pixelOf, pixels, planPixel, planSheet, sheet, SHEET } from './sheet';
+import { arch, END, endPixel, endSheet, flank, pixelOf, pixels, planPixel, planSheet, rise, sheet, SHEET } from './sheet';
 
 type Pair = [number, number];
 
@@ -61,7 +61,7 @@ async function squares(page: Page, gap: number) {
 const click = (page: Page, [x, y]: Pair) => page.locator('canvas').click({ position: { x, y } });
 
 /** Every point as the panel shows it. */
-async function read(page: Page, across: 'Z' | 'Y' = 'Z'): Promise<Outline> {
+async function read(page: Page, across: 'Z' | 'Y' = 'Z', along: 'X' | 'Y' = 'X'): Promise<Outline> {
   const panel = page.getByRole('complementary', { name: 'Drawing' });
   const chosen = panel.getByRole('status', { name: 'Selected point' });
   const next = panel.getByRole('button', { name: 'Next point' });
@@ -72,7 +72,7 @@ async function read(page: Page, across: 'Z' | 'Y' = 'Z'): Promise<Outline> {
   for (let i = 0; i < count; i++) {
     await expect(chosen).toHaveText(`Point ${i + 1} of ${count}`);
     const [x, z] = await Promise.all(
-      ['X', across].map((axis) => panel.getByLabel(`Outline point ${axis} in millimetres`).inputValue()),
+      [along, across].map((axis) => panel.getByLabel(`Outline point ${axis} in millimetres`).inputValue()),
     );
     found.points.push([Number(x), Number(z)]);
     if (await panel.getByRole('checkbox', { name: 'Corner' }).isChecked()) found.corners.push(i);
@@ -953,7 +953,112 @@ test('several openings are traced, named, saved, changed and removed beside the 
   expect((await snapshot(page)).outlines.map((o: { slug: string }) => o.slug)).toEqual(['side-outline', 'window']);
 });
 
-test('front and rear hold openings only, in Y and Z', async ({ page }) => {
+for (const view of ['Rear', 'Front'] as const) {
+  test(`the left half traced from the ${view.toLowerCase()} is saved the right way round`, async ({ page }) => {
+    test.setTimeout(120_000);
+    const kind = view.toLowerCase();
+    await page.setViewportSize({ width: 1700, height: 1300 });
+    const panel = await open(page, `End ${kind}`);
+    const type = (name: string, value: number) => panel.getByLabel(name).fill(String(value));
+    const lay = async () => {
+      await panel.locator('input[type=file]').setInputFiles({ name: 'invented.png', mimeType: 'image/png', buffer: await endSheet(page, view) });
+    };
+    const look = async () => {
+      await panel.getByRole('button', { name: 'Over' }).click();
+      await panel.getByRole('slider', { name: 'Opacity' }).fill('1');
+      await page.getByRole('button', { name: 'Fit', exact: true }).click();
+      const { from, zoom } = await squares(page, 500);
+      expect(SHEET.scale / zoom).toBeLessThan(SHEET.scale);
+      return (p: Pair) => from(endPixel(p, view), [50, 470]);
+    };
+    await page.getByRole('button', { name: view, exact: true }).click();
+    await lay();
+    for (const [mark, x] of [['A', 100], ['B', 500]] as const) {
+      await type(`Point ${mark} X in pixels`, x);
+      await type(`Point ${mark} Y in pixels`, 450);
+    }
+    await type('Distance from A to B in millimetres', 400 * SHEET.scale);
+    await panel.getByRole('button', { name: 'Set scale' }).click();
+    await type('Point A Y in millimetres', view === 'Rear' ? 800 : -800);
+    await type('Point A Z in millimetres', (END.origin[1] - 450) * SHEET.scale);
+    const at = await look();
+
+    const side = view === 'Rear' ? 'left' : 'right';
+    await expect(panel).toContainText(`The left side of the vehicle is on the ${side} of this view.`);
+    await expect(panel).toContainText('Go without mirrors');
+    await panel.getByRole('button', { name: 'Trace outline' }).click();
+    const state = panel.getByRole('status', { name: 'Outline state' });
+    // Once from below and once from the roof. Both are saved upward.
+    const goal = Array.from({ length: 13 }, (_, i) => rise((view === 'Rear' ? i : 12 - i) / 12));
+    await click(page, at(goal[0]));
+    // Someone who goes round the whole outline, or takes the wrong half, is told at once.
+    await click(page, at([-goal[1][0], goal[1][1]]));
+    await expect(state).toHaveText('Point 2 is on the right half. Trace the left half only.');
+    await panel.getByRole('button', { name: 'Undo' }).click();
+    for (const p of goal.slice(1, 12)) await click(page, at(p));
+    if (view === 'Rear') {
+      // A line that stops at the edge of the roof.
+      await panel.getByRole('button', { name: 'Finish line' }).click();
+      await expect(panel).toContainText('mm beside the middle at the top. Continue it to the middle of the roof.');
+      await panel.getByRole('button', { name: 'Continue line' }).click();
+    }
+    await click(page, at(goal[12]));
+    await expect(state).toHaveText('The line is not finished yet.');
+    await click(page, at(goal[12])); // The last point finishes the line.
+    await expect(state).toHaveText(/^13 points, 0 corners\. 1,?\d{3} mm wide, top 1,?\d{3} mm above the ground\.$/);
+    await expect(panel).not.toContainText('beside the middle');
+    await expect(panel).not.toContainText('flat underside. A build');
+    await expect(panel).toContainText(
+      view === 'Rear' ? 'Without a front outline, a build sets the width of the body by this line' : 'A build sets the width of the body by this line',
+    );
+    const got = await read(page, 'Z', 'Y');
+    got.points.forEach((p, i) => {
+      expect(Math.hypot(p[0] - goal[i][0], p[1] - goal[i][1]), `point ${i + 1}`).toBeLessThan(SHEET.scale);
+    });
+    await panel.getByRole('button', { name: 'Save outline' }).click();
+    await expect(page.getByTestId('notice')).toHaveText(`Saved the ${kind} outline in revision 1.`);
+    const [saved] = (await snapshot(page)).outlines;
+    expect(saved).toMatchObject({ slug: `${kind}-outline`, view: kind, use: 'silhouette', closed: false, drawing: { view: kind } });
+    // The panel shows two decimals.
+    const kept = saved.points.map((p: Pair) => p.map((v) => Number(v.toFixed(2))));
+    expect(kept).toEqual(view === 'Rear' ? got.points : [...got.points].reverse());
+    expect(Math.min(...saved.points.map((p: Pair) => p[0]))).toBe(0); // Left of the vehicle is Y above zero.
+    expect(saved.points[0][1]).toBeLessThan(saved.points[12][1]);
+
+    // Opened again, each point lies on the drawing where it was clicked.
+    await page.reload();
+    await page.getByRole('button', { name: 'Drawing' }).click();
+    await page.getByRole('button', { name: view, exact: true }).click();
+    await expect(panel.getByRole('heading', { name: `${view} outline` })).toBeVisible();
+    await lay();
+    await expect(panel.getByRole('status', { name: 'Drawing accuracy' })).toHaveText(`1 px is ${SHEET.scale} mm.`);
+    const again = await look();
+    await panel.getByRole('button', { name: 'Edit outline' }).click();
+    for (const i of [0, 4, 9, 12]) {
+      await click(page, again(saved.points[i]));
+      await expect(panel.getByRole('status', { name: 'Selected point' })).toHaveText(`Point ${i + 1} of 13`);
+    }
+    await expect(panel).not.toContainText('Not saved');
+
+    // The other view has an outline of its own, and says which of the two counts.
+    await page.getByRole('button', { name: view === 'Rear' ? 'Front' : 'Rear', exact: true }).click();
+    await expect(panel).not.toContainText('13 points');
+    if (view === 'Rear') {
+      // Someone who traces the underside too learns that it costs the body.
+      const [low] = saved.points as Pair[];
+      const whole = { ...saved, outline_id: crypto.randomUUID(), slug: 'whole', view: 'front', points: [[0, low[1]], ...saved.points], corners: [1], drawing: null };
+      await command(page, 'define_outline', whole, '1.6');
+      await page.getByRole('button', { name: 'Refresh' }).click();
+      await expect(panel).toContainText(/The line begins with \d{3} mm of flat underside\. A build can lose the whole body over that\./);
+      return;
+    }
+    await command(page, 'define_outline', { ...saved, outline_id: crypto.randomUUID(), slug: 'rear-outline', view: 'rear', drawing: null }, '1.6');
+    await page.getByRole('button', { name: 'Refresh' }).click();
+    await expect(panel).toContainText('The front outline sets the width of the body. A build only measures how far the body is from this line');
+  });
+}
+
+test('front and rear hold openings beside their outline, in Y and Z', async ({ page }) => {
   const panel = await open(page, 'Front');
   const base = { use: 'opening', closed: true, corners: [], provenance: 'Invented' };
   const glass: Pair[] = [[-600, 900], [600, 900], [450, 1300], [-450, 1300]];
@@ -966,9 +1071,8 @@ test('front and rear hold openings only, in Y and Z', async ({ page }) => {
   await expect(panel.getByRole('button', { name: 'windshield' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Front', exact: true }).click();
   const list = panel.getByRole('list');
-  await expect(list).toHaveText('windshieldlamphalf');
-  await expect(list.getByRole('button', { pressed: true })).toHaveCount(0);
-  await expect(panel.getByRole('button', { name: /outline/i })).toHaveCount(0);
+  await expect(list).toHaveText('Front outlinewindshieldlamphalf');
+  await expect(list.getByRole('button', { pressed: true })).toHaveText('Front outline');
 
   await list.getByRole('button', { name: 'windshield' }).click();
   await expect(panel.getByRole('status', { name: 'Outline state' })).toContainText('1200 × ');

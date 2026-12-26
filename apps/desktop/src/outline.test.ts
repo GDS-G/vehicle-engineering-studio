@@ -8,12 +8,15 @@ import {
   chords,
   crossing,
   curve,
+  endProblem,
   follow,
   fromFlat,
   halfWidths,
   halfway,
+  hasTwin,
   freeName,
   insertPoint,
+  lineSize,
   mirrored,
   pastMiddle,
   nameProblem,
@@ -29,7 +32,9 @@ import {
   toggleCorner,
   toFlat,
   tiltFrom,
+  topBeside,
   toStored,
+  underside,
   type Outline,
 } from './outline';
 
@@ -228,6 +233,40 @@ it('names what is wrong with a plan outline', () => {
   expect(check(swing, [2, 5])).toMatch(/^The smooth line swings far past its points after point 5\./);
   // The widest place is the only one where the line can go past the outermost point.
   expect(bulges(outline(plan, [], false), 'plan').map((b) => [b.side, b.after])).toEqual([['widest place', 3]]);
+});
+
+it('keeps an outline from the front or the rear as the left half, from bottom to top', () => {
+  const half: Point[] = [[0, 200], [700, 220], [900, 700], [600, 1380], [0, 1400]];
+  const on = half.map(() => null);
+  for (const kind of ['front', 'rear'] as const) {
+    const down = toStored(kind, { points: [...half].reverse(), corners: [3], on }, null, [], 'id');
+    expect(down).toMatchObject({ slug: `${kind}-outline`, view: kind, use: 'silhouette', closed: false, points: half, corners: [1] });
+    expect(toStored(kind, { points: half, corners: [1], on }, null, [], 'id')).toEqual(down);
+    expect([storedOutlines([down], kind).length, storedOutlines([down], 'side').length]).toEqual([1, 0]);
+    expect(lineSize(kind, half)).toEqual([1800, 1400]);
+    expect(hasTwin(kind, kind, half)).toBe(true);
+  }
+  const check = (points: Point[], corners: number[] = [], done = true) => {
+    const line = outline(points, corners, false);
+    return endProblem(line, curve(line), done)?.text ?? null;
+  };
+  expect(check(half)).toBeNull();
+  expect(check([...half].reverse())).toBeNull();
+  expect(check(half, [], false)).toBe('The line is not finished yet.');
+  expect(check([...half, [-600, 1380]])).toBe('Point 6 is on the right half. Trace the left half only.');
+  expect(check([[0, 200], [900, 700], [0, 200]])).toMatch(/^The line crosses itself|^Both ends/);
+  expect(check([[100, 200], [900, 700], [600, 200]], [1])).toMatch(/^Both ends are at the same height/);
+  expect([topBeside(outline(half)), topBeside(outline(half.slice(0, 4))), topBeside(outline([...half.slice(0, 4)].reverse()))]).toEqual([0, 600, 600]);
+  const sill: Point[] = [[835, 145], [903, 600], [0, 1440]];
+  expect([underside(sill), underside([[0, 145], ...sill]), underside([[0, 143], ...sill].reverse() as Point[])]).toEqual([0, 835, 835]);
+  expect(underside([[0, 100], ...sill])).toBe(0); // It rises, so a build can use it.
+  const round: Point[] = [[0, 200], [800, 400], [820, 900], [0, 1400]];
+  expect(bulges(outline(round, [], false), 'rear').map((b) => b.side)).toContain('widest place');
+});
+
+it('reads front and rear into one frame, with the left side on the other side of the view', () => {
+  expect(toFlat('rear', [-800, 600])).toEqual([800, 600]);
+  expect(toFlat('front', [800, 600])).toEqual([800, 600]);
 });
 
 it('reads both plan views into one frame', () => {

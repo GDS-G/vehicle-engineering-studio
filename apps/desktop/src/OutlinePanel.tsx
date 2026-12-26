@@ -2,17 +2,17 @@ import { useEffect, useState } from 'react';
 import { NumberField } from './DrawingPanel';
 import type { Drawing, FixedView, Point } from './drawing';
 import { number } from './model';
-import { AXES, basisOf, fromFlat, halfway, isExtra, lineSize, mirrored, MOST_POINTS, outdated, pastMiddle, toFlat, type Extra, type Part, type Plane } from './outline';
+import { AXES, basisOf, BODY_NAMES, fromFlat, halfway, isExtra, isHalf, lineSize, mirrored, MOST_POINTS, outdated, pastMiddle, toFlat, topBeside, underside, type Extra, type Part, type Plane } from './outline';
 import { leastPoints, type OutlineEditor } from './useOutlines';
 
 type ListProps = {
-  /** The side or the plan outline. Front and rear have none. */
-  body: OutlineEditor | null;
+  /** The outline of the body. */
+  body: OutlineEditor;
   /** Openings and panel lines. */
   extras: OutlineEditor[];
   /** The line that is edited. */
   chosen: OutlineEditor | null;
-  /** null stands for the side or plan outline. */
+  /** null stands for the outline of the body. */
   onChoose: (id: string | null) => void;
   onAdd: (kind: Extra) => void;
 };
@@ -33,23 +33,19 @@ export function OutlineList({ body, extras, chosen, onChoose, onAdd }: ListProps
   return (
     <section className="group" aria-labelledby="lines-title">
       <h3 id="lines-title">Lines in this view</h3>
-      {body || extras.length ? (
-        <ul className="lines">
-          {[...(body ? [body] : []), ...extras].map((each) => (
-            <li key={each.id}>
-              <button aria-pressed={each === chosen} onClick={() => onChoose(each === body ? null : each.id)}>
-                {each === body ? (each.kind === 'plan' ? 'Plan outline' : 'Side outline') : each.name || 'Without a name'}
-              </button>
-              {each.kind === 'panel' && <span className="muted">{each.panel ? PARTS[each.panel].name : 'Panel line'}</span>}
-              {each.changed && each !== chosen && <span className="badge">Not saved</span>}
-              {/* It stays while it is chosen, so that Undo can bring it back. */}
-              {isExtra(each.kind) && !each.changed && each.canUndo && !each.outline.points.length && <span className="muted">Deleted</span>}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="hint">No openings or panel lines yet.</p>
-      )}
+      <ul className="lines">
+        {[body, ...extras].map((each) => (
+          <li key={each.id}>
+            <button aria-pressed={each === chosen} onClick={() => onChoose(each === body ? null : each.id)}>
+              {isExtra(each.kind) ? each.name || 'Without a name' : BODY_NAMES[each.kind]}
+            </button>
+            {each.kind === 'panel' && <span className="muted">{each.panel ? PARTS[each.panel].name : 'Panel line'}</span>}
+            {each.changed && each !== chosen && <span className="badge">Not saved</span>}
+            {/* It stays while it is chosen, so that Undo can bring it back. */}
+            {isExtra(each.kind) && !each.changed && each.canUndo && !each.outline.points.length && <span className="muted">Deleted</span>}
+          </li>
+        ))}
+      </ul>
       <div className="actions">
         <button onClick={() => onAdd('opening')}>Add opening</button>
         <button onClick={() => onAdd('panel')}>Add panel line</button>
@@ -57,6 +53,18 @@ export function OutlineList({ body, extras, chosen, onChoose, onAdd }: ListProps
     </section>
   );
 }
+
+/** What a build makes of a finished outline from the front or the rear. */
+const SHAPES = {
+  front: 'A build sets the width of the body by this line. The roof keeps to a section, if the project has one.',
+  rear: 'Without a front outline, a build sets the width of the body by this line. The roof keeps to a section, if the project has one. No build makes a tailgate from this line yet.',
+  /** Of a rear outline beside a saved one from the front. */
+  measured: 'The front outline sets the width of the body. A build only measures how far the body is from this line, and makes no tailgate from it yet.',
+} as const;
+/** An upper end further from the middle than this is a line that stops too early, in millimetres. */
+const BESIDE = 100;
+/** More flat underside than this at the start of the line, in millimetres, can cost the whole body. */
+const UNDERSIDE = 150;
 
 /** What an opening does in the built vehicle, by the plane it is drawn in. */
 const EFFECT = {
@@ -72,6 +80,8 @@ type Props = {
   /** The known size of the vehicle, if the project has one. */
   spec: { length_mm?: number | null; width_mm?: number | null; height_mm?: number | null } | null | undefined;
   editor: OutlineEditor;
+  /** The project has an outline from the front. It counts before the one from the rear. */
+  frontCounts: boolean;
   editing: boolean;
   onEdit: (on: boolean) => void;
   /** Outlines of this kind in the project. The studio edits one of them. */
@@ -127,16 +137,18 @@ function Angle({ label, name, value, least, onValue, disabled }: {
   );
 }
 
-/** Trace and correct the outline of the vehicle from the side, of its left half in the plan, an opening or a panel line. */
-export function OutlinePanel({ view, drawing: d, spec, editor, editing, onEdit, total, busy, badName, double, nameFor, refused, onSave }: Props) {
+/** Trace and correct the outline of the vehicle from the side, of its left half in the other views, an opening or a panel line. */
+export function OutlinePanel({ view, drawing: d, spec, editor, frontCounts, editing, onEdit, total, busy, badName, double, nameFor, refused, onSave }: Props) {
   const { kind, plane, name, panel, drawing: lay, outline, done, on, line, wrong, selected, act, saved, changed, conflict } = editor;
   const { points, corners } = outline;
   const plan = kind === 'plan';
+  /** From the front or the rear. */
+  const end = kind === 'front' || kind === 'rear' ? kind : null;
   const opening = kind === 'opening';
   const gap = kind === 'panel';
   const extra = isExtra(kind);
   /** The line may keep two ends. */
-  const ends = plan || gap;
+  const ends = isHalf(kind) || gap;
   const what = opening ? 'opening' : gap ? 'line' : 'outline';
   const twin = opening && done ? mirrored(plane, line) : null;
   const past = opening && done ? pastMiddle(plane, outline.points) : null;
@@ -146,8 +158,10 @@ export function OutlinePanel({ view, drawing: d, spec, editor, editing, onEdit, 
   const old = d ? on.filter((was) => outdated(was, basisOf(view, d))).length : 0;
   const at = selected === null ? null : points[selected];
   const [length, across] = lineSize(kind, line);
+  const beside = end && done && n > 1 ? topBeside(outline) : 0;
+  const flat = end && done && n > 1 ? underside(line) : 0;
   const known = extra ? [] : [
-    { name: 'Length', traced: length, real: spec?.length_mm },
+    end ? { name: 'Width', traced: length, real: spec?.width_mm } : { name: 'Length', traced: length, real: spec?.length_mm },
     plan
       ? { name: 'Width', traced: across, real: spec?.width_mm }
       : { name: 'Height', traced: across, real: spec?.height_mm },
@@ -168,7 +182,7 @@ export function OutlinePanel({ view, drawing: d, spec, editor, editing, onEdit, 
   return (
     <section className="group outline" aria-labelledby="outline-title">
       <h3 id="outline-title">
-        {opening ? 'Opening' : gap ? 'Panel line' : plan ? 'Plan outline' : 'Side outline'}
+        {isExtra(kind) ? (opening ? 'Opening' : 'Panel line') : BODY_NAMES[kind]}
         {changed ? <span className="badge">Not saved</span> : n > 0 && <span className="muted">Saved</span>}
       </h3>
       {gap && (
@@ -224,6 +238,13 @@ export function OutlinePanel({ view, drawing: d, spec, editor, editing, onEdit, 
         {(editing ? !done : ready && !n) &&
           plan &&
           `Trace the left half, from the middle of the nose to the middle of the tail. In this view it is on the ${view === 'top' ? 'left' : 'right'}. `}
+        {(editing ? !done : ready && !n) && end && (
+          <>
+            Trace the <strong>left half</strong> only, from the lower edge of the side up to the middle of the roof. Leave out the flat
+            underside. The left side of the vehicle is on the <strong>{end === 'rear' ? 'left' : 'right'}</strong> of this view. Go{' '}
+            <strong>without mirrors</strong>: the written width does not count them.{' '}
+          </>
+        )}
         {editing && !done && n < least && 'Click points along the edge.'}
         {editing && !done && n >= least && `Click the ${ends ? 'last' : 'first'} point again to ${ends ? 'finish' : 'close'} the line${gap && n > 2 ? ', or the first one to close it' : ''}.`}
         {editing && done && 'Drag a point to correct it. Double-click the line to add one.'}
@@ -351,8 +372,24 @@ export function OutlinePanel({ view, drawing: d, spec, editor, editing, onEdit, 
           <p role="status" aria-label="Outline state" className={wrong ? 'warn' : ''}>
             {wrong
               ? wrong.text
-              : `${n} points, ${corners.length} ${corners.length === 1 ? 'corner' : 'corners'}. ${extra ? `${number(length, 0)} × ${number(across, 0)} mm` : `${number(length, 0)} mm long, ${plan ? `${number(across, 0)} mm wide` : `top ${number(across, 0)} mm above the ground`}`}.`}
+              : `${n} points, ${corners.length} ${corners.length === 1 ? 'corner' : 'corners'}. ${extra ? `${number(length, 0)} × ${number(across, 0)} mm` : `${number(length, 0)} mm ${end ? 'wide' : 'long'}, ${plan ? `${number(across, 0)} mm wide` : `top ${number(across, 0)} mm above the ground`}`}.`}
           </p>
+          {end && done && (
+            <p className="hint">
+              The right half is its mirror image. {SHAPES[end === 'rear' && frontCounts ? 'measured' : end]}
+            </p>
+          )}
+          {flat > UNDERSIDE && (
+            <p className="warn">
+              The line begins with {number(flat, 0)} mm of flat underside. A build can lose the whole body over that. Delete those points,
+              so that the line begins at the lower edge of the side.
+            </p>
+          )}
+          {beside > BESIDE && (
+            <p className="warn">
+              The line ends {number(beside, 0)} mm beside the middle at the top. Continue it to the middle of the roof.
+            </p>
+          )}
           {opening && done && <p className="hint">{EFFECT[plane]}{twin === 'apart' && ' The same opening is cut on the other side.'}</p>}
           {gap && done && (
             <p className="hint">
