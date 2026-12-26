@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0041",
+  "contributor": "claude",
+  "local_date": "2026-12-26",
+  "status": "in_progress",
+  "stage": "integrated",
+  "summary": [
+    "Merged into the integration branch: PR 310 (second try for a false crossing alarm), 311 (arches stated, a lost part in missing), 306 and 313 (nothing looked at is never met, hollows beside missing glass), 309 (history of a rule, 60 minutes for a build), 302, 305 and 308 (missing part first in the window, tracing of the front and rear view), 303 (review reports).",
+    "Tooling: PR 312, register."
+  ],
+  "design_refs": [
+    "docs/runbooks/development-coordination.md"
+  ],
+  "tests": [
+    {
+      "command": "python tools/coordination.py check --base 4cd76a63f56cf32c17bf13458234fcf98be65e67",
+      "result": "not_run"
+    },
+    {
+      "command": "CI on the pull request into main",
+      "result": "not_run"
+    }
+  ],
+  "risks": [
+    "A front or rear line with a flat underside of 135 mm or more costs the body; the window warns, the cure follows."
+  ],
+  "next_action": "Merge into main when CI is green, then update all parents.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "e677ee81-0983-4180-a663-3fa204fed6ae",
+  "timestamp_utc": "2026-12-26T04:38:32.535445+00:00",
+  "branch": "claude/tooling/integration",
+  "source_sha": "b1e29f5fe0aeed599d0d0aa404e362c4fd4b4d2f",
+  "base_sha": "2bc5c9b75e1e78038cf967be3f79410b0c631c12",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
