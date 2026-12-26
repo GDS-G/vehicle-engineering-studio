@@ -85,6 +85,10 @@ def found(
                 )
                 for name, side in (("left", 1), ("right", -1))
             ),
+            *(
+                (arch["name"], "arch", ["body"], lambda arch=arch: arch["place"])
+                for arch in _arches(made)
+            ),
         ]
         left += [{"kind": k, "name": n, "parts": [], "reason": why} for k, n, why in NOT_BUILT]
     places = []
@@ -342,6 +346,24 @@ def along(line: list[Flat], step: float) -> list[Flat]:
             for i in range(count)
         ]
     return [*found, line[-1]]
+
+
+def _arches(made) -> list[dict]:
+    """The round walls of the wheel arches, as the recipe of the body cuts them."""
+    found = []
+    for step in made.recipes["body"]["steps"]:
+        if step["id"].startswith("arch-") and step["profile"]["kind"] == "circle":
+            x, inner, z = step["placement"]["translation_mm"]
+            place = {
+                "source": "The round cut for a wheel in the body, as large as the wheel needs",
+                "parts": ["body"],
+                "centre": [x, z],
+                "radius_mm": step["profile"]["radius"],
+                # The cut runs on past the skin, where the wall ends.
+                "across_mm": [inner, round(inner + step["distance"], 4)],
+            }
+            found.append({"name": step["id"], "place": place})
+    return found
 
 
 def _roof_edge(made) -> dict:

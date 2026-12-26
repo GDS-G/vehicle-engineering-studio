@@ -38,7 +38,20 @@ def test_every_place_of_a_car_with_doors_hood_and_trunk_lid(car_with_trunk_open)
     found, missing = looked(made)
     assert set(missing) == {"slope-to-firewall", "windshield-ledge"}  # Not built yet.
     kinds = [p["kind"] for p in found.values()]
-    assert {k: kinds.count(k) for k in kinds} == {"seam": 6, "opening": 1, "edge": 1, "pillar": 2}
+    assert {k: kinds.count(k) for k in kinds} == {
+        "seam": 6,
+        "opening": 1,
+        "edge": 1,
+        "pillar": 2,
+        "arch": 4,
+    }
+    # The round wall of each wheel arch, so that no rule takes it for a hollow of the skin.
+    x, z, radius = made.body.arches["front"]
+    left, right = found["arch-front-left"], found["arch-front-right"]
+    assert (left["centre"], left["radius_mm"]) == ([x, z], radius)
+    assert left["across_mm"][0] > 0 and left["across_mm"][1] > made.body.traced.half
+    assert right["across_mm"] == [-left["across_mm"][1], -left["across_mm"][0]]
+    assert right["centre"] == left["centre"] and found["arch-rear-left"]["centre"][0] < 0 < x
     # The kernel's own box of a curved skin reaches further than the part. On a sedan it was 16 mm.
     for place in found.values():
         if place["kind"] == "seam":
@@ -77,7 +90,11 @@ def test_places_without_an_exact_line_are_left_out(car_with_doors):
     found, missing = looked(
         made, **{"front-door-right": {"faces": 2, "leaning": 1, "within_degrees": 50.0}}
     )
-    assert set(found) == {"seam-front-door-left", "seam-front-door-right", "roof-front-edge"}
+    assert {n for n in found if not n.startswith("arch-")} == {
+        "seam-front-door-left",
+        "seam-front-door-right",
+        "roof-front-edge",
+    }
     # The check selects two faces and expects three, so it says that it could not look there.
     assert found["seam-front-door-left"]["skin"]["expected_count"] == 1
     assert found["seam-front-door-right"]["skin"]["expected_count"] == 3
@@ -105,7 +122,9 @@ def test_without_measuring_every_seam_is_left_out_with_the_reason(car_with_doors
     made = planned(with_panels(car_with_doors, "front-door"))
     found, missing = places.found(made, None, made.recipes, "the kernel did not start")
     subject = stated(made, found, missing)
-    assert [p.name for p in subject.places] == ["roof-front-edge"]  # It needs no measuring.
+    # These need no measuring.
+    assert [p.name for p in subject.places if p.kind != "arch"] == ["roof-front-edge"]
+    assert len([p for p in subject.places if p.kind == "arch"]) == 4
     seams = {p.name: p for p in subject.left_out if p.kind == "seam"}
     assert set(seams) == {"seam-front-door-left", "seam-front-door-right"}
     assert seams["seam-front-door-left"].parts == ["front-door-left", "body"]
