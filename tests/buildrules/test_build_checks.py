@@ -520,3 +520,16 @@ def test_an_opening_that_only_its_lid_covers_is_not_checked(tmp_path):
         whole = Subject(**(whole.model_dump() | {"places": [hole]}))
         (found,) = [r for r in check_build(whole, tmp_path).results if r.rule_id == "B6"]
         assert found.status == status
+
+
+@cad
+def test_an_opening_beside_the_metal_of_a_part_is_not_checked(tmp_path):
+    """The box of a plate with a hole covers the hole, its metal does not."""
+    plate = box((0, 1000), (0, 1000), (0, 10)) - box((300, 700), (300, 700), (-5, 15))
+    for low, high, status in ((350, 650, "not_checked"), (250, 650, "met")):
+        ring = [(low, low), (high, low), (high, high), (low, high)]
+        hole = Opening(name="trunk", source="test", outline=ring, free_down_to_mm=20)
+        whole = subject(tmp_path, {"plate": ("body", plate)})
+        whole = Subject(**(whole.model_dump() | {"places": [hole]}))
+        (found,) = [r for r in check_build(whole, tmp_path).results if r.rule_id == "B6"]
+        assert found.status == status

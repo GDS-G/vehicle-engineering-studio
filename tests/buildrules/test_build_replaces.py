@@ -393,8 +393,12 @@ def test_a_rule_of_pairs_for_one_kind_of_part_looks_at_all_others(tmp_path):
     (overlap,) = [f for f in all_three["L1"].findings if f.status == "not_met"]
     assert overlap.parts == ["body", "frame"] and overlap.value == pytest.approx(14_400_000)
     assert "of 2 pairs" in all_three["L1"].findings[-1].reason
+    # A person who meant only the frame against the body reads here that it was every part.
+    said = "Each part of the kind frame with every other part: "
+    assert all_three["L1"].findings[-1].reason.startswith(said)
     assert all_three["L2"].status == "met" and "of 2 pairs" in all_three["L2"].findings[0].reason
     assert all_three["S5"].status == "not_met"
+    assert "of the kind" not in all_three["S5"].findings[-1].reason
     assert all_three["L3"].status == "not_checked"  # There is no such part.
     alone = found(["frame"])  # Nothing to compare is no pass.
     assert {alone[rule].status for rule in ("L1", "S5")} == {"not_checked"}

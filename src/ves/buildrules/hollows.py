@@ -23,6 +23,7 @@ ARCH_MM = 3.0  # The wall of a wheel arch lies this near to where it is stated,
 FACES = 0.9  # and faces the middle of the arch: the cosine of 26 degrees.
 UPWARD = 0.5  # An arch opens downward. Its wall can go on a little below the middle of the wheel.
 ROUND = 12  # Steps of ten degrees over the wheel, of 18, that make a wall the wall of an arch.
+BESIDE_MM = 30.0  # A bend beside a missing window may lie so far along from the one in the outline.
 SHOWN = 0.2  # A part shows from one side if this share of it is in front of all others.
 SAME_MM = 20.0  # Places this near each other are the same, seen from two sides.
 
@@ -157,7 +158,7 @@ def hollows(skins: dict, others: list, limit: float, reach: float, ridges=(), ar
         shown = {
             n for n, m in maps.items() if front[n].sum() > SHOWN * (m.height > -numpy.inf).sum()
         }
-        outlines = [_outline(maps.values(), axis, step, reach) for axis in (0, 1)]
+        outlines = _outlines(maps.values(), step, reach)
         for part, one in maps.items():
             places = numpy.stack(
                 [*numpy.meshgrid(*one.axes, indexing="ij"), sign * one.height], axis=-1
@@ -271,17 +272,13 @@ def _room_for_a_line(seen) -> bool:
 def _in_front(maps: dict, others: list, step: float) -> dict:
     """For each part where it is in front of all others."""
     every = [*maps.values(), *others]
-    axes = [numpy.concatenate([_index(m.axes[i], step) for m in every]) for i in (0, 1)]
-    low = [int(a.min()) for a in axes]
-    top = numpy.full([int(a.max()) - i + 1 for a, i in zip(axes, low, strict=True)], -numpy.inf)
-
-    def spot(one: Map):
-        return numpy.ix_(*(_index(a, step) - i for a, i in zip(one.axes, low, strict=True)))
-
+    low, size = _frame(every, step)
+    top = numpy.full(size, -numpy.inf)
     for one in every:
-        top[spot(one)] = numpy.maximum(top[spot(one)], one.height)
+        spot = _spot(one, low, step)
+        top[spot] = numpy.maximum(top[spot], one.height)
     return {
-        name: numpy.isfinite(one.height) & (one.height >= top[spot(one)])
+        name: numpy.isfinite(one.height) & (one.height >= top[_spot(one, low, step)])
         for name, one in maps.items()
     }
 
@@ -297,19 +294,52 @@ class _Line(dict):
         return numpy.array([self.get(int(n), 0.0) for n in numbers])
 
 
-def _outline(maps, axis: int, step: float, reach: float) -> _Line:
-    """Hollows of the outline of the whole vehicle, as seen along the other axis of the map."""
-    top: dict = {}
+def _outlines(maps, step: float, reach: float) -> list[_Line]:
+    """Hollows of the outline of the whole vehicle, along each axis of the map.
+
+    The outline goes straight across a gap in the skin, such as the opening for the windshield,
+    instead of falling to whatever stands beside it. Where such a gap is in reach of a line, each
+    place takes the deepest hollow within `BESIDE_MM`, because a drawn bend curves with the glass.
+    """
+    maps = list(maps)
+    low, size = _frame(maps, step)
+    top = numpy.full(size, -numpy.inf)
     for one in maps:
-        highest = one.height.max(1 - axis)
-        for number, level in zip(_index(one.axes[axis], step), highest, strict=True):
-            top[int(number)] = max(top.get(int(number), -numpy.inf), float(level))
-    numbers = numpy.arange(min(top), max(top) + 1)
-    level = numpy.array([[top.get(int(n), -numpy.inf) for n in numbers]])
-    seen = numpy.isfinite(level)
-    flat = numpy.zeros_like(level)
-    depth = under_lines(level, flat, seen, seen, step, reach, jump=numpy.inf)[0]
-    return _Line(zip(map(int, numbers), map(float, depth), strict=True))
+        spot = _spot(one, low, step)
+        top[spot] = numpy.maximum(top[spot], one.height)
+    found, near = [], round(BESIDE_MM / step)
+    for axis in (0, 1):
+        lines = top if axis else top.T  # Each runs along the axis.
+        level = numpy.array([_bridged(line) for line in lines]).max(0)[None]
+        across = level[0] > lines.max(0)  # Nothing but the straight way over a gap is so high.
+        seen = numpy.isfinite(level)
+        flat = numpy.zeros_like(level)
+        depth = under_lines(level, flat, seen, seen, step, reach, jump=numpy.inf)[0]
+        in_reach = ndimage.maximum_filter1d(across, 2 * round(reach / step) + 1, mode="constant")
+        beside = ndimage.maximum_filter1d(depth, 2 * near + 1, mode="constant")
+        depth = numpy.where(in_reach, beside, depth)
+        found.append(_Line(zip(range(low[axis], low[axis] + len(depth)), depth, strict=True)))
+    return found
+
+
+def _bridged(line):
+    """The heights along a line, with each gap between two of them filled straight."""
+    there = numpy.flatnonzero(numpy.isfinite(line))
+    if not len(there):
+        return line
+    places = numpy.arange(len(line))
+    return numpy.interp(places, there, line[there], left=-numpy.inf, right=-numpy.inf)
+
+
+def _frame(maps, step: float):
+    """The lowest number along both axes of the maps, and how many places all of them span."""
+    axes = [numpy.concatenate([_index(m.axes[i], step) for m in maps]) for i in (0, 1)]
+    low = [int(a.min()) for a in axes]
+    return low, [int(a.max()) - i + 1 for a, i in zip(axes, low, strict=True)]
+
+
+def _spot(one: Map, low, step: float):
+    return numpy.ix_(*(_index(a, step) - i for a, i in zip(one.axes, low, strict=True)))
 
 
 def _dense(lines) -> KDTree | None:

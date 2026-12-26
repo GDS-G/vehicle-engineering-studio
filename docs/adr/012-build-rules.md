@@ -51,7 +51,7 @@ measure it, and a place at which no rule looks yet is not measured. Rules about 
 | B3 | `falls_between` | Height of the panel from the glass to the firewall, in several planes across the vehicle | Lines from the foot of the glass to the firewall |
 | B4 | `ledge_width` | Width from the edge of the opening to where the metal leaves the plane of the ledge | Cuts across the ledge |
 | B5 | `bends_one_way` | Direction of the bend along the edge seen from above, dents and kinks | A line drawn near the front edge of the roof |
-| B6 | `free_opening` | Lines straight down through the opening that meet a part above a stated height; the trunk lid does not count | Trunk opening, height |
+| B6 | `free_opening` | Lines straight down through the opening that meet a part above a stated height; the trunk lid does not count. `not_checked` if no line meets a part at any depth | Trunk opening, height |
 | B7 | `no_way_through` | Lines from the side that meet no part of the pillar | Outline of the pillar from the side, its parts |
 | B8 | `hidden_by` | Places where the pillar is pressed in or out, against the outline of the closed doors | Pillar, door outlines |
 | S1 | `seam_width` | Gap along the whole edge, with `measure_fit` | The part, those around it, its visible skin |
@@ -67,7 +67,12 @@ an arch looks like a hollow, so the build states each arch (`arch`: centre, radi
 The report says how many places were left out at each arch. The parts of an arch together need
 its wall over at least 120 of the 180 degrees above the middle of the wheel; if not, nothing is left out and the arch is `not_checked`. What only the outline of the whole vehicle
 shows, such as the bend from the hood to the windshield, and what lies between steps or steep sides, such as
-a groove or a sharp fold, is `not_checked`: only a drawing can tell whether it is meant. What lies more than 150 mm deep, or
+a groove or a sharp fold, is `not_checked`: only a drawing can tell whether it is meant. The outline goes straight
+across a gap in the skin, such as the opening for the windshield: without its glass it would fall to the pillars beside it and show a wrong
+bend. Up to 400 mm from such a gap, a bend beside it may lie 30 mm further along than in the outline, because it curves with the glass. On three
+invented cars 30 mm was enough, and at 100 mm a real hollow was no longer `not_met`. The finding keeps its depth, and what sinks deeper than the
+outline, or across it, stays `not_met`. A dent of 6 mm at the foot of a window is found, on the hood and in the bend. With the glass
+there as a part, no gap is left and nothing is allowed for the curve of the bend yet. What lies more than 150 mm deep, or
 where most ways out are blocked, is one `not_checked` for each part: it can be an open window or a deep fold. A hollow in
 smooth skin is `not_met`. If a drawing shows it, it is accepted with the drawing as the reason. A part that others hide, or that could not be read, is `not_checked` too.
 

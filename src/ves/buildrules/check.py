@@ -140,6 +140,7 @@ def check_build(
         if rule.check.kind == "no_shared_volume" and names:
             # A rule for one kind of part is about what that part shares with any other.
             asked[-1] |= {"about": sorted(names), "parts": sorted(role_of)}
+            asked[-1]["kinds"] = rule.parts
         if rule.check.kind == "no_hollow":
             asked[-1]["ridges"] = [
                 p.model_dump(mode="json")["points"]

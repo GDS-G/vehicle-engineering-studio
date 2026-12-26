@@ -306,3 +306,44 @@ def test_an_arch_that_two_parts_share_is_left_out(tmp_path):
     whole = whole.model_dump() | {"places": [arch(parts=["body", "fender"])]}
     (found,) = [r for r in check_build(Subject(**whole), tmp_path).results if r.rule_id == "S10"]
     assert from_ahead(found) == [] and not any("no such wall" in f.reason for f in found.findings)
+
+
+def cowl(dent=None):
+    """A hood, the foot of a windshield that curves with the glass, and the pillars beside it.
+
+    Seen from above. The glass itself is missing, as in a body.
+    """
+    x, y = numpy.meshgrid(numpy.arange(0, 1201, 10), numpy.arange(-700, 701, 10), indexing="ij")
+    foot = 600 - (y / 700.0) ** 2 * 30  # At the pillars the bend lies 30 mm further back.
+    slope = 15 * numpy.logaddexp(0, (foot - x) / 15) * 0.6  # Up to the roof, towards the rear.
+    z = 900 - 0.05 * x + slope - (y / 700.0) ** 2 * 40
+    if dent:
+        (at_x, at_y), deep = dent
+        z = z - deep * numpy.exp(-(((x - at_x) / 40.0) ** 2) - ((y - at_y) / 40.0) ** 2)
+    p = numpy.stack([x, y, z], axis=-1).astype(float)
+    a, b, c, d = p[:-1, :-1], p[1:, :-1], p[1:, 1:], p[:-1, 1:]
+    middle = (a + c) / 2
+    line = 600 - (middle[..., 1] / 700.0) ** 2 * 30
+    kept = ~((middle[..., 0] < line - 20) & (middle[..., 0] > 150) & (abs(middle[..., 1]) < 560))
+    return numpy.concatenate([numpy.stack(t, axis=2)[kept] for t in ((a, b, c), (a, c, d))])
+
+
+def from_above(tris):
+    found = hollows({"body": tris}, [], 3.0, 400.0)[0]
+    return [h for h in found if h.view == "top" and h.way in ("skin", "outline")]
+
+
+def test_the_bend_at_the_foot_of_a_window_belongs_to_the_outline():
+    found = from_above(cowl())
+    assert {h.way for h in found} == {"outline"}  # Only a drawing can tell. It has its depth.
+    assert max(h.depth for h in found) > 20
+
+
+@pytest.mark.parametrize("deep", [6, 10, 15])
+@pytest.mark.parametrize("at", [(850, 300), (850, 630), (700, 300), (560, 630), (590, 300)])
+def test_a_dent_at_the_foot_of_a_window_is_found(at, deep):
+    """On the hood beside the bend, and in the bend itself where it is deeper than that."""
+    found = [h for h in from_above(cowl(dent=(at, deep))) if h.way == "skin"]
+    assert found
+    assert numpy.hypot(found[0].at[0] - at[0], found[0].at[1] - at[1]) < 60
+    assert found[0].depth > 0.8 * deep
