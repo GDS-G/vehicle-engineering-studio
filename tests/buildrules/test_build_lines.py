@@ -412,10 +412,12 @@ def test_a_dent_without_a_wall_is_not_checked():
 
     dents = [dent(0.2, 0, True), dent(0.01, 200, True), dent(0.3, 400, False)]
     dents += [dent(9, 600, False, "long_curve"), dent(9, 800, False, "inward_bend")]
+    dents[-1] |= {"turn_degrees": 90, "length_mm": 600}
     parts = Stand()
     parts.seams = {"s": {"line": {"faults": [], "length_mm": 1000}, "kinks": [], "dents": dents}}
     check = {"dent_mm": 0.05, "kink_degrees": 0.5}
-    found = smooth_edge(parts, ["a"], check, [{"name": "s", "parts": ["a", "b"]}])
+    place = {"name": "s", "parts": ["a", "b"], "inward_bends": 1}
+    found = smooth_edge(parts, ["a"], check, [place])
     assert [(f["status"], f["value"]) for f in found] == [
         ("not_met", 0.3), ("met", 0.0), ("not_checked", 0.2),
     ]  # fmt: skip
@@ -708,3 +710,29 @@ def test_an_uneven_round_is_found_and_a_leaning_skin_is_none(tmp_path, lean):
     (uneven,) = [f for f in found.findings if f.status == "not_met"]
     assert uneven.value == pytest.approx(0.44, abs=0.03) and "uneven" in uneven.reason
     assert uneven.at_mm[0] == pytest.approx(149, abs=2)
+
+
+@pytest.mark.parametrize(
+    ("bends", "drawn", "status"),
+    [
+        ([], 0, None),
+        ([(12, 200)], 1, None),
+        ([(90, 600)], 1, None),  # A wheel arch: 45 degrees in one half at least.
+        ([], 1, "not_met"),  # A wheel arch that is missing.
+        ([(12, 200)], 0, "not_met"),  # One that nobody drew.
+        ([(12, 200), (22, 1480)], 0, "not_met"),
+        ([(22, 1480)], 0, "not_checked"),  # The rear edge of a hood, or a bend in it.
+        ([(22, 1480)], 1, None),
+        ([(22, 1480)], 2, "not_met"),
+    ],
+)
+def test_a_bend_turns_by_ten_degrees_within_300_mm(bends, drawn, status):
+    from ves.buildrules.kernel import inward_bends
+
+    dents = [
+        {"kind": "inward_bend", "turn_degrees": t, "length_mm": size, "at_mm": (i, 0, 0)}
+        for i, (t, size) in enumerate(bends)
+    ]
+    dents.append({"kind": "long_curve", "turn_degrees": 9, "length_mm": 900, "at_mm": (9, 0, 0)})
+    found = inward_bends({"dents": dents, "line": {"faults": []}}, drawn)
+    assert [f["status"] for f in found] == ([status] if status else [])

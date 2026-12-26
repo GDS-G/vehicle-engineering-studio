@@ -10,9 +10,10 @@ from pathlib import Path
 
 from ves.generators.measure import SLACK_MM, _boxes_apart, work
 
-from .lines import ALIKE, WIDE, Inside, Look, confirmed, said, second_look_with, why_not
+from .lines import ALIKE, Inside, Look, confirmed, said, second_look_with, why_not
 from .near import both_views, box_of, surfaces_apart
 from .report import MOST_PARTS, NEAR_MM
+from .shares import whole_answer
 from .subject import STEP_FILES
 from .thickness import area, thicknesses
 
@@ -73,6 +74,25 @@ class Parts:
         finder = self.finders[name]
         finder.Perform(gp_Lin(gp_Pnt(*start), gp_Dir(*direction)), 0, FAR)
         return sorted(finder.WParameter(i) for i in range(1, finder.NbPnt() + 1))
+
+    def normals(self, name: str, start, direction) -> list[tuple[float, tuple | None]]:
+        """The same as `hits`, each with the unit normal of the surface, up to its sign."""
+        from OCP.BRepAdaptor import BRepAdaptor_Surface
+        from OCP.gp import gp_Pnt, gp_Vec
+
+        self.hits(name, start, direction)
+        finder, found = self.finders[name], []
+        for i in range(1, finder.NbPnt() + 1):
+            at, u, v = gp_Pnt(), gp_Vec(), gp_Vec()
+            surface = BRepAdaptor_Surface(finder.Face(i))
+            surface.D1(finder.UParameter(i), finder.VParameter(i), at, u, v)
+            normal = u.Crossed(v)
+            size = normal.Magnitude()
+            way = (
+                (normal.X() / size, normal.Y() / size, normal.Z() / size) if size > 1e-12 else None
+            )
+            found.append((finder.WParameter(i), way))
+        return found
 
     def holds(self, name: str, point) -> bool:
         """Whether a point lies in the metal of a part."""
@@ -173,6 +193,13 @@ def bad_faces(solid) -> list[tuple[float, float, float]]:
 
 def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> list[dict]:
     """One finding for each place where two parts share more than the limit."""
+    found, tally = shared_volumes(parts, names, check)
+    return whole_answer(found, [tally], check)
+
+
+def shared_volumes(parts: Parts, names: list[str], check: dict, share=(0, 1)):
+    """The findings of every n-th pair, and what `whole_answer` needs to know of the others."""
+    number, count = share
     found, most, unseen, denied = unread(parts, names), 0.0, 0.0, 0.0
     limit, compared, apart = check["noise_mm3"], 0, 0
     solids = {}
@@ -183,7 +210,9 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
             continue
         reason = "Its solid is inside out" if own else "It has no solid"
         found.append({"status": "not_checked", "parts": [name], "reason": reason})
-    for a, b in itertools.combinations(solids, 2):
+    if number:
+        found = []  # What concerns one part alone is said by the first share.
+    for a, b in itertools.islice(itertools.combinations(solids, 2), number, None, count):
         if _boxes_apart(parts.boxes[a], parts.boxes[b]) > 0:
             continue
         start = time.perf_counter()
@@ -254,21 +283,8 @@ def no_shared_volume(parts: Parts, names: list[str], check: dict, places) -> lis
             }
             for value, at, reason in large
         ]
-    if len(solids) > 1 or not found:
-        pairs = math.comb(len(solids), 2)
-        reason = f"{compared + apart} of {pairs} pairs were looked at, the boxes of the others are "
-        reason += f"apart; {apart} of those looked at do not touch"
-        if unseen:
-            reason += f". An overlap less than {math.ceil(unseen * 10) / 10:g} mm deep or less "
-            reason += f"than {WIDE:g} mm wide can be missed, and a bump of a surface between the "
-            reason += "places where its distance from the triangles was measured"
-        if denied > limit:
-            reason += f". Lines find up to {denied:.0f} mm3 between two parts, within the error of "
-            reason += "their triangles; the solids deny it"
-        found.append(
-            {"status": "met", "reason": reason, "value": most, "unit": "mm3", "limit": limit}
-        )
-    return found
+    tally = {"solids": len(solids), "compared": compared, "apart": apart, "most": most}
+    return found, tally | {"unseen": unseen, "denied": denied}
 
 
 def _wrongly_whole(parts: Parts, a: str, b: str, shared, solids):
@@ -887,9 +903,9 @@ def smooth_edge(parts: Parts, check: dict, place: dict) -> list[dict]:
         common = {"value": value, "unit": "mm", "limit": limit, "at_mm": at}
         found.append(common | {"status": "not_checked", "reason": reason})
     for fault in seen["line"]["faults"]:
-        if fault["kind"] in ("corners", "inward_bends"):
-            what = "sharp corners" if fault["kind"] == "corners" else "bends to the inside"
-            reason = f"The edge has {fault['value']:g} {what}; the design has {fault['limit']:g}"
+        if fault["kind"] == "corners":
+            reason = f"The edge has {fault['value']:g} sharp corners; the design has "
+            reason += f"{fault['limit']:g}"
             found.append({"status": "not_met", "reason": reason, "at_mm": fault["at_mm"]})
         elif fault["kind"] == "uneven_round":
             uneven = [f for f in seen.get("rounds", ()) if f["kind"] == "uneven_round"] or [fault]
@@ -897,7 +913,35 @@ def smooth_edge(parts: Parts, check: dict, place: dict) -> list[dict]:
                 reason = "The round of the edge is uneven here"
                 common = {"unit": "mm", "value": value, "limit": fault["limit"], "at_mm": at}
                 found.append(common | {"status": "not_met", "reason": reason})
+    found += inward_bends(seen, place.get("inward_bends", 0))
     return found + unread_rounds(seen) + left_open(seen)
+
+
+def inward_bends(seen: dict, drawn: int) -> list[dict]:
+    """The bends to the inside against those of the design.
+
+    One turns by 10 degrees or more within 300 mm. The plan of the build counts in the same way. The
+    kernel gives only the turn of a whole stretch, so for a long one it may be open what it is. If
+    the design has a bend for it, it is taken for that one.
+    """
+    kernel, sure, unclear = _seam_kernel(), [], []
+    for bend in (d for d in seen["dents"] if d["kind"] == "inward_bend"):
+        pieces = max(math.ceil(bend["length_mm"] / kernel.DENT_LENGTH_MM), 1)
+        # One of the pieces turns at least by the mean.
+        own = sure if bend["turn_degrees"] / pieces >= kernel.CORNER_DEGREES else unclear
+        own.append(bend)
+    if len(sure) + len(unclear) == drawn:
+        return []
+    if len(sure) <= drawn < len(sure) + len(unclear):
+        gentle = max(unclear, key=lambda d: d["turn_degrees"])
+        reason = f"The edge turns inward by {gentle['turn_degrees']:.0f} degrees over "
+        reason += f"{gentle['length_mm']:.0f} mm here. It cannot be told whether that is a gentle "
+        reason += "curve or has a bend in it. Compare it with the drawing"
+        return [{"status": "not_checked", "reason": reason, "at_mm": tuple(gentle["at_mm"])}]
+    reason = f"The edge has {len(sure)} bends to the inside; the design has {drawn}"
+    at = [f["at_mm"] for f in seen["line"]["faults"] if f["kind"] == "inward_bends"]
+    at += [d["at_mm"] for d in sure]
+    return [{"status": "not_met", "reason": reason, "at_mm": tuple(at[0]) if at else None}]
 
 
 def unread_rounds(seen: dict) -> list[dict]:
@@ -1194,8 +1238,109 @@ def sheet_thickness(parts: Parts, names: list[str], check: dict, places) -> list
             check["thick_mm"],
             check["tolerance_mm"],
             parts.roles[name] in check["thicker"],
+            lambda start, way, name=name: parts.normals(name, start, way),
         )
         found += [{"parts": [name]} | f for f in seen]
+    return found
+
+
+HOLLOW = {
+    "skin": ("not_met", "The skin has a hollow here"),
+    "outline": (
+        "not_checked",
+        "The outline of the whole vehicle bends inward here. Compare it with the drawing",
+    ),
+    "steps": (
+        "not_checked",
+        "The skin sinks here between steps or steep sides. It can be a groove, a pressed shape or "
+        "an unwanted fold. Look at it",
+    ),
+}
+
+
+def no_hollow(parts: Parts, names: list[str], check: dict, stated: dict) -> list[dict]:
+    from .hollows import ROUND, STEP, hollows, wall_round
+
+    named = [n for n in names if parts.roles[n] in check["skin"]]
+    found, skins, others = unread(parts, named), {}, []
+    for name in names:
+        if parts.roles[name] not in {*check["skin"], *check["inside"]}:
+            reason = f"The rule does not say whether a part of the kind {parts.roles[name]} is "
+            found.append({"status": "not_checked", "parts": [name], "reason": f"{reason}skin"})
+    partly = set()
+    for name, shape in parts.shapes.items():
+        tris = parts.mesh(name) and parts.mesh(name)[1][0]
+        if tris is not None:
+            tris = tris[(tris.max(1) > tris.min(1)).any(1)]
+        whole = tris is not None and len(tris) and area(tris) >= READ * shape.area
+        if not whole:
+            reason = "Not all of its surface could be read"
+            if name not in named:  # What lies behind it may look like outer skin.
+                reason += ", so what it hides may be reported"
+            found.append({"status": "not_checked", "parts": [name], "reason": reason})
+            partly.add(name)
+        if tris is None or not len(tris):
+            continue
+        if name in named:
+            skins[name] = tris
+        else:
+            others.append(tris)
+    if not skins:
+        return found
+    limit, reach = check["deepest_mm"], check["over_mm"]
+    hollow, left, arches = set(), {}, []
+    for arch in stated.get("arches", ()):
+        there = {name: wall_round(skins[name], arch) for name in arch["parts"] if name in skins}
+        if len(set().union(*there.values())) >= ROUND:
+            arches.append(arch)
+            there = {name: steps for name, steps in there.items() if not steps}
+        for name in there:
+            reason = (
+                f"The wheel arch {arch['name']} is stated, but this part has no such wall there"
+            )
+            found.append({"status": "not_checked", "parts": [name], "reason": reason})
+    stated = stated | {"arches": arches, "left": left}
+    deep, visible = hollows(skins, others, limit, reach, **stated)
+    for (name, arch), count in left.items():
+        if count:
+            reason = f"Left out as the inner wall of the wheel arch {arch}: {count} places "
+            reason += f"{STEP:g} mm apart"
+            found.append({"status": "met", "parts": [name], "reason": reason})
+    inside = {}
+    for one in deep:
+        if one.way == "inside":
+            inside.setdefault(one.part, []).append(one)
+            continue
+        (status, reason), (long, high) = HOLLOW[one.way], one.size
+        reason += f": {one.depth:.1f} mm deep, about {long:.0f} x {high:.0f} mm, seen from "
+        reason += {"top": "above", "front": "the front", "rear": "the rear"}.get(
+            one.view, f"the {one.view}"
+        )
+        more = {"value": one.depth, "unit": "mm", "limit": limit} if status == "not_met" else {}
+        found.append(
+            {"status": status, "parts": [one.part], "at_mm": one.at, "reason": reason} | more
+        )
+        hollow.add(one.part)
+    for name, there in inside.items():
+        reason = f"Places that lie very deep, or where most ways out are blocked: {len(there)}, "
+        reason += "the deepest one here. It can be an opening through which the inside shows, or a "
+        reason += "deep fold. Look at it"
+        common = {"status": "not_checked", "parts": [name], "reason": reason}
+        found.append(common | {"at_mm": there[0].at})
+        hollow.add(name)
+    reason = f"No hollow deeper than {limit:g} mm under lines of {reach:g} mm, seen from five "
+    reason += f"sides at places {STEP:g} mm apart. A narrower one can be missed"
+    found += [
+        {"status": "met", "parts": [n], "reason": reason, "spacing_mm": STEP}
+        for n in skins
+        if n in visible - hollow - partly
+    ]
+    reason = "Other parts hide most of it from each side, so its skin was not looked at"
+    found += [
+        {"status": "not_checked", "parts": [n], "reason": reason}
+        for n in skins
+        if n not in visible | hollow | partly
+    ]
     return found
 
 
@@ -1209,6 +1354,7 @@ CHECKS = {
     "falls_between": falls_between,
     "ledge_width": ledge_width,
     "valid_solid": valid_solid,
+    "no_hollow": no_hollow,
     "no_shared_volume": no_shared_volume,
     "free_opening": free_opening,
     "no_way_through": no_way_through,
@@ -1216,17 +1362,24 @@ CHECKS = {
 
 
 def run(request: dict) -> dict:
-    parts, found = Parts(request["parts"], request["missing"]), {}
+    """One answer for each piece that is asked, see `shares.py`."""
+    parts, answers = Parts(request["parts"], request["missing"]), []
     for asked in request["asked"]:
-        check = asked["check"]
+        check, names, tally = asked["check"], asked["parts"], None
         try:
-            made = CHECKS[check["kind"]](parts, asked["parts"], check, asked["places"])
+            if "share" in asked:
+                found, tally = shared_volumes(parts, names, check, asked["share"])
+            else:
+                places = asked["places"]
+                if check["kind"] == "no_hollow":
+                    places = {"ridges": asked["ridges"], "arches": asked["arches"]}
+                found = CHECKS[check["kind"]](parts, names, check, places)
         except Exception as error:  # One check that fails must not lose the others.
+            print(f"{asked['rule_id']}: stopped, {said(error)}", flush=True)
             reason = f"The check failed: {type(error).__name__}"
-            made = [{"status": "not_checked", "reason": reason}]
-        none = [{"status": "not_checked", "reason": "The build has no part of this kind"}]
-        found[asked["rule_id"]] = made or none
-    return {"findings": found}
+            found = [{"status": "not_checked", "reason": reason}]
+        answers.append({"piece": asked["piece"], "findings": found, "tally": tally})
+    return {"answers": answers}
 
 
 if __name__ == "__main__":

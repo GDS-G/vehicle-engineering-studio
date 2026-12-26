@@ -986,15 +986,21 @@ def _seam_lines(made: Plan, parts: dict) -> dict[str, dict]:
                 "depth_mm": rule_places.LOOK_MM,
                 "corners": corners,
                 "inward_bends": bends,
+                "each": bool(seam.beside),
             }
     return found
 
 
 def _whole_gap(part: str, line: dict, gap: body_shape.Gap, seam=None) -> list[dict]:
-    """Narrowest and widest gap along the whole edge, measured and limited as in rule S1."""
-    checks = []
-    for word in ("least", "largest"):
-        name, worst = f"{part}: gap to its neighbours, {word}", line.get(word)
+    """Narrowest and widest gap along the whole edge, measured and limited as in rule S1.
+
+    Beside a neighbour with another width it is the place that is furthest from its own width.
+    """
+    checks, usual = [], gap
+    for word, way in (("least", -1), ("largest", 1)):
+        name, worst, gap = f"{part}: gap to its neighbours, {word}", line.get(word), usual
+        if worst is not None and seam and seam.beside:
+            worst, gap = _furthest(line, usual, seam, way)
         if worst is None:
             reason = line.get("reason", "Nowhere along the edge a gap was found")
             checks.append({"check": name, "result": "not_measured", "part": part, "reason": reason})
@@ -1003,13 +1009,8 @@ def _whole_gap(part: str, line: dict, gap: body_shape.Gap, seam=None) -> list[di
         share = {"places": line["places"], "places_measured": line["places_measured"]}
         at = [round(v, 1) for v in worst["at_mm"]]
         checks.append({**found, **share, "part": part, "seam": "gap", "seam_at": at})
-        if found["result"] == "fail" and seam and seam.beside:
-            planned = panels.gap_at(seam, (at[0], abs(at[1]) if seam.view == "plan" else at[2]))
-            if abs(planned - gap.width) > gap.tolerance:
-                checks[-1]["reason"] = (
-                    f"The rule of its neighbour wants another gap than the {gap.width:g} mm of its "
-                    f"own. Between the two there is only one, so {planned:.2g} mm was planned here"
-                )
+        if found["result"] == "fail" and gap is not usual and gap.words:
+            checks[-1]["reason"] = f"What counts here is {gap.words}"
         if found["result"] == "pass" and (lost := line["lost"]):
             # A gap that is right where it could be read says nothing about the rest.
             why = (
@@ -1020,6 +1021,35 @@ def _whole_gap(part: str, line: dict, gap: body_shape.Gap, seam=None) -> list[di
             checks[-1] |= {"result": "not_measured", "reason": ". ".join([*why, BUILDER])}
             checks[-1]["seam_at"] = [round(v, 1) for v in lost[0]["at_mm"]]
     return checks
+
+
+def _beside(made: Plan, part: str) -> dict[str, body_shape.Gap]:
+    """The gap to each neighbour where it is not the one to the body."""
+    seam, side = made.panels[part]
+    return {
+        name: near.gap
+        for near in seam.beside
+        for name, (other, half) in made.panels.items()
+        if other.ring is near.ring and half == side
+    }
+
+
+def _furthest(line: dict, usual: body_shape.Gap, seam, way: int) -> tuple[dict, body_shape.Gap]:
+    """The place that is most too wide (1) or too narrow (-1), and the gap that counts there."""
+    found = [(one["value"], one["at_mm"]) for one in (line["least"], line["largest"])]
+    found += [(value, at) for *at, value in line.get("each", ())]
+    best = None
+    for value, at in found:
+        flat = at[0], abs(at[1]) if seam.view == "plan" else at[2]
+        # Where the widths change, a place at a corner can belong to either of them.
+        counts = panels.counting_at(seam, flat)
+        gap = min(counts, key=lambda g: abs(value - g.width) - g.tolerance)
+        gap = usual if gap is seam.gap else gap
+        # The limits can differ too, so what counts is how far a place is beyond them.
+        beyond = way * (value - gap.width) - gap.tolerance
+        if best is None or beyond > best[0]:
+            best = beyond, {"value": value, "at_mm": at}, gap
+    return best[1:]
 
 
 def _seam_checks(made: Plan, found: dict[str, dict], lines: dict[str, dict]) -> list[dict]:
@@ -1043,6 +1073,7 @@ def _seam_checks(made: Plan, found: dict[str, dict], lines: dict[str, dict]) -> 
         whole = lines.get(part)
         if whole is not None:
             checks += _whole_gap(part, whole, own, made.panels[part][0])
+        beside = _beside(made, part)
         for seam, word, size, pick, wanted, limit, those in (
             ("gap", "least", "gap_mm", min, gap, spare, values),
             ("gap", "largest", "gap_mm", max, gap, spare, values),
@@ -1053,7 +1084,14 @@ def _seam_checks(made: Plan, found: dict[str, dict], lines: dict[str, dict]) -> 
             if not those or (seam == "gap" and whole is not None and "reason" not in whole):
                 continue
             size = {k: abs(v[size]) for k, v in those.items()}
-            worst = pick(size, key=size.get)
+            far = size
+            if seam == "gap" and beside:  # Each place against the gap to the part that it faces.
+                wants = {k: beside.get(v["to"], own) for k, v in those.items()}
+                far = {k: v - wants[k].width for k, v in size.items()}
+            worst = pick(far, key=far.get)
+            if far is not size:
+                wanted = wants[worst].width
+                limit = wants[worst].tolerance if those is values else limit
             name = f"{part}: {seam} to its neighbours, {word}"
             if whole is not None and seam == "gap":
                 name += " of the places that could be measured"

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from ves.buildrules.rules import Rule, counting, public_rules, takes_place
+from ves.buildrules.rules import Rule, public_rules, seam_target, takes_place
 
 from .body_shape import Gap
 from .inputs import GeneratorError
@@ -42,38 +42,43 @@ class Rules:
         self.rules = [r for r in rules if r.state == "active"]
         self._used: dict[tuple, dict] = {}
         self._refused: dict[str, str] = {}
-        self._counted: dict[str, str] = {}  # For each panel of the vehicle the rule of its gap.
+        self._counted: dict[str, str] = {}  # For each panel the rules of its gap to the body.
         self._lost: set[str] = set()  # Rules that shaped only parts that were not built.
 
-    def gap(self, part: str) -> Gap:
-        """Between a part with this role and its neighbours. Without rules the usual one."""
+    def gap(self, part: str, other: str = "body") -> Gap:
+        """Between two parts with these roles. Without rules the usual one."""
         if not any(r.rule_id == "S1" for r in self.rules):
             return Gap()
         try:
-            rule = counting(self.rules, "S1", part, self.vehicle)
+            target = seam_target(self.rules, part, other, self.vehicle)
         except ValueError as error:  # Two rules that contradict each other. Its text says which.
             raise GeneratorError("rules_contradict", str(error)) from error
-        self._counted[part] = rule.rule_id
-        width, (least, most) = rule.check.gap_mm, GAPS_MM
+        names = " and ".join(r.rule_id for r in target.rules)
+        if other == "body":
+            self._counted[part] = names
+        width, (least, most) = target.gap_mm, GAPS_MM
         if not least <= width <= most:
-            self._refused[rule.rule_id] = (
-                f"A gap of {width:g} mm cannot be built, only {least:g} to {most:g} mm. "
-                f"{Gap().width:g} mm was used"
-            )
+            for rule in target.rules:
+                self._refused[rule.rule_id] = (
+                    f"A gap of {width:g} mm cannot be built, only {least:g} to {most:g} mm. "
+                    f"{Gap().width:g} mm was used"
+                )
             return Gap()
-        entry = self._used.setdefault(
-            (rule.rule_id, "gap_mm"),
-            {
-                "rule_id": rule.rule_id,
-                "version": rule.version,
-                "field": "gap_mm",
-                "value": width,
-                "unit": "mm",
-                "roles": [],
-            },
-        )
-        entry["roles"] = sorted({*entry["roles"], part})
-        return Gap(width, rule.check.tolerance_mm, rule.rule_id)
+        panels = {part, other} - {"body"}
+        for rule in target.rules:
+            entry = self._used.setdefault(
+                (rule.rule_id, "gap_mm"),
+                {
+                    "rule_id": rule.rule_id,
+                    "version": rule.version,
+                    "field": "gap_mm",
+                    "value": rule.check.gap_mm,
+                    "unit": "mm",
+                    "roles": [],
+                },
+            )
+            entry["roles"] = sorted({*entry["roles"], *(panels & set(rule.parts) or panels)})
+        return Gap(width, target.tolerance_mm, names, target.words)
 
     def built(self, roles: set[str]) -> None:
         """A part that was left out after all follows no rule."""
@@ -89,7 +94,7 @@ class Rules:
             return "It was planned with, but no part with this gap was built"
         others: dict[str, list[str]] = {}
         for part, name in sorted(self._counted.items()):
-            if name != rule.rule_id and (not rule.parts or part in rule.parts):
+            if rule.rule_id not in name.split(" and ") and (not rule.parts or part in rule.parts):
                 others.setdefault(name, []).append(part)
         if not others:
             return "No part of this vehicle needs it"
@@ -108,7 +113,8 @@ class Rules:
         named = {rule_id for rule_id, _ in self._used}
         found = []
         for rule in self.rules:
-            if rule.vehicle not in (None, self.vehicle) or rule.rule_id in named:
+            followed = rule.rule_id in named and rule.rule_id not in self._refused
+            if rule.vehicle not in (None, self.vehicle) or followed:
                 continue
             of = rule.replaces.rule_id if rule.replaces else rule.rule_id
             reason = self._refused.get(rule.rule_id) or NOT_READ.get(of, ONLY_CHECKED)

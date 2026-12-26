@@ -1,0 +1,65 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 286 at e06e37a merged. PR 284 at e69e23c merged. PR 288 at da914dd passes; PR 289 at 6ba8f66 passes once CI is green; PR 283 at b800ca7 reproduces its merge. PR 287 at cda7a51 and PR 290 at 2be9bd1 need changes (K287-3 and H290-1, medium). The reviewer first called 287 no worse than main and corrected that before a merge. New low: K287-1, K287-2, G288-1, G288-2, U289-1."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr284-review.md",
+    "docs/reviews/VES-0023-pr286-review.md",
+    "docs/reviews/VES-0023-pr288-review.md",
+    "docs/reviews/VES-0023-pr289-review.md"
+  ],
+  "tests": [
+    {
+      "command": "Rule check of a built hatchback at e06e37a with 1 and 4 processes, 16 and 24 simulated cores: byte-identical to the old code",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe at e06e37a: a process killed, late or without memory ends the check with an error",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest of six generator files, 284, 286, 287 and 288 merged: 114 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Reviewer probe at cda7a51: no sinking edge goes from not met to met",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "Reviewer probe at 2be9bd1: a deep, narrow fold does not read met",
+      "result": "fail",
+      "exit_code": 1
+    },
+    {
+      "command": "Reviewer probe at 6ba8f66: 12 changes to a kept project, every loss fails",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "Windows was not tried by hand.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the next pull requests",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "95d52042-7edd-414b-a885-f388270f8818",
+  "timestamp_utc": "2026-12-25T21:46:44.693086+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "16d621c212c716314d40851f6f3739c14ca5b2c1",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
