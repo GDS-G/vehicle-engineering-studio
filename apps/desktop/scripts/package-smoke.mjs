@@ -1,5 +1,5 @@
 // Opens the installed app as a new user would: create a project, build one CAD part, close, open again,
-// and build the sample car.
+// build the sample car, save a backup and restore it.
 //   node scripts/package-smoke.mjs "<folder of the installed app>" <file name of the program>
 // With a third word it tests a new version over an older one, in the folder where the app keeps projects by itself:
 //   before   the older version makes a project with a changed size, a kept drawing and a build
@@ -9,10 +9,10 @@
 // settings that point to it, and every other Python on the path.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
-import { processes, until, windowOf } from './window.mjs';
+import { answerDialog, openSettings, processes, until, windowOf } from './window.mjs';
 
 const [folder, program, step] = process.argv.slice(2);
 assert.ok([undefined, 'before', 'after', 'removed'].includes(step), `${step} is a step`);
@@ -26,6 +26,12 @@ const application = path.join(path.resolve(folder), program);
 assert.equal(existsSync(application), step !== 'removed', `${application} is there, or removed`);
 
 const env = { ...process.env, VES_DATA_DIR: data };
+// Backups go here. On Linux the app uses the Downloads folder, so this test has its own.
+const downloads = mkdtempSync(path.join(realpathSync.native(tmpdir()), 'ves backups & more '));
+if (process.platform !== 'win32') {
+  writeFileSync(path.join(downloads, 'user-dirs.dirs'), `XDG_DOWNLOAD_DIR="${downloads}"\n`);
+  env.XDG_CONFIG_HOME = downloads;
+}
 if (step) delete env.VES_DATA_DIR;
 for (const name of Object.keys(env)) {
   if (/^(VES_(REPO|PYTHON|BLENDER_PATH|GLTF_VALIDATOR_PATH)|VIRTUAL_ENV|UV_.*|PYTHON.*)$/i.test(name)) delete env[name];
@@ -35,7 +41,7 @@ if (process.platform === 'win32') Object.assign(env, { PYTHONHOME: 'C:\\nowhere'
 const venv = path.join(repo, '.venv');
 const hidden = `${venv}-hidden`;
 if (existsSync(venv)) renameSync(venv, hidden);
-const showAgain = () => existsSync(hidden) && renameSync(hidden, venv);
+process.on('exit', () => existsSync(hidden) && renameSync(hidden, venv));
 
 /** What the older version left, for the steps after it. */
 const NOTES = path.join(out, 'before.json');
@@ -46,6 +52,11 @@ function files() {
   const names = found.map((entry) => path.relative(data, path.join(entry.parentPath, entry.name)).replaceAll('\\', '/'));
   const kept = names.filter((name) => /^(artifacts|drawings)\//.test(name)).sort();
   return Object.fromEntries(kept.map((name) => [name, createHash('sha256').update(readFileSync(path.join(data, name))).digest('hex')]));
+}
+/** The files of the database with their SHA-256. They stay the same only while no program runs. */
+function database() {
+  const names = readdirSync(data).filter((name) => name.startsWith('projects.sqlite'));
+  return Object.fromEntries(names.map((name) => [name, createHash('sha256').update(readFileSync(path.join(data, name))).digest('hex')]));
 }
 /** Fails if anything of `was` is gone or different. A new version may add something. */
 function stillThere(was, is, where = '') {
@@ -166,15 +177,57 @@ async function after(window, shot) {
   await bothStop();
   const kept = files();
   stillThere(was.files, kept);
-  writeFileSync(NOTES, JSON.stringify({ ...was, files: kept }));
+  writeFileSync(NOTES, JSON.stringify({ ...was, files: kept, database: database() }));
   console.log(`After a new build everything old is as it was. ${Object.keys(kept).length} files now.`);
 }
 
+/** The buttons in the settings, with the Python and the service of the package. */
+async function backUpAndRestore(window, shot) {
+  const file = path.join(downloads, 'invented backup.zip');
+  const was = await everything(window);
+  const kept = files();
+  await window.click('//button[.="All projects"]');
+  await openSettings(window);
+  await window.click('//button[.="Back up all projects"]');
+  if (process.platform === 'win32') answerDialog('Save a backup of all projects', file);
+  await until('the backup', async () => {
+    const text = await window.text('//section[@aria-label="Backup"]');
+    if (text.includes('No backup was saved')) throw Object.assign(new Error(text), { final: true });
+    return text.includes('Saved and checked: 2 projects') && text.includes(downloads);
+  }, 300);
+  await window.type('//*[@id="project-name"]', 'Made after the backup');
+  await window.click('//button[.="Create project"]');
+  await window.click('//button[.="All projects"]');
+  await openSettings(window);
+  await window.click('//button[.="Restore a backup"]');
+  if (process.platform === 'win32') answerDialog('Choose a backup', file);
+  const dialog = () => window.text('//dialog[contains(@class,"restore")]');
+  await until('the checked backup', async () => (await dialog()).includes('has 2 projects. The studio has 3 projects now.'), 300);
+  await shot('restore');
+  await window.click('//dialog//button[.="Restore 2 projects"]');
+  await until('the restored projects', async () => {
+    const failed = await window.script(`return document.querySelector('dialog.restore [role="alert"]')?.innerText;`);
+    if (failed) throw Object.assign(new Error(failed), { final: true });
+    return (await window.text('//aside[@aria-label="Restore news"]')).includes('The projects from before are not deleted.');
+  }, 300);
+  const is = await everything(window);
+  stillThere(was, is);
+  assert.equal(Object.keys(is.projects).length, 2);
+  stillThere(kept, files());
+  const beside = readdirSync(path.dirname(data)).filter((name) => name.startsWith(`${path.basename(data)} before `));
+  assert.equal(beside.length, 1, 'the projects from before are beside it');
+  assert.ok(existsSync(path.join(path.dirname(data), beside[0], 'projects.sqlite')));
+  await shot('restored');
+  console.log('Saved a backup, and restored it. The projects from before are still there.');
+}
+
 if (step === 'removed') {
-  stillThere(JSON.parse(readFileSync(NOTES, 'utf8')).files, files());
-  assert.ok(existsSync(path.join(data, 'projects.sqlite')), 'the database is still there');
+  const was = JSON.parse(readFileSync(NOTES, 'utf8'));
+  stillThere(was.files, files());
+  assert.ok(was.database['projects.sqlite'], 'the step before noted the database');
+  assert.deepEqual(database(), was.database, 'the database is the same');
   console.log(`The program is gone. The projects and all their files are still in ${data}.`);
-  showAgain();
+  rmSync(downloads, { recursive: true, force: true });
   process.exit();
 }
 const { start, stop } = windowOf(application, env);
@@ -185,8 +238,7 @@ try {
   if (step) {
     await (step === 'before' ? before : after)(window, shot);
     stop();
-    showAgain();
-    process.exit();
+      process.exit();
   }
   await window.type('//*[@id="project-name"]', 'First project');
   await window.click('//button[.="Create project"]');
@@ -246,6 +298,7 @@ try {
   await new Promise((resolve) => setTimeout(resolve, 3000)); // The camera moves to the vehicle first.
   await shot('vehicle');
   console.log(`Built the sample car in ${Math.round((Date.now() - building) / 1000)} s.`);
+  await backUpAndRestore(window, shot);
   await window.close();
   await until('the app and its service to stop', () => !processes(application).length && !processes(data).length);
 
@@ -264,6 +317,5 @@ try {
   }
 } finally {
   stop();
-  showAgain();
 }
 process.exit(); // Playwright may still hold its connection to the closed window.

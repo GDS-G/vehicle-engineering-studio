@@ -29,10 +29,12 @@ number with `SHA256.txt`.
 ## Your projects
 
 They are in `%APPDATA%\studio.ves.desktop\projects`, apart from the program. A new version uses them again, and
-uninstalling leaves them alone, even if you tick **Delete the application data**. [backup.md](backup.md) explains
-backups.
+uninstalling leaves them alone, even if you tick **Delete the application data**.
 
-Before a new version, make a copy of that folder while the studio is closed. The window has no button for a backup.
+Before a new version, press **Back up all projects** under **Settings and disk space** on the start page. Save the file
+on another disk. **Restore a backup** in the same place brings it back. Versions without these buttons need a copy of the
+folder instead, made while the studio is closed. [desktop.md](desktop.md) says more about both buttons, and
+[backup.md](backup.md) about the commands.
 
 To install a new version, close the studio and run the new installer. If a job is still ending, it waits up to 30
 seconds. After that it says so and changes nothing.
@@ -61,7 +63,7 @@ The installer is then in `src-tauri/target/release/bundle/nsis`.
   every other Python. If they are missing, a program from the installer says so and asks to install again. A program
   that you built yourself then works from the repository, as [desktop.md](desktop.md) describes.
 - The test in CI uses the installed program like a new user. It also builds the whole sample car, on a computer without
-  Blender.
+  Blender, saves a backup and restores it.
 - The same workflow tests a new version over an older one. Start it by hand with the run IDs and the SHA-256 of both
   installers. The older version makes a project with a changed size, a kept drawing and a build. The test installs the
   new one over it, compares everything, builds again, uninstalls, and compares the files once more.
