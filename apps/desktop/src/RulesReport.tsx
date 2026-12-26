@@ -4,10 +4,10 @@ import { api, jobBody, type ApiError, type Full, type JobData } from './api';
 import { useRest } from './BuildRules';
 import { Mark } from './Jobs';
 import type { Compare } from './BuildPanel';
-import type { AcceptDeviation, BuildRulesReport, Deviation, NumberedFinding, OpenPlace, Places as Found, Rule, RuleFinding, RuleSummary } from './contracts.gen';
+import type { AcceptDeviation, BuildRulesReport, Deviation, NumberedFinding, OpenPlace, Places as Found, Rule, RuleEntry, RuleFinding, RuleSummary } from './contracts.gen';
 import type { Shapes } from './exported';
 import { number, vector } from './model';
-import { asSentence, heldBackBy, lostParts, named, progressOf, type LostPart, type Report as BuildReport } from './useBuild';
+import { asSentence, heldBackBy, lostParts, named, progressOf, type LostPart, type Report as BuildReport, type RulesUsed } from './useBuild';
 import { sendJob } from './useJobs';
 import type { ProjectState } from './useProject';
 
@@ -69,7 +69,7 @@ const isAbout = (d: Deviation, rule: RuleSummary, f: RuleFinding) =>
 const message = (e: unknown) => (e as ApiError).message.replace(/\.?$/, '.');
 
 /** What a rule says first, without the notes in brackets, for a list that names many rules. */
-const nameOf = ({ text, rule_id }: RuleSummary) => `${text.replace(/\s*\([^)]*\)/g, '').split(/\.(?:\s|$)/)[0]} (${rule_id})`;
+const nameOf = ({ text, rule_id }: Pick<RuleSummary, 'text' | 'rule_id'>) => `${text.replace(/\s*\([^)]*\)/g, '').split(/\.(?:\s|$)/)[0]} (${rule_id})`;
 /** Why nobody can say that a rule holds for the whole vehicle. */
 const becauseOf = (parts: LostPart[], partly: boolean) => `Not ${partly ? 'fully ' : ''}checked, because ${parts.length === 1 ? 'this part is' : 'these parts are'} missing: ${named(parts.map((p) => p.title))}`;
 
@@ -107,7 +107,6 @@ export function RulesReport({ state, built, build, jobs, reload, shapes, compare
   const checks = jobs.filter((job) => job.job_type === CHECK && job.params.build_job_id === built.job_id);
   const last = checks[0];
   const done = checks.find((job) => job.status === 'succeeded');
-  if (!available && !last) return null; // An older service checks no rules.
 
   async function start() {
     setBusy(true);
@@ -122,23 +121,140 @@ export function RulesReport({ state, built, build, jobs, reload, shapes, compare
   return (
     <section aria-label="Build rules" className="build-more rule-report">
       <h4>Build rules</h4>
-      <div className="build-head">
-        {running ? (
-          <span role="status">{last.status === 'queued' ? 'Waiting to check' : progressOf(last, 'Checking')}</span>
-        ) : (
-          <button disabled={busy || !available?.yes} onClick={() => void start()}>
-            {done ? 'Check again' : 'Check the build rules'}
-          </button>
-        )}
-        {available && !available.yes && <span className="hint">This computer cannot check them. {available.missing}</span>}
-        {!done && !running && <span className="hint">Compares the finished parts with the rules of how vehicles are built. It changes nothing.</span>}
-      </div>
+      <RulesUsedBy rules={build.rules} />
+      {/* An older service checks no rules. */}
+      {(available || last) && (
+        <div className="build-head">
+          {running ? (
+            <span role="status">{last.status === 'queued' ? 'Waiting to check' : progressOf(last, 'Checking')}</span>
+          ) : (
+            <button disabled={busy || !available?.yes} onClick={() => void start()}>
+              {done ? 'Check again' : 'Check the build rules'}
+            </button>
+          )}
+          {available && !available.yes && <span className="hint">This computer cannot check them. {available.missing}</span>}
+          {!done && !running && <span className="hint">Compares the finished parts with the rules of how vehicles are built. It changes nothing.</span>}
+        </div>
+      )}
       {error && <p className="form-error" role="alert">{error}</p>}
       {last?.status === 'failed' && <p className="warn">The last check did not finish. {last.error?.message}</p>}
       {done && <Report key={done.job_id} job={done} build={build} projectId={project_id} shapes={shapes} compare={compare} onHeld={onHeld} />}
     </section>
   );
 }
+
+/** The service gives such a number to each rule that was added on this computer. */
+const OWN = /^L/;
+/** The generator says this of a rule that it does not read. Any other reason is shown as it is. */
+const LATER = /only a check of the finished vehicle can tell/i;
+
+/**
+ * Which build rules shaped the build. Most cannot do that: they say how the finished car must be, which only a check can
+ * tell. What the build does not say, or what cannot be read, never looks like "none".
+ */
+function RulesUsedBy({ rules: { used, notFollowed, damaged, notShown } }: { rules: RulesUsed }) {
+  /** The rules as they are now. null: not read yet, or not readable. Then only their numbers are known. */
+  const [book, setBook] = useState<RuleEntry[] | null>(null);
+  const [error, setError] = useState('');
+  const load = useCallback(
+    () => api.buildRules().then(({ rules }) => (setBook(rules), setError('')), (e: unknown) => setError(message(e))),
+    [],
+  );
+  useEffect(() => void load(), [load]);
+  const find = (id: string) => book?.find((each) => each.rule.rule_id === id);
+  /** The text of another version could say something else, so it is not shown for this one. */
+  const name = ({ rule: id, version }: Named) => {
+    if (!book) return `Rule ${id}`;
+    const now = find(id)?.rule;
+    if (!now) return `Rule ${id}, which is no longer in the list`;
+    if (version !== null && now.version !== version) return `Rule ${id}, version ${version}, which has changed since`;
+    return OWN.test(id) ? `${now.text.replace(/\.$/, '')} (${id})` : nameOf(now); // What a person wrote is never cut.
+  };
+  const others = notFollowed ?? [];
+  /** Somebody added these here, so they want to know when one had no effect, whatever the reason. */
+  const own = others.filter(({ rule }) => OWN.test(rule));
+  const isLater = ({ reason }: { reason: string | null }) => reason !== null && LATER.test(reason);
+  const later = others.filter((each) => !own.includes(each) && isLater(each));
+  const rest = others.filter((each) => !own.includes(each) && !isLater(each));
+  /** A rule in plain words has no measurement, so the check cannot tell either. */
+  const reasonFor = (each: (typeof others)[number]) => {
+    const now = find(each.rule)?.rule;
+    if (!isLater(each)) return asSentence(each.reason ?? 'The build gives no reason');
+    if (!now || (each.version !== null && now.version !== each.version)) return 'The build does not read this rule.';
+    return now.check ? 'The build does not read this rule. Only a check can look at it.' : 'Nothing measures this rule. A person has to look.';
+  };
+  const list = (label: string, some: Named[]) => (
+    <ul aria-label={label}>
+      {some.map((each) => (
+        <li key={each.rule}>{name(each)}</li>
+      ))}
+    </ul>
+  );
+  return (
+    <>
+      {error && (
+        <p className="warn">
+          The list of rules could not be read, so only their numbers are shown. {error}{' '}
+          <button className="link" onClick={() => void load()}>
+            Read the rules again
+          </button>
+        </p>
+      )}
+      {!used ? (
+        <p className="hint">This build does not say which build rules shaped it.</p>
+      ) : used.length ? (
+        <>
+          <p>{used.length === 1 ? 'This rule' : 'These rules'} shaped the build. Whether the finished car meets {used.length === 1 ? 'it' : 'them'}, only a check can tell.</p>
+          {list('Rules that shaped this build', used)}
+        </>
+      ) : (
+        <p>{notShown ? 'No rule that can be named here shaped this build.' : 'No rule shaped this build.'}</p>
+      )}
+      {own.length > 0 && (
+        <>
+          <p className="warn">{own.length === 1 ? 'A rule that was added on this computer' : 'Rules that were added on this computer'} did not shape the build:</p>
+          <ul aria-label="Your rules that did not shape this build">
+            {own.map((each) => (
+              <li key={each.rule}>
+                {name(each)}: {reasonFor(each)}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {damaged > 0 && (
+        <p className="warn">
+          {damaged === 1 ? '1 build rule was damaged, so this build did not get it.' : `${damaged} build rules were damaged, so this build did not get them.`}
+        </p>
+      )}
+      {notShown > 0 && <p className="warn">What this build says about {notShown === 1 ? '1 more rule' : `${notShown} more rules`} cannot be shown.</p>}
+      {used && !notFollowed && <p className="hint">The build says nothing about the other rules.</p>}
+      {later.length > 0 && (
+        <details>
+          <summary>
+            {later.length} {later.length === 1 ? 'rule is' : 'rules are'} for the finished car. Only a check can look at {later.length === 1 ? 'it' : 'them'}.
+          </summary>
+          {list('Rules for the finished car', later)}
+        </details>
+      )}
+      {rest.length > 0 && (
+        <details>
+          <summary>
+            {rest.length} {rest.length === 1 ? 'rule' : 'rules'} did not shape this build for another reason
+          </summary>
+          <ul aria-label="Rules with another reason">
+            {rest.map((each) => (
+              <li key={each.rule}>
+                {name(each)}: {asSentence(each.reason ?? 'The build gives no reason')}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
+  );
+}
+type Named = { rule: string; version: number | null };
 
 function Report({ job, build, projectId, shapes, compare, onHeld }: {
   job: JobData;

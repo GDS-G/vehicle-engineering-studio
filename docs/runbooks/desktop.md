@@ -375,8 +375,10 @@ that could not be checked because of that. Fewer faults in such a build do not m
 **Noted by an AI** lists what an AI client added to a build. It stands apart from what the studio found, and the studio did
 not check it. Only you can **Close** a note, with a reason if you like. Closed notes stay in a list below.
 
-The build also names the rules that it followed. **Rules that this build did not follow** gives each reason once, with its rules.
-If the build does not say this, or if something cannot be read, the window says so.
+The build also names the rules that shaped it. Most rules cannot shape a build: they say how the finished car must be, and the
+check below looks at them. They stand in a closed list, and so do rules that had no effect for another reason. A rule that you
+added yourself and that had no effect is named openly, with the reason. A rule in plain words, without numbers, is measured by
+nothing: a person has to look. If the build does not say this, or if something cannot be read, the window says so.
 
 ### Check the build rules
 
@@ -403,6 +405,10 @@ before you can decide. The buttons also rest for a moment when the list moves, s
 A proposal can switch off a public rule, for example for the doors only. The list says so and shows both texts before you confirm. Once you confirm it, it
 counts for all vehicles, and if you withdraw it, the old rule applies again. A rule can also count for one vehicle
 only. You choose that when you add it, and it cannot change later. The public rules can only be read here.
+
+**History** below a rule of your own lists its last 20 versions: when, by a person or an AI, and in which way. "Not recorded"
+means that the studio did not note it then. The list is a trace and no proof, because a script on this computer can write anything
+there.
 
 ## Start a job
 

@@ -60,6 +60,10 @@ test('a person adds, changes and withdraws a rule', async ({ page }) => {
   await box.getByRole('button', { name: 'Save change' }).click();
   await expect(own).toContainText('The hood ends under the glass.');
   await expect(own).toContainText('version 2');
+  await own.getByText('History of rule L1').click();
+  const history = own.getByRole('list', { name: 'History of rule L1' }).getByRole('listitem');
+  await expect(history).toHaveText([1, 2].map((v) => new RegExp(`^Version ${3 - v}, .*: in force\\. By: a person\\. How: through this window or another program with its access\\.$`)));
+  await expect(own).toContainText('This is a trace, not proof of who decided');
 
   await own.getByRole('button', { name: 'Withdraw rule L1' }).click();
   await own.getByRole('button', { name: 'Withdraw it' }).click();
@@ -71,7 +75,7 @@ test('a proposal of an AI waits for the person, who decides about what they read
   const { rule_id: id } = propose('Door gaps are 4 mm.', seam);
   const other = propose('Mirrors are round.');
   const box = await rules(page);
-  await expect(box.locator('summary')).toContainText('2 to decide');
+  await expect(box.locator('summary').first()).toContainText('2 to decide');
   const waiting = box.getByRole('region', { name: 'Proposed rules' });
   const door = waiting.getByRole('listitem').filter({ hasText: 'Door gaps' });
   await expect(door).toContainText('Width of the gap, gap 4 mm, plus or minus 0.5 mm. The limits are only proposed. For: front-door.');
@@ -86,7 +90,7 @@ test('a proposal of an AI waits for the person, who decides about what they read
   await expect(door).toContainText('This rule has changed since you read it.');
   await expect(door.getByRole('button')).toHaveCount(1); // No decision before the new text is read.
   await door.getByRole('button', { name: 'I have read it' }).click();
-  await expect(box.locator('summary')).toContainText('2 to decide');
+  await expect(box.locator('summary').first()).toContainText('2 to decide');
 
   await door.getByRole('button', { name: `Change rule ${id}` }).click();
   await door.getByLabel('Rule', { exact: true }).fill('Door gaps are 3.5 mm.');
@@ -95,7 +99,11 @@ test('a proposal of an AI waits for the person, who decides about what they read
   await expect(door).toContainText('gap 3.5 mm, plus or minus 0.5 mm');
   await door.getByRole('button', { name: `Confirm rule ${id}` }).click();
   await expect(box.getByRole('status')).toHaveText(`Rule ${id} applies from now on.`);
-  await expect(box.getByRole('region', { name: 'Rules', exact: true }).getByRole('listitem').filter({ hasText: 'Door gaps' })).toHaveCount(1);
+  const kept = box.getByRole('region', { name: 'Rules', exact: true }).getByRole('listitem').filter({ hasText: 'Door gaps' });
+  await expect(kept).toHaveCount(1);
+  await kept.getByText(`History of rule ${id}`).click();
+  await expect(kept.getByRole('listitem').last()).toHaveText(/^Version 1, .*: proposed\. By: an AI\. How: on the command line\.$/);
+  await expect(kept.getByRole('listitem').first()).toHaveText(/^Version 4, .*: in force\. By: a person\. How: through this window or another program with its access\.$/);
 
   await waiting.getByRole('button', { name: `Reject rule ${other.rule_id}` }).click();
   await waiting.getByRole('button', { name: 'Reject it' }).click();
@@ -128,7 +136,7 @@ test('a click cannot decide about a text that arrives with it', async ({ page })
   await expect(row(ids[0])).toContainText('Wipers rest high.');
   await page.mouse.up();
   await expect(row(ids[0])).toContainText('This rule has changed since you read it.');
-  await expect(box.locator('summary')).toContainText('3 to decide');
+  await expect(box.locator('summary').first()).toContainText('3 to decide');
 
   // A new proposal moves nothing under the pointer into a decision either.
   const late = propose('Hinges are hidden.').rule_id as string;
@@ -144,7 +152,7 @@ test('a click cannot decide about a text that arrives with it', async ({ page })
   await confirm(ids[1]).dblclick();
   await expect(box.getByRole('status')).toHaveText(`Rule ${ids[1]} applies from now on.`);
   await expect(confirm(ids[2])).toBeEnabled();
-  await expect(box.locator('summary')).toContainText('3 to decide');
+  await expect(box.locator('summary').first()).toContainText('3 to decide');
 });
 
 test('a proposal that replaces a public rule shows both, and the person reads the newest one first', async ({ page }) => {

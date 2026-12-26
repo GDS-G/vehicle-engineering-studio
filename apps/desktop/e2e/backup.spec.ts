@@ -85,12 +85,12 @@ test('a backup that ends while the person works elsewhere still says how', async
   await expect(backup.getByRole('status')).toContainText('You can go on working');
   await page.getByLabel('New project').fill('Opened during a backup');
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('button', { name: 'All projects' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'All projects', exact: true })).toBeVisible();
   await expect(news.getByRole('alert')).toHaveText('No backup was saved. The disk is full.');
   await news.getByRole('button', { name: 'Close' }).click();
   await expect(news).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'All projects' }).click();
+  await page.getByRole('button', { name: 'All projects', exact: true }).click();
   await settings.click();
   await expect(backup.getByRole('alert')).toContainText('The disk is full.');
   await button.click();
@@ -213,9 +213,14 @@ test('an empty studio names the projects that a restore has kept', async ({ page
   const kept = page.getByRole('region', { name: 'Projects from before a restore' });
   await expect(kept.getByRole('listitem')).toHaveText(['C:\\data\\projects before 2026-12-25 15.30']);
   await page.unroute(/\/v1\/projects(\?|$)/);
+  // The project takes a moment, and this page has a button for all projects as well.
+  await page.route(/\/v1\/projects$/, async (route) => {
+    await new Promise((done) => setTimeout(done, 500));
+    await route.continue();
+  });
   await page.getByLabel('New project').fill('One more');
   await page.keyboard.press('Enter');
-  await page.getByRole('button', { name: 'All projects' }).click();
+  await page.getByRole('button', { name: 'All projects', exact: true }).click();
   await expect(page.getByRole('button', { name: 'One more' })).toBeVisible();
   await expect(kept).toHaveCount(0);
 });

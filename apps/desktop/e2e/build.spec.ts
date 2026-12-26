@@ -216,6 +216,15 @@ test('an empty view says how a build ended when there is nothing to show', async
 });
 
 test('a report in the form of the generator is read part by part', async ({ page }) => {
+  await page.route('**/v1/build-rules', async (route) => {
+    const answer = await route.fetch();
+    const list = await answer.json();
+    const own = (rule_id: string, text: string, check: unknown) =>
+      ({ rule: { ...list.rules[0].rule, rule_id, version: 1, text, check }, local: true, recorded_at: null, projects: null });
+    const seam = list.rules.find((each: { rule: { rule_id: string } }) => each.rule.rule_id === 'S1').rule.check;
+    const added = [own('L2', 'Gaps are max. 40 mm (not at the hood).', seam), own('L3', 'Mirrors are round.', null), own('L4', 'Seams are even.', seam)];
+    await route.fulfill({ response: answer, json: { ...list, rules: [...list.rules, ...added] } });
+  });
   const service = await fake(page, { checks: 'incomplete' });
   const panel = await open(page, 'Counted');
   await panel.getByRole('button', { name: 'Build revision 0' }).click();
@@ -237,7 +246,9 @@ test('a report in the form of the generator is read part by part', async ({ page
       assumptions: [{ sentence: 'Roof width 1300 mm', part: 'frame' }, { sentence: 'Roof width 1300 mm', part: 'body' }],
       shortened: { assumptions: 12, checks: 418 },
       rules_used: [{ rule_id: 'S1', version: 1 }, { rule_id: 'L1', version: 2 }],
-      rules_not_followed: [{ rule_id: 'B8', version: 1, reason: 'It makes no ribs yet' }, { rule_id: 'B9', version: 1 }, { rule_id: 'B12', version: 1, reason: 'It makes no ribs yet' }],
+      rules_not_followed: [{ rule_id: 'B8', version: 1, reason: 'It makes no ribs yet' }, { rule_id: 'B9', version: 1 }, { rule_id: 'B12', version: 1, reason: 'It makes no ribs yet' },
+        { rule_id: 'L2', version: 1, reason: 'A gap of 40 mm cannot be built' },
+        ...['L3', 'L4', 'L5'].map((rule_id) => ({ rule_id, version: 1, reason: 'It does not read this rule. Only a check of the finished vehicle can tell' })), { rule_id: 'S6', version: 1, reason: 'It does not read this rule. Only a check of the finished vehicle can tell' }, { rule_id: 'S5', version: 99, reason: 'It does not read this rule. Only a check of the finished vehicle can tell' }],
       rules_unreadable: ['L7'],
       rules_not_listed: 2,
     },
@@ -249,10 +260,42 @@ test('a report in the form of the generator is read part by part', async ({ page
   const assumed = panel.getByRole('region', { name: 'Assumed' });
   await expect(assumed.getByRole('listitem')).toHaveText(['frame, body: Roof width 1300 mm']);
   await expect(assumed).toContainText('12 more in the full report, which is among the files.');
-  await expect(panel).toContainText('This build followed the rules S1, L1.');
-  await expect(panel.getByRole('region', { name: 'Rules that this build did not follow' }).getByRole('listitem')).toHaveText(['It makes no ribs yet: B8, B12', 'The build gives no reason: B9']);
+  await expect(panel).toContainText('These rules shaped the build. Whether the finished car meets them, only a check can tell.');
+  await expect(panel.getByRole('list', { name: 'Rules that shaped this build' }).getByRole('listitem')).toHaveText([/^Seams are 3 mm, .*\(S1\)$/, 'Rule L1, which is no longer in the list']);
+  // An own rule without effect is said openly, whatever the reason, and its text is not cut.
+  await expect(panel.getByRole('list', { name: 'Your rules that did not shape this build' }).getByRole('listitem')).toHaveText([
+    'Gaps are max. 40 mm (not at the hood) (L2): A gap of 40 mm cannot be built.',
+    'Mirrors are round (L3): Nothing measures this rule. A person has to look.',
+    'Seams are even (L4): The build does not read this rule. Only a check can look at it.',
+    'Rule L5, which is no longer in the list: The build does not read this rule.',
+  ]);
+  // The numbers stand behind names, in lists that are closed at first.
+  const later = panel.getByRole('list', { name: 'Rules for the finished car' });
+  await expect(later).toBeHidden();
+  await panel.getByText('2 rules are for the finished car. Only a check can look at them.').click();
+  await expect(later.getByRole('listitem')).toHaveText(['Every part is one valid, closed solid (S6)', 'Rule S5, version 99, which has changed since']);
+  await panel.getByText('3 rules did not shape this build for another reason').click();
+  await expect(panel.getByRole('list', { name: 'Rules with another reason' }).getByRole('listitem')).toHaveText([/\(B8\): It makes no ribs yet\.$/, 'Rule B9, version 1, which has changed since: The build gives no reason.', /\(B12\): It makes no ribs yet\.$/]);
   await expect(panel).toContainText('1 build rule was damaged, so this build did not get it.');
   await expect(panel).toContainText('What this build says about 2 more rules cannot be shown.');
+});
+
+test('a build without the list of rules says so, and still names your own rules', async ({ page }) => {
+  let answers = false;
+  await page.route('**/v1/build-rules', (r) => (answers ? r.fallback() : r.fulfill({ status: 500, json: { error: { code: 'internal', message: 'It broke' } } })));
+  const service = await fake(page);
+  const panel = await open(page, 'No list');
+  await panel.getByRole('button', { name: 'Build revision 0' }).click();
+  const reason = 'It does not read this rule. Only a check of the finished vehicle can tell';
+  service.finish({ report: { ...REPORT, rules_used: [], rules_not_followed: [{ rule_id: 'L1', version: 1, reason }, { rule_id: 'S6', version: 1, reason }] } });
+  await expect(panel).toContainText('No rule shaped this build.');
+  await expect(panel).toContainText('The list of rules could not be read, so only their numbers are shown. It broke');
+  const own = panel.getByRole('list', { name: 'Your rules that did not shape this build' }).getByRole('listitem');
+  await expect(own).toHaveText(['Rule L1: The build does not read this rule.']);
+  answers = true;
+  await panel.getByRole('button', { name: 'Read the rules again' }).click();
+  await expect(own).toHaveText(['Rule L1, which is no longer in the list: The build does not read this rule.']);
+  await expect(panel).not.toContainText('The list of rules could not be read');
 });
 
 const near = (canvas: ReturnType<Page['locator']>, x: number, y: number) =>
@@ -283,7 +326,7 @@ test('what an AI noted stands apart, and only a person closes it', async ({ page
   const ai = panel.getByRole('region', { name: 'Noted by an AI' });
   await expect(own.getByRole('listitem')).toHaveCount(1);
   await expect(own).not.toContainText('Thin pillar');
-  await expect(panel).toContainText('This build does not say which build rules it followed.');
+  await expect(panel).toContainText('This build does not say which build rules shaped it.');
   await expect(ai).toHaveText('Noted by an AIWhether an AI noted anything could not be read. It broke. The studio tries again.');
   answers = true;
   await expect(ai.getByRole('heading')).toHaveText('Noted by an AI (2)', { timeout: 10_000 });
