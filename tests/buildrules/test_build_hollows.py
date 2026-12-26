@@ -266,3 +266,43 @@ def test_a_dent_beside_a_stated_wheel_arch_is_found(tmp_path):
     dent = Pos(200, 100 + 105 - 10, -450 + 311) * Sphere(105)
     (fault,) = from_ahead(car(tmp_path, arched(dent), [arch()]))
     assert "from the left" in fault.reason and fault.value == pytest.approx(10, abs=0.5)
+
+
+@pytest.mark.parametrize(
+    ("radius", "deep", "centre"),
+    [
+        (150, 8, (0, 450 + 142)),  # In the top, as in a roof or a hood.
+        (400, 12, (0, 450 + 388)),
+        (200, 10, (800 + 190, 0)),  # In the front, as in a nose.
+        (100, 90, (800 + 10, 0)),  # Nearly half round.
+    ],
+)
+def test_a_round_hollow_is_not_hidden_by_an_arch_that_is_stated_there(
+    tmp_path, radius, deep, centre
+):
+    """The review of the first version found the first three."""
+    from build123d import Axis, Box, Cylinder, Pos
+
+    round_one = Pos(centre[0], 0, centre[1]) * Cylinder(radius, 300).rotate(Axis.X, 90)
+    body = (Box(1600, 900, 900) - round_one).solid()
+    stated = arch(centre=centre, radius_mm=radius, across_mm=(-150, 150))
+    before, after = (
+        [(f.status, f.value, f.at_mm) for f in found.findings if f.status != "met"]
+        for found in (car(tmp_path, body), car(tmp_path, body, [stated]))
+    )
+    assert before and all(f in after for f in before)
+
+
+def test_an_arch_that_two_parts_share_is_left_out(tmp_path):
+    from build123d import Box, Pos
+    from test_build_checks import subject
+
+    from ves.buildrules.check import check_build
+    from ves.buildrules.subject import Subject
+
+    behind = Pos(-600, 0, 0) * Box(2000, 400, 900)  # Up to the middle of the wheel.
+    body, fender = (arched() & behind).solid(), (arched() - behind).solid()
+    whole = subject(tmp_path, {"body": ("body", body), "fender": ("body", fender)})
+    whole = whole.model_dump() | {"places": [arch(parts=["body", "fender"])]}
+    (found,) = [r for r in check_build(Subject(**whole), tmp_path).results if r.rule_id == "S10"]
+    assert from_ahead(found) == [] and not any("no such wall" in f.reason for f in found.findings)

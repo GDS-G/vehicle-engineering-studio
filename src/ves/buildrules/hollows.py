@@ -21,6 +21,8 @@ OPEN_WAYS = 6  # Of nine ways out of a place. Behind a window or a door most are
 RIDGE_MM = 20.0  # Skin this near the crest of a stated ridge belongs to it.
 ARCH_MM = 3.0  # The wall of a wheel arch lies this near to where it is stated,
 FACES = 0.9  # and faces the middle of the arch: the cosine of 26 degrees.
+UPWARD = 0.5  # An arch opens downward. Its wall can go on a little below the middle of the wheel.
+ROUND = 12  # Steps of ten degrees over the wheel, of 18, that make a wall the wall of an arch.
 SHOWN = 0.2  # A part shows from one side if this share of it is in front of all others.
 SAME_MM = 20.0  # Places this near each other are the same, seen from two sides.
 
@@ -208,17 +210,26 @@ def hollows(skins: dict, others: list, limit: float, reach: float, ridges=(), ar
     return _once(found), visible
 
 
-def has_wall(tris, arch) -> bool:
-    """Whether a part has the wall that is stated, seen from inside the arch."""
+def wall_round(tris, arch) -> set[int]:
+    """Where a part has the wall that is stated, seen from inside the arch.
+
+    As steps of ten degrees over the wheel, from -9 at the rear over the top to 8 at the front.
+    """
     middle = numpy.array(arch["centre"])
     normal = numpy.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
     inward = middle - tris.mean(1)[:, [0, 2]]
-    far = numpy.linalg.norm(tris[..., [0, 2]] - middle, axis=-1)
+    corners = tris[..., [0, 2]] - middle
     low, high = arch["across_mm"]
     size = numpy.linalg.norm(normal, axis=1) * numpy.linalg.norm(inward, axis=1)
-    there = (abs(far - arch["radius_mm"]) < ARCH_MM).all(1)
+    there = (abs(numpy.linalg.norm(corners, axis=-1) - arch["radius_mm"]) < ARCH_MM).all(1)
     there &= (tris[..., 1].min(1) < high) & (tris[..., 1].max(1) > low)
-    return bool((there & ((normal[:, [0, 2]] * inward).sum(1) > FACES * size)).any())
+    there &= (normal[:, [0, 2]] * inward).sum(1) > FACES * size
+    angles = numpy.degrees(numpy.arctan2(corners[there, :, 0], corners[there, :, 1]))
+    first, last = angles.min(1), angles.max(1)
+    near = last - first < 90  # Others lie across the lowest point, where the angle jumps.
+    steps = numpy.arange(-9, 9)
+    reached = (first[near, None] < 10 * steps + 10) & (last[near, None] > 10 * steps)
+    return {int(step) for step in steps[reached.any(0)]}
 
 
 def _arch_walls(places, one: Map, view: str, part: str, arches, left):
@@ -240,6 +251,7 @@ def _arch_walls(places, one: Map, view: str, part: str, arches, left):
                 & (places[..., 1] > low - ARCH_MM)
                 & (places[..., 1] < high + ARCH_MM)
                 & ((inward * out[..., [0, 2]]).sum(-1) > FACES * far)
+                & (out[..., 2] < UPWARD)
             )
             walls |= wall
             if left is not None:

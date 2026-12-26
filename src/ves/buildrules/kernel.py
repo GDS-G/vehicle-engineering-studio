@@ -1259,7 +1259,7 @@ HOLLOW = {
 
 
 def no_hollow(parts: Parts, names: list[str], check: dict, stated: dict) -> list[dict]:
-    from .hollows import STEP, has_wall, hollows
+    from .hollows import ROUND, STEP, hollows, wall_round
 
     named = [n for n in names if parts.roles[n] in check["skin"]]
     found, skins, others = unread(parts, named), {}, []
@@ -1288,16 +1288,19 @@ def no_hollow(parts: Parts, names: list[str], check: dict, stated: dict) -> list
     if not skins:
         return found
     limit, reach = check["deepest_mm"], check["over_mm"]
-    hollow, left = set(), {}
-    deep, visible = hollows(skins, others, limit, reach, **stated, left=left)
+    hollow, left, arches = set(), {}, []
     for arch in stated.get("arches", ()):
-        for name in arch["parts"]:
-            if name not in skins or has_wall(skins[name], arch):
-                continue
+        there = {name: wall_round(skins[name], arch) for name in arch["parts"] if name in skins}
+        if len(set().union(*there.values())) >= ROUND:
+            arches.append(arch)
+            there = {name: steps for name, steps in there.items() if not steps}
+        for name in there:
             reason = (
                 f"The wheel arch {arch['name']} is stated, but this part has no such wall there"
             )
             found.append({"status": "not_checked", "parts": [name], "reason": reason})
+    stated = stated | {"arches": arches, "left": left}
+    deep, visible = hollows(skins, others, limit, reach, **stated)
     for (name, arch), count in left.items():
         if count:
             reason = f"Left out as the inner wall of the wheel arch {arch}: {count} places "
