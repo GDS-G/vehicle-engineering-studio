@@ -411,8 +411,14 @@ def free_opening(parts: Parts, names: list[str], check: dict, places: list[dict]
             reason = "The opening is smaller than the margin beside its edge"
             found.append(common | {"status": "not_checked", "reason": reason})
             continue
-        if not any(_under(parts.boxes[n], *spot) for n in known for spot in spots):
-            reason = "No part that could stand in the opening lies there, above or below it"
+        # A look that meets nothing at any depth says that the opening is stated beside the metal,
+        # or that nothing closes it below.
+        if not any(
+            _under(parts.boxes[n], x, y) and parts.hits(n, (x, y, top), (0, 0, -1))
+            for n in known
+            for x, y in spots
+        ):
+            reason = "No line down through the opening meets a part at any depth"
             found.append(common | {"status": "not_checked", "reason": reason})
             continue
         floor, highest, blocked, by = place["free_down_to_mm"], None, 0, {}

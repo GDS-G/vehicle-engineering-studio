@@ -85,13 +85,13 @@ def joined(asked: list[dict], cut: list[dict], results: list[dict]) -> dict[str,
             # In the order of the pairs, after what concerns one part alone.
             found.sort(key=lambda f: f["parts"] if len(f.get("parts") or []) > 1 else [])
             if len(tallies) == len(own):  # A share that failed has none, and says so itself.
-                found = whole_answer(found, tallies, one["check"])
+                found = whole_answer(found, tallies, one["check"], one.get("kinds"))
         none = [{"status": "not_checked", "reason": "The build has no part of this kind"}]
         findings[one["rule_id"]] = found or none
     return findings
 
 
-def whole_answer(found: list[dict], tallies: list[dict], check: dict) -> list[dict]:
+def whole_answer(found: list[dict], tallies: list[dict], check: dict, kinds=None) -> list[dict]:
     """The findings of all pairs of parts, with one more about the pairs that share nothing."""
     pairs, limit = tallies[0]["pairs"], check["noise_mm3"]
     if not pairs:  # Nothing was compared, and that is no pass.
@@ -101,6 +101,8 @@ def whole_answer(found: list[dict], tallies: list[dict], check: dict) -> list[di
     most, unseen, denied = (max(t[key] for t in tallies) for key in ("most", "unseen", "denied"))
     reason = f"{compared + apart} of {pairs} pairs were looked at, the boxes of the "
     reason += f"others are apart; {apart} of those looked at do not touch"
+    if kinds:
+        reason = f"Each part of the kind {' or '.join(kinds)} with every other part: {reason}"
     if unseen:
         reason += f". An overlap less than {math.ceil(unseen * 10) / 10:g} mm deep or less "
         reason += f"than {WIDE:g} mm wide can be missed, and a bump of a surface between the "

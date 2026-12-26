@@ -1,0 +1,57 @@
+{
+  "task_id": "VES-0038",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "review_pending",
+  "stage": "implemented",
+  "summary": "S10 told the drawn bend at the foot of a window as a hollow, beside the missing glass. The outline it compares with now goes straight across a gap in the skin, and up to 400 mm from such a gap a bend may lie 30 mm further along. The depth stays in the finding. A dent of 6 mm at the foot of a window is still found. B306-1: B6 is met only if a line through the opening meets a part at some depth; the box of a part no longer counts. A rule on shared volume for one kind of part says in words that it looked at that kind with every other part. No other kind trusts the box of a part for a pass, except S5, where boxes apart prove it.",
+  "design_refs": [
+    "docs/adr/012-build-rules.md",
+    "docs/vehicle-build-rules.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/buildrules tests/test_rule_job.py tests/test_rule_store.py tests/test_vehicle_job.py tests/generators/test_measure.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "439 passed on Linux on the merged base"
+    },
+    {
+      "command": "ruff check, ruff format --check, tools/check_contracts.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "no difference"
+    },
+    {
+      "command": "check_build on three whole invented cars before and after",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "only S10 differs: sedan 16 to 10 not met, hatchback 16 to 18, van 20 both times"
+    }
+  ],
+  "risks": [
+    "A thin strip on which no place fell at all is still missed; the result says how large an area that can be.",
+    "The whole Python suite was not run locally; CI does."
+  ],
+  "next_action": "Independent review by VES_Foundation_Review, then merge by VES_Integration. Next rule: S8.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "b1cde174-e7e5-4498-9d97-00fedbe33724",
+  "timestamp_utc": "2026-12-26T03:29:38.352897+00:00",
+  "branch": "claude/generators/ves-0038-build-rules",
+  "source_sha": "24df666bba375c8f7ca65d034266d0aa45a3c62d",
+  "base_sha": "6b97aa2d597e87db132da9e4eed1c5c92e2ca82e",
+  "working_tree_clean": false,
+  "changed_paths": [
+    "docs/adr/012-build-rules.md",
+    "src/ves/buildrules/check.py",
+    "src/ves/buildrules/hollows.py",
+    "src/ves/buildrules/kernel.py",
+    "src/ves/buildrules/shares.py",
+    "tests/buildrules/test_build_checks.py",
+    "tests/buildrules/test_build_hollows.py",
+    "tests/buildrules/test_build_replaces.py"
+  ],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
