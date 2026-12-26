@@ -716,6 +716,9 @@ def test_a_rule_for_an_unknown_kind_of_part_is_refused(store, by):
         with pytest.raises(DomainError, match="kind bonnet.*front-door, .*hood") as error:
             propose(store, key, by, **wrong)
         assert error.value.code == "unknown_part_kind"
+        # A person can want a rule for a part that nothing builds yet, and reads what to do.
+        says = "without parts and without a check" in error.value.message
+        assert says == ("quality concern" in error.value.message) == (by == "person")
     assert own(store) == []
     propose(store, "a", by, parts=["hood"])  # The refused request took no key.
     change = seen(1, "worse", ChangeRule, **FIELDS, parts=["hood", "bonnet"])

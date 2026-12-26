@@ -73,9 +73,14 @@ def kinds_in(rule: Rule) -> set[str]:
     return found
 
 
-def must_be_known(rule: Rule, before: Rule | None = None) -> None:
+def must_be_known(rule: Rule, by: str, before: Rule | None = None) -> None:
     """A rule for a kind of part that no build has would never be checked, unnoticed."""
     new = kinds_in(rule) - (kinds_in(before) if before else set()) - (known := known_kinds())
+    if new and by == "person":
+        message = f"This version knows no part of the kind {', '.join(sorted(new))}, so it could "
+        message += "not check the rule. Write the rule without parts and without a check, and name "
+        message += "the part in its text. Or note a quality concern at the build. Known kinds: "
+        raise DomainError("unknown_part_kind", message + ", ".join(sorted(known)))
     if new:
         message = f"No part is of the kind {', '.join(sorted(new))}. The kinds are "
         message += f"{', '.join(sorted(known))}. For anything else leave parts empty and name it "
@@ -327,7 +332,7 @@ class RuleStore:
                 message = f"{waiting} proposed rules wait for the person. They decide first"
                 raise DomainError("rules_full", message, 409)
             made = books.add_rule(book, by, first_free=self._first_free(db), **fields)
-            must_be_known(made[1])
+            must_be_known(made[1], by)
             return made
 
         content = {"add_rule": request.model_dump(mode="json"), "by": by}
@@ -359,7 +364,7 @@ class RuleStore:
         def change(book):
             before = [r for r in book.rules if r.rule_id == rule_id][-1]  # It is there: _on_rule.
             made = books.change_rule(book, by, rule_id, **fields)
-            must_be_known(made[1], before)
+            must_be_known(made[1], by, before)
             return made
 
         return self._on_rule(rule_id, request, "change", change, by, **more)

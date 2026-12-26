@@ -319,3 +319,37 @@ def test_a_report_names_what_nobody_measured_and_what_is_missing(store, boxes): 
     assert short["places"] == {"measured": 0, "partly": 0, "not_measured": 1}
     assert short["open_places"][0]["reason"] == "It is not closed" and short["missing"] == [lost]
     assert [r["places"] for r in short["rules"] if r["rule_id"] == "S6"] == [None]
+
+
+def test_the_reasons_name_the_worst_places_with_their_values(store, boxes):  # noqa: F811
+    built = Built(store, boxes)
+    _, report = rule_job.load(built.jobs, built.run().job_id)
+    result = next(r for r in report.results if r.rule_id == SHARED)
+    bad = next(f for f in result.findings if f.status == "not_met")
+
+    def finding(value, **more):
+        fields = {"value": value, "unit": "mm", "limit": 1.1, "worse": "higher", "reason": None}
+        status = "not_met" if value > 1.1 else "met"
+        fields |= {"status": status, "place": None, "parts": ["hood"]} | more
+        return bad.model_validate(bad.model_dump() | fields)
+
+    def said(*findings):
+        return rule_job.summary(result.model_copy(update={"findings": findings})).reasons
+
+    seam = {"place": "seam-hood", "parts": ["hood", "body"]}
+    accepted = {"deviation_id": uuid4(), "version": 1, "reason": "Fine"}
+    assert said(finding(2), finding(5, **seam), finding(3, **seam, accepted=accepted)) == [
+        "seam-hood, hood and body: worst 5 mm, limit 1.1 mm, places: 2, accepted: 1",
+        "hood: worst 2 mm, limit 1.1 mm",
+    ]
+    # What a reason says already is not said twice. A limit in it is no measured value.
+    assert said(finding(3.14159, reason="hood is 3.14 mm thick")) == ["hood is 3.14 mm thick"]
+    assert said(finding(1.105, reason="More than 1.1 mm")) == [
+        "hood: worst 1.105 mm, limit 1.1 mm. More than 1.1 mm"
+    ]
+    # Many broken places never hide that others were not checked.
+    unseen = bad.model_validate({"status": "not_checked", "reason": "No seam"})
+    many = [finding(n + 2, parts=[f"part-{n}"]) for n in range(8)]
+    found = said(*many, unseen, unseen)
+    assert len(found) == 5 and found[0].startswith("part-7: worst 9 mm") and found[-1] == "No seam"
+    assert said(finding(1)) == []

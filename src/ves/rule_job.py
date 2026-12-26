@@ -7,6 +7,8 @@ were at submission, and reads the report back. A rule that is not met never fail
 from __future__ import annotations
 
 import json
+import math
+import re
 import sys
 import tempfile
 from collections import Counter
@@ -141,11 +143,48 @@ def load(jobs, job_id: UUID) -> tuple[Job, RuleReport]:
         file.close()
 
 
+def _broken(result: RuleResult) -> list[str]:
+    """What is not met: each place or part once, with its worst value. The worst comes first."""
+    groups: dict[tuple, list] = {}
+    for f in result.findings:
+        if f.status == "not_met":
+            groups.setdefault((f.place, tuple(f.parts), f.reason), []).append(f)
+
+    def beyond(f):
+        return -1.0 if None in (f.value, f.limit) else abs(f.value - f.limit)
+
+    found = []
+    for (place, parts, reason), group in groups.items():
+        worst = max(group, key=beyond)
+        reason = reason or ""
+        numbers = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", reason)]
+        numbers = [n for n in numbers if n != worst.limit]
+        words = []
+        if worst.value is not None and not any(
+            math.isclose(n, abs(worst.value), rel_tol=0.01) for n in numbers
+        ):
+            words.append(f"worst {worst.value:.4g} {worst.unit}")
+            if worst.limit is not None:
+                words.append(f"limit {worst.limit:g} {worst.unit}")
+        if len(group) > 1:
+            words.append(f"places: {len(group)}")
+        if accepted := sum(f.accepted is not None for f in group):
+            words.append(f"accepted: {accepted}")
+        names = [n for n in (place, " and ".join(parts)) if n]
+        if all(name in reason for name in parts):  # Also if it names no part at all.
+            names = [place] if place and place not in reason else []
+        said = ": ".join(p for p in (", ".join(names), ", ".join(words)) if p)
+        found.append((beyond(worst), ". ".join(p for p in (said, reason) if p)))
+    return [text for _, text in sorted(found, key=lambda f: -f[0]) if text]
+
+
 def summary(result: RuleResult) -> RuleSummary:
     def count(status):
         return sum(f.status == status for f in result.findings)
 
-    reasons = Counter(f.reason for f in result.findings if f.status != "met" and f.reason)
+    unseen = Counter(f.reason for f in result.findings if f.status == "not_checked")
+    unseen = [text for text, _ in unseen.most_common(MOST_REASONS)]
+    broken = _broken(result)[: MOST_REASONS - bool(unseen)]
     return RuleSummary(
         rule_id=result.rule_id,
         version=result.version,
@@ -159,7 +198,7 @@ def summary(result: RuleResult) -> RuleSummary:
         not_met=count("not_met"),
         accepted=sum(f.accepted is not None for f in result.findings),
         not_checked=count("not_checked"),
-        reasons=[text for text, _ in reasons.most_common(MOST_REASONS)],
+        reasons=(broken + unseen)[:MOST_REASONS],
     )
 
 

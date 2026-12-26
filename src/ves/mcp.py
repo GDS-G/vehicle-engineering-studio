@@ -539,7 +539,8 @@ def create_server(root: Path | None = None) -> FastMCP:
         not be checked and which are only proposed. Do not call a vehicle right because nothing
         was found: not_checked means that nobody looked, and open_places names the seams and other
         places that could not be measured, with the reason. missing are planned parts that were
-        not built. places gives numbers; whole=true gives the names of the places.
+        not built. places gives numbers; whole=true gives the names of the places. reasons has the
+        worst places of each rule, at most five; get_rule_findings has them all, with where.
         """
         report = rule_job.overview(jobs, UUID(job_id)).model_dump(mode="json")
         for entry in [] if whole else (report, *report["rules"]):
