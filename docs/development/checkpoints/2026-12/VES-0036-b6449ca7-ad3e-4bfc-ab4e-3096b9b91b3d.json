@@ -1,0 +1,50 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-26",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Eight answers over MCP that could mislead an AI client are cured. They were found by walking the whole way from an empty project to a checked car. compare_builds lists every rule that neither build meets, with its trend. Unknown kinds of part in rules and unknown parts in concerns are refused with the known ones. Pictures keep their words off the car, mark the place of a concern and name what is not built. Empty lists have a text. check_vehicle says each thing once. get_rule_report names the right job. list_build_rules says where another rule counts instead.",
+  "design_refs": [
+    "docs/adr/011-kept-drawings.md",
+    "docs/runbooks/operators.md"
+  ],
+  "changed_interfaces": [
+    "MCP compare_builds: rules_still_not_met holds what, trend, before and after instead of a sentence",
+    "MCP check_vehicle: no left_out, its entries are in missing",
+    "MCP list_build_rules: counts_instead",
+    "REST and MCP: unknown_part_kind and unknown_part are new refusals",
+    "No change of contracts/foundation-v1.json"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests (two halves)",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux: 1034 passed, 5 skipped"
+    },
+    {
+      "command": "The changed tools on copies of the stores of an invented van",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Two rules that were missing from rules_still_not_met now stand there as worse; the tailgate line is marked in the rear view"
+    }
+  ],
+  "risks": [
+    "Not run on Windows locally",
+    "A new kind of part has to be named in a public rule before a rule of a data folder can use it",
+    "Points 5 and 6 of the list, counts of proposed rules and the version of the checking program, are not in this change"
+  ],
+  "next_action": "Review and CI. Then points 5 and 6, which come after rule S8 if they need the contract files.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "b6449ca7-ad3e-4bfc-ab4e-3096b9b91b3d",
+  "timestamp_utc": "2026-12-26T03:54:46.752930+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "1a8c3dcd0ddb1569619108403ec6cc6faa16d6d8",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

@@ -20,8 +20,8 @@ from PIL import Image
 
 from ves.api import FileReply, create_app
 from ves.capabilities import capabilities
-from ves.contracts import MAX_REQUEST_BYTES, Job, contract_schema
-from ves.mcp import brief, create_server, pixels
+from ves.contracts import MAX_REQUEST_BYTES, Job, VehicleCheck, contract_schema
+from ves.mcp import brief, create_server, lacking, pixels
 from ves.service import ArtifactStore, CheckedFile, DomainError, ProjectService
 
 TOKEN = "local-test-token-0123456789abcdef0123456789"
@@ -638,3 +638,25 @@ def test_a_wrong_request_is_not_called_damaged_data(tmp_path, tool, field, wrong
         right = {"keep_drawings": "on_request", "expected_version": 0}
     said = called(create_server(tmp_path), tool, **right | wrong)
     assert f"{field}: " in said and "stored" not in said and "damaged" not in said
+
+
+def test_an_empty_list_can_be_read_as_text(tmp_path):
+    server = create_server(tmp_path)
+    pid = called(server, "create_project", name="Car", creation_key="car")["project_id"]
+
+    async def run():
+        return [await server.call_tool(tool, {"project_id": pid}) for tool in tools]
+
+    tools = "list_jobs", "inspect_assembly"
+    for content, whole in asyncio.run(run()):
+        assert [c.text for c in content] == ["[]"] and whole == {"result": []}
+
+
+def test_the_check_of_a_vehicle_says_each_thing_once():
+    once, twice = ({"code": "missing", "sentence": f"No {name}"} for name in ("door", "body"))
+    check = VehicleCheck(
+        revision=1, buildable=False, complete=False, missing=[twice], left_out=[once, twice]
+    )
+    said = lacking(check).model_dump(mode="json")
+    assert [i["sentence"] for i in said["missing"]] == ["No body", "No door"]
+    assert "left_out" not in said

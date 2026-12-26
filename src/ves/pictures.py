@@ -15,8 +15,13 @@ import textwrap
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from ves.outline import curve
+
 VIEWS = ("left", "front", "rear", "top", "three_quarter")
-WIDTH, HEIGHT, MARGIN = 1200, 700, 60
+WIDTH, HEIGHT, MARGIN = 1200, 800, 60
+TOP = 160  # For the words, so that they never cover the car. The scale stays the same with them.
+MARK = (225, 85, 0)
+LEAST_MARK = 24  # Pixels.
 FINER = 2  # Drawn larger and made smaller, for smooth edges.
 MAX_TRIANGLES = 400_000
 COLOURS = {"frame": (120, 125, 132), "body": (196, 204, 214)}
@@ -92,11 +97,48 @@ def axes(view: str):
     return tuple(np.array(a, float) for a in straight[view])
 
 
-def draw(parts: list[Part], view: str, missing: Sequence[str] = (), about: str = "") -> bytes:
+@dataclass
+class Mark:
+    """The place of a concern: a box, or lines of places in the project frame. And words for it."""
+
+    words: str
+    box: tuple[float, ...] | None = None  # The low corner, then the high one.
+    lines: Sequence[Sequence[tuple[float, float, float]]] = ()
+
+
+def mark_of(box, outline, view: str) -> Mark:
+    """What a picture can show of a concern with this box or with this Outline of the design."""
+    if box is not None:
+        return Mark("The place is marked in orange.", box=tuple(box))
+    if outline is None:
+        return Mark("The build gives no place for it, so nothing is marked.")
+    home = {"side": "left", "plan": "top"}.get(outline.view, outline.view)
+    if view != home:
+        return Mark(f"Its line {outline.slug} is drawn in the view {home}. It is not marked here.")
+    place = {
+        "side": lambda a, b: (a, 0.0, b),
+        "plan": lambda a, b: (a, b, 0.0),
+    }.get(outline.view, lambda a, b: (0.0, a, b))
+    line = curve(outline.points, outline.closed, outline.corners)  # As the build has it.
+    lines = [[place(a, b) for a, b in line]]
+    if outline.view != "side" and outline.use != "opening":  # Only the left half is drawn.
+        lines.append([(x, -y, z) for x, y, z in lines[0]])
+    return Mark(f"Its line {outline.slug} is marked in orange.", lines=lines)
+
+
+def draw(
+    parts: list[Part],
+    view: str,
+    missing: Sequence[str] = (),
+    about: str = "",
+    mark: Mark | None = None,
+    unbuilt: Sequence[str] = (),
+) -> bytes:
     """One PNG picture: shaded parts, lines between surfaces, a name for each colour.
 
     `missing` names the parts that the build could not make. The picture says so.
-    `about` is a rule or a concern in words, written below the title.
+    `about` is a rule or a concern in words, written below the title, and `mark` its place.
+    `unbuilt` names what no build makes yet, such as wheels. The picture says so.
     """
     import numpy as np
     from PIL import Image, ImageDraw, ImageFont
@@ -112,8 +154,9 @@ def draw(parts: list[Part], view: str, missing: Sequence[str] = (), about: str =
     every = np.concatenate([f.reshape(-1, 3) for _, f in faces])
     flat = np.stack([every @ right, -(every @ up)], 1)
     low, top = flat.min(0), flat.max(0)
-    scale = float(((size - 2 * MARGIN * FINER) / np.maximum(top - low, 1)).min())
-    shift = size / 2 - (low + top) / 2 * scale
+    room = size - np.array([2 * MARGIN, TOP + MARGIN]) * FINER
+    scale = float((room / np.maximum(top - low, 1)).min())
+    shift = np.array([MARGIN, TOP]) * FINER + room / 2 - (low + top) / 2 * scale
     canvas = np.full((size[1], size[0], 3), 255, np.uint8)
     depth = np.full((size[1], size[0]), -np.inf)
     surface = np.zeros((size[1], size[0]), np.int32)
@@ -140,9 +183,32 @@ def draw(parts: list[Part], view: str, missing: Sequence[str] = (), about: str =
     if missing:
         names = ", ".join(missing)[:100]
         pen.text((left, 38), f"Missing, not built: {names}", (190, 20, 20), font)
+    if unbuilt:
+        pen.text((left, 62), f"Not built yet: {', '.join(unbuilt)[:100]}", "black", font)
     if about:
         for n, line in enumerate(textwrap.wrap(about, 130, max_lines=2, placeholder=" ...")):
-            pen.text((left, 62 + 22 * n), line, "black", font)
+            pen.text((left, 86 + 22 * n), line, "black", font)
+    if mark:
+
+        def seen(places):
+            flat = np.array(places, float)
+            spots = np.stack([flat @ right, -(flat @ up)], 1) * scale + shift
+            return spots / FINER
+
+        words = mark.words
+        if mark.box:
+            low, high = np.array(mark.box[:3], float), np.array(mark.box[3:], float)
+            corners = [[(low, high)[n >> k & 1][k] for k in range(3)] for n in range(8)]
+            spots = seen(corners)
+            half = np.maximum(np.ptp(spots, axis=0), LEAST_MARK) / 2
+            centre = (spots.min(0) + spots.max(0)) / 2
+            pen.rectangle((*(centre - half), *(centre + half)), outline=MARK, width=3)
+            ends = every @ near
+            if (low + high) / 2 @ near < (ends.min() + ends.max()) / 2:
+                words += " It lies on the side of the car that is turned away here."
+        for line in mark.lines:
+            pen.line([tuple(spot) for spot in seen(line)], fill=MARK, width=3)
+        pen.text((left, 130), words[:130], MARK, font)
     for name, colour in colours.items():
         pen.rectangle((left, HEIGHT - 32, left + 14, HEIGHT - 18), tuple(colour), "black")
         pen.text((left + 20, HEIGHT - 35), name[:40], "black", font)

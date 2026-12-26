@@ -1,0 +1,41 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-26",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Two additions to PR 314 that the lead asked for. The reasons of a rule in a report name the place, the parts, the worst value, its limit and the number of places, worst first, and always leave room for why others were not checked. A person who wants a rule for a kind of part that this version does not know reads what to do instead.",
+  "design_refs": [
+    "docs/adr/011-kept-drawings.md",
+    "docs/runbooks/operators.md"
+  ],
+  "changed_interfaces": [
+    "RuleSummary.reasons: other texts, same field; also over REST and in the window",
+    "unknown_part_kind: another message for a person than for an AI client",
+    "No change of contracts/foundation-v1.json"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/test_rule_job.py tests/test_rule_store.py tests/test_adapters.py tests/test_compare.py tests/test_core.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux: 233 passed. On a real check of an invented van S2 and S4 now name seams, parts, values and limits"
+    }
+  ],
+  "risks": [
+    "The whole suite was run before these two additions, not after; CI runs it",
+    "Not run on Windows locally"
+  ],
+  "next_action": "Review and CI of PR 314. Points 5 and 6 are written locally and follow as their own pull request.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "84da8c73-c308-49cb-a2e4-cf71203392b9",
+  "timestamp_utc": "2026-12-26T04:01:09.099881+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "e88900b98abfa11e14d4cfae23b0a291abaed0eb",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

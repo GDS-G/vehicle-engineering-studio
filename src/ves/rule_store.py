@@ -45,11 +45,46 @@ from ves.service import (
 )
 
 RULE, DEVIATION = "rule", "deviation"
+# Where a check names kinds of part.
+KIND_LISTS = ("closed_by", "covers", "between", "sheets", "thicker", "no_metal", "skin", "inside")
 MODELS = {RULE: Rule, DEVIATION: Deviation}
 MOST_PROPOSED = 100  # That wait for a person, before an AI client can add another one.
 WORD = re.compile(r"[a-z]{1,16}")  # What by and way can be. Anything else is damage.
 MOST_STEPS = 20  # Versions of a rule whose origin an answer names.
 MOST_BEFORE_NEW = 4000  # Versions. A book holds 5000.
+
+
+def known_kinds() -> set[str]:
+    """Every kind of part that a public rule names. S4 and S10 list all that a build can have."""
+    found = set()
+    for rule in public_rules():
+        found |= kinds_in(rule)
+    return found
+
+
+def kinds_in(rule: Rule) -> set[str]:
+    """The kinds of part that a rule names, in parts or in its check."""
+    found = set(rule.parts)
+    for name in KIND_LISTS:
+        listed = getattr(rule.check, name, None) or []
+        found |= {
+            kind for entry in listed for kind in ([entry] if isinstance(entry, str) else entry)
+        }
+    return found
+
+
+def must_be_known(rule: Rule, by: str, before: Rule | None = None) -> None:
+    """A rule for a kind of part that no build has would never be checked, unnoticed."""
+    new = kinds_in(rule) - (kinds_in(before) if before else set()) - (known := known_kinds())
+    if new and by == "person":
+        message = f"This version knows no part of the kind {', '.join(sorted(new))}, so it could "
+        message += "not check the rule. Write the rule without parts and without a check, and name "
+        message += "the part in its text. Or note a quality concern at the build. Known kinds: "
+        raise DomainError("unknown_part_kind", message + ", ".join(sorted(known)))
+    if new:
+        message = f"No part is of the kind {', '.join(sorted(new))}. The kinds are "
+        message += f"{', '.join(sorted(known))}. For anything else leave parts empty and name it "
+        raise DomainError("unknown_part_kind", message + "in the text")
 
 
 def entry_of(kind: str, name: str, version: int, data: bytes) -> Rule | Deviation:
@@ -296,7 +331,9 @@ class RuleStore:
             if by == "ai" and waiting >= MOST_PROPOSED:
                 message = f"{waiting} proposed rules wait for the person. They decide first"
                 raise DomainError("rules_full", message, 409)
-            return books.add_rule(book, by, first_free=self._first_free(db), **fields)
+            made = books.add_rule(book, by, first_free=self._first_free(db), **fields)
+            must_be_known(made[1], by)
+            return made
 
         content = {"add_rule": request.model_dump(mode="json"), "by": by}
         return self._add(RULE, request.idempotency_key, content, change)
@@ -323,14 +360,14 @@ class RuleStore:
         more = {"kept": kept} if kept else {}
         if "replaces" in named:
             more["replaces"] = request.replaces and request.replaces.model_dump(mode="json")
-        return self._on_rule(
-            rule_id,
-            request,
-            "change",
-            lambda book: books.change_rule(book, by, rule_id, **fields),
-            by,
-            **more,
-        )
+
+        def change(book):
+            before = [r for r in book.rules if r.rule_id == rule_id][-1]  # It is there: _on_rule.
+            made = books.change_rule(book, by, rule_id, **fields)
+            must_be_known(made[1], by, before)
+            return made
+
+        return self._on_rule(rule_id, request, "change", change, by, **more)
 
     def confirm(self, rule_id: str, request: ActivateRule) -> Rule:
         def confirm(book):

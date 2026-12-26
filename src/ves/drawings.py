@@ -45,6 +45,7 @@ from ves.contracts import (
     Settings,
     SharedDrawings,
     Storage,
+    VehicleConcern,
 )
 from ves.jobs import JobService, as_text, is_link
 from ves.service import (
@@ -380,8 +381,18 @@ class DrawingService:
             self._check_shared(db, str(project_id))
             record_activity(db, action, "ai", str(project_id), subject, size)
 
-    def show_build(self, jobs: JobService, job_id: UUID, view: str, about: str = "") -> bytes:
-        """A PNG picture of a built vehicle for an AI client. It shows what the drawings show."""
+    def show_build(
+        self,
+        jobs: JobService,
+        job_id: UUID,
+        view: str,
+        about: str = "",
+        concern: VehicleConcern | None = None,
+    ) -> bytes:
+        """A PNG picture of a built vehicle for an AI client. It shows what the drawings show.
+
+        With a concern of the build, its place is marked. `about` are the words to write.
+        """
         job = jobs.get(job_id)
         if job.job_type != "vehicle-build":
             raise DomainError("not_a_vehicle_build", f"A job of type {job.job_type} builds no car")
@@ -396,8 +407,25 @@ class DrawingService:
         parts = (job.report or {}).get("parts")
         parts = [p for p in parts if isinstance(p, dict)] if isinstance(parts, list) else []
         missing = [str(p.get("name")) for p in parts if p.get("built") is False]
+        # What the report says of this build. A wheel that a later one makes is no longer named.
+        unbuilt = (job.report or {}).get("not_modelled")
+        unbuilt = unbuilt if isinstance(unbuilt, list) else []
+        unbuilt = [str(p["title"]) for p in unbuilt if isinstance(p, dict) and p.get("title")]
+        mark = None
+        if concern is not None:
+            outline = None
+            if concern.box_mm is None and concern.outline is not None:
+                design = self.projects.get_project(job.project_id, job.base_revision)
+                lines = design.outlines or []
+                outline = next((o for o in lines if o.slug == concern.outline), None)
+            mark = pictures.mark_of(concern.box_mm, outline, view)
+        elif about:
+            mark = pictures.Mark("The places of a rule are not marked. get_rule_findings has them.")
         try:
-            data = pictures.draw(pictures.read(model), view, missing, about)
+            found = pictures.read(model)
+            if not any(re.search(r"wheel|tyre|tire", p.name) for p in found):
+                unbuilt.insert(0, "Wheels")
+            data = pictures.draw(found, view, missing, about, mark, unbuilt)
         except ImportError as error:
             raise DomainError("cad_missing", "Pictures need the CAD packages", 503) from error
         except pictures.Unreadable as error:

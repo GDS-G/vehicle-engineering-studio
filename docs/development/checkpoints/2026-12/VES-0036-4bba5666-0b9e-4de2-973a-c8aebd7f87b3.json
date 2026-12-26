@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-26",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Three findings of the review of PR 314 cured. C314-1: a rule never reads as better or same if a place or part was not looked at again; it is not_comparable, and why names the place. A lost part had read as progress. C314-2: mixed, if the number of places and the worst value went different ways. C314-3: a closed panel line in plan, front or rear view is marked on both halves, an opening once, and the mark follows the smooth line of the build.",
+  "design_refs": [
+    "docs/adr/011-kept-drawings.md",
+    "docs/runbooks/operators.md"
+  ],
+  "changed_interfaces": [
+    "MCP compare_builds: rules_still_not_met has mixed as another trend, and why",
+    "No change of contracts/foundation-v1.json"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/test_compare.py tests/test_pictures.py tests/test_adapters.py tests/test_rule_job.py tests/test_drawings.py tests/test_outlines.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux: 149 passed, with seven new cases of the findings"
+    }
+  ],
+  "risks": [
+    "The whole suite was run before these two additions, not after; CI runs it",
+    "Not run on Windows locally"
+  ],
+  "next_action": "Second look by the reviewer and CI of PR 314. Then points 5 and 6 as their own pull request.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "4bba5666-0b9e-4de2-973a-c8aebd7f87b3",
+  "timestamp_utc": "2026-12-26T04:04:35.489874+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "c277cc574d5150bb3933badb34ca8d9eb496272e",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

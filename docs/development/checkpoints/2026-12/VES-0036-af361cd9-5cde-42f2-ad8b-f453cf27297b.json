@@ -1,0 +1,39 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-26",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Second look at PR 314: rest of C314-1 cured, and C314-4 and C314-5. A lost part no longer hides behind another thing on the same part that nobody could check before either. A bare number in a reason no longer passes for the measured value, and open places come before accepted ones in the reasons for an AI client.",
+  "design_refs": [
+    "docs/adr/011-kept-drawings.md",
+    "docs/runbooks/operators.md"
+  ],
+  "changed_interfaces": [
+    "None beyond the checkpoint before"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/test_rule_job.py tests/test_compare.py tests/test_adapters.py tests/test_pictures.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux: 92 passed. In the real rule report of an invented van, S2 and S4 with the body taken out read not_comparable and name the body"
+    }
+  ],
+  "risks": [
+    "The whole suite was run before these two additions, not after; CI runs it",
+    "Not run on Windows locally"
+  ],
+  "next_action": "Third look by the reviewer and CI of PR 314. Then points 5 and 6 as their own pull request.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "af361cd9-5cde-42f2-ad8b-f453cf27297b",
+  "timestamp_utc": "2026-12-26T04:15:41.378243+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "24b025de87265bf29a53b4928497e78f063fb061",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
