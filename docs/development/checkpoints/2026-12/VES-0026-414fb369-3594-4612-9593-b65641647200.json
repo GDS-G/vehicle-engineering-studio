@@ -1,0 +1,47 @@
+{
+  "task_id": "VES-0026",
+  "contributor": "claude",
+  "local_date": "2026-12-26",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Fix on pull request 311 after its first CI run: the build test of the car with doors, hood and trunk lid listed the kinds of places in subject.json and did not know the new kind arch. One line of the test changed; no source changed.",
+  "design_refs": [
+    "Work M04 and M05",
+    "docs/runbooks/generators.md"
+  ],
+  "tests": [
+    {
+      "command": "CI on 5860a27, Tests 1 of 4 on Linux and Windows",
+      "result": "fail",
+      "exit_code": 1,
+      "evidence": "tests/generators/test_panels.py::test_car_with_doors_hood_and_trunk_lid_is_built: the set of kinds has arch in addition; every assertion before it held"
+    },
+    {
+      "command": "pytest -m cad tests/generators/test_panels.py::test_car_with_doors_hood_and_trunk_lid_is_built",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "1 passed in 597 s with the corrected line"
+    },
+    {
+      "command": "ruff check, ruff format --check on the file",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "clean"
+    }
+  ],
+  "risks": [
+    "The other CAD tests of the pull request are left to CI; four of test_vehicle passed locally"
+  ],
+  "next_action": "Watch CI on the new head, then review by VES_Foundation_Review.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "414fb369-3594-4612-9593-b65641647200",
+  "timestamp_utc": "2026-12-26T03:54:46.563181+00:00",
+  "branch": "claude/generators/ves-0026-frame-and-body",
+  "source_sha": "5ec057fad3437c75e1c75ce75bef130d8ed5899b",
+  "base_sha": "1b85d154d0b400f91c4973cc99e64d09fddeb1b7",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}

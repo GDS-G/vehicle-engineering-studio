@@ -9,7 +9,7 @@ import pytest
 
 from ves.cad.report import CadError
 from ves.contracts import VehicleConcern
-from ves.generators import build
+from ves.generators import build, outlines
 from ves.generators.blueprint import Blueprint, Conflict, conflict_ids, find_conflicts
 from ves.generators.concerns import _concern, concerns
 from ves.generators.curves import interpolate
@@ -351,4 +351,24 @@ def test_a_section_and_the_side_view_that_disagree_are_named_with_their_place(ca
     assert concern["outline"] == names[0] and concern["view"] == "front"
     assert concern["box_mm"][0] < station < concern["box_mm"][3]
     assert names[0] in concern["unclear"] and "side outline" in concern["unclear"]
-    assert "hollow" in concern["assumed"]
+    # Here the side beside the section stays smooth, so nothing is said about a hollow.
+    assert "below a straight line" not in concern["assumed"]
+
+
+def test_a_hollow_beside_a_section_that_disagrees_is_told_with_its_depth_and_place():
+    """Moved back by 250 mm, the hood section lies 45 mm under the side view: 29 mm of hollow."""
+    car = json.loads(FIXTURE.with_name("invented-traced-hatchback.json").read_text("utf-8"))
+    [name] = [n for n, o in car["outlines"].items() if o["use"] == "section" and "hood" in n]
+    car["outlines"][name]["x"] -= 250
+    blueprint = Blueprint.model_validate(car)
+    said = concerns(build.plan(blueprint), conflicts=find_conflicts(blueprint))
+    [concern] = [c for c in said if c["id"] == f"conflict-section-{name}-side"]
+    station = car["outlines"][name]["x"] + blueprint.size("wheelbase") / 2
+    words = r"lies (\d+) mm below a straight line along the car, at x = (-?\d+) mm and z = (\d+)"
+    deep, x, z = (float(v) for v in re.search(words, concern["assumed"]).groups())
+    assert deep == pytest.approx(29, abs=2) and 0 < station - x < 150 and 750 < z < 850
+    traced = build.plan(blueprint).body.traced
+    measured = outlines.hollow_along(traced, station - 400, station + 400)
+    assert measured == pytest.approx((deep, x, z), abs=0.5)
+    # The lines of the measure end where the side ends, so the hood itself is no hollow.
+    assert outlines.hollow_along(traced, station + 100, station + 400)[0] < 3
