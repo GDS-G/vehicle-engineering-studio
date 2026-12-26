@@ -1,0 +1,47 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 321 (822495f) not yet: D321-1, medium, an own rule in plain words has no effect and is not named openly; low D321-2 to D321-4."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr321-review.md"
+  ],
+  "tests": [
+    {
+      "command": "npx playwright test at 822495f: 116 passed, 1 skipped",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "npx vitest run at 822495f: 78 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Window with an own rule in plain words that shaped nothing: not named",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "Windows was not tried by hand.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the new heads of PR 320 and PR 321",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "472570be-bad2-4bff-9a54-7aae7e8ec1f7",
+  "timestamp_utc": "2026-12-26T05:36:53.472770+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "5b5e287b599560025aa40d75b75d186f0def4ce9",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
