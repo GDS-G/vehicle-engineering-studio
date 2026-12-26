@@ -168,8 +168,10 @@ Where the stated sizes, the side outline and the sections disagree, the report l
 both values and says which one is used: the side outline for heights, a drawn section for the width.
 The built body is compared with the outlines as used. Where a section and the side outline disagree
 about the height, the concern names the station of the section. If the side outline is more than
-10 mm higher there, the side can have a shallow hollow beside the section, and the concern says so:
-on an invented van with 64 mm between both lines, rule S10 found it 14 mm deep in the built body.
+10 mm higher there, the side can be hollow beside the section. The concern measures the planned
+side under straight lines of up to 400 mm along the car, within 400 mm of the section, and says how
+deep it lies and where, if that is more than 3 mm: 29 mm on an invented hatchback whose hood section
+was moved back by 250 mm and so lies 45 mm under the side view.
 Where a section fits side and top view within 10 mm at some other station, the conflict names that
 station. A section that fits nowhere is a contradiction between the drawings, and no other place is
 proposed for it.
@@ -439,7 +441,7 @@ and the outlines of a project.
 | Function | What it does |
 | --- | --- |
 | `project_blueprint(spec, outlines, slug)` | Makes the blueprint. Its purpose is always `preliminary_test` |
-| `quick_check(blueprint, plan=False)` | Says what is missing, assumed, contradictory or left out. With `plan=True` it lists every assumption |
+| `quick_check(blueprint, plan=False)` | Says what is missing, assumed, contradictory or left out. With `plan=True` it lists every assumption. It plans and does not build: an assumption says that the CAD kernel checks the body only in the build |
 | `unsuitable_folder(purpose, folder)` | The reason why results must not go into a folder, or nothing |
 | `build_vehicle(blueprint, output, timeout_s, progress)` | Builds and measures the parts, then writes the files |
 | `summary(report)` | A short form of the report for the studio, at most 200 KB |
@@ -483,6 +485,7 @@ says where the rules have to look. Each place comes from a line that the generat
 | `trunk-opening` | B6 | The opening cut for the trunk, down to where it was cut |
 | `door-pillar-left`, `-right` | B7 | The skin between the openings of the front and rear door |
 | `roof-front-edge` | B5 | The upper edge of the windshield opening, laid on the planned skin |
+| `arch-<wheel>` | S10 | The round cut for each wheel in the body: centre, radius and from where to where across the car |
 
 Corners of a seam are those that the drawing has, and where a wheel arch cuts the panel. A bend to the
 inside is counted where the line turns inward by at least 10 degrees within 300 mm along it; the length
