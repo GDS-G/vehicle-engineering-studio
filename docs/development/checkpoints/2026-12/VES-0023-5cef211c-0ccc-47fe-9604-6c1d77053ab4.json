@@ -1,0 +1,61 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 316 (2d94b22) passes once CI is green: K316-1 and K316-2 closed.",
+    "PR 319 (5c359e8) passes once CI is green: J319-1, J319-2 and C314-6 closed.",
+    "PR 320 (3d01168) not yet: G320-1, medium, a belly lower than the sill moves drawings that agree; low G320-2 and G320-3."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr316-review.md",
+    "docs/reviews/VES-0023-pr319-review.md",
+    "docs/reviews/VES-0023-pr320-review.md"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/cad/test_cad_operations.py at 2d94b22: 231 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Errors planted at every call of the search for the place at 2d94b22: the verdict stays",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "pytest tests/test_compare.py tests/test_rule_job.py tests/test_vehicle_job.py at 5c359e8: 107 passed",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Plans of 41 trial cars at b25cc57 and 3d01168: the same",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Front view with a belly at 115 and the sill at 145 at 3d01168: the sill is moved to 115",
+      "result": "fail",
+      "exit_code": 1
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "Windows was not tried by hand.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the new head of PR 320",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "5cef211c-0ccc-47fe-9604-6c1d77053ab4",
+  "timestamp_utc": "2026-12-26T05:26:08.408414+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "45482779a2382f25c9abc2c49f61f17726813089",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
