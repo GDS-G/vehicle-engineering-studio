@@ -1,29 +1,28 @@
 # Review of PR 316: the self-crossing check says where
 
-Task VES-0023, independent Claude review. PR 316, head `35712631faab50a0f29da879de230d9f8760386f`, base `8e39ef9e` of
-`claude/cad/parent`.
+Task VES-0023, independent Claude review. PR 316, head `2d94b22dfa128dd368546ec5600ad1ef406309bc`, base `claude/cad/parent`.
 The reviewer shares a model with the author. Owner acceptance is open. All shapes are invented.
 
-**Verdict: not yet.** An earlier "pass" of this review was withdrawn: it had K316-1 only as a note, and CI on Windows then showed a case.
-K310-1 is closed by its words in the runbook.
+**Verdict: pass** once CI is green, on Windows above all. The first head, `3571263`, was passed here by mistake; that pass was withdrawn.
 
 ## Findings
 
 | ID | Weight | State | What |
 | --- | --- | --- | --- |
-| K316-1 | medium | open, reproduced | An error while the place is looked for replaces the verdict, and the second try of PR 310 does not run. |
-| K316-2 | low | open, reproduced | A box with nan, or two boxes that share no room, would still be printed as a place. |
-
-**K316-1.** On Windows `exact_bounds` finds no point on a face of a wrong ring, and the answer is `kernel_error` instead of `self_intersection`.
-On Linux the same follows from errors planted in `exact_bounds`, `_least_dimension` and `_where`, with two boxes that cross. Some come out as raw
-exceptions. The bad shape is still refused, so nothing wrong gets through; but a good body that needs the second try can be lost.
-
-**K316-2.** Seen only with planted boxes.
+| K316-1 | medium | closed at 2d94b22 | An error while the place was looked for replaced the verdict, and the second try of PR 310 did not run. |
+| K316-2 | low | closed at 2d94b22 | A box with nan, or two boxes that share no room, was printed as a place. |
+| K310-1 | low | closed | The runbook says what a join with a tolerance can hide. |
 
 ## What held
 
-- 2667 random real crossings between 0.0001 and 6 mm, half of them on bodies that were turned and moved: the verdict is the same with and without
-  the search for the place, and a place is given each time. On those that were not moved, the shared room reached the crossing each time.
-- The trial body that the old kernel refused: four pairs, at the flanges of the front wheel arches, found in 0.2 seconds in all. The second try
-  ran after it and passed.
-- 35 selected tests of `test_cad_operations.py` pass on Linux.
+- Five kinds of error, planted in each of four functions at every call, and in one single call from the first to the eighth: the verdict stays
+  `self_intersection` with the step, and the other pairs are still named.
+- Boxes with nan, inf, upside down or missing: the plain message, and `crossings` stays valid JSON.
+- Boxes that take 3 seconds each: the search ends after 12 seconds with two pairs.
+- 1182 random real crossings: the same verdict with and without the search, and a sensible place each time.
+- The second try runs before any place is looked for. All 231 tests of `test_cad_operations.py` pass on Linux.
+
+## Not covered
+
+- Windows, where the fault first showed, was left to CI.
+- One box cannot be stopped half way. The time limit of the part still holds.
