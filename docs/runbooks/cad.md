@@ -438,6 +438,11 @@ each of these steps VES compares the result with the inputs, without using anoth
 - **Second try:** on a wavy skin the kernel can miss where two faces cross, and then cuts nothing: seen at two wheel openings of an invented car. If the check refuses,
   the step runs once more and treats faces and edges closer than 0.01 mm as touching. That result has to pass the same check, and `report.json` lists the step under `retries`.
   Smaller tolerances, moving the tool by up to 5 mm and cutting one tool at a time did not help in that case.
+  The same second try is made if the result of a `union`, `cut` or `intersect` passes that check but is refused with `self_intersection`: at the lip of a wheel arch the edge
+  of the cut ended 0.000025 mm beside the corner, more than the accuracy the kernel states for it, and the checker took two faces that only meet for crossing ones.
+  Before it, the target and the tools must each be free of crossings, because the join alone closed real ones of up to 0.02 mm at the edge of a cut. Hollows planted in an invented car body, reaching out
+  through the skin by 0.0001 to 1 mm, were all refused, at the lip of the arch and beside it. On that body the second try took 140 of 373 seconds, and the look at the inputs another 24.
+  It runs inside the time limit of the part, so a part that runs out of time stops with `timeout`.
 - A difference in the second try too refuses the step with `boolean_mismatch`. Change the shapes slightly or build the
   part another way; the check makes a hard case safe, it does not solve it.
 

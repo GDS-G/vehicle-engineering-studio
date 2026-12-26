@@ -2817,6 +2817,83 @@ def test_wrong_boolean_is_tried_again_and_the_report_says_so(op, monkeypatch):
     assert refused.value.code == "boolean_mismatch"
 
 
+@pytest.mark.parametrize("op", ["union", "cut", "intersect"])
+def test_boolean_whose_faces_seem_to_cross_is_tried_again(op, monkeypatch):
+    """The faces of a wheel arch on a very large skin only met, but the checker let them cross."""
+    from ves.cad import kernel
+
+    combine, clean, used, crossing = kernel._combine, kernel._is_clean, [], []
+
+    def seems_to_cross(helps):
+        def noted(kind, target, tools, fuzzy=0):
+            used.append(fuzzy)
+            result = combine(kind, target, tools, fuzzy)
+            crossing.extend([] if fuzzy and helps else result)
+            return result
+
+        monkeypatch.setattr(kernel, "_combine", noted)
+
+    def checks(shapes, checked=()):
+        return clean(shapes, checked) and not any(
+            one is other for one in shapes for other in crossing
+        )
+
+    steps = [
+        {"op": "extrude", "id": name, "profile": {"kind": "circle", "radius": 20}, "distance": 30}
+        | {"placement": {"translation_mm": (x, 0, 0)}}
+        for name, x in (("one", 0), ("other", 25))
+    ]
+    steps.append({"op": op, "id": "both", "target": "one", "tools": ["other"]})
+    right = kernel._volume(solids(*steps))
+    monkeypatch.setattr(kernel, "_is_clean", checks)
+    seems_to_cross(True)
+    notes = {}
+    found = kernel.evaluate(load_recipe(recipe(*steps)), notes)
+    assert kernel._volume(found) == pytest.approx(right, rel=1e-6)
+    assert notes["retries"] == [{"step": "both", "tolerance_mm": 0.01}]
+    assert used == [0, 0.01]
+    used.clear()
+    seems_to_cross(False)
+    with pytest.raises(CadError) as refused:
+        kernel.evaluate(load_recipe(recipe(*steps)), notes)
+    assert (refused.value.code, refused.value.step_id) == ("self_intersection", "both")
+    assert notes["retries"] == [] and used == [0, 0.01]
+
+
+@pytest.mark.parametrize("deep", [0.0001, 0.005, 0.02, 0.1, 1])
+@pytest.mark.parametrize("place", ["beside", "through", "edge"])
+def test_second_try_never_hides_a_real_crossing(deep, place):
+    """A hollow that reaches out through the skin by less or more than the second try joins.
+
+    At the edge of the cut the join alone closed up to 0.02 mm, and the result passed every check.
+    """
+    from build123d import Location, Solid
+    from OCP.BRep import BRep_Builder
+    from OCP.TopoDS import TopoDS_Solid
+
+    from ves.cad import kernel
+
+    skin = Solid.make_box(100, 100, 100)
+    if place == "edge":
+        hollow = Solid.make_sphere(6, angle1=-90).moved(Location((94 + deep, 50, 50)))
+    else:
+        hollow = Solid.make_box(50, 50, 50).moved(Location((50 + deep, 25, 25)))
+    made, builder = TopoDS_Solid(), BRep_Builder()
+    builder.MakeSolid(made)
+    builder.Add(made, skin.shells()[0].wrapped)
+    builder.Add(made, hollow.shells()[0].wrapped.Reversed())
+    at = {"beside": (-10, -10, -10), "through": (80, 10, 10), "edge": (80, 10, 10)}[place]
+    tool = Solid.make_box(40, 40, 40).moved(Location(at))
+    cut = {"op": "cut", "id": "both", "target": "one", "tools": ["other"]}
+    step = load_recipe(recipe(box("one"), box("other"), cut)).steps[-1]
+    bodies = {"one": [Solid(made)], "other": [tool]}
+    alarm = CadError("self_intersection", "The solid intersects itself or another solid")
+    notes = {"retries": []}
+    with pytest.raises(CadError) as refused:
+        kernel._joined_again(step, bodies, notes, (), alarm)
+    assert refused.value is alarm and notes["retries"] == []
+
+
 FLAT = {"at": (0, 60, 0)}
 
 
