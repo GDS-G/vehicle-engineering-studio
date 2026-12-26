@@ -1,0 +1,40 @@
+{
+  "task_id": "VES-0036",
+  "contributor": "claude",
+  "local_date": "2026-12-26",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": "Findings J319-1 and J319-2 of the review cured. checked_by has a digest of all code that a check can run (buildrules, cad, generators and three single files) and the versions of build123d, the OCP kernel, numpy and scipy; what is not known is never the same. The comparison goes by how much of a place was not read: what a reason says was read is turned round, the number of findings counts, and any other number in a reason stays in it.",
+  "design_refs": [
+    "docs/runbooks/operators.md",
+    "docs/adr/009-vehicle-build.md"
+  ],
+  "changed_interfaces": [
+    "checked_by: cadquery-ocp-novtk, numpy and scipy added, code over more files",
+    "None beyond the checkpoint before otherwise"
+  ],
+  "tests": [
+    {
+      "command": "pytest tests/test_rule_job.py tests/test_compare.py tests/test_adapters.py",
+      "result": "pass",
+      "exit_code": 0,
+      "evidence": "Linux: 94 passed, with a test that changes fit_kernel.py, measure.py and outline.py in a copy of the program"
+    }
+  ],
+  "risks": [
+    "The whole suite ran before this change, not after; CI runs it",
+    "checked_alike can be false although nothing that matters changed, because the digest covers more than each single rule needs"
+  ],
+  "next_action": "Second look by the reviewer and CI of PR 319. Then the whole way once more on the twelfth run.",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "439eecbf-75f7-425b-a54b-8d8d75d6974f",
+  "timestamp_utc": "2026-12-26T05:08:34.786850+00:00",
+  "branch": "claude/core/ves-0036-vehicle-build",
+  "source_sha": "8fb422fc9686108e04b31cb2dfcfd5dc51df4a98",
+  "base_sha": "07822f74c4231eb3c2076abf5d845f348083762f",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
