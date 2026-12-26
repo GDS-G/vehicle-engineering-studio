@@ -1429,6 +1429,37 @@ def test_self_intersections_are_rejected():
     fails("invalid_profile", {"op": "extrude", "id": "e", "profile": loop, "distance": 5})
 
 
+def test_error_says_where_faces_cross(tmp_path):
+    """Also after the way out of the worker, which is a process of its own."""
+    from build123d import Box, Pos
+
+    from ves.cad import kernel
+
+    bodies = [Box(10, 10, 10).solid(), (Pos(9, 3, 2) * Box(10, 10, 10)).solid()]
+    with pytest.raises(CadError) as caught:
+        kernel.check_solids(bodies)
+    assert 1 <= len(caught.value.crossings) <= kernel.MAX_CROSSINGS
+    for one, other in caught.value.crossings:
+        for low, high in (one, other):  # Whole faces, of one box each.
+            assert sorted(b - a for a, b in zip(low, high, strict=True)) == pytest.approx(
+                [0, 10, 10]
+            )
+        # The blocks share x from 4 to 5, y from -2 to 5 and z from -3 to 5.
+        assert all(max(a, b) < 5.001 for a, b in zip(one[0], other[0], strict=True))
+        lowest = [min(a, b) for a, b in zip(one[1], other[1], strict=True)]
+        assert all(a > b - 0.001 for a, b in zip(lowest, (4, -2, -3), strict=True))
+    assert " between (" in caught.value.message
+
+    hairpin = {"kind": "spline", "points": [(0, 0, 0), (20, 0, 0), (20, 10, 0), (0, 10, 0)]}
+    step = {"op": "sweep", "id": "s", "profile": {"kind": "circle", "radius": 8}}
+    with pytest.raises(CadError) as caught:
+        run_recipe(recipe({**step, "path": hairpin, "x_axis": (0, 0, 1)}), tmp_path / "bad")
+    assert (caught.value.code, caught.value.step_id) == ("self_intersection", "s")
+    kept = json.loads((caught.value.evidence / "failure.json").read_text("utf-8"))
+    assert kept["message"] == caught.value.message
+    assert json.loads(json.dumps(caught.value.crossings)) == kept.get("crossings", [])
+
+
 def test_failed_run_keeps_evidence_and_never_creates_the_output(tmp_path):
     output = tmp_path / "bad"
     bad = recipe({"op": "revolve", "id": "r", "profile": SQUARE, "axis": {"direction": (0, 1, 0)}})
@@ -2833,8 +2864,8 @@ def test_boolean_whose_faces_seem_to_cross_is_tried_again(op, monkeypatch):
 
         monkeypatch.setattr(kernel, "_combine", noted)
 
-    def checks(shapes, checked=()):
-        return clean(shapes, checked) and not any(
+    def checks(shapes, checked=(), crossings=None):
+        return clean(shapes, checked, crossings) and not any(
             one is other for one in shapes for other in crossing
         )
 

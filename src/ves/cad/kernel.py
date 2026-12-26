@@ -103,6 +103,7 @@ from OCP.TopAbs import (
     TopAbs_IN,
     TopAbs_OUT,
     TopAbs_REVERSED,
+    TopAbs_VERTEX,
 )
 from OCP.TopExp import TopExp_Explorer
 from OCP.TopLoc import TopLoc_Location
@@ -160,6 +161,8 @@ CHECK_RAY_START_MM = 1.0
 # On a car body the kernel found a crossing only with 0.01 mm, the tolerance of its own edges there.
 # The check sees anything out of place by more than about 0.014 mm.
 RETRY_MM = 0.01
+# How many pairs of crossing faces an error names.
+MAX_CROSSINGS = 4
 EXACT_EDGE_MM = 1e-7  # tolerance of an edge that the kernel holds for exact
 CHECK_CONFIRM_RAYS = 5  # that show no error of the kernel
 # At 60 bad points clear rays never disagreed, and the others were up to 99% wrong. Clear rays were
@@ -1386,11 +1389,14 @@ def _face_key(face):
     return face.geom_type, round(sums.Mass(), 5), center, tuple(corners), len(face.edges())
 
 
-def _is_clean(solids: list[Solid], checked: list[Solid] = ()) -> bool:
+def _is_clean(
+    solids: list[Solid], checked: list[Solid] = (), crossings: list | None = None
+) -> bool:
     """Whether no face crosses another. Faces shared with `checked` are compared only with new ones.
 
     `checked` must have passed this check as one set. Never add the tools of a Boolean to it: a
     union that failed to join its inputs has only old faces, which cross each other.
+    The first pairs that cross are added to `crossings`, as their boxes.
     """
     shape = Compound(solids).wrapped
     if checked:
@@ -1414,7 +1420,19 @@ def _is_clean(solids: list[Solid], checked: list[Solid] = ()) -> bool:
     check.ArgumentTypeMode = check.SelfInterMode = check.SmallEdgeMode = True
     check.SetRunParallel(True)
     check.Perform()
+    if crossings is not None:
+        found = [list(fault.GetFaultyShapes1()) for fault in check.GetCheckResult()]
+        pairs = [pair for pair in found if len(pair) == 2 and _least_dimension(pair) >= 0]
+        # The boxes of large curved faces take a while, and a bad sweep can have many crossings.
+        for pair in sorted(pairs, key=_least_dimension, reverse=True)[:MAX_CROSSINGS]:
+            crossings.append([exact_bounds(Shape.cast(shape)) for shape in pair])
     return not check.HasFaulty()
+
+
+def _least_dimension(pair) -> int:
+    """2 if both are faces, less with an edge or a corner, and -1 with a whole solid."""
+    kinds = (TopAbs_VERTEX, TopAbs_EDGE, TopAbs_FACE)
+    return min(kinds.index(s.ShapeType()) if s.ShapeType() in kinds else -1 for s in pair)
 
 
 def _combine(op: str, target: list[Solid], tools: list[Solid], fuzzy: float = 0) -> list[Solid]:
@@ -3082,6 +3100,14 @@ def _evaluate(step, bodies, notes: dict) -> list[Solid]:
     )
 
 
+def _where(one, other) -> str:
+    """The room two boxes share, which holds every place where their faces can cross."""
+    low = [max(a, b) for a, b in zip(one[0], other[0], strict=True)]
+    high = [min(a, b) for a, b in zip(one[1], other[1], strict=True)]
+    corners = (", ".join(f"{v:.1f}" for v in corner) for corner in (low, high))
+    return " between ({}) and ({}) mm".format(*corners)
+
+
 def check_solids(solids: list[Solid], checked: list[Solid] = ()):
     """Refuse a bad result. With `checked`, the last input that passed, look only at the changes."""
     if not solids:
@@ -3095,8 +3121,11 @@ def check_solids(solids: list[Solid], checked: list[Solid] = ()):
     if any(s.volume < MIN_VOLUME_MM3 for s in solids):
         raise CadError("invalid_solid", "The step has a solid with no positive volume")
     # is_valid accepts some self-intersecting sweeps, so run the Boolean argument checker too.
-    if not _is_clean(solids, checked):
-        raise CadError("self_intersection", "The solid intersects itself or another solid")
+    crossings: list = []
+    if not _is_clean(solids, checked, crossings):
+        where = _where(*crossings[0]) if crossings else ""
+        message = f"The solid intersects itself or another solid{where}"
+        raise CadError("self_intersection", message, crossings=crossings)
 
 
 def _joined_again(step, bodies, notes: dict, before, error: CadError) -> list[Solid]:
@@ -3141,7 +3170,7 @@ def evaluate(recipe: Recipe, notes: dict | None = None) -> list[Solid]:
             except CadError as error:
                 solids = _joined_again(step, bodies, notes, before, error)
         except CadError as error:
-            raise CadError(error.code, error.message, step.id) from error
+            raise CadError(error.code, error.message, step.id, crossings=error.crossings) from error
         except Exception as error:  # OCP raises many unrelated exception types.
             detail = str(error).strip().splitlines()[:1] or ["no detail"]
             raise CadError(
