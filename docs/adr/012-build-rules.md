@@ -58,9 +58,12 @@ measure it, and a place at which no rule looks yet is not measured. Rules about 
 | S5 | `no_shared_volume` | Shared volume of each pair whose boxes meet | Nothing more |
 | S6 | `valid_solid` | One closed, valid solid for each part | Nothing more |
 | S7 | `flush_seam` | Height and slope of the skin across the gap, against the skin of the part carried on to there | The same as S1 |
-| S10 | `no_hollow` | Depth of the outer skin below straight lines on it, seen from five sides | Stated ridges, if any; their crest is no end of a line |
+| S10 | `no_hollow` | Depth of the outer skin below straight lines on it, seen from five sides | Stated ridges, if any; their crest is no end of a line. Stated wheel arches |
 
-A line of S10 ends where the skin ends: at a window, a seam, a wheel arch. What only the outline of the whole vehicle
+A line of S10 ends where the skin ends: at a window, a seam, a wheel arch. From the front and the rear, the round inner wall of
+an arch looks like a hollow, so the build states each arch (`arch`: centre, radius, side). Only skin within 3 mm of that wall that faces its middle and not upward is left out, so a fold beside the arch still shows.
+The report says how many places were left out at each arch. The parts of an arch together need
+its wall over at least 120 of the 180 degrees above the middle of the wheel; if not, nothing is left out and the arch is `not_checked`. What only the outline of the whole vehicle
 shows, such as the bend from the hood to the windshield, and what lies between steps or steep sides, such as
 a groove or a sharp fold, is `not_checked`: only a drawing can tell whether it is meant. What lies more than 150 mm deep, or
 where most ways out are blocked, is one `not_checked` for each part: it can be an open window or a deep fold. A hollow in

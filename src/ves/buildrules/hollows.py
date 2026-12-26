@@ -19,6 +19,10 @@ SLACK = 1.0  # Two places hang together if their heights fit the slopes of both 
 STEP_DOWN = 150.0  # Deeper than this between walls is told as an opening or a deep fold.
 OPEN_WAYS = 6  # Of nine ways out of a place. Behind a window or a door most are blocked.
 RIDGE_MM = 20.0  # Skin this near the crest of a stated ridge belongs to it.
+ARCH_MM = 3.0  # The wall of a wheel arch lies this near to where it is stated,
+FACES = 0.9  # and faces the middle of the arch: the cosine of 26 degrees.
+UPWARD = 0.5  # An arch opens downward. Its wall can go on a little below the middle of the wheel.
+ROUND = 12  # Steps of ten degrees over the wheel, of 18, that make a wall the wall of an arch.
 SHOWN = 0.2  # A part shows from one side if this share of it is in front of all others.
 SAME_MM = 20.0  # Places this near each other are the same, seen from two sides.
 
@@ -135,11 +139,12 @@ def open_ways(blocking, at, out) -> int:
     return free
 
 
-def hollows(skins: dict, others: list, limit: float, reach: float, ridges=()):
+def hollows(skins: dict, others: list, limit: float, reach: float, ridges=(), arches=(), left=None):
     """All that are deeper than the limit, the deepest first, and the parts seen from outside.
 
     skins and others are triangles: the parts looked at, and what else can stand before them.
-    ridges are the crests of stated ridges as lists of points.
+    ridges are the crests of stated ridges as lists of points, arches the stated wheel arches.
+    left gets how many places were left out at each arch, by part and arch.
     """
     blocking, found = numpy.concatenate([*skins.values(), *others]), []
     crests, visible = _dense(ridges), set()
@@ -154,11 +159,12 @@ def hollows(skins: dict, others: list, limit: float, reach: float, ridges=()):
         }
         outlines = [_outline(maps.values(), axis, step, reach) for axis in (0, 1)]
         for part, one in maps.items():
-            every = front[part]  # A line ends where another part begins.
-            seen = every & (numpy.hypot(*one.slopes) < STEEP)
             places = numpy.stack(
                 [*numpy.meshgrid(*one.axes, indexing="ij"), sign * one.height], axis=-1
             )[..., numpy.argsort((u, v, w))]
+            # A line ends where another part begins, and at the wall of a wheel arch.
+            every = front[part] & ~_arch_walls(places, one, view, part, arches, left)
+            seen = every & (numpy.hypot(*one.slopes) < STEEP)
             ends = seen.copy()
             if crests is not None and seen.any():
                 ends[seen] = crests.query(places[seen])[0] > RIDGE_MM
@@ -202,6 +208,56 @@ def hollows(skins: dict, others: list, limit: float, reach: float, ridges=()):
                     hollow = Hollow(part, view, float(depth[i, j]), at, way, size)
                     found.append((hollow, places[box][inside]))
     return _once(found), visible
+
+
+def wall_round(tris, arch) -> set[int]:
+    """Where a part has the wall that is stated, seen from inside the arch.
+
+    As steps of ten degrees over the wheel, from -9 at the rear over the top to 8 at the front.
+    """
+    middle = numpy.array(arch["centre"])
+    normal = numpy.cross(tris[:, 1] - tris[:, 0], tris[:, 2] - tris[:, 0])
+    inward = middle - tris.mean(1)[:, [0, 2]]
+    corners = tris[..., [0, 2]] - middle
+    low, high = arch["across_mm"]
+    size = numpy.linalg.norm(normal, axis=1) * numpy.linalg.norm(inward, axis=1)
+    there = (abs(numpy.linalg.norm(corners, axis=-1) - arch["radius_mm"]) < ARCH_MM).all(1)
+    there &= (tris[..., 1].min(1) < high) & (tris[..., 1].max(1) > low)
+    there &= (normal[:, [0, 2]] * inward).sum(1) > FACES * size
+    angles = numpy.degrees(numpy.arctan2(corners[there, :, 0], corners[there, :, 1]))
+    first, last = angles.min(1), angles.max(1)
+    near = last - first < 90  # Others lie across the lowest point, where the angle jumps.
+    steps = numpy.arange(-9, 9)
+    reached = (first[near, None] < 10 * steps + 10) & (last[near, None] > 10 * steps)
+    return {int(step) for step in steps[reached.any(0)]}
+
+
+def _arch_walls(places, one: Map, view: str, part: str, arches, left):
+    """Which places lie on the inner wall of a stated wheel arch, and face its middle."""
+    u, v, w, sign = VIEWS[view]
+    walls = numpy.zeros(one.height.shape, bool)
+    out = numpy.empty_like(places)
+    out[..., u], out[..., v], out[..., w] = -one.slopes[0], -one.slopes[1], sign
+    out /= numpy.linalg.norm(out, axis=-1)[..., None]
+    with numpy.errstate(invalid="ignore"):  # Places without a height.
+        for arch in arches:
+            if part not in arch["parts"]:
+                continue
+            inward = [arch["centre"][0], arch["centre"][1]] - places[..., [0, 2]]
+            far = numpy.linalg.norm(inward, axis=-1)
+            low, high = arch["across_mm"]
+            wall = (
+                (abs(far - arch["radius_mm"]) < ARCH_MM)
+                & (places[..., 1] > low - ARCH_MM)
+                & (places[..., 1] < high + ARCH_MM)
+                & ((inward * out[..., [0, 2]]).sum(-1) > FACES * far)
+                & (out[..., 2] < UPWARD)
+            )
+            walls |= wall
+            if left is not None:
+                key = part, arch["name"]
+                left[key] = left.get(key, 0) + int(wall.sum())
+    return walls
 
 
 def _in_front(maps: dict, others: list, step: float) -> dict:

@@ -121,7 +121,7 @@ def test_the_check_of_whole_parts():
     smooth = Box(600, 100, 600).solid()
     made = parts(a=smooth, b=(Pos(2000, 0, 0) * Box(600, 100, 600)).solid(), c=smooth)
     made.roles = {"a": "body", "b": "wing", "c": "trim"}
-    found = no_hollow(made, ["a", "b", "c"], HOLLOW, [])
+    found = no_hollow(made, ["a", "b", "c"], HOLLOW, {})
     said = {f["parts"][0]: (f["status"], f["reason"]) for f in found}
     assert said["a"][0] == "met" and "narrower one can be missed" in said["a"][1]
     assert said["b"][0] == "not_checked" and "kind wing" in said["b"][1]
@@ -147,7 +147,7 @@ def test_no_narrow_or_deep_fold_passes(tilt, sides, wide, deep):
     body = Box(1200, 300, 900) - Rot(0, tilt, 0) * cut
     made = parts(a=body.solids()[0])
     made.roles = {"a": "body"}
-    found = no_hollow(made, ["a"], HOLLOW, [])
+    found = no_hollow(made, ["a"], HOLLOW, {})
     assert found and "met" not in {f["status"] for f in found}
     if (sides, deep, tilt) == ("sloped", 25, 35):  # Its own walls do not hide it.
         assert max(f.get("value", 0) for f in found) == pytest.approx(25, abs=1)
@@ -161,7 +161,7 @@ def test_a_part_that_cannot_be_read_is_not_checked():
 
     made = parts(a=Box(600, 100, 600).solid())
     made.roles, made.meshes = {"a": "body"}, {"a": None}
-    assert [f["status"] for f in no_hollow(made, ["a"], HOLLOW, [])] == ["not_checked"]
+    assert [f["status"] for f in no_hollow(made, ["a"], HOLLOW, {})] == ["not_checked"]
 
 
 def test_a_part_that_nobody_can_see_does_not_pass():
@@ -172,7 +172,7 @@ def test_a_part_that_nobody_can_see_does_not_pass():
 
     made = parts(a=Box(300, 100, 300).solid(), c=Box(600, 200, 600).solid())
     made.roles = {"a": "body", "c": "trim"}
-    (found,) = no_hollow(made, ["a", "c"], HOLLOW, [])
+    (found,) = no_hollow(made, ["a", "c"], HOLLOW, {})
     assert found["status"] == "not_checked" and "hide most of it" in found["reason"]
 
 
@@ -218,3 +218,91 @@ def test_the_build_states_the_ridges(tmp_path):
         lines.append(Line(name=name, points=points, **look))
     assert car(tmp_path, body.solid()).status != "met"
     assert car(tmp_path, body.solid(), lines).status == "met"
+
+
+def arched(more=None):
+    """A body 200 mm thick at the wheel, narrower ahead of it, so that its arch shows from ahead."""
+    from build123d import Axis, Box, Cylinder, Pos
+
+    body = Box(1600, 200, 900) - Pos(800, 100, 0) * Box(900, 120, 900)
+    body -= Pos(400, 0, -450) * Cylinder(350, 400).rotate(Axis.X, 90)
+    return (body - more if more else body).solid()
+
+
+def arch(**change):
+    from ves.buildrules.subject import Arch
+
+    stated = {"name": "arch-front-left", "source": "test", "parts": ["body"]}
+    where = {"centre": (400, -450), "radius_mm": 350, "across_mm": (-100, 100)}
+    return Arch(**stated | where | change)
+
+
+def from_ahead(found):
+    return [f for f in found.findings if f.status == "not_met"]
+
+
+def test_the_wall_of_a_stated_wheel_arch_is_no_hollow(tmp_path):
+    assert any("the front" in f.reason for f in from_ahead(car(tmp_path, arched())))
+    found = car(tmp_path, arched(), [arch()])
+    assert from_ahead(found) == []
+    (left,) = [f for f in found.findings if "Left out" in f.reason]
+    assert "arch-front-left" in left.reason and left.parts == ["body"]
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [{"radius_mm": 340}, {"radius_mm": 400}, {"centre": (-400, -450)}, {"across_mm": (200, 300)}],
+)
+def test_an_arch_that_is_stated_wrong_hides_nothing(tmp_path, wrong):
+    found = car(tmp_path, arched(), [arch(**wrong)])
+    assert from_ahead(found)
+    assert any("no such wall" in f.reason and f.status == "not_checked" for f in found.findings)
+
+
+def test_a_dent_beside_a_stated_wheel_arch_is_found(tmp_path):
+    """Its middle lies 20 mm outside the rim, above the wheel."""
+    from build123d import Pos, Sphere
+
+    dent = Pos(200, 100 + 105 - 10, -450 + 311) * Sphere(105)
+    (fault,) = from_ahead(car(tmp_path, arched(dent), [arch()]))
+    assert "from the left" in fault.reason and fault.value == pytest.approx(10, abs=0.5)
+
+
+@pytest.mark.parametrize(
+    ("radius", "deep", "centre"),
+    [
+        (150, 8, (0, 450 + 142)),  # In the top, as in a roof or a hood.
+        (400, 12, (0, 450 + 388)),
+        (200, 10, (800 + 190, 0)),  # In the front, as in a nose.
+        (100, 90, (800 + 10, 0)),  # Nearly half round.
+    ],
+)
+def test_a_round_hollow_is_not_hidden_by_an_arch_that_is_stated_there(
+    tmp_path, radius, deep, centre
+):
+    """The review of the first version found the first three."""
+    from build123d import Axis, Box, Cylinder, Pos
+
+    round_one = Pos(centre[0], 0, centre[1]) * Cylinder(radius, 300).rotate(Axis.X, 90)
+    body = (Box(1600, 900, 900) - round_one).solid()
+    stated = arch(centre=centre, radius_mm=radius, across_mm=(-150, 150))
+    before, after = (
+        [(f.status, f.value, f.at_mm) for f in found.findings if f.status != "met"]
+        for found in (car(tmp_path, body), car(tmp_path, body, [stated]))
+    )
+    assert before and all(f in after for f in before)
+
+
+def test_an_arch_that_two_parts_share_is_left_out(tmp_path):
+    from build123d import Box, Pos
+    from test_build_checks import subject
+
+    from ves.buildrules.check import check_build
+    from ves.buildrules.subject import Subject
+
+    behind = Pos(-600, 0, 0) * Box(2000, 400, 900)  # Up to the middle of the wheel.
+    body, fender = (arched() & behind).solid(), (arched() - behind).solid()
+    whole = subject(tmp_path, {"body": ("body", body), "fender": ("body", fender)})
+    whole = whole.model_dump() | {"places": [arch(parts=["body", "fender"])]}
+    (found,) = [r for r in check_build(Subject(**whole), tmp_path).results if r.rule_id == "S10"]
+    assert from_ahead(found) == [] and not any("no such wall" in f.reason for f in found.findings)
