@@ -1,0 +1,52 @@
+{
+  "task_id": "VES-0023",
+  "contributor": "claude",
+  "local_date": "2026-12-25",
+  "status": "in_progress",
+  "stage": "verified",
+  "summary": [
+    "PR 318, the eleventh combined run (3ff8192), passes once CI is green. Low E318-1: no vehicle report says that a body needed the second try."
+  ],
+  "design_refs": [
+    "docs/reviews/VES-0023-pr318-review.md"
+  ],
+  "tests": [
+    {
+      "command": "Hatchback and sedan built whole at 3ff8192: nine parts as before",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "Rule check of both: S10 without the four arch walls, all else the same",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "npx playwright test at 3ff8192: 116 passed, 1 skipped",
+      "result": "pass",
+      "exit_code": 0
+    },
+    {
+      "command": "npx vitest run: 78 passed",
+      "result": "pass",
+      "exit_code": 0
+    }
+  ],
+  "risks": [
+    "Real drawings were not available. All shapes are invented.",
+    "Windows was not tried by hand.",
+    "The reviewer shares a model with the authors. Owner acceptance is open."
+  ],
+  "next_action": "Review the new head of PR 316",
+  "schema_version": "ves.checkpoint.v1",
+  "checkpoint_id": "0b726bbe-83ad-40dd-90b1-f7869d0e0496",
+  "timestamp_utc": "2026-12-26T04:57:31.507017+00:00",
+  "branch": "claude/qa/ves-0023-review-round-2",
+  "source_sha": "7e8f7eb4cbdec078588b48761143e637aefe5c19",
+  "base_sha": "b45dbcc0c394c528d40df06b3b64b5c1aa925abc",
+  "working_tree_clean": true,
+  "changed_paths": [],
+  "reporting_timezone": "America/Chicago",
+  "drive_sync": "pending",
+  "week_of_monday": "2026-12-21"
+}
