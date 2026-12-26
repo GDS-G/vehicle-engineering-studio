@@ -40,8 +40,8 @@ describe('the report of a build', () => {
     const given = [{ rule_id: 'B8', version: 1, reason: 'No ribs yet' }, { rule_id: 'B9' }, { reason: 'No rule' }, null];
     const read = (report: object) => readReport(report).rules;
     expect(read({ rules_used: [{ rule_id: 'S1', version: 2 }, {}], rules_not_followed: given, rules_unreadable: ['L3'], rules_not_listed: 4 })).toEqual({
-      used: ['S1'],
-      notFollowed: [{ rule: 'B8', reason: 'No ribs yet' }, { rule: 'B9', reason: null }],
+      used: [{ rule: 'S1', version: 2, reason: null }],
+      notFollowed: [{ rule: 'B8', version: 1, reason: 'No ribs yet' }, { rule: 'B9', version: null, reason: null }],
       damaged: 1,
       notShown: 7,
     });

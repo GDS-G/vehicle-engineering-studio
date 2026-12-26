@@ -94,6 +94,8 @@ input::placeholder { color: #6a7579; }
 .rules li > form { grid-column: 2 / -1; }
 .rules .replaces { margin: 4px 0; padding: 4px 8px; background: var(--alert-wash); }
 .rules .consequence { grid-column: 2 / -1; margin: 0; }
+.rules .history { margin-top: 4px; }
+.rules .history li { display: block; padding: 2px 0 2px 16px; border: 0; }
 .rules .proposed { padding-left: 8px; border-left: 3px solid var(--select); }
 .rules h3 { margin: 18px 0 6px; }
 .browser .rules form { display: grid; gap: 8px; max-width: 620px; margin: 10px 0; }
@@ -320,6 +322,7 @@ dt, dd { overflow-wrap: anywhere; }
 .build h5 { margin: 6px 0 2px; font-size: 13px; }
 .rule-report .build-more { gap: 4px; }
 .rule-report details { padding: 4px 0; border-top: 1px solid var(--line); }
+.rule-report > ul, .rule-report > details > ul { padding-left: 16px; }
 .rule-report .why { display: block; padding-left: 16px; color: var(--muted); }
 .findings li { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 4px 0 4px 16px; }
 .findings form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; width: 100%; }
