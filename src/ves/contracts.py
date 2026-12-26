@@ -720,8 +720,8 @@ class RuleSummary(Contract):
     not_met: int
     accepted: int  # Of those that are not met.
     not_checked: int
-    # At most five: the worst places that are not met with their values, then why others were not
-    # checked. The findings of the rule have the rest.
+    # Why findings are not met or not checked: the most frequent texts, at most five. An AI client
+    # reads the worst places with their values instead.
     reasons: list[str] = Field(default_factory=list)
 
 

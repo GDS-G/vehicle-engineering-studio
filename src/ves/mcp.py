@@ -543,7 +543,7 @@ def create_server(root: Path | None = None) -> FastMCP:
         not built. places gives numbers; whole=true gives the names of the places. reasons has the
         worst places of each rule, at most five; get_rule_findings has them all, with where.
         """
-        report = rule_job.overview(jobs, UUID(job_id)).model_dump(mode="json")
+        report = rule_job.overview(jobs, UUID(job_id), measured=True).model_dump(mode="json")
         for entry in [] if whole else (report, *report["rules"]):
             if entry["places"] is not None:
                 entry["places"] = {state: len(names) for state, names in entry["places"].items()}

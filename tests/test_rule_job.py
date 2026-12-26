@@ -288,7 +288,8 @@ def test_the_report_over_every_route(store, boxes, folder):  # noqa: F811
             found = await session.call_tool("get_rule_findings", asked | {"rule_id": SHARED})
             return report.structuredContent, found.structuredContent
 
-    assert asyncio.run(client()) == (whole, single)
+    told = rule_job.overview(built.jobs, job.job_id, measured=True).model_dump(mode="json")
+    assert asyncio.run(client()) == (told, single)
 
 
 def test_a_damaged_report_is_refused(store, boxes):  # noqa: F811
@@ -334,7 +335,7 @@ def test_the_reasons_name_the_worst_places_with_their_values(store, boxes):  # n
         return bad.model_validate(bad.model_dump() | fields)
 
     def said(*findings):
-        return rule_job.summary(result.model_copy(update={"findings": findings})).reasons
+        return rule_job.summary(result.model_copy(update={"findings": findings}), True).reasons
 
     seam = {"place": "seam-hood", "parts": ["hood", "body"]}
     accepted = {"deviation_id": uuid4(), "version": 1, "reason": "Fine"}
@@ -353,3 +354,8 @@ def test_the_reasons_name_the_worst_places_with_their_values(store, boxes):  # n
     found = said(*many, unseen, unseen)
     assert len(found) == 5 and found[0].startswith("part-7: worst 9 mm") and found[-1] == "No seam"
     assert said(finding(1)) == []
+    # The window and REST keep the plain texts, because the window writes names and values itself.
+    plain = result.model_copy(
+        update={"findings": [finding(5, reason="Uneven"), finding(2), unseen]}
+    )
+    assert rule_job.summary(plain).reasons == ["Uneven", "No seam"]

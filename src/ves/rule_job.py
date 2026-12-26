@@ -178,13 +178,17 @@ def _broken(result: RuleResult) -> list[str]:
     return [text for _, text in sorted(found, key=lambda f: -f[0]) if text]
 
 
-def summary(result: RuleResult) -> RuleSummary:
+def summary(result: RuleResult, measured: bool = False) -> RuleSummary:
+    """measured puts places, parts and values into the reasons. The window has its own way."""
+
     def count(status):
         return sum(f.status == status for f in result.findings)
 
-    unseen = Counter(f.reason for f in result.findings if f.status == "not_checked")
-    unseen = [text for text, _ in unseen.most_common(MOST_REASONS)]
-    broken = _broken(result)[: MOST_REASONS - bool(unseen)]
+    kinds = ("not_checked",) if measured else ("not_checked", "not_met")
+    texts = Counter(f.reason for f in result.findings if f.status in kinds and f.reason)
+    reasons = [text for text, _ in texts.most_common(MOST_REASONS)]
+    if measured:
+        reasons = [*_broken(result)[: MOST_REASONS - bool(reasons)], *reasons]
     return RuleSummary(
         rule_id=result.rule_id,
         version=result.version,
@@ -198,11 +202,11 @@ def summary(result: RuleResult) -> RuleSummary:
         not_met=count("not_met"),
         accepted=sum(f.accepted is not None for f in result.findings),
         not_checked=count("not_checked"),
-        reasons=(broken + unseen)[:MOST_REASONS],
+        reasons=reasons[:MOST_REASONS],
     )
 
 
-def overview(jobs, job_id: UUID) -> BuildRulesReport:
+def overview(jobs, job_id: UUID, measured: bool = False) -> BuildRulesReport:
     job, report = load(jobs, job_id)
     return BuildRulesReport(
         job_id=job_id,
@@ -210,7 +214,7 @@ def overview(jobs, job_id: UUID) -> BuildRulesReport:
         missing=report.missing,
         places=report.places,
         open_places=report.open_places,
-        rules=[summary(result) for result in report.results],
+        rules=[summary(result, measured) for result in report.results],
         **job.report,
     )
 
